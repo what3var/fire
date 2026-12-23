@@ -1,0 +1,270 @@
+// Debugging across modules over the debug protocol (docs/spec/NATIVE_DEBUG_PROTOCOL.md "sources"), end to end with the real forge: a debug build
+// of a program with linkage shared loads the debug build of the plugin Kit, natively and in `fire` (the VM with the bytecode of the plugin); the
+// event `sources` gives its file the next index, the breakpoints by file reach it, Step Into goes into its method (scopes, `this` with the field
+// names of the plugin's own table), Step Out comes back. A breakpoint in a static library of a project (linkage static). The agent of a native
+// debug build: `profile` counts the lines, `pause` holds an endless loop, the end of the session ends the program. Ported from the C# test
+// program (fire.Testing/DebuggerTests.Plugin.cs, commit 82101ed8): every check keeps its German title as the message. Linux with a C compiler
+// only (the plugins and libraries of the checks are built natively), skipped otherwise.
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class DebugModulesTests {
+    static string Write(string root, string rel, string text) {
+        var full = IO.Path.Combine(root, rel)
+        var dir = IO.Path.GetDirectoryName(full)
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        IO.File.WriteAllText(full, text)
+        return full
+    }
+
+    static bool CanBuild() { return Environment.Platform == "linux" && (Process.Which("gcc") != undefined || Process.Which("cc") != undefined) }
+
+    static string KitSource() {
+        return "namespace Kit {\n    class Worker {\n        int factor = 3\n        construct() { }\n        public int Work(int x) {\n            var y = x * factor\n            var z = y + 1\n            return z\n        }\n    }\n}\n"
+    }
+
+    // forge build with its report; the log (the lines of the report and what was no part of it)
+    static Spark.Services.BuildResult Forge(Spark.Services.BuildClient b, string dir, any arguments) {
+        b.WorkingDirectory = dir
+        Testing.Assert.IsTrue(b.Start("build", arguments), "forge did not start")
+        Testing.Assert.IsTrue(b.Wait(600000), "the build did not end")
+        return b.Result
+    }
+
+    // the variables of the scopes of a paused thread: "name=display"
+    static List<string> Vars(Spark.Services.DebugRun run, defined int thread) {
+        var vars = new List<string>()
+        run.Client.Scopes(thread, func (Spark.Services.DebugReply r) on vars => {
+            foreach (s in r.Scopes()) { foreach (v in s.Variables) { Add(v.Name + "=" + v.Display) } }
+            Add("<done>")
+        })
+        Testing.Assert.IsTrue(run.Until(func () on vars => { return Contains("<done>") }, 20000), "scopes")
+        return vars
+    }
+
+    // the frames of a paused thread: "file:line" (the file by its name), the innermost first
+    static List<string> Frames(Spark.Services.DebugRun run, defined int thread) {
+        var raw = new List<int>()
+        run.Client.Trace(thread, func (Spark.Services.DebugReply r) on raw => {
+            foreach (f in r.Frames()) {
+                Add(f.Source)
+                Add(f.Line)
+            }
+            Add(-1)
+        })
+        Testing.Assert.IsTrue(run.Until(func () on raw => { return Contains(-1) }, 20000), "trace")
+        // (a frame names its source by its index: the file is the client's)
+        var frames = new List<string>()
+        for (var i = 0; i + 1 < raw.Count; i = i + 2) {
+            var file = run.Client.FileOf(raw[i])
+            frames.Add((file == undefined ? "?" : IO.Path.GetFileName(file)) + ":" + raw[i + 1])
+        }
+        return frames
+    }
+
+    // the fields of `this` of a paused thread: "name=display"
+    static List<string> Fields(Spark.Services.DebugRun run, defined int thread) {
+        var refs = new List<string>()
+        run.Client.This(thread, func (Spark.Services.DebugReply r) on refs => {
+            var v = r.Value()
+            Add(v == undefined || v.Ref == undefined ? "" : v.Ref)
+        })
+        Testing.Assert.IsTrue(run.Until(func () on refs => { return Count > 0 }, 20000), "this")
+        var fields = new List<string>()
+        if (refs[0] == "") { return fields }
+        run.Client.Expand(refs[0], func (Spark.Services.DebugReply r) on fields => {
+            foreach (v in r.Values("children")) { Add(v.Name + "=" + v.Display) }
+            Add("<done>")
+        })
+        Testing.Assert.IsTrue(run.Until(func () on fields => { return Contains("<done>") }, 20000), "expand")
+        return fields
+    }
+
+    static bool Same(string a, string b) { return a != undefined && b != undefined && IO.Path.GetFullPath(a) == IO.Path.GetFullPath(b) }
+
+    // The plan for a debug run whose program loads the plugin Kit at line 2 of its own source and calls Work(5) at line 4: the sources event,
+    // Step Into, scopes, `this`, a breakpoint by file in the plugin, Step Out, the end.
+    static undefined PluginPlan(string solution, string mainFile, string kitFile, string plugin, string engine, string name) {
+        var run = new Spark.Services.DebugRun()
+        run.Engine = engine
+        run.Project = "Host"
+        run.Variables["FIRE_TEST_PLUGIN"] = plugin
+        // (a plugin is a shared library: gcc, as the plugin was built - the default of a debug build may be the quick tcc)
+        if (engine == "native") {
+            run.BuildArguments.Add("--toolchain")
+            run.BuildArguments.Add("gcc")
+        }
+        var got = new Got()
+        var added = new Got()
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
+        run.OnError = func (string line) on got => { Log.Add("err " + line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { Count = Count + 1 }
+        var client = run.Client
+        client.OnSourcesAdded = func () on added => { Count = Count + 1 }
+        client.SetBreakpoints(kitFile, [7])
+        client.SetBreakpoints(mainFile, [4])
+        Testing.Assert.IsTrue(run.Start(solution))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 600000), "no stop: " + run.State + " " + run.Failure + " " + "|".Join(got.Log))
+        Testing.Assert.AreEqual("debugging", run.State, run.Failure + " " + "|".Join(got.Log))
+        if (engine == "vm") { Testing.Assert.AreEqual("vm", client.Engine, "Plugin-Debug (VM): der Debugger spricht mit fire (engine vm)") }
+        var t = client.Main
+        defined int kit = client.SourceOf(kitFile) == undefined ? -1 : client.SourceOf(kitFile)
+        defined int user = client.SourceOf(mainFile) == undefined ? -1 : client.SourceOf(mainFile)
+        // (the source of the plugin is the last one: it came with the event `sources`, after those of the program that hello named)
+        Testing.Assert.IsTrue(t.Line == 4 && DebugModulesTests.Same(t.File, mainFile) && added.Count == 1 && kit >= 0 && user >= 0 && kit > user && kit == client.SourceFiles.Count - 1,
+            "Plugin-Debug (" + name + "): Library.Load - die Quelle des Plugins bekommt den naechsten Index (SourcesAdded), der Haltepunkt im Programm haelt: " + t.File + ":" + t.Line + " added " + added.Count + ", kit " + kit
+                + ", user " + user + ", sources " + client.SourceFiles.Count)
+        defined int stops = got.Count
+        client.Step(t.Id, "into")
+        Testing.Assert.IsTrue(run.Until(func () on got => { return Count >= (taking stops) + 1 }, 30000), "step into")
+        if (t.Line == 0) {
+            stops = got.Count
+            client.Step(t.Id, "into")
+            Testing.Assert.IsTrue(run.Until(func () on got => { return Count >= (taking stops) + 1 }, 30000), "step into again")
+        }
+        var vars = DebugModulesTests.Vars(run, t.Id)
+        var fields = DebugModulesTests.Fields(run, t.Id)
+        var trace = DebugModulesTests.Frames(run, t.Id)
+        Testing.Assert.IsTrue(DebugModulesTests.Same(t.File, kitFile) && t.Line == 6 && vars.Contains("x=5") && fields.Contains("factor=3") && trace.Count == 2 && trace[1] == "main.fire:4",
+            "Plugin-Debug (" + name + "): Step Into geht in die Methode des Plugins (seine Quelle und Zeile), Scopes und this (Feld factor), der Aufrufer im Trace: " + t.File + ":" + t.Line + " " + "|".Join(vars) + " this "
+                + "|".Join(fields) + " trace " + " ".Join(trace))
+        stops = got.Count
+        client.Continue()
+        Testing.Assert.IsTrue(run.Until(func () on got => { return Count >= (taking stops) + 1 }, 30000), "the breakpoint in the plugin")
+        vars = DebugModulesTests.Vars(run, t.Id)
+        Testing.Assert.IsTrue(DebugModulesTests.Same(t.File, kitFile) && t.Line == 7 && t.Reason == "breakpoint" && vars.Contains("y=15"),
+            "Plugin-Debug (" + name + "): ein Haltepunkt nach Datei im Plugin haelt (Zeile 7, y = 15): " + t.File + ":" + t.Line + " " + "|".Join(vars))
+        stops = got.Count
+        client.Step(t.Id, "out")
+        Testing.Assert.IsTrue(run.Until(func () on got => { return Count >= (taking stops) + 1 }, 30000), "step out")
+        Testing.Assert.IsTrue(DebugModulesTests.Same(t.File, mainFile), "Plugin-Debug (" + name + "): Step Out kommt ins Programm zurueck: " + t.File + ":" + t.Line)
+        client.ClearBreakpoints()
+        client.Continue()
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+        Testing.Assert.IsTrue(run.State == "ended" && got.Log.Contains("result 16"), "Plugin-Debug (" + name + "): das Programm endet mit dem Ergebnis: " + run.State + " " + run.Failure + " " + " | ".Join(got.Log))
+    }
+
+    [Test "debugging a real plugin end to end, natively and in the VM: its debug build, Library.Load brings its source (the next index), Step Into its method with scopes and this, a breakpoint by file in it, Step Out, the end (12 checks)"]
+    undefined PluginDebug() {
+        if (!DebugModulesTests.CanBuild()) { return }
+        var root = FakeServe.Folder()
+        var s = IO.Path.Combine(root, "plugdbg")
+        var kitFile = DebugModulesTests.Write(s, "Kit/kit.fire", DebugModulesTests.KitSource())
+        DebugModulesTests.Write(s, "Kit/Kit.fireproj", "{ \"name\": \"Kit\", \"settings\": { \"linkage\": \"plugin\" } }")
+        DebugModulesTests.Write(s, "Host/Host.fireproj", "{ \"name\": \"Host\", \"settings\": { \"linkage\": \"shared\" } }")
+        var mainFile = DebugModulesTests.Write(s, "Host/main.fire", "#import \"reflection\"\nvar lib = Library.Load(Environment.Get(\"FIRE_TEST_PLUGIN\"))\nany w = Reflect.New(\"Kit.Worker\", [])\nvar r = w.Work(5)\nprint(\"result \" + r)\n")
+        var solution = DebugModulesTests.Write(s, "All.firesln", "{ \"name\": \"All\", \"projects\": [\"Kit/Kit.fireproj\", \"Host/Host.fireproj\"], \"startup\": \"Host\" }")
+        var outDir = IO.Path.Combine(root, "plugdbg-out")
+        IO.Directory.CreateDirectory(outDir)
+        var host = IO.Path.Combine(outDir, "host")
+        var b = new Spark.Services.BuildClient()
+        b.Variables["FIRE_NATIVE_CACHE"] = IO.Path.Combine(root, "cache")
+        var builtHost = DebugModulesTests.Forge(b, s, [solution, "-p", "Host", "--engine", "native", "--toolchain", "gcc", "-m", "debug", "--debug-info", "-o", host])
+        Testing.Assert.IsTrue(builtHost.Succeeded, "Plugin-Debug: Debug-Build von Programm und Plugin (forge): " + builtHost.Error + "\n" + "\n".Join(builtHost.Log))
+        var builtKit = DebugModulesTests.Forge(b, s, [solution, "-p", "Kit", "--engine", "native", "--toolchain", "gcc", "-m", "debug", "--debug-info", "--host", host, "-o", IO.Path.Combine(outDir, "kit")])
+        var kitLog = "\n".Join(builtKit.Log)
+        Testing.Assert.IsTrue(builtKit.Succeeded, "Plugin-Debug: Debug-Build von Programm und Plugin (forge): " + builtKit.Error + "\n" + kitLog)
+        Testing.Assert.IsTrue(kitLog.Contains("-O0") && kitLog.Contains("-g"), "Plugin-Debug: das Plugin ist ein Debug-Build (-O0 -g): " + kitLog)
+        // natively: the debug build of the program loads the debug build of the plugin
+        DebugModulesTests.PluginPlan(solution, mainFile, kitFile, IO.Path.Combine(outDir, "kit.so"), "native", "nativ")
+        // the same in `fire`: the program file of the debug build (with its sources), the bytecode of the plugin (its line tables, its sources)
+        DebugModulesTests.PluginPlan(solution, mainFile, kitFile, IO.Path.Combine(outDir, "kit.fireplugin"), "vm", "VM")
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "a breakpoint in a static library of a project (a native debug build with linkage static): it holds in the source of the library, the caller of the program in the trace, the program ends with its output (3 checks)"]
+    undefined DebugInLibrary() {
+        if (!DebugModulesTests.CanBuild()) { return }
+        var root = FakeServe.Folder()
+        var s = IO.Path.Combine(root, "libdbg")
+        DebugModulesTests.Write(s, "Lib/Lib.fireproj", "{ \"name\": \"Lib\", \"type\": \"library\" }")
+        var libSource = DebugModulesTests.Write(s, "Lib/lib.fire", "namespace Lib {\n    class Counter {\n        int n = 0\n        construct() { }\n        public Add(int k) {\n            this.n = this.n + k\n        }\n        public int Get() { return this.n }\n    }\n}\n")
+        DebugModulesTests.Write(s, "App/App.fireproj", "{ \"name\": \"App\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ], \"settings\": { \"linkage\": \"static\" } }")
+        var mainFile = DebugModulesTests.Write(s, "App/main.fire", "#import \"Lib\"\nvar c = new Lib.Counter()\nc.Add(5)\nprint(\"got \" + c.Get())\n")
+        var solution = DebugModulesTests.Write(s, "All.firesln", "{ \"name\": \"All\", \"projects\": [\"Lib/Lib.fireproj\", \"App/App.fireproj\"], \"startup\": \"App\" }")
+        var run = new Spark.Services.DebugRun()
+        run.Engine = "native"
+        run.Project = "App"
+        var got = new Got()
+        var log = new List<string>()
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { Count = Count + 1 }
+        run.OnBuild = func (Spark.Services.ForgeEvent e) on log => { if (e.Text != undefined) { Add(e.Text) } }
+        run.Client.SetBreakpoints(libSource, [6])
+        Testing.Assert.IsTrue(run.Start(solution))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 600000), "no stop: " + run.State + " " + run.Failure)
+        var buildLog = "\n".Join(log)
+        Testing.Assert.IsTrue(run.State == "debugging" && !buildLog.Contains("not possible") && buildLog.Contains("module Lib:"), "Debug: Debug-Build mit statischen Bibliotheken (forge, linkage static): " + run.State + " " + run.Failure + "\n" + buildLog)
+        var t = run.Client.Main
+        var trace = DebugModulesTests.Frames(run, t.Id)
+        var vars = DebugModulesTests.Vars(run, t.Id)
+        Testing.Assert.IsTrue(DebugModulesTests.Same(t.File, libSource) && t.Line == 6 && trace.Count == 2 && trace[1] == "main.fire:3" && vars.Contains("k=5"),
+            "Debug: ein Haltepunkt in einer statischen Bibliothek des Projekts haelt dort (Quelle der Bibliothek, Zeile, der Aufrufer im Programm, k = 5): " + t.File + ":" + t.Line + " trace " + " ".Join(trace) + " " + "|".Join(vars)
+                + " | " + ",".Join(run.Client.SourceFiles))
+        run.Client.ClearBreakpoints()
+        run.Client.Continue()
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+        Testing.Assert.IsTrue(got.Log.Contains("got 5"), "Debug: das Programm mit der statischen Bibliothek endet mit seiner Ausgabe: " + " | ".Join(got.Log))
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "the agent of a native debug build: profile counts the lines (the body of a loop 100 times) and sends them before the end; pause holds an endless loop, the end of the session ends the program (3 checks)"]
+    undefined ProfileAndPause() {
+        if (!DebugModulesTests.CanBuild()) { return }
+        var dir = FakeServe.Folder()
+        var counted = DebugModulesTests.Write(dir, "counted.fire", "var n = 0\nfor (var i = 0; i < 100; i++) {\n    n = n + i\n}\nprint(\"sum \" + n)\n")
+        var endless = DebugModulesTests.Write(dir, "endless.fire", "var spin = 0\nwhile (true) {\n    spin = spin + 1\n}\n")
+        var run = new Spark.Services.DebugRun()
+        run.Engine = "native"
+        run.RunAtEntry = false
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
+        run.OnStopped = func (Spark.Services.DebugThread t) on got => { Count = Count + 1 }
+        Testing.Assert.IsTrue(run.Start(counted))
+        Testing.Assert.IsTrue(run.Until(func () on run => { return !IsBusy || (Client.Main != undefined && Client.Main.IsPaused) }, 600000), "no entry: " + run.State + " " + run.Failure)
+        Testing.Assert.AreEqual("debugging", run.State, run.Failure)
+        var asked = run.Client.StartProfile()
+        run.Client.Continue()
+        Testing.Assert.IsTrue(run.Wait(60000), "the end: " + run.State)
+        defined int hits = -1
+        var lines = new List<string>()
+        foreach (p in run.Client.Profile) {
+            if (DebugModulesTests.Same(p.File, counted)) {
+                lines.Add(p.Line + ":" + p.Hits)
+                if (p.Line == 3) { hits = p.Hits }
+            }
+        }
+        Testing.Assert.IsTrue(asked && hits == 100 && got.Log.Contains("sum 4950"), "Profil: profile zaehlt die Zeilen (der Schleifenrumpf 100-mal) und sendet sie vor exited: " + asked + " " + " ".Join(lines) + " | " + " | ".Join(got.Log))
+
+        var loop = new Spark.Services.DebugRun()
+        loop.Engine = "native"
+        var stops = new Got()
+        loop.OnStopped = func (Spark.Services.DebugThread t) on stops => { Count = Count + 1 }
+        Testing.Assert.IsTrue(loop.Start(endless))
+        Testing.Assert.IsTrue(loop.Until(func () on loop => { return !IsBusy || (State == "debugging" && Client.Main != undefined && !Client.Main.IsPaused) }, 600000), "no run: " + loop.State + " " + loop.Failure)
+        var from = Spark.Services.Clock.Ticks()
+        loop.Until(func () on from => { return Spark.Services.Clock.Ticks() - (taking from) > 500 }, 5000)
+        loop.Client.Pause()
+        var paused = loop.Until(func () on loop => { return Client.Main != undefined && Client.Main.IsPaused }, 20000)
+        var t = loop.Client.Main
+        var globals = new List<string>()
+        loop.Client.Globals(t.Id, func (Spark.Services.DebugReply r) on globals => {
+            foreach (v in r.Values("variables")) { if (v.Name == "spin") { Add(v.Display) } }
+            Add("<done>")
+        })
+        Testing.Assert.IsTrue(loop.Until(func () on globals => { return Contains("<done>") }, 20000), "globals")
+        defined int spin = globals.Count > 1 ? globals[0].ToInt() : 0
+        Testing.Assert.IsTrue(paused && DebugModulesTests.Same(t.File, endless) && (t.Line == 2 || t.Line == 3) && spin > 0, "Pause: pause haelt eine Endlosschleife an (in der Schleife, spin gezaehlt): " + paused + " " + t.File + ":" + t.Line + " spin=" + spin)
+        defined int pid = loop.Client.Pid
+        loop.Stop()
+        var ended = loop.Wait(20000)
+        var gone = false
+        for (var i = 0; i < 100 && !gone; i = i + 1) {
+            gone = !Process.IsAlive(pid)
+            if (!gone) { Sleep(100) }
+        }
+        Testing.Assert.IsTrue(ended && loop.State == "ended" && pid > 0 && gone, "Pause: das Ende der Sitzung (terminate) beendet das Programm: " + ended + " " + loop.State + " pid " + pid + " gone " + gone)
+        IO.Directory.Delete(dir, true)
+    }
+}

@@ -18,17 +18,25 @@ namespace Spark.Services {
         public Diagnostic Diagnostic = undefined
         public string Kind = undefined
         public string Path = undefined
-        string Project = undefined
+        public string Project = undefined
         public bool Ok = false
-        bool Skipped = false
-        bool UpToDate = false
+        public bool Skipped = false
+        public bool UpToDate = false
         public bool Cancelled = false
         public defined int ExitCode = 0
         public string Summary = undefined
         public string Error = undefined
-        string Command = undefined
-        defined int Version = 0
+        public string Command = undefined
+        public defined int Version = 0
+        /// The process of forge (start).
+        public defined int Pid = 0
         construct() { }
+
+        /// The phases of a build (`phase` of progress), in their order.
+        public static List<string> Phases() { return new List<string>(["compile-fire", "package-natives", "generate-c", "compile-c", "link", "flash", "pack"]) }
+
+        /// Progress of a phase this reader knows (a progress of another phase is not shown as progress: the format only grows).
+        public bool IsProgress { get { return this.Type == "progress" && this.Phase != undefined && ForgeEvent.Phases().Contains(this.Phase) } }
 
         /// Reads a line of the report; a line that is not one gives Type "text".
         public static ForgeEvent Parse(string line) {
@@ -60,6 +68,7 @@ namespace Spark.Services {
             e.Error = J.Str(o, "error")
             e.Command = J.Str(o, "command")
             e.Version = J.Int(o, "version")
+            e.Pid = J.Int(o, "pid")
             if (e.Type == "diagnostic") { e.Diagnostic = Diagnostic.Of(o) }
             return e
         }
@@ -145,10 +154,16 @@ namespace Spark.Services {
         public List<string> Outputs
         /// The lines of the log and the lines that were no part of the report.
         public List<string> Log
+        /// The report came to its end (`end`): false for a forge that crashed, was killed or did not start - then ExitCode is the one of the process
+        /// (-1: it did not start).
+        public bool Ended = false
+        /// The projects of `--all` or of a publish, in the order forge reported them: "<name> ok", "<name> failed", "<name> skipped".
+        public List<string> Projects
         construct() {
             this.Diagnostics = new List<Diagnostic>(Owns.Values)
             this.Outputs = new List<string>()
             this.Log = new List<string>()
+            this.Projects = new List<string>()
         }
 
         /// The paths of the outputs of a kind ("program", "library", "vm", "folder", "package", "publish").
@@ -174,7 +189,7 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>A build through forge with its report:
+    /// <summary>A build through forge with its report (Cancel: "cancel" on forge's input and SIGTERM, after CancelGrace the process tree is killed):
     ///
     ///     var build = new Spark.Services.BuildClient()
     ///     build.OnEvent = func (Spark.Services.ForgeEvent e) on this => { ShowProgress(e) }
@@ -186,9 +201,11 @@ namespace Spark.Services {
     class BuildClient : IPumped {
         /// The program forge (undefined: Tools.Forge()).
         public string ForgePath = undefined
-        string WorkingDirectory = undefined
+        public string WorkingDirectory = undefined
         /// Variables for forge on top of this program's environment.
-        Dictionary<string, string> Variables
+        public Dictionary<string, string> Variables
+        /// How long forge may take after Cancel (ms; then it is killed with everything it started).
+        public int CancelGrace = 10000
         /// Every event of the report (also the lines that are none: Type "text").
         public undefined lambda<ForgeEvent> OnEvent
         /// A diagnostic (also in OnEvent).
@@ -223,6 +240,8 @@ namespace Spark.Services {
             foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
             this.job.KeepOutput = false
             this.job.CancelLine = "cancel"
+            this.job.CancelGrace = this.CancelGrace
+            this.job.CancelSignal = true
             this.job.OnOutput = func (string line) on this => { Line(line) }
             this.job.OnError = func (string line) on this => { Line(line) }
             if (forge == undefined || !this.job.Start()) {
@@ -230,6 +249,9 @@ namespace Spark.Services {
                 if (forge != undefined) { why = "forge did not start: " + this.job.StartError }
                 this.result.Fail("start", why)
                 this.result.Error = why
+                this.result.ExitCode = -1
+                // (no job: IsRunning is false and the next Pump reports the end - with the job kept, the build never ended)
+                this.job = undefined
                 return false
             }
             return true
@@ -254,8 +276,10 @@ namespace Spark.Services {
                 if (this.OnDiagnostic != undefined) { this.OnDiagnostic(e.Diagnostic) }
             }
             if (e.Type == "output") { r.Outputs.Add(e.Kind + " " + e.Path) }
+            if (e.Type == "project" && e.Project != undefined) { r.Projects.Add(e.Project + (e.Skipped ? " skipped" : (e.Ok ? " ok" : " failed"))) }
             if (e.Type == "end") {
                 this.sawEnd = true
+                r.Ended = true
                 r.Succeeded = e.Ok
                 r.ExitCode = e.ExitCode
                 r.WasCancelled = e.Cancelled

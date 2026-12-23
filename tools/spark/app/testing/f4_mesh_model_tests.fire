@@ -1,0 +1,359 @@
+// The mesh models of the CAD editor (.fmesh, docs/graphics/models.md): the text, extruding and mirroring (closed bodies whose faces look
+// outwards), the changes of corners, edges and faces, the bodies, the ray that picks a face, the model file forge makes of a model, and forge's
+// converter of glTF on broken files. Ported from the C# test program (fire.Testing/MeshModelTests.cs, commit 82101ed8): every check keeps its
+// German title as the message. The model is SparkMesh.MeshModel (tools/spark/ext/mesh/model.fire); the model file is forge's (serve's
+// generate, as the preview and the export get it), the glTF checks run `forge model`.
+#import "testing"
+
+class F4MeshModelTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static float[] P(defined float x, defined float y, defined float z) { return SparkMesh.MeshModel.P(x, y, z) }
+
+    static bool Near(defined float a[], defined float x, defined float y, defined float z) {
+        return Math.Abs(a[0] - x) < 0.000000001 && Math.Abs(a[1] - y) < 0.000000001 && Math.Abs(a[2] - z) < 0.000000001
+    }
+
+    static List<int> One(defined int a) {
+        var l = new List<int>()
+        l.Add(a)
+        return l
+    }
+
+    static List<int> All(defined int n) {
+        var l = new List<int>()
+        for (var i = 0; i < n; i = i + 1) { l.Add(i) }
+        return l
+    }
+
+    // the first face whose normal looks along an axis (sign 1) or against it (sign -1)
+    static defined int Facing(SparkMesh.MeshModel m, defined int axis, defined float sign) {
+        for (var f = 0; f < m.Faces.Count; f = f + 1) { if (m.Normal(f)[axis] * sign > 0.9) { return f } }
+        return -1
+    }
+
+    // Every directed edge once and its reverse once: a closed surface whose faces agree on their side.
+    static bool Closed(SparkMesh.MeshModel m) {
+        var directed = new Dictionary<int, int>()
+        foreach (f in m.Faces) {
+            for (var i = 0; i < f.V.Count; i = i + 1) {
+                var e = f.V[i] * 1048576 + f.V[(i + 1) % f.V.Count]
+                directed[e] = directed.ContainsKey(e) ? directed[e] + 1 : 1
+            }
+        }
+        foreach (e in directed.Keys) {
+            var back = (e % 1048576) * 1048576 + e / 1048576
+            if (directed[e] != 1 || !directed.ContainsKey(back) || directed[back] != 1) { return false }
+        }
+        return true
+    }
+
+    static bool Outward(SparkMesh.MeshModel m, defined float inside[]) {
+        for (var f = 0; f < m.Faces.Count; f = f + 1) {
+            if (SparkMesh.MeshModel.Dot(m.Normal(f), SparkMesh.MeshModel.Sub(m.Center(f), inside)) <= 0.0) { return false }
+        }
+        return true
+    }
+
+    static bool Throws(string text) {
+        try { SparkMesh.MeshModel.Parse(text) } catch (Exception e) { return true }
+        return false
+    }
+
+    // A small house (the sample house.fmesh of the repository): a box with a roof (the top split along x, the middle line pulled up), the roof
+    // a part of its own that nods.
+    public static string House() {
+        var m = SparkMesh.MeshModel.CreateEmpty()
+        var box = m.AddBox(F4MeshModelTests.P(-1.0, 0.0, -0.75), F4MeshModelTests.P(1.0, 1.2, 0.75), 13, 0)
+        defined int top = box[2]
+        defined int a = m.SplitEdge(m.Faces[top].V[0], m.Faces[top].V[1])
+        defined int b = m.SplitEdge(m.Faces[top].V[3], m.Faces[top].V[4])
+        defined int roof2 = m.SplitFace(top, a, b)
+        var ridge = new List<int>()
+        ridge.Add(a)
+        ridge.Add(b)
+        m.Move(ridge, F4MeshModelTests.P(0.0, 0.6, 0.0))
+        m.Faces[top].Color = 4
+        m.Faces[roof2].Color = 4
+        m.Parts.Add(new SparkBlocks.Part("roof", 0, 0.0, 1.2, 0.0))
+        m.Faces[top].Part = 1
+        m.Faces[roof2].Part = 1
+        var nod = new SparkBlocks.Animation("nod", 1.0, true)
+        nod.Keys.Add(new SparkBlocks.Key(1, 0.0))
+        var k = new SparkBlocks.Key(1, 0.5)
+        k.Rotate[2] = 10.0
+        nod.Keys.Add(take k)
+        m.Animations.Add(take nod)
+        return m.ToJson()
+    }
+
+    [Test "the text of a mesh model: the cube (corners, faces, triangles, edges, normals outwards), there and back, a corner and a face a line, what is no model, numbers rounded to micrometers (7 checks)"]
+    undefined Text() {
+        var cube = SparkMesh.MeshModel.CreateDefault()
+        Testing.Assert.IsTrue(cube.VertexCount == 8 && cube.Faces.Count == 6 && cube.TriangleCount() == 12 && cube.Edges().Count == 12, "Standard: ein Wuerfel (8 Ecken, 6 Flaechen, 12 Dreiecke, 12 Kanten)")
+        Testing.Assert.IsTrue(F4MeshModelTests.Outward(cube, F4MeshModelTests.P(0.0, 0.5, 0.0)), "Wuerfel: alle Normalen zeigen nach aussen")
+        var text = cube.ToJson()
+        var back = SparkMesh.MeshModel.Parse(text)
+        Testing.Assert.IsTrue(back.ToJson() == text && back.Faces.Count == 6 && back.Faces[0].Color == 9, "Text hin und zurueck: " + text)
+        Testing.Assert.IsTrue(text.Contains("\"vertices\": [\n    [-0.5, 0, -0.5],\n    [0.5, 0, -0.5],") && text.Contains("[9, 0, 1, 3, 7, 5]"), "Text: eine Ecke je Zeile, eine Flaeche je Zeile [Farbe, Teil, Ecken...]: " + text)
+        Testing.Assert.IsTrue(F4MeshModelTests.Throws("{\"x\": 1}") && F4MeshModelTests.Throws("{\"fmesh\": 1, \"vertices\": [[0, 0, 0]], \"faces\": [[0, 0, 0, 1, 2]]}"), "Text: ungueltig -> InvalidDataException")
+        Testing.Assert.IsTrue(SparkMesh.MeshModel.Parse("").Faces.Count == 6 && SparkMesh.MeshModel.Parse("").Palette.Count == 16, "Leerer Text: der Wuerfel")
+        var rounded = SparkMesh.MeshModel.CreateEmpty()
+        rounded.AddVertex(0.1 + 0.2, -0.000000001, 1.0 / 3.0)
+        Testing.Assert.IsTrue(rounded.ToJson().Contains("[0.3, 0, 0.333333]"), "Text: Zahlen auf Mikrometer gerundet, keine -0: " + rounded.ToJson())
+    }
+
+    [Test "extruding and mirroring a mesh: the top out, a face in, two faces at an edge, a plane to a body; mirrored at a plane with shared corners, turned copies, a face in the plane, without a copy (11 checks)"]
+    undefined ExtrudeAndMirror() {
+        var ex = SparkMesh.MeshModel.CreateDefault()
+        defined int topFace = F4MeshModelTests.Facing(ex, 1, 1.0)
+        var made = ex.Extrude(F4MeshModelTests.One(topFace), 0.5)
+        var lifted = true
+        foreach (v in ex.Faces[topFace].V) { if (Math.Abs(ex.Vertex(v)[1] - 1.5) >= 0.000000001) { lifted = false } }
+        Testing.Assert.IsTrue(ex.Faces.Count == 10 && ex.VertexCount == 12 && made.Count == 5 && made[0] == topFace && lifted, "Extrudieren: der Deckel geht 0.5 nach oben, 4 Waende kommen dazu (10 Flaechen, 12 Ecken)")
+        var wallsOut = true
+        for (var i = 1; i < made.Count; i = i + 1) {
+            var n = ex.Normal(made[i])
+            var c = ex.Center(made[i])
+            if (!(Math.Abs(n[1]) < 0.000000001 && n[0] * c[0] + n[2] * c[2] > 0.0 && c[1] > 1.0)) { wallsOut = false }
+        }
+        Testing.Assert.IsTrue(wallsOut, "Extrudieren: die Waende stehen senkrecht und zeigen nach aussen")
+        Testing.Assert.IsTrue(F4MeshModelTests.Closed(ex), "Extrudieren: geschlossen (jede Kante an genau zwei Flaechen)")
+        var pocket = SparkMesh.MeshModel.CreateDefault()
+        defined int front = F4MeshModelTests.Facing(pocket, 2, 1.0)
+        pocket.Extrude(F4MeshModelTests.One(front), -0.3)
+        var pushed = true
+        foreach (v in pocket.Faces[front].V) { if (Math.Abs(pocket.Vertex(v)[2] - 0.2) >= 0.000000001) { pushed = false } }
+        Testing.Assert.IsTrue(pushed && F4MeshModelTests.Closed(pocket), "Nach innen extrudieren: die Flaeche geht 0.3 hinein, geschlossen")
+        var corner = SparkMesh.MeshModel.CreateDefault()
+        var two = new List<int>()
+        for (var f = 0; f < 6; f = f + 1) { if (corner.Normal(f)[1] > 0.9 || corner.Normal(f)[0] > 0.9) { two.Add(f) } }
+        corner.Extrude(two, 0.25)
+        var shared = new List<int>()
+        foreach (v in corner.Faces[two[0]].V) { if (corner.Faces[two[1]].V.IndexOf(v) >= 0) { shared.Add(v) } }
+        var diagonal = shared.Count == 2
+        foreach (v in shared) { if (Math.Abs(corner.Vertex(v)[0] - 0.75) >= 0.000000001 || Math.Abs(corner.Vertex(v)[1] - 1.25) >= 0.000000001) { diagonal = false } }
+        Testing.Assert.IsTrue(diagonal && F4MeshModelTests.Closed(corner) && corner.Faces.Count == 6 + 6, "Zwei Flaechen an einer Kante: beide gehen 0.25 hinaus (die Ecke diagonal), geschlossen: " + corner.Faces.Count)
+        var plane = SparkMesh.MeshModel.CreateEmpty()
+        var p = plane.AddPlane(F4MeshModelTests.P(0.0, 0.0, 0.0), 2.0, 1.0, 3, 0)
+        Testing.Assert.IsTrue(plane.Faces.Count == 1 && F4MeshModelTests.Near(plane.Normal(0), 0.0, 1.0, 0.0), "Ebene: eine Flaeche nach oben")
+        plane.Extrude(p, 0.5)
+        Testing.Assert.IsTrue(plane.Faces.Count == 6 && F4MeshModelTests.Closed(plane) && F4MeshModelTests.Facing(plane, 1, -1.0) >= 0, "Eine Ebene extrudiert: ein geschlossener Koerper (Deckel, 4 Waende, Boden nach unten)")
+
+        // ---- mirroring ----
+        var half = SparkMesh.MeshModel.CreateEmpty()
+        half.AddBox(F4MeshModelTests.P(0.0, 0.0, 0.0), F4MeshModelTests.P(1.0, 1.0, 1.0), 2, 0)
+        half.DeleteFaces(F4MeshModelTests.One(F4MeshModelTests.Facing(half, 0, -1.0)))
+        defined int verts = half.VertexCount
+        var copies = half.Mirror(F4MeshModelTests.All(half.Faces.Count), 0, 0.0)
+        Testing.Assert.IsTrue(copies.Count == 5 && half.VertexCount == verts + 4 && F4MeshModelTests.Closed(half), "Spiegeln an x = 0: 5 Flaechen dazu, die 4 Ecken auf der Ebene geteilt (8 + 4 Ecken), geschlossen: " + copies.Count + " " + half.VertexCount)
+        var mirroredOut = true
+        foreach (f in copies) { if (SparkMesh.MeshModel.Dot(half.Normal(f), SparkMesh.MeshModel.Sub(half.Center(f), F4MeshModelTests.P(-0.5, 0.5, 0.5))) <= 0.0) { mirroredOut = false } }
+        Testing.Assert.IsTrue(mirroredOut, "Spiegeln: die Kopien sind umgedreht (ihre Normalen zeigen nach aussen)")
+        var level = SparkMesh.MeshModel.CreateEmpty()
+        level.AddPlane(F4MeshModelTests.P(0.0, 0.0, 0.0), 1.0, 1.0, 0, 0)
+        Testing.Assert.IsTrue(level.Mirror(F4MeshModelTests.One(0), 1, 0.0).Count == 0 && level.Faces.Count == 1, "Spiegeln: eine Flaeche in der Ebene wird nicht kopiert")
+        var moved = SparkMesh.MeshModel.CreateDefault()
+        moved.Mirror(F4MeshModelTests.All(6), 1, 0.0, false)
+        var below = true
+        for (var v = 0; v < moved.VertexCount; v = v + 1) { if (moved.Vertex(v)[1] > 0.000000001) { below = false } }
+        Testing.Assert.IsTrue(below && F4MeshModelTests.Outward(moved, F4MeshModelTests.P(0.0, -0.5, 0.0)), "Spiegeln ohne Kopie: der Wuerfel liegt unter dem Boden, die Normalen zeigen weiter nach aussen")
+    }
+
+    [Test "the other changes of a mesh: faces, corners and edges deleted, welded, merged, an edge and a face split, a face from corners, turned, a colour and a part removed (11 checks)"]
+    undefined Changes() {
+        var del = SparkMesh.MeshModel.CreateDefault()
+        del.DeleteFaces(F4MeshModelTests.One(0))
+        Testing.Assert.IsTrue(del.Faces.Count == 5 && del.VertexCount == 8, "Flaeche loeschen: die Ecken bleiben (andere Flaechen nutzen sie)")
+        del.DeleteVertices(F4MeshModelTests.One(0))
+        var within = true
+        foreach (f in del.Faces) { foreach (v in f.V) { if (v >= 7) { within = false } } }
+        Testing.Assert.IsTrue(del.VertexCount == 7 && del.Faces.Count == 2 && within, "Ecke loeschen: mit allen Flaechen an ihr (von 5 bleiben 2): " + del.Faces.Count)
+        var de = SparkMesh.MeshModel.CreateDefault()
+        de.DeleteEdges(F4MeshModelTests.One(de.Edges()[0]))
+        Testing.Assert.AreEqual(4, de.Faces.Count, "Kante loeschen: die zwei Flaechen an ihr gehen")
+        var weld = SparkMesh.MeshModel.CreateEmpty()
+        weld.AddBox(F4MeshModelTests.P(0.0, 0.0, 0.0), F4MeshModelTests.P(1.0, 1.0, 1.0), 0, 0)
+        weld.AddBox(F4MeshModelTests.P(1.0, 0.0, 0.0), F4MeshModelTests.P(2.0, 1.0, 1.0), 0, 0)
+        Testing.Assert.IsTrue(weld.Weld() == 4 && weld.VertexCount == 12, "Verschweissen: die 4 Ecken an der Beruehrung werden eins")
+        var merge = SparkMesh.MeshModel.CreateDefault()
+        merge.Merge(merge.Faces[F4MeshModelTests.Facing(merge, 1, 1.0)].V)
+        var tip = false
+        for (var v = 0; v < merge.VertexCount; v = v + 1) { if (F4MeshModelTests.Near(merge.Vertex(v), 0.0, 1.0, 0.0)) { tip = true } }
+        Testing.Assert.IsTrue(merge.VertexCount == 5 && merge.Faces.Count == 5 && F4MeshModelTests.Closed(merge) && tip, "Zusammenfuehren: der Deckel wird eine Spitze (eine Pyramide: 5 Ecken, 5 Flaechen)")
+        var split = SparkMesh.MeshModel.CreateDefault()
+        defined int m0 = split.SplitEdge(0, 1)
+        defined int at = 0
+        foreach (f in split.Faces) { if (f.V.IndexOf(m0) >= 0) { at = at + 1 } }
+        Testing.Assert.IsTrue(F4MeshModelTests.Near(split.Vertex(m0), 0.0, 0.0, -0.5) && at == 2 && F4MeshModelTests.Closed(split), "Kante teilen: eine Ecke in der Mitte, in beiden Flaechen")
+        var sf = SparkMesh.MeshModel.CreateDefault()
+        defined int c0 = sf.Faces[0].V[0]
+        defined int c1 = sf.Faces[0].V[1]
+        defined int c2 = sf.Faces[0].V[2]
+        defined int nf = sf.SplitFace(0, c0, c2)
+        // (after the cut the face still holds c0 and c2 - neighbours now: no second cut between them; the C# check asked for the old neighbours c0, c1)
+        Testing.Assert.IsTrue(nf == 6 && sf.Faces[0].V.Count == 3 && sf.Faces[nf].V.Count == 3 && F4MeshModelTests.Closed(sf) && sf.SplitFace(0, c0, c1) == -1 && sf.SplitFace(0, c0, c2) == -1, "Flaeche teilen: zwei Dreiecke")
+        var hole = SparkMesh.MeshModel.CreateDefault()
+        defined int gone = F4MeshModelTests.Facing(hole, 1, 1.0)
+        var loop = new List<int>()
+        // (the corners the other way round: the face must be turned to look outwards; they keep their numbers - every one is still used)
+        for (var i = hole.Faces[gone].V.Count - 1; i >= 0; i = i - 1) { loop.Add(hole.Faces[gone].V[i]) }
+        hole.DeleteFaces(F4MeshModelTests.One(gone))
+        defined int filled = hole.FaceFromVertices(loop, 9, 0)
+        Testing.Assert.IsTrue(hole.Normal(filled)[1] > 0.9 && F4MeshModelTests.Closed(hole), "Flaeche aus Ecken: das Loch geschlossen, nach aussen gedreht")
+        var rot = SparkMesh.MeshModel.CreateDefault()
+        rot.Rotate(F4MeshModelTests.All(8), F4MeshModelTests.P(0.0, 0.0, 0.0), 1, 90.0)
+        var rv = rot.Vertex(1)
+        Testing.Assert.IsTrue(F4MeshModelTests.Near(rv, -0.5, 0.0, -0.5), "Drehen um y (90 Grad, rechtshaendig: x -> -z): (0.5, 0, -0.5) -> (-0.5, 0, -0.5): " + rv[0] + ", " + rv[1] + ", " + rv[2])
+        var colors = SparkMesh.MeshModel.CreateDefault()
+        colors.RemoveColor(3)
+        var all8 = true
+        foreach (f in colors.Faces) { if (f.Color != 8) { all8 = false } }
+        Testing.Assert.IsTrue(all8 && colors.Palette.Count == 15, "Farbe entfernt: die Farben danach ruecken auf")
+        var parts = SparkMesh.MeshModel.Parse(F4MeshModelTests.House())
+        parts.RemovePart(1)
+        var body = true
+        foreach (f in parts.Faces) { if (f.Part != 0) { body = false } }
+        Testing.Assert.IsTrue(body && parts.Animations[0].Keys.Count == 0, "Teil entfernt: seine Flaechen gehen zum Eltern-Teil, seine Schluessel gehen")
+    }
+
+    [Test "the bodies of a mesh and the ray that picks a face: a cylinder, a sphere (closed, outwards); from above, from inside, past the model (5 checks)"]
+    undefined BodiesAndRay() {
+        var cyl = SparkMesh.MeshModel.CreateEmpty()
+        cyl.AddCylinder(F4MeshModelTests.P(0.0, 0.0, 0.0), 0.5, 2.0, 8, 1, 0)
+        Testing.Assert.IsTrue(cyl.Faces.Count == 10 && cyl.VertexCount == 16 && F4MeshModelTests.Closed(cyl) && F4MeshModelTests.Outward(cyl, F4MeshModelTests.P(0.0, 1.0, 0.0)), "Zylinder: 8 Seiten, Deckel und Boden, geschlossen, Normalen nach aussen")
+        var sph = SparkMesh.MeshModel.CreateEmpty()
+        sph.AddSphere(F4MeshModelTests.P(0.0, 1.0, 0.0), 1.0, 8, 4, 1, 0)
+        Testing.Assert.IsTrue(sph.Faces.Count == 8 * 4 && sph.VertexCount == 2 + 8 * 3 && F4MeshModelTests.Closed(sph) && F4MeshModelTests.Outward(sph, F4MeshModelTests.P(0.0, 1.0, 0.0)), "Kugel: 8 x 4 (Dreiecke an den Polen), geschlossen, Normalen nach aussen")
+        var cube = SparkMesh.MeshModel.CreateDefault()
+        defined int hit = cube.Raycast(F4MeshModelTests.P(0.1, 5.0, 0.2), F4MeshModelTests.P(0.0, -1.0, 0.0))
+        Testing.Assert.IsTrue(hit >= 0 && cube.Normal(hit)[1] > 0.9 && Math.Abs(cube.HitDistance - 4.0) < 0.000000001, "Strahl von oben trifft den Deckel: " + hit + " " + cube.HitDistance)
+        hit = cube.Raycast(F4MeshModelTests.P(0.0, 0.5, 0.0), F4MeshModelTests.P(1.0, 0.0, 0.0))
+        Testing.Assert.IsTrue(hit >= 0 && cube.Normal(hit)[0] > 0.9 && Math.Abs(cube.HitDistance - 0.5) < 0.000000001, "Strahl von innen trifft die Rueckseite einer Flaeche (beide Seiten)")
+        Testing.Assert.IsTrue(cube.Raycast(F4MeshModelTests.P(3.0, 5.0, 3.0), F4MeshModelTests.P(0.0, -1.0, 0.0)) == -1 && cube.HitDistance < 0.0, "Strahl vorbei: nichts")
+    }
+
+    [Test "the model file forge makes of a mesh model: the house there and back (the sample of the repository), closed; F3D1 with the parts, a part per colour and a clip, the box of the house (5 checks)"]
+    undefined ModelFile() {
+        var text = F4MeshModelTests.House()
+        var house = SparkMesh.MeshModel.Parse(text)
+        Testing.Assert.IsTrue(house.ToJson() == text && house.Parts.Count == 2 && house.Animations.Count == 1, "Haus: Text hin und zurueck (Teile, Animation)")
+        // (the house is the sample of the repository, as the C# editor wrote it)
+        Testing.Assert.AreEqual(IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")), text, "Haus: Text hin und zurueck (Teile, Animation)")
+        Testing.Assert.IsTrue(F4MeshModelTests.Closed(house) && F4MeshModelTests.Outward(house, F4MeshModelTests.P(0.0, 0.6, 0.0)), "Haus: geschlossen, Normalen nach aussen")
+        var dir = F4Blocks.Folder("mesh-model-file")
+        var path = IO.Path.Combine(dir, "house.fmesh")
+        IO.File.WriteAllText(path, text)
+        var w = SparkShots.Make("mesh-model-file")
+        w.Begin(new string[0])
+        byte f3d[] = F4Blocks.Generated(w, path, text)
+        Testing.Assert.IsTrue(f3d.length > 40 && f3d[0] == 70 && F4BlocksModelTests.U16(f3d, 6) == 4 && F4BlocksModelTests.U16(f3d, 8) == 1,
+            "Modelldatei: F3D1, Teile body/roof und je Farbe ein Teil darunter (4), ein Clip: " + F4BlocksModelTests.U16(f3d, 6))
+        defined float minX = F4BlocksModelTests.F32(f3d, 12)
+        defined float minY = F4BlocksModelTests.F32(f3d, 16)
+        defined float maxY = F4BlocksModelTests.F32(f3d, 28)
+        Testing.Assert.IsTrue(Math.Abs(minX + 1.0) < 0.000001 && Math.Abs(minY) < 0.000001 && Math.Abs(maxY - 1.8) < 0.000001, "Modelldatei: die Box ist das Haus (x -1 .. 1, y 0 .. 1.8): " + minX + " " + minY + " " + maxY)
+        // (ModelConverter.IsModelSource/ConvertMesh of the C# forge: forge's generator takes .fmesh - the same bytes for the text read and written again)
+        Testing.Assert.IsTrue(F4Blocks.Same(f3d, F4Blocks.Generated(w, path, SparkMesh.MeshModel.Parse(text).ToJson())), "forge: ConvertFile nimmt .fmesh")
+    }
+
+    // ---- forge's converter of glTF on broken files ----
+
+    static string Base64Of(byte data[]) {
+        var abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        var s = new StringBuilder()
+        for (var i = 0; i < data.length; i = i + 3) {
+            defined int a = data[i]
+            defined int b = i + 1 < data.length ? data[i + 1] : 0
+            defined int c = i + 2 < data.length ? data[i + 2] : 0
+            s.Append(abc.Substring(a >> 2, 1))
+            s.Append(abc.Substring(((a & 3) << 4) | (b >> 4), 1))
+            s.Append(i + 1 < data.length ? abc.Substring(((b & 15) << 2) | (c >> 6), 1) : "=")
+            s.Append(i + 2 < data.length ? abc.Substring(c & 63, 1) : "=")
+        }
+        return s.ToString()
+    }
+
+    // a triangle: three corners (0, 0, 0), (1, 0, 0), (0, 1, 0) as floats in a data URI
+    static string Gltf(string view, string accessorOffset = "") {
+        var bin = new byte[36]
+        for (var i = 0; i < 36; i = i + 1) { bin[i] = 0 }
+        // (1.0f is 00 00 80 3F)
+        bin[14] = 0x80
+        bin[15] = 0x3F
+        bin[30] = 0x80
+        bin[31] = 0x3F
+        return "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"uri\":\"data:application/octet-stream;base64," + F4MeshModelTests.Base64Of(bin) + "\",\"byteLength\":36}],\"bufferViews\":[" + view + "],"
+            + "\"accessors\":[{\"bufferView\":0," + accessorOffset + "\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],"
+            + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"mesh\":0}]}"
+    }
+
+    static undefined U32(List<int> o, defined int v) {
+        o.Add(v & 255)
+        o.Add((v >> 8) & 255)
+        o.Add((v >> 16) & 255)
+        o.Add((v >> 24) & 255)
+    }
+
+    // a .glb: the header, then chunks (the length as given, the type, the bytes of the text)
+    static byte[] Glb(string json, defined int jsonLength, bool badChunk) {
+        var o = new List<int>()
+        F4MeshModelTests.U32(o, 0x46546C67)
+        F4MeshModelTests.U32(o, 2)
+        F4MeshModelTests.U32(o, 0)
+        F4MeshModelTests.U32(o, jsonLength)
+        F4MeshModelTests.U32(o, 0x4E4F534A)
+        byte text[] = IO.Utf8.GetBytes(json)
+        for (var i = 0; i < text.length; i = i + 1) { o.Add(text[i]) }
+        if (badChunk) {
+            // (-16 as the length of a chunk of an unknown type)
+            F4MeshModelTests.U32(o, 0xFFFFFFF0)
+            F4MeshModelTests.U32(o, 0x12345678)
+        }
+        var b = new byte[o.Count]
+        for (var i = 0; i < o.Count; i = i + 1) { b[i] = o[i]!byte }
+        return b
+    }
+
+    // what `forge model` says of a file: "no error", or its message; "no end" when it does not come back in 20 seconds
+    static string Error(SparkApp.MainWindow w, string file) {
+        var args = new List<string>()
+        args.Add("model")
+        args.Add(file)
+        args.Add("-o")
+        args.Add(file + ".f3d")
+        var job = new Spark.Services.Job(w.Services.ForgePath, args)
+        job.MergeError = true
+        if (!job.Start()) { return "no start: " + job.StartError }
+        if (!job.Wait(20000)) {
+            job.Kill()
+            return "no end"
+        }
+        if (job.ExitCode == 0) { return "no error" }
+        var text = job.Output.Trim()
+        // (forge names the file first: "<file>: <reason>")
+        var name = file + ": "
+        return text.StartsWith(name) ? text.Substring(name.Length) : text
+    }
+
+    [Test "forge's converter of glTF on broken files: each is an error with the reason (what forge model and a resource report), never a loop without end (5 checks)"]
+    undefined GltfErrors() {
+        var dir = F4Blocks.Folder("gltf-errors")
+        var w = SparkShots.Make("gltf-errors")
+        w.Begin(new string[0])
+        var good = F4MeshModelTests.Gltf("{\"buffer\":0,\"byteLength\":36}")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "ok.gltf"), good)
+        var ok = F4MeshModelTests.Error(w, IO.Path.Combine(dir, "ok.gltf"))
+        Testing.Assert.AreEqual("no error", ok, "glTF: das Dreieck selbst geht")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "buffer.gltf"), F4MeshModelTests.Gltf("{\"buffer\":5,\"byteLength\":36}"))
+        Testing.Assert.AreEqual("A buffer view names the buffer 5, which does not exist.", F4MeshModelTests.Error(w, IO.Path.Combine(dir, "buffer.gltf")), "glTF: ein Puffer-Index ausserhalb ist ein Fehler mit Grund")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "offset.gltf"), F4MeshModelTests.Gltf("{\"buffer\":0,\"byteLength\":36}", "\"byteOffset\":-8,"))
+        Testing.Assert.AreEqual("An accessor reaches before the start of its buffer.", F4MeshModelTests.Error(w, IO.Path.Combine(dir, "offset.gltf")), "glTF: ein negativer Offset eines Accessors ist ein Fehler mit Grund")
+        IO.File.WriteAllBytes(IO.Path.Combine(dir, "json.glb"), F4MeshModelTests.Glb("{\"a\": 1,", 8, false))
+        var e = F4MeshModelTests.Error(w, IO.Path.Combine(dir, "json.glb"))
+        Testing.Assert.IsTrue(e.StartsWith("Not glTF ("), "glb: kaputtes JSON ist wie bei .gltf \"Not glTF (...)\": " + e)
+        IO.File.WriteAllBytes(IO.Path.Combine(dir, "chunk.glb"), F4MeshModelTests.Glb(good, good.Length, true))
+        Testing.Assert.AreEqual("A chunk of the .glb file has a negative length.", F4MeshModelTests.Error(w, IO.Path.Combine(dir, "chunk.glb")), "glb: eine negative Laenge eines unbekannten Chunks endet mit einem Fehler")
+    }
+}

@@ -14,7 +14,23 @@
     "color": "Farbe",
     "zoom": "Zoom",
     "grid": "Raster",
-    "grid.tip": "Das Pixelraster zeigen"
+    "grid.tip": "Das Pixelraster zeigen",
+    "line": "Linie",
+    "rectangle": "Rechteck",
+    "filled": "Gefülltes Rechteck",
+    "size": "Größe",
+    "size.tip": "Die Größe des Bildes ändern",
+    "palette": "Palette",
+    "palette.tip": "Palettenfarben (256, eine durchsichtig) statt Truecolor"
   },
-  "status": "{width} × {height} Pixel, Zoom {zoom}×"
+  "status": "{width} × {height} Pixel, Zoom {zoom}×",
+  "kind": {
+    "palette": "Palettenfarben",
+    "truecolor": "Truecolor"
+  },
+  "size": {
+    "title": "Größe des Bildes",
+    "prompt": "Breite x Höhe in Pixeln:",
+    "bad": "Eine Größe ist Breite x Höhe, jede von 1 bis 4096 - etwa 64 x 48."
+  }
 }

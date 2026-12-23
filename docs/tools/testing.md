@@ -172,6 +172,22 @@ The processes underneath are suites of `forge conformance` (below): `ide` (`test
 
 The C# test program `fire.Testing` (`src/fire.Testing`: the checks of the C# spark and its libraries, with `FIRE_TESTS_ONLY`, `FIRE_TESTS_RESUME` and
 `FIRE_TESTS_SHARD`) went with the C# spark on 22.12.2026.
+Its checks that had no counterpart in fire were ported on 22.12.2026 (each keeps its German title as the message of its assertion; what the fire
+spark lacked was built with them):
+
+| C# checks | fire tests |
+| --- | --- |
+| `CompletionTests` | `CompletionTests` (services, against `forge serve`), `ContextWordTests` (`packages/ui.code/testing`) |
+| `ExplorerTests` (filter, `PathTo`, hidden entries) | `ExplorerTreeTests` (services), `ExplorerToolbarTests` (app) |
+| `GitSyncTests` | `GitSyncTests`, `PlanRefreshTests`, `TextDiffTests` (services), `DiskSyncTests` (app) |
+| `DebuggerTests.Plugin` | `DebugModulesTests` (services; Linux with gcc, skipped otherwise) |
+| `StartProjectTests` | `StartCleanTests` (services), `StartProjectTests` (app) |
+| `ImageTests` | `PixelCanvasTests` (app; the canvas of `tools/spark/ext/pixel`) |
+| `BlockModelTests`, `MeshModelTests` | `F4BlocksModelTests`, `F4MeshModelTests` (app; the model file through forge, glTF through `forge model`) |
+| `ForgeReportTests` | `ForgeReportTests` (services; the fake forge is a shell script: skipped on Windows), `ForgeOverlayTests` (app) |
+| `BackgroundCheckTests` (without the debounce, which `FakeServeTests.Debounce` checks) | `BackgroundCheckTests` (against the fake server), `EditLogTests`, `DeclarationShapeTests`, `CheckServeTests` (against `forge serve`) (services), `BackgroundCheckAppTests` (app) |
+
+`forge test <project> --filter <Class>` runs one of them (`--filter Class.Method,Other` several).
 
 ### The cases as files (`tests/cases`)
 

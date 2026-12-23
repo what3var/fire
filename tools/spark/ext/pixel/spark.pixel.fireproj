@@ -8,7 +8,7 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The pixel editor of spark: PNG, BMP and GIF pixel by pixel - pencil, eraser, fill, picker, a palette, zoom, a grid, its own undo; saved as PNG. Open With... on a picture (the image viewer opens them by default)."
+    "description": "The pixel editor of spark: PNG, BMP and GIF pixel by pixel - pencil, eraser, fill, picker, line, rectangle, a palette, zoom, a grid, a new size, palette colours or truecolor, its own undo; saved as PNG or BMP, as the file is. Open With... on a picture (the image viewer opens them by default)."
   },
   "spark": {
     "api": "1",

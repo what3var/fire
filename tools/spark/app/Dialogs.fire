@@ -434,7 +434,15 @@ namespace SparkApp {
             this.AddLabel(text)
             this.AddButton(I18n.Text("spark", "dialog.yes"), "yes")
             this.AddButton(I18n.Text("spark", "dialog.no"), "cancel")
+            // (a file changed on the disk under changes of the editor: the differences first - the question stays open)
+            if (purpose == "reload") { this.AddButton(I18n.Text("spark", "dialog.reload.diff"), "diff").ToolTip = I18n.Text("spark", "dialog.reload.diff.tip") }
             this.DefaultResult = "cancel"
+        }
+
+        public override bool Accept(string result) {
+            if (result != "diff") { return true }
+            this.Bench.ShowReloadDiff(this.Path)
+            return false
         }
 
         public override undefined Closed(string result) {

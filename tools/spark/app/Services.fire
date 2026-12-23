@@ -55,10 +55,16 @@ namespace SparkApp {
             this.Serve.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.Check = new Spark.Services.BackgroundCheck(this.Serve)
             this.Check.Delay = 250
+            // (the projects are checked again when what the other files see of a document changed - FireLanguage.Delivered -, not at every key)
+            this.Check.ProjectOnChange = false
             this.Check.OnResult = func (Spark.Services.DocumentDiagnostics d) on this => { this.bench.FireLanguage.Delivered(d) }
             this.Check.OnProject = func (Spark.Services.ProjectCheck p) on this => { this.bench.Explorer.ProjectChecked(p) }
+            // (an analysis that failed shows nothing: what was shown stays; the trace says why)
+            this.Check.OnFailed = func (Spark.Services.DocumentDiagnostics d) on this => { Spark.Services.SparkTrace.Mark("the analysis of " + d.Path + " failed: " + d.ErrorCode + " " + d.ErrorMessage) }
             this.Plans = new Spark.Services.PlanClient()
             this.Plans.ForgePath = this.ForgePath
+            // a file that is not open was written by another program: the check of the projects reads it again
+            this.Plans.OnSource = func (string path) on this => { if (!this.bench.IsOpenPath(path)) { this.Check.ProjectChanged() } }
             this.Plans.OnPlan = func (Spark.Services.SolutionPlan p) on this => { this.bench.Explorer.PlanLoaded(p) }
             this.Plans.OnError = func (string why) on this => { this.bench.Explorer.PlanFailed(why) }
             this.Run = new Spark.Services.RunClient()

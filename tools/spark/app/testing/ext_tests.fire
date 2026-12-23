@@ -219,7 +219,9 @@ class ExtTests {
         var fb = new Framebuffer(3, 2)
         var r = new Renderer(fb)
         r.ClearTo(0xFFFFFFFF)
-        r.SetPixel(0, 0, 0xFFFF0000)
+        // (a colour of the renderer is r + g*256 + b*65536 + a*16777216: 0xFF0000FF is red. 0xFFFF0000 stood here - blue - while the pixel editor read the
+        // bytes of a pixel the wrong way round and so took it for red.)
+        r.SetPixel(0, 0, 0xFF0000FF)
         var path = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", name)
         IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
         IO.File.WriteAllBytes(path, fb.ToPng())
@@ -306,8 +308,9 @@ class ExtTests {
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false), w.statusText.Text)
         var again = Framebuffer.FromImage(IO.File.ReadAllBytes(png), 0)
         var rd = new Renderer(again)
-        Testing.Assert.AreEqual(0xFF3F48CC, rd.GetPixel(1, 1) & 0xFFFFFFFF)
-        Testing.Assert.AreEqual(0xFF22B14C, rd.GetPixel(2, 0) & 0xFFFFFFFF)
+        // (the colours of the renderer have red in the low byte: #3F48CC is 0xFFCC483F there, #22B14C is 0xFF4CB122)
+        Testing.Assert.AreEqual(0xFFCC483F, rd.GetPixel(1, 1) & 0xFFFFFFFF)
+        Testing.Assert.AreEqual(0xFF4CB122, rd.GetPixel(2, 0) & 0xFFFFFFFF)
     }
 
     // The symbols of a toolbar: every tool that names one has it in spark's icon font (Assets/spark-icons.ttf) - none falls back to drawn lines

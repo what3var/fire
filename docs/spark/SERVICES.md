@@ -76,11 +76,34 @@ stays down (`LastError`: "... not started again").
 
 The planning of the analyses while the user types (C# `BackgroundCheck`/`DiagnosticsJob`): `Changed(path)` (after `serve.Change`) or `Type(path,
 text)` (both), `Forget(path)`, `Delay` (300 ms of calm), `Active` (its document first; otherwise the one changed last), `OnResult(DocumentDiagnostics)`
-(`Stale` when the text changed meanwhile; an older result never follows a newer one), `ProjectFile`/`ProjectName`/`ProjectDelay` (1.5 s) and
-`OnProject(ProjectCheck)` for the check of the whole project. One analysis at a time; a change while one is on its way **cancels it on the server**
-(`Cancels` counts), a change during a project check cancels that and plans it anew. `Time` takes a `FakeClock` (the tests move the time themselves).
+(`Stale` when the text changed meanwhile; an older result never follows a newer one; `DeliverSuperseded = false` drops a stale one),
+`OnFailed(DocumentDiagnostics)` (an analysis that failed, with `ErrorCode` and `ErrorMessage` - nothing of it is a result),
+`ProjectFile`/`ProjectNames`/`ProjectDelay` (1.5 s) and `OnProject(ProjectCheck)` for the check of the whole project - with `ProjectNames` every
+named project of the solution `ProjectFile`, one after the other (`OnProjectRound` before the first of a round). One analysis at a time (the C#
+`CheckGate`): the active document, then the other documents (the one changed last first), then the projects - a check of a project waits while an
+analysis of a document is due or on its way; `Waiting` counts what waits for its turn. A change while an analysis is on its way **cancels it on
+the server** (`Cancels` counts), a change during a project check cancels that and plans the round anew - with `ProjectOnChange = false` only
+`ProjectChanged()` does, which the frame calls when a declaration changed, a document was opened or closed, or `PlanClient.OnSource` named a
+file that another program wrote. `Time` takes a `FakeClock` (the tests move
+the time themselves).
 The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, after its `Debounce`): the frame uses one of the two ways per document
 (the C# spark used `diagnose` from its own check; `OnDiagnostics` costs nothing extra).
+
+## EditLog, DeclarationShape (`31_editlog.fire`, `32_shape.fire`)
+
+`EditLog` keeps the changes of a document since some version, to carry places of an older text into the current one: `Add(TextEdit.Of(oldText,
+offset, removed, inserted))` at every change, `Version`, `CanMap(version)`, `MapOffset(offset, version)` and `MapPlace(line, column, version)` (a
+`TextPlace`; lines and columns from 1, without the text - `TextEdit.Of` knows the lines of the change). A place inside removed text goes to where
+the removal was, text inserted exactly at a place comes after it; `Touch()` is a version without a change, `Reset()` forgets everything (the text
+was replaced as a whole: older places cannot be carried), only the last `Capacity` (4096) changes are kept. `EditLog.ShiftInPlace(starts, lengths,
+edit)` and `Shift` move sorted ranges through one change. The frame carries the findings of a `Stale` result with it (`Language.fire`).
+
+`DeclarationShape.Of(text)` is what the other files of a program can see of a file: its tokens (`Tokens(text)`: no comments, no blanks) without the
+bodies of its functions - a block right after the `)` of a parameter list or of a statement's condition, not after `new()`. A change inside a body
+or a comment leaves the shape; a declaration, a signature, a field, an `#import` changes it; `undefined` when the text cannot be read as tokens
+right now (an open string; the caller keeps the shape it knew). The frame asks for it once per pause, when the result of the text as it is
+arrives, and plans the check of the projects only when it changed (`BackgroundCheck.ProjectOnChange = false`): typing in the body of a function
+cannot change the findings of the files that are not open.
 
 ## PlanClient, SolutionPlan, Templates (`40_plan.fire`, `45_templates.fire`)
 

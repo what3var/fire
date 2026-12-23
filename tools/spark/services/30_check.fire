@@ -1,7 +1,8 @@
 // The background check of the editor (ROADMAP_IDE F1 "Hintergrundprüfung", the C# spark's BackgroundCheck/DiagnosticsJob): while the user types, the
 // analysis of a document waits until the typing pauses (the debounce), the newest change wins, an analysis that a newer change made outdated is cancelled
 // on the server when it has not started yet, and a result never overwrites a newer one. The check of the whole project (checkProject, on the server's
-// own thread) runs after a longer pause and is cancelled by the next change.
+// own thread) runs after a longer pause and is cancelled by the next change. One analysis at a time (the C# spark's CheckGate): the active document
+// first, then the other open documents, then the checks of the projects - every project of the solution, one after the other.
 namespace Spark.Services {
     // (the state of one document)
     class CheckEntry {
@@ -25,8 +26,10 @@ namespace Spark.Services {
     ///     ... on every key: serve.Change(path, text); check.Changed(path)   (or check.Type(path, text), which does both)
     ///     ... Pump() from the loop (or dispatcher.Add(check))
     ///
-    /// One analysis at a time (the server answers in order anyway): the active document first, then the one changed last. With `ProjectFile` set, the
-    /// whole project is checked `ProjectDelay` ms after the last change (OnProject); a change while that check runs cancels it and plans it again.</summary>
+    /// One analysis at a time (the server answers in order anyway): the active document first, then the one changed last, then the projects. With
+    /// `ProjectFile` set, the whole project is checked `ProjectDelay` ms after the last change (OnProject) - with `ProjectNames` each of these projects
+    /// of the solution, one after the other; a change while such a check runs cancels it and plans the round again. A check of a project waits while
+    /// an analysis of a document is due or on its way.</summary>
     class BackgroundCheck : IPumped {
         /// The pause after the last change before the analysis (ms).
         public int Delay = 300
@@ -34,13 +37,25 @@ namespace Spark.Services {
         public int ProjectDelay = 1500
         /// The project (or solution) to check in the background (undefined: none); `ProjectName` a project of a solution.
         public string ProjectFile = undefined
-        string ProjectName = undefined
+        /// The projects of the solution `ProjectFile` to check, by their names, in this order (empty: the project itself, of a solution its startup
+        /// project).
+        public List<string> ProjectNames
+        /// false: a result of a text that changed while its analysis ran is dropped (true: delivered with Stale - errors of a moment ago are
+        /// better than none).
+        public bool DeliverSuperseded = true
+        /// false: a change of a document plans no check of the projects - who uses the check calls ProjectChanged() when what the other files see
+        /// of the document changed (DeclarationShape): a change inside a function cannot change the findings of the files that are not open.
+        public bool ProjectOnChange = true
         /// The document the user types in: its analysis goes first.
         public string Active = undefined
         /// The result of an analysis: Stale when the document changed while it ran (the errors of the text of a moment ago - better than none).
         public undefined lambda<DocumentDiagnostics> OnResult
         /// The result of a project check (only one that was not cancelled).
         public undefined lambda<ProjectCheck> OnProject
+        /// An analysis that failed (not one that was cancelled): its ErrorCode and ErrorMessage. Nothing of it is delivered as a result.
+        public undefined lambda<DocumentDiagnostics> OnFailed
+        /// A round of project checks begins (before the first OnProject of the round).
+        public undefined lambda OnProjectRound
         /// The clock of the debounce (tests: a FakeClock).
         public Clock Time
 
@@ -50,6 +65,8 @@ namespace Spark.Services {
         private int projectDue = 0
         private int projectInFlight = -1
         private bool projectAgain = false
+        // the project of the round that is checked next (an index of ProjectNames; -1: no round runs)
+        private int projectNext = -1
         private int analyses = 0
         private int cancels = 0
 
@@ -57,16 +74,32 @@ namespace Spark.Services {
             this.serve = serve
             this.Time = new Clock()
             this.entries = new Dictionary<string, CheckEntry>(Owns.Values)
+            this.ProjectNames = new List<string>()
         }
 
         /// How many analyses were asked of the server, how many outdated requests were cancelled (the tests, a log).
         public int Analyses { get { return this.analyses } }
         public int Cancels { get { return this.cancels } }
 
+        /// How many analyses wait for their turn right now: the documents whose pause is over, and the check of the projects when it is due (a
+        /// round that runs: the projects that are left).
+        public int Waiting {
+            get {
+                var now = this.Time.Now()
+                var n = 0
+                foreach (pair in this.entries) { if (pair.Value.Due > 0 && now >= pair.Value.Due) { n = n + 1 } }
+                if (this.projectNext >= 0) { n = n + (this.RoundSize() - this.projectNext) }
+                else if (this.projectDue > 0 && now >= this.projectDue) { n = n + this.RoundSize() }
+                return n
+            }
+        }
+
+        private int RoundSize() { return this.ProjectNames.Count > 0 ? this.ProjectNames.Count : 1 }
+
         /// Whether something is scheduled or on its way.
         public bool IsBusy {
             get {
-                if (this.projectDue > 0 || this.projectInFlight >= 0) { return true }
+                if (this.projectDue > 0 || this.projectInFlight >= 0 || this.projectNext >= 0) { return true }
                 foreach (pair in this.entries) { if (pair.Value.Due > 0 || pair.Value.InFlight >= 0) { return true } }
                 return false
             }
@@ -87,7 +120,7 @@ namespace Spark.Services {
                 this.serve.Cancel(entry.InFlight)
                 this.cancels = this.cancels + 1
             }
-            this.ProjectChanged()
+            if (this.ProjectOnChange) { this.ProjectChanged() }
         }
 
         /// Sends the new text to the server and plans the analysis (ServeClient.Change + Changed); opens the document when it is not open.
@@ -108,6 +141,8 @@ namespace Spark.Services {
         public undefined ProjectChanged() {
             if (this.ProjectFile == undefined || this.ProjectDelay <= 0) { return }
             this.projectDue = this.Time.Now() + this.ProjectDelay
+            // (a round that runs ends here: it begins again after the pause)
+            this.projectNext = -1
             if (this.projectInFlight >= 0) {
                 this.serve.Cancel(this.projectInFlight)
                 this.cancels = this.cancels + 1
@@ -134,11 +169,23 @@ namespace Spark.Services {
                     }
                 }
             }
-            if (this.projectDue > 0 && now >= this.projectDue && this.projectInFlight < 0) {
-                this.projectDue = 0
-                this.projectAgain = false
-                this.projectInFlight = this.serve.CheckProject(this.ProjectFile, func (ProjectCheck p) on this => { ProjectArrived(p) }, this.ProjectName)
-                sent = true
+            // the projects come last: not while an analysis of a document is on its way or due
+            if (this.projectInFlight < 0 && !sent && !this.AnyInFlight() && this.NextDue(now) == undefined) {
+                if (this.projectNext < 0 && this.projectDue > 0 && now >= this.projectDue) {
+                    this.projectDue = 0
+                    this.projectNext = 0
+                    if (this.OnProjectRound != undefined) { this.OnProjectRound() }
+                }
+                if (this.projectNext >= 0 && this.ProjectFile != undefined) {
+                    string name = this.projectNext < this.ProjectNames.Count ? this.ProjectNames[this.projectNext] : undefined
+                    this.projectNext = this.projectNext + 1
+                    if (this.projectNext >= this.RoundSize()) { this.projectNext = -1 }
+                    this.projectAgain = false
+                    this.projectInFlight = this.serve.CheckProject(this.ProjectFile, func (ProjectCheck p) on this => { ProjectArrived(p) }, name)
+                    sent = true
+                } else if (this.projectNext >= 0) {
+                    this.projectNext = -1
+                }
             }
             return sent
         }
@@ -166,11 +213,15 @@ namespace Spark.Services {
             var e = this.entries[d.Path]
             if (e.InFlight != d.Id) { return }
             e.InFlight = -1
-            if (!d.Ok) { return }
+            if (!d.Ok) {
+                if (d.ErrorCode != "cancelled" && this.OnFailed != undefined) { this.OnFailed(d) }
+                return
+            }
             if (d.Version <= e.Delivered) { return }
-            e.Delivered = d.Version
             var current = this.serve.VersionOf(d.Path)
             d.Stale = current != undefined && d.Version < current
+            if (d.Stale && !this.DeliverSuperseded) { return }
+            e.Delivered = d.Version
             if (this.OnResult != undefined) { this.OnResult(d) }
         }
 

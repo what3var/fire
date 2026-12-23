@@ -1,0 +1,43 @@
+// The colours of the contextual words is, of, from, under, alive, where: words where they mean something, names elsewhere - the rule of the completion
+// (forge serve). Ported from the C# test program (fire.Testing/CompletionTests.cs, commit 82101ed8).
+#import "testing"
+
+class ContextWordTests {
+    /// The words of `line` in the colour of a keyword, as "word@column", separated by spaces.
+    static string Keywords(string line) {
+        var lexer = new UI.Code.FireLexer()
+        var spans = new UI.Code.Spans()
+        lexer.Lex(line, 0, spans)
+        var found = new List<string>()
+        for (var i = 0; i < spans.Count; i++) {
+            if (spans.Kind[i] != 1) { continue }
+            // (keywords side by side are one span: split it at the spaces)
+            var text = line.Substring(spans.Start[i], spans.Length[i])
+            var at = 0
+            foreach (word in text.Split(" ")) {
+                if (word != "") { found.Add(word + "@" + (spans.Start[i] + at)) }
+                at = at + word.Length + 1
+            }
+        }
+        return " ".Join(found)
+    }
+
+    [Test "Syntaxfarben: is, of, from, where nur als Woerter, wo sie etwas bedeuten (Namen sonst)"]
+    undefined Colours() {
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("string where = \"x\""))
+        Testing.Assert.AreEqual("is@16 of@19", ContextWordTests.Keywords("bool is = where is of string"))
+        Testing.Assert.AreEqual("class@0 where@13 is@21 of@24", ContextWordTests.Keywords("class Box<T> where T is of A { }"))
+        Testing.Assert.AreEqual("coerce@0 from@7", ContextWordTests.Keywords("coerce from m => 0.3048"))
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("string from = where"))
+    }
+
+    [Test "the other forms after is: in, from, under, alive; a call named of(...) and a field x.is stay names"]
+    undefined Forms() {
+        Testing.Assert.AreEqual("is@2 in@5", ContextWordTests.Keywords("a is in \"m\""))
+        Testing.Assert.AreEqual("is@2 from@5", ContextWordTests.Keywords("a is from o"))
+        Testing.Assert.AreEqual("is@2 under@5", ContextWordTests.Keywords("a is under o"))
+        Testing.Assert.AreEqual("if@0 is@6 alive@9", ContextWordTests.Keywords("if (a is alive) { }"))
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("of(under, alive)"))
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("x.is = from + of"))
+    }
+}

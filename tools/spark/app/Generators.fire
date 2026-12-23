@@ -126,12 +126,26 @@ namespace SparkApp {
         }
 
         // Each cycle of spark: the active document, when the text editor shows a file a generator of a package takes.
+        string ofFile = ""
+        string ofProject = ""
+        defined int ofChanges = -1
+        defined int ofAt = 0
+
         public undefined Poll() {
             var active = this.bench.ActiveDocument
             if (active == undefined || !(active.Editor is of TextEditor) || active.Doc.Path == "") { return }
             var file = active.Doc.Path
             if (this.bench.Host.Forge == undefined || !this.bench.Host.Forge.Available) { return }
-            var project = SparkApp.Generators.ProjectOf(file)
+            // (the project file is looked for in the folders once per file, again when a folder of the open documents changed and every two seconds -
+            // not in every cycle: a folder with thousands of files would make every cycle slow)
+            var now = SparkApp.Generators.Now()
+            if (file != this.ofFile || this.bench.ProjectChanges != this.ofChanges || now - this.ofAt >= 2000) {
+                this.ofFile = file
+                this.ofChanges = this.bench.ProjectChanges
+                this.ofAt = now
+                this.ofProject = SparkApp.Generators.ProjectOf(file)
+            }
+            var project = this.ofProject
             if (this.State == "" || project != this.Project) {
                 this.Load(project)
                 return

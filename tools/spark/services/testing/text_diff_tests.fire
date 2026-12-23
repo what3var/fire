@@ -1,0 +1,51 @@
+// The differences of two texts as a unified diff (72_textdiff.fire). Ported from the C# test program (fire.Testing/GitSyncTests.cs, TextDiffChecks,
+// commit 82101ed8): every check keeps its German title as the message.
+#import "testing"
+
+class TextDiffTests {
+    static defined int Count(string text, string start, string not = undefined) {
+        defined int n = 0
+        foreach (l in text.Split("\n")) { if (l.StartsWith(start) && (not == undefined || !l.StartsWith(not))) { n = n + 1 } }
+        return n
+    }
+
+    [Test "TextDiff: equal texts, one changed line, appended lines, from an empty file, far changes as hunks of their own, the shortest script (6 checks)"]
+    undefined Unified() {
+        Testing.Assert.IsTrue(Spark.Services.TextDiff.Unified("a\nb\n", "a\r\nb\r\n") == "" && Spark.Services.TextDiff.Unified("", "") == "",
+            "TextDiff: gleiche Texte (auch \\r\\n gegen \\n) ergeben nichts")
+        var one = Spark.Services.TextDiff.Unified("a\nb\nc\n", "a\nB\nc\n", "old", "new")
+        Testing.Assert.AreEqual("--- old\n+++ new\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n", one, "TextDiff: eine geaenderte Zeile mit Kopf und Hunk")
+        var added = Spark.Services.TextDiff.Unified("x\n", "x\ny\nz\n")
+        Testing.Assert.IsTrue(added.Contains("@@ -1,1 +1,3 @@") && added.Contains("+y\n+z\n") && !added.Contains("-x"), "TextDiff: angehaengte Zeilen: " + added)
+        var fromEmpty = Spark.Services.TextDiff.Unified("", "new\n")
+        Testing.Assert.IsTrue(fromEmpty.Contains("@@ -0,0 +1,1 @@") && fromEmpty.Contains("+new"), "TextDiff: aus einer leeren Datei: " + fromEmpty)
+        var lines = new List<string>()
+        var changed = new List<string>()
+        for (var i = 1; i <= 40; i = i + 1) {
+            lines.Add("line " + i)
+            changed.Add("line " + i)
+        }
+        changed[2] = "LINE 3"
+        changed[35] = "LINE 36"
+        changed.Insert(20, "inserted")
+        var far = Spark.Services.TextDiff.Unified("\n".Join(lines), "\n".Join(changed))
+        Testing.Assert.IsTrue(TextDiffTests.Count(far, "@@") == 3 && far.Contains("-line 3\n+LINE 3") && far.Contains("+inserted") && far.Contains("-line 36\n+LINE 36") && !far.Contains(" line 10\n"),
+            "TextDiff: weit auseinander liegende Aenderungen sind getrennte Hunks mit 3 Zeilen Kontext: " + far)
+        var swapped = Spark.Services.TextDiff.Unified("a\nb\nc\nd\n", "d\nc\nb\na\n")
+        Testing.Assert.IsTrue(TextDiffTests.Count(swapped, "-", "---") == 3 && TextDiffTests.Count(swapped, "+", "+++") == 3, "TextDiff: das kuerzeste Editierskript (vertauschte Zeilen): " + swapped)
+    }
+
+    [Test "a long text with one change in the middle is compared quickly (the same start and end are taken off first)"]
+    undefined Long() {
+        var a = new StringBuilder()
+        var b = new StringBuilder()
+        for (var i = 0; i < 20000; i = i + 1) {
+            a.Append("line " + i + "\n")
+            b.Append(i == 10000 ? "changed\n" : "line " + i + "\n")
+        }
+        var t = Spark.Services.Clock.Ticks()
+        var diff = Spark.Services.TextDiff.Unified(a.ToString(), b.ToString())
+        Testing.Assert.IsTrue(diff.Contains("@@ -9998,7 +9998,7 @@\n line 9997\n") && diff.Contains("-line 10000\n+changed\n"), diff)
+        Testing.Assert.IsTrue(Spark.Services.Clock.Ticks() - t < 5000, "took " + (Spark.Services.Clock.Ticks() - t) + " ms")
+    }
+}

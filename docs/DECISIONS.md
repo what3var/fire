@@ -329,6 +329,74 @@ sie folgen jetzt dem Datenträger, und spark nimmt die Diagnosen an, die der Ser
 tests/ide/serve-project-generated, -resource, -defines, -include, -disk und tests/ide/serve-check-own-prelude. Offen: der Build nennt bei Warnungen
 keine Datei, und die Warnungen in erzeugten Skripten (47 in `fire-ui`) zeigt nur der Build.
 
+**Umgesetzt (Prüfungen von spark, 22.12.2026):** Die Bereiche 1, 2, 4, 5, 6, 7, 8 und 9 von `fire.Testing` (Stand `82101ed8`) sind als
+fire-Tests portiert; jede Prüfung trägt ihren deutschen Titel als Meldung ihrer Zusicherung. Zum Vorgehen die Vorgabe des Besitzers
+(wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht,
+sollten wir es evtl nochmal absprechen."** Was dem fire-spark hinter einer Prüfung fehlte, ist deshalb gebaut, und Abweichungen, die Fehler
+waren, sind behoben. Je Bereich (C#-Prüfungen → fire-Tests; gebaut; gefundene Fehler):
+
+* **6 Vervollständigung** (64 → `CompletionTests`, 8 Tests der Services gegen `forge serve`, und `ContextWordTests`, 2 Tests von `ui.code`):
+  gebaut die Färbung der Kontextwörter (`is`, `of`, `from`, `under`, `alive`, `where` nur dort, wo sie Wörter sind); Fehler: die Felder von
+  `ServeFile` waren nicht `public` (die Includes eines Dokuments warfen).
+* **2 Explorer** (24 zu Filter, `PathTo` und verborgenen Einträgen → `ExplorerTreeTests`, 5 Tests, und `ExplorerToolbarTests`, 3 Tests):
+  gebaut das Filterfeld, *Sync with Active Document* und *Show All Files* samt `ExplorerTree` in den Services. Die übrigen Prüfungen der Datei
+  (Ordner der Projekte) gehören zum Plan von forge und haben dort ihre Tests.
+* **4 Git-Abgleich** (75 → `GitSyncTests` 3, `PlanRefreshTests` 3, `TextDiffTests` 2 Tests der Services, `DiskSyncTests` 8 Tests der
+  Fenster): gebaut `TextDiff` und *Show Diff* in der Rückfrage nach einer Änderung auf der Platte, die Dateien eines neuen Ordners (*Show
+  Files* im Git-Fenster), die Ablehnung von *Ignore* außerhalb des Repositorys, im `PlanClient` die Obergrenze des Wartens (`MaxDelay`), das
+  Anhalten, solange git arbeitet (`Hold`), und der langsame Takt großer Solutions. Fehler: ein Dokument blieb als geändert markiert, wenn
+  seine Datei unverändert zurückkam; nach einem Pull wurde der Plan zweimal geladen; `Generators.Poll` durchsuchte in jedem Zyklus bis zu
+  sechs Ordner (200 ms je Zyklus bei 20000 Dateien). Zwei Prüfungen haben kein Gegenstück (die Option von libgit2, neue Ordner nicht
+  zusammenzufassen: `git status` fasst immer zusammen).
+* **7 Startprojekt** (30 → `StartCleanTests`, 4 Tests der Services, und `StartProjectTests`, 3 Tests der Fenster): gebaut `StartTarget`
+  und `ProjectClean`. Fehler: mit offener Solution startete auch ein loses Skript das Startprojekt (anders als dokumentiert); *Remove from
+  Solution* ließ `startup` stehen; *Clean* löschte `bin/` und `obj/` ohne Blick hinein, und `IO.Directory.Delete` leerte über einen
+  Link das Ziel des Links (jetzt geht nur der Link; Datenverlust).
+* **1 Bilder** (25 → `PixelCanvasTests`, 3 Tests der Fenster): gebaut die Leinwand von `spark.pixel`
+  (`PixelImage`, `ImageCodec`, `PixelCanvas`) mit Linie, Rechteck, gefülltem Rechteck, neuer Größe, Palette oder Echtfarbe, je ein
+  Undo-Schritt. Fehler: der Editor vertauschte Rot und Blau, schrieb PNG-Bytes in eine `.bmp` und verlor die Palette eines Bildes.
+* **8 Block- und Mesh-Modell** (38 und 44 → `F4BlocksModelTests`, 5 Tests, und `F4MeshModelTests`, 6 Tests; die Modelldatei über
+  forge, glTF über `forge model`): gebaut im Mesh-Modell die Operationen auf Ecken und Kanten (`Edges`, `SplitEdge`, `SplitFace`,
+  `DeleteVertices`, `DeleteEdges`, `Weld`, `Merge`, `FaceFromVertices`, `RemoveColor`, `RemovePart`, Spiegeln ohne Kopie, die Entfernung
+  eines Strahls), im Block-Modell `VisibleFaceCount`. Fehler: die Pose eines Teils ohne Schlüssel enthielt undefinierte Zahlen, und
+  `PoseMatrices` verlor seine Matrizen. Offen: der CAD-Editor hat noch keinen Ecken- und Kantenmodus, der diese Operationen anbietet.
+* **9 forge-Bericht** (33 → `ForgeReportTests`, 4 Tests der Services, und `ForgeOverlayTests`, 1 Test der Fenster): gebaut
+  `BuildResult.Ended` und `Projects`, `CancelGrace`, SIGTERM zusätzlich zur Zeile `cancel`; `Process.KillTree` beendet unter Linux auch die
+  Kinder, die `/proc` nennt. Fehler: ein Build, dessen forge nicht startet, endete nie; ein nach der Frist getötetes Skript ließ seine
+  Werkzeuge zurück, die die Pipes offen hielten (der Build endete nie); Felder von `ForgeEvent` und `Diagnostic.Project` waren nicht
+  `public`. Die Prüfung des Schreibers (`LogBlock`) gehört zu forge (`native/forge/tools/report.c`).
+* **5 Plugin debuggen** (23, davon zehn nur für den Fall, dass ein Build oder eine Sitzung scheitert → `DebugModulesTests`, 3 Tests der Services; Linux mit gcc): ein echtes Plugin nativ und in der VM, eine
+  statische Bibliothek, Profil und Pause; nichts fehlte.
+
+Zum Absprechen bleiben: die Kopien für `--overlay` werden vor dem nächsten Build und beim Schließen gelöscht (im C#-spark gleich nach dem
+Build); eine gelöschte Solution bleibt mit ihrer Meldung im Explorer stehen (im C#-spark wurde sie geschlossen); `KillTree` über `/proc`
+gibt es nur unter Linux.
+
+**Umgesetzt (Hintergrundprüfung von spark, Bereich 3, 23.12.2026):** `BackgroundCheckTests` (66 Prüfungen; das Entprellen, 4 davon, prüft
+`FakeServeTests.Debounce` bereits und ist nicht ein zweites Mal getestet) ist portiert: `BackgroundCheckTests` (6 Tests gegen den
+nachgestellten Server), `EditLogTests` (3), `DeclarationShapeTests` (2), `CheckServeTests` (4 gegen `forge serve`) in den Services und
+`BackgroundCheckAppTests` (3) im Fenster. Gebaut, weil es dem fire-spark fehlte:
+
+* **Reihenfolge der Analysen** (`CheckGate`): die Prüfung der Projekte wartet, solange eine Analyse eines Dokuments fällig oder unterwegs ist
+  (vorher lief sie daneben); `Waiting` zählt, was wartet.
+* **Jedes Projekt einer Solution** wird im Hintergrund geprüft, über die Solution und mit seinem Namen (`ProjectNames`); vorher nur das
+  Startprojekt, die Fehler nicht geöffneter Dateien der anderen Projekte standen nicht in der Fehlerliste. Das Ergebnis eines Projekts ersetzt
+  nur, was dieses Projekt vorher meldete; Probleme des Plans stehen bei der Projektdatei des Projekts.
+* **Schließen eines Dokuments** startet die Prüfung der Projekte neu (vorher verschwanden die Fehler der geschlossenen Datei bis zur nächsten
+  Änderung).
+* **`EditLog`**: ein Ergebnis für den Text von eben wird dort gezeigt, wo sein Text jetzt steht (Zeilen und Spalten durch die Änderungen
+  getragen); nach einem Neustart des Servers wird es verworfen.
+* **`DeclarationShape`**: die Projekte werden nur neu geprüft, wenn sich geändert hat, was die anderen Dateien von einem Dokument sehen
+  (Deklaration, Signatur, Feld, `#import`) - Tippen in einem Funktionsrumpf prüft kein Projekt mehr (vorher nach jeder Pause das
+  Startprojekt). Eine Datei, die ein anderes Programm schreibt und die nicht offen ist, startet die Prüfung der Projekte ebenfalls
+  (`PlanClient.OnSource`).
+* `OnFailed` (eine gescheiterte Analyse wird gemeldet, nicht als Ergebnis geliefert) und `DeliverSuperseded`.
+
+Offen, weil es `native/forge` betrifft: die Anfrage `diagnose`, mit der spark seine Analysen holt, fragt die gemerkten Ergebnisse des Servers
+nicht ab (nur die vom Server selbst geschickten Diagnosen tun es); die anderen offenen Dokumente analysiert der Server nach jeder Änderung
+selbst neu, auch nach einer in einem Funktionsrumpf - dieselbe Regel wie `DeclarationShape` könnte ihm das sparen. Nicht portiert: die beiden Prüfungen von `FileTexts` (das Lesen der Dateien liegt beim Server) und die Prüfung
+gegen sparks eigene `#if`-Regel (es gibt sie nicht mehr: der Server entscheidet für jede Konfiguration).
+
 ### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
 
 **Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`

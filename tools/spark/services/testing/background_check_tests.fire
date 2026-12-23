@@ -1,0 +1,744 @@
+// How spark checks the documents in the background while the user types (docs/tools/spark.md, "Live errors"), ported from the C# test program
+// (src/fire.Testing/BackgroundCheckTests.cs; the debounce is in FakeServeTests.Debounce and not tested a second time): the cancellation of
+// BackgroundCheck, results that are older than the text, failures, the order of the analyses (the C# CheckGate), the places carried through the
+// changes of the text (EditLog), what the other files see of a file (DeclarationShape), the analyses forge serve remembers, the checks of whole
+// projects, of generators and the lines `#if` leaves out. The assertion messages are the titles of the C# checks.
+#import "testing"
+#import "process"
+#import "filesystem"
+#import "json"
+
+// what the check of the projects delivered
+class CheckLog {
+    public List<string> Log
+    public List<Spark.Services.Diagnostic> All
+    construct() {
+        this.Log = new List<string>()
+        this.All = new List<Spark.Services.Diagnostic>(Owns.Values)
+    }
+}
+
+class BackgroundCheckTests {
+    static string Versioned() { return "reply diagnose {\"version\":$version$,\"items\":[]}\n" }
+
+    static Spark.Services.BackgroundCheck Check(Spark.Services.ServeClient s, Spark.Services.FakeClock clock, Got got) {
+        var check = new Spark.Services.BackgroundCheck(s)
+        check.Time = clock
+        check.Delay = 400
+        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { Log.Add(d.Path + " " + d.Version + (d.Stale ? " stale" : "")) }
+        return check
+    }
+
+    // a round trip: every answer that waited in the fake for the next message is out and read
+    static undefined RoundTrip(Spark.Services.ServeClient s) {
+        s.Request("ping", undefined)
+        FakeServe.Settle(s)
+    }
+
+    [Test "cancel: a newer request cancels the check that runs, which delivers nothing; nothing of a closed document runs"]
+    undefined Cancellation() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "silent-once diagnose\n" + BackgroundCheckTests.Versioned())
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        check.Type("/c.fire", "old")
+        clock.Advance(400)
+        Testing.Assert.IsTrue(check.Pump() && check.Analyses == 1, "cancel: the first check runs")
+        check.Type("/c.fire", "new")
+        BackgroundCheckTests.RoundTrip(s)
+        Testing.Assert.IsTrue(check.Cancels == 1 && FakeServe.Count(FakeServe.Log(dir), "\"method\":\"cancel\"") == 1, "cancel: a newer request cancels the running check")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual("/c.fire 2", "|".Join(got.Log), "cancel: the cancelled check delivers nothing, the newer one its result")
+        // Forget: the requests made so far deliver nothing (the document was closed)
+        check.Type("/c.fire", "closed")
+        check.Forget("/c.fire")
+        clock.Advance(400)
+        Testing.Assert.IsFalse(check.Pump())
+        BackgroundCheckTests.RoundTrip(s)
+        Testing.Assert.IsTrue(check.Analyses == 2 && got.Log.Count == 1 && !check.IsBusy, "cancel: nothing of a cancelled request runs or is delivered")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "stale: a result older than the one shown is never delivered; a superseded result shows (as stale) until the newer one, in order - or not at all without DeliverSuperseded"]
+    undefined StaleResults() {
+        // the server answers with the result of version 1 again after version 1 was shown: it is dropped
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "reply diagnose {\"version\":1,\"items\":[]}\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        check.Type("/s.fire", "fast new")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        check.Type("/s.fire", "newer")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        Testing.Assert.IsTrue(check.Analyses == 2 && !check.IsBusy)
+        Testing.Assert.AreEqual("/s.fire 1", "|".Join(got.Log), "stale: a result older than the one shown is never delivered")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+
+        // the older check finishes after the text changed: its result shows until the newer one comes (errors of a moment ago are better than none)
+        var dir2 = FakeServe.Folder()
+        var s2 = FakeServe.Client(dir2, "delay diagnose\n" + BackgroundCheckTests.Versioned())
+        Testing.Assert.IsTrue(s2.StartAndWait(), s2.LastError)
+        var got2 = new Got()
+        var check2 = BackgroundCheckTests.Check(s2, clock, got2)
+        check2.Type("/s.fire", "old")
+        clock.Advance(400)
+        check2.Pump()
+        // (the change is the next message: the fake answers the analysis of "old" now)
+        check2.Type("/s.fire", "new")
+        BackgroundCheckTests.RoundTrip(s2)
+        Testing.Assert.AreEqual("/s.fire 1 stale", "|".Join(got2.Log), "stale: a request made while the result waits for the UI thread wins")
+        clock.Advance(400)
+        check2.Pump()
+        BackgroundCheckTests.RoundTrip(s2)
+        Testing.Assert.AreEqual("/s.fire 1 stale|/s.fire 2", "|".Join(got2.Log), "stale: a superseded result shows until the newer one, in order")
+        s2.Shutdown()
+        IO.Directory.Delete(dir2, true)
+
+        var dir3 = FakeServe.Folder()
+        var s3 = FakeServe.Client(dir3, "delay diagnose\n" + BackgroundCheckTests.Versioned())
+        Testing.Assert.IsTrue(s3.StartAndWait(), s3.LastError)
+        var got3 = new Got()
+        var check3 = BackgroundCheckTests.Check(s3, clock, got3)
+        check3.DeliverSuperseded = false
+        check3.Type("/s.fire", "old")
+        clock.Advance(400)
+        check3.Pump()
+        check3.Type("/s.fire", "new")
+        BackgroundCheckTests.RoundTrip(s3)
+        Testing.Assert.AreEqual(0, got3.Log.Count, "the superseded result is dropped")
+        clock.Advance(400)
+        check3.Pump()
+        BackgroundCheckTests.RoundTrip(s3)
+        Testing.Assert.AreEqual("/s.fire 2", "|".Join(got3.Log), "stale: without DeliverSuperseded only the newest result is delivered")
+        s3.Shutdown()
+        IO.Directory.Delete(dir3, true)
+    }
+
+    [Test "failure: an analysis that fails is reported (OnFailed), not delivered as a result; the next request works again"]
+    undefined Failure() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "error-once diagnose internal broken analysis\n" + BackgroundCheckTests.Versioned())
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var failed = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        check.OnFailed = func (Spark.Services.DocumentDiagnostics d) on failed => { Log.Add(d.Path + " " + d.ErrorCode + " " + d.ErrorMessage) }
+        check.Type("/f.fire", "a")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        Testing.Assert.IsTrue("|".Join(failed.Log) == "/f.fire internal broken analysis" && got.Log.Count == 0 && !check.IsBusy,
+                              "failure: an exception of the work is reported, not delivered as a result - " + "|".Join(failed.Log) + " / " + "|".Join(got.Log))
+        check.Type("/f.fire", "fine")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual("/f.fire 2", "|".Join(got.Log), "failure: the next request works again")
+        Testing.Assert.AreEqual(1, failed.Log.Count)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "prepare: one analysis per pause, of the newest text; a document that is not there any more delivers nothing"]
+    undefined Prepare() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, BackgroundCheckTests.Versioned())
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        var text = "a"
+        for (var i = 0; i < 4; i = i + 1) {
+            text = text + "b"
+            check.Type("/p.fire", text)
+        }
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        var log = FakeServe.Log(dir)
+        Testing.Assert.IsTrue(FakeServe.Count(log, "\"method\":\"diagnose\"") == 1 && "|".Join(got.Log) == "/p.fire 4" && s.TextOf("/p.fire") == "abbbb",
+                              "prepare: the snapshot is taken once, on the UI thread, with the newest text - " + "|".Join(got.Log))
+        // the document goes before its pause is over: there is nothing to do
+        check.Type("/p.fire", "abbbbc")
+        s.Close("/p.fire")
+        clock.Advance(400)
+        Testing.Assert.IsFalse(check.Pump())
+        BackgroundCheckTests.RoundTrip(s)
+        Testing.Assert.IsTrue(got.Log.Count == 1 && !check.IsBusy, "prepare: nothing to do (null) delivers nothing, and the check is not busy any more")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    // what was analysed, in order: the paths of the `diagnose` and the names of the `checkProject` requests the fake got
+    static string Order(string log) {
+        var out = new List<string>()
+        foreach (line in log.Split("\n")) {
+            if (line.Contains("\"method\":\"diagnose\"")) {
+                var at = line.IndexOf("\"path\":\"") + 8
+                out.Add(line.Substring(at, line.IndexOf("\"", at) - at))
+            } else if (line.Contains("\"method\":\"checkProject\"")) {
+                var at = line.IndexOf("\"name\":\"")
+                out.Add(at < 0 ? "project" : "project " + line.Substring(at + 8, line.IndexOf("\"", at + 8) - at - 8))
+            }
+        }
+        return ",".Join(out)
+    }
+
+    [Test "gate: one analysis at a time - the active document first, then the other open ones, then every project of the solution; a document that goes leaves the queue"]
+    undefined Gate() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "delay diagnose\ndelay checkProject\n" + BackgroundCheckTests.Versioned() + "reply checkProject {\"project\":\"P\",\"errors\":[],\"files\":[],\"ms\":1}\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        check.ProjectFile = "/p/All.firesln"
+        check.ProjectNames.Add("Core")
+        check.ProjectNames.Add("App")
+        check.ProjectDelay = 400
+        check.OnProject = func (Spark.Services.ProjectCheck p) on got => { Log.Add("project") }
+        check.OnProjectRound = func () on got => { Log.Add("round") }
+        check.Type("/active.fire", "a")
+        check.Type("/other.fire", "b")
+        check.Type("/cancelled.fire", "c")
+        check.Type("/last.fire", "d")
+        check.Active = "/active.fire"
+        clock.Advance(400)
+        Testing.Assert.IsTrue(check.Pump())
+        // (held: the others wait - three documents and the two projects of the round)
+        Testing.Assert.IsTrue(check.Waiting == 5 && check.IsBusy, "gate: the waiting are queued - " + check.Waiting)
+        check.Forget("/cancelled.fire")
+        Testing.Assert.AreEqual(4, check.Waiting, "gate: a cancelled waiter leaves the queue")
+        // while the analysis runs nothing else is asked
+        for (var i = 0; i < 3; i = i + 1) { Testing.Assert.IsFalse(check.Pump()) }
+        Testing.Assert.AreEqual(1, check.Analyses)
+        var most = 1
+        for (var step = 0; step < 8 && check.IsBusy; step = step + 1) {
+            BackgroundCheckTests.RoundTrip(s)
+            check.Pump()
+            // (never two at the same time: the request before was answered when the next one went out)
+            Testing.Assert.IsFalse(check.Pump())
+        }
+        BackgroundCheckTests.RoundTrip(s)
+        Testing.Assert.AreEqual("/active.fire,/last.fire,/other.fire,project Core,project App", BackgroundCheckTests.Order(FakeServe.Log(dir)),
+                                "gate: the active document first, then the other open ones, then the projects")
+        Testing.Assert.AreEqual("/active.fire 1|/last.fire 1|/other.fire 1|round|project|project", "|".Join(got.Log), "gate: the checks of four documents run one after the other")
+        Testing.Assert.IsTrue(!check.IsBusy && check.Waiting == 0, "gate: free again afterwards")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "gate: a change while the projects are checked ends the round; it begins again with the first project after the pause"]
+    undefined ProjectRoundAgain() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, "delay checkProject\n" + BackgroundCheckTests.Versioned() + "reply checkProject {\"project\":\"P\",\"errors\":[],\"files\":[],\"ms\":1}\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        check.ProjectFile = "/p/All.firesln"
+        check.ProjectNames.Add("Core")
+        check.ProjectNames.Add("App")
+        check.ProjectDelay = 1000
+        check.OnProject = func (Spark.Services.ProjectCheck p) on got => { Log.Add("project") }
+        check.Type("/a.fire", "a")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        clock.Advance(600)
+        Testing.Assert.IsTrue(check.Pump(), "the first project")
+        // the user types on: the check of Core is cancelled, App does not follow
+        check.Type("/a.fire", "ab")
+        BackgroundCheckTests.RoundTrip(s)
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        Testing.Assert.IsFalse(check.Pump(), "the projects wait for their pause")
+        clock.Advance(600)
+        for (var step = 0; step < 4 && check.IsBusy; step = step + 1) {
+            check.Pump()
+            BackgroundCheckTests.RoundTrip(s)
+        }
+        Testing.Assert.AreEqual("/a.fire,project Core,/a.fire,project Core,project App", BackgroundCheckTests.Order(FakeServe.Log(dir)))
+        Testing.Assert.AreEqual("/a.fire 1|/a.fire 2|project|project", "|".Join(got.Log), "the result of the cancelled check is not delivered")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "ProjectOnChange = false: a change of a document plans no check of the projects, ProjectChanged() does; what builds write is no source another program wrote"]
+    undefined ProjectsOnlyWhenAsked() {
+        var dir = FakeServe.Folder()
+        var s = FakeServe.Client(dir, BackgroundCheckTests.Versioned() + "reply checkProject {\"project\":\"P\",\"errors\":[],\"files\":[],\"ms\":1}\n")
+        Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
+        var clock = new Spark.Services.FakeClock()
+        var got = new Got()
+        var check = BackgroundCheckTests.Check(s, clock, got)
+        check.ProjectFile = "/p/P.fireproj"
+        check.ProjectDelay = 1000
+        check.ProjectOnChange = false
+        check.OnProject = func (Spark.Services.ProjectCheck p) on got => { Log.Add("project") }
+        check.Type("/a.fire", "a")
+        clock.Advance(400)
+        check.Pump()
+        FakeServe.Settle(s)
+        clock.Advance(2000)
+        Testing.Assert.IsTrue(!check.Pump() && !check.IsBusy, "no check of the project was planned")
+        check.ProjectChanged()
+        clock.Advance(1000)
+        Testing.Assert.IsTrue(check.Pump())
+        FakeServe.Settle(s)
+        Testing.Assert.AreEqual("/a.fire 1|project", "|".Join(got.Log))
+        Testing.Assert.AreEqual("/a.fire,project", BackgroundCheckTests.Order(FakeServe.Log(dir)))
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+        Testing.Assert.IsTrue(Spark.Services.PlanClient.IsBuildOutput("App/obj/main.c") && Spark.Services.PlanClient.IsBuildOutput("bin/linux/App") && Spark.Services.PlanClient.IsBuildOutput(".git/index") && Spark.Services.PlanClient.IsBuildOutput("App/main.fire~"))
+        Testing.Assert.IsFalse(Spark.Services.PlanClient.IsBuildOutput("App/main.fire") || Spark.Services.PlanClient.IsBuildOutput("App/binary/x.fire"))
+    }
+}
+
+class EditLogTests {
+    [Test "edit log: a place moves with the changes after it was computed - offsets, lines and columns, versions"]
+    undefined Places() {
+        var log = new Spark.Services.EditLog()
+        // "hello world": insert "big " at 6, then remove "hello " (0..6)
+        log.Add(new Spark.Services.TextEdit(6, 0, 4))
+        log.Add(new Spark.Services.TextEdit(0, 6, 0))
+        Testing.Assert.IsTrue(log.MapOffset(7, 0) == 5 && log.MapOffset(10, 0) == 8, "edit log: a place after the changes moves with them - " + log.MapOffset(7, 0) + " " + log.MapOffset(10, 0))
+        Testing.Assert.IsTrue(log.MapOffset(6, 0) == 0 && new Spark.Services.EditLog().MapOffset(3, 0) == 3, "edit log: text inserted right at a place comes after it")
+        Testing.Assert.AreEqual(0, log.MapOffset(3, 0), "edit log: a place in removed text goes to where the removal was")
+        Testing.Assert.IsTrue(log.Version == 2 && log.CanMap(0) && !log.CanMap(3), "edit log: versions")
+        log.Reset()
+        Testing.Assert.IsTrue(!log.CanMap(2) && log.CanMap(log.Version), "edit log: after the text was replaced older places cannot be carried")
+    }
+
+    [Test "edit log: lines and columns (what a diagnostic says) are carried like offsets, without the text"]
+    undefined Lines() {
+        var text = "var a = 1\nvar b = q\nprint(a)\n"
+        var log = new Spark.Services.EditLog()
+        // a line before: "// note\n" at the start
+        var e1 = Spark.Services.TextEdit.Of(text, 0, 0, "// note\n")
+        Testing.Assert.AreEqual("1:1 1:1 2:1", e1.Line + ":" + e1.Column + " " + e1.EndLine + ":" + e1.EndColumn + " " + e1.NewEndLine + ":" + e1.NewEndColumn)
+        log.Add(take e1)
+        text = "// note\n" + text
+        // the error of `q` (line 2, column 9 of version 0) is on line 3 now
+        var p = log.MapPlace(2, 9, 0)
+        Testing.Assert.AreEqual("3:9", p.Line + ":" + p.Column, "edit log: a place after the changes moves with them")
+        // typing in its line before it: "var b" -> "var bee" (insert "ee" after "var b", line 3 column 6)
+        var at = text.IndexOf("var b") + 5
+        log.Add(Spark.Services.TextEdit.Of(text, at, 0, "ee"))
+        text = text.Substring(0, at) + "ee" + text.Substring(at)
+        p = log.MapPlace(2, 9, 0)
+        Testing.Assert.AreEqual("3:11", p.Line + ":" + p.Column)
+        Testing.Assert.AreEqual(text.IndexOf("q"), log.MapOffset("var a = 1\nvar b = ".Length, 0), "the offset and the place agree")
+        // a place right where text is inserted stays before it; one from version 1 is carried through the second change only
+        p = log.MapPlace(3, 6, 1)
+        Testing.Assert.AreEqual("3:6", p.Line + ":" + p.Column, "edit log: text inserted right at a place comes after it")
+        p = log.MapPlace(4, 1, 1)
+        Testing.Assert.AreEqual("4:1", p.Line + ":" + p.Column)
+        // lines 2 and 3 joined and partly removed: from "a = 1" (line 2 column 5) to "b" of line 3 (column 5)
+        var from = text.IndexOf("a = 1")
+        var to = text.IndexOf("bee")
+        log.Add(Spark.Services.TextEdit.Of(text, from, to - from, ""))
+        text = text.Substring(0, from) + text.Substring(to)
+        Testing.Assert.AreEqual("// note\nvar bee = q\nprint(a)\n", text)
+        p = log.MapPlace(2, 9, 0)
+        Testing.Assert.AreEqual("2:11", p.Line + ":" + p.Column)
+        p = log.MapPlace(1, 7, 0)
+        Testing.Assert.AreEqual("2:5", p.Line + ":" + p.Column, "edit log: a place in removed text goes to where the removal was")
+        p = log.MapPlace(3, 1, 0)
+        Testing.Assert.AreEqual("3:1", p.Line + ":" + p.Column)
+        // a version without a change of the text (another project)
+        log.Touch()
+        Testing.Assert.IsTrue(log.Version == 4 && log.MapPlace(2, 9, 0).Line == 2)
+        // only the last changes are kept
+        for (var i = 0; i < Spark.Services.EditLog.Capacity + 10; i = i + 1) { log.Add(new Spark.Services.TextEdit(0, 0, 1)) }
+        Testing.Assert.IsTrue(!log.CanMap(0) && log.CanMap(log.Version - 100) && log.MapOffset(5, log.Version - 3) == 8)
+    }
+
+    [Test "edit log: ranges shifted in place are the ranges shifted into a copy"]
+    undefined Ranges() {
+        var seed = 7
+        var same = true
+        for (var round = 0; round < 300 && same; round = round + 1) {
+            var starts = new List<int>()
+            var lengths = new List<int>()
+            var at = 0
+            for (var i = 0; i < 40; i = i + 1) {
+                seed = (seed * 1103515245 + 12345) % 2147483648
+                at = at + (seed / 65536) % 4
+                seed = (seed * 1103515245 + 12345) % 2147483648
+                var len = 1 + (seed / 65536) % 5
+                starts.Add(at)
+                lengths.Add(len)
+                at = at + len
+            }
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            var offset = (seed / 65536) % at
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            var removed = (seed / 65536) % 8
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            var inserted = (seed / 65536) % 8
+            var edit = new Spark.Services.TextEdit(offset, removed, inserted)
+            var copied = Spark.Services.EditLog.Shift(starts, lengths, edit)
+            Testing.Assert.AreEqual(40, starts.Count, "the lists stay")
+            Spark.Services.EditLog.ShiftInPlace(starts, lengths, edit)
+            same = ",".Join(copied[0]) == ",".Join(starts) && ",".Join(copied[1]) == ",".Join(lengths)
+            // (sorted, not overlapping, none empty)
+            for (var k = 0; k < starts.Count; k = k + 1) {
+                if (lengths[k] <= 0 || (k > 0 && starts[k] < starts[k - 1] + lengths[k - 1])) { same = false }
+            }
+        }
+        Testing.Assert.IsTrue(same, "edit log: the spans shifted in place are the spans shifted into a copy")
+        // a range the change touches grows with it, one removed as a whole goes
+        var s = new List<int>([0, 10, 20])
+        var l = new List<int>([5, 5, 5])
+        Spark.Services.EditLog.ShiftInPlace(s, l, new Spark.Services.TextEdit(12, 0, 3))
+        Testing.Assert.AreEqual("0,10,23 5,8,5", ",".Join(s) + " " + ",".Join(l))
+        Spark.Services.EditLog.ShiftInPlace(s, l, new Spark.Services.TextEdit(8, 12, 0))
+        Testing.Assert.AreEqual("0,11 5,5", ",".Join(s) + " " + ",".Join(l))
+    }
+}
+
+class DeclarationShapeTests {
+    static string Before() {
+        return "#import \"linq\"\nclass Car {\n    int speed\n    func Drive(int ms) {\n        var x = ms * 2\n        if (x > 3) { print(x) }\n    }\n    construct(int s) { this.speed = s }\n}\nfunc Helper(string name) { return name + \"!\" }\n"
+    }
+
+    [Test "shape: what the other files see of a file - not the bodies of its functions, not its comments"]
+    undefined Shape() {
+        var before = DeclarationShapeTests.Before()
+        var body = before.Replace("var x = ms * 2", "var x = ms * 3 + speed").Replace("print(x)", "print(\"fast\")")
+        var comment = before.Replace("int speed", "int speed   // m/s")
+        var signature = before.Replace("func Drive(int ms)", "func Drive(int ms, bool fast)")
+        var field = before.Replace("int speed", "int speed\n    float weight")
+        var import = before.Replace("#import \"linq\"", "#import \"linq\"\n#import \"json\"")
+        var open = before.Replace("print(x)", "print(\"x)")
+        var shape = Spark.Services.DeclarationShape.Of(before)
+        Testing.Assert.IsTrue(shape != undefined && shape == Spark.Services.DeclarationShape.Of(body), "shape: a change in the body of a function leaves the shape")
+        Testing.Assert.IsTrue(shape == Spark.Services.DeclarationShape.Of(comment), "shape: a comment leaves the shape")
+        Testing.Assert.IsTrue(shape != Spark.Services.DeclarationShape.Of(signature), "shape: a new parameter changes it")
+        Testing.Assert.IsTrue(shape != Spark.Services.DeclarationShape.Of(field), "shape: a new field changes it")
+        Testing.Assert.IsTrue(shape != Spark.Services.DeclarationShape.Of(import), "shape: a new #import changes it")
+        Testing.Assert.IsUndefined(Spark.Services.DeclarationShape.Of(open), "shape: a text that cannot be read as tokens has none")
+        var generic = "class Box<T> where T : new() {\n    T item\n}\n"
+        Testing.Assert.IsTrue(Spark.Services.DeclarationShape.Of(generic) != Spark.Services.DeclarationShape.Of(generic.Replace("T item", "T item\n    T other")),
+                              "shape: the block after new() is no body (a field in it counts)")
+    }
+
+    [Test "shape: the tokens - strings with quotes and braces in them, format strings, chars, block comments, the lines of the preprocessor"]
+    undefined Tokens() {
+        Testing.Assert.AreEqual("var|s|=|\"a } \\\" {\"|+|'}'|+|'\\''", "|".Join(Spark.Services.DeclarationShape.Tokens("var s = \"a } \\\" {\" + '}' + '\\''")))
+        Testing.Assert.AreEqual("print|(|$\"{names[\"x\"]} and {{ }}\"|)", "|".Join(Spark.Services.DeclarationShape.Tokens("print($\"{names[\"x\"]} and {{ }}\")")))
+        Testing.Assert.AreEqual("#import \"a\"|class|A|{|}", "|".Join(Spark.Services.DeclarationShape.Tokens("  #import \"a\"   // why\n/* a\n { */ class A { } // }")))
+        Testing.Assert.IsUndefined(Spark.Services.DeclarationShape.Tokens("class A { /* open"))
+        Testing.Assert.IsUndefined(Spark.Services.DeclarationShape.Tokens("var c = 'x"))
+        // a brace in a string of a body does not end the body; the body of a lambda and of top-level statements are bodies too
+        var a = "class A {\n    string F() { return \"}\" }\n    int n\n}\nif (x) { var local = 1 }\n"
+        var b = "class A {\n    string F() { return \"}}}\" + '{' }\n    int n\n}\nif (x) { var other = 2 }\n"
+        Testing.Assert.AreEqual(Spark.Services.DeclarationShape.Of(a), Spark.Services.DeclarationShape.Of(b))
+        Testing.Assert.IsTrue(Spark.Services.DeclarationShape.Of(a) != Spark.Services.DeclarationShape.Of(a.Replace("int n", "int m")))
+        // an unclosed body: the rest of the file is in it
+        Testing.Assert.AreEqual("class|A|{|undefined|F|(|)|{}", Spark.Services.DeclarationShape.Of("class A {\n    undefined F() {\n        var x = 1\n    int n\n").Replace("\n", "|"))
+    }
+}
+
+class CheckServeTests {
+    static string Root(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-" + name + "-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    static string Write(string root, string relative, string text) {
+        var path = IO.Path.Combine(root, relative)
+        var dir = IO.Path.GetDirectoryName(path)
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        IO.File.WriteAllText(path, text)
+        return path
+    }
+
+    static string Shown(List<Spark.Services.Diagnostic> items) {
+        var out = new List<string>()
+        foreach (d in items) { out.Add((d.File == undefined ? "" : d.File) + ":" + d.Line + " " + d.Severity + " " + d.Code + " " + d.Message) }
+        return "; ".Join(out)
+    }
+
+    // waits for the pushed diagnostics of `path` in the version `version` (the log of `got`: "<path> v<version> <items>")
+    static bool Pushed(Spark.Services.ServeClient s, Got got, string path, int version) {
+        var end = Spark.Services.Clock.Ticks() + 20000
+        while (Spark.Services.Clock.Ticks() < end) {
+            foreach (l in got.Log) { if (l.StartsWith(path + " v" + version + " ")) { return true } }
+            if (!s.Pump()) { Sleep(2) }
+        }
+        return false
+    }
+
+    [Test "remembered: forge serve analyses the same texts once (an undo back to a checked text); another text of another file, other settings and Invalidate analyse again"]
+    undefined Remembered() {
+        var root = CheckServeTests.Root("remembered")
+        var a = CheckServeTests.Write(root, "a.fire", "class A {}\nvar b = new B()\nprint(nope)\n")
+        var b = CheckServeTests.Write(root, "b.fire", "class B {}\n")
+        var log = IO.Path.Combine(root, "serve.log")
+        var s = new Spark.Services.ServeClient()
+        s.Debounce = 20
+        s.LogFile = log
+        var got = new Got()
+        s.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got => { Log.Add(d.Path + " v" + d.Version + " " + d.Items.Count + (d.Items.Count > 0 ? " line " + d.Items[0].Line : "")) }
+        Testing.Assert.IsTrue(s.StartAndWait(20000), "start: " + s.LastError)
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("key").String("k").Name("files").Strings([a, b]).Name("typeChecking").String("lax").EndObject()
+        s.Project("k", w.ToString())
+        var text = IO.File.ReadAllText(a)
+        s.Open(a, text, undefined, "k")
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s, got, a, 1), "|".Join(got.Log))
+        // another text, then back (an undo): the result of the first text again, without an analysis
+        s.Change(a, text + "// more\n")
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s, got, a, 2), "|".Join(got.Log))
+        s.Change(a, text)
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s, got, a, 3), "|".Join(got.Log))
+        Testing.Assert.AreEqual(a + " v1 1 line 3", got.Log[0])
+        Testing.Assert.AreEqual(a + " v3 1 line 3", got.Log[2], "remembered: the caller gets a copy (clearing it does not clear the remembered result)")
+        s.Shutdown()
+        var first = IO.File.ReadAllText(log)
+        Testing.Assert.IsTrue(first.Contains("(2 analyses, 1 remembered)"), "remembered: the same texts are analysed once - " + first)
+
+        // the other file changes (open, with another text), the settings change, the packages change: each time analysed again
+        IO.File.Delete(log)
+        var s2 = new Spark.Services.ServeClient()
+        s2.Debounce = 20
+        s2.LogFile = log
+        var got2 = new Got()
+        s2.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got2 => { Log.Add(d.Path + " v" + d.Version + " " + d.Items.Count) }
+        Testing.Assert.IsTrue(s2.StartAndWait(20000), "start: " + s2.LastError)
+        s2.Project("k", w.ToString())
+        s2.Open(a, text, undefined, "k")
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s2, got2, a, 1), "|".Join(got2.Log))
+        // `B` gets a field: the analysis of a.fire has another input
+        got2.Log.Clear()
+        s2.Open(b, "class B { public int x = 0 }\n", undefined, "k")
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s2, got2, b, 1), "|".Join(got2.Log))
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s2, got2, a, 1), "remembered: another text of another file is analysed again - " + "|".Join(got2.Log))
+        got2.Log.Clear()
+        var strict = new Spark.Services.JsonWriter()
+        strict.BeginObject().Name("key").String("k").Name("files").Strings([a, b]).Name("typeChecking").String("strict").EndObject()
+        s2.Project("k", strict.ToString())
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s2, got2, a, 1) && CheckServeTests.Pushed(s2, got2, b, 1), "remembered: other settings are analysed again - " + "|".Join(got2.Log))
+        got2.Log.Clear()
+        s2.Invalidate()
+        Testing.Assert.IsTrue(CheckServeTests.Pushed(s2, got2, a, 1) && CheckServeTests.Pushed(s2, got2, b, 1), "remembered: after Invalidate (the packages changed) analysed again - " + "|".Join(got2.Log))
+        s2.Shutdown()
+        var second = IO.File.ReadAllText(log)
+        Testing.Assert.IsTrue(second.Contains(" 0 remembered)"), "none of these came from the memory - " + second)
+        IO.Directory.Delete(root, true)
+    }
+
+    // a library (Core) and a program (App) that imports it, in a solution
+    static string Solution(string root) {
+        CheckServeTests.Write(root, "Core/Core.fireproj", "{ \"format\": 1, \"name\": \"Core\", \"type\": \"library\" }")
+        CheckServeTests.Write(root, "Core/greeter.fire", "namespace Core {\n    class Greeter {\n        public static string Hello(string name) { return \"Hello, \" + name }\n    }\n}\n")
+        CheckServeTests.Write(root, "App/App.fireproj", "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"references\": [ { \"project\": \"../Core/Core.fireproj\" } ] }")
+        CheckServeTests.Write(root, "App/main.fire", "#import \"Core\"\nprint(Core.Greeter.Hello(\"x\"))\nprint(Helper.Twice(2))\n")
+        CheckServeTests.Write(root, "App/helper.fire", "class Helper {\n    public static int Twice(int x) { return x * 2 }\n}\n")
+        return CheckServeTests.Write(root, "All.firesln", "{ \"format\": 1, \"name\": \"All\", \"projects\": [\"Core/Core.fireproj\", \"App/App.fireproj\"] }")
+    }
+
+    // the projects of the plan at the server, as spark sends them (the key: the path of the project file)
+    static Spark.Services.SolutionPlan Planned(Spark.Services.ServeClient s, string file) {
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(file)
+        Testing.Assert.IsNotUndefined(plan, client.LastError)
+        foreach (p in plan.Projects) { s.Project(p.Path, p.ServeParams(p.Path)) }
+        return plan
+    }
+
+    [Test "project: the check of a document in its project (another file, a library) and the check of whole projects - every project of a solution, by its name"]
+    undefined Projects() {
+        var root = CheckServeTests.Root("projects")
+        var sln = CheckServeTests.Solution(root)
+        var main = IO.Path.Combine(root, "App", "main.fire")
+        var helper = IO.Path.Combine(root, "App", "helper.fire")
+        var greeter = IO.Path.Combine(root, "Core", "greeter.fire")
+        var s = ServeTests.Started()
+        var plan = CheckServeTests.Planned(s, sln)
+        var app = plan.Project("App")
+        s.Open(main, IO.File.ReadAllText(main), undefined, app.Path)
+        Spark.Services.DocumentDiagnostics clean = s.Answer(s.Diagnose(main), 60000)
+        var errors = 0
+        foreach (d in clean.Items) { if (d.IsError) { errors = errors + 1 } }
+        Testing.Assert.IsTrue(clean.Ok && errors == 0, "project: a document that uses another file and a library has no errors - " + CheckServeTests.Shown(clean.Items))
+
+        // the library is broken (a syntax error): the error of the document's check carries the PATH of the library file
+        IO.File.WriteAllText(greeter, "namespace Core {\n    class Greeter {\n        public static string Hello(string name { return name }\n    }\n}\n")
+        s.Project(app.Path, app.ServeParams(app.Path))
+        Spark.Services.DocumentDiagnostics found = s.Answer(s.Diagnose(main), 60000)
+        var inLibrary = false
+        foreach (d in found.Items) { if (d.IsError && d.File == greeter && d.Line == 3) { inLibrary = true } }
+        Testing.Assert.IsTrue(inLibrary, "project: an error in a library file is reported with the path of the file - " + CheckServeTests.Shown(found.Items))
+        IO.File.WriteAllText(greeter, "namespace Core {\n    class Greeter {\n        public static string Hello(string name) { return \"Hello, \" + name + nobody }\n    }\n}\n")
+
+        // the check of whole projects: an error in a file that is not open, with its file - through the solution, each project by its name
+        Testing.Assert.IsTrue(s.Has("checkProject"), "project check: forge serve can check a whole project (capability checkProject)")
+        IO.File.WriteAllText(helper, "class Helper {\n    public static int Twice(int x) { return x * notThere }\n}\n")
+        CheckServeTests.Write(root, "App/view.fxml", "<Window Title=\"x\">\n  <Nope />\n</Window>\n")
+        var clock = new Spark.Services.FakeClock()
+        var check = new Spark.Services.BackgroundCheck(s)
+        check.Time = clock
+        check.ProjectFile = sln
+        foreach (p in plan.Projects) { check.ProjectNames.Add(p.Name) }
+        Testing.Assert.AreEqual("Core,App", ",".Join(check.ProjectNames), "project check: a member of a solution is checked through the solution, by its name")
+        var got = new CheckLog()
+        check.OnProject = func (Spark.Services.ProjectCheck p) on got => {
+            Log.Add(p.Project + " " + p.ErrorCount)
+            foreach (d in p.All(undefined)) { All.Add(new Spark.Services.Diagnostic(d.Line, d.Message, d.Severity, d.Code, d.File, d.Column)) }
+        }
+        check.ProjectChanged()
+        clock.Advance(check.ProjectDelay)
+        var end = Spark.Services.Clock.Ticks() + 120000
+        while (got.Log.Count < 2 && Spark.Services.Clock.Ticks() < end) {
+            check.Pump()
+            if (!s.Pump()) { Sleep(2) }
+        }
+        Testing.Assert.AreEqual(2, got.Log.Count, "|".Join(got.Log))
+        Testing.Assert.IsTrue(got.Log[0].StartsWith("Core ") && got.Log[1].StartsWith("App "), "|".Join(got.Log))
+        var all = got.All
+        var shown = CheckServeTests.Shown(all)
+        var inHelper = false
+        var inMain = false
+        var inMarkup = false
+        var inGreeter = false
+        foreach (d in all) {
+            if (d.IsError && d.File == helper && d.Line == 2 && d.Message.Contains("notThere")) { inHelper = true }
+            if (d.IsError && d.File == main) { inMain = true }
+            if (d.File == IO.Path.Combine(root, "App", "view.fxml") && d.Line >= 1) { inMarkup = true }
+            if (d.IsError && d.File == greeter && d.Line == 3 && d.Message.Contains("nobody")) { inGreeter = true }
+        }
+        Testing.Assert.IsTrue(inHelper, "project check: checkProject finds the error of a file that is not open, with its file and line - " + shown)
+        Testing.Assert.IsFalse(inMain, "project check: ... nothing in the file without errors - " + shown)
+        Testing.Assert.IsTrue(inMarkup, "project check: the markup is checked by its generator, the diagnostic names the .fxml - " + shown)
+        Testing.Assert.IsTrue(inGreeter, "the library of the solution is checked too: the error of its file that is not open - " + shown)
+
+        // the same with `diagnose` per file (a server without checkProject): the error of the script file is the same
+        // (the library was written anew on the disk: the project again, as spark sends it with a new plan)
+        s.Project(app.Path, app.ServeParams(app.Path))
+        s.Open(helper, IO.File.ReadAllText(helper), undefined, app.Path)
+        Spark.Services.DocumentDiagnostics perFile = s.Answer(s.Diagnose(helper), 60000)
+        var same = false
+        foreach (d in perFile.Items) { if (d.IsError && d.File == undefined && d.Line == 2) { same = true } }
+        Testing.Assert.IsTrue(same, "project check: diagnose per file (the fallback) finds the same error of the script - " + CheckServeTests.Shown(perFile.Items))
+        s.Shutdown()
+
+        // a broken project file: the problem of the plan is an error of the project file
+        var answer = new Spark.Services.ProjectCheck()
+        answer.Read(Json.Parse("{\"project\":\"x\",\"errors\":[\"x: 'y' is a program\"],\"files\":[{\"path\":\"/p/a.fire\",\"version\":3,\"items\":[{\"line\":2,\"message\":\"m\"},{\"line\":1,\"message\":\"g\",\"severity\":\"warning\",\"code\":\"GEN\",\"file\":\"/p/a.fsm\"}]}],\"ms\":1}"))
+        var flattened = answer.All("/p/x.fireproj")
+        Testing.Assert.IsTrue(flattened.Count == 3 && flattened[0].File == "/p/x.fireproj" && flattened[0].Code == "PLAN" && flattened[1].File == "/p/a.fire" && flattened[2].File == "/p/a.fsm",
+                              "project check: the answer flattened - the problems of the plan with the project file, the items with their file (a generator's with its input) - " + CheckServeTests.Shown(flattened))
+        IO.Directory.Delete(root, true)
+    }
+
+    // the folder tests/ide of the repository (forge test runs in the repository or below it)
+    static string Ide() {
+        var dir = IO.Path.GetFullPath(".")
+        while (dir != undefined && dir != "") {
+            var candidate = IO.Path.Combine(dir, "tests", "ide")
+            if (IO.Directory.Exists(IO.Path.Combine(candidate, "fsm"))) { return candidate }
+            var up = IO.Path.GetDirectoryName(dir)
+            if (up == dir) { break }
+            dir = up
+        }
+        return undefined
+    }
+
+    static undefined CopyFolder(string from, string to) {
+        IO.Directory.CreateDirectory(to)
+        foreach (f in IO.Directory.GetFiles(from)) { IO.File.Copy(f, IO.Path.Combine(to, IO.Path.GetFileName(f))) }
+        foreach (d in IO.Directory.GetDirectories(from)) { CheckServeTests.CopyFolder(d, IO.Path.Combine(to, IO.Path.GetFileName(d))) }
+    }
+
+    [Test "generators: the error of a package generator's input (.fsm) comes with the file and line of the input - from the project check and from an #include; the lines after an #include are the document's"]
+    undefined Generators() {
+        var ide = CheckServeTests.Ide()
+        Testing.Assert.IsNotUndefined(ide, "generators: tests/ide/fsm in the repository")
+        var root = CheckServeTests.Root("generators")
+        CheckServeTests.CopyFolder(IO.Path.Combine(ide, "fsm"), IO.Path.Combine(root, "fsm"))
+        CheckServeTests.CopyFolder(IO.Path.Combine(ide, "generator-build", "app"), IO.Path.Combine(root, "app"))
+        var lights = IO.Path.Combine(root, "app", "lights.fsm")
+        IO.File.WriteAllText(lights, "# the traffic light\nstate Red -> Green\nstate Green -> Nowhere\nstart Red\n")
+        var project = IO.Path.Combine(root, "app", "app.fireproj")
+        var s = ServeTests.Started()
+        Spark.Services.ProjectCheck r = s.Answer(s.CheckProject(project), 120000)
+        Testing.Assert.IsTrue(r.Ok, r.ErrorMessage)
+        var found = r.All(project)
+        var shown = CheckServeTests.Shown(found)
+        Spark.Services.Diagnostic item = undefined
+        foreach (d in found) { if (d.IsError && d.File == lights && d.Line == 3 && d.Message.Contains("Nowhere")) { item = d } }
+        Testing.Assert.IsNotUndefined(item, "generators: the error of a .fsm comes from the project check with the file and line of the input - " + shown)
+        Testing.Assert.IsTrue(IO.Path.IsPathRooted(item.File), "generators: the diagnostic names the input with its whole path (the error list opens it)")
+        // the plan knows the input as one of a generator, the scripts as its files
+        var plan = CheckServeTests.Planned(s, project)
+        var app = plan.Projects[0]
+        var inputs = new List<string>()
+        foreach (g in plan.Generators) { if (g.Builtin == undefined) { foreach (i in g.Files) { inputs.Add(i) } } }
+        Testing.Assert.IsTrue(inputs.Contains("*.fsm"), "generators: the input is known as one of a generator (spark opens it as text) - " + ",".Join(inputs))
+        var takesScript = false
+        foreach (i in inputs) { if (i.EndsWith(".fire")) { takesScript = true } }
+        Testing.Assert.IsTrue(!takesScript && app.Files.Contains(IO.Path.Combine(root, "app", "main.fire")), "generators: the files of the plan are no generator inputs - " + ",".Join(inputs))
+
+        // `#include "lights.fsm"` in a document: the error of the input with its file
+        var solo = IO.Path.Combine(root, "app", "solo.fire")
+        var text = "#include \"lights.fsm\"\nprint(1)\n"
+        IO.File.WriteAllText(solo, text)
+        s.Open(solo, text, undefined, app.Path)
+        Spark.Services.DocumentDiagnostics included = s.Answer(s.Diagnose(solo), 60000)
+        var inInput = false
+        foreach (d in included.Items) { if (d.IsError && d.File != undefined && IO.Path.GetFullPath(d.File) == lights && d.Line == 3) { inInput = true } }
+        Testing.Assert.IsTrue(inInput, "generators: an #include of a broken input reports the error with the input's file and line - " + CheckServeTests.Shown(included.Items))
+        // a good input: an error after the `#include` is on its own line of the document (the generated lines do not count)
+        IO.File.WriteAllText(lights, "state Red -> Green\nstate Green -> Red\n")
+        s.Change(solo, "#include \"lights.fsm\"\nvar door = new LightsMachine()\nprint(nothingHere)\n")
+        Spark.Services.DocumentDiagnostics after = s.Answer(s.Diagnose(solo), 60000)
+        Spark.Services.Diagnostic shifted = undefined
+        foreach (d in after.Items) { if (d.IsError && d.File == undefined && d.Message.Contains("nothingHere")) { shifted = d } }
+        Testing.Assert.IsNotUndefined(shifted, "generators: an error after an #include of a generated input is reported in the document - " + CheckServeTests.Shown(after.Items))
+        Testing.Assert.AreEqual(3, shifted.Line, "generators: the error after an #include of a generated input is on its line of the document (3)")
+        s.Shutdown()
+        IO.Directory.Delete(root, true)
+    }
+
+    static string Ranges(Spark.Services.LineRanges r) {
+        var out = new List<string>()
+        foreach (i in r.Items) { out.Add("(" + i.Start + ", " + i.End + ")") }
+        return ", ".Join(out)
+    }
+
+    [Test "inactive: the lines #if leaves out, from 1, without the directives - for the VM on this machine, with a #define of the file, with the symbols of another configuration"]
+    undefined Inactive() {
+        var path = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-inactive-" + Spark.Services.Clock.Ticks() + ".fire")
+        var text = "var a = 1\n#if not_defined_anywhere\nprint(1)\nprint(2)\n#else\nprint(3)\n#endif\n#if vm\nprint(4)\n#else\nprint(5)\n#endif\n"
+        var s = ServeTests.Started()
+        Testing.Assert.IsTrue(s.Has("inactive"), "inactive: forge serve can (capability inactive)")
+        s.Open(path, text)
+        Spark.Services.LineRanges served = s.Answer(s.Inactive(path))
+        Testing.Assert.AreEqual("(3, 4), (11, 11)", CheckServeTests.Ranges(served), "inactive: the lines of the branches not taken, from 1, without the directives")
+        // another configuration (what spark asks for a project with defines): the symbols of that configuration decide
+        Spark.Services.LineRanges other = s.Answer(s.Inactive(path, undefined, undefined, ["not_defined_anywhere"]))
+        Testing.Assert.AreEqual("(6, 6), (11, 11)", CheckServeTests.Ranges(other), "inactive: the same lines as spark's own rule for the VM on this machine")
+        s.Change(path, "#define not_defined_anywhere\n" + text)
+        Spark.Services.LineRanges defined = s.Answer(s.Inactive(path))
+        Testing.Assert.AreEqual("(7, 7), (12, 12)", CheckServeTests.Ranges(defined), "inactive: a #define of the file counts")
+        s.Shutdown()
+    }
+}

@@ -1,0 +1,252 @@
+// The logic behind the tool bar of the Solution Explorer (docs/tools/spark.md, "The tool bar of the solution explorer"), without a window: the filter
+// by name (ExplorerTree.Filter: the matches, their parents opened, what lies below a match), the way to a row (ExplorerTree.PathTo: Sync with Active
+// Document) and what Show All Files adds (ExplorerHidden.Entries).
+#import "filesystem"
+
+namespace Spark.Services {
+    /// <summary>What the filter box leaves of a tree: the rows whose name matches, their parents (opened, so that the matches can be seen) and what lies
+    /// below a match (closed, as it was). The rows are told apart by their Value.</summary>
+    class ExplorerFilterResult {
+        Dictionary<string, bool> shown
+        Dictionary<string, bool> expanded
+        /// The rows whose own name matches, in the order of the tree (depth first).
+        public List<ExplorerRow> Matches
+
+        public construct() {
+            this.shown = new Dictionary<string, bool>()
+            this.expanded = new Dictionary<string, bool>()
+            this.Matches = new List<ExplorerRow>()
+        }
+
+        /// Whether the row stays visible.
+        public bool Shows(ExplorerRow row) { return this.shown.ContainsKey(row.Value) }
+        /// Whether the row is opened: one with a match below it.
+        public bool Opens(ExplorerRow row) { return this.expanded.ContainsKey(row.Value) }
+        public defined int ShownCount { get { return this.shown.Count } }
+        public defined int ExpandedCount { get { return this.expanded.Count } }
+
+        public undefined Show(ExplorerRow row) { this.shown[row.Value] = true }
+        public undefined Open(ExplorerRow row) { this.expanded[row.Value] = true }
+    }
+
+    class ExplorerTree {
+        /// The name the filter looks at: the text of the row; "" for the solution row (it never matches by itself: else every letter of "Solution"
+        /// would show the whole tree).
+        public static string NameOf(ExplorerRow row) { return row.Kind == "solution" ? "" : row.Text }
+
+        static bool IsBlank(string query) { return query == undefined || query.Trim() == "" }
+
+        /// Whether `name` matches the text of the filter box: every word of it occurs in the name, without regard to case ("main fire" finds
+        /// "main.fire"). An empty query matches all.
+        public static bool Matches(string name, string query) {
+            if (ExplorerTree.IsBlank(query)) { return true }
+            var lower = name.ToLower()
+            foreach (word in query.Replace("\t", " ").Split(" ")) {
+                if (word != "" && lower.IndexOf(word.ToLower()) < 0) { return false }
+            }
+            return true
+        }
+
+        /// Filters the tree by name (Matches); undefined for an empty query (everything stays as it is).
+        public static ExplorerFilterResult Filter(List<ExplorerRow> roots, string query) {
+            if (ExplorerTree.IsBlank(query)) { return undefined }
+            var result = new ExplorerFilterResult()
+            foreach (r in roots) { ExplorerTree.Visit(r, query, result) }
+            return result
+        }
+
+        static undefined ShowAll(ExplorerRow node, ExplorerFilterResult result) {
+            result.Show(node)
+            foreach (c in node.Children) { ExplorerTree.ShowAll(c, result) }
+        }
+
+        // true: the row stays (it matches or something below it does)
+        static bool Visit(ExplorerRow node, string query, ExplorerFilterResult result) {
+            var text = ExplorerTree.NameOf(node)
+            if (text != "" && ExplorerTree.Matches(text, query)) {
+                result.Matches.Add(node)
+                result.Show(node)
+                // below a match everything stays; a match further down opens its parents there too
+                var below = false
+                foreach (c in node.Children) { if (ExplorerTree.Visit(c, query, result)) { below = true } }
+                ExplorerTree.ShowAll(node, result)
+                if (below) { result.Open(node) }
+                return true
+            }
+            var some = false
+            foreach (c in node.Children) { if (ExplorerTree.Visit(c, query, result)) { some = true } }
+            if (some) {
+                result.Show(node)
+                result.Open(node)
+            }
+            return some
+        }
+
+        /// The rows from a root down to the first row (depth first) that `isTarget` accepts, both included; undefined when there is none. What
+        /// "Sync with Active Document" opens.
+        public static List<ExplorerRow> PathTo(List<ExplorerRow> roots, bool lambda<ExplorerRow> isTarget) {
+            var path = new List<ExplorerRow>()
+            foreach (r in roots) { if (ExplorerTree.Walk(r, isTarget, path)) { return path } }
+            return undefined
+        }
+
+        static bool Walk(ExplorerRow node, bool lambda<ExplorerRow> isTarget, List<ExplorerRow> path) {
+            path.Add(node)
+            if (isTarget(node)) { return true }
+            foreach (c in node.Children) { if (ExplorerTree.Walk(c, isTarget, path)) { return true } }
+            path.RemoveAt(path.Count - 1)
+            return false
+        }
+
+        /// The way to the row with that value (undefined: none).
+        public static List<ExplorerRow> PathToValue(List<ExplorerRow> roots, string value) {
+            return ExplorerTree.PathTo(roots, (ExplorerRow r) => r.Value == value)
+        }
+
+        /// The way to the row of a file ("file:<path>"; a path is compared as written, with `/`).
+        public static List<ExplorerRow> PathToFile(List<ExplorerRow> roots, string path) {
+            var want = "file:" + path.Replace("\\", "/")
+            return ExplorerTree.PathTo(roots, (ExplorerRow r) => r.Value.Replace("\\", "/") == want)
+        }
+    }
+
+    /// <summary>What a project leaves out of its folder: `Folders` and `Files`, relative to it, with `/`.</summary>
+    class HiddenEntries {
+        public List<string> Folders
+        public List<string> Files
+        public construct() {
+            this.Folders = new List<string>()
+            this.Files = new List<string>()
+        }
+        public defined int Count { get { return this.Folders.Count + this.Files.Count } }
+    }
+
+    /// <summary>"Show All Files": what the plan of a project leaves out of its folder - the folders of builds (`bin`, `obj`), `node_modules`, folders and
+    /// files whose name starts with a dot, and the folders the project excludes (`excluded`: relative, with `/` - `excludedDirectories`, a `.gitignore`)
+    /// with what is in them. The contents of `.git` are not listed (the folder is), nor the folders of other projects; at most `limit` entries.</summary>
+    class ExplorerHidden {
+        public static bool IsSkippedName(string name) {
+            var n = name.ToLower()
+            return n == "bin" || n == "obj" || n == "node_modules" || name.StartsWith(".")
+        }
+
+        public static HiddenEntries Entries(string directory, defined int limit = 2000, List<string> excluded = undefined) {
+            var result = new HiddenEntries()
+            var set = new Dictionary<string, bool>()
+            if (excluded != undefined) { foreach (e in excluded) { set[e.Replace("\\", "/")] = true } }
+            if (IO.Directory.Exists(directory)) { ExplorerHidden.Visit(directory, "", false, limit, set, result) }
+            return result
+        }
+
+        static List<string> Names(List<string> paths) {
+            var names = new List<string>()
+            foreach (p in paths) { names.Add(IO.Path.GetFileName(p)) }
+            names.Sort((string a, string b) => ExplorerHidden.CompareNames(a, b))
+            return names
+        }
+
+        static int CompareNames(string a, string b) {
+            var c = a.ToLower().CompareTo(b.ToLower())
+            return c != 0 ? c : a.CompareTo(b)
+        }
+
+        static undefined Visit(string dir, string rel, bool hidden, defined int limit, Dictionary<string, bool> excluded, HiddenEntries result) {
+            List<string> files = undefined
+            List<string> folders = undefined
+            try {
+                files = ExplorerHidden.Names(IO.Directory.GetFiles(dir))
+                folders = ExplorerHidden.Names(IO.Directory.GetDirectories(dir))
+            } catch (Exception e) { return }
+            foreach (name in files) {
+                if (result.Count >= limit) { return }
+                if (hidden || name.StartsWith(".")) { result.Files.Add(rel + name) }
+            }
+            foreach (name in folders) {
+                if (result.Count >= limit) { return }
+                var sub = IO.Path.Combine(dir, name)
+                var skipped = ExplorerHidden.IsSkippedName(name) || excluded.ContainsKey(rel + name)
+                if (!hidden && !skipped) {
+                    // (the folder of another project belongs to that one)
+                    var nested = false
+                    try { nested = IO.Directory.GetFiles(sub, "*.fireproj").Count > 0 } catch (Exception e) { nested = false }
+                    if (!nested) { ExplorerHidden.Visit(sub, rel + name + "/", false, limit, excluded, result) }
+                    continue
+                }
+                result.Folders.Add(rel + name)
+                if (name.ToLower() != ".git") { ExplorerHidden.Visit(sub, rel + name + "/", true, limit, excluded, result) }
+            }
+        }
+    }
+
+    /// <summary>"Show All Files" in the rows of the explorer: what the projects leave out (ExplorerHidden.Entries: `bin`, `obj`, `node_modules`, names with
+    /// a dot, the excluded folders with what is in them) as pale rows below the rows of a model that was built with the excluded folders shown.</summary>
+    class ExplorerAllFiles {
+        /// Adds the rows to every project of the model; the number of rows added.
+        public static defined int Add(List<ExplorerRow> model, SolutionPlan plan, defined int limit = 2000) {
+            defined int added = 0
+            foreach (p in plan.Projects) {
+                ExplorerRow row = undefined
+                foreach (r in model) {
+                    row = r.Find("project:" + p.Path)
+                    if (row != undefined) { break }
+                }
+                if (row != undefined) { added = added + ExplorerAllFiles.AddTo(row, p, limit) }
+            }
+            return added
+        }
+
+        static undefined Index(ExplorerRow row, Dictionary<string, ExplorerRow> rows) {
+            foreach (c in row.Children) {
+                rows[c.Value.Replace("\\", "/")] = c
+                if (c.Kind == "folder") { ExplorerAllFiles.Index(c, rows) }
+            }
+        }
+
+        /// Adds the rows to the row of one project; the number of rows added.
+        public static defined int AddTo(ExplorerRow projectRow, PlanProject p, defined int limit = 2000) {
+            var dir = p.Directory.Replace("\\", "/")
+            while (dir.Length > 1 && dir.EndsWith("/")) { dir = dir.Substring(0, dir.Length - 1) }
+            var excluded = new List<string>()
+            foreach (f in p.Folders) { if (f.State == "excluded") { excluded.Add(f.Path.Replace("\\", "/")) } }
+            var entries = ExplorerHidden.Entries(dir, limit, excluded)
+            var rows = new Dictionary<string, ExplorerRow>()
+            ExplorerAllFiles.Index(projectRow, rows)
+            var touched = new List<ExplorerRow>()
+            defined int added = 0
+            foreach (rel in entries.Folders) {
+                var value = "dir:" + dir + "/" + rel
+                if (rows.ContainsKey(value)) { continue }
+                var parent = ExplorerAllFiles.ParentOf(projectRow, rows, dir, rel)
+                if (parent == undefined) { continue }
+                var fr = new ExplorerRow("folder", IO.Path.GetFileName(rel), value, "FolderOff")
+                fr.Faded = true
+                fr.State = "excluded"
+                fr.Reason = "Hidden"
+                parent.Children.Add(fr)
+                rows[value] = parent.Children[parent.Children.Count - 1]
+                if (touched.IndexOf(parent) < 0) { touched.Add(parent) }
+                added = added + 1
+            }
+            foreach (rel in entries.Files) {
+                var value = "file:" + dir + "/" + rel
+                if (rows.ContainsKey(value)) { continue }
+                var parent = ExplorerAllFiles.ParentOf(projectRow, rows, dir, rel)
+                if (parent == undefined) { continue }
+                var file = new ExplorerRow("file", IO.Path.GetFileName(rel), value, ExplorerIcons.OfFile(rel))
+                file.Faded = true
+                parent.Children.Add(file)
+                if (touched.IndexOf(parent) < 0) { touched.Add(parent) }
+                added = added + 1
+            }
+            foreach (t in touched) { t.Children.Sort((ExplorerRow a, ExplorerRow b) => ExplorerRow.Compare(a, b)) }
+            return added
+        }
+
+        static ExplorerRow ParentOf(ExplorerRow projectRow, Dictionary<string, ExplorerRow> rows, string dir, string rel) {
+            var cut = rel.LastIndexOf("/")
+            if (cut < 0) { return projectRow }
+            var up = "dir:" + dir + "/" + rel.Substring(0, cut)
+            return rows.ContainsKey(up) ? rows[up] : undefined
+        }
+    }
+}

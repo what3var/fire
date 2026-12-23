@@ -282,6 +282,8 @@ class FakeServeTests {
         clock.Advance(700)
         check.Pump()
         check.Forget("/o.fire")
+        // (the projects come after the documents: the check of the project goes out once no analysis of a document is on its way)
+        check.Pump()
         s.Answer(s.Hover("/o.fire", 0))
         FakeServe.Settle(s)
         var log = FakeServe.Log(dir)

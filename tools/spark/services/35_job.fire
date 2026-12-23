@@ -36,7 +36,10 @@ namespace Spark.Services {
         public bool NewConsole = false
         /// The line written to its input to cancel it (undefined: Cancel kills at once), and how long it may take then (ms).
         public string CancelLine = undefined
-        int CancelGrace = 10000
+        public int CancelGrace = 10000
+        /// Cancel also sends SIGTERM (Linux, macOS; with a CancelLine): what a program that does not read its input gets - forge cancels on both
+        /// (docs/tools/forge.md, "Cancelling").
+        public bool CancelSignal = false
 
         /// A line of its stdout (without the line break).
         public undefined lambda<string> OnOutput
@@ -554,6 +557,10 @@ namespace Spark.Services {
             this.cancelled = true
             if (this.CancelLine != undefined && this.WriteLine(this.CancelLine)) {
                 this.killAt = Clock.Ticks() + this.CancelGrace
+                if (this.CancelSignal && Environment.Platform != "windows") {
+                    var id = this.StartedId
+                    if (id != undefined) { try { Process.Run("kill", ["-TERM", "" + id], undefined, 5000) } catch (ProcessException e) { } }
+                }
                 return
             }
             this.Kill()

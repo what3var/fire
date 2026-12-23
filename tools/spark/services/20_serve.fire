@@ -70,7 +70,7 @@ namespace Spark.Services {
         /// The rest of the server before its analysis (ms, `initialize`).
         public int Debounce = 300
         /// A log of the server for people (`--log`).
-        string LogFile = undefined
+        public string LogFile = undefined
         /// The name of the client in `initialize`.
         string ClientName = "spark"
         /// Start the server again when it ends without Shutdown (at most MaxRestarts times within RestartWindow ms).
@@ -782,7 +782,7 @@ namespace Spark.Services {
         }
 
         /// The installed packages changed: the server forgets its indexes of preludes and imports and checks the open documents again.
-        undefined Invalidate() { this.Notify("invalidate", undefined) }
+        public undefined Invalidate() { this.Notify("invalidate", undefined) }
 
         /// The JSON of a list of ServeFile (undefined for undefined).
         static string FilesJson(any files) {
