@@ -15426,7 +15426,6 @@ struct FcST {
     bool unitIsDimension;
     const char* typeParam;
     bool raw, declaredAny;
-    bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
     int wide;
     FcNull nul;
     int bits;
@@ -15440,6 +15439,7 @@ struct FcST {
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
+    bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
