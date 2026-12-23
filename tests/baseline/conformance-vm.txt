@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - defined literals, a var typed once, defined arrays copied instead of converted in place, Dec 23
+# run: conformance, VM: every group of tests/cases except vm-life - is temporary, is local, is global, try takes a statement temporary, Dec 23
 # command: forge conformance --engine vm --list -j 2
-# env: Linux x86_64 (4 vCPU VM, under load), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C; native/5541 is right in this run (it is machine dependent: a plateau of the allocator, see the commit before)
-# counts: 1642 right, 3 skip
+# env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C; native/5541 is wrong in this run (grew by 4164 KB under the load of a parallel test run) and right three times when run alone - it is machine and load dependent
+# counts: 1643 right, 1 wrong, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -731,7 +731,7 @@ native/5535-every-exception-of-a-thread-that-no-handler-takes-is-reported-also-t
 native/5536-a-handler-that-throws-while-more-exceptions-wait-the-others-are-reported-and-the-program-ends right
 native/5537-memory-threads-that-ended-leave-nothing-behind right
 native/5540-a-setter-that-takes-its-value-the-lexer-of-a-code-editor-belongs-to-it-when-given-with-take right
-native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller right
+native/5541-the-list-of-files-of-a-dialog-belongs-to-the-dialog-the-one-a-method-gives-back-and-a-copy-belong-to-the-caller wrong - RELEASE
 native/5542-add-and-clear-work-on-the-list-that-is-shown-the-list-owns-what-it-is-given-with-new-or-take right
 native/5543-menus-and-dialogs-that-are-opened-and-closed-leave-only-their-id-slots-not-their-pixels right
 native/5544-try-take-of-a-value-in-a-setter-a-method-and-a-constructor-takes-what-the-call-owns-and-leaves-a-variable-of-the-caller right
@@ -821,6 +821,7 @@ native/5677-generic-list-as-a-type-argument-is-compared-at-every-depth right
 native/5678-a-literal-for-an-array-of-string-holds-strings-the-copy-cast-converts right
 native/5679-a-var-literal-is-a-defined-array-of-the-type-its-values-give right
 native/5680-a-defined-array-and-a-plain-declaration-nothing-changes-for-who-holds-it right
+native/5681-is-temporary-is-local-is-global-and-try-taketo-takes-a-temporary right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1463,6 +1464,7 @@ types/3231-a-plain-array-is-no-defined-array-a-defined-one-is-copied right
 types/3232-a-var-is-typed-once-at-its-statement right
 types/3233-a-var-is-typed-once-at-its-statement-in-strict-mode right
 types/3234-a-literal-whose-values-do-not-fit-its-typed-target right
+types/3235-is-temporary-is-local-is-global-of-a-value-without-an-owner right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

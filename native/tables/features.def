@@ -42,6 +42,7 @@ FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2
 FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
 
 FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */

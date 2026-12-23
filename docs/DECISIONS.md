@@ -252,7 +252,15 @@ und `is global` (wahr, wenn der globale Scope ihn besitzt) zusammen mit `is temp
 
 **Antwort des Besitzers, 22.12.2026** (wörtlich): **"Beide mitbauen"**
 
-Stand: nicht gebaut; eingereiht nach den Überladungen.
+**Umgesetzt (23.12.2026, `is temporary`, `is local`, `is global`, `try` nimmt Temporäre):** `x is temporary` ist wahr genau für einen Wert,
+der den Anweisungs-Temporären eines Scopes gehört - des laufenden oder eines Aufrufers (ein frischer Empfänger `[3, 1, 2].Keep()`, das
+Ergebnis eines Aufrufs als Empfänger). Ein frisches Argument ist nicht temporär (es gehört dem Aufruf: `x is local`). `x is local` und
+`x is global` fragen dasselbe wie `x is from local` und `x is from global`. Werte ohne Besitzer (Zahl, `bool`, `char`, Text, Enum-Wert): der
+Fehler `TC060`, wo der Typ bekannt ist; hinter `any` ist der Test `false`. (`is from local`/`is from global` melden wie bisher nichts.)
+`try x.TakeTo(obj)`, die anderen `try x.Take...` und `try take x` nehmen außer dem, was dem laufenden Aufruf gehört, auch einen
+Anweisungs-Temporären und geben `true`. VM und nativ (gcc, tcc) antworten gleich; Bytecode `IsFrom 5`, Feature-Stufe 6 (`OwnerTests`).
+Fälle: native/5681, types/3235. Beschreibung: [SPEC](spec/SPEC.md) 2.2 und 6, [IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 6,
+[Ownership](language/13-ownership.md#testing-the-owner).
 
 ### Nachtrag 22.12.2026 (3): `is temporary`, `Linq.Repeat`, offene Punkte der Typisierung, Prüfungen von spark, Typen in Solutions
 
@@ -283,8 +291,8 @@ code-editor bemängelt dann einiges, was beim build kein problem ist. das proble
 habe das nicht im detail getestet.
 Wenn man die spark-solution lädt, findet man solche stellen, meine ich."**
 
-Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS_TEMPORARY](spec/IS_TEMPORARY.md) (nicht gebaut, offene
-Punkte in Abschnitt 4). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
+Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS_TEMPORARY](spec/IS_TEMPORARY.md) (gebaut am 23.12.2026, siehe
+Nachtrag (4)). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
 der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
 
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features

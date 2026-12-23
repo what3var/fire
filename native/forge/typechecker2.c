@@ -294,6 +294,7 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
 
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
+#define TC_NoOwnerCode "TC060"
 /* the variance of the k-th type parameter of the interface `name` (0 none, 1 out, 2 in); 0 for a class */
 static int InterfaceVariance(FcTC* t, const char* name, int k) {
     FcInterfaceDecl* id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
@@ -1622,7 +1623,16 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (!stIsDynamic(to) && to->kind != STK_Int) Report(t, TC_AssignCode, TF(t, "A range goes from a whole number to a whole number, not '%s'", S_(t, to)), range->to->line);
             return stArrayOf(TC_, stWithUnit(TC_, ST_INT, from->kind == STK_Int ? from->unit : NULL, false));
         }
-        case EK_IsFromExpr: Infer(t, ((FcIsFromExpr*)expr)->operand); Infer(t, ((FcIsFromExpr*)expr)->ownerExpr); return ST_BOOL;
+        case EK_IsFromExpr: {
+            FcIsFromExpr* ifr = (FcIsFromExpr*)expr;
+            const FcST* ot = Infer(t, ifr->operand);
+            Infer(t, ifr->ownerExpr);
+            /* `x is temporary`, `x is local`, `x is global` of a value that has no owner (a number, a bool, a char, a text, an enum value): an error where the
+             * type is known - behind `any` the test is false at run time (DECISIONS, Nachtrag 22.12.2026 (4), point 2) */
+            if (ifr->bare && ot && (stIsValueKind(ot) || ot->kind == STK_String || ot->kind == STK_Enum))
+                ReportError(t, TC_NoOwnerCode, TF(t, "'is %s' asks who owns a value, but a value of type '%s' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false", ifr->place, S_(t, ot)), expr->line);
+            return ST_BOOL;
+        }
         case EK_UnitCoerceExpr: case EK_TypeCoerceExpr: {
             FcCoercionInfo info;
             if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->cut && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) return InferCutFromTarget(t, (FcTypeCoerceExpr*)expr);

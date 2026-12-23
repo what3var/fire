@@ -110,7 +110,7 @@ configuration of the native build, a toolchain that is missing).
 | `E3031` | 'ref' parameters are only possible in methods and constructors |
 | `E3032` | A 'ref' parameter cannot have a default value |
 | `E3033` | Invalid assignment target |
-| `E3034` | Expected 'in', 'of', 'from', 'under' or 'alive' after 'is' |
+| `E3034` | Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is' |
 | `E3035` | 'try sync globals' does not exist |
 | `E3036` | Expected 'sync', 'process' or a function call after 'try' |
 | `E3037` | '.' at the start of an expression is only valid inside a 'with' block |
@@ -619,6 +619,7 @@ Which mode decides (`--types`, the project setting `typeChecking`, `#lax` / `#st
 | `TC057` | '…' is a plain array ('int[]'), but … is a defined array ('defined int[]'): the array would have to change for everyone who holds it - write 'copy …' (a copy that becomes the defined array), or declare the array 'defined' where it is made. An error: a named array never becomes a defined one in place ([DEFINED_LITERALS](../spec/DEFINED_LITERALS.md) section 7). A value that nobody holds (a literal, `new int[n]`, what a call gives) is not reported; behind `any` the run time throws the `ArgumentException` |
 | `TC058` | '…' is a defined array (its literal holds no undefined) and … is a plain 'int[]': it is copied - give '…' its type where it is declared ('int a[] = [...]') if one array is meant. A warning in both modes, for the literal of a `var` that goes into a plain declaration; reported at the end of the scope, when the `var` stayed a defined array |
 | `TC059` | '…' is a defined array and parameter '…' of '…' is a plain 'int[]' that the method writes into: the method gets a copy, the array of the caller does not change - declare the parameter 'defined', or give the method an array declared with its type. A warning in both modes |
+| `TC060` | 'is temporary' / 'is local' / 'is global' asks who owns a value, but a value of type '…' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false. An error; behind `any` the test is `false` at run time ([SPEC](../spec/SPEC.md) 6) |
 
 `…` stands for a part of the message that varies (a name, a number).
 

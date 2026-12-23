@@ -1802,6 +1802,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (mode == 4) sp[-1] = Bool(fireIsAlive(v));   /* `x is alive` */
             else if (mode == 2) { OwnList* lists[128]; int n = vmCallLists(vm, fr, lists, 128); sp[-1] = Bool(isFromLocal(v, lists, n, NULL)); }
             else if (mode == 3) sp[-1] = Bool(isFromGlobal(v));
+            else if (mode == 5) sp[-1] = Bool(isTemporary(v));   /* `x is temporary` */
             else { bool r = isFrom(v, owner, mode != 0); CHECK(); sp[-1] = Bool(r); }
             break;
         }

@@ -10680,6 +10680,9 @@ FIRE_FN bool ownedByCall(Owned* o, OwnList* const* lists, int n, Value thisValue
     /* the result of a call that was passed on (`f(g())`, `f(take x)`) belongs to the called function: natively it travels in the argument list of the call -
      * the one the running function was given (`myArgs`: the caller set g_argIn right before the call, the function took it on entry) */
     if (myArgs && o->owner == myArgs) return true;
+    /* a statement temporary of a caller (a fresh receiver `[3, 1, 2].OrderBy(k)`, the result of a call passed straight on): nobody holds it, it would die at
+     * the end of that statement - `try` takes it too (DECISIONS, Nachtrag 22.12.2026 (4), point 3) */
+    if (o->owner && o->owner->home != NULL) return true;
     return thisValue.kind == K_Class && leafAlive(thisValue) && objOwns(objAt(thisValue), o);
 }
 
@@ -10737,6 +10740,12 @@ FIRE_FN bool isFromLocal(Value v, OwnList* const* lists, int n, OwnList* myArgs)
     if (!o || !o->owner) return false;
     for (i = 0; i < n; i++) if (o->owner == lists[i] || (lists[i] && o->owner->home == lists[i])) return true;
     return myArgs && o->owner == myArgs;
+}
+/* `x is temporary` (SPEC 6): x belongs to the statement temporaries of a scope - the running one's or a caller's (a fresh receiver, the result of a call
+ * passed straight on). A fresh argument is none: it belongs to the call. False for what has no owner, for a destroyed value and for undefined. */
+FIRE_FN bool isTemporary(Value v) {
+    Owned* o = ownedOf(v);
+    return o && !(o->flags & 1) && o->owner && o->owner->home != NULL;
 }
 FIRE_FN bool isFromGlobal(Value v) {
     Owned* o = ownedOf(v);

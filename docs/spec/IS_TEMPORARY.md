@@ -1,6 +1,6 @@
-# `x is temporary` - proposal
+# `x is temporary`, `x is local`, `x is global`
 
-**Status: proposal of 22 December 2026, not built.** The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026
+**Status: built on 23 December 2026 as decided in section 5 (section 6 says how); sections 1 to 4 are the proposal of 22 December 2026.** The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026
 (3): "Dann sollten wir aber is temporary einbauen, um andere fälle abfangen zu können."). The points in section 4 are for the owner to decide.
 
 ## 1. Today
@@ -65,4 +65,25 @@ class extends T[] {
 Decided too (22.12.2026, "Beide mitbauen"), to be built with `is temporary`: `x is local` (true for a value a scope of the running call owns - a local, a fresh argument) and
 `x is global` (true for a value the global scope owns). Values without an owner as in point 2. Today's ownership tests are `is from`,
 `is under` and `is alive` (SPEC 6).
+
+## 6. As built (23 December 2026)
+
+- **`x is temporary`**: true exactly when `x` belongs to the statement temporaries of a scope - the running one's (`new Dog() is temporary`)
+  or a caller's (a fresh receiver `[3, 1, 2].Keep()`, the result of a call used as the receiver `Make().Keep()`). False for a fresh argument
+  (`f(new Dog())`, `f(Make())`: it belongs to the call, `x is local` is true there), for what a variable, a field, an element or the global
+  scope owns, for a destroyed value and for `undefined`. Objects, arrays, buffers and lambdas can be temporary.
+- **`x is local`**, **`x is global`**: the tests of `x is from local` and `x is from global`, unchanged. So a value the running call made in
+  this statement is local *and* temporary (`new Dog() is local` is true, as `is from local` has always said); a fresh receiver is temporary
+  and not local (it is the caller's).
+- **Values without an owner** (a number, a `bool`, a `char`, a text, an enum value): the error `TC060` for the three tests where the type is
+  known; `false` behind `any`. `is from local`/`is from global` report nothing, as before.
+- **`try`**: `try x.TakeTo(obj)`, the other `try x.Take...` methods and `try take x` take what the running call owns, as before, and a value
+  that belongs to statement temporaries of any scope; both give `true`. `construct(source) { try source.TakeTo(this) }` therefore keeps a
+  fresh receiver passed on to it. A value of a variable, a field or an element of the caller stays where it is (`false`).
+- `temporary` and `local` are words only after `is`; `global` after `is` is the test. The editor colours them there, the completion of
+  `forge serve` offers the three after `is`.
+- One helper of the runtime for the VM and for native programs (`isTemporary`, fire_rt.h): the owner list of the value is a list of statement
+  temporaries. Bytecode: `IsFrom` with the mode 5, feature level 6 (`OwnerTests`, [BYTECODE](BYTECODE.md)); `is local`/`is global` are the
+  modes 2 and 3 of `is from local`/`is from global`.
+- Cases: `native/5681` (VM, gcc and tcc alike), `types/3235` (`TC060`), `ide/serve-is-temporary` (completion and diagnostics of `forge serve`); the colours: `ContextWordTests` of `packages/ui.code`.
 

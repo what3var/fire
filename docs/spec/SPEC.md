@@ -284,7 +284,8 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   `take x` goes to the current scope. A destroyed value throws a `DestroyedException`; moving it below itself is a run-time error (cycle). Anywhere else `take` is a compile error; it is a reserved word (not an identifier any more) - `Take`, `TakeTo` and the other methods are unaffected.
   `list.Add(take it)` therefore does not make the list the owner - `Add` only keeps a reference; use `it.TakeTo(list)` for that.
 - **`try take x`** - the same places and receivers as `take x`, but `x` only moves if the **running call owns it** at this moment, like `try x.Take...` below: it belongs to a scope of the
-  running call (a local, an argument the call was given with `take` or as the result of a call, a statement temporary), or to `this`; at the top level also to the global scope. Otherwise nothing
+  running call (a local, an argument the call was given with `take` or as the result of a call, a statement temporary), or to `this`; at the top level also to the global scope; or it is a statement
+  temporary of a caller (a fresh receiver - since 23 December 2026, see `try` below). Otherwise nothing
   changes - the value keeps its owner and is still passed or assigned as a reference. A destroyed value is not taken and does not throw (unlike `take`). A function can thereby keep
   what is handed to it without stealing from the caller: `undefined Keep(Item i) { this.held = try take i }` keeps `b.Keep(new Item())` and `b.Keep(take mine)`, but leaves `b.Keep(mine)` with the caller.
   Like `take` it is allowed only as an argument of a call and on the right of `=` / `var a =`. **As a value, `a = try take x` is a `bool`**: whether the
@@ -306,6 +307,9 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   current object (`this`) - and gives `true` if it moved it, else `false` (nothing changes). A library can thereby take what is handed to it without stealing what belongs to somebody else:
   `construct(source) { this.source = source; try source.TakeTo(this) }` keeps a stream that is only the result of a call passed straight on (`new Reader(File.Open(p))`, 2.1) and leaves a stream of the caller alone.
   What travels along (`Takes`) only moves when the object itself moved.
+  **`try` takes a statement temporary too** (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md) 5): a value that belongs to the statement temporaries of a scope - also a
+  caller's, as a fresh receiver (`[3, 1, 2].OrderBy(k)`: `try this.TakeTo(q)` in `OrderBy`) or the result of a call used as the receiver - is owned by nobody who
+  could miss it and would die at the end of its statement; `try x.Take...` and `try take x` move it and give `true` (`x is temporary` is the test alone, 6).
 - **Cycle protection:** `TakeTo(other)` checks whether `other` is transitively already a "descendant" (directly or indirectly owned) of `obj`. If so: run-time error instead of a cycle in the ownership tree.
 - **Race with an ongoing deletion:** If `other` (the target of `TakeTo`) is itself currently in cascade deletion (its own owner was just destroyed, its `destruct()` cascade is already running), the transfer is treated as if it had happened one second *before* the start of that deletion: `obj` is also taken into the running cascade immediately and deleted along with it (including the `destruct()` call), instead of remaining behind as an orphan with a half-destroyed owner.
 - Variable bindings (name → value) themselves do **not** move – only object ownership is transferable.
@@ -2025,6 +2029,17 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   alive) { ... }`. It looks at the value only (no class, no type argument): the same in the VM and natively, a load and a compare of the generation natively. While the destruction of a scope runs,
   its objects are still alive (2.3). In `#performance` nothing is checked: natively the generation is not kept, so there only `undefined` is `false` (the VM still answers). There is no `is not alive`
   (as there is no `is not of`): `!(x is alive)` - `!` binds tighter than `is`. `alive` is a word only after `is` (a name everywhere else). Bytecode: `IsFrom 4` (BYTECODE.md).
+- **`value is temporary`** → `bool` (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md)): true when the value belongs to the **statement temporaries** of a scope (2.1) - the
+  running one's (`new Dog() is temporary`) or a caller's: a fresh receiver (`[3, 1, 2].Keep()`: `this is temporary` in `Keep`), the result of a call used as the receiver
+  (`Make().Keep()`). Such a value dies at the end of its statement unless somebody keeps it; `if (this is temporary) { this.TakeTo(h) }` keeps it. A **fresh argument is not
+  temporary** (`f(new Dog())`, `f(Make())`): it belongs to the call of `f` (`x is local` there, and `try x.TakeTo(obj)` takes it). False for a value a variable, a field, an
+  element or the global scope owns, for a destroyed value and for `undefined`. Nothing moves by the test. Bytecode: `IsFrom 5`.
+- **`value is local`**, **`value is global`** → `bool` (since 23 December 2026): what `value is from local` and `value is from global` ask (2.2) - the value belongs to a scope of
+  the running call (a local, something the call made in this statement, a fresh argument) / to the global scope.
+- **Values without an owner** in these three tests: only objects, arrays, buffers and lambdas have an owner. `x is temporary`, `x is local`, `x is global` of a number, a
+  `bool`, a `char`, a text or an enum value is the error **`TC060`** where the type is known (the test could only be false); behind `any` it is `false` at run time.
+  (`x is from local`, `x is from global` keep their answer `false` without a report.) `temporary` and `local` are words only after `is` (names everywhere else); `global`
+  after `is` is this test.
 
 ## 7. Exceptions
 

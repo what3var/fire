@@ -867,6 +867,10 @@ static FgStep StepCore2(FgSC* x) {
                 s = S(d - 2);
                 E("{ %s%s = Bool(isFromLocal(%s, %s, %d, MYARGS)); }", fromDecl, s, s, fromLists->count == 0 ? "NULL" : "L_", fromLists->count);
             }
+            else if (ins->a[0] == 5) {   /* `x is temporary` */
+                const char* s = S(d - 2);
+                E("%s = Bool(isTemporary(%s));", s, s);
+            }
             else if (ins->a[0] == 3) {
                 const char* s;
                 if (!g->usesGlobalOwn) { g->usesGlobalOwn = true; g->version++; }
