@@ -4767,8 +4767,10 @@ FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
 /* `T is of X` (OpCode.TypeParamIsOf): is the type `name` (a type argument's display text, `List<int>` too) among `names` (NULL-terminated)? */
 FIRE_FN bool typeNameIn(const char* name, const char* const* names) {
     size_t n = 0;
+    TNum num;
     while (*name == ' ') name++;
     while (name[n] && name[n] != '<' && name[n] != ' ') n++;
+    if (targNumParse(name, n, &num) && num.bits) { name = num.isFloat ? "float" : "int"; n = strlen(name); }   /* (a number with a width is of its kind: `T is of int` in a Box<byte>) */
     for (; *names; names++) if (strncmp(*names, name, n) == 0 && (*names)[n] == 0) return true;
     return false;
 }
@@ -8233,17 +8235,11 @@ FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_
     else snprintf(out, cap, "%s", base);
 }
 /* The element type of a typed array as a type argument (`class extends T[]`: the `T` of the extension of arrays, docs/spec/ARRAY_EXTENSIONS.md 4): the
- * class of an array of objects, `int`/`float` for a number of every width (a type argument has no width at run time), NULL where it is not known. */
+ * class of an array of objects, a number with its width (`int[16]`, `byte`, `float[32]`; feature level 7), NULL where it is not known. */
 FIRE_FN bool arrClassIsArray(uint32_t ac);
 FIRE_FN const char* fireArrElemTypeArg(const ArrTyped* t) {
     if ((t->flags & TU_CLASS) && g_arrClasses && t->unit) return g_arrClasses[t->unit - 1].display;
-    switch (t->elem) {
-        case E_I8: case E_I16: case E_I32: case E_I64: case E_U8: return "int";
-        case E_F8: case E_F16: case E_F32: case E_F64: return "float";
-        case E_Bool: return "bool";
-        case E_Char: return "char";
-        default: return NULL;
-    }
+    return t->elem >= E_I8 && t->elem <= E_Char ? arrElemName(t->elem) : t->elem == E_U8 ? "byte" : NULL;
 }
 FIRE_FN const char* arrElemName(uint8_t e) {
     switch (e) {

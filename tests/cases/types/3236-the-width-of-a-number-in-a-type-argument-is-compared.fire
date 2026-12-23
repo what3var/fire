@@ -1,0 +1,25 @@
+// SPEC 5.4.3, TYPING 4.1: a List<int[16]> is no List<int>, as a List<byte> is none - the type arguments of a number are compared with their width
+class extends T[] { public List<T> Listed() { return new List<T>() } }
+class S { public static List<T> Of<T>(T a[]) { return new List<T>() } }
+int[16] narrow[] = [1, 2]
+int plain[] = [1, 2]
+List<int[32]> a = new List<int>()
+List<int> b = new List<int[32]>()
+List<float[32]> c = new List<float>()
+List<List<int[8]>> d = new List<List<int>>()
+IReadOnlyList<int> e = new List<int[16]>()
+// `int[64]` and `float[64]` are the plain kind
+List<int[64]> f = new List<int>()
+List<float> g = new List<float[64]>()
+// the element type of an array, with its width
+List<int[16]> h = narrow.Listed()
+List<int> i = narrow.Listed()
+List<int[16]> j = S.Of(narrow)
+List<int> k = S.Of(narrow)
+List<int> l = plain.Listed()
+// read as the plain kind every width fits, as an enumeration of a width only an array of that width
+IEnumerable<int> m = narrow
+IEnumerable<int[16]> n = narrow
+IEnumerable<int[8]> o = narrow
+IEnumerable<int[16]> p = plain
+IEnumerable<int[16]> q = [1, 2]

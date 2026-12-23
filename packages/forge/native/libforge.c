@@ -6657,8 +6657,7 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
             && (PeekAt(p, 1)->type == TT_Identifier || IsCustomUnitWordAt(p, 1))) {
             const char* unit;
             Advance(p);
-            unit = Advance(p)->lexeme;
-            if (streq(unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0))) unit = S(p, "any %s", Advance(p)->lexeme);
+            unit = ParseUnitName(p);   /* (a combined one too: `List<float:km/h>`) */
             arg = copyTypeRef(p, arg);
             arg->unit = unit;
         } else if ((streq(arg->baseName, "int") || streq(arg->baseName, "float")) && streq(arg->unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0))) {
@@ -6711,6 +6710,9 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                     || (PeekAt(p, i + 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, i + 1))) return -1;
                 i++;
                 if (streq(PeekAt(p, i)->lexeme, "any") && (PeekAt(p, i + 1)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 1))) i++;
+                /* (a combined unit, ParseCombinedUnitTail: `List<float:km/h>`, `List<float:m/s^2>`) */
+                while ((PeekAt(p, i + 1)->type == TT_Caret && PeekAt(p, i + 2)->type == TT_IntLiteral)
+                    || ((PeekAt(p, i + 1)->type == TT_Slash || PeekAt(p, i + 1)->type == TT_Star) && (PeekAt(p, i + 2)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 2)))) i += 2;
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
@@ -11736,7 +11738,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
         if (isByte) fcBufStr(b, !rt || total > 0 || single ? "byte" : "int");
         else {
             fcBufStr(b, t->baseName);
-            if (t->bitWidth != FC_NULL_INT && (!rt || element || single)) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
+            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || single) && t->bitWidth != 64))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
         if (t->unit && !(rt && (!top || total > 1))) fcBufFmt(b, ":%s", t->unit);
     } else if (fcSigIsBasic(t->baseName)) fcBufStr(b, t->baseName);
@@ -15481,6 +15483,30 @@ static bool stEq(const FcST* a, const FcST* b) {
  * `generic List`, at every depth (`List<generic List>`). */
 static bool (*stGenericHook)(void* self, const FcST* t);
 static void* stGenericSelf;
+static void stText(FcCtx* c, FcBuf* b, const FcST* t);
+/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `int[64]` and `float[64]` are it, as the elements of an array are -; a `byte` is `raw` */
+static int stArgWidth(const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && x->bits != 64 ? x->bits : 0; }
+/* the element of an array as a type argument (`T` of `class extends T[]`, of a `T a[]` parameter, of an `IEnumerable<T>` that takes the array): with the
+ * width written for its elements - the `T` of an `int[16] a[]` is `int[16]` -, and without a unit where none is written */
+static const FcST* stElementArg(FcCtx* c, const FcST* a) {
+    const FcST* e = a->element;
+    FcST* r;
+    int bits = a->elemBits == 64 ? 0 : a->elemBits;
+    bool plain;   /* (an `int a[]` holds numbers without a unit, the run time refuses another one: the type argument says so - `int`, not `int : any`) */
+    if (e == NULL || !a->closedArray || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
+    plain = e->unit == NULL && !e->anyUnit;
+    if (!plain && (bits == 0 || e->bits)) return e;
+    r = stCopy(c, e);
+    if (plain) { r->unit = FC_UNITLESS; r->unitIsDimension = false; }
+    if (!r->bits) r->bits = bits;
+    return r;
+}
+/* a type argument: a number with its width */
+static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
+    if (!stArgWidth(t)) { stText(c, b, t); return; }
+    fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
+    if (t->unit && !fcUIsUnitless(t->unit)) { fcBufStr(b, t->unitIsDimension ? " : any " : " : "); fcBufStr(b, fcUText(c, t->unit)); }
+}
 static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
     int i;
     switch (t->kind) {
@@ -15489,7 +15515,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
             fcBufStr(b, fcPlainName(c, t->cls));
             if (t->args && t->args->count > 0) {
                 fcBufChar(b, '<');
-                for (i = 0; i < t->args->count; i++) { if (i) fcBufStr(b, ", "); stText(c, b, (const FcST*)t->args->items[i]); }
+                for (i = 0; i < t->args->count; i++) { if (i) fcBufStr(b, ", "); stArgText(c, b, (const FcST*)t->args->items[i]); }
                 fcBufChar(b, '>');
             }
             return;
@@ -15519,6 +15545,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
             return;
     }
 }
+static const char* stArgTextOf(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stArgText(c, &b, t); return fcBufDone(c, &b); }
 static const char* stStr(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stText(c, &b, t); return fcBufDone(c, &b); }
 
 /* Compiler.CoercionInfo / AnalyzeCoercion */
@@ -15784,6 +15811,9 @@ static const char* S_(FcTC* t, const FcST* s) {
     return text;
 }
 
+/* a type argument: a number with its width (`int[16]`) */
+static const char* ArgS_(FcTC* t, const FcST* s) { return stArgWidth(s) ? stArgTextOf(TC_, s) : S_(t, s); }
+
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
     int v = FC_VALI(fcDictGet(&t->strictBySource, fcFmt(TC_, "%d", t->source)));
@@ -16025,7 +16055,8 @@ static int RelVariance(FcTC* t, const char* cls, int k) {
  * value or an element of an array, a lambda's parameter or result as a value */
 static bool IsValueOrText(const FcST* x) { return stIsValueKind(x) || x->kind == STK_String || x->kind == STK_Enum; }
 /* the same value type inside a container: the kind (an enum by its name), a buffer's byte as a byte, the unit - none and `unitless` the same, `: any`
- * declared takes every unit; the width of an int is not compared (an `int[8] a[]` is an `IEnumerable<int>`: no type argument can name a width) */
+ * declared takes every unit; the width is not compared (an `int[8] a[]` is an `IEnumerable<int>`: a narrow number read as an `int` loses nothing) - a type
+ * argument compares it, SameWidth */
 static bool SameValueType(const FcST* v, const FcST* w) {
     bool vn, wn;
     if (v->kind != w->kind || v->raw != w->raw) return false;
@@ -16037,6 +16068,8 @@ static bool SameValueType(const FcST* v, const FcST* w) {
     if (vn || wn) return vn == wn;
     return fcUEquals(v->unit, w->unit) && v->unitIsDimension == w->unitIsDimension;
 }
+/* two type arguments of the same width: a `List<int[16]>` is no `List<int>` - as a `List<byte>` is none; the run time tells them apart too (feature level 7) */
+static bool SameWidth(const FcST* a, const FcST* b) { return stArgWidth(a) == stArgWidth(b); }
 static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     (void)t;
     /* (inside a container - a type argument, an element of an array, a parameter or the result of a lambda type - nothing converts: the same value type, TYPING 4.1;
@@ -16095,12 +16128,12 @@ static bool TypeArgsFit(FcTC* t, const FcST* view, const FcST* w, int depth, con
         if (ok) continue;
         if (variance == 0 && RelDeclaredAny(b) && inner == NULL)
             return RelNo(why, TF(t, "its type argument '%s' is no 'any' - the type arguments of '%s' are invariant, a '%s' takes only a '%s'; 'generic %s' is a %s with whatever type arguments",
-                S_(t, a), PlainName(t, w->cls), S_(t, w), S_(t, w), PlainName(t, w->cls), PlainName(t, w->cls)));
+                ArgS_(t, a), PlainName(t, w->cls), S_(t, w), S_(t, w), PlainName(t, w->cls), PlainName(t, w->cls)));
         if (variance == 0)
-            return RelNo(why, TF(t, "its type argument '%s' is no '%s' - the type arguments of '%s' are invariant%s", S_(t, a), S_(t, b), PlainName(t, w->cls),
+            return RelNo(why, TF(t, "its type argument '%s' is no '%s' - the type arguments of '%s' are invariant%s", ArgS_(t, a), ArgS_(t, b), PlainName(t, w->cls),
                 inner ? TF(t, " (%s)", inner) : ""));
-        return RelNo(why, TF(t, "its type argument '%s' is no '%s' ('%s %s' of '%s'%s)", S_(t, a), S_(t, b), variance == 1 ? "out" : "in",
-            S_(t, variance == 1 ? b : a), PlainName(t, w->cls), inner ? TF(t, ": %s", inner) : ""));
+        return RelNo(why, TF(t, "its type argument '%s' is no '%s' ('%s %s' of '%s'%s)", ArgS_(t, a), ArgS_(t, b), variance == 1 ? "out" : "in",
+            ArgS_(t, variance == 1 ? b : a), PlainName(t, w->cls), inner ? TF(t, ": %s", inner) : ""));
     }
     return true;
 }
@@ -16137,7 +16170,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     }
     /* (a number: no unit and `unitless` are the same type argument - the element type of an `int[]` bound to a type parameter, `Linq.From(ints)` into
      * a `Query<int>`, carries none) */
-    if (IsValueOrText(a) && IsValueOrText(b)) return SameValueType(a, b) ? true : RelNo(why, NULL);
+    if (IsValueOrText(a) && IsValueOrText(b)) return SameValueType(a, b) && SameWidth(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
 /* the element of an array where an array is declared: invariant - value types inside keep the conversions of before (phase 3) */
@@ -16168,7 +16201,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (pos == REL_ARG && RelDeclaredAny(v) && !RelOpen(w)) return RelNo(why, NULL);
     if (stIsDynamic(v) || stIsDynamic(w) || v->kind == STK_Undefined || v->typeParam != NULL || w->typeParam != NULL) return true;
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
-    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) ? true : RelNo(why, NULL);
+    if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(v, w) ? true : RelNo(why, NULL);
     if (w->kind == STK_String) {
         if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container the conversions of before: phase 3) */
         if (IsValueOrText(v) || v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array || v->kind == STK_Lambda) return ValueFits(t, v, w, pos);
@@ -16200,10 +16233,12 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
         const char* inner = NULL;
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
-        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want)) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
+        /* (read as the plain kind every width fits, as an enumeration of a width only an array of that width - fireEnumFitsTA; the width of a literal is open) */
+        if (v->kind == STK_Array && v->closedArray) e = stElementArg(TC_, v);
+        if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want) && (!stArgWidth(want) || !v->closedArray || SameWidth(e, want))) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
         else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
-        return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, e)),
-            PlainName(t, w->cls), S_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
+        return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", ArgS_(t, e)),
+            PlainName(t, w->cls), ArgS_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
     }
     if (v->kind == STK_Array && w->kind == STK_Class && v->element)   /* (an array implements no other interface) */
         return RelNo(why, TF(t, "%s is an 'IReadOnlyList<%s>' and a 'class', no '%s'", v->element->raw ? "a buffer" : TF(t, "an array of '%s'", S_(t, v->element)),
@@ -16458,7 +16493,7 @@ static const char* CastTypeText(FcTC* t, const FcST* target) {
     for (i = 0; i < target->args->count; i++) {
         const FcST* a = (const FcST*)target->args->items[i];
         if (i) fcBufStr(&b, ", ");
-        fcBufStr(&b, a ? S_(t, a) : "any");
+        fcBufStr(&b, a ? ArgS_(t, a) : "any");
     }
     fcBufChar(&b, '>');
     return fcBufDone(TC_, &b);
@@ -18419,7 +18454,7 @@ static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type
     const char* demand;
     /* (with its width, as the compiler writes a type argument that is written out: "byte", "int[16]", "float[32]" - TypeArgText) */
     if (type->kind == STK_Int && type->raw) kind = "byte";
-    else if (type->bits) kind = TF(t, "%s[%d]", kind, type->bits);
+    else if (stArgWidth(type)) kind = TF(t, "%s[%d]", kind, type->bits);
     if (!type->unit) return TF(t, "%s:any", kind);
     if (fcUIsUnitless(type->unit)) return kind;
     if (!(demand = DemandTextOf(t, type->unit))) return TF(t, "%s:any", kind);
@@ -23107,7 +23142,7 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
     }
     ranks = arrayRanks + type->arrayRank;
     if (ranks > 0) {
-        if (arg->kind == STK_Array) { FcTypeRef copy = *type; copy.arrayRank = 0; Bind(t, &copy, ranks - 1, arg->element, map, open); }
+        if (arg->kind == STK_Array) { FcTypeRef copy = *type; copy.arrayRank = 0; Bind(t, &copy, ranks - 1, stElementArg(TC_, arg), map, open); }
         return;
     }
     if (fcDictHas(open, type->baseName) && type->typeArgs == NULL) {
@@ -23129,7 +23164,7 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
         FcList* actual = NULL;
         int i;
-        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)arg->element); }
+        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
         for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
@@ -23501,7 +23536,7 @@ static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char*
     elem = fcListNew(TC_);
     /* (`T` is the element type of the array's static type: `int` for an `int[]`, `int[]` for an `int[][]`, the lambda type of an array of lambdas; an
      * array of `any` binds `any` - ARRAY_EXTENSIONS 3, DECISIONS Nachtrag 22.12.2026 (2)) */
-    fcListAdd(TC_, elem, (void*)(target->element != NULL ? target->element : ST_DYNAMIC));
+    fcListAdd(TC_, elem, (void*)(target->element != NULL ? stElementArg(TC_, target) : ST_DYNAMIC));
     map = MapFor(t, ext->typeParams, elem);
     for (i = 0; i < ext->members->count; i++) {
         FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
@@ -28427,7 +28462,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     FcKnown known;
     if (tr->pointerDepth > 0 || fcTrIsInferred(tr) || cm->sh->knownClassNames == NULL) return "";
     /* (a type argument that is an array type or a lambda type is known at run time too - DECISIONS Nachtrag 22.12.2026 (2): the type argument of the
-     * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`, a width is the number as every type argument -; a
+     * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`; the numbers of an array without their width -; a
      * lambda type by the number of its parameters, `lambda/2`, what an array of lambdas checks (D6). Not known: an array of a type parameter, of `any`,
      * of a number with a unit.) */
     if (tr->arrayRank > 0) {
@@ -28464,7 +28499,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
         /* (a number with a width, `byte`, `int[8]`, `float[32]`: the text says it since feature level 7 - a `List<byte>` is no `List<int>` at run time
          * either, and what goes into a `T` of it fits the width. "byte", "int[16]", "float[32]", the unit behind: "int[16]:m") */
         const char* head = tr->baseName;
-        if (tr->bitWidth != FC_NULL_INT) {
+        if (tr->bitWidth != FC_NULL_INT && tr->bitWidth != 64) {   /* (`int[64]`, `float[64]` are the plain kind, as the elements of an array: AE_I64) */
             head = streq0(tr->baseName, "int") && tr->isUnsigned && tr->bitWidth == 8 ? "byte" : fcFmt(CC_, "%s[%s%d]", tr->baseName, tr->isUnsigned ? "u" : "", tr->bitWidth);
             fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
         }
@@ -35898,6 +35933,7 @@ struct FgGen {
     FcDict* hasMembers;         /* SortedSet<string> ordinal */
     FcDict* targIds;            /* text -> id + 1 */
     FcDict* targListIds;        /* text -> id + 1 */
+    FcDict* arrUnitTArgs;       /* the type arguments of the elements of the arrays with a unit, `float:m`, `int[16]:any` -> the test of the array's type (ArrayTArgOf) */
     FcDict* targOfs;            /* SortedSet<(string Cls, int Index)> */
     const char* pendingNewTArgs;
     const char* pendingNewTArgsText;   /* (the text of the type arguments of the next `new`, when they are constant: ExactObjType) */
@@ -39594,14 +39630,18 @@ static const char* ArrKeyTArgText(FgGen* g, const char* text) {
     if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
     return fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));
 }
+/* a number of an element type as a type argument: with its width (`T` of an `int[16] a[]` is `int[16]`, of a buffer `byte`); NULL: no number */
+static const char* ArrNumberTArg(int code) {
+    static const char* const names[] = { NULL, "int[8]", "int[16]", "int[32]", "int", "float[8]", "float[16]", "float[32]", "float" };
+    return code == AE_U8 ? "byte" : code >= AE_I8 && code <= AE_F64 ? names[code] : NULL;
+}
 static const char* ArrayTArgOf(FgGen* g, int k) {
     FcBuf sb = {0};
     FcList* names = fgSortedKeys(g->c, g->arrClasses, true);
     FcList* refs = fcListNew(g->c);
     FcList* ids = fcListNew(g->c);
     const char* fn = TArgOfFn(g, "$array", k);
-    const char* refInt = TArgRef(g, "int");
-    const char* refFloat = TArgRef(g, "float");
+    const char* refByte = TArgRef(g, "byte");
     const char* refBool = TArgRef(g, "bool");
     const char* refChar = TArgRef(g, "char");
     const char* refWord = TArgRef(g, "word");
@@ -39618,14 +39658,20 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %s(Value v) {\n", fn);
     fcBufStr(&sb, "    const ArrTyped* t_;\n");
     if (k != 0) { fcBufStr(&sb, "    (void)v; (void)t_;\n    return NULL;\n}\n"); return fcBufDone(g->c, &sb); }
-    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufOf(v)->elem == 1 ? %s : %s;\n", refInt, refWord);
+    fcBufFmt(&sb, "    if (v.kind == K_Buffer) return bufOf(v)->elem == 1 ? %s : %s;\n", refByte, refWord);
     fcBufStr(&sb, "    if (v.kind != K_Array || (t_ = arrOf(v)->typed) == NULL) return NULL;\n");
     fcBufStr(&sb, "    if (t_->flags & TU_CLASS) {\n");
     for (i = 0; i < refs->count; i++) fcBufFmt(&sb, "        if (t_->unit == (uint32_t)%s) return %s;\n", ArrClassC(g, FC_VALI(ids->items[i])), (const char*)refs->items[i]);
     fcBufStr(&sb, "        return NULL;\n    }\n");
+    fcBufStr(&sb, "    if (t_->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {\n");
+    {
+        FcList* units = fgSortedKeys(g->c, g->arrUnitTArgs, true);
+        for (i = 0; i < units->count; i++) fcBufFmt(&sb, "        if (%s) return %s;\n", (const char*)fcDictGet(g->arrUnitTArgs, units->items[i]), TArgRef(g, (const char*)units->items[i]));
+    }
+    fcBufStr(&sb, "        return NULL;\n    }\n");
     fcBufStr(&sb, "    switch (t_->elem) {\n");
-    fcBufFmt(&sb, "        case E_I8: case E_I16: case E_I32: case E_I64: case E_U8: return %s;\n", refInt);
-    fcBufFmt(&sb, "        case E_F8: case E_F16: case E_F32: case E_F64: return %s;\n", refFloat);
+    for (i = AE_I8; i <= AE_F64; i++) fcBufFmt(&sb, "        case %d: return %s;\n", i, TArgRef(g, ArrNumberTArg(i)));
+    fcBufFmt(&sb, "        case E_U8: return %s;\n", refByte);
     fcBufFmt(&sb, "        case E_Bool: return %s;\n        case E_Char: return %s;\n", refBool, refChar);
     fcBufStr(&sb, "        default: return NULL;\n    }\n}\n");
     return fcBufDone(g->c, &sb);
@@ -40307,6 +40353,13 @@ static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCod
     }
     if (!demand) return fcFmt(g->c, "0, %d, %s", defined, Constant(g, fcMakeString(g->c, "(no unit)")));
     unit = fgTrimStart(demand, '#');
+    if (fgAeTypeOf(elemCode) >= AE_I8 && fgAeTypeOf(elemCode) <= AE_F64 && !strstr(demand, FG_DEMAND_MARK)) {   /* (`T` of such an array: ArrayTArgOf) */
+        const char* targ = fcFmt(g->c, "%s:%s", ArrNumberTArg(fgAeTypeOf(elemCode)), unit);
+        const char* number = fcStartsWith(unit, "any ") ? unit + 4 : unit;
+        if (streq0(unit, "any")) fcDictPut(g->arrUnitTArgs, targ, (void*)fcFmt(g->c, "t_->elem == %d && (t_->flags & TU_ANY)", fgAeTypeOf(elemCode)));
+        else fcDictPut(g->arrUnitTArgs, targ, (void*)fcFmt(g->c, "t_->elem == %d && !(t_->flags & TU_ANY) && %s(t_->flags & TU_DIMONLY) && t_->unit == %s", fgAeTypeOf(elemCode), number == unit ? "!" : "",
+            UnitC(g, UnitId(g, DemandUnit(g, number)))));
+    }
     if (streq0(unit, "any")) return fcFmt(g->c, "0, %d, %s", 4 | defined, Constant(g, fcMakeString(g->c, "any")));
     dimensionOnly = fcStartsWith(unit, "any ");
     {
@@ -60008,7 +60061,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
     FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(writtenGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
     FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
-    FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
+    FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(arrUnitTArgs); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");
     g->enumList = fcListNew(c); FG_D(unitFactorCaches); FG_D(catchCallbacks); FG_D(refCallSites); FG_P(lambdaDefaults); FG_D(callTArgTexts); FG_D(classTArgTexts);
     g->objTypeNames = fcListNew(c); g->exactTArgs = fcListNew(c); g->knownCallResult = -1; FG_D(objTypeIndex); FG_D(narrowEligible); FG_P(layouts); FG_D(probeTargets); FG_D(varType); FG_D(fieldAddressTaken);

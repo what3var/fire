@@ -117,3 +117,29 @@ Tools.Try("an int[] as IEnumerable<int[8]>", () => { print(Tools.Sum8(ap)) })
 byte b = 200
 print(Tools.Same<byte>(b) + " " + Tools.Same(b))
 Tools.Try("Same<byte>(any 300)", () => { any big = 300; print(Tools.Same<byte>(big)) })
+// the `T` of an array extension is the element type the array carries, with its width and its unit
+class extends T[] {
+    public List<T> Listed() { var l = new List<T>(); foreach (x in this) { l.Add(x) }; return l }
+    public string KindOf() { return "" + (T is of int) + (T is of float) }
+}
+class Lists {
+    public static List<T> Of<T>(T a[]) { var l = new List<T>(); foreach (x in a) { l.Add(x) }; return l }
+    public static List<T> Read<T>(IEnumerable<T> a) { var l = new List<T>(); foreach (x in a) { l.Add(x) }; return l }
+}
+float[32] halves[] = [0.5]
+int:m ways[] = [1m, 2m]
+float:km/h speeds[] = [50km / 1h]
+any abuf = buffer
+print("byte[]:" + Tools.What(abuf.Listed()) + "|" + Tools.What(Lists.Of(buffer)) + "|" + Tools.What(Lists.Read(buffer)))
+print("int[8][]:" + Tools.What(as.Listed()) + "|" + Tools.What(Lists.Of(small)) + "|" + Tools.What(Lists.Read(small)))
+print("int[]:" + Tools.What(ap.Listed()) + "|" + Tools.What(Lists.Of(plain)) + "|" + Tools.What(Lists.Read(plain)))
+print("float[32][]:" + Tools.What(halves.Listed()) + "|" + Tools.What(Lists.Of(halves)))
+print("int:m[]:" + Tools.What(ways.Listed()) + "|" + Tools.What(Lists.Of(ways)))
+any fast = speeds.Listed()
+print((fast is of List<float:km/h>) + " " + (fast is of List<float:m>) + " " + (fast is of List<float>))
+print(buffer.KindOf() + " " + halves.KindOf() + " " + ways.KindOf())
+// `int[64]` and `float[64]` are the plain kind, as the elements of an array are
+any wide = new List<int[64]>()
+print((wide is of List<int>) + " " + (new List<float>() is of List<float[64]>))
+List<byte> known = buffer.Listed()
+print(known.Count)

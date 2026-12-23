@@ -314,6 +314,13 @@ mehr - für `is of`, den Cast, einen Parameter und die Wahl der Überladung (`F(
 Array oder ein Puffer ist als Aufzählung weiterhin auch eine der einfachen Art (`byte[]` ist `IEnumerable<byte>` und `IEnumerable<int>`; `T`
 ist `out`) - ein `List<byte>` dagegen ist kein `IEnumerable<int>`; `new T[n]` in der Klasse bleibt ein Array der einfachen Art; die Breite der
 Zahlen eines Arrays in einem Typargument (`List<int[8][]>`) kennt die Laufzeit weiter nicht (bleibt E4000).
+Dazu gehört: Der Typprüfer vergleicht die Breite jetzt auch (`List<int> l = new List<int[16]>()` ist `TC001`, vorher ging es durch); `int[64]` und
+`float[64]` sind die einfache Art. Das `T` von `class extends T[]`, eines `T a[]` und eines `IEnumerable<T>` ist der Elementtyp des Arrays mit
+Breite und Einheit (Puffer: `byte`, nicht mehr `int`; `float:m a[]`: `float:m`, vorher unbekannt): `bytes.ToList()` ist zur Laufzeit ein
+`List<byte>`, `ints.ToList()` über eine generische Methode ein `List<int>` (vorher `List<int : any>`). `T is of int` fragt nach der Art und bleibt
+für jede Breite wahr. Folge für `linq`: `T Sum()` ist an die Breite gebunden - `[200, 100]` als `byte[]` wirft bei `Sum()` ("300 does not fit
+'byte'"), `Sum(b => b!int)` summiert breit. `x is of List<float:km/h>` (zusammengesetzte Einheit im Typargument) wird jetzt gelesen. Fälle
+`native/5682`, `types/3236`.
 
 **Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
 nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**

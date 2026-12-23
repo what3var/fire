@@ -218,7 +218,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
         if (isByte) fcBufStr(b, !rt || total > 0 || single ? "byte" : "int");
         else {
             fcBufStr(b, t->baseName);
-            if (t->bitWidth != FC_NULL_INT && (!rt || element || single)) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
+            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || single) && t->bitWidth != 64))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
         }
         if (t->unit && !(rt && (!top || total > 1))) fcBufFmt(b, ":%s", t->unit);
     } else if (fcSigIsBasic(t->baseName)) fcBufStr(b, t->baseName);

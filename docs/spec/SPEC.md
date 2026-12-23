@@ -1372,6 +1372,10 @@ of the kind that does not fit the width is the `ArgumentException` of the checke
 Read as an enumeration, a narrow array stays what it was: an `int[8] a[]` is an `IEnumerable<int[8]>` and an `IEnumerable<int>`, a buffer an
 `IEnumerable<byte>` and an `IEnumerable<int>` (`T` is `out`, a narrow number read as an `int` loses nothing); an `int[]` is no
 `IEnumerable<byte>`. An array made inside the class with `new T[n]` stays an array of the plain kind (`int`, `float`).
+The `T` of `class extends T[]`, of a `T a[]` and of an `IEnumerable<T>` that takes an array is the element type with its width and its unit: `byte`
+for a buffer, `int[16]` for an `int[16] a[]`, `float:m` for a `float:m a[]` - `bytes.ToList()` is a `List<byte>`. `T is of int` asks for the kind and
+stays true for every width. `int[64]` and `float[64]` are the plain kind. The type checker compares the same way: a `List<int[16]>` where a `List<int>`
+is declared is `TC001`.
 
 **Arrays by what their elements are.** An array of rank 1 carries the unit of its numbers, the type arguments of its objects, the signature of
 its lambdas, and `class`: `M(float:m a[])` next to `M(float:s a[])`, `G(List<int> a[])` next to `G(List<string> a[])`, `L(int lambda<int>

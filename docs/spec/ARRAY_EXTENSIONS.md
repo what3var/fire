@@ -9,7 +9,7 @@ decided. The owner asked for it on 21.12.2026
 ## As built (22.12.2026)
 
 - `class extends T[]`, the error for `class extends array`, for `class extends int[]` (and `class extends Dog[]` of a type declared in the same
-  file) and for `class extends T[][]`; buffers have the methods (`T` = `byte`, at run time `int`, or `word`); linq's array methods are typed
+  file) and for `class extends T[][]`; buffers have the methods (`T` = `byte` or `word`); linq's array methods are typed
   (`Where(bool lambda<T> pred)`, `Query<T>`, `T First()`, `List<T> ToList()`); VM and native agree (`native/5650`, `5651`, `types/3208`-`3212`).
 - **As section 3 since the same day (DECISIONS Nachtrag 22.12.2026 (2), the owner: "Ja, bitte. Das grid sollten wir korrigiert bekommen."):**
   arrays of arrays, of lambdas and of generic objects carry their whole element type at run time (TYPES "Arrays of arrays ... carry their whole

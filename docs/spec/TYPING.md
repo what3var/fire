@@ -79,7 +79,8 @@ arrays, buffers and strings have a `Count` (the same value as `Length`, which st
 Interface, richtig? Dann gebe ihnen Count"): an `int[]` is an `IReadOnlyList<int>`, a buffer an `IReadOnlyList<byte>`, a string an
 `IReadOnlyList<char>`, and `r.Count`, `r[i]` and `foreach` read them through the interface - also when the static type is lost (`any`: checked at
 run time) and with `is of IReadOnlyList<int>`. The element type is compared as for `IEnumerable<T>` (4.8): exactly that type for numbers, the width
-ignored (an `int[8] a[]` is an `IReadOnlyList<int>` - no type argument can name a width).
+ignored where the plain kind is wanted (an `int[8] a[]` is an `IReadOnlyList<int>`); an `IReadOnlyList<int[8]>` takes only an array of that
+width (23.12.2026).
 
 3.5 **Direct types** are not affected: `Animal a = dog` fits, `dog!Wolf` and `dog!Animal` are casts the compiler proves (no instruction),
 `animal!Wolf` is checked at run time (owner, Q1).

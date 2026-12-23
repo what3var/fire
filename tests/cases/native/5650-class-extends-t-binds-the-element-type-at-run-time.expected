@@ -21,7 +21,7 @@ bool: FalseFalseFalseFalseTrueFalse
 The lambda takes 'string' as parameter 1, its declaration passes 'bool' - a lambda must take every value its declaration passes.
 char: FalseFalseFalseFalseFalseTrue
 The lambda takes 'string' as parameter 1, its declaration passes 'char' - a lambda must take every value its declaration passes.
-byte: TrueFalseFalseFalseFalseFalse
+byte: FalseFalseFalseFalseFalseFalse
 The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
 word: FalseFalseFalseFalseFalseFalse
 The lambda takes 'string' as parameter 1, its declaration passes 'word' - a lambda must take every value its declaration passes.

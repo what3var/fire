@@ -118,6 +118,30 @@ static bool stEq(const FcST* a, const FcST* b) {
  * `generic List`, at every depth (`List<generic List>`). */
 static bool (*stGenericHook)(void* self, const FcST* t);
 static void* stGenericSelf;
+static void stText(FcCtx* c, FcBuf* b, const FcST* t);
+/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `int[64]` and `float[64]` are it, as the elements of an array are -; a `byte` is `raw` */
+static int stArgWidth(const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && x->bits != 64 ? x->bits : 0; }
+/* the element of an array as a type argument (`T` of `class extends T[]`, of a `T a[]` parameter, of an `IEnumerable<T>` that takes the array): with the
+ * width written for its elements - the `T` of an `int[16] a[]` is `int[16]` -, and without a unit where none is written */
+static const FcST* stElementArg(FcCtx* c, const FcST* a) {
+    const FcST* e = a->element;
+    FcST* r;
+    int bits = a->elemBits == 64 ? 0 : a->elemBits;
+    bool plain;   /* (an `int a[]` holds numbers without a unit, the run time refuses another one: the type argument says so - `int`, not `int : any`) */
+    if (e == NULL || !a->closedArray || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
+    plain = e->unit == NULL && !e->anyUnit;
+    if (!plain && (bits == 0 || e->bits)) return e;
+    r = stCopy(c, e);
+    if (plain) { r->unit = FC_UNITLESS; r->unitIsDimension = false; }
+    if (!r->bits) r->bits = bits;
+    return r;
+}
+/* a type argument: a number with its width */
+static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
+    if (!stArgWidth(t)) { stText(c, b, t); return; }
+    fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
+    if (t->unit && !fcUIsUnitless(t->unit)) { fcBufStr(b, t->unitIsDimension ? " : any " : " : "); fcBufStr(b, fcUText(c, t->unit)); }
+}
 static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
     int i;
     switch (t->kind) {
@@ -126,7 +150,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
             fcBufStr(b, fcPlainName(c, t->cls));
             if (t->args && t->args->count > 0) {
                 fcBufChar(b, '<');
-                for (i = 0; i < t->args->count; i++) { if (i) fcBufStr(b, ", "); stText(c, b, (const FcST*)t->args->items[i]); }
+                for (i = 0; i < t->args->count; i++) { if (i) fcBufStr(b, ", "); stArgText(c, b, (const FcST*)t->args->items[i]); }
                 fcBufChar(b, '>');
             }
             return;
@@ -156,6 +180,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
             return;
     }
 }
+static const char* stArgTextOf(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stArgText(c, &b, t); return fcBufDone(c, &b); }
 static const char* stStr(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stText(c, &b, t); return fcBufDone(c, &b); }
 
 /* Compiler.CoercionInfo / AnalyzeCoercion */

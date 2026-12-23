@@ -56,3 +56,12 @@ an int[8][] as IEnumerable<int[8]>: ok
 an int[] as IEnumerable<int[8]>: Parameter 'xs' is of type IEnumerable<int[8]>, not IEnumerable<int> (an array).
 200 200
 Same<byte>(any 300): 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+byte[]: List<byte> IEnumerable<byte>| List<byte> IEnumerable<byte>| List<byte> IEnumerable<byte>
+int[8][]: List<int[8]> IEnumerable<int[8]>| List<int[8]> IEnumerable<int[8]>| List<int[8]> IEnumerable<int[8]>
+int[]: List<int> IEnumerable<int>| List<int> IEnumerable<int>| List<int> IEnumerable<int>
+float[32][]: List<float[32]>| List<float[32]>
+int:m[]: List<int:m>| List<int:m>
+True False False
+TrueFalse FalseTrue TrueFalse
+True True
+3

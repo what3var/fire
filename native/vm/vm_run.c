@@ -439,16 +439,21 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
     TArgs ta;
     if (reached) *reached = false;
     /* (`class extends T[]`, docs/spec/ARRAY_EXTENSIONS.md 4: the type parameter of the extension of arrays is the element type the array has for life -
-     * of a buffer `byte` or `word`; an untyped array: not known, `any`. A number of a width is the number at run time, as every type argument.) */
+     * of a buffer `byte` or `word`, of an `int[16] a[]` `int[16]`; an untyped array: not known, `any`.) */
     if ((obj.kind == K_Array || obj.kind == K_Buffer) && strcmp(declaring, "$array") == 0) {
         const char* name;
         if (reached) *reached = true;
         if (k != 0 || !leafAlive(obj)) return NULL;
-        if (obj.kind == K_Buffer) return bufOf(obj)->elem == 1 ? "int" : "word";
+        if (obj.kind == K_Buffer) return bufOf(obj)->elem == 1 ? "byte" : "word";
         if (!arrOf(obj)->typed) return NULL;
         /* (an array of a class, of arrays, of lambdas: the type argument its entry names - "Dog", "List<int>", "int[]", "lambda/1") */
         if (arrOf(obj)->typed->flags & TU_CLASS) return vmArrTArgOf(arrOf(obj)->typed->unit);
-        name = (arrOf(obj)->typed->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) ? NULL : fireArrElemTypeArg(arrOf(obj)->typed);
+        if (arrOf(obj)->typed->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {   /* (with the unit of its numbers: "float:m", "int:any") */
+            char text[120];
+            arrTypeText(text, sizeof text, arrOf(obj)->typed->elem, arrOf(obj)->typed->unit, arrOf(obj)->typed->flags);
+            return vmName(vm->prog, text);
+        }
+        name = fireArrElemTypeArg(arrOf(obj)->typed);
         return name;
     }
     if (!c || !leafAlive(obj)) return NULL;
@@ -2641,6 +2646,10 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* target = KNAME(U16(ip + 2));
             TArgs ta = vmTArgsOf(vm, fr, param);
             ip += 4;
+            {   /* (a number is of its kind, whatever its width and its unit: `T is of int` in a Box<byte>, in a Box<int:m> - typeNameIn the same) */
+                TNum num;
+                if (ta && ta[0] && ta[0]->display && targNumParse(ta[0]->display, strlen(ta[0]->display), &num)) { PUSH(Bool(!strcmp(target, num.isFloat ? "float" : "int"))); break; }
+            }
             PUSH(Bool(ta && ta[0] && ta[0]->display && (vmTypeTextIsOf(vm, ta[0]->display, target) || vmIfaceExtends(vm, ta[0]->display, strcspn(ta[0]->display, "<"), target))));
             break;
         }
