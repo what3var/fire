@@ -257,7 +257,7 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return ExplorerMenuTests.Find(this.solutionTree.Nodes, "tools") != undefined }, 60000), "the row of the folder")
         SparkShots.Settle(w)
         UI.TreeNode tools = ExplorerMenuTests.Find(tree.Nodes, "tools")
-        string value = tools.Value
+        string value = tools.Value!string
         Testing.Assert.IsTrue(value.StartsWith("sdir:"), value)
         // the folder stands before the projects
         UI.TreeNode top = tree.Nodes[0]

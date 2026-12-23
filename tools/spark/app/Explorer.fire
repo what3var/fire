@@ -422,9 +422,9 @@ namespace SparkApp {
             tree.Invalidate()
         }
 
-        undefined CollapseNodes(generic List nodes) {
+        undefined CollapseNodes(List<UI.TreeNode> nodes) {
             foreach (n in nodes) {
-                string v = n.Value
+                string v = n.Value!string
                 var row = this.RowOf(v)
                 n.Expanded = row != undefined && Spark.Services.ExplorerTree.StaysOpen(this.Model, row)
                 this.CollapseNodes(n.Children)
@@ -439,7 +439,7 @@ namespace SparkApp {
             tree.Invalidate()
         }
 
-        undefined ExpandNodes(generic List nodes) {
+        undefined ExpandNodes(List<UI.TreeNode> nodes) {
             foreach (n in nodes) {
                 if (n.Children.Count > 0) { n.Expanded = true }
                 this.ExpandNodes(n.Children)
