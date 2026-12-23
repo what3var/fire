@@ -4414,7 +4414,7 @@ typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGr
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
     FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit;
-    FcTypeParam* receiverWhere; } FcMethodDecl;   /* receiverWhere: the conditions of a method of `class extends T[]` on `T` (NULL: none) - checked where it is called */
+    FcList* receiverWhere; } FcMethodDecl;   /* receiverWhere: FcTypeParam* - what the method asks of the type parameters of its class, of `class extends T[]`, `class extends List<T>` (NULL: nothing) - checked where it is called */
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
 typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;
@@ -4960,7 +4960,7 @@ typedef struct FcParser {
     const char* fileName;
     FcList* memberWarnings;      /* FcMemberWarning*, NULL outside of a member */
     const char* extensionClassName;
-    const char* extensionElementParam;   /* `T` inside a `class extends T[]` (ParseClassExtensionDecl) */
+    FcList* ownerTypeParams;     /* the names of the type parameters of the class or the extension (`class extends T[]`: `T`) being parsed; NULL: none */
     FcList* withVarStack;        /* innermost last */
     int withCounter;
     int switchCounter;
@@ -5010,8 +5010,8 @@ static void pRunCleanupsTo(FcParser* p, int depth) {
             case CL_SUPPRESS_COLON: p->suppressColonPostfixAtDepth = cl.i; break;
             case CL_CAPTURE_USES: PopCaptureUses(p); break;
             case CL_UNTIL_SINGLE: p->untilSingle = cl.b; break;
-            case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; break;
-            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->extensionElementParam = NULL; break;
+            case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; p->ownerTypeParams = NULL; break;
+            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->ownerTypeParams = NULL; break;
             case CL_MEMBER_WARNINGS: p->memberWarnings = (FcList*)cl.p; break;
         }
     }
@@ -8035,6 +8035,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     savedClassIsGeneric = p->currentClassIsGeneric;
     p->currentClassName = QualifyDeclName(p, name);
     p->currentClassIsGeneric = typeParamNames->count > 0;
+    p->ownerTypeParams = typeParamNames;
     pPushCleanup(p, CL_CLASS_NAME, 0, savedClassIsGeneric, savedClassName);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
@@ -8046,6 +8047,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     pPopCleanup(p);
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
+    p->ownerTypeParams = NULL;
     Expect(p, TT_RBrace, "Expected '}' at the end of the class");
     SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
@@ -8211,7 +8213,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", elementParam ? S(p, "%s[]", elementParam) : targetName));
     savedExtension = p->extensionClassName;
     p->extensionClassName = targetName;
-    p->extensionElementParam = elementParam;
+    p->ownerTypeParams = elementParam ? L1(p, (void*)elementParam) : extTypeParams;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
@@ -8221,7 +8223,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     }
     pPopCleanup(p);
     p->extensionClassName = savedExtension;
-    p->extensionElementParam = NULL;
+    p->ownerTypeParams = NULL;
     Expect(p, TT_RBrace, "Expected '}' at the end of the extension");
     if (isBaseType || IsExtendable(targetName))
         for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
@@ -8856,20 +8858,24 @@ static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitA
     if (Check(p, TT_LParen)) {
         FcList* parms;
         FcList* methodTypeParams;
-        FcTypeParam* receiverWhere = NULL;
+        FcList* receiverWhere = NULL;
         FcBlockStmt* body;
         if (isReadonly) Error(p, "'readonly' is only valid for fields, not for methods", Peek(p));
         parms = ParseParamList(p, true);
-        if (p->extensionElementParam && !fcListHasStr(methodTypeParamNames, p->extensionElementParam)) {
-            /* (`class extends T[]`: a method may ask something of the element type - `public T Sum() where T is of float`) */
-            FcList* names = L(p);
-            FcTypeParam* element;
+        if (p->ownerTypeParams && !isStatic) {
+            /* (a method may ask something of the type parameters of its class - `public T Sum() where T is of float` -, the ones its own do not hide) */
+            FcList* names = fcListCopy(p->ctx, methodTypeParamNames);
+            FcList* all;
             int q;
-            for (q = 0; q < methodTypeParamNames->count; q++) LA(p, names, methodTypeParamNames->items[q]);
-            LA(p, names, p->extensionElementParam);
-            methodTypeParams = ParseWhereClauses(p, names, line);
-            element = (FcTypeParam*)methodTypeParams->items[--methodTypeParams->count];
-            if (element->constraintGroups->count > 0) receiverWhere = element;
+            for (q = 0; q < p->ownerTypeParams->count; q++) if (!fcListHasStr(methodTypeParamNames, (const char*)p->ownerTypeParams->items[q])) LA(p, names, p->ownerTypeParams->items[q]);
+            all = ParseWhereClauses(p, names, line);
+            methodTypeParams = L(p);
+            for (q = 0; q < all->count; q++) {
+                if (q < methodTypeParamNames->count) { LA(p, methodTypeParams, all->items[q]); continue; }
+                if (((FcTypeParam*)all->items[q])->constraintGroups->count == 0) continue;
+                if (receiverWhere == NULL) receiverWhere = L(p);
+                LA(p, receiverWhere, all->items[q]);
+            }
         } else methodTypeParams = ParseWhereClauses(p, methodTypeParamNames, line);
         body = ParseBlock(p);
         return L1(p, FC_NEW(C_, FcMethodDecl, .h = {SK_MethodDecl, p->sourceIndex, line}, .returnType = type, .name = name, .params = parms, .body = body,
@@ -12128,7 +12134,12 @@ static void fcTpRenameVisit(void* self, FcNodeTag tag, void* node) {
         FcMethodDecl* m = (FcMethodDecl*)node;
         int i;
         if (m->typeParams) for (i = 0; i < m->typeParams->count; i++) fcTpRenameWhere((FcTpRename*)self, (FcTypeParam*)m->typeParams->items[i]);
-        if (m->receiverWhere) { m->receiverWhere->name = fcTpRenamed((FcTpRename*)self, m->receiverWhere->name); fcTpRenameWhere((FcTpRename*)self, m->receiverWhere); }
+        if (m->receiverWhere)
+            for (i = 0; i < m->receiverWhere->count; i++) {
+                FcTypeParam* tp = (FcTypeParam*)m->receiverWhere->items[i];
+                tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
+                fcTpRenameWhere((FcTpRename*)self, tp);
+            }
     }
     if (tag == FN_TYPEREF) fcTpRenameRef((FcTpRename*)self, (FcTypeRef*)node, false);
 }
@@ -15720,7 +15731,7 @@ typedef struct FcTC {
     FcList* scopes;               /* FcDict* name -> FcST* */
     FcClassDecl* cls;
     FcList* bodyTypeParams;
-    FcTypeParam* bodyReceiverWhere;   /* the conditions of the method checked on the `T` of its `class extends T[]` (NULL: none) */
+    FcList* bodyReceiverWhere;        /* what the method checked asks of the type parameters of its class (FcMethodDecl.receiverWhere) */
     FcDict* reportedWhere;            /* what CheckWhere has reported (an expression is typed more than once) */
     FcList* baseArgs;             /* the arguments of `: base(...)` of the constructor whose body is checked next (CheckBody checks them where its parameters are known) */
     int baseArgsLine;
@@ -20195,7 +20206,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
                 FcList* previousCollected = t->collectedReturns;
                 FcList* previousTypeParams = t->bodyTypeParams;
-                FcTypeParam* previousReceiverWhere = t->bodyReceiverWhere;
+                FcList* previousReceiverWhere = t->bodyReceiverWhere;
                 CheckParametersTyped(t, m->params, m->name, m->h.line);
                 if (untyped && !isOperator) ReportNoReturnType(t, m->name, m->h.line);
                 t->collectedReturns = NULL;
@@ -23968,12 +23979,34 @@ static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg) {   /* the type param
     const char* tp = arg->typeParam;
     const char* at;
     FcList* params;
+    FcTypeParam* own;
     int k;
     if (tp == NULL || tp[0] != '$' || (at = strchr(tp, '@')) == NULL) return NULL;
-    if (streq0(at + 1, "$array") && t->bodyReceiverWhere != NULL) return t->bodyReceiverWhere;   /* (`T` in a method of `class extends T[]` with conditions) */
     params = at[1] == 0 ? t->bodyTypeParams : t->cls && streq0(at + 1, t->cls->name) ? t->cls->typeParams : NULL;
     k = atoi(tp + 1);
-    return params && k >= 0 && k < params->count ? (FcTypeParam*)params->items[k] : NULL;
+    if (params == NULL || k < 0 || k >= params->count) return NULL;
+    own = (FcTypeParam*)params->items[k];
+    if (at[1] != 0 && t->bodyReceiverWhere != NULL)   /* (in a method that asks something of the `T` of its class: the conditions of both) */
+        for (k = 0; k < t->bodyReceiverWhere->count; k++) {
+            const FcTypeParam* asked = (const FcTypeParam*)t->bodyReceiverWhere->items[k];
+            FcTypeParam* both;
+            int g, h, q;
+            if (!streq0(asked->name, own->name)) continue;
+            if (own->constraintGroups->count == 0) return (FcTypeParam*)asked;
+            both = (FcTypeParam*)fcAlloc(TC_, sizeof *both);
+            *both = *own;
+            both->constraintGroups = fcListNew(TC_);
+            for (g = 0; g < own->constraintGroups->count; g++)
+                for (h = 0; h < asked->constraintGroups->count; h++) {
+                    FcTypeConstraintGroup* joined = (FcTypeConstraintGroup*)fcAlloc(TC_, sizeof *joined);
+                    FcList* more = ((FcTypeConstraintGroup*)asked->constraintGroups->items[h])->constraints;
+                    joined->constraints = fcListCopy(TC_, ((FcTypeConstraintGroup*)own->constraintGroups->items[g])->constraints);
+                    for (q = 0; q < more->count; q++) fcListAdd(TC_, joined->constraints, more->items[q]);
+                    fcListAdd(TC_, both->constraintGroups, joined);
+                }
+            return both;
+        }
+    return own;
 }
 static bool WhereUnit(FcTC* t, const char* have, const FcTypeConstraint* tc) { return have != NULL && fcUnitsCompatible(TC_, have, tc->name); }
 static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDict* map, int mode, int depth);
@@ -24151,9 +24184,19 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
             ReportError(t, TC_WhereCode, TF(t, "Type argument '%s' for type parameter '%s' of '%s' does not satisfy any of the 'where' conditions (%s)",
                 ref ? WhereRefString(t, ref) : WhereArgText(t, (const FcST*)found), tp->name, method->name, WhereText(t, tp)), c->h.line);
         }
-    if (method->receiverWhere && fcDictTry(map, method->receiverWhere->name, &found) && !WhereMet(t, method->receiverWhere, (const FcST*)found, NULL, map, WM_Element) && WhereOnce(t, c))
-        ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, method->receiverWhere->name,
-            WhereText(t, method->receiverWhere), WhereArgText(t, (const FcST*)found)), c->h.line);
+    if (method->receiverWhere)
+        for (i = 0; i < method->receiverWhere->count; i++) {
+            const FcTypeParam* tp = (const FcTypeParam*)method->receiverWhere->items[i];
+            FcClassDecl* owner;
+            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
+            owner = (FcClassDecl*)fcDictGet(t->classes, "$array");
+            if (owner && fcListHasPtr(owner->members, method))
+                ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, tp->name, WhereText(t, tp),
+                    WhereArgText(t, (const FcST*)found)), c->h.line);
+            else
+                ReportError(t, TC_WhereCode, TF(t, "'%s' is a method 'where %s %s' - the type argument '%s' for '%s' does not satisfy it", method->name, tp->name, WhereText(t, tp),
+                    WhereArgText(t, (const FcST*)found), tp->name), c->h.line);
+        }
 }
 
 static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {
@@ -26175,7 +26218,7 @@ static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
             k->t->bodyTypeParams = NULL; k->t->bodyReceiverWhere = NULL;
         }
         if (s->kind == SK_ClassDecl || s->kind == SK_InterfaceDecl) TaWheres(k, k->t->cls->typeParams);
-        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWhere(k, ((FcMethodDecl*)s)->receiverWhere); }
+        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWheres(k, ((FcMethodDecl*)s)->receiverWhere); }
         if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         /* (the variable of a pattern has the type of its test, which is checked there) */
@@ -26195,7 +26238,7 @@ static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
     FcTypeArgsWalk k;
     FcClassDecl* cls = t->cls;
     FcList* bodyTypeParams = t->bodyTypeParams;
-    FcTypeParam* bodyReceiverWhere = t->bodyReceiverWhere;
+    FcList* bodyReceiverWhere = t->bodyReceiverWhere;
     memset(&k, 0, sizeof k);
     k.t = t;
     k.line = stmt->line;

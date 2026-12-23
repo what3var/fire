@@ -24,7 +24,7 @@ typedef struct FcParser {
     const char* fileName;
     FcList* memberWarnings;      /* FcMemberWarning*, NULL outside of a member */
     const char* extensionClassName;
-    const char* extensionElementParam;   /* `T` inside a `class extends T[]` (ParseClassExtensionDecl) */
+    FcList* ownerTypeParams;     /* the names of the type parameters of the class or the extension (`class extends T[]`: `T`) being parsed; NULL: none */
     FcList* withVarStack;        /* innermost last */
     int withCounter;
     int switchCounter;
@@ -74,8 +74,8 @@ static void pRunCleanupsTo(FcParser* p, int depth) {
             case CL_SUPPRESS_COLON: p->suppressColonPostfixAtDepth = cl.i; break;
             case CL_CAPTURE_USES: PopCaptureUses(p); break;
             case CL_UNTIL_SINGLE: p->untilSingle = cl.b; break;
-            case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; break;
-            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->extensionElementParam = NULL; break;
+            case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; p->ownerTypeParams = NULL; break;
+            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->ownerTypeParams = NULL; break;
             case CL_MEMBER_WARNINGS: p->memberWarnings = (FcList*)cl.p; break;
         }
     }
@@ -3099,6 +3099,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     savedClassIsGeneric = p->currentClassIsGeneric;
     p->currentClassName = QualifyDeclName(p, name);
     p->currentClassIsGeneric = typeParamNames->count > 0;
+    p->ownerTypeParams = typeParamNames;
     pPushCleanup(p, CL_CLASS_NAME, 0, savedClassIsGeneric, savedClassName);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
@@ -3110,6 +3111,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     pPopCleanup(p);
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
+    p->ownerTypeParams = NULL;
     Expect(p, TT_RBrace, "Expected '}' at the end of the class");
     SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
@@ -3275,7 +3277,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", elementParam ? S(p, "%s[]", elementParam) : targetName));
     savedExtension = p->extensionClassName;
     p->extensionClassName = targetName;
-    p->extensionElementParam = elementParam;
+    p->ownerTypeParams = elementParam ? L1(p, (void*)elementParam) : extTypeParams;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
@@ -3285,7 +3287,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     }
     pPopCleanup(p);
     p->extensionClassName = savedExtension;
-    p->extensionElementParam = NULL;
+    p->ownerTypeParams = NULL;
     Expect(p, TT_RBrace, "Expected '}' at the end of the extension");
     if (isBaseType || IsExtendable(targetName))
         for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
@@ -3920,20 +3922,24 @@ static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitA
     if (Check(p, TT_LParen)) {
         FcList* parms;
         FcList* methodTypeParams;
-        FcTypeParam* receiverWhere = NULL;
+        FcList* receiverWhere = NULL;
         FcBlockStmt* body;
         if (isReadonly) Error(p, "'readonly' is only valid for fields, not for methods", Peek(p));
         parms = ParseParamList(p, true);
-        if (p->extensionElementParam && !fcListHasStr(methodTypeParamNames, p->extensionElementParam)) {
-            /* (`class extends T[]`: a method may ask something of the element type - `public T Sum() where T is of float`) */
-            FcList* names = L(p);
-            FcTypeParam* element;
+        if (p->ownerTypeParams && !isStatic) {
+            /* (a method may ask something of the type parameters of its class - `public T Sum() where T is of float` -, the ones its own do not hide) */
+            FcList* names = fcListCopy(p->ctx, methodTypeParamNames);
+            FcList* all;
             int q;
-            for (q = 0; q < methodTypeParamNames->count; q++) LA(p, names, methodTypeParamNames->items[q]);
-            LA(p, names, p->extensionElementParam);
-            methodTypeParams = ParseWhereClauses(p, names, line);
-            element = (FcTypeParam*)methodTypeParams->items[--methodTypeParams->count];
-            if (element->constraintGroups->count > 0) receiverWhere = element;
+            for (q = 0; q < p->ownerTypeParams->count; q++) if (!fcListHasStr(methodTypeParamNames, (const char*)p->ownerTypeParams->items[q])) LA(p, names, p->ownerTypeParams->items[q]);
+            all = ParseWhereClauses(p, names, line);
+            methodTypeParams = L(p);
+            for (q = 0; q < all->count; q++) {
+                if (q < methodTypeParamNames->count) { LA(p, methodTypeParams, all->items[q]); continue; }
+                if (((FcTypeParam*)all->items[q])->constraintGroups->count == 0) continue;
+                if (receiverWhere == NULL) receiverWhere = L(p);
+                LA(p, receiverWhere, all->items[q]);
+            }
         } else methodTypeParams = ParseWhereClauses(p, methodTypeParamNames, line);
         body = ParseBlock(p);
         return L1(p, FC_NEW(C_, FcMethodDecl, .h = {SK_MethodDecl, p->sourceIndex, line}, .returnType = type, .name = name, .params = parms, .body = body,

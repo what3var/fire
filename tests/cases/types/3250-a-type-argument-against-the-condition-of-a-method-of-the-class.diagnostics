@@ -1,0 +1,8 @@
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 7)
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 8)
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 9)
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'string' for 'T' does not satisfy it (line 14)
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'string' for 'T' does not satisfy it (line 15)
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'int' for 'T' does not satisfy it (line 16)
+error E4013: 'Kv' is a method 'where V is of K' - the type argument 'Animal' for 'V' does not satisfy it (line 17)
+error E4013: 'Zoo' is a method 'where T is of Animal' - the type argument 'int' for 'T' does not satisfy it (line 18)

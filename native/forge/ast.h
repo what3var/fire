@@ -156,7 +156,7 @@ typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGr
 typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
     FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit;
-    FcTypeParam* receiverWhere; } FcMethodDecl;   /* receiverWhere: the conditions of a method of `class extends T[]` on `T` (NULL: none) - checked where it is called */
+    FcList* receiverWhere; } FcMethodDecl;   /* receiverWhere: FcTypeParam* - what the method asks of the type parameters of its class, of `class extends T[]`, `class extends List<T>` (NULL: nothing) - checked where it is called */
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
 typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;

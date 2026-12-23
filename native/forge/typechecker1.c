@@ -95,7 +95,7 @@ typedef struct FcTC {
     FcList* scopes;               /* FcDict* name -> FcST* */
     FcClassDecl* cls;
     FcList* bodyTypeParams;
-    FcTypeParam* bodyReceiverWhere;   /* the conditions of the method checked on the `T` of its `class extends T[]` (NULL: none) */
+    FcList* bodyReceiverWhere;        /* what the method checked asks of the type parameters of its class (FcMethodDecl.receiverWhere) */
     FcDict* reportedWhere;            /* what CheckWhere has reported (an expression is typed more than once) */
     FcList* baseArgs;             /* the arguments of `: base(...)` of the constructor whose body is checked next (CheckBody checks them where its parameters are known) */
     int baseArgsLine;

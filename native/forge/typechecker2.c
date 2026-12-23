@@ -1211,7 +1211,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
                 FcList* previousCollected = t->collectedReturns;
                 FcList* previousTypeParams = t->bodyTypeParams;
-                FcTypeParam* previousReceiverWhere = t->bodyReceiverWhere;
+                FcList* previousReceiverWhere = t->bodyReceiverWhere;
                 CheckParametersTyped(t, m->params, m->name, m->h.line);
                 if (untyped && !isOperator) ReportNoReturnType(t, m->name, m->h.line);
                 t->collectedReturns = NULL;

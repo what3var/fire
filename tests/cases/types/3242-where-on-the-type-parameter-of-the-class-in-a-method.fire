@@ -1,2 +1,2 @@
-// SPEC 5.8, docs/spec/CONSTRAINTS.md 3: only a method of 'class extends T[]' restricts a T that is not its own
-class Bag<T> { public int Count() where T is of float { return 1 } }
+// SPEC 5.8: a method asks something of the T of its class - a static method has none
+class Bag<T> { public static int Count() where T is of float { return 1 } }

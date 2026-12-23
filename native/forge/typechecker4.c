@@ -1249,7 +1249,7 @@ static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
             k->t->bodyTypeParams = NULL; k->t->bodyReceiverWhere = NULL;
         }
         if (s->kind == SK_ClassDecl || s->kind == SK_InterfaceDecl) TaWheres(k, k->t->cls->typeParams);
-        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWhere(k, ((FcMethodDecl*)s)->receiverWhere); }
+        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWheres(k, ((FcMethodDecl*)s)->receiverWhere); }
         if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
         /* (the variable of a pattern has the type of its test, which is checked there) */
@@ -1269,7 +1269,7 @@ static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
     FcTypeArgsWalk k;
     FcClassDecl* cls = t->cls;
     FcList* bodyTypeParams = t->bodyTypeParams;
-    FcTypeParam* bodyReceiverWhere = t->bodyReceiverWhere;
+    FcList* bodyReceiverWhere = t->bodyReceiverWhere;
     memset(&k, 0, sizeof k);
     k.t = t;
     k.line = stmt->line;

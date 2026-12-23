@@ -2313,12 +2313,34 @@ static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg) {   /* the type param
     const char* tp = arg->typeParam;
     const char* at;
     FcList* params;
+    FcTypeParam* own;
     int k;
     if (tp == NULL || tp[0] != '$' || (at = strchr(tp, '@')) == NULL) return NULL;
-    if (streq0(at + 1, "$array") && t->bodyReceiverWhere != NULL) return t->bodyReceiverWhere;   /* (`T` in a method of `class extends T[]` with conditions) */
     params = at[1] == 0 ? t->bodyTypeParams : t->cls && streq0(at + 1, t->cls->name) ? t->cls->typeParams : NULL;
     k = atoi(tp + 1);
-    return params && k >= 0 && k < params->count ? (FcTypeParam*)params->items[k] : NULL;
+    if (params == NULL || k < 0 || k >= params->count) return NULL;
+    own = (FcTypeParam*)params->items[k];
+    if (at[1] != 0 && t->bodyReceiverWhere != NULL)   /* (in a method that asks something of the `T` of its class: the conditions of both) */
+        for (k = 0; k < t->bodyReceiverWhere->count; k++) {
+            const FcTypeParam* asked = (const FcTypeParam*)t->bodyReceiverWhere->items[k];
+            FcTypeParam* both;
+            int g, h, q;
+            if (!streq0(asked->name, own->name)) continue;
+            if (own->constraintGroups->count == 0) return (FcTypeParam*)asked;
+            both = (FcTypeParam*)fcAlloc(TC_, sizeof *both);
+            *both = *own;
+            both->constraintGroups = fcListNew(TC_);
+            for (g = 0; g < own->constraintGroups->count; g++)
+                for (h = 0; h < asked->constraintGroups->count; h++) {
+                    FcTypeConstraintGroup* joined = (FcTypeConstraintGroup*)fcAlloc(TC_, sizeof *joined);
+                    FcList* more = ((FcTypeConstraintGroup*)asked->constraintGroups->items[h])->constraints;
+                    joined->constraints = fcListCopy(TC_, ((FcTypeConstraintGroup*)own->constraintGroups->items[g])->constraints);
+                    for (q = 0; q < more->count; q++) fcListAdd(TC_, joined->constraints, more->items[q]);
+                    fcListAdd(TC_, both->constraintGroups, joined);
+                }
+            return both;
+        }
+    return own;
 }
 static bool WhereUnit(FcTC* t, const char* have, const FcTypeConstraint* tc) { return have != NULL && fcUnitsCompatible(TC_, have, tc->name); }
 static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDict* map, int mode, int depth);
@@ -2496,9 +2518,19 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
             ReportError(t, TC_WhereCode, TF(t, "Type argument '%s' for type parameter '%s' of '%s' does not satisfy any of the 'where' conditions (%s)",
                 ref ? WhereRefString(t, ref) : WhereArgText(t, (const FcST*)found), tp->name, method->name, WhereText(t, tp)), c->h.line);
         }
-    if (method->receiverWhere && fcDictTry(map, method->receiverWhere->name, &found) && !WhereMet(t, method->receiverWhere, (const FcST*)found, NULL, map, WM_Element) && WhereOnce(t, c))
-        ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, method->receiverWhere->name,
-            WhereText(t, method->receiverWhere), WhereArgText(t, (const FcST*)found)), c->h.line);
+    if (method->receiverWhere)
+        for (i = 0; i < method->receiverWhere->count; i++) {
+            const FcTypeParam* tp = (const FcTypeParam*)method->receiverWhere->items[i];
+            FcClassDecl* owner;
+            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
+            owner = (FcClassDecl*)fcDictGet(t->classes, "$array");
+            if (owner && fcListHasPtr(owner->members, method))
+                ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, tp->name, WhereText(t, tp),
+                    WhereArgText(t, (const FcST*)found)), c->h.line);
+            else
+                ReportError(t, TC_WhereCode, TF(t, "'%s' is a method 'where %s %s' - the type argument '%s' for '%s' does not satisfy it", method->name, tp->name, WhereText(t, tp),
+                    WhereArgText(t, (const FcST*)found), tp->name), c->h.line);
+        }
 }
 
 static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {

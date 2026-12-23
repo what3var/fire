@@ -425,6 +425,17 @@ The conditions are checked at `new`, at a base (`class Dogs : Kennel<Dog>`), at 
 (`Kennel<string> k`, a parameter, a return type, `x!Kennel<string>`, `List<Kennel<string>>` - all `E4013`). A type parameter counts as what its own
 conditions say: `new Kennel<U>()` needs a `where U is of Animal` in the class or method around it.
 
+A method can ask something of the `T` of its class, so the class takes every type and only the method does not:
+
+```fire
+class Bag<T> {
+    T items[]
+    public float Total() where T is of float { ... }    // bag.Total() on a Bag<string> is E4013
+}
+```
+
+The same goes for `class extends List<T>` and `class extends T[]`.
+
 In the code of a generic class or method, `T is of Name` asks the same at run time - about the type argument that runs, not about a value:
 
 ```fire

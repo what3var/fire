@@ -1645,7 +1645,11 @@ for those of a **generic method**, written (`Pick<Dog>(x)`) or found from the ar
 (`any`), the run time checks the value ("Parameter 'a' is of type T (is of Animal), not String."; of a condition it knows the outer name:
 an array, a lambda type and another type parameter are compared by the type checker only). A **declared type** is checked like `new` (since 23 December 2026): a variable, a field, a property, a
 parameter, a return type, a lambda type, a cast, `is of` and a type argument (`Box<string> b`, `List<Box<string>>`) that names type arguments
-which do not satisfy the conditions is `E4013` - it could only ever hold `undefined`. `T` itself may be used inside the class anywhere
+which do not satisfy the conditions is `E4013` - it could only ever hold `undefined`. A **method can ask something of the type parameters of its class** (since 23 December 2026), with a `where` clause beside
+those of its own type parameters: `class Bag<T> { public float Total() where T is of float { ... } }`, also in `class extends List<T>` and
+`class extends T[]` (5.5.1). The call on a receiver whose type argument does not satisfy it is `E4013`; inside the method the condition holds
+together with those of the class. It takes no part in the choice of an overload or in `override`; a static method has no `T` of the class.
+`T` itself may be used inside the class anywhere
 a type name would otherwise stand (fields, parameters,
 return types) – without the resolver reporting "unknown type".
 

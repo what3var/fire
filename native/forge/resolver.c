@@ -295,7 +295,12 @@ static void fcTpRenameVisit(void* self, FcNodeTag tag, void* node) {
         FcMethodDecl* m = (FcMethodDecl*)node;
         int i;
         if (m->typeParams) for (i = 0; i < m->typeParams->count; i++) fcTpRenameWhere((FcTpRename*)self, (FcTypeParam*)m->typeParams->items[i]);
-        if (m->receiverWhere) { m->receiverWhere->name = fcTpRenamed((FcTpRename*)self, m->receiverWhere->name); fcTpRenameWhere((FcTpRename*)self, m->receiverWhere); }
+        if (m->receiverWhere)
+            for (i = 0; i < m->receiverWhere->count; i++) {
+                FcTypeParam* tp = (FcTypeParam*)m->receiverWhere->items[i];
+                tp->name = fcTpRenamed((FcTpRename*)self, tp->name);
+                fcTpRenameWhere((FcTpRename*)self, tp);
+            }
     }
     if (tag == FN_TYPEREF) fcTpRenameRef((FcTpRename*)self, (FcTypeRef*)node, false);
 }

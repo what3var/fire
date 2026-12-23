@@ -1,0 +1,24 @@
+// SPEC 5.8: a method asks something of the T of its class: an ordinary generic class, `class extends List<T>` (names as the block has them), a class derived from it
+class Animal { }
+class Dog : Animal { public string Say() { return "wau" } }
+class Bag<T> {
+    public T items[]
+    construct(T items[]) { this.items = items }
+    public float Total() where T is of float { float s = 0.0; foreach (x in this.items) { s = s + x!float } return s }
+    public float Twice() where T is of float { return this.Total() * 2.0 }
+    public float Thrice() where T is of float[32] { return Total() * 3.0 }
+    public string Both<R>(R r) where R is of T where T is of Animal { return "both" }
+}
+class Pair<K, V> where K is of Animal { public string Kv() where V is of K where K is of Dog { return Kv2() } string Kv2() where K is of Dog { return "kv" } }
+class Floats : Bag<float> { construct(float a[]) : base(a) { } }
+class extends List<E> { public string Zoo() where E is of Animal { return "zoo " + this.Count } }
+float fs[] = [1.5, 2.5]
+var b = new Bag<float>(fs)
+print(b.Total() + " " + b.Twice())
+Dog ds[] = [new Dog()]
+print(new Bag<Dog>(ds).Both(new Dog()))
+print(new Pair<Dog, Dog>().Kv())
+print(new Floats(fs).Total())
+print(new List<Dog>([new Dog()]).Zoo())
+any a = b
+print(a.Total())
