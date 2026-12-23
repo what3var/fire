@@ -1203,7 +1203,12 @@ static const FcST* InferLambda(FcTC* t, FcLambdaExpr* lam, const FcST* expected)
     t->inBoundLambda |= lam->onTarget != NULL;
     {
         FcList* narrows = NarrowsAside(t);   /* (a lambda runs at another time: no narrowing of the code around it) */
+        FcList* along = t->lambdaNarrows;
+        t->narrows = narrows;
+        t->lambdaNarrows = LambdaNarrows(t, lam);
+        t->narrows = NULL;
         r = InferLambdaCore(t, lam, expected);
+        t->lambdaNarrows = along;
         NarrowsBack(t, narrows);
     }
     t->inLambda = previous; t->inBoundLambda = previousBound; t->thisType = previousThis;
@@ -1357,6 +1362,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->returnType = expectedReturn;
     previousExprReturn = t->exprReturn;
     previousInLambda = t->returnInLambda;
+    t->narrows = t->lambdaNarrows; t->lambdaNarrows = NULL;
     t->exprReturn = lam->expressionBody && lam->body && lam->body->statements->count > 0 ? (const FcStmt*)lam->body->statements->items[0] : NULL;
     t->returnInLambda = true;
     previousLambdaUndefined = t->lambdaUndefined;
@@ -1384,7 +1390,10 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     {
         bool outerSelector = t->inSelector;
         t->inSelector = expected != NULL && expected->kind == STK_Lambda && expected->selector;
-        for (i = 0; i < lam->body->statements->count; i++) Check(t, (FcStmt*)lam->body->statements->items[i]);
+        for (i = 0; i < lam->body->statements->count; i++) {
+            KillStmt(t, (FcStmt*)lam->body->statements->items[i]);
+            Check(t, (FcStmt*)lam->body->statements->items[i]);
+        }
         t->inSelector = outerSelector;
     }
     t->implicitCopies = outerCopies;

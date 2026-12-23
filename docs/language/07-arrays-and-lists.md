@@ -118,7 +118,7 @@ try { sure[0] = nothing } catch (ArgumentException e) { print(e.Message) }   // 
   defined array is read with one load into a C number - use it for the numbers of a hot loop.
 - An element of a plain array may be `undefined`: where a defined value is needed (`defined int d = raw[0]`, a `defined` parameter, also through
   `var n = raw[0]` or a `foreach`) the type checker says so (`TC022`, an error with `#strict`), and the run time throws when it is. Declare the
-  array `defined` where all its elements are set, give a value for the gap (`raw[0] ?? 0`), or say `trust raw[0]` after a check.
+  array `defined` where all its elements are set, give a value for the gap (`raw[0] ?? 0`), or put the element into a variable and check that (`if (n != undefined)`).
 - The array stays defined through every reference: an `int b[] = sure` may not store `undefined` either. The variable or field itself may still be
   `undefined` (no array yet). `byte`/`word` declarations are buffers - never undefined anyway.
 

@@ -1,0 +1,29 @@
+// SPEC 8.10b: where the check for undefined does not hold (any more): TC022 as before - and a field or an element, which may change in between
+class A {
+  public static undefined D(defined int d) { try { print(d) } catch (e) { } }
+  public static undefined R(ref int d) { d = undefined }
+  public static undefined F(int a[]) {
+    var n = a[0]
+    if (n != undefined) { n = a[1]; A.D(n) }                      // TC022
+    if (n != undefined) { while (true) { A.D(n); n = a[1] } }     // TC022
+    if (n != undefined) { A.R(n); A.D(n) }                        // TC022
+    if (n == undefined) { A.D(n) }                                // TC022
+    if (n != undefined || a.length > 3) A.D(n)                    // TC022
+    if (n != undefined) { if (a.length > 1) n = a[1]; A.D(n) }    // TC022
+    if (n != undefined) { var g = () => { A.D(n); n = a[1] }; g() } // TC022
+    if (n == undefined) { print("x") }
+    A.D(n)                                                        // TC022
+    var p = a[0]; unsafe { int* q = &p }
+    if (p != undefined) A.D(p)                                    // TC022
+  }
+}
+class B {
+  public int f
+  public undefined M(int a[]) {
+    if (this.f != undefined) A.D(this.f)                          // TC022
+    if (a[0] != undefined) A.D(a[0])                              // TC022
+    int n = a[0]
+    if (n != undefined) { n += 1; A.D(n); while (a.length > 9) { n = 5 } A.D(n) }
+  }
+}
+print("done")

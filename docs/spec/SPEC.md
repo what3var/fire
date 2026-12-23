@@ -2938,7 +2938,7 @@ never `undefined`: the array keeps that as part of its type (ArrayElem.DefinedFl
 A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); storing `undefined` into an element is an
 `ArgumentException` (`An element of a defined array of int cannot be undefined.`), through any reference. JSON reads `null` there as 0. An element
 read is `defined` for the type checker; natively it is one load into a C number. An element read from a plain `int a[]` may be undefined: it is
-`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or, after a check, `trust a[i]`.
+`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or a local variable that was checked (`var n = a[i]; if (n != undefined) ...`).
 
 **A defined array and a plain declaration** (since 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) section 7; before, an array that went into a
 `defined` declaration became defined in place, for everybody who held it). An array never becomes another one for somebody who holds it:
@@ -3539,6 +3539,16 @@ the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`,
 byte or word buffer, and nothing is said for an element of a `List<int>` or another class), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
+
+**The check for undefined counts** (owner, 23.12.2026: "Setze die 4 Punkte bitte um"). Where `n != undefined` is true or `n == undefined` is false,
+a local variable or a parameter `n` counts as defined. The places are those of `is of` narrows ("**`is of` narrows**"): the `then` or the `else` of an `if`, the rest of the
+block after an `if` that leaves (`return`, `throw`, `break`, `continue`), the right side of `&&` and `||`, the branches of `c ? a : b`, the body of a
+`while` and of a `for`. In addition: after `if (n == undefined) n = x` (also as the last statement of a block) with a defined `x`. It ends with the statement
+that assigns `n` a value not certainly defined, or passes it to a `ref` parameter; in a loop that contains such an assignment (one the
+checker cannot see to be defined without types: anything but literals, `n` itself, arithmetic of these, `x ?? 0`, `trust x`) it ends before the loop. A
+lambda has its own copy of `n`: the check holds in its body too, unless the body assigns `n`. Not covered: fields, properties, elements (`a[i]`, `list[i]`)
+and calls - each read may give another value -, a variable whose address is taken (`&n`), a global variable that a method or a lambda assigns.
+Only the checks of the type checker see it; the run time still checks what goes into a `defined` declaration.
 
 **`trust x`** says the developer has checked that `x` is defined: no `TC022`. It is a word of its own only in front of an
 operand on the same line (`trust u`, `trust this.n`). In the VM (and a native debug build) the check still runs. A native
