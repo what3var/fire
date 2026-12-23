@@ -6,7 +6,7 @@ class Bag<T> {
     int n
     construct() { this.items = new T[4]; this.n = 0 }
     public undefined Put(T item) { this.items[this.n] = item; this.n = this.n + 1 }
-    public undefined Raw(any x) { any a[] = this.items; a[this.n] = x; this.n = this.n + 1 }
+    public undefined Raw(any x) { any a = this.items; a[this.n] = x; this.n = this.n + 1 }
     public undefined Take(any arr) { this.items = arr }
     public T At(int i) { return this.items[i] }
 }
@@ -60,7 +60,7 @@ try { any zero = [func () => 1]; ops.steps = zero } catch (ArgumentException e) 
 class U { public static int Apply(any lambda<int> gs[], int v) { return gs[0](v) } }
 print(U.Apply([func (int x) => x * 2], 21))
 try { any wrong = [func (int x, int y) => x]; U.Apply(wrong, 1) } catch (ArgumentException e) { print("E12 " + e.Message) }
-try { any two[2]; defined any lambda<int> ds[] = two } catch (ArgumentException e) { print("E13 " + e.Message) }
+try { any two[2]; any viaAny = two; defined any lambda<int> ds[] = viaAny } catch (ArgumentException e) { print("E13 " + e.Message) }
 defined any lambda<int> ok[] = [func (int x) => x]
 try { ok[0] = undefined } catch (ArgumentException e) { print("E14 " + e.Message) }
 //# name: Arrays von Typparametern mit Klasse/string als Typargument und Arrays von Lambdas (ROADMAP 19): T items[] prueft die Elemente nach dem Typargument, lambda<int> fs[] nach der Parameterzahl, auch defined

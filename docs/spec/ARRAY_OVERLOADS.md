@@ -159,7 +159,8 @@ why):
 **Arrays whose element type the run time could not test** (DECISIONS Nachtrag 22.12.2026 (5), point 4: "Die sollten definitiv zur Laufzeit
 getestet werden, wenn sie nicht zur compilezeit bewiesen wurden"). A typed array of rank 1 carries the unit of its numbers, the type
 arguments of its objects (`List<int> a[]`), the signature of its lambdas (`int lambda<int> a[]`) and `class` (`class a[]`, an array of
-objects, arrays and buffers). So `float:m a[]` next to `float:s a[]`, `List<int> a[]` next to `List<string> a[]` and `int lambda<int> a[]`
+objects, arrays and buffers; `new class[n]` itself stays an array without an element type - the packages use it as a store for every
+value - and the declaration it goes to types it). So `float:m a[]` next to `float:s a[]`, `List<int> a[]` next to `List<string> a[]` and `int lambda<int> a[]`
 next to `string lambda<string> a[]` are overloads, chosen by the checker and, through `any`, by what the array carries; `generic List a[]`
 takes the array that was made as one (arrays are invariant: a `List<int>[]` is no `generic List[]`). An array of numbers with a unit is no
 array of plain numbers (it does not rank for `float a[]`). Cases: `native/5674`.

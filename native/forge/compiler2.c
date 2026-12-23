@@ -499,7 +499,9 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     break;
                 }
             }
-            if ((newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
+            /* (`new class[n]`, `new any[n]`: an array without an element type, as before - the store for every value the packages use; the declaration
+             * it goes to types it, `class cs[] = new class[2]`) */
+            if (!streq0(et->baseName, "class") && !streq0(et->baseName, "any") && (newCode = ClassArrayCode(cm, et, na->sizeExprs->count, cm->enclosingClass, &newText)) != 0) EmitWidthIfNeeded(cm, newCode, newText);
             else if (na->sizeExprs->count > 0 && na->sizeExprs->count < 256 && et && et->arrayRank == 0 && et->pointerDepth == 0 && (numKind = fcArrayNumKindOf(et)) != 0) {
                 E_op(cm, OP_TypeArray);
                 E_u8(cm, numKind & 0xFF);

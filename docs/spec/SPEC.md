@@ -1017,7 +1017,8 @@ result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in 
   **`any` as an element type is a type of its own** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (2): "Das soll wie bei List<any> streng
   werden"): an `any[]` is an array without an element type - an `int[]` is no `any[]`, nor the other way (`any xs[] = ints`, `int is[] = anys`,
   `Len(ints)` for `Len(any a[])`: `TC001`/`TC002`/`TC003` in lax mode too), as a `List<int>` is no `List<any>`. A literal is made for its
-  target (`any xs[] = [1, 2]`), `copy!any[] ints` makes an array without an element type of a typed one, `x!int[]` types one. Through `any`
+  target (`any xs[] = [1, 2]`; a literal whose values have no common type, `int a[] = [1, x]` with `any x`, is typed by its target too and the
+  run time checks each element, as before), `copy!any[] ints` makes an array without an element type of a typed one, `x!int[]` types one. Through `any`
   the run time checks the same: "An array of int cannot be stored where an array of any is declared: ...", `ints is of any[]` is false,
   `ints!any[]` throws. A method that takes arrays of every element type declares `any a` (or `class a`, an `IEnumerable<T>`, a `T a[]` of a
   generic method) - there is no spelling for "an array of whatever element type". Of an array of arrays (`any g[][]`) the run time checks
@@ -1362,7 +1363,7 @@ inside an array of arrays (`float:m a[][]` next to `float:s a[][]`).
 **Arrays by what their elements are.** An array of rank 1 carries the unit of its numbers, the type arguments of its objects, the signature of
 its lambdas, and `class`: `M(float:m a[])` next to `M(float:s a[])`, `G(List<int> a[])` next to `G(List<string> a[])`, `L(int lambda<int>
 a[])` next to `L(string lambda<string> a[])` and `C(class a[])` next to `C(any a[])` are overloads, chosen by the checker and, through `any`,
-by the array. `generic List a[]` takes the array made as one (a `List<int>[]` is no `generic List[]`, arrays are invariant), and an array of
+by the array (`new class[n]` and `new any[n]` make an array without an element type; the declaration `class cs[]` types it). `generic List a[]` takes the array made as one (a `List<int>[]` is no `generic List[]`, arrays are invariant), and an array of
 numbers with a unit is no array of plain numbers.
 
 **Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;

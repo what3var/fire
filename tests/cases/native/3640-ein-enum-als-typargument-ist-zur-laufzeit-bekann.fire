@@ -6,7 +6,7 @@ class Bag<T> {
     int n
     construct() { this.items = new T[4]; this.n = 0 }
     public undefined Put(T item) { this.items[this.n] = item; this.n = this.n + 1 }
-    public undefined Raw(any x) { any a[] = this.items; a[this.n] = x; this.n = this.n + 1 }
+    public undefined Raw(any x) { any a = this.items; a[this.n] = x; this.n = this.n + 1 }
     public undefined Take(any arr) { this.items = arr }
     public T At(int i) { return this.items[i] }
     public bool IsColor() { return T is of Color }

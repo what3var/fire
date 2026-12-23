@@ -1316,6 +1316,15 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             if (fits == 0) return;
             if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, NULL); value = target; }   /* (the units of its elements: TC006, TC017) */
         }
+        /* (a literal whose elements have no common type - `[1, "z"]`, `[f, g]` of lambdas, a value of type `any` in it - is no `any[]` that goes
+         * into a typed array: it is made for its target, and the run time checks each element where it is typed, as before) */
+        if (value != target && valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array) {
+            const FcST* own = value;
+            int rank = 0, wanted = 0;
+            while (own->kind == STK_Array && own->element) { own = own->element; rank++; }
+            { const FcST* w = target; while (w->kind == STK_Array && w->element) { w = w->element; wanted++; } }
+            if (RelDeclaredAny(own) && rank <= wanted) value = target;
+        }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
     if (CheckArrayKeepsType(t, value, target, line, what)) return;

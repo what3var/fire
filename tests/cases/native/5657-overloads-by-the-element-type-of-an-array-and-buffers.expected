@@ -8,7 +8,8 @@ any: float[]
 any: int[][]
 any: byte[]
 any: Dog[]
-any: any[]
+any: An array of Animal cannot be stored where an array of int is declared.
+any: An array of bool cannot be stored where an array of int is declared.
 any: any[]
 any: buffer
 any: array

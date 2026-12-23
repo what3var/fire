@@ -29,7 +29,7 @@ byte bs[] = [1, 2]
 Dog ds[] = [new Dog()]
 Animal zoo[] = [new Dog()]
 bool flags[] = [true]
-print("static: " + S.F(xs) + " " + S.F(ss) + " " + S.F(fs) + " " + S.F(grid) + " " + S.F(bs) + " " + S.F(ds) + " " + S.F(zoo) + " " + S.F(flags))
+print("static: " + S.F(xs) + " " + S.F(ss) + " " + S.F(fs) + " " + S.F(grid) + " " + S.F(bs) + " " + S.F(ds) + " " + S.F(copy!any[] zoo) + " " + S.F(copy!any[] flags))
 print("buffer: " + S.H(xs) + " " + S.H(bs) + " " + S.H(new byte[4]) + " " + S.H(new int[4]))
 int[8] small[] = [1, -1]
 word ws[] = [1!word]
@@ -46,8 +46,10 @@ a = fs; print("any: " + S.F(a))
 a = grid; print("any: " + S.F(a))
 a = bs; print("any: " + S.F(a))
 a = ds; print("any: " + S.F(a))
-a = zoo; print("any: " + S.F(a))
-a = flags; print("any: " + S.F(a))
+// (since 22.12.2026 an `any a[]` takes an array without an element type and no other: no overload takes an Animal[] or a bool[])
+a = zoo; try { print("any: " + S.F(a)) } catch (ArgumentException e) { print("any: " + e.Message) }
+a = flags; try { print("any: " + S.F(a)) } catch (ArgumentException e) { print("any: " + e.Message) }
+a = copy!any[] zoo; print("any: " + S.F(a))
 a = bs; print("any: " + S.H(a)); a = xs; print("any: " + S.H(a))
 a = small; print("any: " + S.W(a)); a = ws; print("any: " + S.W(a)); a = singles; print("any: " + S.W(a))
 a = names; print("any: " + S.K(a)); a = grid; print("any: " + S.K(a)); a = cube; print("any: " + S.K(a))

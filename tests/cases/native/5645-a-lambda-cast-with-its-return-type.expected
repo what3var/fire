@@ -8,4 +8,4 @@ bare: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a
 count: The lambda has 1 parameter(s), its declaration says 2.
 12
 14
-result: The result of the lambda 'w' is an int, not String.
+result: The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.

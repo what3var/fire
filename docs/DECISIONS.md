@@ -98,7 +98,8 @@ Stand: nicht gebaut, in Arbeit.
 (2) Die Ausnahme ist weg: ein Array ohne Elementtyp passt nur auf eine `any[]`-Überladung, immer. Die Zeile im Grafik-Paket hat den Cast
 (`new ToolPath(entry[0], entry[1], entry[2]!float[])`); sonst brauchte kein Projekt eine Änderung. Das gecastete Array wird am Aufruf als
 der Parameter typisiert, auch wenn die übrigen Argumente `any` sind. (4) Arrays vom Rang 1 tragen die Einheit ihrer Zahlen, die Typargumente
-ihrer Objekte, den Lambda-Typ ihrer Lambdas und `class`; die Laufzeit prüft danach, wo die Typprüfung es nicht bewiesen hat (Wahl der
+ihrer Objekte, den Lambda-Typ ihrer Lambdas und `class` (`new class[n]` bleibt ein Array ohne Elementtyp, die Pakete `linq` und `json`
+benutzen es als Ablage für jeden Wert; erst die Deklaration `class cs[]` typisiert); die Laufzeit prüft danach, wo die Typprüfung es nicht bewiesen hat (Wahl der
 Überladung, Speichern, Cast, `is of`). `float:m a[]` neben `float:s a[]`, `List<int> a[]` neben `List<string> a[]` und
 `int lambda<int> a[]` neben `string lambda<string> a[]` sind damit Überladungen und nicht mehr `E4000`. `E4000` bleibt: die Breite einer
 einzelnen Zahl oder einer Zahl in einem Typargument, die Einheit in einem Array von Arrays (`float:m a[][]`). Die volle Lambda-Signatur zur
@@ -197,7 +198,7 @@ Neu sichtbar: ein Lambda mit bekanntem falschem Ergebnis wirft schon beim Speich
 einem Wert in einer Methode, die `undefined` deklariert ist, ist der Fehler `TC003`, in Lax und Strict, auch wenn der Ausdruck nichts
 liefert (`return 5`, `return f()`). Dasselbe gilt für die `return`-Anweisung eines Block-Lambdas, das für ein `undefined lambda<...>`
 geschrieben ist; ein Ausdrucks-Lambda (`x => x * 2`) und ein Lambda-Wert anderen Typs passen weiter in ein `undefined lambda`
-(Entscheidung vom 21.12.2026 (7)). Angepasst: eine Zeile im Paket `linq` (`ForEach`), drei Testfälle. Fälle: `types/3229`, `3230`.
+(Entscheidung vom 21.12.2026 (7)). Angepasst: eine Zeile im Paket `linq` (`ForEach`), drei Testfälle; für die Lambda-Signatur fünf Testfälle (Meldung und Ort des Fehlers). Fälle: `types/3229`, `3230`.
 Offen bleiben die Punkte 2 (Breite und Einheit im Typargument) und 3 (Constraints).
 
 **Umgesetzt (Typen in Solutions, 22.12.2026):** Gemessen mit einem Treiber, der eine Solution öffnet wie spark (Plan, `project` je Projekt, `diagnose`
@@ -234,7 +235,8 @@ passen in keine Richtung: in der Typprüfung (`TC001`/`TC002`/`TC003`, Lax und S
 array of any is declared: ..."). Ein `any[]` ist ein Array ohne Elementtyp; ein Literal wird für sein Ziel gemacht (`any xs[] = [1, 2]`),
 `copy!any[] ints` macht aus einem typisierten Array eines ohne Elementtyp, `xs!int[]` typisiert eines. Angepasst: 11 Zeilen in den Paketen
 `circuits` (10) und `machine` (1), an denen ein Native ein Array ohne Elementtyp liefert und die Methode `float[]` oder `int[]` zurückgibt
-(Cast `!float[]`, `!int[]`). Grenze: bei einem Array von Arrays (`any g[][]`) prüft die Laufzeit nur das äußere Array. Eine Schreibweise für
+(Cast `!float[]`, `!int[]`), und sechs Testfälle. Ein Literal ohne gemeinsamen Elementtyp (`int a[] = [1, x]` mit `any x`) ist kein
+`any[]`-Wert: es wird weiter für sein Ziel gemacht, die Laufzeit prüft die Elemente. Grenze: bei einem Array von Arrays (`any g[][]`) prüft die Laufzeit nur das äußere Array. Eine Schreibweise für
 "ein Array mit beliebigem Elementtyp" gibt es nicht; ein solcher Parameter ist `any`, `class`, `IEnumerable<T>` oder `T a[]`. (2)
 `List<generic List>` und `List<List<int>>` passen in keine Richtung; fehlende innere Typargumente werden auf jeder Tiefe verglichen (ein
 Fehler in Lax und Strict, der Cast prüft zur Laufzeit). Auf oberster Ebene bleibt `generic List` in `List<int>` wie bisher: ohne Cast eine
