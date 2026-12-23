@@ -72,6 +72,21 @@ Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Esk
 von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
 davon nach fire portiert wird, entscheidet der Besitzer.
 
+### Nachtrag 23.12.2026: Elemente von Listen, Prüfung auf `undefined`, `Sum()`
+
+**Fragen** (aus der Umsetzung der Array-Elemente und der Breite von Typargumenten), mit Empfehlung: (1) `defined int d = list[0]`, `dict["a"]` und
+`foreach` über eine Liste bleiben still, werfen bei `undefined` aber genauso: wie bei Arrays melden (346 weitere Warnungen im Repository)?
+Empfehlung: ja. (2) `if (n != undefined) { defined int d = n }` meldet trotz der Prüfung `TC022`: die Prüfung bei lokalen Variablen anerkennen?
+Empfehlung: ja. (3) `Sum()` auf `byte[]`, `int[8]`, `int[16]` wirft, wenn die Summe nicht in die Breite passt (`[200, 100]` als `byte[]`): in
+`int` rechnen? Empfehlung: ja. (4) `Sum()` auf Zahlen mit Einheit wirft: soll die Summe von Metern Meter ergeben? Empfehlung: ja.
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Setze die 4 Punkte bitte um. Vielleicht ist es besser, wenn wir zahlenliterale nur nach int
+oder float auflösen."**
+
+Stand: (1) bis (4) nicht gebaut, eingereiht nach den Constraints. Zu den Zahlenliteralen gemessen: ohne Ziel ist ein Literal schon heute immer
+`int` oder `float` (`var a = [200, 100]` ist ein `int[]`, `Sum()` gibt 300). Zu `byte` wird es nur, wo das Ziel es sagt (`byte b[] = [200, 100]`,
+ein `byte`-Parameter).
+
 ### Nachtrag 23.12.2026 (spark 3): Explorer-Knöpfe, doppelte Fehler
 
 **Fragen:** (1) Die Fehlerliste (und `get_diagnostics` über MCP) zeigt denselben Fehler zweimal, wenn `forge serve` und ein Build ihn beide
