@@ -1,0 +1,14 @@
+// SPEC 4.2.2: the rules of method references on a number, a char, a bool - a target type, one that fits, a method that exists
+class extends int { public int Twice() { return this * 2 } public int Swap(ref int x) { x = this; return x } }
+int n = 5
+int lambda<> ok = n.Twice
+bool lambda<> digit = '5'.IsDigit
+var a = n.ToString
+int lambda<int> b = n.ToString
+bool lambda<> c = n.ToString
+string lambda<> d = n.Foo
+int lambda<int> e = n.Swap
+bool lambda<> f = true.IsDigit
+n.Twice
+//# modes: Release
+//# name: types: method references on numbers, chars and bools

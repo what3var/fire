@@ -47,6 +47,9 @@ FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (2
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -56,10 +59,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE

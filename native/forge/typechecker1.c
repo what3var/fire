@@ -218,6 +218,7 @@ static bool StIsGenericAny(FcTC* t, const FcST* s);
 static bool StGenericHook(void* self, const FcST* s) { return StIsGenericAny((FcTC*)self, s); }
 static const char* S_(FcTC* t, const FcST* s) {
     const char* text;
+    if (s->kind == STK_Class && fcNumberClassShown(s->cls) != s->cls) return fcNumberClassShown(s->cls);   /* (`int.Parse`: the class __int) */
     stGenericHook = StGenericHook; stGenericSelf = t;
     text = stStr(TC_, s);
     stGenericHook = NULL; stGenericSelf = NULL;
@@ -309,7 +310,9 @@ static bool IsInterface(FcTC* t, const char* name);
 static FcList* Chain(FcTC* t, const FcST* receiver);
 static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
-static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
+static const char* PlainName(FcTC* t, const char* name) {
+    return fcPlainName(TC_, fcNumberClassShown(name));
+}
 
 static void ReportOperator(FcTC* t, const char* text, int line);
 static const char* OperandText(FcExpr* e);

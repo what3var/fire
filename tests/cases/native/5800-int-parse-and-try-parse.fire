@@ -1,0 +1,30 @@
+// SPEC 8.12: int.Parse/TryParse, float.Parse/TryParse, word.Parse/TryParse - the number a whole text is. TryParse gives undefined for a text that is none,
+// Parse throws an ArgumentException; blanks at the ends, a sign, '_' between digits, 0x/0b for the whole numbers; the rest behind a number, a unit, a comma, a
+// number out of range are none.
+foreach (t in ["5", " -7 ", "\t+3\n", "1_000", "0xFF", "-0x10", "0b101", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "18446744073709551615", "18446744073709551616",
+        "5mm", "5 x", "", " ", "1.5", "1e3", "-2.5E-3", ".5", "5.", ".", "1,5", "1e999", "nan", "inf", "-0", "-1", "0x", "1__0", "_1", "1_", "- 5", "٣"]) {
+    print("'" + t.Trim() + "' " + int.TryParse(t) + " " + float.TryParse(t) + " " + word.TryParse(t))
+}
+print(int.TryParse(undefined))
+print(float.TryParse(undefined))
+class T { public static undefined Fails(undefined lambda<> f) { try { f() } catch (ArgumentException e) { print(e.Message) } } }
+T.Fails(() => { int.Parse("abc") })
+T.Fails(() => { int.Parse(undefined) })
+T.Fails(() => { int.Parse("9223372036854775808") })
+T.Fails(() => { float.Parse("1e999") })
+T.Fails(() => { float.Parse(undefined) })
+T.Fails(() => { word.Parse("-1") })
+T.Fails(() => { word.Parse(undefined) })
+defined int i = int.Parse("42")
+defined float f = float.Parse("42")
+defined word w = word.Parse("0xFFFF")
+print(i + 1)
+print(f / 4)
+print(w)
+print(int.TryParse("x") == undefined)
+print(int.Parse("3").ToString() + "!")
+int lambda<string> p = int.Parse
+float lambda<string> q = float.TryParse
+word lambda<string> r = word.Parse
+print("" + p("12") + " " + q("1.5") + " " + q("x") + " " + r("7"))
+//# name: int.Parse, float.TryParse, word.Parse: the number a text is, or an exception/undefined

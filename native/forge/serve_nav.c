@@ -456,7 +456,7 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->member) {
         const SvMember* m = r->member;
         const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
-        const char* owner = m->owner[0] ? fcFmt(t, "%s.", m->owner) : "";
+        const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
         switch (m->kind) {
             case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
             case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, m->signature ? m->signature : "");

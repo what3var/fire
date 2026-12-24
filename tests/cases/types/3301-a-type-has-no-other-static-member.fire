@@ -1,0 +1,4 @@
+// SPEC 8.12: `int.X` - only Parse and TryParse (E4000)
+int a = int.TryPars("5")
+//# modes: Release
+//# name: types: int has no other static member than Parse and TryParse

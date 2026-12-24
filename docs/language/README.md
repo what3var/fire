@@ -19,7 +19,7 @@ New to fire? Start with [First Steps](../tools/first-steps.md) (**Help > First S
 10. [Enums and namespaces](10-enums-and-namespaces.md) - `enum`, `namespace`, `#using`
 11. [Extensions](11-extensions.md) - `class extends` for classes and base types
 12. [Lambdas](12-lambdas.md) - functions as values, captures, `on`, expression trees
-13. [Ownership](13-ownership.md) - owners, lifetime, `take`/`try take`, `TakeTo`, `delete`, `copy`/`flat`
+13. [Ownership](13-ownership.md) - owners, lifetime, `take`/`try take`, `TakeTo`, `delete`/`try delete`, `copy`/`flat`
 14. [Exceptions](14-exceptions.md) - `throw`, `try`/`catch`/`finally`, `resume`
 15. [Threads and actors](15-threads-and-actors.md) - `fire`, `taking`/`handover`/`sync`, `await`, channels, actors, `leave`/`terminate`
 16. [Probes and reflection](16-probes-and-reflection.md) - watching members, describing classes at run time

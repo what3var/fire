@@ -135,7 +135,8 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
   das schaltete in jedem Programm mit Collections, deren Prelude `try value.TakeTo(this)` benutzt, die C-Schnittstellen ab; auf dos16 kostete die Hülle rund 100 Byte je Funktion.)
 * **`try take x`** (SPEC 2.2): dieselben Stellen wie `take x` (Argument: Bit-Wert 8 im `CopyArgs`-Präfix, Zuweisungen: `TryTakeToScope`/`TryTakeToObject`/`TryTakeToArray`), der Generator setzt die Übergabe
   (`takeArg`, `takeToList`, `takeToHolder`) unter `if (tryTakeOwned(wert, TL_, n, self, MYARGS))` - dieselbe Prüfung wie `try x.Take...` (`ownedByCall`: die Listen der offenen Scopes und ihrer Temporären,
-  der eigene Argument-Besitz `MYARGS`, `self`). Eine Funktion mit `try take` nimmt deshalb wie eine mit `try x.Take...` `g_argIn` beim Eintritt.
+  der eigene Argument-Besitz `MYARGS`, `self`). Eine Funktion mit `try take` nimmt deshalb wie eine mit `try x.Take...` `g_argIn` beim Eintritt. `try delete x` (`tryDeleteValue`)
+  ebenso; `self` ist in einem Lambda das Objekt, an das es mit `on` gebunden ist (`fgCallerInstance`).
 * Ein Array kann Objekte (und Arrays) besitzen, die `return`/`Takes` mitnehmen - nativ über seine Teileliste (`parts`), in der VM als `IOwner` (`ScriptArray`): sie sterben mit dem Array, auch wenn es weitergegeben wird.
 
 ### Speicher: Besitz für Objekte, Arrays und Puffer, Zähler für Strings und Lambdas

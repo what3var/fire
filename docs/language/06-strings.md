@@ -136,6 +136,25 @@ print("7".PadLeft(3, '0'))      // 007
 
 ### Numbers from text
 
+`int.Parse(text)` gives the number a text is, `int.TryParse(text)` gives `undefined` when it is none; `float` and `word` have the same two:
+
+```fire
+defined int port = int.Parse("8080")
+print(port + 1)                         // 8081
+int count = int.TryParse("many")        // undefined
+print(int.TryParse("many") ?? 0)        // 0
+print(float.Parse(" 2.5 "))             // 2.5
+print(word.Parse("0xFF"))               // 255
+try { int.Parse("12a") } catch (ArgumentException e) { print(e.Message) }   // '12a' is not a whole number.
+```
+
+- `Parse` returns a `defined int` (`float`, `word`) and throws an `ArgumentException` for a text that is no number and for `undefined`; `TryParse` returns `undefined` for both.
+- The whole text is the number. Allowed are spaces, tabs and line breaks at its ends, a sign, `_` between two digits, for `int` and `word` also `0x` and `0b`, for `float` a fraction and an exponent (`.5`, `5.`, `1e3`).
+- No number: anything behind it - also a unit (`"5mm"`: use `ToInt()`, below) -, a comma (`"1,5"`), a number that does not fit the type (`"9223372036854775808"`, `"-1"` as a `word`, `"1e999"`). The language of the machine plays no part.
+- They are functions like others and go where a lambda is wanted: `int lambda<string> read = int.Parse`.
+
+The methods `ToInt()` and `ToFloat()` of a text read a number **with a unit**:
+
 `ToInt()` reads a whole number: spaces around it are ignored, a sign is allowed, also `0x`/`0b` and `_` between digits. `ToFloat()` also reads a
 fraction and an exponent (`2.5`, `.5`, `1e3`).
 

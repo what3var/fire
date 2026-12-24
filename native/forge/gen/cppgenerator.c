@@ -214,6 +214,9 @@ static void FgFuncTextDone(FgFunc* f) {
 }
 static bool fgIsTop(const FgFunc* f) { return f->kind == FK_Main || f->kind == FK_FireBody; }
 static bool fgHasSelf(const FgFunc* f) { return f->kind == FK_Method || f->kind == FK_Ctor || f->kind == FK_Init || f->kind == FK_Dtor; }
+/* the instance the running call belongs to besides its scopes - what `try take x`, `try x.Take...` and `try delete x` take as the caller's (SPEC 2.2): `this`,
+ * in a lambda what it is bound to with `on` (undefined without it) */
+static const char* fgCallerInstance(const FgFunc* f) { return fgHasSelf(f) || f->kind == FK_Lambda ? "self" : "Undef()"; }
 static int fgParamCount(const FgFunc* f) { return f->kind == FK_FireBody ? 0 : f->proto ? f->proto->paramCount : 0; }
 static int fgThreadArgs(const FgFunc* f) { return f->kind == FK_FireBody ? f->proto->paramCount - f->globalSlotCount : 0; }
 static int fgParamLike(const FgFunc* f) { return fgParamCount(f) + f->captureCount; }

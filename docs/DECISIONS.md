@@ -39,14 +39,17 @@ einsammeln. Offen ist, ob das gewünscht ist (Vorschlag: nein, `[Page]` ohne Pfa
 **Antwort des Besitzers, 24.12.2026** (wörtlich): **"ich würde es eher analog zu den anderen ownership-methoden halten. Das heißt, dass try delete nur löscht, was dem
 aufrufer gehört."**
 
-Stand: in Arbeit. Gehört das Objekt jemand anderem, gibt es `false` und nichts geschieht; `delete x` bleibt, wie es ist.
+Stand: gebaut. Gehört das Objekt jemand anderem, gibt es `false` und nichts geschieht; `delete x` bleibt, wie es ist.
 
 **Wer der Aufrufer ist, Besitzer, 24.12.2026** (wörtlich): **"Wenn ich in einer instanzmethode bin, ist der aufrufer in jedem Fall sowohl der lokale Scope, als auch die
 Objektinstanz. Das sollte vielleicht nochmal klar gesagt sein. Danach sollen sich auch try take und co richten"** Und: **""is from this" fragt natürlich nur die instanz ab,
 nicht den lokalen scope."**
 
 Stand: `try take x` und `try x.TakeTo` halten sich schon daran (SPEC 2.2), bis auf einen Fehler im nativen Code: in einem Lambda mit `on this` zählte die Instanz nicht
-(VM: ja). Wird mit `try delete` behoben.
+(VM: ja) - mit `try delete` behoben.
+
+Umgesetzt (24.12.2026): `int.Parse`/`TryParse` (auch `float`, `word`; SPEC 8.12), `try delete x` (SPEC 2.5; es löscht, was dem Aufrufer gehört, nach derselben Regel wie `try take x` und `try x.TakeTo` - die Regel steht jetzt an
+einer Stelle, SPEC 2.2 "What belongs to the caller"), Methodenreferenzen auf Zahlen, `char`, `bool`, Enum-Werten und `word` (SPEC 4.2.2).
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
