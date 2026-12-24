@@ -20849,6 +20849,10 @@ static bool InterfaceHasMethod(FcTC* t, FcClassDecl* decl, const char* name) {
 }
 /* A result that is never undefined - `defined int`, the `T` of a method - replaced by one that may be: who calls the method through the interface or the base
  * class takes it as defined, unchecked (as PropertyTypeConflict says it of a property) */
+static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have);
+static bool WhereOnce(FcTC* t, const void* site);
+static bool OverridePropertyFits(FcTC* t, const FcPropertyDecl* base, const FcST* want, const FcST* have);
+static const char* PropertyTypeText(FcTC* t, const FcTypeRef* type, const FcST* s) { return type != NULL && type->nonNull ? TF(t, "defined %s", S_(t, s)) : S_(t, s); }
 static bool DefinedResultLost(const FcST* want, const FcST* have) {
     if (want == NULL || have == NULL || have->kind == STK_Undefined) return false;
     if (want->typeParam != NULL && want->nul != NUL_Defined) return want->nul != NUL_MayBeUndefined && have->typeParam != NULL && have->nul == NUL_MayBeUndefined;
@@ -20880,10 +20884,20 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                     if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) { replaced = bc; replacedMethod = (FcMethodDecl*)bm; fromInterface = replacedMethod->ofInterface; }
                 }
             }
-            if (replaced && !fromInterface && DefinedResultLost(Declared(t, replacedMethod->returnType, 0, MapOfBase(t, replaced)), Declared(t, m->returnType, 0, NULL)))
-                /* (`defined int` written: a warning in lax mode - the program ran before the rule; of a `T` an error) */
-                (replacedMethod->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its base class '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, PlainName(t, replaced->name),
-                    TypeText(t, replacedMethod->returnType), TypeText(t, m->returnType)), m->h.line);
+            if (replaced) {
+                const FcST* want = Declared(t, replacedMethod->returnType, 0, MapOfBase(t, replaced));
+                const FcST* have = Declared(t, m->returnType, 0, NULL);
+                const char* from = fromInterface ? "interface's extension in" : "base class";
+                bool fits = ImplTypeFits(t, want, have);
+                if (!fits || DefinedResultLost(want, have)) WhereOnce(t, m);   /* (said here, not again by CheckReplacedExtensions) */
+                if (!fits)
+                    ReportError(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it",
+                        what, plain, from, PlainName(t, replaced->name), S_(t, want), S_(t, have)), m->h.line);
+                else if (DefinedResultLost(want, have))
+                    /* (`defined int` written: a warning in lax mode - the program ran before the rule; of a `T` an error) */
+                    (replacedMethod->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its %s '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, from, PlainName(t, replaced->name),
+                        TypeText(t, replacedMethod->returnType), TypeText(t, m->returnType)), m->h.line);
+            }
             if (replaced && !m->isOverride && !fromInterface)
                 Report(t, TC_MissingOverrideCode, TF(t, "%s of '%s' replaces the one of its base class '%s' - mark it 'override' (%soverride %s%s(%s))", what, plain, PlainName(t, replaced->name),
                     m->access == ACC_Public ? "" : TF(t, "%s ", AccessText(m->access)),
@@ -20906,12 +20920,20 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
         } else if (member->kind == SK_PropertyDecl && !((FcPropertyDecl*)member)->isStatic) {
             FcPropertyDecl* p = (FcPropertyDecl*)member;
             FcClassDecl* replaced = NULL;
+            const FcPropertyDecl* replacedProperty = NULL;
             for (b = 0; b < bases->count && !replaced; b++) {
                 FcClassDecl* bc = (FcClassDecl*)bases->items[b];
                 for (k = 0; k < bc->members->count && !replaced; k++) {
                     FcStmt* bp = (FcStmt*)bc->members->items[k];
-                    if (bp->kind == SK_PropertyDecl && !((FcPropertyDecl*)bp)->isStatic && streq0(((FcPropertyDecl*)bp)->name, p->name)) replaced = bc;
+                    if (bp->kind == SK_PropertyDecl && !((FcPropertyDecl*)bp)->isStatic && streq0(((FcPropertyDecl*)bp)->name, p->name)) { replaced = bc; replacedProperty = (const FcPropertyDecl*)bp; }
                 }
+            }
+            if (replaced) {   /* (E4066 of a property an interface declares) */
+                const FcST* want = Declared(t, replacedProperty->type, 0, MapOfBase(t, replaced));
+                const FcST* have = Declared(t, p->type, 0, NULL);
+                if (!OverridePropertyFits(t, replacedProperty, want, have))
+                    ReportError(t, TC_ImplementationCode, TF(t, "The property '%s' of '%s' replaces the one of its base class '%s', but is '%s' where that one is '%s': an override has the same type%s", p->name, plain, PlainName(t, replaced->name),
+                        PropertyTypeText(t, p->type, have), PropertyTypeText(t, replacedProperty->type, want), replacedProperty->setter == NULL ? " - or, as the base class's property only has 'get', a class derived from it" : ""), p->h.line);
             }
             if (replaced && !p->isOverride)
                 Report(t, TC_MissingOverrideCode, TF(t, "The property '%s' of '%s' replaces the one of its base class '%s' - mark it 'override' (override %s%s { ... })", p->name, plain, PlainName(t, replaced->name),
@@ -20943,13 +20965,27 @@ static bool ImplParamFits(FcTC* t, const FcST* want, bool wantAny, const FcST* h
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
  * derives from or implements the interface's; otherwise what can be assigned to it. */
 static bool DefinedResultLost(const FcST* want, const FcST* have);
-static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) {
-    if (DefinedResultLost(want, have)) return false;
+static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have) {   /* (whether the result may be undefined aside) */
     if (want == NULL || stIsDynamic(want) || want->kind == STK_Undefined || have == NULL || stIsDynamic(have)) return true;
     if (have->kind == STK_Undefined) return false;
     if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls))
         return DerivesFrom(t, have->cls, want->cls);
     return TypeFits(t, have, want);
+}
+static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) { return !DefinedResultLost(want, have) && ImplTypeFits(t, want, have); }
+/* The type of a property that replaces one of a base class: the rule of a property an interface declares (E4066, resolver.c PropertyTypeConflict). A value type is
+ * the same, with its unit (not its width); a class or an interface may be a derived one where the base class's has `get`, a more general one where it has `set`. */
+static bool PropertyGoes(FcTC* t, const FcST* from, const FcST* to) {
+    if (to == NULL || stIsDynamic(to)) return true;
+    if (from == NULL || stIsDynamic(from)) return from == NULL || from->typeParam != NULL;
+    if (DefinedResultLost(to, from)) return false;
+    if (from->kind != to->kind) return stIsValueKind(from) || stIsValueKind(to) ? false : TypeFits(t, from, to);
+    if (stIsNumber(from)) return from->unit == NULL || to->unit == NULL ? from->unit == to->unit : fcUEquals(from->unit, to->unit);
+    return ImplResultFits(t, to, from);
+}
+static bool OverridePropertyFits(FcTC* t, const FcPropertyDecl* base, const FcST* want, const FcST* have) {
+    if (have != NULL && stIsDynamic(have) && have->declaredAny && want != NULL && !stIsDynamic(want)) return base->getter == NULL;
+    return (base->getter == NULL || PropertyGoes(t, have, want)) && (base->setter == NULL || PropertyGoes(t, want, have));
 }
 static const char* ImplSignatureText(FcTC* t, const char* name, FcList* params, FcTypeRef* returnType) {
     return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s ", TypeText(t, returnType)) : "", name, ParamsText(t, params));
@@ -21022,7 +21058,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         if (!all) continue;
                         paramsFit = true;
                         fits = ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
-                        lost = !fits && DefinedResultLost(Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                        lost = !fits && ImplTypeFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
                     }
                 }
                 if (fits || candidates->count == 0) continue;
@@ -27111,6 +27147,104 @@ static void CollectInterfaces(FcTC* t, FcList* statements) {
 /* TypeChecker.Check: the conflicts found */
 static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt);
 static void CheckTypeArguments(FcTC* t, FcStmt* stmt);
+/* A method of a class that stands in the place of one of `class extends IFoo<T>` (it takes the same number of arguments - SPEC 5.5.2): its result fits the
+ * one of the extension, as that of an implementation fits the interface's. (The parameters are not compared: a method of the class with other parameter types is
+ * no error, its result says nothing then.) Reported at the method, at the class where a base class has the method, at the extension where only that is of the
+ * files that report (a method `Contains` for IEnumerable<T> that List has with another result). */
+static bool ExtensionTaken(FcTC* t, const FcMethodDecl* m, FcDict* mm, const FcMethodDecl* x, FcDict* xm) {
+    int i;
+    for (i = 0; i < m->params->count && i < x->params->count; i++) {
+        FcLambdaParam* want = (FcLambdaParam*)x->params->items[i];
+        FcLambdaParam* have = (FcLambdaParam*)m->params->items[i];
+        if (want->byRef != have->byRef) return false;
+        if (want->byRef || (want->type && want->type->lambdaSignature && want->type->lambdaSignature->isExpression)) continue;
+        if (!ImplParamFits(t, Declared(t, want->type, want->arrayRanks->count, xm), ImplParamIsAny(want), Declared(t, have->type, have->arrayRanks->count, mm))) return false;
+    }
+    return true;
+}
+static bool ExtensionAsks(FcTC* t, const FcMethodDecl* x, FcDict* map) {   /* (`where T is of int` of the extension: a class of strings does not have the method) */
+    int i;
+    void* found;
+    if (x->receiverWhere)
+        for (i = 0; i < x->receiverWhere->count; i++) {
+            const FcTypeParam* tp = (const FcTypeParam*)x->receiverWhere->items[i];
+            if (fcDictTry(map, tp->name, &found) && !WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element)) return false;
+        }
+    return true;
+}
+static void CheckExtensionReplacements(FcTC* t, FcClassDecl* decl, bool all) {
+    int source = decl->h.source, b, i, k, j, q;
+    FcList* chain;
+    FcDict* done;
+    if (decl->baseRefs == NULL || decl->name[0] == '$' || (!all && source < t->reportFrom)) return;
+    t->cls = decl;
+    chain = Chain(t, ThisClass(t));
+    done = fcDictNew(TC_, FC_KEY_STR);
+    for (b = 0; b < decl->baseRefs->count; b++) {
+        const FcST* type;
+        FcList* ifaces;
+        if (!IsInterface(t, NameOf(t, (FcTypeRef*)decl->baseRefs->items[b]))) continue;
+        type = Declared(t, (FcTypeRef*)decl->baseRefs->items[b], 0, NULL);
+        if (type == NULL || type->kind != STK_Class) continue;
+        ifaces = InterfaceChain(t, type);
+        for (i = 0; i < ifaces->count; i++) {
+            FcChainEntry* ie = (FcChainEntry*)ifaces->items[i];
+            const char* iface = ((FcInterfaceDecl*)ie->decl)->name;
+            FcClassDecl* ext = (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", iface));
+            if (ext == NULL || !ext->ofInterface || !fcSetAdd(done, iface)) continue;
+            for (k = 0; k < ext->members->count; k++) {
+                const FcMethodDecl* x = (const FcMethodDecl*)ext->members->items[k];
+                const FcMethodDecl* wrong = NULL;
+                const FcClassDecl* owner = NULL;
+                const FcST* want;
+                const FcST* have = NULL;
+                bool fits = false, lost;
+                int at, line;
+                if (x->h.kind != SK_MethodDecl || x->returnType == NULL || !ExtensionAsks(t, x, ie->map)) continue;
+                want = Declared(t, x->returnType, 0, ie->map);
+                for (j = 0; j < chain->count && !fits && wrong == NULL; j++) {   /* (the class itself first, then its bases) */
+                    FcChainEntry* ce = (FcChainEntry*)chain->items[j];
+                    const FcClassDecl* c = (const FcClassDecl*)ce->decl;
+                    for (q = 0; q < c->members->count && !fits; q++) {
+                        const FcMethodDecl* m = (const FcMethodDecl*)c->members->items[q];
+                        const FcST* gives;
+                        if (m->h.kind != SK_MethodDecl || m->isStatic || m->ofInterface || !SameCall(m->name, m->params, x->name, x->params) || !ExtensionTaken(t, m, ce->map, x, ie->map)) continue;
+                        gives = Declared(t, m->returnType, 0, ce->map);
+                        if (ImplResultFits(t, want, gives)) fits = true;
+                        else if (wrong == NULL) { wrong = m; owner = c; have = gives; }
+                    }
+                }
+                if (fits || wrong == NULL) continue;
+                at = owner == decl && wrong->h.source > 0 ? wrong->h.source : source;
+                line = owner == decl ? wrong->h.line : decl->h.line;
+                if (at < t->reportFrom) { at = x->h.source; line = x->h.line; }
+                if (owner == decl && !WhereOnce(t, wrong)) continue;   /* (CheckOverrides said it: a base class has the extension's method; or a second interface) */
+                t->source = at;
+                lost = ImplTypeFits(t, want, have);
+                (lost && x->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, lost ? "The method '%s' of '%s' replaces the one of 'class extends %s', whose result is never undefined ('%s') - its own may be ('%s')"
+                    : "The method '%s' of '%s' replaces the one of 'class extends %s', which gives '%s' - its own gives '%s': the result is the type of the method it replaces, or a class derived from it",
+                    x->name, PlainName(t, owner->name), S_(t, stClassOf(TC_, iface, ie->args)), lost ? TypeText(t, x->returnType) : S_(t, want), lost ? TypeText(t, wrong->returnType) : S_(t, have)), line);
+            }
+        }
+    }
+    t->cls = NULL;
+}
+/* after the check of the program: every class, for the extensions of its interfaces */
+static void CheckReplacedExtensions(FcTC* t, FcList* program) {
+    int i, k, source = t->source;
+    FcClassDecl* cls = t->cls;
+    bool any = false, all = false;
+    for (i = 0; i < program->count; i++) {
+        const FcClassDecl* c = (const FcClassDecl*)program->items[i];
+        if (c->h.kind != SK_ClassDecl || !c->ofInterface) continue;
+        any = true;
+        for (k = 0; k < c->members->count && !all; k++) all = ((const FcStmt*)c->members->items[k])->source >= t->reportFrom;
+    }
+    if (any) for (i = 0; i < program->count; i++) if (((FcStmt*)program->items[i])->kind == SK_ClassDecl) CheckExtensionReplacements(t, (FcClassDecl*)program->items[i], all);
+    t->source = source;
+    t->cls = cls;
+}
+
 static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
@@ -27205,6 +27339,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         EachReported(t, stmt, CheckLambdaReturnTypes);
         EachReported(t, stmt, CheckTypeArguments);
     }
+    CheckReplacedExtensions(t, program);
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
     LiteralUnitsFinish(t);

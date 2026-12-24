@@ -189,6 +189,11 @@ eine Erweiterungsmethode ersetzt? Empfehlung: ja; der Versuch traf keine Stelle 
 
 Stand bei der Entscheidung: nicht gebaut.
 
+**Umgesetzt** (24.12.2026): beides ist `TC041`, auch im laxen Modus, nach der Regel der Interface-Methode: derselbe Typ, eine abgeleitete Klasse, ein `int` für
+`float`, alles für `undefined` und `any`. Bei generischen Basen gilt der eingesetzte Typ (`string F()` über `T F()` von `Box<int>`). Eine Überschreibung ohne
+geschriebenen Typ gibt `any` und wird nicht verglichen (`TC005` warnt). Überschriebene Properties folgen der bestehenden Regel der Interface-Properties
+(`E4066`: gleicher Werttyp und gleiche Einheit, eine abgeleitete Klasse nur bei `get`), gemeldet als `TC041`. Im Repository trifft es keine Stelle.
+
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
 

@@ -1,0 +1,28 @@
+// TC041: a generic base class - the type arguments the derived class names are put in; a type parameter of the method itself is that of the override
+class Animal { }
+class Dog : Animal { }
+class Box<T> {
+    public T Get() { return undefined }
+    public T Same<U>(U x) { return undefined }
+    public U Give<U>(U x) { return x }
+}
+class Ints : Box<int> {
+    public override string Get() { return "" }
+    public override string Same<U>(U x) { return "" }
+    public override V Give<V>(V x) { return x }
+}
+class Texts : Box<string> {
+    public override string Get() { return "" }
+}
+class Animals : Box<Animal> {
+    public override Dog Get() { return new Dog() }
+}
+class Dogs : Box<Dog> {
+    public override Animal Get() { return new Animal() }
+}
+class Middle<K> : Box<K> {
+    public override K Get() { return undefined }
+}
+class Halves : Middle<int> {
+    public override float Get() { return 1.5 }
+}

@@ -994,7 +994,11 @@ result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in 
   The access modifier is written and is the one of the member it overrides (5.1.1, `E4085`/`E4086`); operators have none.
   The type checker reports a missing `override` (`TC014`: a warning in lax mode, an error in strict mode) and an `override` that replaces nothing - a mistyped
   name, other parameter types, a property the base classes do not have (`TC015`, an error in lax mode too). It changes nothing at run time: every method is
-  virtual as before. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
+  virtual as before. **The result** of the overriding method fits the one of the method it replaces, by the rule of the implementation of an interface's
+  method (8.5): `Dog First()` replaces `Animal First()`, not the other way round; `string F()` over `int F()` is the error `TC041` (since 24 December 2026,
+  in lax mode too), marked `override` or not. A method without a written return type gives `any` and is not compared. A property follows the rule of a property
+  an interface declares (8.5, `E4066` there): a value type is the same, with its unit; a class may be a derived one where the replaced property only has
+  `get`. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors
   (both chains run). Code generated from markup follows the same rule: the handlers of a `.fxml` code-behind and `OnBuilt` of a circuit replace those of the
   generated base class (`public override undefined Ok(any sender)`).
@@ -1599,7 +1603,8 @@ and a string are an `IReadOnlyList<T>` and an `IEnumerable<T>` (3.4), so extensi
 - **Only instance methods**: no field, property, constructor, operator or `static` method, no `override`, and none that the interface declares itself.
 - **A method of the class itself comes first.** Where a class (or a base class) has a method of the name that takes the same number of arguments, it
   has that one and not the extension's, also for a value declared as the interface: `List.Contains`, `Query<T>.Where`. A class that derives from
-  one with the extension's method replaces it by a method of its own without `override`. An overload with another number of arguments is added
+  one with the extension's method replaces it by a method of its own without `override`. If it takes the parameters of the extension's method, its result
+  fits that one's (`TC041`, by the rule of 8.5: a value declared as the interface gets the class's method). An overload with another number of arguments is added
   beside the class's own. Extensions of `IReadOnlyList<T>` come before those of `IEnumerable<T>`. The class does not have to implement a method
   of the block, and two extensions of one interface with the same method are a duplicate definition as in a class.
 - **A condition on `T`** (`public float Total() where T is of float`, below 5.8) is checked with the type the class gives: `E4013` at the call, an
@@ -3182,7 +3187,8 @@ class List : IEnumerable<any> {
   result of the method fits the interface's (a class derived from it, an int for a float; anything for an interface's `undefined` or `any`). Without
   such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
   (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
-  base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). A parameter may also be **more general** than the
+  base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). An override and a
+  method that replaces one of `class extends IFoo<T>` follow the same rule for the result (5.1, 5.5.2). A parameter may also be **more general** than the
   interface's (contravariance): a class or an interface the interface's class derives from or implements - directly or through a chain of bases
   (`Take(Circle)` of the interface, `Take(Shape)` in the class, `Circle : Round`, `Round : Shape`); a class that only shares a base with it
   (`Take(Rock)`, `Rock : Shape`) or a more specific one does not implement it. The result goes the other way (a class derived from the

@@ -91,7 +91,7 @@ What "the type" means (the same comparison as for `override`, [Classes](08-class
 
 A wrong signature is the error `TC041` (in lax mode too), at the class: "Class 'Split' implements interface 'IHandler', but none of its methods
 'Handle' takes the parameters of the interface's 'undefined Handle(any x)' (it has ...) - add 'undefined Handle(any x)'; overloads for more specific
-types may stay".
+types may stay". An override of a method of a base class follows the same rule for its result ([Classes](08-classes.md)).
 
 **Which overload runs.** A call through the interface (`h.Handle(1)`) goes to the object's class and chooses among the overloads of the name there by
 the values at run time, as a call on the class itself would - so `h.Handle(1)` runs `Handle(int x)`, not the `Handle(any x)` that implements the

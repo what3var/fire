@@ -110,7 +110,8 @@ print(new Countdown(3).Middle())    // 2
 - `T` is what the class gives for it: `int` for a `Countdown`, `char` for a string, `KeyValuePair<K, V>` for a `Dictionary<K, V>`.
 - Interfaces of your program work the same way: `class extends IShape { public bool IsBigger(IShape o) { return this.Area() > o.Area() } }`. The
   methods use what the interface declares (and other extension methods of it).
-- Only instance methods are allowed. A method the class has itself (same name, same number of arguments) comes first; no `override` is needed.
+- Only instance methods are allowed. A method the class has itself (same name, same number of arguments) comes first; no `override` is needed. Its result fits the one
+  of the extension (`TC041`, as for an override).
 - The operators of [linq](19-standard-library.md) are such a block: `#import "linq"` and every sequence has `Where`, `Select`, `OrderBy`, ...
 
 ## When to use it
