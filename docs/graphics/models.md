@@ -52,7 +52,7 @@ up to 256 on a side; *Size...* also sets the edge of a block in meters), each em
 
 ### Animations
 
-![Animating in the block editor: the head of the figure has three keys on the timeline and is tilted at 0.27 s](../images/block-editor-animation.png)
+![The block editor with an animation chosen: its length and the key of the part at the time chosen in the Properties panel](../images/block-editor-animation.png)
 
 The second bar animates the parts: *Animation* chooses one (or the rest pose, where blocks are built), *+* adds one, *Edit...* sets its name and length,
 *Loop* lets it start again at its end. The **timeline** shows the keys of the part chosen (diamonds) and of the others (marks); a click or a drag chooses the time
@@ -67,7 +67,7 @@ model is the middle of the bottom of the grid.
 
 ## The CAD editor
 
-![The CAD editor: the house of the tests with a wing pulled out of its gable and a porch drawn in the top view, extruded and painted](../images/mesh-editor.png)
+![The CAD editor: the house of the samples with a face of its roof chosen, the preview on the right](../images/mesh-editor.png)
 
 For models that are not made of blocks spark has a CAD editor (*File > New > Mesh Model (CAD)*, a `.fmesh` file; [spark](../tools/spark.md#the-cad-editor)): **corners**
 (in meters, y up) and **faces** between them - polygons of three or more corners, counter clockwise seen from the side they are seen from -, each of a colour of the

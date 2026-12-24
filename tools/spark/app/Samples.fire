@@ -33,7 +33,7 @@ namespace SparkApp {
         static defined int Columns = 2
         static defined int TileWidth = 262
 
-        construct(Workbench bench, List<Spark.Services.SampleInfo> samples) : base(bench, I18n.Text("spark", "samples.title"), 840, 650) {
+        construct(Workbench bench, List<Spark.Services.SampleInfo> samples) : base(bench, I18n.Text("spark", "samples.title"), 840, 704) {
             // (a window of its own, with the desktop's frame: DialogHost)
             this.OwnWindow = true
             this.All = try take samples

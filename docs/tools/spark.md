@@ -11,7 +11,7 @@ folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebui
 `FIRE_FORGE` names another forge. What spark has of its own, in fire, are its services (`tools/spark/services`): the way to these programs, the data of
 their reports, the debugger's client, the programs of the previews, and the models of the editors in its extensions (`tools/spark/ext`).
 
-![The code editor](../images/spark-code.png)
+![The code editor, a program paused at a breakpoint](../images/spark-code.png)
 
 - **Code editor:** completion (`Ctrl+Space`), go to definition (`F12`, also into the libraries), [Find in Files](#find-in-files) (`Ctrl+Shift+F`), a
   [right-click menu](#the-right-click-menu-of-the-code-editor) and a [box of the classes and members](#classes-and-members-in-the-strip-of-the-code-editor), live errors while typing, the error list with codes
@@ -897,15 +897,15 @@ selected part on the right ([circuits](../circuits/README.md#the-circuit-editor-
 
 ## The block editor
 
-![The block editor: the model in 3D on the left, one layer of the grid on the right, the palette below](../images/block-editor.png)
+![The block editor: one layer of the grid on the left, the model in 3D in the middle, the preview on the right, the palette below](../images/block-editor.png)
 
 `.fblocks` files (*File > New > Block Model*) open in the block editor: a model built from blocks of a palette, like a world of blocks
 ([models](../graphics/models.md#the-block-editor)). In the 3D view a click puts a block on the face under the pointer, the right button takes one away; the
-layer view on the right draws one layer of the grid from above. A program uses the file as a resource - forge makes fire's model file of it.
+layer view on the left draws one layer of the grid from above. A program uses the file as a resource - forge makes fire's model file of it.
 
 ## The CAD editor
 
-![The CAD editor: three views as wires on a grid and one in 3D, the palette below](../images/mesh-editor.png)
+![The CAD editor: the model in 3D with a face chosen, the preview on the right, the palette below](../images/mesh-editor.png)
 
 `.fmesh` files (*File > New > Mesh Model (CAD)*) open in the CAD editor: a model of corners and faces ([models](../graphics/models.md#the-cad-editor)). Four views - from
 above, from the front, from the side and in 3D - or one of them large; corners, edges or faces are chosen (1, 2, 3) and dragged on the grid. *Draw* makes a face of

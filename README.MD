@@ -41,5 +41,6 @@ Or just download it, compile it and have a look.
 ![fxml designer](https://github.com/what3var/fire/blob/master/screenshots/3.png?raw=true)
 ![md viewer/editor](https://github.com/what3var/fire/blob/master/screenshots/4.png?raw=true)
 ![raster editor](https://github.com/what3var/fire/blob/master/screenshots/5.png?raw=true)
-![scene3d package](https://github.com/what3var/fire/blob/master/screenshots/6.png?raw=true)
+![debugger](https://github.com/what3var/fire/blob/master/screenshots/6.png?raw=true)
 ![circuit editor](https://github.com/what3var/fire/blob/master/screenshots/7.png?raw=true)
+![CAD editor](https://github.com/what3var/fire/blob/master/screenshots/8.png?raw=true)
