@@ -1,7 +1,7 @@
 # run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20; Dec 22: native/5647-5651 new; Dec 22 (arrays of arrays carry their element type, List<any> takes only a List<any>, lambda result types): 15 cases re-run with a fresh dist (native/1230, 3690, 4861, 5552-5554, 5559, 5560, 5579, 5650-5655), the other lines are those of the run before; Dec 23: native/5682 new, 9 affected cases re-run; Dec 23: native/5683, 5684 new, 7 affected cases re-run; Dec 23 (conditions at the call): native/565-569 re-run; Dec 24: native/56 and native/57 run again (extensions of interfaces); Dec 24: native/56 and native/57 run again (List<defined int>, undefined T)
 # command: forge conformance native --engine native --toolchain tcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
 # env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 787 right, 3 skip
+# counts: 789 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -792,3 +792,5 @@ native/5709-a-place-outside-a-defined-list-into-defined [native] right
 native/5710-undefined-in-front-of-a-type-parameter [native] right
 native/5711-the-examples-of-defined-type-arguments [native] right
 native/5712-defined-type-arguments-in-the-collections [native] right
+native/5713-an-inferred-type-argument-that-is-an-array-or-a-lambda-type [native] right
+native/5714-method-references-on-arrays-and-strings [native] right
