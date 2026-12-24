@@ -1,0 +1,6 @@
+#import "linq"
+
+// error: the elements of `Select((int x) => x!int[16])` are int[16], those of `Select((int x) => x)` int
+int a[] = [1, 2]
+List<int> wrong = a.Select((int x) => x!int[16]).ToList()
+List<int[16]> plain = a.Select((int x) => x).ToList()

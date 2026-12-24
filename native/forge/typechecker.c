@@ -44,6 +44,7 @@ struct FcST {
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
+    char literal;       /* the type of an array literal: 1 the run time types it by its elements (int, float: the plain kind), 2 it does not (word, an unknown unit); 0 another array */
     int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
@@ -89,6 +90,7 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     r = stCopy(c, t);
     if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
     r->closedArray = false;
+    r->literal = 0;
     r->elemBits = 0;
     r->element = stOpenArray(c, t->element);
     return r;

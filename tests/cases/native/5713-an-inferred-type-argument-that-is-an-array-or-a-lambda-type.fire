@@ -1,0 +1,65 @@
+#import "linq"
+
+// (an inferred type argument that is an array, a lambda type or a class with one in it is known at run time as a written one is)
+class Dog { }
+class A {
+ public static any List<R>(R x) { return new List<R>() }
+ public static undefined Of<R>(R x, string what) {
+  any l = A.List(x)
+  string is = ""
+  if (l is of List<int[]>) { is = is + " int[]" }
+  if (l is of List<int[16][]>) { is = is + " int[16][]" }
+  if (l is of List<byte[]>) { is = is + " byte[]" }
+  if (l is of List<string[]>) { is = is + " string[]" }
+  if (l is of List<Dog[]>) { is = is + " Dog[]" }
+  if (l is of List<int[][]>) { is = is + " int[][]" }
+  if (l is of List<int:m[]>) { is = is + " int:m[]" }
+  if (l is of List<List<int[]>>) { is = is + " List<int[]>" }
+  if (l is of List<undefined lambda<int>>) { is = is + " undefined lambda<int>" }
+  if (l is of List<int lambda<int>>) { is = is + " int lambda<int>" }
+  print(what + ":" + is) }
+ public static undefined Outer<T>(T x) { A.Of(x, "of a type parameter") }
+}
+class P { public int[16] f[] = [1, 2]
+ public int[] p { get; set } }
+
+int a[] = [1, 2]
+int[16] n[] = [1]
+byte b[] = new byte[2]
+int:m m[] = [1m]
+int j[][] = [[1], [2]]
+string s[] = ["x"]
+A.Of(a, "a variable")
+A.Of([1, 2], "a literal")
+A.Of(new int[3], "new")
+A.Of(n, "int[16]")
+A.Of(new P().f, "a field")
+A.Of(b, "a buffer")
+A.Of(m, "a unit")
+A.Of(j, "nested")
+A.Of(j[0], "an element")
+A.Of([[1], [2]], "a nested literal")
+A.Of(s, "strings")
+A.Of("a b".Split(" "), "Split")
+A.Of([new Dog()], "objects")
+A.Of(new List<int[]>(), "a list of arrays")
+A.Of((int x) => x, "a lambda")
+A.Of((int x) => { print(x) }, "a lambda without a result")
+A.Of(a.Select((int x) => [x, x]).ToList(), "Select")
+A.Of(a.Select((int x) => x$int[16]).ToArray(), "ToArray")
+A.Outer(a)
+
+// (a literal the run time does not type stays unknown: nothing is refused)
+word w = 1
+byte y = 3
+A.Of([w], "words")
+A.Of([y], "a byte in a literal")
+A.Of([1, "x"], "mixed")
+A.Of([], "empty")
+
+// (the value of such a list is checked)
+any l = A.List(a)
+any other = new string[1]
+l.Add(a)
+try { l.Add(other)
+ print("not checked") } catch (ArgumentException e) { print(e.Message) }

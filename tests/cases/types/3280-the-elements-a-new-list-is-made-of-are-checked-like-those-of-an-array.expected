@@ -1,0 +1,13 @@
+1m 0m 
+2m 
+1ft 0ft 
+1m 0.5m 
+100cm 50cm 
+1m 0m 
+3m 1m 
+0m 
+1m 
+0m 
+False
+Expected unit 'm', got: kg.
+Expected unit 'unitless', got: kg.

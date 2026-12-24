@@ -1,0 +1,11 @@
+class extends T[] { public T Head() { return this[0] } }
+class extends string { public int Half() { return this.Length / 2 } }
+string names[] = ["a"]
+
+// error: the result is a string
+int lambda a = names.Head
+// error: no lambda type to go to
+print(names.Head)
+var v = "x".Half
+// error: no such method
+int lambda b = "x".Nope

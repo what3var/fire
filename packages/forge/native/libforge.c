@@ -12227,6 +12227,8 @@ typedef struct FcResolveResult {
     FcDict* lambdaStores;          /* Expr* (the value of an assignment, a `with` set) -> FcTypeRef*: a store into a lambda declaration of a value not proven to fit it -
                                     * the compiler checks it as a declaration does (CheckLambdaSignature, CheckLambdaTypes; DECISIONS Nachtrag 21.12.2026 (5)) */
     FcDict* lambdaElementStores;   /* Expr* (set): a lambdaStores value stored into an element of an array - the array checks the number of parameters itself (its message) */
+    FcList* typeArgRefs;           /* FcTypeRef*: an inferred type argument that is an array or a lambda type, or has one in it - its text in methodTypeArgs (and in a
+                                    * method reference's typeArgTexts) is "\x01<index>", the compiler writes it as one that is written out (TypeArgText) */
     FcDict* lambdaResults;         /* LambdaExpr* -> FcTypeRef*: what the lambda gives where the checker knows it and the value carries it - a number, a bool, a char, a
                                     * string, an enum, an object of a class without type parameters; `undefined`: it gives nothing. The lambda carries it at run
                                     * time (its full signature - DECISIONS Nachtrag 22.12.2026 (3), typing point 1) */
@@ -15990,6 +15992,7 @@ struct FcST {
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
+    char literal;       /* the type of an array literal: 1 the run time types it by its elements (int, float: the plain kind), 2 it does not (word, an unknown unit); 0 another array */
     int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
@@ -16035,6 +16038,7 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     r = stCopy(c, t);
     if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
     r->closedArray = false;
+    r->literal = 0;
     r->elemBits = 0;
     r->element = stOpenArray(c, t->element);
     return r;
@@ -19245,8 +19249,95 @@ static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type
     return TF(t, "%s:%s%s", kind, type->unitIsDimension ? "any " : "", demand);
 }
 static const char* PlainTypeArgText(FcTC* t, const FcST* type);
+/* an array or a lambda type, or a class with one as a type argument: its text is made from a TypeRef */
+static bool TypeArgHasShape(const FcST* type) {
+    int i;
+    if (type == NULL) return false;
+    if (type->kind == STK_Array || type->kind == STK_Lambda) return true;
+    if (type->kind != STK_Class || type->args == NULL) return false;
+    for (i = 0; i < type->args->count; i++) if (TypeArgHasShape((const FcST*)type->args->items[i])) return true;
+    return false;
+}
+/* The TypeRef of an inferred type argument, as it is written out: `int[8][]`, `List<Dog[]>`, `int lambda<string>`. NULL: not known (an array of `any`, of a type
+ * parameter or of numbers with an unknown unit). */
+static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
+    FcTypeRef* r = NULL;
+    int i;
+    if (type == NULL || depth > 8) return NULL;
+    switch (type->kind) {
+        case STK_Int: case STK_Float: {
+            const char* text = NumberTypeArgText(t, type->kind == STK_Int ? "int" : "float", type);
+            const char* colon = strchr(text, ':');
+            if (type->kind == STK_Int && type->raw) { r = fcTcTypeRef(t, "int", 8); r->isUnsigned = true; break; }
+            r = fcTcTypeRef(t, type->kind == STK_Int ? "int" : "float", stArgWidth(type) ? stArgWidth(type) : FC_NULL_INT);
+            if (colon) r->unit = colon + 1;
+            break;
+        }
+        case STK_Bool: r = fcTcTypeRef(t, "bool", FC_NULL_INT); break;
+        case STK_Char: r = fcTcTypeRef(t, "char", FC_NULL_INT); break;
+        case STK_String: r = fcTcTypeRef(t, "string", FC_NULL_INT); break;
+        case STK_Word: r = fcTcTypeRef(t, "word", FC_NULL_INT); break;
+        case STK_Enum: r = type->cls ? fcTcTypeRef(t, type->cls, FC_NULL_INT) : NULL; break;
+        case STK_Class:
+            if (type->cls == NULL) return NULL;
+            r = fcTcTypeRef(t, type->cls, FC_NULL_INT);
+            if (type->args != NULL && type->args->count > 0) {
+                r->typeArgs = fcListNew(TC_);
+                r->typeArgCount = type->args->count;
+                for (i = 0; i < type->args->count; i++) {
+                    FcTypeRef* a = TypeArgRefOf(t, (const FcST*)type->args->items[i], depth + 1);
+                    fcListAdd(TC_, r->typeArgs, a ? a : fcTcTypeRef(t, "any", FC_NULL_INT));
+                }
+            }
+            break;
+        case STK_Array: {
+            const FcST* e = stElementArg(TC_, type);
+            if (e == NULL || e->kind == STK_Lambda) return NULL;
+            if (type->literal == 2 && e->kind != STK_Array) return NULL;
+            if (type->literal == 1 && stIsNumber(e) && (e->raw || e->bits)) { FcST* w = stCopy(TC_, e); if (w->raw) w->unit = FC_UNITLESS; w->raw = false; w->bits = 0; e = w; }
+            if (type->argBits && type->argBits != 64 && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
+            if (stIsNumber(e) && !e->raw && e->unit == NULL) {
+                if (!type->argBits || e->anyUnit) return NULL;
+                e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
+            }
+            r = TypeArgRefOf(t, e, depth + 1);
+            if (r != NULL) { r->arrayRank++; r->nonNull = false; }
+            return r;
+        }
+        case STK_Lambda: {
+            FcLambdaSignature* s;
+            if (type->paramCount < 0 || type->selector) return NULL;
+            s = (FcLambdaSignature*)fcAlloc(TC_, sizeof *s);
+            s->paramTypeNames = fcListNew(TC_);
+            s->paramTypes = fcListNew(TC_);
+            for (i = 0; i < type->paramCount; i++) {
+                FcTypeRef* p = type->params && i < type->params->count ? TypeArgRefOf(t, (const FcST*)type->params->items[i], depth + 1) : NULL;
+                fcListAdd(TC_, s->paramTypes, p);
+                fcListAdd(TC_, s->paramTypeNames, (void*)(p ? p->baseName : "any"));
+            }
+            if (type->ret) {
+                s->returnType = type->ret->kind == STK_Undefined ? fcTcTypeRef(t, "undefined", FC_NULL_INT) : TypeArgRefOf(t, type->ret, depth + 1);
+                s->returnTypeName = s->returnType ? s->returnType->baseName : NULL;
+            }
+            r = fcTcTypeRef(t, "lambda", FC_NULL_INT);
+            r->lambdaSignature = s;
+            break;
+        }
+        default: return NULL;
+    }
+    if (r != NULL && type->da) r->nonNull = true;
+    return r;
+}
 static const char* TypeArgTextOfType(FcTC* t, const FcST* type) {
-    const char* text = PlainTypeArgText(t, type);
+    const char* text;
+    if (TypeArgHasShape(type)) {
+        FcTypeRef* ref = TypeArgRefOf(t, type, 0);
+        if (ref == NULL) return "";
+        if (t->rr->typeArgRefs == NULL) t->rr->typeArgRefs = fcListNew(TC_);
+        fcListAdd(TC_, t->rr->typeArgRefs, ref);
+        return TF(t, "\x01%d", t->rr->typeArgRefs->count - 1);
+    }
+    text = PlainTypeArgText(t, type);
     return type->da && *text ? TF(t, "!%s", text) : text;
 }
 static const char* PlainTypeArgText(FcTC* t, const FcST* type) {
@@ -19795,6 +19886,21 @@ static void fcFoundName(FcAssignScan* a, const char* name) { if (a->into) fcSetA
 static void kAssignScan(void* self, FcNodeTag tag, void* node) {
     FcAssignScan* a = (FcAssignScan*)self;
     if (tag == FN_EXPR && !a->found) fcAssignedNames(a->t, (FcExpr*)node, fcFoundName, a);
+}
+/* A cast to a width that a lambda gives back (`x => x!int[16]`, `x => x$byte`): the type keeps the width there, so that a type parameter taken from the result
+ * (`Select<R>(R lambda<T> fn)`) is `int[16]`. Anywhere else the value of a cast is a plain int with a known range (`var v = x!int[16]` is an int). */
+static const FcST* CastWidthType(FcTC* t, const FcExpr* e, const FcST* type) {
+    const FcTypeCoerceExpr* tc = (const FcTypeCoerceExpr*)e;
+    FcTypeRef* ref;
+    const FcST* narrow;
+    if (e->kind != EK_TypeCoerceExpr || tc->targetClass != NULL || tc->width <= 0 || !stIsNumber(type) || type->raw || type->bits != 0
+        || (tc->targetTypeKeyword != TT_KwInt && tc->targetTypeKeyword != TT_KwFloat)) return type;
+    ref = fcTcTypeRef(t, tc->targetTypeKeyword == TT_KwInt ? "int" : "float", tc->width);
+    ref->isUnsigned = tc->isUnsigned;
+    narrow = Declared(t, ref, 0, NULL);
+    if (narrow == NULL || narrow->kind != type->kind) return type;
+    if (!narrow->raw) narrow = stWithUnit(TC_, narrow, type->unit, type->unitIsDimension);
+    return stWithNull(TC_, narrow, type->nul);
 }
 static bool StmtAssigns(FcTC* t, FcStmt* s, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkStmt(s, kAssignScan, &a); return a.found; }
 static bool ExprAssigns(FcTC* t, FcExpr* e, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkExpr(e, kAssignScan, &a); return a.found; }
@@ -20347,7 +20453,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (t->returnType == NULL || t->returnType->kind == STK_Undefined) MarkUnusedCalls(t, r->value);
                 type = InferExpected(t, r->value, t->returnType);
                 NoteReturn(t, r->value, type);
-                if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)type);
+                if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)(t->returnType == NULL ? CastWidthType(t, r->value, type) : type));
                 /* (DECISIONS Nachtrag 22.12.2026 (3), typing point 4: "einen wert sollte man nicht returnen können, wenn die methode undefined ist" -
                  * also where the value is a call that gives nothing; the `return` an expression lambda is written as is no return statement) */
                 if (((t->returnType && t->returnType->kind == STK_Undefined) || (t->returnInLambda && t->lambdaUndefined)) && stmt != t->exprReturn) {
@@ -21519,11 +21625,12 @@ static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* typ
         }
         fcDictPut(t->rr->literalArrays, al, lit);
     }
-    if (lit->own == NULL || RelOpen(joined)) return stArrayOf(TC_, joined);
+    if (lit->own == NULL || RelOpen(joined)) { r = (FcST*)stArrayOf(TC_, joined); r->literal = 2; return r; }
     element = stCopy(TC_, joined);
     element->nul = lit->defined ? NUL_Defined : NUL_Unknown;
     element->pin = NULL;
     r = (FcST*)stArrayOf(TC_, element);
+    r->literal = 1;
     return r;
 }
 
@@ -22531,6 +22638,8 @@ static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValue
 
 typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
+static FcClassDecl* ValueExtension(FcTC* t, const FcST* target);
+static bool BuiltinValueMethod(const FcST* target, const char* name, int* min, int* max, int* gap);
 static bool FullyKnown(FcTC* t, const FcST* receiver);
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool IsKnownValueType(const FcST* t);
@@ -22707,7 +22816,8 @@ static void MethodRefAddInterfaces(FcTC* t, FcList* out, FcDict* seen, FcList* l
  * class written before the name (NULL: a bare name). */
 static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected) {
     bool staticOnly = how == MR_Class || how == MR_ImplicitStatic;
-    const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name : TF(t, "%s.%s", S_(t, target), name);
+    const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name
+        : TF(t, "%s.%s", target->cls == NULL || target->cls[0] != '$' ? S_(t, target) : streq0(target->cls, "$array") ? S_(t, stArrayOf(TC_, (const FcST*)target->args->items[0])) : target->cls + 1, name);
     FcList* chain = Chain(t, target);
     FcList* cands;
     FcCand* best = NULL;
@@ -22931,6 +23041,22 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id) {
     return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected);
 }
 
+/* `names.Head` of an array, `text.Shout` of a string: a method of `class extends T[]`, `class extends string` or an extended interface (SPEC 4.2.2) - the class
+ * of the extension, with the element type of the array. NULL: no such method, or a built-in one of the name. */
+static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name) {
+    FcClassDecl* ext;
+    FcList* args = NULL;
+    int min, max, gap, i;
+    if ((target->kind != STK_String && target->kind != STK_Array) || BuiltinValueMethod(target, name, &min, &max, &gap)
+        || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || (ext = ValueExtension(t, target)) == NULL) return NULL;
+    for (i = 0; i < ext->members->count; i++) {
+        const FcStmt* s = (const FcStmt*)ext->members->items[i];
+        if (s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name)) break;
+    }
+    if (i == ext->members->count) return NULL;
+    if (target->kind == STK_Array) { args = fcListNew(TC_); fcListAdd(TC_, args, (void*)(target->element != NULL ? stElementArg(TC_, target) : ST_DYNAMIC)); }
+    return stClassOf(TC_, ext->name, args);
+}
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     FcResolvedRef* resolvedRef = (FcResolvedRef*)fcDictGet(t->refs, m);
     const FcST* expected = t->methodRefFor == (FcExpr*)m ? t->methodRefTarget : NULL;   /* (the target type of a method reference: InferExpected) */
@@ -22963,6 +23089,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) { refTarget = stClassOf(TC_, baseClass, NULL); how = MR_Base; }
         if (refTarget->kind == STK_Class && refTarget->cls != NULL && FindMember(t, refTarget, m->name) == NULL && HasMethodNamed(t, refTarget, m->name))
             return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
+        if ((refTarget = ValueMethodRefTarget(t, target, m->name)) != NULL) return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
@@ -23984,6 +24111,15 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     if (known->count == 0) return ST_DYNAMIC;
     for (i = 0; i < known->count; i++) if (stIsDynamic((const FcST*)known->items[i])) return ST_DYNAMIC;
     first = (const FcST*)known->items[0];
+    if (stIsNumber(first))   /* (`int[16]` and `int` have `int` in common, whichever comes first) */
+        for (i = 1; i < known->count; i++) {
+            const FcST* k = (const FcST*)known->items[i];
+            if (k->kind == first->kind && (k->bits != first->bits || k->wide != first->wide || k->raw != first->raw)) {
+                FcST* plain = stCopy(TC_, first);
+                plain->bits = 0; plain->raw = false; plain->wide = k->wide > first->wide ? k->wide : first->wide;
+                first = plain;
+            }
+        }
     for (all = true, i = 0; i < known->count; i++) if (!stEq((const FcST*)known->items[i], first)) all = false;
     if (all) return first;
     for (all = true, i = 0; i < known->count; i++) { const FcST* k = (const FcST*)known->items[i]; if (!(stIsNumber(k) && k->kind == first->kind)) all = false; }
@@ -25490,6 +25626,15 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n) {
     if (!fcDictHas(&t->notedCalls, n) && type->kind == STK_Class && type->cls) fcSetAdd(&t->unseenCtors, type->cls);
     return type;
 }
+/* `new List<int:m>([1m, 50cm])`: the constructor takes `any` and adds the elements one by one, each is converted into the unit of T - what an `int:m a[]` says
+ * of them (TC007, TC006); the literal is not made in its own finest unit */
+static void CheckListElements(FcTC* t, FcNewExpr* n, const FcST* list, FcList* args) {
+    const FcST* e = list->args != NULL && list->args->count == 1 ? (const FcST*)list->args->items[0] : NULL;
+    const FcST* v = args->count == 1 ? (const FcST*)args->items[0] : NULL;
+    if (e == NULL || !stIsNumber(e) || e->unit == NULL || v == NULL || v->kind != STK_Array) return;
+    if (!fcUIsUnitless(e->unit)) LiteralKeepsUnits(t, (FcExpr*)n->args->items[0]);
+    CheckUnitAssignable(t, v, stArrayOf(TC_, e), n->h.line, TF(t, "'new %s'", S_(t, list)), (FcExpr*)n->args->items[0]);
+}
 static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     FcList* typeArgs = NULL;
     const char* plain;
@@ -25607,6 +25752,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         } else if (NoOverloadFits(t, asMethods, ctorArgs))
             (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode,
                 NoOverloadText(t, TF(t, "constructor of '%s'", PlainName(t, plain)), TF(t, "new %s", PlainName(t, plain)), asMethods, ctorArgs), n->h.line);
+        if (streq0(plain, "List")) CheckListElements(t, n, stClassOf(TC_, plain, typeArgs), ctorArgs);
         return stClassOf(TC_, plain, typeArgs);
     }
     args = fcListNew(TC_);
@@ -25625,6 +25771,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         NoteCallFull(t, (FcExpr*)n, CtorKey(t, plain, ctor->params->count), ctor->params, fcTakeParams(t, ctor->params, args->count), args, n->args, NULL);
         CheckStoredTemporaries(t, ctor, fcTakeParams(t, ctor->params, args->count), n->args, plain);
     }
+    if (streq0(plain, "List")) CheckListElements(t, n, stClassOf(TC_, plain, typeArgs), args);
     return stClassOf(TC_, plain, typeArgs);
 }
 
@@ -30258,10 +30405,12 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
     int i;
     fcBufStr(&b, "");
     for (i = 0; i < texts->count; i++) {
+        const char* text = (const char*)texts->items[i];
+        if (text[0] == '\x01') text = TypeArgText(cm, (const FcTypeRef*)cm->sh->rr->typeArgRefs->items[atoi(text + 1)], cm->enclosingClass, NULL, 0);
         if (i) fcBufChar(&b, '|');
-        fcBufStr(&b, MapTypeRef(cm, (const char*)texts->items[i]));
-        if (strchr((const char*)texts->items[i], '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
-        if (TArgTextHasWidth((const char*)texts->items[i])) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+        fcBufStr(&b, MapTypeRef(cm, text));
+        if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
 }

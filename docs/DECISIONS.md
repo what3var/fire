@@ -177,6 +177,12 @@ jetzt auch die Elemente eines Literals (`int:m a[] = [1m, 50cm]`), und nicht meh
 Dimensionen, eine Zahl ohne Einheit oder eine erst zur Laufzeit bekannte Einheit im Literal: jedes Element behält seine Einheit, wie bisher. Im
 Repository warnt keine Stelle.
 
+**Rest der Typisierung** (24.12.2026): `new List<int:m>([1m, 50cm])` meldet `TC007` wie das Array. `.Select((int x) => x!int[16])` gibt ein `Query<int[16]>`
+(vorher `Query<int>`: `List<int> l = ….ToList()` ist dort jetzt `TC001`). Abgeleitete Typargumente sind zur Laufzeit auch bei Arrays und Lambda-Typen bekannt.
+`names.Head` und `text.Half` sind Methodenreferenzen (SPEC 4.2.2). **Offen:** eine Überschreibung mit anderem Rückgabetyp (`string F()` über `int F()`) wird nicht
+gemeldet, ebenso wenig eine eigene Methode, die eine Erweiterungsmethode des Interfaces mit anderem Rückgabetyp ersetzt; nur ein verlorenes `defined` ist
+`TC041`. Bei der Implementierung eines Interfaces ist der falsche Rückgabetyp `TC041`.
+
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
 

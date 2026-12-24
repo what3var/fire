@@ -854,6 +854,9 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   equals `Class.StaticM` and does not depend on the object's life. `base.M` is bound to `this` and calls the base class's implementation, not
   virtually, as `base.M()` does. Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3,
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
+- **On an array or a string** (since 24 December 2026): `names.Head`, `text.Half` name a method of `class extends T[]`, `class extends string` or an extended
+  interface (5.5), `text.IndexOf` one of the string's own; bound to the array (dead with it) or to the text (it lives with the reference; two references
+  on equal texts are equal). In such an extension write `this.Head` - a bare name is no reference there. Not on a number, a `char` or a `bool`.
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
   element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
   overload with a lambda parameter at that position - with several, the one whose lambda type the method fits (5.4.3 "Lambda types": `TC056`
@@ -1811,8 +1814,11 @@ is checked at run time.
 
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
 (the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
-written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word` and a class with type arguments
-of its own (`List<int>`; since 23 December 2026) - not yet an array and a lambda type.
+written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word`, a class with type arguments
+of its own (`List<int>`; since 23 December 2026), an array and a lambda type (`int[8][]`, `int lambda<int>`; since 24 December 2026) - not an array of `any`, of a
+type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
+it has that width (since 24 December 2026): `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
+widths have `int` in common.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
@@ -2929,9 +2935,9 @@ An array stored in a variable or a field declared with the element type `int`, `
 every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a[i]++`) keeps it:
 
 * an `int` element must fit the width (since December 2026, [TYPING](TYPING.md) 4.2: the type checker wants `n!int[8]` or `n$int[8]` for a
-  value it cannot prove, and a value of type `any` is checked like `!` before the store); the store itself cuts to the width (two's complement,
-  `byte`: 0..255) - what a compound assignment (`a[i] += 1`, `a[i]++`) and a store through an array whose type is not known (`any d = a; d[0] =
-  300`) do -, a `float` element is rounded to it, an `int` becomes a `float` in a float array;
+  value it cannot prove; a value of type `any`, and every value stored through an array whose type is not known (`any d = a; d[0] = 300`), is checked
+  like `!` before the store: an `ArgumentException`); only a compound assignment (`a[i] += 1`, `a[i]++`) cuts to the width (two's complement,
+  `byte`: 0..255); a `float` element is rounded to it, an `int` becomes a `float` in a float array;
 * `undefined` fits every element type (it is what a new array holds);
 * any other value is a catchable `ArgumentException` (`An element of an array of int[8] must be an int (or undefined),
   not String.`), a number with another unit a `UnitMismatchException` (without a declared unit the elements have no
@@ -3061,8 +3067,8 @@ does not reach the array - TC032 warns for an array of a variable or a field), a
 `length`/`Length`, `Count`, `[i]`, `foreach`, `copy`/`flat` (byte by byte), `is generic IEnumerable`/`is of IReadOnlyList<byte>` and passing it to natives work the
 same; an element is always an `int` 0..255 - it cannot be `undefined` (a new buffer holds zeros), writing a non-int
 (`x[0] = "a"`, `x[0] = undefined`) is an `ArgumentException`; an int the type checker does not prove to fit is `TC001` (`x[0] = n!byte` checks,
-`n$byte` cuts), one of type `any` is checked like `!`, and a compound assignment (`x[0] += 10`, `x[0]++`) and a store through a buffer whose type is
-not known cut. `print(x)` shows `<buffer 3 bytes>`
+`n$byte` cuts), one of type `any` and one stored through a buffer whose type is not known are checked like `!`; a compound assignment (`x[0] += 10`, `x[0]++`)
+cuts. `print(x)` shows `<buffer 3 bytes>`
 (an array: `<array>`), JSON writes a buffer as base64 (`{"$buffer":"..."}`, a field declared `byte data[]`: the base64
 string), and the buffer has the methods of 8.10 (`ToString()`, `littleEndian`, ...). `ref x[i]` gives a pointer to a byte.
 The VM and the native backend behave the same (VM.BufferFromArrayValue, fire_rt.h bufFromArray).

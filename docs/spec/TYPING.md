@@ -278,7 +278,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    fixtures of `compression`, `graphics`, `ui` and spark, the suites `linkage`, `retro`, `ide`, and about 45 test cases - `!` where the value must
    fit, `$` where cutting is meant. A behaviour change: `Hash.Md5.Of([1, 300])` and `Spi.Sim.Reply([999])` throw where they cut.
    Open from this phase: a store through an array whose type is not known here (`any a = buf; a[0] =
-   300`) and a value of a type parameter into a width still cut at run time (the element store `ArraySet` converts nothing); `-1!word` is
+   300`) and a value of a type parameter into a width still cut at run time (checked like `!` since phase 4, below); `-1!word` is
    `-(1!word)` (the cast binds tighter than the sign): write `(-1)!word`; the float limits of `!float[16]`/`!float[8]` are those of IEEE
    half and of the 8-bit format of the run time (65504, 448).
 4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that

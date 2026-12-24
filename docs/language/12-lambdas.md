@@ -414,6 +414,8 @@ print(twice == alsoTwice)                       // True
   reference is another function than one to the whole method: the two are not equal.
   **Generic methods** get their type parameters from the type (`int lambda<int> f = obj.Id` calls `Id<int>`); when the type does not give them all:
   `TC038`. A method with a **`ref` parameter** cannot be used as a value yet (`TC038`; [roadmap](roadmap.md#2-language)).
+- An array and a string work as `obj` too, with the methods of their extensions and the string's own: `string lambda first = names.Head`,
+  `int lambda<string> index = text.IndexOf`.
 - `obj.M` is bound to the object like a lambda with `on` (`func (string who) on main => this.OnClick(who)`): the object is not kept alive - a call
   after it is destroyed is a `DestroyedException` - and an override of its class is called. `base.M` is bound to `this` and calls the base class's
   method (not the override), as `base.M()` does. A static method through an object binds nothing: `obj.Twice` equals `Window.Twice`.

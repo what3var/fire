@@ -86,7 +86,7 @@ try {
 
 - `undefined` fits every element type (it is what a new array holds). Any other value is an `ArgumentException`, a number with another unit a
   `UnitMismatchException`; the type checker reports both already where it can see them (`TC001`, `TC006`).
-- An assignment yields the stored value: `print(a[0] = 300)` prints `44` for an `int[8]` array.
+- An assignment yields the stored value: `print(a[0] = n$int[8])` prints `44` for `n` = 300 (`a[0] = 300` itself is `TC001`: it does not fit).
 - The array becomes typed where it is stored: the declaration's initializer, a declaration with a size (`int a[10]`), a later assignment to the
   variable or field. Its elements are converted then. An array typed already for another element type is an `ArgumentException`, and so is a value
   that is no array at all (`int a[] = 5`): a typed array declaration holds an array or `undefined`, like `int x` holds an int. This holds for every way

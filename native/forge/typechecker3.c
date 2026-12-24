@@ -3,6 +3,8 @@
 
 typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
+static FcClassDecl* ValueExtension(FcTC* t, const FcST* target);
+static bool BuiltinValueMethod(const FcST* target, const char* name, int* min, int* max, int* gap);
 static bool FullyKnown(FcTC* t, const FcST* receiver);
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool IsKnownValueType(const FcST* t);
@@ -179,7 +181,8 @@ static void MethodRefAddInterfaces(FcTC* t, FcList* out, FcDict* seen, FcList* l
  * class written before the name (NULL: a bare name). */
 static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected) {
     bool staticOnly = how == MR_Class || how == MR_ImplicitStatic;
-    const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name : TF(t, "%s.%s", S_(t, target), name);
+    const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name
+        : TF(t, "%s.%s", target->cls == NULL || target->cls[0] != '$' ? S_(t, target) : streq0(target->cls, "$array") ? S_(t, stArrayOf(TC_, (const FcST*)target->args->items[0])) : target->cls + 1, name);
     FcList* chain = Chain(t, target);
     FcList* cands;
     FcCand* best = NULL;
@@ -403,6 +406,22 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id) {
     return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected);
 }
 
+/* `names.Head` of an array, `text.Shout` of a string: a method of `class extends T[]`, `class extends string` or an extended interface (SPEC 4.2.2) - the class
+ * of the extension, with the element type of the array. NULL: no such method, or a built-in one of the name. */
+static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name) {
+    FcClassDecl* ext;
+    FcList* args = NULL;
+    int min, max, gap, i;
+    if ((target->kind != STK_String && target->kind != STK_Array) || BuiltinValueMethod(target, name, &min, &max, &gap)
+        || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || (ext = ValueExtension(t, target)) == NULL) return NULL;
+    for (i = 0; i < ext->members->count; i++) {
+        const FcStmt* s = (const FcStmt*)ext->members->items[i];
+        if (s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name)) break;
+    }
+    if (i == ext->members->count) return NULL;
+    if (target->kind == STK_Array) { args = fcListNew(TC_); fcListAdd(TC_, args, (void*)(target->element != NULL ? stElementArg(TC_, target) : ST_DYNAMIC)); }
+    return stClassOf(TC_, ext->name, args);
+}
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     FcResolvedRef* resolvedRef = (FcResolvedRef*)fcDictGet(t->refs, m);
     const FcST* expected = t->methodRefFor == (FcExpr*)m ? t->methodRefTarget : NULL;   /* (the target type of a method reference: InferExpected) */
@@ -435,6 +454,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) { refTarget = stClassOf(TC_, baseClass, NULL); how = MR_Base; }
         if (refTarget->kind == STK_Class && refTarget->cls != NULL && FindMember(t, refTarget, m->name) == NULL && HasMethodNamed(t, refTarget, m->name))
             return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
+        if ((refTarget = ValueMethodRefTarget(t, target, m->name)) != NULL) return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
@@ -1456,6 +1476,15 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     if (known->count == 0) return ST_DYNAMIC;
     for (i = 0; i < known->count; i++) if (stIsDynamic((const FcST*)known->items[i])) return ST_DYNAMIC;
     first = (const FcST*)known->items[0];
+    if (stIsNumber(first))   /* (`int[16]` and `int` have `int` in common, whichever comes first) */
+        for (i = 1; i < known->count; i++) {
+            const FcST* k = (const FcST*)known->items[i];
+            if (k->kind == first->kind && (k->bits != first->bits || k->wide != first->wide || k->raw != first->raw)) {
+                FcST* plain = stCopy(TC_, first);
+                plain->bits = 0; plain->raw = false; plain->wide = k->wide > first->wide ? k->wide : first->wide;
+                first = plain;
+            }
+        }
     for (all = true, i = 0; i < known->count; i++) if (!stEq((const FcST*)known->items[i], first)) all = false;
     if (all) return first;
     for (all = true, i = 0; i < known->count; i++) { const FcST* k = (const FcST*)known->items[i]; if (!(stIsNumber(k) && k->kind == first->kind)) all = false; }
@@ -2962,6 +2991,15 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n) {
     if (!fcDictHas(&t->notedCalls, n) && type->kind == STK_Class && type->cls) fcSetAdd(&t->unseenCtors, type->cls);
     return type;
 }
+/* `new List<int:m>([1m, 50cm])`: the constructor takes `any` and adds the elements one by one, each is converted into the unit of T - what an `int:m a[]` says
+ * of them (TC007, TC006); the literal is not made in its own finest unit */
+static void CheckListElements(FcTC* t, FcNewExpr* n, const FcST* list, FcList* args) {
+    const FcST* e = list->args != NULL && list->args->count == 1 ? (const FcST*)list->args->items[0] : NULL;
+    const FcST* v = args->count == 1 ? (const FcST*)args->items[0] : NULL;
+    if (e == NULL || !stIsNumber(e) || e->unit == NULL || v == NULL || v->kind != STK_Array) return;
+    if (!fcUIsUnitless(e->unit)) LiteralKeepsUnits(t, (FcExpr*)n->args->items[0]);
+    CheckUnitAssignable(t, v, stArrayOf(TC_, e), n->h.line, TF(t, "'new %s'", S_(t, list)), (FcExpr*)n->args->items[0]);
+}
 static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     FcList* typeArgs = NULL;
     const char* plain;
@@ -3079,6 +3117,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         } else if (NoOverloadFits(t, asMethods, ctorArgs))
             (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode,
                 NoOverloadText(t, TF(t, "constructor of '%s'", PlainName(t, plain)), TF(t, "new %s", PlainName(t, plain)), asMethods, ctorArgs), n->h.line);
+        if (streq0(plain, "List")) CheckListElements(t, n, stClassOf(TC_, plain, typeArgs), ctorArgs);
         return stClassOf(TC_, plain, typeArgs);
     }
     args = fcListNew(TC_);
@@ -3097,6 +3136,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         NoteCallFull(t, (FcExpr*)n, CtorKey(t, plain, ctor->params->count), ctor->params, fcTakeParams(t, ctor->params, args->count), args, n->args, NULL);
         CheckStoredTemporaries(t, ctor, fcTakeParams(t, ctor->params, args->count), n->args, plain);
     }
+    if (streq0(plain, "List")) CheckListElements(t, n, stClassOf(TC_, plain, typeArgs), args);
     return stClassOf(TC_, plain, typeArgs);
 }
 
