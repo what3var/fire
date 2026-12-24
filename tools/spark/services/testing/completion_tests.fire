@@ -105,7 +105,7 @@ class CompletionTests {
         this.Done()
     }
 
-    [Test "inherited members and the receiver's type: var, globals, lambdas, fields (18 checks)"]
+    [Test "inherited members and the receiver's type: var, globals, lambdas, fields (20 checks)"]
     undefined Receiver() {
         var bank = CompletionTests.bank()
         this.Check("geerbte oeffentliche Mitglieder", bank + "var s = new Savings()\ns.|", "Deposit,Balance,Same,Grow,rate")
@@ -126,6 +126,8 @@ class CompletionTests {
         this.Check("generischer Typ einer Variablen", "class P { Name() { } }\nList<P> people\npeople.|", "Add,Count")
         this.Check("Feld mit generischem Typ", "class A { List<string> lines\n M() { this.lines.| } }", "Add,Count")
         this.Check("Feld mit 'defined'", "class P { public Go() { } }\nclass A { defined P p = new P()\n M() { this.p.| } }", "Go", "", true)
+        this.Check("Feld und Methode mit 'undefined T'", "class P { public Go() { } }\nclass A { undefined P p\n public undefined P Try() { return undefined }\n M() { this.Try().| } }", "Go", "", true)
+        this.Check("Variable mit 'undefined T'", "class P { public Go() { } }\nundefined P p\np.|", "Go", "", true)
         this.Done()
     }
 

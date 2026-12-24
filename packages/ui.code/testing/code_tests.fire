@@ -372,6 +372,13 @@ class LexerTests {
         line = "generic List a = generic"
         lexer.Lex(line, 0, spans)
         Testing.Assert.AreEqual("ttttttt.mmmm.m.o.mmmmmmm", LexerTests.Kinds(spans, line.Length))
+        // `undefined` in front of a type or a method's name belongs to the type, elsewhere it is the value
+        line = "undefined T Try() { return undefined }"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("ttttttttt.m.mmmoo.o.kkkkkk.vvvvvvvvv.o", LexerTests.Kinds(spans, line.Length))
+        line = "a == undefined and b"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("m.oo.vvvvvvvvv.kkk.m", LexerTests.Kinds(spans, line.Length))
     }
 
     [Test]
