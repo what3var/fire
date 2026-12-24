@@ -91,6 +91,7 @@ typedef struct FireGpioSimLine {
     int events[FIRE_GPIOB_EVENT_QUEUE];
     int64_t times[FIRE_GPIOB_EVENT_QUEUE];
     int head, count;
+    FireGpioPwm* pwm;   /* the line is an output with PWM (NULL: it is not): `out` moves with the clock */
 } FireGpioSimLine;
 typedef struct FireGpioSim {
     FireGpioSimLine line[FIRE_GPIOB_SIM_LINES];
@@ -151,27 +152,28 @@ static int fire_gpiob_simLevelOf(const FireGpioSim* s, const int* in) {
     if (up && !down) return 1;
     return 0;
 }
+/* The line has the level `lv` since `micros`; an input that watches for the change gets an event. */
+static void fire_gpiob_simBecomes(FireGpioSimLine* l, int lv, int64_t micros) {
+    int kind, at;
+    if (lv == l->level) return;
+    l->level = lv;
+    if (!l->configured || l->direction != FIRE_GPIOB_D_INPUT) return;
+    kind = lv ? FIRE_GPIOB_E_RISING : FIRE_GPIOB_E_FALLING;
+    if (!(l->edge & kind)) return;
+    if (l->count == FIRE_GPIOB_EVENT_QUEUE) { l->head = (l->head + 1) % FIRE_GPIOB_EVENT_QUEUE; l->count--; }   /* the oldest is lost when nobody asks */
+    at = (l->head + l->count) % FIRE_GPIOB_EVENT_QUEUE;
+    l->events[at] = kind;
+    l->times[at] = micros;
+    l->count++;
+}
 /* Computes the level of every line again; every input that watches for the change gets an event. */
 static void fire_gpiob_simSettle(FireGpioSim* s) {
     int64_t now = fire_gpio_nowMicros();
     int in[FIRE_GPIOB_SIM_LINES];
     int i;
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
-        FireGpioSimLine* l;
-        int lv, kind, at;
         fire_gpiob_simNet(s, i, in);
-        lv = fire_gpiob_simLevelOf(s, in);
-        l = &s->line[i];
-        if (lv == l->level) continue;
-        l->level = lv;
-        if (!l->configured || l->direction != FIRE_GPIOB_D_INPUT) continue;
-        kind = lv ? FIRE_GPIOB_E_RISING : FIRE_GPIOB_E_FALLING;
-        if (!(l->edge & kind)) continue;
-        if (l->count == FIRE_GPIOB_EVENT_QUEUE) { l->head = (l->head + 1) % FIRE_GPIOB_EVENT_QUEUE; l->count--; }   /* the oldest is lost when nobody asks */
-        at = (l->head + l->count) % FIRE_GPIOB_EVENT_QUEUE;
-        l->events[at] = kind;
-        l->times[at] = now;
-        l->count++;
+        fire_gpiob_simBecomes(&s->line[i], fire_gpiob_simLevelOf(s, in), now);
     }
 }
 
@@ -185,12 +187,31 @@ typedef struct FireGpioPin {
     int configured;
     int direction;
     int64_t lastMicros;
+    struct FireGpioPinPwm* pwm;   /* the pin has PWM (NULL: it has none) */
 } FireGpioPin;
+
+/* The software PWM (below) as the other functions reach it: made when the program uses PWM for the first time. A program without PWM has this pointer and nothing
+ * else of it - its natives, the scheduler and the interrupt of a board are not linked. */
+typedef struct FireGpioPwmProgram {
+    double hz;                                            /* the frequency of the program */
+    struct FireGpioPwmChip* chips;                        /* ... of the chips that have one */
+    uint16_t simPhase;
+    void (*advance)(FireGpioSim* s);                      /* the PWM lines of the simulated chip, up to now */
+    void (*write)(FireGpioPin* p, double duty);           /* a new duty */
+    void (*stop)(FireGpioPin* p);                         /* ends the PWM of the pin: its line is low */
+    void (*forget)(struct FireGpioPwmProgram* program);   /* the program has ended */
+} FireGpioPwmProgram;
+static FireGpioPwmProgram* g_gpioPwm = NULL;
+
+/* The simulated chip before it is looked at or changed: a PWM line has moved on meanwhile. */
+static void fire_gpiob_simNow(void) { if (g_gpioPwm != NULL && g_gpioSim != NULL) g_gpioPwm->advance(g_gpioSim); }
 
 static void fire_gpiob_release(FireGpioPin* p) {
     if (p == NULL) return;
+    if (p->pwm != NULL) g_gpioPwm->stop(p);
     if (p->isSim) {
         FireGpioSimLine* l = &g_gpioSim->line[p->simLine];
+        fire_gpiob_simNow();
         if (p->configured) {
             l->claimed = 0;
             l->configured = 0;
@@ -214,6 +235,7 @@ static void fire_gpio_reset(void) {
         g_gpioPins[i] = NULL;
     }
     if (g_gpioSim != NULL) fire_gpiob_simInit(g_gpioSim);
+    if (g_gpioPwm != NULL) g_gpioPwm->forget(g_gpioPwm);
 }
 
 /* Puts a pin into the table: the handle (-1: out of memory, the pin is released). */
@@ -323,8 +345,10 @@ static Value fire_gpio_Configure(Value h, Value direction, Value pull, Value edg
     if (p == NULL) return Bool(false);
     if (direction.i < 0 || direction.i > 1 || pull.i < 0 || pull.i > 2 || edge.i < 0 || edge.i > 3) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "Invalid direction, pull or edge."); return Bool(false); }
     v = value.i != 0 ? 1 : 0;
+    if (p->pwm != NULL) g_gpioPwm->stop(p);
     if (p->isSim) {
         FireGpioSimLine* l = &fire_gpiob_sim()->line[p->simLine];
+        fire_gpiob_simNow();
         if (!p->configured && l->claimed) { fire_gpiob_failf(FIRE_GPIO_E_BUSY, "Line %d of the chip sim is already in use.", p->simLine); return Bool(false); }
         if (!p->configured) { l->claimed = 1; l->count = 0; }
         l->configured = 1;
@@ -350,7 +374,7 @@ static Value fire_gpio_Read(Value h) {
     FireGpioStatus st;
     int v = 0;
     if (p == NULL) return Int(-1);
-    if (p->isSim) { fire_gpiob_ok(); return Int(fire_gpiob_sim()->line[p->simLine].level); }
+    if (p->isSim) { fire_gpiob_simNow(); fire_gpiob_ok(); return Int(fire_gpiob_sim()->line[p->simLine].level); }
     if (!fire_gpio_read(p->line, &v, &st)) return Int(fire_gpiob_failStatus(&st));
     fire_gpiob_ok();
     return Int(v ? 1 : 0);
@@ -362,7 +386,9 @@ static Value fire_gpio_Write(Value h, Value value) {
     if (p == NULL) return Bool(false);
     if (p->direction != FIRE_GPIOB_D_OUTPUT) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "The pin is an input: it cannot be written."); return Bool(false); }
     v = value.i != 0 ? 1 : 0;
-    if (p->isSim) {
+    if (p->pwm != NULL) g_gpioPwm->write(p, v);   /* (100 % or 0) */
+    else if (p->isSim) {
+        fire_gpiob_simNow();
         fire_gpiob_sim()->line[p->simLine].out = v;
         fire_gpiob_simSettle(fire_gpiob_sim());
     } else {
@@ -382,6 +408,7 @@ static Value fire_gpio_PollEdge(Value h) {
     if (p->direction != FIRE_GPIOB_D_INPUT) return Int(fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "The pin is an output: it has no edges."));
     if (p->isSim) {
         FireGpioSimLine* l = &fire_gpiob_sim()->line[p->simLine];
+        fire_gpiob_simNow();
         if (l->count > 0) {
             event = l->events[l->head];
             micros = l->times[l->head];
@@ -426,6 +453,7 @@ static Value fire_gpio_SimWire(Value a, Value b) {
     if (!fire_gpiob_simLine(a.i) || !fire_gpiob_simLine(b.i)) return Bool(false);
     if (a.i == b.i) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "A line cannot be wired to itself."); return Bool(false); }
     s = fire_gpiob_sim();
+    fire_gpiob_simNow();
     s->wire[a.i][b.i] = s->wire[b.i][a.i] = 1;
     fire_gpiob_simSettle(s);
     fire_gpiob_ok();
@@ -435,6 +463,7 @@ static Value fire_gpio_SimUnwire(Value a, Value b) {
     FireGpioSim* s;
     if (!fire_gpiob_simLine(a.i) || !fire_gpiob_simLine(b.i)) return Bool(false);
     s = fire_gpiob_sim();
+    fire_gpiob_simNow();
     s->wire[a.i][b.i] = s->wire[b.i][a.i] = 0;
     fire_gpiob_simSettle(s);
     fire_gpiob_ok();
@@ -445,6 +474,7 @@ static Value fire_gpio_SimDrive(Value line, Value value) {
     FireGpioSim* s;
     if (!fire_gpiob_simLine(line.i)) return Bool(false);
     s = fire_gpiob_sim();
+    fire_gpiob_simNow();
     s->line[line.i].drive = value.i < 0 ? -1 : (value.i != 0 ? 1 : 0);
     fire_gpiob_simSettle(s);
     fire_gpiob_ok();
@@ -453,6 +483,7 @@ static Value fire_gpio_SimDrive(Value line, Value value) {
 /* The level on a line of the simulated chip, whoever drives it (it can be looked at without opening the line). */
 static Value fire_gpio_SimLevel(Value line) {
     if (!fire_gpiob_simLine(line.i)) return Int(-1);
+    fire_gpiob_simNow();
     fire_gpiob_ok();
     return Int(fire_gpiob_sim()->line[line.i].level);
 }
@@ -460,6 +491,7 @@ static Value fire_gpio_SimLevel(Value line) {
 static Value fire_gpio_SimOutput(Value line) {
     const FireGpioSimLine* l;
     if (!fire_gpiob_simLine(line.i)) return Int(-2);
+    fire_gpiob_simNow();
     fire_gpiob_ok();
     l = &fire_gpiob_sim()->line[line.i];
     if (!l->configured || l->direction != FIRE_GPIOB_D_OUTPUT) return Int(-1);
@@ -471,6 +503,7 @@ static Value fire_gpio_SimReset(void) {
     int i, j;
     fire_gpiob_ok();
     if (s == NULL) return Bool(true);   /* (not made yet: nothing to take away) */
+    fire_gpiob_simNow();
     for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
         s->line[i].drive = -1;
         for (j = 0; j < FIRE_GPIOB_SIM_LINES; j++) s->wire[i][j] = 0;
@@ -478,6 +511,327 @@ static Value fire_gpio_SimReset(void) {
     fire_gpiob_simSettle(s);
     fire_gpiob_ok();
     return Bool(true);
+}
+
+/* ---- software PWM ------------------------------------------------------------------------------------------------------------------------------- */
+/* docs/spec/GPIO_PWM.md. The lines of a board are driven by the platform (fire_gpio_pwmStart/Set/Stop, fire_gpio_c.h); those of the simulated chip by nobody: where
+ * their edges were is computed when somebody looks (the same edges, fire_gpio_pwm.h, in nanoseconds of the clock). The frequencies are kept here: what a pin has
+ * itself, else its chip, else the program. */
+enum { FIRE_GPIOB_PWM_MAX = 5000 };   /* the highest frequency anywhere (and of the simulated chip) */
+#define FIRE_GPIOB_PWM_START 200.0    /* the program's before it sets one */
+#define FIRE_GPIOB_PWM_TICKS 1000000000.0
+
+typedef struct FireGpioPinPwm {
+    double hz;        /* the pin's own frequency (0: it has none) */
+    double inForce;   /* the one that counts */
+    double duty;
+    FireGpioPwm sim;  /* a line of the simulated chip */
+} FireGpioPinPwm;
+typedef struct FireGpioPwmChip { struct FireGpioPwmChip* next; double hz; char name[1]; } FireGpioPwmChip;
+
+static int fire_gpiob_simWatched(const FireGpioSim* s, const int* in) {
+    int i;
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++)
+        if (in[i] && s->line[i].configured && s->line[i].direction == FIRE_GPIOB_D_INPUT && s->line[i].edge != 0) return 1;
+    return 0;
+}
+/* A running line of the simulated chip as it is at `t`, without its edges up to there one by one: whole periods are skipped. */
+static void fire_gpiob_simJump(FireGpioPwm* p, int64_t t) {
+    while (p->running && p->due <= t && (p->falling || p->fresh)) fire_gpio_pwmEdge(p, p->due);
+    if (!p->running || p->due > t) return;
+    p->due += (t - p->due) / (int64_t)p->period * (int64_t)p->period;
+    while (p->due <= t) fire_gpio_pwmEdge(p, p->due);
+}
+/* The PWM lines up to now. Lines that are wired together are one net: with an input in it that watches for edges the edges are made one after the other, with the
+ * time each one had (only the last ones: an input keeps no more than FIRE_GPIOB_EVENT_QUEUE), else only what the level is now matters. */
+static void fire_gpiob_simAdvance(FireGpioSim* s) {
+    int64_t now = fire_gpio_nowMicros() * 1000;
+    int done[FIRE_GPIOB_SIM_LINES], in[FIRE_GPIOB_SIM_LINES], i, k;
+    memset(done, 0, sizeof done);
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
+        int64_t at = now;
+        uint32_t longest = 0;
+        if (done[i] || s->line[i].pwm == NULL || !s->line[i].pwm->running) continue;
+        fire_gpiob_simNet(s, i, in);
+        if (fire_gpiob_simWatched(s, in)) {
+            for (k = 0; k < FIRE_GPIOB_SIM_LINES; k++) {
+                const FireGpioPwm* p = in[k] ? s->line[k].pwm : NULL;
+                if (p == NULL || !p->running) continue;
+                if (p->period > longest) longest = p->period;
+                if (p->fresh && p->newPeriod > longest) longest = p->newPeriod;
+            }
+            at = now - (int64_t)longest * FIRE_GPIOB_EVENT_QUEUE;
+        }
+        for (k = 0; k < FIRE_GPIOB_SIM_LINES; k++) {
+            if (!in[k] || s->line[k].pwm == NULL) continue;
+            done[k] = 1;
+            fire_gpiob_simJump(s->line[k].pwm, at);
+            s->line[k].out = s->line[k].pwm->level;
+        }
+        for (;;) {
+            FireGpioPwm* p = NULL;
+            int64_t due;
+            int lv = fire_gpiob_simLevelOf(s, in);
+            for (k = 0; k < FIRE_GPIOB_SIM_LINES; k++) if (in[k]) fire_gpiob_simBecomes(&s->line[k], lv, at / 1000);
+            for (k = 0; k < FIRE_GPIOB_SIM_LINES; k++)
+                if (in[k] && s->line[k].pwm != NULL && s->line[k].pwm->running && (p == NULL || s->line[k].pwm->due < p->due)) p = s->line[k].pwm;
+            if (p == NULL || p->due > now) break;
+            due = p->due;
+            for (k = 0; k < FIRE_GPIOB_SIM_LINES; k++) {   /* (edges of the same time are one change) */
+                FireGpioPwm* q = in[k] ? s->line[k].pwm : NULL;
+                if (q == NULL || !q->running || q->due != due) continue;
+                fire_gpio_pwmEdge(q, due);
+                s->line[k].out = q->level;
+            }
+            at = due;
+        }
+    }
+}
+
+/* The frequency of a chip (0: it has none of its own). */
+static double fire_gpiob_pwmChipHz(const char* chip) {
+    const FireGpioPwmChip* c;
+    for (c = g_gpioPwm->chips; c != NULL; c = c->next) if (strcmp(c->name, chip) == 0) return c->hz;
+    return 0;
+}
+/* ... the one that counts for the lines of the chip, and for a pin. */
+static double fire_gpiob_pwmChipInForce(const char* chip) {
+    double hz = fire_gpiob_pwmChipHz(chip);
+    return hz > 0 ? hz : g_gpioPwm->hz;
+}
+static double fire_gpiob_pwmHz(const FireGpioPin* p) { return p->pwm->hz > 0 ? p->pwm->hz : fire_gpiob_pwmChipInForce(p->chip); }
+
+/* Gives a pin its frequency and duty: from its next period on, from a constant level at once. */
+static void fire_gpiob_pwmApply(FireGpioPin* p) {
+    if (!p->isSim) { fire_gpio_pwmSet(p->line, p->pwm->inForce, p->pwm->duty); return; }
+    {
+        FireGpioSim* s = g_gpioSim;
+        uint32_t period = fire_gpio_pwmPeriod(FIRE_GPIOB_PWM_TICKS, p->pwm->inForce);
+        const FireGpioPwm* other = NULL;
+        int i;
+        fire_gpiob_simAdvance(s);
+        for (i = 0; i < FIRE_GPIOB_SIM_LINES && other == NULL; i++)
+            if (s->line[i].pwm != NULL && s->line[i].pwm->running && s->line[i].pwm != &p->pwm->sim && s->line[i].pwm->period == period) other = s->line[i].pwm;
+        fire_gpio_pwmPut(&p->pwm->sim, period, fire_gpio_pwmHigh(period, p->pwm->duty), other, fire_gpio_nowMicros() * 1000);
+        s->line[p->simLine].out = p->pwm->sim.level;
+        fire_gpiob_simSettle(s);
+        fire_gpiob_simAdvance(s);   /* (a period that begins at once) */
+    }
+}
+static void fire_gpiob_pwmWrite(FireGpioPin* p, double duty) {
+    if (duty == p->pwm->duty) return;
+    p->pwm->duty = duty;
+    fire_gpiob_pwmApply(p);
+}
+static void fire_gpiob_pwmStop(FireGpioPin* p) {
+    if (p->isSim) {
+        FireGpioSim* s = g_gpioSim;
+        fire_gpiob_simAdvance(s);
+        s->line[p->simLine].pwm = NULL;
+        s->line[p->simLine].out = 0;
+        fire_gpiob_simSettle(s);
+    } else fire_gpio_pwmStop(p->line);
+    free(p->pwm);
+    p->pwm = NULL;
+}
+/* The program has ended (its pins are given back already): the frequencies are the ones of the start again. */
+static void fire_gpiob_pwmForget(FireGpioPwmProgram* program) {
+    while (program->chips != NULL) { FireGpioPwmChip* c = program->chips; program->chips = c->next; free(c); }
+    free(program);
+    g_gpioPwm = NULL;
+}
+/* false: out of memory (the error is set). */
+static int fire_gpiob_pwmProgram(void) {
+    if (g_gpioPwm != NULL) return 1;
+    g_gpioPwm = (FireGpioPwmProgram*)calloc(1, sizeof(FireGpioPwmProgram));
+    if (g_gpioPwm == NULL) { fire_gpiob_fail(FIRE_GPIO_E_OTHER, "Out of memory."); return 0; }
+    g_gpioPwm->hz = FIRE_GPIOB_PWM_START;
+    g_gpioPwm->advance = fire_gpiob_simAdvance;
+    g_gpioPwm->write = fire_gpiob_pwmWrite;
+    g_gpioPwm->stop = fire_gpiob_pwmStop;
+    g_gpioPwm->forget = fire_gpiob_pwmForget;
+    return 1;
+}
+
+/* A frequency as the program gives it (undefined: 0). 0: it is outside 1 Hz to `max` (the text is set). */
+static int fire_gpiob_pwmRange(double hz, double max, const char* where) {
+    if (hz >= 1 && hz <= max) return 1;
+    fire_gpiob_failf(FIRE_GPIO_E_INVALID_ARGUMENT, "The PWM frequency%s is 1 to %d Hz, not %g.", where, (int)max, hz);
+    return 0;
+}
+static int fire_gpiob_pwmFits(const FireGpioPin* p, double hz) {
+    double max = p->isSim ? FIRE_GPIOB_PWM_MAX : fire_gpio_pwmMax();
+    char where[64];
+    if (hz >= 1 && hz <= max) return 1;
+    snprintf(where, sizeof where, " of line %d of %.24s", p->number, p->chip);
+    return fire_gpiob_pwmRange(hz, max, where);
+}
+static double fire_gpiob_real(Value v) { return v.kind == K_Undefined ? 0 : v.kind == K_Float ? (double)v.f : (double)v.i; }
+/* What the pins that depend on a frequency run with after one was set: 0 - a line cannot do it, nothing is changed (the caller takes its setting back). */
+static int fire_gpiob_pwmFollow(void) {
+    size_t i;
+    for (i = 1; i < g_gpioPinCount; i++) {
+        FireGpioPin* p = g_gpioPins[i];
+        if (p != NULL && p->pwm != NULL && !fire_gpiob_pwmFits(p, fire_gpiob_pwmHz(p))) return 0;
+    }
+    for (i = 1; i < g_gpioPinCount; i++) {
+        FireGpioPin* p = g_gpioPins[i];
+        double hz;
+        if (p == NULL || p->pwm == NULL) continue;
+        hz = fire_gpiob_pwmHz(p);
+        if (hz == p->pwm->inForce) continue;
+        p->pwm->inForce = hz;
+        fire_gpiob_pwmApply(p);
+    }
+    return 1;
+}
+static FireGpioPin* fire_gpiob_findPwm(Value h) {
+    FireGpioPin* p = fire_gpiob_find(h);
+    if (p != NULL && p->pwm == NULL) { fire_gpiob_fail(FIRE_GPIO_E_INVALID_ARGUMENT, "The pin has no PWM (call Pwm first)."); return NULL; }
+    return p;
+}
+
+/* (the results of the functions that take a frequency: 1 done, 0 an error, -1 the frequency is outside the range - an ArgumentException) */
+
+/* Makes the pin an output with PWM that starts at 0; frequency: undefined - the one of the chip or the program. */
+static Value fire_gpio_PwmStart(Value h, Value frequency) {
+    FireGpioPin* p = fire_gpiob_find(h);
+    FireGpioPinPwm* w;
+    double hz = fire_gpiob_real(frequency);
+    int own = frequency.kind != K_Undefined;
+    if (p == NULL || !fire_gpiob_pwmProgram()) return Int(0);
+    if (!p->isSim && fire_gpio_pwmMax() <= 0) {   /* (the platform says why) */
+        FireGpioStatus st;
+        fire_gpio_pwmStart(p->line, hz, &st);
+        fire_gpiob_failStatus(&st);
+        return Int(0);
+    }
+    if (!fire_gpiob_pwmFits(p, own ? hz : fire_gpiob_pwmChipInForce(p->chip))) return Int(-1);
+    if (!fire_gpio_Configure(h, Int(1), Int(0), Int(0), Int(0)).i) return Int(0);   /* (an output that is low; PWM it had ends) */
+    w = (FireGpioPinPwm*)calloc(1, sizeof(FireGpioPinPwm));
+    if (w == NULL) { fire_gpiob_fail(FIRE_GPIO_E_OTHER, "Out of memory."); return Int(0); }
+    w->hz = own ? hz : 0;
+    w->inForce = own ? hz : fire_gpiob_pwmChipInForce(p->chip);
+    if (p->isSim) {
+        w->sim.period = fire_gpio_pwmPeriod(FIRE_GPIOB_PWM_TICKS, w->inForce);
+        w->sim.phase = fire_gpio_pwmNextPhase(&g_gpioPwm->simPhase);
+        g_gpioSim->line[p->simLine].pwm = &w->sim;
+    } else {
+        FireGpioStatus st;
+        if (!fire_gpio_pwmStart(p->line, w->inForce, &st)) { free(w); fire_gpiob_failStatus(&st); return Int(0); }
+    }
+    p->pwm = w;
+    fire_gpiob_ok();
+    return Int(1);
+}
+/* The duty, 0 to 1 (what is outside is cut). */
+static Value fire_gpio_PwmSetDuty(Value h, Value duty) {
+    FireGpioPin* p = fire_gpiob_findPwm(h);
+    double d = fire_gpiob_real(duty);
+    if (p == NULL) return Bool(false);
+    fire_gpiob_pwmWrite(p, d > 0 ? (d < 1 ? d : 1) : 0);
+    fire_gpiob_ok();
+    return Bool(true);
+}
+static Value fire_gpio_PwmDuty(Value h) {
+    FireGpioPin* p = fire_gpiob_findPwm(h);
+    if (p == NULL) return Undef();
+    fire_gpiob_ok();
+    return Float((Real)p->pwm->duty);
+}
+/* The frequency of a pin; undefined: it has none of its own any more. */
+static Value fire_gpio_PwmSetPinFrequency(Value h, Value frequency) {
+    FireGpioPin* p = fire_gpiob_findPwm(h);
+    double before;
+    if (p == NULL) return Int(0);
+    if (frequency.kind != K_Undefined && !fire_gpiob_pwmFits(p, fire_gpiob_real(frequency))) return Int(-1);
+    before = p->pwm->hz;
+    p->pwm->hz = fire_gpiob_real(frequency);
+    if (!fire_gpiob_pwmFollow()) { p->pwm->hz = before; return Int(-1); }
+    fire_gpiob_ok();
+    return Int(1);
+}
+static Value fire_gpio_PwmPinFrequency(Value h) {
+    FireGpioPin* p = fire_gpiob_findPwm(h);
+    if (p == NULL) return Undef();
+    fire_gpiob_ok();
+    return Float((Real)p->pwm->inForce);
+}
+/* The frequency of a chip, "": of the program; undefined takes it back. */
+static Value fire_gpio_PwmSetFrequency(Value chip, Value frequency) {
+    double hz = fire_gpiob_real(frequency), before;
+    double* at = NULL;
+    char* name;
+    if (!fire_gpiob_pwmProgram()) return Int(0);
+    if (frequency.kind != K_Undefined && !fire_gpiob_pwmRange(hz, FIRE_GPIOB_PWM_MAX, "")) return Int(-1);
+    name = fire_gpiob_utf8(chip);
+    if (name == NULL) { fire_gpiob_fail(FIRE_GPIO_E_OTHER, "Out of memory."); return Int(0); }
+    if (name[0] == 0) { at = &g_gpioPwm->hz; if (hz == 0) hz = FIRE_GPIOB_PWM_START; }
+    else {
+        FireGpioPwmChip* c;
+        for (c = g_gpioPwm->chips; c != NULL && at == NULL; c = c->next) if (strcmp(c->name, name) == 0) at = &c->hz;
+        if (at == NULL) {
+            c = (FireGpioPwmChip*)calloc(1, sizeof(FireGpioPwmChip) + strlen(name));
+            if (c == NULL) { free(name); fire_gpiob_fail(FIRE_GPIO_E_OTHER, "Out of memory."); return Int(0); }
+            strcpy(c->name, name);
+            c->next = g_gpioPwm->chips;
+            g_gpioPwm->chips = c;
+            at = &c->hz;
+        }
+    }
+    free(name);
+    before = *at;
+    *at = hz;
+    if (!fire_gpiob_pwmFollow()) { *at = before; return Int(-1); }
+    fire_gpiob_ok();
+    return Int(1);
+}
+static Value fire_gpio_PwmFrequency(Value chip) {
+    char* name;
+    double hz;
+    if (!fire_gpiob_pwmProgram()) return Undef();
+    name = fire_gpiob_utf8(chip);
+    if (name == NULL) { fire_gpiob_fail(FIRE_GPIO_E_OTHER, "Out of memory."); return Undef(); }
+    hz = fire_gpiob_pwmChipInForce(name);
+    free(name);
+    fire_gpiob_ok();
+    return Float((Real)hz);
+}
+
+/* The PWM pin a line of the simulated chip hangs on: itself, else the first line it is wired to that has PWM (NULL: none). */
+static const FireGpioPin* fire_gpiob_simPwmOf(int line) {
+    int in[FIRE_GPIOB_SIM_LINES], k, at = -1;
+    size_t i;
+    if (g_gpioPwm == NULL || g_gpioSim == NULL) return NULL;
+    if (g_gpioSim->line[line].pwm != NULL) at = line;
+    else {
+        fire_gpiob_simNet(g_gpioSim, line, in);
+        for (k = 0; k < FIRE_GPIOB_SIM_LINES && at < 0; k++) if (in[k] && g_gpioSim->line[k].pwm != NULL) at = k;
+    }
+    for (i = 1; at >= 0 && i < g_gpioPinCount; i++)
+        if (g_gpioPins[i] != NULL && g_gpioPins[i]->pwm != NULL && g_gpioPins[i]->isSim && g_gpioPins[i]->simLine == at) return g_gpioPins[i];
+    return NULL;
+}
+/* The duty and the frequency the program set for a line of the simulated chip, also through a wire; undefined: there is no PWM on it. */
+static Value fire_gpio_SimDuty(Value line) {
+    const FireGpioPin* p;
+    if (!fire_gpiob_simLine(line.i)) return Undef();
+    fire_gpiob_ok();
+    p = fire_gpiob_simPwmOf((int)line.i);
+    return p == NULL ? Undef() : Float((Real)p->pwm->duty);
+}
+static Value fire_gpio_SimFrequency(Value line) {
+    const FireGpioPin* p;
+    if (!fire_gpiob_simLine(line.i)) return Undef();
+    fire_gpiob_ok();
+    p = fire_gpiob_simPwmOf((int)line.i);
+    return p == NULL ? Undef() : Float((Real)p->pwm->inForce);
+}
+/* The number of PWM lines of the simulated chip (0: nobody has to ask for a duty). */
+static Value fire_gpio_SimPwmLines(void) {
+    int n = 0, i;
+    if (g_gpioPwm != NULL && g_gpioSim != NULL) for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) if (g_gpioSim->line[i].pwm != NULL) n++;
+    return Int(n);
 }
 
 #endif

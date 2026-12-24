@@ -16,6 +16,12 @@
  *   int  fire_gpio_pollEdge(FireGpioLine*, int* event, int64_t* micros, st)   without waiting: event 0 nothing, 1 rising, 2 falling; micros: when (a clock of
  *                                                           the system)
  *   void fire_gpio_closeLine(FireGpioLine*)                 gives the pin back
+ *   The software PWM (docs/spec/GPIO_PWM.md; the order of the edges is fire_gpio_pwm.h, the platform brings the clock and what wakes it):
+ *   double fire_gpio_pwmMax(void)                           the highest frequency of a line in Hz (0: no PWM here)
+ *   int  fire_gpio_pwmStart(FireGpioLine*, double hz, st)   the line - set up as an output, low - has PWM from now on, with a duty of 0
+ *   void fire_gpio_pwmSet(FireGpioLine*, double hz, double duty)   frequency (1 to pwmMax) and duty (0 to 1), from the next period on; from a constant level at once
+ *   void fire_gpio_pwmStop(FireGpioLine*)                   ends it: the line is low, and nothing touches it any more when the call returns (before the line is set
+ *                                                           up anew or closed; without PWM it does nothing)
  *   int64_t fire_gpio_nowMicros(void)                       a clock that only goes forward, in microseconds (the edges of the simulated chip of the bridge;
  *                                                           the clock of the edge times of pollEdge where there is one)
  * The functions that return int give 1 when done and 0 on an error (the status says why). A board with GPIO pins of its own provides its own `fire_gpio.h`. */

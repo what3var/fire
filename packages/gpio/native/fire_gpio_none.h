@@ -49,4 +49,11 @@ static int fire_gpio_write(FireGpioLine* l, int value, FireGpioStatus* st) { (vo
 static int fire_gpio_pollEdge(FireGpioLine* l, int* event, int64_t* micros, FireGpioStatus* st) { (void)l; *event = 0; *micros = 0; return fire_gpio_none(st); }
 static void fire_gpio_closeLine(FireGpioLine* l) { (void)l; }
 
+/* (no lines, no PWM; the simulated chip computes its own) */
+#include "fire_gpio_pwm.h"
+static double fire_gpio_pwmMax(void) { return 0; }
+static int fire_gpio_pwmStart(FireGpioLine* l, double hz, FireGpioStatus* st) { (void)l; (void)hz; return fire_gpio_none(st); }
+static void fire_gpio_pwmSet(FireGpioLine* l, double hz, double duty) { (void)l; (void)hz; (void)duty; }
+static void fire_gpio_pwmStop(FireGpioLine* l) { (void)l; }
+
 #endif
