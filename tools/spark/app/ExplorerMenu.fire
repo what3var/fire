@@ -272,6 +272,7 @@ namespace SparkApp {
             else if (id == "rebuild" && project != undefined) { runner.RebuildProject(project.Name, project.Path) }
             else if (id == "clean" && project != undefined) { runner.Clean(false, project.Name) }
             else if (id == "buildOptions" && project != undefined) { this.Properties(project, "build") }
+            else if (id == "properties" && plan != undefined && plan.SolutionPath != undefined && SparkApp.ExplorerMenu.IsOfSolution(value)) { this.SolutionProperties() }
             else if (id == "properties") { this.Properties(project != undefined ? project : this.explorer.StartupProject, "general") }
             else if (id == "start" && project != undefined) { runner.RunProject(project.Path, true) }
             else if (id == "startWithout" && project != undefined) { runner.RunProject(project.Path, false) }
@@ -340,6 +341,19 @@ namespace SparkApp {
             if (kind == "project" || kind == "solution" || kind == "file") { return IO.Path.GetDirectoryName(path) }
             if (plan != undefined && plan.SolutionPath != undefined) { return IO.Path.GetDirectoryName(plan.SolutionPath) }
             return this.explorer.Workspace == undefined ? "" : IO.Path.GetDirectoryName(this.explorer.Workspace)
+        }
+
+        // The solution row, a folder of the solution, next to the rows: what belongs to the solution, not to a project (a project may lie in the same folder).
+        static bool IsOfSolution(string value) {
+            var kind = SparkApp.ExplorerMenu.KindOf(value)
+            return kind == "solution" || kind == "solutionFolder" || value == ""
+        }
+
+        // Properties of the solution: its name, its file, its start project.
+        public undefined SolutionProperties() {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return }
+            this.bench.ShowDialog(new SolutionDialog(this.bench, plan))
         }
 
         // The settings of a project on one of their pages (the dialog of Project > Properties).
@@ -446,7 +460,10 @@ namespace SparkApp {
             foreach (t in this.explorer.TemplatesOf("code")) {
                 if (t.Id == template) { name = t.DefaultName }
             }
-            this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.menu." + SparkApp.ExplorerMenu.AddIdOf(template)), I18n.Format("spark", "explorer.newFileIn", "folder", folder), name, "template:" + template, folder))
+            // (the title is the entry without its "...")
+            var title = I18n.Text("spark", "explorer.menu." + SparkApp.ExplorerMenu.AddIdOf(template))
+            if (title.EndsWith("...")) { title = title.Substring(0, title.Length - 3) }
+            this.bench.ShowDialog(new InputDialog(this.bench, title, I18n.Format("spark", "explorer.newFileIn", "folder", folder), name, "template:" + template, folder))
         }
 
         static string AddIdOf(string template) {

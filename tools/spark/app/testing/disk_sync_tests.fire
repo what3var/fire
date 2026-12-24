@@ -241,7 +241,7 @@ class DiskSyncTests {
         if (w.OpenDialog is of SparkApp.DeletedDialog) { w.OpenDialog.Press("close") }
     }
 
-    [Test "a deleted project and a deleted solution: the solution is read again without the project; without its file the explorer says what is wrong (2 checks)"]
+    [Test "a deleted project and a deleted solution: the solution is read again without the project; without its file it is closed (2 checks)"]
     undefined DeletedProjectAndSolution() {
         if (GitFixture.Git() == undefined) { return }
         var home = DiskSyncTests.Repo("sync-deleted")
@@ -253,10 +253,8 @@ class DiskSyncTests {
         IO.File.Delete(IO.Path.Combine(dir, "Lib", "Lib.fireproj"))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Plans.Loads > (taking loads) || this.Explorer.Problem != "" }, 60000), "ReloadPlanner: ein geloeschtes Projekt laedt die Loesung neu")
         SparkShots.Settle(w)
-        var plans = w.Explorer.Plans
         IO.File.Delete(IO.Path.Combine(dir, "S.firesln"))
-        // (the C# spark closed the solution; spark in fire keeps the tree and says in the explorer that the plan failed - the file can come back)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Problem != "" }, 60000), "ReloadPlanner: eine geloeschte Loesung wird geschlossen")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.IsOpen }, 60000), "ReloadPlanner: eine geloeschte Loesung wird geschlossen")
     }
 
     [Test "a pull (the Git panel): the changes of the other copy are there, the changed solution and project are read again, an open document silently (4 checks)"]

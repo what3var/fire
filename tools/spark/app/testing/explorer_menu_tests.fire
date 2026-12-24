@@ -223,9 +223,9 @@ class ExplorerMenuTests {
         UI.TreeNode top = w.solutionTree.Nodes[0]
         UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
         var solution = ExplorerMenuTests.Rows(w, top)
-        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Add folder|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
+        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Add folder...|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
         var project = ExplorerMenuTests.Rows(w, app)
-        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class|Add view|Add window|-|Add biscuit|-|Add markdown)|Add folder|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties|"), project)
+        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class...|Add view...|Add window...|-|Add biscuit...|-|Add markdown...)|Add folder...|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties...|"), project)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, app, "Build").Enabled)
         UI.TreeNode lib = ExplorerMenuTests.Find(top.Children, "Lib")
@@ -238,7 +238,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsFalse(src.Contains("Include in Project"), src)
         Testing.Assert.IsTrue(src.Contains("Exclude from Project"), src)
         var file = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "main.fire"))
-        Testing.Assert.AreEqual("Open|Open With...|-|Split into Class Files...|Rename|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
+        Testing.Assert.AreEqual("Open|Open With...|-|Split into Class Files...|Rename...|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
         // Build Options... opens the settings of the project
         ExplorerMenuTests.Row(w, app, "Build Options...").OnClick()
         SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
@@ -247,6 +247,78 @@ class ExplorerMenuTests {
         // Open Project File: the JSON file in the editor
         ExplorerMenuTests.Row(w, app, "Open Project File").OnClick()
         Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "App.fireproj")))
+    }
+
+    [Test "Properties of the solution: a dialog with its name, its file and its start project (the programs of the solution); OK writes what changed into the solution file, whose comments stay; the entry of a folder of the solution and Properties of the tool bar open it too"]
+    undefined SolutionProperties() {
+        var sln = ExplorerMenuTests.Make("slnprops")
+        var dir = IO.Path.GetDirectoryName(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Tool"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Tool", "Tool.fireproj"), "{ \"format\": 1, \"name\": \"Tool\", \"type\": \"exe\", \"entry\": \"tool.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Tool", "tool.fire"), "print(2)\n")
+        IO.File.WriteAllText(sln, "// of the team\n{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tool/Tool.fireproj\"], \"startup\": \"App\" }\n")
+        var w = Fixture.Opened("expl-slnprops", sln)
+        SparkShots.Settle(w)
+        ExplorerMenuTests.Row(w, w.solutionTree.Nodes[0], "Properties...").OnClick()
+        SparkApp.SolutionDialog d = w.OpenDialog!SparkApp.SolutionDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog of the solution")
+        Testing.Assert.AreEqual("S", d.NameBox.Text)
+        Testing.Assert.AreEqual(sln.Replace("\\", "/"), d.File.Text.Replace("\\", "/"))
+        Testing.Assert.IsTrue(d.File.ReadOnly)
+        Testing.Assert.AreEqual("App,Tool", ",".Join(d.Programs))
+        Testing.Assert.AreEqual(0, d.Startup.SelectedIndex)
+        // no name: the dialog stays; nothing changed: nothing is written
+        d.NameBox.Text = " "
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d && d.Problem.Text != "")
+        var before = IO.File.ReadAllText(sln)
+        d.NameBox.Text = "S"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(before, IO.File.ReadAllText(sln))
+        // a new name and another start project
+        w.solutionTree.SelectNode(w.solutionTree.Nodes[0])
+        w.ExplorerProperties(undefined)
+        d = w.OpenDialog!SparkApp.SolutionDialog
+        d.NameBox.Text = "Team"
+        d.Startup.SelectedIndex = 1
+        d.Press("ok")
+        var text = IO.File.ReadAllText(sln)
+        Testing.Assert.IsTrue(text.StartsWith("// of the team\n") && text.Contains("\"name\": \"Team\"") && text.Contains("\"startup\": \"Tool\""), text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plan.SolutionName == "Team" && this.Explorer.StartupProject.Name == "Tool" }, 60000), "the new plan")
+        // a project has its own dialog as before
+        SparkShots.Settle(w)
+        ExplorerMenuTests.Row(w, ExplorerMenuTests.Find(w.solutionTree.Nodes, "App"), "Properties...").OnClick()
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ProjectSettingsDialog)
+        w.OpenDialog.Press("cancel")
+    }
+
+    [Test "New Project on a folder of the solution proposes that folder: the project is made in it and added to the solution"]
+    undefined NewProjectInFolder() {
+        var sln = ExplorerMenuTests.Make("newinfolder")
+        var dir = IO.Path.GetDirectoryName(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "tools"))
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"folders\": [\"tools\"], \"startup\": \"App\" }\n")
+        var w = Fixture.Opened("expl-newinfolder", sln)
+        SparkShots.Settle(w)
+        ExplorerMenuTests.Row(w, ExplorerMenuTests.Find(w.solutionTree.Nodes, "tools"), "New Project...").OnClick()
+        SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
+        Testing.Assert.AreEqual("add", d.Kind)
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "tools").Replace("\\", "/"), d.Folder.Text.Replace("\\", "/"))
+        d.List.SelectedIndex = d.Ids.IndexOf("Project/Terminal")
+        d.Chosen()
+        d.NameBox.Text = "Hammer"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.Problem.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "tools", "Hammer", "Hammer.fireproj")))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(sln).Contains("\"tools/Hammer/Hammer.fireproj\""), IO.File.ReadAllText(sln))
+        // on a project the solution's own folder, as before
+        SparkShots.Settle(w)
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(w.solutionTree.Nodes, "Lib"))
+        w.Explorer.NewProject(false)
+        d = w.OpenDialog!SparkApp.TemplateDialog
+        Testing.Assert.AreEqual(dir.Replace("\\", "/"), d.Folder.Text.Replace("\\", "/"))
+        d.Press("cancel")
     }
 
     [Test "Include in Project, Exclude from Project, Show Excluded Folders, Remove Exclusion: the project file changes, the tree follows (selection and open folders stay)"]
@@ -298,7 +370,7 @@ class ExplorerMenuTests {
         UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.Nodes[0].Children, "App")
         UI.TreeNode main = ExplorerMenuTests.Find(app.Children, "main.fire")
         // the entries of the menu show the keys
-        Testing.Assert.AreEqual("F2", ExplorerMenuTests.Row(w, main, "Rename").Shortcut)
+        Testing.Assert.AreEqual("F2", ExplorerMenuTests.Row(w, main, "Rename...").Shortcut)
         Testing.Assert.AreEqual("Del", ExplorerMenuTests.Row(w, main, "Delete").Shortcut)
         // the tree has not the focus: nothing happens
         w.solutionTree.SelectNode(main)
@@ -344,10 +416,11 @@ class ExplorerMenuTests {
         var w = Fixture.Opened("expl-add", sln)
         SparkShots.Settle(w)
         UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.Nodes, "src")
-        foreach (pair in [["Add class", "Foo", "Foo.fire"], ["Add view", "Panel", "Panel.fxml"], ["Add window", "Dlg", "Dlg.fxml"], ["Add biscuit", "Amp", "Amp.biscuit"], ["Add markdown", "notes", "notes.md"]]) {
+        foreach (pair in [["Add class...", "Foo", "Foo.fire"], ["Add view...", "Panel", "Panel.fxml"], ["Add window...", "Dlg", "Dlg.fxml"], ["Add biscuit...", "Amp", "Amp.biscuit"], ["Add markdown...", "notes", "notes.md"]]) {
             ExplorerMenuTests.Row(w, src, pair[0]).OnClick()
             SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
             Testing.Assert.IsTrue(d != undefined, pair[0])
+            Testing.Assert.AreEqual(pair[0].Replace("...", ""), d.Caption.Text)
             d.Field.Text = pair[1]
             d.Press("ok")
             Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", pair[2])), pair[2])
@@ -559,7 +632,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("util.fire"))
         Testing.Assert.AreEqual(IO.Path.Combine(dir, "App", "src"), w.Explorer.TargetFolder())
         Testing.Assert.IsTrue(ExplorerMenuTests.RowOf(rows, "Delete").Enabled)
-        ExplorerMenuTests.RowOf(rows, "Rename").OnClick()
+        ExplorerMenuTests.RowOf(rows, "Rename...").OnClick()
         SparkApp.InputDialog r = w.OpenDialog!SparkApp.InputDialog
         Testing.Assert.IsTrue(r != undefined)
         r.Field.Text = "tools.fire"
