@@ -3355,6 +3355,11 @@ FIRE_FN bool lamSameRef(Value a, Value b) {
     const Lam* y = (const Lam*)b.p;
     if (!x || !y || !x->origin || !y->origin || (x->origin != y->origin && strcmp(x->origin, y->origin) != 0)) return false;
     if (x->on.kind != y->on.kind) return false;
+    if (x->on.kind == K_String) {   /* (a string is its text: `s.Half` of two equal strings) */
+        const Str* s = strOf(x->on);
+        const Str* z = strOf(y->on);
+        return s == z || (s->length == z->length && memcmp(s->data, z->data, s->length * sizeof(fire_char16)) == 0);
+    }
     return x->on.kind == K_Class ? sameLeaf(x->on, y->on) : x->on.kind == K_Undefined || x->on.p == y->on.p;
 }
 /* Value.Equals: different kinds are never equal (1 != 1.0), units and widths are ignored. */

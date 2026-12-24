@@ -854,6 +854,9 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   equals `Class.StaticM` and does not depend on the object's life. `base.M` is bound to `this` and calls the base class's implementation, not
   virtually, as `base.M()` does. Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3,
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
+- **On an array or a string** (since 24 December 2026): `names.Head`, `text.Half` name a method of `class extends T[]`, `class extends string` or an extended
+  interface (5.5), `text.IndexOf` one of the string's own; bound to the array (dead with it) or to the text (it lives with the reference; two references
+  on equal texts are equal). In such an extension write `this.Head` - a bare name is no reference there. Not on a number, a `char` or a `bool`.
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
   element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
   overload with a lambda parameter at that position - with several, the one whose lambda type the method fits (5.4.3 "Lambda types": `TC056`
