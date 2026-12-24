@@ -2032,7 +2032,9 @@ Projekts - zu einer **statischen Bibliothek** (`.a`, mit msvc `.lib`), einmal ge
 Die Quellen des gelinkten Programms tragen ihr **Modul** (`LinkedProgram.SourceModules`: `core` für das Prelude, der Import-Schlüssel für das Prelude eines Imports,
 der Import-Name für die Dateien einer Library des Projekts, `null` für das Programm), dazu die Module, die ein Modul braucht (`ModuleDeps`: seine `#import`s, die
 Referenzen einer Library). Ein Modul gehört zu der Quelle, in der sein Code steht: die Methoden einer `class extends List` von `linq` gehören zu `linq`, nicht zu `core`
-(der Compiler merkt sich dafür die Quelle des Members, nicht die der Klasse - auch der Debugger zeigt sie jetzt in der richtigen Datei).
+(der Compiler merkt sich dafür die Quelle des Members, nicht die der Klasse - auch der Debugger zeigt sie jetzt in der richtigen Datei). Die Methoden einer
+`class extends IFoo<T>` (SPEC 5.5.2) stehen in jeder Klasse, die das Interface implementiert, auch in solchen, die das Modul der Erweiterung nicht kennt: dann
+gehören sie zum Modul der Klasse, wenn es das der Erweiterung braucht (`Data.Reader` von `data`, das `linq` importiert), sonst zum Programm.
 
 * Eine **Library** wird von einem Generator erzeugt, der nur ihre Klassen und die der Module sieht, die sie braucht (`LibraryView`). Sie behält, was andere Module
   benutzen können - die öffentlichen und geschützten Member ihrer Klassen (ihre Schnittstelle ist die Wurzel dessen, was bleibt - §11; `protected` zählt dazu, eine

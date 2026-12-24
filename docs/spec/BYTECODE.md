@@ -868,6 +868,11 @@ Ziel-Ausdruck zustande kam). Ownership-seitig unbedenklich: `var __with0__
 Ownership-Änderung - das Verlassen des with-Blocks gibt nur die temporäre
 Variable frei, nicht das Objekt selbst.
 
+**Erweiterungen von Interfaces** (`class extends IFoo<T> { ... }`, SPEC 5.5.2; 23.12.2026) löst derselbe Merge-Pass auf (parser.c
+`MergeInterfaceExtensions`): der Block wird für jede Klasse, die das Interface selbst nennt, noch einmal aus seinen Tokens gelesen, mit dem Typargument der
+Klasse für `T` (`$array`, `$string` bei `IEnumerable`/`IReadOnlyList`). Dazu steht er einmal, wie geschrieben, in einer Klasse `$IFoo`: dort wird er
+geprüft, und dort finden Typprüfer und Editor ihn für einen Wert vom Typ des Interfaces; Code entsteht aus ihr nicht.
+
 **Extension-Klassen** (`class extends Name { ... }`): ebenfalls komplett
 VOR dem Resolven/Kompilieren aufgelöst, diesmal aber nicht im Parser für
 EIN Statement, sondern als eigener Merge-Pass über das GANZE Programm
@@ -1709,7 +1714,7 @@ ist nicht numerisch“). Der Compiler emittiert jetzt vor dem `Return` je umgebe
 
 **`#import "linq"`** (`fire.Standard.LinqPrelude`, reiner fire-Quelltext wie die UI-Bibliothek, keine DLL): `Linq.From(quelle)`/`Linq.Range`/`Linq.Repeat` liefern eine `Query` (eine Fabrik-Lambda, die je Durchlauf einen frischen
 Enumerator liefert - nutzt selbst Captures); träge Operatoren `Where/Select/SelectMany/Take/Skip/TakeWhile/SkipWhile/Concat/Zip` als Enumerator-Klassen, eifrig `OrderBy/OrderByDescending` (stabiler Mergesort)/`Reverse/Distinct`,
-Abschluss `ToList/ToArray/First/FirstOrDefault/Last/ElementAt/Any/All/Count/Sum/Min/Max/Average/Aggregate/Contains/ForEach/Join` (Überladung nach Parameteranzahl). `List` bekommt dieselben Operatoren über `class extends List`
+Abschluss `ToList/ToArray/First/FirstOrDefault/Last/ElementAt/Any/All/Count/Sum/Min/Max/Average/Aggregate/Contains/ForEach/Join` (Überladung nach Parameteranzahl). Listen, Arrays, Strings und alle anderen Klassen mit `IEnumerable<T>` bekommen dieselben Operatoren über `class extends IEnumerable<T>` (seit 23.12.2026, vorher `class extends List`)
 (aus einer Tabelle erzeugt). Arrays: `Linq.From(array).…` (Arrays sind nicht erweiterbar). Leere Folgen: `LinqEmptyException`.
 
 Tests: Suite-Block "Lambda-Captures und LINQ" (Kurzsyntax, Capture-Semantik, Verdecken, Globals, Zuweisungsfehler, Objekte, `return` im `foreach`, LINQ in vier Gruppen) und der angepasste Resolver-Test.
