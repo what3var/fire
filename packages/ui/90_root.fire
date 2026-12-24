@@ -24,6 +24,8 @@ namespace UI {
         public Panel Content
         // Resources and implicit styles for the whole interface (see ResourceDictionary)
         public ResourceDictionary Resources
+        // (the cache of Element.StyleKeys)
+        public Dictionary<string, List<string>> StyleChains = new Dictionary<string, List<string>>(Owns.Values)
         public defined int Width
         public defined int Height
         // Cell size of the font in pixels (width and height of a character)

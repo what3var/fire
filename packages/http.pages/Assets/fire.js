@@ -61,9 +61,11 @@
         if (id && a.selectionStart !== undefined) { try { from = a.selectionStart; to = a.selectionEnd } catch (x) { } }
         if (id && pending(idOf(a))) { text = a.value }
         [].concat(where, Array.from(where.querySelectorAll('.f-list,.f-scroll'))).forEach(function (el) { if (el.id && (el.scrollTop || el.scrollLeft)) { places.push([el.id, el.scrollTop, el.scrollLeft]) } });
-        change();
+        // (the browser says that the replaced element lost the focus: it did not)
+        var was = quiet; quiet = true; try { change() } finally { quiet = was }
         places.forEach(function (p) { var el = document.getElementById(p[0]); if (el) { el.scrollTop = p[1]; el.scrollLeft = p[2] } });
         var b = id && document.getElementById(id);
+        if (id && !b) { lastFocus = -1 }
         if (b && b !== document.activeElement) {
             quiet = true; b.focus({ preventScroll: true }); quiet = false;
             if (text !== undefined) { b.value = text }
@@ -184,13 +186,19 @@
     }
 
     // ---- clicks ----
+    var lastRow = '', rowTime = 0;
     on('click', function (ev) {
         var t, r;
         if ((t = near(ev, '[data-dclose]'))) { send({ e: -1, k: 'dclose', v: +t.dataset.dclose }); return }
         // (a button in a row: the row first, so that its handler finds it selected)
         if ((r = near(ev, '.f-row'))) {
             var list = r.closest('.f-list'), cell = near(ev, '.f-cell');
-            if (!near(ev, '.f-edit')) { send({ e: idOf(list), k: near(ev, '.f-tree .f-tog') ? 'toggle' : 'select', v: +r.dataset.i, c: cell && cell.dataset.c ? +cell.dataset.c : -1 }) }
+            if (!near(ev, '.f-edit')) {
+                // (a double click is counted here: the answer to the first click may have replaced the row, then the browser sees two single ones)
+                var m = { e: idOf(list), k: near(ev, '.f-tree .f-tog') ? 'toggle' : 'select', v: +r.dataset.i, c: cell && cell.dataset.c ? +cell.dataset.c : -1 }, key = [m.e, m.v, m.c].join();
+                if (m.k == 'select' && key == lastRow && ev.timeStamp - rowTime < 450 && !near(ev, 'button,input,select,textarea')) { m.k = 'activate'; lastRow = '' } else { lastRow = key; rowTime = ev.timeStamp }
+                send(m);
+            }
         }
         if ((t = near(ev, '.f-tpl[data-k=flip]'))) { send({ e: idOf(t), k: 'flip' }) }
         else if ((t = near(ev, '[data-k=click]'))) { flush(); send({ e: idOf(t), k: 'click' }) }
@@ -208,10 +216,6 @@
             return;
         }
         closeMenus();
-    });
-    on('dblclick', function (ev) {
-        var r = near(ev, '.f-row'); if (!r || near(ev, 'button,input,select,textarea')) { return }
-        var cell = near(ev, '.f-cell'); send({ e: idOf(r.closest('.f-list')), k: 'activate', v: +r.dataset.i, c: cell && cell.dataset.c ? +cell.dataset.c : -1 });
     });
     function closeCtx() { var c = document.querySelector('.f-ctx'); if (c) { c.remove() } }
     function closeMenus() { document.querySelectorAll('.f-menu.open').forEach(function (m) { m.classList.remove('open') }); closeCtx() }

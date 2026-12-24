@@ -74,7 +74,7 @@ namespace Http {
 
         public static string PenColor(any pen) {
             if (pen == undefined) { return undefined }
-            Pen p = pen
+            Pen p = pen!Pen
             return Http.PageCss.Of(p.Color)
         }
 
@@ -532,7 +532,7 @@ namespace Http {
                     var iconOf = column.Icon
                     if (iconOf != undefined) { symbol = iconOf(value) }
                     if (symbol != undefined) {
-                        var color = undefined
+                        string color = undefined
                         var brushOf = column.IconBrush
                         if (brushOf != undefined) { color = Http.PageCss.Color(brushOf(value)) }
                         inner = (color != undefined ? "<span style=\"color:" + color + "\">" : "<span>") + this.IconHtml(symbol, 16) + "</span>"

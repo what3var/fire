@@ -33,9 +33,9 @@ namespace Http {
 
     // (a handler of OnPointer and its element)
     class PagePointer {
-        public any Element
+        public UI.Element Element
         public any Handler
-        construct(any element, any handler) {
+        construct(UI.Element element, any handler) {
             this.Element = element
             this.Handler = take handler
         }
@@ -227,7 +227,7 @@ namespace Http {
                 if (canvas is of UI.DrawingCanvas) { this.Vectors.Add(canvas) }
             }
             if (this.page is of Http.IPage) {
-                Http.IPage opened = this.page
+                Http.IPage opened = this.page!Http.IPage
                 opened.Opened(this.browser)
             }
         }
@@ -308,8 +308,8 @@ namespace Http {
         // Everything anew (the browser connected again): the answer with the whole page.
         public string All() {
             var html = this.Html()
-            this.seenDialogs = ""
-            this.seenPopups = ""
+            this.seenDialogs = "?"   // (also "none": the browser may still show one)
+            this.seenPopups = "?"
             var more = this.Over()
             this.View.End()
             return "{\"html\": " + Json.Serialize(html) + ", \"look\": " + Json.Serialize(this.LookCss()) + more + this.Rest() + "}"
@@ -466,7 +466,7 @@ namespace Http {
                 UI.Slider sl = e
                 any to = o.Get("v")
                 if (to is of int || to is of float) {
-                    defined float at = to * 1.0
+                    defined float at = to!float
                     if (at < sl.Minimum) { at = sl.Minimum }
                     if (at > sl.Maximum) { at = sl.Maximum }
                     sl.SetValue(at)
@@ -580,7 +580,7 @@ namespace Http {
             var list = this.View.Pointers
             any handler = undefined
             for (var i = 0; i < list.Count; i++) { if (list[i].Element == e) { handler = list[i].Handler } }
-            var call = Handler.Live(handler)
+            any call = Handler.Live(handler)
             if (call == undefined) { return }
             string what = Http.PageState.Str(o, "t")
             var kind = Http.PointerKind.Move

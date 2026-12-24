@@ -1,0 +1,91 @@
+#import "http.pages"
+class Human {
+    public string Name
+    public int Born
+    public bool Member = false
+    construct(string name, int born) { this.Name = name; this.Born = born }
+}
+[Page "/grid"]
+class GridPage {
+    public UI.StackPanel View
+    UI.DataGrid grid
+    construct() {
+        this.View = new UI.StackPanel(0, 0, 400, -1)
+        var g = new UI.DataGrid(0, 0, 400, 200)               // f1
+        g.AddColumn("Name", "Name", 100)
+        g.AddColumn("Born", "Born", 60)
+        g.AddColumn("Member", "Member", 60)
+        var rows = new List<Human>()
+        for (var i = 0; i < 300; i++) { rows.Add(new Human("P" + i, 1900 + i)) }
+        g.ItemsSource = take rows
+        this.grid = g
+        this.View.Add(take g)
+    }
+}
+// (one browser: the page over HTTP, its events over the WebSocket)
+class Talk {
+    public Http.WebSocket Ws
+    public string Html
+    public string Circuit
+    public string Cookie
+    int port
+    construct(int port, string path) {
+        this.port = port
+        var r = new Http.Client().Get("http://127.0.0.1:" + port + path)
+        this.Html = "" + r.Status + r.Text()
+        this.Cookie = ("" + r.Header("Set-Cookie")).Split(";")[0]
+        this.Circuit = this.Html.Substring(this.Html.IndexOf("data-circuit=\"") + 14, 32)
+        this.Connect(this.Cookie)
+    }
+    public undefined Connect(string cookie) {
+        var h = new Http.Headers()
+        h.Set("Cookie", cookie)
+        this.Ws = Http.WebSocket.Connect("ws://127.0.0.1:" + this.port + "/_fire/ws?c=" + this.Circuit, 5000, h)
+    }
+    // sends the event ' for " and gives back the answer (undefined after `wait` ms: none)
+    public string Ask(string event, defined int wait = 5000) {
+        this.Ws.Send(event.Replace("'", "\""))
+        return this.Ws.ReceiveText(wait)
+    }
+    // the part of the page from the id on, `length` characters
+    public string At(string id, int length) {
+        var at = this.Html.IndexOf("id=\"" + id + "\"")
+        return at < 0 ? "none" : this.Html.Substring(at, Math.Min(length, this.Html.Length - at))!string
+    }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.Settings.ShowErrors = true
+var pages = new Http.Pages("T")
+server.PushTo(new Http.Sessions()).PushTo(take pages)
+int port = server.Port
+int done = 0
+string log = ""
+fire taking port {
+    var out = ""
+    var t = new Talk(port, "/grid")
+    out = out + "rows in the page " + (t.Html.Split("class=\"f-row").length - 1) + ", all " + (t.Html.IndexOf("data-first=\"0\" data-count=\"300\"") > 0) + "\n"
+    string a = t.Ask("{'e': 1, 'k': 'scroll', 'v': 200}")
+    out = out + "scrolled " + a.Substring(a.IndexOf("P2"), 4) + " " + a.Substring(a.IndexOf("\"first\""), 28) + "\n"
+    a = t.Ask("{'e': 1, 'k': 'scroll', 'v': 0}")
+    a = t.Ask("{'e': 1, 'k': 'sort', 'v': 1, 'c': 1}")
+    a = t.Ask("{'e': 1, 'k': 'sort', 'v': 1, 'c': 1}")
+    out = out + "sorted down " + a.Substring(a.IndexOf("P2"), 4) + "\n"
+    a = t.Ask("{'e': 1, 'k': 'select', 'v': 1, 'c': 2}")
+    out = out + "checked row 1 " + (a.IndexOf("f-box f-on") > 0) + " " + a.Substring(a.IndexOf("\"sel\""), 8) + "\n"
+    // a double click: the editor in the cell with the focus, Enter writes the value
+    a = t.Ask("{'e': 1, 'k': 'activate', 'v': 0, 'c': 0}")
+    int at = a.IndexOf("data-k=\\\"input\\\" id=\\\"f") + 23
+    var id = a.Substring(at, a.IndexOf("\\\"", at) - at)
+    out = out + "editor " + (a.IndexOf("value=\\\"P299") > 0) + " focus " + (a.IndexOf("\"focus\": " + id) > 0) + "\n"
+    t.Ask("{'e': " + id + ", 'k': 'input', 'v': 'New <b>', 'q': 1}")
+    a = t.Ask("{'e': " + id + ", 'k': 'key', 'key': 13, 'mod': 0}")
+    out = out + "written " + (a.IndexOf("New &lt;b&gt;") > 0) + " closed " + (a.IndexOf("f-edit") < 0) + "\n"
+    a = t.Ask("{'e': 1, 'k': 'width', 'c': 0, 'v': 177}")
+    out = out + "width " + (a.IndexOf("width:177px") > 0) + "\n"
+    t.Ws.Close()
+    sync global { log = out; done = 1 }
+}
+while (done < 1) { server.AcceptOne(20ms); sync globals }
+print(log)
+server.Close()
+//# name: Http.Pages: DataGrid als Tabelle - ein Ausschnitt der Zeilen, sortieren, auswaehlen, eine Zelle bearbeiten, Spaltenbreite

@@ -59,7 +59,7 @@ namespace Http {
             s.Circuit = c
             while (!c.stopped && s.Link == undefined) { process c }
             while (!c.stopped) {
-                any ev = Http.PageCircuit.Next(s)
+                string ev = Http.PageCircuit.Next(s)
                 if (ev != undefined) { c.Handle(ev) }   // (a message to itself: the handlers run as messages of the circuit - a browser.Call that waits there serves the others)
                 while ((try process c) == true) { }
             }
@@ -70,13 +70,13 @@ namespace Http {
             if (c == undefined) { throw new ArgumentException("A page can show a dialog when the browser has it: in an event, not in its constructor or in Opened.") }
             while ((try process c) == true) { }
             if (c.stopped) { return false }
-            any ev = Http.PageCircuit.Next(s)
+            string ev = Http.PageCircuit.Next(s)
             if (ev != undefined) { Http.PageCircuit.Answer(s, ev) }
             return true
         }
 
         // The next event of the browser: "" after a tenth of a second without one, undefined while there is no connection (it waits a little then).
-        static any Next(Http.PageState s) {
+        static string Next(Http.PageState s) {
             if (s.Link == undefined) {
                 // (the time is up: the directory decides - the browser may just be connecting again)
                 if (s.LostAt > 0 && DateTime.UtcNow.Ticks - s.LostAt > s.Start.KeepFor * 10000) {
@@ -87,7 +87,7 @@ namespace Http {
                 Sleep(20ms)
                 return undefined
             }
-            any ev = ""
+            string ev = ""
             try { ev = s.Link.Receive(100ms) } catch (TimeoutException t) { ev = "" }
             if (ev == undefined) {
                 // (the socket ended)
@@ -350,7 +350,7 @@ namespace Http {
         }
 
         public undefined Serve(Http.WebSocket ws) {
-            string id = ws.Query("c", "")
+            string id = "" + ws.Query("c", "")
             var d = this.directory
             string session = Http.Sessions.CookieOf(ws.Header("Cookie"), this.cookie)
             int generation = await d.Join(id, session)
@@ -427,7 +427,7 @@ namespace Http {
             this.TypeName = typeName
             this.parts = path.Substring(1).Split("/")
             for (var i = 0; i < this.parts.length; i++) {
-                string part = this.parts[i]
+                string part = this.parts[i]!string
                 if (part.StartsWith("{") && part.EndsWith("}")) {
                     if (part.StartsWith("{*") && i != this.parts.length - 1) { throw new ArgumentException("'" + path + "': {*name} is the last part of a path.") }
                     this.Rank = this.Rank + (part.StartsWith("{*") ? 0 : 100)
@@ -448,7 +448,7 @@ namespace Http {
             var steps = path.Substring(1).Split("/")
             var found = new List<string>()
             for (var i = 0; i < this.parts.length; i++) {
-                string part = this.parts[i]
+                string part = this.parts[i]!string
                 if (part.StartsWith("{*")) {
                     var rest = ""
                     for (var k = i; k < steps.length; k++) { rest = rest + (k > i ? "/" : "") + Http.Uri.Decode(steps[k]) }
@@ -496,7 +496,7 @@ namespace Http {
             this.routes = new List<Http.PageRoute>()
             any all = Type.Names()
             for (var i = 0; i < all.length; i++) {
-                string full = all[i]
+                string full = all[i]!string
                 Type t = Type.Named(full)
                 if (t == undefined) { continue }
                 Attribute a = t.FindAttribute("Page")
@@ -510,6 +510,10 @@ namespace Http {
                     if (path != "/" && named.EndsWith("/index")) { this.Map(path + "/", full) }
                 }
             }
+            // (what ui makes when it is first asked for belongs to the program, not to the thread of the page that asks: the texts of its buttons and menus in
+            // the culture of the server, the enums of a PropertyGrid)
+            UI.Texts.Get("menu.copy")
+            UI.PropertyGrid.EnumType("UI.Dock")
             this.script = new Resource("Assets/fire.js").Text()
             this.style = new Resource("Assets/fire.css").Text()
             this.version = "" + Hash.Crc32.Of(this.script + this.style)

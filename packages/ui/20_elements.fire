@@ -265,14 +265,14 @@ namespace UI {
 
         // The keys of the styles that apply to this element, the base class first: `Element`, `Panel`, `StackPanel`, `Stack` and then the classes of a project (`App.Toolbar`: the qualified
         // name, so that two classes of one name in two namespaces stay apart; a class of ui is its simple name). The class of a `StyleKey()` that is none of them
-        // (`ToolTipPopup` is "ToolTip") comes last. Cached per class.
+        // (`ToolTipPopup` is "ToolTip") comes last. Cached per class in the root of the
+        // element (not in a static: the pages of `http.pages` have their roots in threads of their own).
         public List<string> StyleKeys() {
-            // (the class is told by the text of the object, `<object UI.Button>`: Type.Of costs about 2 ms every time, the cache is for the whole run; a class with a
+            // (the class is told by the text of the object, `<object UI.Button>`: Type.Of costs time, the cache lives as long as the root; a class with a
             // ToString() of its own has no such text and is looked at every time)
             var id = "" + this
-            var cacheable = id.StartsWith("<object ")
-            if (UI.Element.styleChains == undefined) { UI.Element.styleChains = new Dictionary<string, List<string>>(Owns.Values) }
-            if (cacheable && UI.Element.styleChains.ContainsKey(id)) { return UI.Element.styleChains[id] }
+            var cacheable = this.Host != undefined && id.StartsWith("<object ")
+            if (cacheable && this.Host.StyleChains.ContainsKey(id)) { return this.Host.StyleChains[id] }
             var keys = new List<string>()
             any t = Type.Of(this)
             while (t != undefined) {
@@ -284,10 +284,9 @@ namespace UI {
             var own = this.StyleKey()
             if (!keys.Contains(own)) { keys.Add(own) }
             if (!cacheable) { return keys }
-            UI.Element.styleChains[id] = keys
+            this.Host.StyleChains[id] = keys
             return keys
         }
-        static Dictionary<string, List<string>> styleChains
 
         // The implicit styles of the class chain (StyleKeys), each found from this element upwards (the nearest dictionary of that key). THE RULE where two styles set the same
         // property: they are applied from the base class to the derived one, so the style of the more derived class is applied last and wins (a style of `Toolbar` beats one of
