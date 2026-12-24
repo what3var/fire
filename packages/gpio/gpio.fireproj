@@ -19,6 +19,11 @@
       "native/fire_bridge_gpio.h"
     ],
     "discover": false,
+    "linkLibraries": {
+      "posix": [
+        "pthread"
+      ]
+    },
     "functions": [
       {
         "name": "__GpioLastError",
@@ -131,6 +136,68 @@
         "returns": "bool",
         "arguments": 0,
         "c": "fire_gpio_SimReset"
+      },
+      {
+        "name": "__GpioPwmStart",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_gpio_PwmStart"
+      },
+      {
+        "name": "__GpioPwmSetDuty",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_gpio_PwmSetDuty"
+      },
+      {
+        "name": "__GpioPwmDuty",
+        "returns": "any",
+        "arguments": 1,
+        "c": "fire_gpio_PwmDuty"
+      },
+      {
+        "name": "__GpioPwmSetPinFrequency",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_gpio_PwmSetPinFrequency"
+      },
+      {
+        "name": "__GpioPwmPinFrequency",
+        "returns": "any",
+        "arguments": 1,
+        "c": "fire_gpio_PwmPinFrequency"
+      },
+      {
+        "name": "__GpioPwmSetFrequency",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_gpio_PwmSetFrequency"
+      },
+      {
+        "name": "__GpioPwmFrequency",
+        "returns": "any",
+        "arguments": 1,
+        "c": "fire_gpio_PwmFrequency"
+      },
+      {
+        "name": "__GpioSimDuty",
+        "returns": "any",
+        "arguments": 1,
+        "c": "fire_gpio_SimDuty"
+      },
+      {
+        "name": "__GpioSimFrequency",
+        "returns": "any",
+        "arguments": 1,
+        "c": "fire_gpio_SimFrequency"
+      },
+      {
+        "name": "__GpioSimPwmReport",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_gpio_SimPwmReport"
       }
     ],
     "reset": "fire_gpio_reset",
@@ -167,7 +234,9 @@
       "native/fire_gpio_esp32.h",
       "native/fire_gpio_esp8266.h",
       "native/fire_gpio_linux.h",
-      "native/fire_gpio_none.h"
+      "native/fire_gpio_none.h",
+      "native/fire_gpio_pwm.h",
+      "native/fire_gpio_pwm_linux.h"
     ]
   }
 }

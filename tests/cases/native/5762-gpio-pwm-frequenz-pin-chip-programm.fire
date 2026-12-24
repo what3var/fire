@@ -1,0 +1,35 @@
+#import "gpio"
+print("start " + Gpio.Pwm.Frequency + " " + Gpio.Pwm.FrequencyOf("sim"))
+var a = new Gpio.Pin("sim", 1).Pwm()
+var own = new Gpio.Pin("sim", 2).Pwm(50Hz)
+a.Value = 0.5
+own.Value = 0.5
+print("pins " + a.Frequency + " " + own.Frequency)
+Gpio.Pwm.Frequency = 500Hz
+print("program " + a.Frequency + " " + own.Frequency + " " + Gpio.Sim.Frequency(1) + " " + Gpio.Pwm.Frequency)
+Gpio.Pwm.SetFrequency("sim", 1000Hz)
+print("chip " + a.Frequency + " " + own.Frequency + " " + Gpio.Pwm.FrequencyOf("sim") + " " + Gpio.Pwm.Frequency)
+var late = new Gpio.Pin("sim", 3).Pwm()
+print("late " + late.Frequency)
+own.Frequency = undefined
+print("taken back " + own.Frequency)
+a.Frequency = 250Hz
+print("own " + a.Frequency)
+Gpio.Pwm.SetFrequency("sim", undefined)
+print("chip back " + a.Frequency + " " + own.Frequency + " " + late.Frequency)
+Gpio.Pwm.Frequency = undefined
+print("program back " + a.Frequency + " " + own.Frequency + " " + Gpio.Pwm.Frequency)
+print("duties " + a.Duty + " " + own.Duty)
+DeviceManager.AddDriver(new GpioDriver())
+any port = DeviceManager.Get("gpio:sim")
+port.PwmFrequency = 300Hz
+print("port " + port.PwmFrequency + " " + own.Frequency + " " + Gpio.Pwm.FrequencyOf("sim"))
+port.PwmFrequency = undefined
+print("port back " + port.PwmFrequency)
+var fraction = new Gpio.Pin("sim", 5).Pwm(1.5Hz)
+print("fraction " + fraction.Frequency)
+try { Gpio.Pwm.Frequency = 0Hz } catch (ArgumentException e) { print(e.Message) }
+try { Gpio.Pwm.SetFrequency("sim", 5001Hz) } catch (ArgumentException e) { print(e.Message) }
+try { Gpio.Pwm.SetFrequency("nochip", 100Hz) } catch (Gpio.NotFoundException e) { print("no chip " + e.Code) }
+print("unchanged " + own.Frequency)
+//# name: Gpio: SoftPWM - die Frequenz von Pin, Chip und Programm, live umgestellt und zurueckgenommen; Port.PwmFrequency

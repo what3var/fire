@@ -252,6 +252,25 @@ class SimProgram {
         return "\n".Join(s) + "\n"
     }
 
+    // Software PWM: an LED that fades in steps and an input that is wired to it, beside a plain output.
+    public static string Pwm() {
+        var s = new List<string>()
+        s.Add("#import \"gpio\"")
+        s.Add("var plain = new Gpio.Pin(\"sim\", 0).Output(true)")
+        s.Add("var led = new Gpio.Pin(\"sim\", 17).Pwm(1000Hz)")
+        s.Add("led.Value = 0.25")
+        s.Add("Sleep(50)")
+        s.Add("led.Value = 0.25")
+        s.Add("led.Duty = 0.075")
+        s.Add("Gpio.Sim.Wire(17, 4)")
+        s.Add("led.Value = 255")
+        s.Add("led.Value = 0")
+        s.Add("led.Close()")
+        s.Add("Sleep(150)")
+        s.Add("print(\"done\")")
+        return "\n".Join(s) + "\n"
+    }
+
     // The port of the device framework instead of single pins: one packet per Write of the port.
     public static string Port() {
         var s = new List<string>()
@@ -581,6 +600,41 @@ class DevicesServiceTests {
         DriverLib.Wait(d)
         Testing.Assert.AreEqual("failed", d.PackageDriverState)
         Testing.Assert.AreEqual("no driver compiles", d.PackageDriverProblem)
+        d.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "software PWM in the simulation: the program tells the duty of a line when it changes, not its edges; the device list has the levels and the duties, also those of a line that is wired to it"]
+    undefined SimulatedPwmOfAProgram() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devpwm-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "pwm.fire")
+        IO.File.WriteAllText(file, SimProgram.Pwm())
+        var d = new Spark.Services.DeviceService()
+        var host = new Spark.Services.DeviceHostServer(d)
+        var seen = new SimSeen(d)
+        var id = d.Subscribe(func (Spark.Services.PacketRecord p) on seen => { this.Packet(p) })
+        var vars = new Dictionary<string, string>()
+        vars["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        var a = DevRun.Vm(d, host, file, vars)
+        Testing.Assert.IsTrue(a.Contains("done"), a)
+        var until = Spark.Services.Clock.Ticks() + 5000
+        while (host.Connected > 0 && Spark.Services.Clock.Ticks() < until) { if (!host.Pump()) { Sleep(1) } }
+        // (131073: the lines 0 and 17; 16: the line 4 at the other end of the wire)
+        Testing.Assert.AreEqual(">#1,>#1 17=0%,>#131073 17=25%,>#131073 17=7.5%,<#131089 4=7.5% 17=7.5%,>#131089 4=100% 17=100%,>#1 4=0% 17=0%,>#1,>#0", ",".Join(seen.Packets))
+        Testing.Assert.AreEqual("1,1,131073,131073,131089,131089,1,1,0", ",".Join(seen.Levels))
+        // the service alone: the duties of a line, and that they go
+        d.Report("gpio:sim", true, IO.Utf8.GetBytes("#131073 7=100% 17=7.5%"))
+        var s = d.Find("gpio:sim")
+        Testing.Assert.AreEqual(131073, s.Levels)
+        Testing.Assert.AreEqual("7.5%|100%||", Spark.Services.DeviceSlot.DutyOf(s.Duties, 17) + "|" + Spark.Services.DeviceSlot.DutyOf(s.Duties, 7) + "|" + Spark.Services.DeviceSlot.DutyOf(s.Duties, 1) + "|" + Spark.Services.DeviceSlot.DutyOf("", 7))
+        d.Report("gpio:sim", true, IO.Utf8.GetBytes("#1"))
+        Testing.Assert.AreEqual("", s.Duties)
+        Testing.Assert.AreEqual(-1, Spark.Services.DeviceService.LevelsOf(IO.Utf8.GetBytes("# 17=25%")))
+        Testing.Assert.AreEqual(-1, Spark.Services.DeviceService.LevelsOf(IO.Utf8.GetBytes("#123456789012345678901")))
+        d.EndReports()
+        d.Unsubscribe(id)
+        host.Close()
         d.Shutdown()
         IO.Directory.Delete(dir, true)
     }

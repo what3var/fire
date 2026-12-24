@@ -35,6 +35,6 @@ The native build uses the first compiler it finds (`gcc`, `clang`; TinyCC with `
   at windows on a machine without a screen, run under Xvfb (`xvfb-run forge run app.fire`).
 - **System theme:** GNOME (`gsettings`: dark mode, accent, font, scaling) or KDE (`~/.config/kdeglobals`); `GDK_SCALE`/`QT_SCALE_FACTOR` win.
 - **Sound:** PulseAudio (also PipeWire) when a server answers, else ALSA (`"alsa:plughw:1,0"`).
-- **Hardware:** GPIO through `/dev/gpiochipN` (kernel 5.10+), I2C through `/dev/i2c-N`, SPI through `/dev/spidevB.C` - only when the kernel headers
+- **Hardware:** GPIO through `/dev/gpiochipN` (kernel 5.10+; [software PWM](../devices/gpio.md#software-pwm) from a thread), I2C through `/dev/i2c-N`, SPI through `/dev/spidevB.C` - only when the kernel headers
   were there at build time. The user must be in the groups `gpio`, `i2c`, `spi` (Raspberry Pi: enable the interfaces). USB through libusb.
 - **Plugins** and `linkage: shared`: shared libraries next to the program (`rpath $ORIGIN`).

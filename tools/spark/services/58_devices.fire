@@ -406,6 +406,8 @@ namespace Spark.Services {
         public bool Gpio = false
         /// the levels last read of a GPIO port (-1: not read yet)
         public defined int Levels = -1
+        /// the duties of the lines of a GPIO port that have software PWM, as the program reported them: ` 17=25% 18=7.5%` ("" - there is none; DutyOf)
+        public string Duties = ""
         /// the last message (sent or received; HasMessage false: none yet)
         public bool HasMessage = false
         public bool LastSent = false
@@ -446,6 +448,15 @@ namespace Spark.Services {
 
         /// Whether Pump reads it: a simulated device, a real one only while spark has it connected (no polling of hardware that is not connected).
         public bool Polled { get { return (this.Simulated || this.Opened) && !this.Reported } }
+
+        /// The duty of the pin `pin` in the text `duties` (Duties): "25%", "" when the pin has no PWM.
+        public static string DutyOf(string duties, defined int pin) {
+            if (duties == "") { return "" }
+            foreach (part in duties.Split(" ")) {
+                if (part.StartsWith(pin + "=")) { return part.Substring(("" + pin).Length + 1) }
+            }
+            return ""
+        }
 
         /// The pins of a GPIO port: IPinDevice.Pins(), else 0..Lines-1 (Gpio.Port), else 0..31.
         public List<int> Pins() {
@@ -863,12 +874,14 @@ namespace Spark.Services {
 
         // ---- the devices of a program's own drivers (the device host: DeviceHost.Report of the package devices) ----
 
-        /// The levels of a GPIO port as a packet says them (`#5`): -1 when the data is not that.
+        /// The levels of a GPIO port as a packet says them (`#5`; with software PWM the duties of its lines follow: `#5 2=25%`): -1 when the data is not that.
         public static defined int LevelsOf(any data) {
-            if (data == undefined || data.length < 2 || data.length > 20 || (data[0] & 255) != 35) { return -1 }
+            if (data == undefined || data.length < 2 || (data[0] & 255) != 35) { return -1 }
             var v = 0
             for (var i = 1; i < data.length; i = i + 1) {
                 var c = data[i] & 255
+                if (c == 32 && i > 1) { return v }
+                if (i > 19) { return -1 }
                 if (c < 48 || c > 57) { return -1 }
                 v = v * 10 + (c - 48)
             }
@@ -878,7 +891,7 @@ namespace Spark.Services {
         /// A program spark runs says what happened on a device of its own drivers (`gpio:sim`: the simulated GPIO chip lives in the program, not in
         /// spark): the packet trace gets it, and the device list shows it at the device of that identifier - spark's own (the port `sim` of the
         /// package drivers; it is not read while the program reports) or, when spark has none, one that stands in for the program's until it ends.
-        /// The levels of a GPIO port come as the text `#levels` (bit n = line n).
+        /// The levels of a GPIO port come as the text `#levels` (bit n = line n), after them the duties of the lines with PWM.
         public undefined Report(string identifier, bool sent, any data) {
             if (identifier == undefined || identifier == "" || data == undefined) { return }
             var s = this.Find(identifier)
@@ -892,6 +905,9 @@ namespace Spark.Services {
             if (levels >= 0 && (s.Gpio || s.DriverName == "gpio")) {
                 s.Gpio = true
                 s.Levels = levels
+                var text = IO.Utf8.GetString(data)
+                var blank = text.IndexOf(" ")
+                s.Duties = blank < 0 ? "" : text.Substring(blank)
             }
             this.Capture(s, sent, data)
         }
@@ -923,7 +939,10 @@ namespace Spark.Services {
                 if (!s.Reported) { continue }
                 s.Reported = false
                 s.ReadAt = 0
-                if (s.Gpio) { s.Levels = -1 }
+                if (s.Gpio) {
+                    s.Levels = -1
+                    s.Duties = ""
+                }
             }
             foreach (name in this.reportedDrivers) { this.RemoveDriver(name) }
             this.reportedDrivers.Clear()

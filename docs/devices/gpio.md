@@ -34,8 +34,47 @@ button.Poll()                                              // hands every waitin
   reports a write of several lines once. A native program is not shown (it has no device host).
 * Errors are `Gpio.GpioException` (with a `Code`): `NotFoundException` (3: no such chip or line), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `gpio`) and `UnsupportedException` (6).
   Bad use (reading a pin that is not set up, writing an input, taking edges of an output) is code 1.
-* There is no PWM yet; the plan is [software PWM](../spec/GPIO_PWM.md).
-* On the ESP8266 outputs have worked on a board (December 2026); inputs, pulls and edges have not been tried there. Not tried on hardware yet: the Linux and ESP32 backends, which are written against the documented interfaces; the ESP32 file compiles against a stand-in of `driver/gpio.h`, the Linux one against the kernel headers.
+* An output can be dimmed: [software PWM](#software-pwm) on every line.
+* On the ESP8266 outputs have worked on a board (December 2026); inputs, pulls and edges have not been tried there. Not tried on hardware yet: the Linux and ESP32 backends, which are written against the documented interfaces, and the PWM on any of them; the ESP32 file compiles against a stand-in of `driver/gpio.h`, the Linux one against the kernel headers.
+
+## Software PWM
+
+`Pwm()` makes a line an output that switches so fast that only the share of the time it is high matters: the brightness of an LED, the speed of a fan. It works on
+every line that can be an output, with any mix of frequencies, because the program makes the edges and not a unit of the chip. An LED that fades in and out:
+
+```fire
+#import "gpio"
+
+var led = new Gpio.Pin("sim", 17).Pwm()                 // on a board: new Gpio.Pin(17).Pwm()
+for (var round = 0; round < 2; round = round + 1) {
+    for (var step = 0; step <= 255; step = step + 5) {
+        led.Value = step                                // an int: a step of 0 to 255
+        Sleep(10ms)
+    }
+    for (var share = 1.0; share > 0; share = share - 0.02) {
+        led.Value = share                               // a float: the share itself
+        Sleep(10ms)
+    }
+}
+led.Value = 0
+```
+
+* **`Value` goes by the type of what it gets**: a `float` is the share (0.0 to 1.0), an `int` a step of the range (0 to 255, or what `Pwm(range: 100)` says), `true` and `false`
+  are 100 % and 0. **So `Value = 1` is 1/255 and `Value = 1.0` is full on.** `Duty` is the share in any case (`Duty = 1` is full on) and can be read. What is outside is cut to the
+  range; `NaN`, `undefined`, a value with a unit and anything else are an `ArgumentException`.
+* A new value counts from the next period on, so no pulse is cut; 0 and 100 % are constant levels and cost nothing. `Pwm()` starts at 0. `Write(bool)` is 100 % or 0, `Read()` the level at this moment, `Toggle()` an error
+  (code 1). `Input()`, `Output()` and `Close()` end the PWM, and the line is low first. `IsPwm` and `Range` tell what the pin is.
+* **The frequency** that counts is the nearest one that is set: of the pin (`Pwm(50Hz)`, `led.Frequency = 50Hz`), of the chip (`Gpio.Pwm.SetFrequency("gpiochip0", 100Hz)`, `port.PwmFrequency` of a `Gpio.Port`) or of the
+  program (`Gpio.Pwm.Frequency`, 200 Hz at the start). Setting one changes the running pins that depend on it, `undefined` takes it back. 1 Hz to 1000 Hz on Linux, to 5000 Hz on the ESP chips and
+  the simulated one; outside an `ArgumentException`. Write `1000Hz`: `1kHz` is another unit than `Hz` here (only a program that imports `circuits`, which declares the prefixes, can write it).
+* **What makes the edges**: on Linux one thread for all pins (with real-time priority where the user may have it); on the ESP8266 the hardware timer FRC1; on the ESP32 one `gptimer` of its own (the component `esp_driver_gptimer`;
+  with `CONFIG_GPTIMER_ISR_IRAM_SAFE` - `CONFIG_GPTIMER_ISR_CACHE_SAFE` in newer versions - set also `CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM`, else `Pwm()` is an `UnsupportedException`). A program without PWM has none of it.
+* **Precision**: on Linux an edge is late by what the system needs to wake the thread, some ten microseconds and under load milliseconds. LEDs, fans and heaters do not mind; a servo can twitch. A step of 1/255 at 200 Hz is
+  20 µs: a lower frequency makes small values even.
+* **The end**: the lines go low when the program ends, also after an exception and (Linux) at Ctrl+C and `kill`, unless the program handles that signal itself. After `kill -9`, a crash or a power cut they stay as they were: a heater
+  or a motor needs a protection of its own.
+* **The simulated chip** has no thread: level and edges are computed from the clock when the program looks, so the times of the edges are exact. `Gpio.Sim.Duty(line)` and `Gpio.Sim.Frequency(line)` say what the program set, also through a wire
+  (`undefined`: no PWM on the line) - a test does not have to measure. In spark the Devices panel shows the duty behind the box of the line; the program reports it when it changes, not every edge.
 
 ## On the PC: the simulated chip
 

@@ -31,6 +31,8 @@ namespace SparkApp {
         public bool Gpio = false
         public List<int> Pins
         public defined int Levels = -1
+        // ... and the duties of those with software PWM (DeviceSlot.DutyOf)
+        public string Duties = ""
 
         construct(string kind = "device", string identifier = "", string text = "") {
             this.Kind = kind
@@ -45,7 +47,8 @@ namespace SparkApp {
     // default device. A simulated device (the loopback device, a `...sim` device) has a second line with its state: "No Messages", its last message (the
     // text when every byte is printable, else the bytes in hex; cut with an ellipsis at the edge) or - a GPIO port - the levels of its pins as boxes of
     // one width (8 pixels: whole device pixels at every usual UI scale), grey for 0 and wine red for 1, each in two shades that take turns from pin to
-    // pin, with the number of a pin before the first, before every pin that does not follow the one before and before every 8th. The second line
+    // pin, with the number of a pin before the first, before every pin that does not follow the one before and before every 8th; a pin with software PWM has
+    // its number, too, and its duty as a percentage behind its box (red unless that is 0). The second line
     // belongs to its device: a click on it chooses the device.
     class DeviceView : UI.ListBox {
         public List<DeviceRow> Entries
@@ -194,9 +197,13 @@ namespace SparkApp {
             var run = 0
             var before = 0
             var pins = row.Pins
+            // (the pin before had a duty behind its box: this one begins a new group)
+            var apart = false
             for (var k = 0; k < pins.Count; k = k + 1) {
                 var pin = pins[k]
-                var label = k == 0 || pin != pins[k - 1] + 1 || run == 8
+                var duty = Spark.Services.DeviceSlot.DutyOf(row.Duties, pin)
+                var label = k == 0 || pin != pins[k - 1] + 1 || run == 8 || apart || duty != ""
+                apart = duty != ""
                 var room = right - (k < pins.Count - 1 ? dotsW : 0)
                 if (label) {
                     run = 0
@@ -221,6 +228,15 @@ namespace SparkApp {
                 root.Renderer.FillRect(bx, by, bw, bh, brushes[before])
                 bx = bx + bw
                 run = run + 1
+                if (duty != "") {
+                    var dw = this.TextWidth(root, duty)
+                    if (bx + 4 + dw > room) {
+                        this.DrawString(root, bx + 2, ty, "…", text)
+                        return
+                    }
+                    this.DrawString(root, bx + 4, ty, duty, text)
+                    bx = bx + 4 + dw
+                }
             }
         }
 
@@ -244,7 +260,8 @@ namespace SparkApp {
                 var parts = new List<string>()
                 foreach (pin in row.Pins) {
                     var level = row.Levels < 0 ? "?" : ((pin >= 0 && pin < 63 && ((row.Levels >> pin) & 1) == 1) ? "1" : "0")
-                    parts.Add(pin + "=" + level)
+                    var duty = Spark.Services.DeviceSlot.DutyOf(row.Duties, pin)
+                    parts.Add(pin + "=" + (duty == "" ? level : duty))
                 }
                 return I18n.Format("spark", "devices.tip.pins", "list", ", ".Join(parts))
             }
@@ -823,6 +840,7 @@ namespace SparkApp {
                         if (s.Gpio) {
                             state.Pins = s.Pins()
                             state.Levels = s.Levels
+                            state.Duties = s.Duties
                         } else if (s.HasMessage) {
                             state.HasMessage = true
                             state.Sent = s.LastSent

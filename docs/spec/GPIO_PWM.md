@@ -1,7 +1,7 @@
-# Software PWM for the package `gpio` (concept)
+# Software PWM for the package `gpio`
 
-**Status: decided on 24 December 2026, being built.** The owner's request and answers are in [DECISIONS](../DECISIONS.md)
-("SoftPWM im Paket `gpio`"). What the package does today: [GPIO](../devices/gpio.md).
+**Status: decided and built on 24 December 2026; not tried on hardware yet** (no board, no Raspberry Pi: section 7 says what was tested and how). The owner's request and answers are in [DECISIONS](../DECISIONS.md)
+("SoftPWM im Paket `gpio`"). How to use it: [GPIO](../devices/gpio.md#software-pwm).
 
 ```fire
 #import "gpio"
@@ -49,7 +49,8 @@ The nearest one that is set counts:
 
 Setting one of them works at once for the running pins that depend on it (from their next period); the duty stays. `undefined` takes a setting back.
 200 Hz is above what the eye sees as flicker and cheap enough for a dozen lines. The type is `float:Hz`, so a number without a unit is refused. `1kHz`
-is another dimension than `Hz` today (measured: `1kHz:Hz` gives `1Hz` and `TC053`), so the package would declare `Hz` with its prefixes, or people write `1000Hz`.
+is another dimension than `Hz` today (measured: `1kHz:Hz` gives `1Hz` and `TC053`), so people write `1000Hz`. The package does not declare `Hz` with its prefixes: a unit
+that two imports declare is an error (E3000), and `circuits`, which imports `gpio`, declares it. With `circuits` imported `2kHz` works here, too.
 
 ## 4. How it works
 
@@ -62,9 +63,9 @@ computes, waits or paints.
 
 | Platform | What drives the scheduler |
 |---|---|
-| Linux | one thread that sleeps until an absolute time (`clock_nanosleep`), with real-time priority where the user may have it, else the normal one |
-| ESP32 | one hardware timer (`gptimer`), the edges are set in its interrupt |
-| ESP8266 | the hardware timer FRC1, likewise (whether the SDK leaves it free has to be checked first) |
+| Linux | one thread that sleeps until the next edge is due (`pselect` on an `eventfd`, so a new value or a signal wakes it; the due times are absolute and do not drift), with real-time priority where the user may have it, else the normal one |
+| ESP32 | one hardware timer (`gptimer`) of its own, the edges are set in its interrupt |
+| ESP8266 | the hardware timer FRC1, likewise (free in ESP8266_RTOS_SDK v3.4: only its infrared transmitter uses it; `fire_gpio_esp8266.h` has the sources) |
 | `sim` | no thread: level and edges are computed from the clock when somebody asks |
 | Windows, macOS, DOS | there are no chips but `sim` |
 
@@ -78,16 +79,26 @@ motor needs a protection of its own in any case.
 
 - On **Linux** the edges come late by what the system needs to wake the thread: usually some ten microseconds, under load milliseconds. LEDs, fans, heating
   and motors with a driver do not mind; a **servo** can twitch, and exact pulses are out of reach.
-- The proposed limits are 1 Hz to 1 kHz on Linux and to 5 kHz on the ESP chips; outside, an `ArgumentException`. These numbers are estimates and get
-  corrected by measuring on a real board. Of the GPIO backends only the one of the ESP8266 has run on a board so far, and only its outputs.
+- The limits are 1 Hz to 1 kHz on Linux and to 5 kHz on the ESP chips; outside, an `ArgumentException`. These numbers are estimates and get
+  corrected by measuring on a real board. A program or chip frequency above 1 kHz is refused while a running PWM line of Linux would have to follow it. Of the GPIO backends only the one of the ESP8266 has run on a board so far, and only its outputs.
 - At 200 Hz a step of 1/255 is 20 µs: on Linux very small values get uneven. A lower frequency makes them better.
 
 **Hardware PWM later:** the interface leaves room for it (`Pwm(..., hardware: true)`, an exception where the line has none). It would help servos. Not part of this concept.
 
-## 6. Steps
+## 6. The parts
 
-1. `Value`, `Duty`, the frequencies and the simulated chip, with tests in the VM and natively: everything that can be tested here.
-2. The Linux thread, tested against a stand-in for the lines; the measurement on a Raspberry Pi.
-3. ESP32 and ESP8266: compiled against the SDKs, tried on a board by the owner.
-4. The duty in spark's Devices panel.
-5. Documentation: [GPIO](../devices/gpio.md), an example that fades an LED.
+- `packages/gpio/native/fire_gpio_pwm.h`: the scheduler, without a platform (the order of the edges, shifted periods, new values, late edges).
+- `fire_gpio_pwm_linux.h` (the thread), the end of `fire_gpio_esp8266.h` and of `fire_gpio_esp32.h` (the timers), `fire_bridge_gpio.h` (the frequencies, the
+  simulated chip), `gpio.fire` (`Gpio.Pwm`, `Pin.Pwm`, `Value`, `Duty`, `Frequency`).
+- A late edge does not move the periods after it. A pulse that would be over before it can begin keeps its length; a pin that is late by a whole period begins
+  anew, nothing is made up for.
+
+## 7. What was tested
+
+- The scheduler with a clock and lines of the test, and the thread with lines of the test while pins are changed, stopped and freed, with the address and the
+  thread sanitizer; low lines after `exit`, SIGTERM and SIGINT: `tests/linkage/gpio-pwm`.
+- The language side and the simulated chip in the VM and natively: `tests/cases/native/5760` to `5763`. The Devices panel: `tools/spark/services/testing/devices_tests.fire`
+  and `tools/spark/app/testing/devices_tests.fire`.
+- The ESP8266 part was compiled (syntax only, with the compiler of a PC) against the headers of ESP8266_RTOS_SDK v3.4, the ESP32 part against the `gptimer` header of ESP-IDF 5.0, 5.5 and 6.0
+  and stand-ins for the rest. **Neither has been built for its chip or run.**
+- **Still to do on hardware**: how late the edges are on a Raspberry Pi, the limits of 1 kHz and 5 kHz, the load of the interrupt on an ESP8266 beside WiFi.
