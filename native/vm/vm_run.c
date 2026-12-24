@@ -2280,6 +2280,7 @@ static void vmRun(Vm* vm, int32_t base) {
             lamCaps(l)[ncaps] = VM_PTRV(p);
             if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams) l->ptypes = p->paramTypes;   /* (CheckLambdaTypes - TYPING phase 4) */
             else if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams + 1 && p->paramSigs) { l->ptypes = p->paramTypes; l->psigs = p->paramSigs; }   /* (with its full signature) */
+            l->refs = p->refMask;
             lamSetOn(l, on);
             if (vm->pendingTArgsFor == 2) { l->targs = vm->pendingTArgs; vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; }
             if (ncaps) lamOwnStore(l, &fr->scope->temp);
@@ -2325,6 +2326,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 snprintf(text, sizeof text, "Call of a value of type %s which is not a lambda.", kindName(callee));
                 r = fireError("ArgumentException", text);
                 if (g_unwind.active) goto unwind;
+                vm->copyMask = 0;
                 sp -= argc + 1;   /* (resumed: the call gives the value of resume()) */
                 PUSH(r);
                 break;
@@ -2345,7 +2347,11 @@ static void vmRun(Vm* vm, int32_t base) {
                 vmLamEnter(vm, l);
                 if (g_unwind.active) goto unwind;
             } else {
-                Value r = callLamU(callee, (int)argc, sp - argc, &fr->scope->temp);
+                uint32_t at = 0, i;   /* (addresses: a lambda without `ref` there gets the value - callLamRefs) */
+                Value r;
+                for (i = 0; i < argc && i < 16; i++) if (((vm->copyMask >> (4 * i)) & 15u) == 3) { at |= 1u << i; vm->copyMask &= ~((uint64_t)15 << (4 * i)); }
+                r = callLamRefs(callee, (int)argc, sp - argc, at, &fr->scope->temp);
+                vm->copyMask = 0;   /* (a lambda that ran elsewhere did not use it: it is not for the next call) */
                 vm->sp -= argc + 1;
                 CHECK();
                 vm->stack[vm->sp++] = r;
@@ -2543,6 +2549,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 /* the built-in ownership methods of every object, ToString() of every object (DECISIONS D14) */
                 const char* nm = !strncmp(name, "try", 3) ? name + 3 : name;
                 int ownId;
+                uint64_t addresses = vm->copyMask & (vm->copyMask >> 1) & ~(vm->copyMask >> 2) & ~(vm->copyMask >> 3) & UINT64_C(0x1111111111111111);   /* (each 3: an address) */
                 vm->copyMask = 0;   /* (built-in: see above) */
                 ownId = !strcmp(nm, "TakeLocal") ? OM_TakeLocal : !strcmp(nm, "TakeUpwards") ? OM_TakeUpwards : !strcmp(nm, "TakeGlobal") ? OM_TakeGlobal : !strcmp(nm, "TakeTo") ? OM_TakeTo : -1;
                 Value* a = sp - argc;
@@ -2571,6 +2578,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         sp[-(int)argc - 1] = objFields(asObj(recv))[fidx];
                         if (isRef(sp[-(int)argc - 1])) holdTemp(sp[-(int)argc - 1], &fr->scope->temp);
                         lamArgc = argc;
+                        vm->copyMask = addresses * 3;
                         goto callLambdaValue;
                     }
                 }
@@ -3504,6 +3512,7 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         continue;
     unwind:
+        vm->copyMask = 0;
         if (!vmUnwind(vm, base)) return;
         RELOAD();
     }

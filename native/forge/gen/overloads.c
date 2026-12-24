@@ -207,9 +207,10 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
 static const char* fgLamResultDesc(FgGen* g, const char* d) {
     FcBuf b = {0};
     const FcRtClass* r;
-    if (!d || d[0] != 'c' || d[1] != ':') return d ? d : "";
+    const char* name = d && d[0] == '&' ? d + 1 : d;   /* (a `ref` parameter: "&c:Dog", with the classes it derives from as well) */
+    if (!d || name[0] != 'c' || name[1] != ':') return d ? d : "";
     fcBufStr(&b, d);
-    for (r = fgClassOf(g, d + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+    for (r = fgClassOf(g, name + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
     return fcBufDone(g->c, &b);
 }
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx) {
@@ -229,6 +230,7 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
             const char* alt = fcStrN(g->c, a, (size_t)(ae - a));
             const FcRtClass* r;
             if (a != s) fcBufChar(&b, ',');
+            if (alt[0] == '&' && alt[1] == 't') { fcBufChar(&b, '&'); alt++; }
             if (alt[0] == 't' && alt[1] == ':' && tparam) tparam(ctx, alt, &b);
             else {
                 fcBufStr(&b, alt);

@@ -178,6 +178,8 @@ typedef struct FcTC {
     bool bodySpecialized;         /* in a typed specialization (`Put<int>(..)`, SPEC 5.8.1): the type parameters of the class are the types it names */
     FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
     FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
+    bool refLoose;                /* (the choice of an overload for a lambda literal: a `ref` parameter without a type fits - LambdaRefFits) */
+    FcDict* fieldNames;           /* the names of the fields and properties of all classes (MayPassRefs) */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
     FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
     /* the choice of an overload by full types (StaticScore, SPEC 5.4.3) */
@@ -618,6 +620,19 @@ static bool LambdaParamTakes(FcTC* t, const FcST* want, const FcST* have, int po
             S_(t, have)));
     return TypeFitsAt(t, want, have, pos, depth, why);
 }
+/* A `ref` parameter of a lambda beside that of its target: both read and write the variable of the caller, so the types are the same - as for a method's
+ * `ref` parameter and the variable it gets (TC002) and for the implementation of an interface's method (TC041). `any` is a type of its own here too: a lambda
+ * `(ref any x)` may store everything into the `int` of a `lambda<ref int>`. */
+static bool LambdaRefFits(FcTC* t, const FcST* want, const FcST* have, int depth, const char** why) {
+    bool wantAny = want == NULL || (stIsDynamic(want) && want->typeParam == NULL), haveAny = have == NULL || (stIsDynamic(have) && have->typeParam == NULL);
+    if (t->refLoose && (wantAny || haveAny)) return true;
+    if ((want && want->silent) || (have && have->silent)) return true;
+    if (wantAny != haveAny && !(wantAny ? have : want)->typeParam) return RelNo(why, NULL);
+    return SameTypeArg(t, have, want, depth, why);
+}
+static const char* LambdaRefText(FcTC* t, const FcST* lambda, int i) {
+    return TF(t, "%s%s", ((lambda->refs >> i) & 1u) ? "ref " : "", S_(t, (const FcST*)lambda->params->items[i]));
+}
 static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why) {
     int i;
     if (v == NULL || w == NULL || depth > 32) return true;
@@ -684,6 +699,14 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
                     const FcST* vp = (const FcST*)v->params->items[i];
                     const FcST* wp = (const FcST*)w->params->items[i];
                     const char* inner = NULL;
+                    if (i < 32 && (((v->refs | w->refs) >> i) & 1u)) {
+                        if (((v->refs ^ w->refs) >> i) & 1u)
+                            return RelNo(why, TF(t, "parameter %d is '%s', the target's '%s' - 'ref' stands on both sides or on none", i + 1, LambdaRefText(t, v, i), LambdaRefText(t, w, i)));
+                        if (!LambdaRefFits(t, wp, vp, depth + 1, &inner))
+                            return RelNo(why, TF(t, "parameter %d is '%s', the target's '%s' - a 'ref' parameter has the same type on both sides: the lambda reads and writes the variable%s",
+                                i + 1, LambdaRefText(t, v, i), LambdaRefText(t, w, i), inner ? TF(t, " (%s)", inner) : ""));
+                        continue;
+                    }
                     if (!LambdaParamTakes(t, wp, vp, REL_ELEMENT, depth + 1, &inner))
                         return RelNo(why, TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with (lambda types are '<in P..., out R>')%s",
                             i + 1, S_(t, vp), S_(t, wp), inner && !(vp->kind == STK_Class && wp->kind == STK_Class) ? TF(t, " (%s)", inner) : ""));
@@ -733,6 +756,20 @@ static bool LambdaProven(FcTC* t, const FcST* value, const FcST* target) {
  * Nachtrag 21.12.2026 (6), points 3 and 6). A parameter type that is not known in the code around (`any` not declared, a type parameter of another
  * class or method) is left unchecked (NULL), as for a lambda parameter without a type. */
 static const char* TypeParamRef(FcTC* t, const char* name);
+/* a parameter type of a lambda signature made here, with its `ref` (NULL and `ref`: a type that is not known, the marker) */
+static FcTypeRef* SigParamRef(FcTC* t, FcTypeRef* p, bool byRef) {
+    if (!byRef) return p;
+    if (p == NULL) {
+        p = (FcTypeRef*)fcAlloc(TC_, sizeof *p);
+        p->baseName = FC_INFERRED_MARKER; p->bitWidth = FC_NULL_INT; p->namespaces = fcListNew(TC_);
+    } else p = fcTrCopy(TC_, p);
+    p->byRef = true;
+    return p;
+}
+static const char* SigParamName(FcTC* t, const FcTypeRef* p) {
+    const char* name = p && p->baseName && !fcTrIsInferred(p) ? p->baseName : "any";
+    return p && p->byRef ? fcFmt(TC_, "ref %s", name) : name;
+}
 static FcTypeRef* StTypeRef(FcTC* t, const FcST* s, int depth) {
     FcTypeRef* r;
     int rank = 0;
@@ -756,7 +793,8 @@ static FcTypeRef* StTypeRef(FcTC* t, const FcST* s, int depth) {
             sig->paramTypeNames = fcListNew(TC_); sig->paramTypes = fcListNew(TC_); sig->selectorKind = "member"; sig->namespaces = r->namespaces;
             for (i = 0; i < n; i++) {
                 FcTypeRef* p = s->params ? StTypeRef(t, (const FcST*)s->params->items[i], depth + 1) : NULL;
-                fcListAdd(TC_, sig->paramTypeNames, (void*)(p && p->baseName ? p->baseName : "any"));
+                p = SigParamRef(t, p, i < 32 && ((s->refs >> i) & 1u));
+                fcListAdd(TC_, sig->paramTypeNames, (void*)SigParamName(t, p));
                 fcListAdd(TC_, sig->paramTypes, p);
             }
             r->baseName = "lambda";
@@ -2028,6 +2066,7 @@ static const FcST* FromName(FcTC* t, const char* name, FcDict* map) {
 static const FcST* SignatureName(FcTC* t, const char* name, const FcLambdaSignature* signature, FcDict* map);
 static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map);
 static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, FcDict* map) {
+    unsigned refs = 0;
     FcList* ps;
     int i;
     if (signature == NULL) return stLambdaOf(TC_, 0, NULL, NULL);
@@ -2044,7 +2083,8 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
     }
     ps = fcListNew(TC_);   /* (a lambda type knows no `defined`: a parameter of `T` = `defined int` is an int that is defined) */
     for (i = 0; i < signature->paramTypeNames->count; i++) {
-        const char* name = (const char*)signature->paramTypeNames->items[i];
+        const char* written = (const char*)signature->paramTypeNames->items[i];
+        const char* name = fcStartsWith(written, "ref ") ? written + 4 : written;
         const FcTypeRef* ref = signature->paramTypes && i < signature->paramTypes->count ? (const FcTypeRef*)signature->paramTypes->items[i] : NULL;
         const FcST* param;
         if (ref != NULL) param = SignatureParam(t, ref, map);
@@ -2053,6 +2093,7 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
             /* `lambda<byte>`: a byte, as the parameter `(byte b)` is (raw, unitless) - not any int */
             if (streq0(name, "byte") && !(map && fcDictHas(map, name))) { FcST* r = stCopy(TC_, param); r->unit = FC_UNITLESS; r->unitIsDimension = false; r->raw = true; param = r; }
         }
+        if (i < 32 && (ref != NULL ? ref->byRef : name != written)) refs |= 1u << i;
         fcListAdd(TC_, ps, (void*)stNoDa(TC_, param));
     }
     {
@@ -2060,6 +2101,7 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
         const FcST* ret = signature->returnType ? SignatureParam(t, signature->returnType, map) : signature->returnTypeName ? SignatureName(t, signature->returnTypeName, signature, map) : NULL;
         FcST* r = stCopy(TC_, stLambdaOf(TC_, signature->paramTypeNames->count, ret ? stNoDa(TC_, ret) : NULL, ps));
         r->lambdaShape = true;
+        r->refs = refs;
         return r;
     }
 }
@@ -2859,7 +2901,13 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
             if (!shaped) return p->type != NULL && p->type->lambdaSignature != NULL ? OV_ExactKind : OV_Loose;   /* (`lambda f`: every lambda) */
             if (arg->paramCount >= 0 && declared->paramCount >= 0 && arg->paramCount != declared->paramCount) return TC_NoMatch;
             if (ParamMentionsTypeParam(t, p, m)) return OV_OfParam;
-            if (!TypeFits(t, arg, declared)) return TC_NoMatch;
+            {   /* (a literal's untyped `ref x` takes its type from the overload) */
+                bool loose = t->refLoose, fits;
+                t->refLoose = t->ovExpr != NULL && t->ovExpr->kind == EK_LambdaExpr;
+                fits = TypeFits(t, arg, declared);
+                t->refLoose = loose;
+                if (!fits) return TC_NoMatch;
+            }
             /* (a lambda whose own types are not all known - `x => x > 0` - fits every lambda type of its number of parameters) */
             {
                 bool guess = false;
@@ -3143,8 +3191,9 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
             s->paramTypes = fcListNew(TC_);
             for (i = 0; i < type->paramCount; i++) {
                 FcTypeRef* p = type->params && i < type->params->count ? TypeArgRefOf(t, (const FcST*)type->params->items[i], depth + 1) : NULL;
+                p = SigParamRef(t, p, i < 32 && ((type->refs >> i) & 1u));
                 fcListAdd(TC_, s->paramTypes, p);
-                fcListAdd(TC_, s->paramTypeNames, (void*)(p ? p->baseName : "any"));
+                fcListAdd(TC_, s->paramTypeNames, (void*)SigParamName(t, p));
             }
             if (type->ret) {
                 s->returnType = type->ret->kind == STK_Undefined ? fcTcTypeRef(t, "undefined", FC_NULL_INT) : TypeArgRefOf(t, type->ret, depth + 1);
@@ -3216,6 +3265,14 @@ static bool TypeMentions(const FcTypeRef* type, FcDict* map, int depth) {
         for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) if (TypeMentions((const FcTypeRef*)type->lambdaSignature->paramTypes->items[i], map, depth + 1)) return true;
     return false;
 }
+/* An argument of a `ref` parameter: the called code reads and writes the variable itself, nothing is converted - a value of type `any` is checked when the call starts */
+static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, FcExpr* ae, const char* parameter, const char* what, const char* who) {
+    if (given->pin != NULL) PinFlip(t, given->pin);   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
+    if (declared == NULL || stIsDynamic(declared) || stIsDynamic(given) || given->kind == STK_Undefined) return;
+    if (declared->kind != given->kind && declared->kind != STK_Class && declared->kind != STK_Object && declared->kind != STK_Lambda)
+        ReportError(t, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to %s: it must have the type '%s' - the %s reads and writes the variable itself", stStr(TC_, given), parameter, stStr(TC_, declared), who), ae->line);
+    else CheckAssignable(t, stIsNumber(declared) && declared->unit == NULL && given->unit != NULL ? stWithUnit(TC_, given, NULL, false) : given, declared, ae->line, what, TC_ArgumentCode, ae);
+}
 /* CheckArguments: parameters may hold NULL (an argument without a parameter) */
 static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* argExprs, const char* callee, FcDict* map) {
     int i;
@@ -3225,16 +3282,8 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         const FcST* got;
         FcExpr* ae = (FcExpr*)argExprs->items[i];
         if (parameter && parameter->byRef) {   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
-            const FcST* given = (const FcST*)args->items[i];
-            if (given->pin != NULL) PinFlip(t, given->pin);
-            /* (the method reads and writes the variable itself: nothing is converted - a value of type `any` is checked by the called method) */
             declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
-            if (declared && !stIsDynamic(declared) && !stIsDynamic(given) && given->kind != STK_Undefined) {
-                if (declared->kind != given->kind && declared->kind != STK_Class && declared->kind != STK_Object && declared->kind != STK_Lambda)
-                    ReportError(t, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to the 'ref' parameter '%s' of '%s': it must have the type '%s' - the method reads and writes the variable itself",
-                        stStr(TC_, given), parameter->name, callee, stStr(TC_, declared)), ae->line);
-                else CheckAssignable(t, stIsNumber(declared) && declared->unit == NULL && given->unit != NULL ? stWithUnit(TC_, given, NULL, false) : given, declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
-            }
+            CheckRefArgument(t, (const FcST*)args->items[i], declared, ae, TF(t, "the 'ref' parameter '%s' of '%s'", parameter->name, callee), TF(t, "parameter '%s' of '%s'", parameter->name, callee), "method");
         }
         if (!parameter || parameter->byRef) continue;
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;

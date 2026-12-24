@@ -34,6 +34,11 @@ nativ, mit den Regeln eines Parameters `defined int p[]`. Dabei festgelegt: nur 
 einem Typargument (`List<List<T>> l`) steht, wird zur Laufzeit geprüft und verlangt für ein `any` die Umwandlung (`TC002`); ein direkter Aufruf, bei dem kein Parameter
 `T` zeigt, sagt es ebenfalls (`TC002`). Was bleibt, steht dort mit dem Grund: für diese Fälle gibt es die Auskunft nicht.
 
+**Umgesetzt: Lambda-Typen mit `ref`-Parametern** (24.12.2026, [SPEC 4.3](spec/SPEC.md#43-lambda-types-with-a-signature)): `undefined lambda<ref int> f = (ref int x) => { x++ }`, der Aufruf
+`f(i)` ohne `ref`, dazu Methodenreferenzen auf Methoden mit `ref`-Parametern, VM und nativ. Dabei festgelegt (vorsichtig, vom Besitzer noch nicht bestätigt): `ref` steht auf beiden
+Seiten mit demselben Typ, auch `ref any` und `ref int` passen nicht zueinander; ein Lambda ohne Typen schreibt `ref` (`(ref x) => ...`), sonst `TC002`. Eine
+Methodenreferenz ruft nativ jetzt überall genau ihre Überladung, auch auf einem fire-Thread und neben Reflection (Roadmap 4.2).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die

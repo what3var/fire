@@ -44,6 +44,33 @@ static const char* fcCalleeName(FcExpr* callee) {
     if (callee->kind == EK_MemberExpr) return ((FcMemberExpr*)callee)->name;
     return NULL;
 }
+/* Which arguments a call may pass by `ref` to a lambda (bit i): the callee is a variable, a field, any value - and some lambda or lambda type of the program
+ * with as many parameters has a `ref` one (its type may be known only later: this is asked before the code is checked) */
+static unsigned MayPassRefs(FcTC* t, FcCallExpr* call) {
+    int argc = call->args->count, i;
+    const char* name = fcCalleeName(call->callee);
+    unsigned refs = argc > 16 ? 0xFFFFFFFFu : TC_->lambdaRefs[argc];
+    if (refs == 0) return 0;
+    for (i = 0; i <= 16 && TC_->lambdaRefs[i] == 0; i++) { }
+    if (i > 16) return 0;
+    if (name == NULL) return refs;
+    if (call->callee->kind == EK_IdentifierExpr) {
+        const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(t->refs, call->callee);
+        if (r != NULL && (r->kind == RR_Local || r->kind == RR_Global)) return refs;
+    }
+    if (t->fieldNames == NULL) {
+        t->fieldNames = fcDictNew(TC_, FC_KEY_STR);
+        FC_DICT_EACH(t->classes, e) {
+            FcList* members = ((FcClassDecl*)e->value)->members;
+            for (i = 0; i < members->count; i++) {
+                FcStmt* m = (FcStmt*)members->items[i];
+                if (m->kind == SK_FieldDecl) fcSetAdd(t->fieldNames, ((FcFieldDecl*)m)->name);
+                else if (m->kind == SK_PropertyDecl) fcSetAdd(t->fieldNames, ((FcPropertyDecl*)m)->name);
+            }
+        }
+    }
+    return fcDictHas(t->fieldNames, name) ? refs : 0;
+}
 /* the names a node assigns: `x = ...` (not the binding of a pattern), `x++`, `x` passed to a method of that name with a 'ref' parameter */
 static void fcAssignedNames(FcTC* t, FcExpr* e, void (*found)(FcAssignScan*, const char*), FcAssignScan* a) {
     const char* callee;
@@ -53,6 +80,11 @@ static void fcAssignedNames(FcTC* t, FcExpr* e, void (*found)(FcAssignScan*, con
     else if (e->kind == EK_CallExpr && t->refMethods && (callee = fcCalleeName(((FcCallExpr*)e)->callee)) != NULL && fcDictHas(t->refMethods, callee)) {
         FcList* args = ((FcCallExpr*)e)->args;
         for (i = 0; i < args->count; i++) if (((FcExpr*)args->items[i])->kind == EK_IdentifierExpr) found(a, ((FcIdentifierExpr*)args->items[i])->name);
+    } else if (e->kind == EK_CallExpr) {
+        FcList* args = ((FcCallExpr*)e)->args;
+        unsigned refs = args->count > 0 ? MayPassRefs(t, (FcCallExpr*)e) : 0;
+        for (i = 0; refs != 0 && i < args->count && i < 32; i++)
+            if (((refs >> i) & 1u) && ((FcExpr*)args->items[i])->kind == EK_IdentifierExpr) found(a, ((FcIdentifierExpr*)args->items[i])->name);
     }
 }
 static void fcFoundName(FcAssignScan* a, const char* name) { if (a->into) fcSetAdd(a->into, name); else if (streq0(name, a->name)) a->found = true; }
@@ -478,7 +510,10 @@ static void CheckVarianceRef(FcTC* t, FcInterfaceDecl* id, const FcTypeRef* tr, 
     if (tr->lambdaSignature) {
         /* (a lambda type is `<in P..., out R>`: its parameters turn the position around - TYPING 3.3) */
         const FcLambdaSignature* sig = tr->lambdaSignature;
-        if (sig->paramTypes) for (k = 0; k < sig->paramTypes->count; k++) CheckVarianceRef(t, id, (const FcTypeRef*)sig->paramTypes->items[k], -polarity, where, line);
+        if (sig->paramTypes) for (k = 0; k < sig->paramTypes->count; k++) {
+            const FcTypeRef* pt = (const FcTypeRef*)sig->paramTypes->items[k];
+            CheckVarianceRef(t, id, pt, pt && pt->byRef ? 0 : -polarity, where, line);   /* (`ref`: read and written - invariant) */
+        }
         if (sig->returnType) CheckVarianceRef(t, id, sig->returnType, polarity, where, line);
         else if (sig->returnTypeName) CheckVariancePos(t, id, sig->returnTypeName, polarity, where, line);
         return;

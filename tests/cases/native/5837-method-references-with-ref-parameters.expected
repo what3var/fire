@@ -1,0 +1,15 @@
+1
+1001
+7
+qp
+14
+28
+4
+nothing: Call of a value of type Undefined which is not a lambda.
+count: Wrong number of arguments: expected 1, got 2.
+gone: Access to a destroyed object.
+8
+7
+2 3
+5
+list: A 'ref' argument 'x[i]' expects an array or a byte buffer, not Class.

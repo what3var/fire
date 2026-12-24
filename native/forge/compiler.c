@@ -2152,7 +2152,7 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
 /* What a condition says of the parameter (or the result) of a lambda type that is `T` itself, `R lambda<T> f`: the kinds a lambda may have there, as CheckLambdaTypes writes them, behind
  * \x07 the full type; "" everything. The `T` of the call is not known, so it is asked whether there is one: the parameter P of the lambda takes the values of a `T` (P is
  * `T` or wider) and what the lambda gives is one (`T` or narrower). */
-static const char* WhereLambdaKinds(FcComp* inner, const FcTypeConstraint* tc, bool result) {
+static const char* WhereLambdaKinds(FcComp* inner, const FcTypeConstraint* tc, bool result, bool byRef) {
     FcLambdaParam p;
     const FcTypeRef* ref = tc->type;
     const char* d;
@@ -2165,27 +2165,29 @@ static const char* WhereLambdaKinds(FcComp* inner, const FcTypeConstraint* tc, b
     if (ref->arrayRank == 0 && streq0(ref->baseName, "class")) return "k:class,k:array,c:,i:";
     if (ref->lambdaSignature || (ref->arrayRank == 0 && streq0(ref->baseName, "lambda"))) return "k:lambda";
     d = OverloadTypeOf(inner, &p, inner->enclosingClass);
-    if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) more = ",k:class";
+    if (byRef) more = streq0(d, "k:array") || d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e' ? "" : NULL;   /* (`ref T`: T is the lambda's type itself) */
+    else if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) more = ",k:class";
     else if (streq0(d, "k:int")) more = result ? ",k:char" : ",k:float,k:word";
     else if (streq0(d, "k:float")) more = result ? ",k:int,k:word" : "";
     else if (streq0(d, "k:word")) more = result ? ",k:int" : ",k:float";
     else if (streq0(d, "k:char")) more = result ? "" : ",k:int";
     else if (streq0(d, "k:string")) { if (result) return ""; }   /* (a `string lambda<>` takes one that gives anything: the text of it) */
     else if (d[0] != 'k' && d[0] != 'e') return "";
+    if (more == NULL) return "";
     if (d[0] == 'c' || streq0(d, "k:array")) {
         const char* sig = LambdaSigOfParam(inner, &p, inner->enclosingClass);
         if (strchr(sig, '<') || (strchr(sig, '[') && !strstr(sig, "any[") && !strstr(sig, "class["))) return fcFmt(inner->c, "%s%s\x07%s", d, more, sig);
     }
     return fcFmt(inner->c, "%s%s", d, more);
 }
-static const char* WhereLambdaTests(FcComp* inner, const FcTypeParam* tp, bool result) {
+static const char* WhereLambdaTests(FcComp* inner, const FcTypeParam* tp, bool result, bool byRef) {
     FcBuf b = {0};
     int g, k;
     fcBufStr(&b, "");
     for (g = 0; g < tp->constraintGroups->count; g++) {
         FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
         if (g) fcBufChar(&b, '|');
-        for (k = 0; k < l->count; k++) { if (k) fcBufChar(&b, '&'); fcBufStr(&b, WhereLambdaKinds(inner, (const FcTypeConstraint*)l->items[k], result)); }
+        for (k = 0; k < l->count; k++) { if (k) fcBufChar(&b, '&'); fcBufStr(&b, WhereLambdaKinds(inner, (const FcTypeConstraint*)l->items[k], result, byRef)); }
     }
     return fcBufDone(inner->c, &b);
 }
@@ -2230,7 +2232,7 @@ static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms,
                 if (result && r == NULL) { if (!streq0(ls->returnTypeName, tpName)) continue; }
                 else if (r == NULL || r->lambdaSignature || r->arrayRank > 0 || r->pointerDepth > 0 || !streq0(r->baseName, tpName)) continue;
                 fcChunkUseFeature(inner->chunk, FC_LEVEL_DefinedTypeArgs);
-                fcBufFmt(&b, "%s%c%d,%d,%s", b.len ? ";" : "", p->byRef ? 'l' : 'L', i, result ? -1 : k, WhereLambdaTests(inner, asks, result));
+                fcBufFmt(&b, "%s%c%d,%d,%s", b.len ? ";" : "", p->byRef ? 'l' : 'L', i, result ? -1 : k, WhereLambdaTests(inner, asks, result, !result && r != NULL && r->byRef));
             }
             continue;
         }
@@ -2500,10 +2502,10 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
     FcSigSelfC self;
     FcSigCtx x;
     FcBuf b = {0};
-    if (p->byRef || p->type == NULL || fcTrIsInferred(p->type) || p->type->pointerDepth > 0) return "";
+    if (p->type == NULL || fcTrIsInferred(p->type) || p->type->pointerDepth > 0) return "";
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
-    fcBufStr(&b, "");
+    fcBufStr(&b, p->byRef || p->type->byRef ? "ref " : "");
     /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, no unit; a type parameter is `$`) */
     fcSigText(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1);
     return fcBufDone(CC_, &b);
@@ -2514,6 +2516,20 @@ static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner
     p.type = type;
     p.arrayRanks = fcListNew(CC_);
     return LambdaSigOfParam(cm, &p, owner);
+}
+/* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */
+static FcList* LambdaTypesOf(FcComp* cm, FcProto* proto, FcList* parms, FcRtClass* owner) {
+    FcList* types = OverloadTypesOf(cm, parms, owner);
+    int i;
+    for (i = 0; i < parms->count; i++) {
+        FcLambdaParam value = *(FcLambdaParam*)parms->items[i];
+        if (!value.byRef) continue;
+        value.byRef = false;
+        types->items[i] = (void*)fcFmt(CC_, "&%s", OverloadTypeOf(cm, &value, owner));
+    }
+    proto->refMask = RefMaskOf(cm, parms);
+    if (proto->refMask != 0) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);   /* (an older VM does not know a lambda's `ref` parameters) */
+    return types;
 }
 /* The entries of a lambda's proto: paramTypes gets the descriptor of the result behind those of the parameters (`result`: what it gives, NULL: not known
  * before it is called; "k:undefined": it gives nothing), paramSigs the full types - one entry more than it has parameters says the VM and the generated
@@ -2792,6 +2808,11 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         p.arrayRanks = fcListNew(CC_);
         d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
         if (i) fcBufChar(&b, ';');
+        if (p.type && p.type->byRef) {   /* (`ref`: the type itself, nothing that widens into it - the lambda reads and writes the variable) */
+            any = true;
+            fcBufChar(&b, '&');
+            fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        }
         /* (a declared `any` passes every value: only a lambda parameter without a type, `any` or a type parameter takes it - DECISIONS Nachtrag 21.12.2026 (4)) */
         if (p.type && streq0(p.type->baseName, "any") && p.type->arrayRank == 0 && p.type->pointerDepth == 0 && p.type->lambdaSignature == NULL) { any = true; fcBufChar(&b, 'a'); }
         else if (d[0] == 'g') {
@@ -2801,8 +2822,9 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         } else if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
             any = true;
             fcBufStr(&b, d);
+            if (p.type->byRef) { }
             /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
-            if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
+            else if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
             /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
             else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
             else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");

@@ -160,6 +160,7 @@ static FcProto* prProtoRef(FcPfReader* r) {
         int k;
         for (k = 0; k < proto->paramTypes->count; k++) {
             const char* d = (const char*)proto->paramTypes->items[k];
+            if (d != NULL && d[0] == '&' && proto->paramCount <= 16 && k < proto->paramCount) r->c->lambdaRefs[proto->paramCount] |= 1u << k;   /* (a lambda with a `ref` parameter) */
             const char* cut = d ? strchr(d, '\x07') : NULL;
             if (!cut) continue;
             if (!proto->paramSigs) { int q; proto->paramSigs = fcListNew(r->c); for (q = 0; q < proto->paramTypes->count; q++) fcListAdd(r->c, proto->paramSigs, (void*)""); }
@@ -378,6 +379,8 @@ static FcTypeRef* prType(FcPfReader* r) {
         FcLambdaSignature* sig = (FcLambdaSignature*)fcAlloc(c, sizeof *sig);
         sig->returnTypeName = prStr(r); sig->paramTypeNames = prStrList(r); sig->isSelector = prBool(r); sig->selectorKind = prName(r); sig->isExpression = prBool(r);
         t->lambdaSignature = sig;
+        for (n = 0; n < sig->paramTypeNames->count && sig->paramTypeNames->count <= 16; n++)
+            if (fcStartsWith((const char*)sig->paramTypeNames->items[n], "ref ")) c->lambdaRefs[sig->paramTypeNames->count] |= 1u << n;
     }
     t->namespaces = prOptStrList(r);
     t->unit = prStr(r);

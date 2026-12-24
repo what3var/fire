@@ -319,7 +319,7 @@ static TnFinding TnRelation(FcTC* t, const FcST* v, const FcST* w, bool inside, 
             for (i = 0; i < v->params->count; i++) {
                 const FcST* vp = (const FcST*)v->params->items[i];
                 const FcST* wp = (const FcST*)w->params->items[i];
-                TnFinding f = TnRelation(t, wp, vp, true, NULL);
+                TnFinding f = i < 32 && ((v->refs >> i) & 1u) ? TnNone() : TnRelation(t, wp, vp, true, NULL);
                 if (f.code) return TnFound("TN06", TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with", i + 1, S_(t, vp), S_(t, wp)));
             }
         if (v->ret && w->ret && w->ret->kind != STK_Undefined) {

@@ -1,0 +1,55 @@
+class Base { public int N = 1; public undefined Add(ref int x) { x = x + this.N } }
+class D : Base {
+    public override undefined Add(ref int x) { x = x + 1000 }
+    public undefined lambda<ref int> B() { return base.Add }
+    public undefined lambda<ref int> M() { return this.Add }
+}
+class G {
+    public static undefined Set<T>(ref T x, T v) { x = v }
+    public static undefined Two<T>(ref T a, ref T b) { T c = a; a = b; b = c }
+    public static bool TryParse(string s, ref int r) { r = s.Length; return true }
+}
+class T { public static undefined Try(string w, undefined lambda<> f) { try { f() } catch (e) { print(w + ": " + e.Message) } } }
+D d = new D()
+int i = 0
+var b = d.B()
+b(i)
+print(i)
+var m = d.M()
+m(i)
+print(i)
+undefined lambda<ref int, int> set = G.Set
+set(i, 7)
+print(i)
+string p = "p"
+string q = "q"
+undefined lambda<ref string, ref string> two = G.Two
+two(p, q)
+print(p + q)
+var v = (ref int x) => { x = x * 2 }
+v(i)
+print(i)
+any z = v
+z(i)
+print(i)
+bool lambda<string, ref int> parse = G.TryParse
+if (parse("four", i)) { print(i) }
+T.Try("nothing", () => { undefined lambda<ref int> n = undefined; int k = 1; n(k) })
+T.Try("count", () => { any n = v; int k = 1; n(k, k) })
+delete d
+T.Try("gone", () => { int k = 1; b(k) })
+int r[][] = new int[2][2]
+r[1][1] = 4
+v(r[1][1])
+print(r[1][1])
+int lambda<ref int, ref int, ref int> many = (ref int a, ref int b, ref int c) => { a = 1; b = 2; c = 3; return a + b + c }
+int o = 0
+print(many(o, o, i))
+print($"{o} {i}")
+undefined lambda<ref int[]> grow = (ref int a[]) => { a[0] = 5 }
+int arr[] = [1, 2]
+grow(arr)
+print(arr[0])
+List<int> li = new List<int>(); li.Add(1)
+T.Try("list", () => { v(li[0]); print(li[0]) })
+//# name: method references with ref parameters: base, generic, destroyed objects, several ref parameters

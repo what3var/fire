@@ -1,0 +1,10 @@
+class O {
+    public static T Get<T>(undefined lambda<ref T> f, T start) { T x = start; f(x); return x }
+    public static T Get2<T>(T start, undefined lambda<ref T> f) { T x = start; f(x); return x }
+}
+print(O.Get2(10, (ref int x) => { x = x + 5 }))
+print(O.Get2(10, (ref x) => { x = x + 5 }))
+print(O.Get<int>((ref int x) => { x = x + 5 }, 10))
+print(O.Get((ref int x) => { x = x + 5 }, 10))
+print(O.Get((ref float x) => { x = x + 5 }, 10))
+//# name: lambda<ref T>: T from a later argument or from the lambda

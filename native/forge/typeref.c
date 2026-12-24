@@ -208,6 +208,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
             for (i = 0; i < n; i++) {
                 const FcTypeRef* p = s->paramTypes && i < s->paramTypes->count ? (const FcTypeRef*)s->paramTypes->items[i] : NULL;
                 if (i) fcBufChar(b, ',');
+                if (p && p->byRef) fcBufStr(b, "ref ");
                 if (p) fcSigText(x, b, p, 0, rt, depth + 1);
                 else fcSigName(x, b, (const char*)s->paramTypeNames->items[i], s->namespaces, rt, depth + 1);
             }

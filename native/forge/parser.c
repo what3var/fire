@@ -246,6 +246,7 @@ static FcExpr* ParseProbe(FcParser* p);
 static bool IsUnitDeclStart(FcParser* p);
 static FcStmt* ParseUnitDecl(FcParser* p);
 static bool NextLooksLikeTypeThenName(FcParser* p);
+static bool RefTypeAhead(FcParser* p, int offset);
 static int TypeArgListEnd(FcParser* p, int offset);
 static const char* TypeArgName(const FcTypeRef* arg);
 static bool WordAt(FcParser* p, int offset, const char* word);
@@ -1986,9 +1987,12 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
 
 static FcList* ParseTypeArgRefs(FcParser* p) {
     FcList* args = L(p);
+    bool lambda = streq(Previous(p)->lexeme, "lambda");   /* (`x!lambda<ref int>`: CastLambdaSignature) */
     Expect(p, TT_Lt, "Expected '<'");
     do {
         FcTypeRef* arg;
+        FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
+        if (refWord != NULL && !lambda) Error(p, "'ref' stands only in front of a parameter: of a method, a lambda or a lambda type ('undefined lambda<ref int>')", refWord);
         if (ArgWordAhead(p, 0)) {   /* (`List<defined int>`, `List<undefined T>`) */
             FcToken* word = Advance(p);
             if (ArgWordAhead(p, 0)) Error(p, S(p, "'%s %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", word->lexeme, Peek(p)->lexeme), word);
@@ -2013,6 +2017,7 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
             arg = copyTypeRef(p, arg);
             arg->unit = S(p, "any %s", dim);
         }
+        if (refWord != NULL) { arg = copyTypeRef(p, arg); arg->byRef = true; }
         LA(p, args, arg);
     } while (Match(p, TT_Comma));
     Expect(p, TT_Gt, "Expected '>' after the type arguments");
@@ -2021,6 +2026,18 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
 
 static const char* TypeArgName(const FcTypeRef* arg) { return streq(arg->baseName, "int") && arg->bitWidth == 8 ? "byte" : arg->baseName; }
 
+/* `ref` in front of a parameter type of a lambda type: `lambda<ref int, ref List<int>>` (`lambda<ref>` is a class of that name) */
+static bool RefTypeAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    return WordAt(p, offset, "ref") && (n->type == TT_Identifier || n->type == TT_Undefined || IsTypeKeyword(n->type));
+}
+static const char* SigTypeName(FcParser* p, const FcTypeRef* type) {
+    const char* name = type->lambdaSignature ? "lambda" : streq(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned ? "byte" : type->baseName;
+    int k;
+    if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
+    for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
+    return type->byRef ? S(p, "ref %s", name) : name;
+}
 static int TypeArgListEnd(FcParser* p, int offset) {
     int depth = 0, i;
     bool expectName = true;
@@ -2064,7 +2081,7 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
-                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i))) break;   /* (`List<generic List>`, `List<defined int>`) */
+                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i) || (RefTypeAhead(p, i) && PeekAt(p, i - 1)->type != TT_Dot))) break;   /* (`List<generic List>`, `List<defined int>`) */
                 if (!(token->type == TT_Identifier || IsTypeKeyword(token->type)) || !expectName) return -1;
                 expectName = false;
                 break;
@@ -2087,6 +2104,14 @@ static int ParseArrayTypeSuffix(FcParser* p, bool allowArray) {
 
 static void SkipOptionalNestedTypeArgs(FcParser* p);
 
+static void NoteLambdaRef(FcParser* p, int index, int count) { if (count <= 16) p->ctx->lambdaRefs[count] |= 1u << index; }
+static void NoteSigRefs(FcParser* p, FcList* types) { int i; for (i = 0; i < types->count; i++) if (((FcTypeRef*)types->items[i])->byRef) NoteLambdaRef(p, i, types->count); }
+static FcList* ParseLambdaParams(FcParser* p) {
+    FcList* parms = ParseParamList(p, true);
+    int i;
+    for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) NoteLambdaRef(p, i, parms->count);
+    return parms;
+}
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName) {
     FcList* paramTypes = L(p);
     FcList* paramRefs = L(p);
@@ -2098,12 +2123,14 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
             do {
                 /* the whole type (an array, a width, type arguments, a lambda type with its own signature), and its name as before ('lambda',
                  * 'byte', 'List' of `List<int>`) - 'defined' stays no part of a signature */
+                FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
                 FcTypeRef* type = ParseTypeRefCore(p, true);
-                const char* name = type->lambdaSignature ? "lambda" : streq(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned ? "byte" : type->baseName;
-                int k;
-                if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
-                for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
-                LA(p, paramTypes, name);
+                if (refWord != NULL) {
+                    if (expression) Error(p, "An expression tree has no 'ref' parameter: it is data that is translated, no function that is called with a variable", refWord);
+                    type = copyTypeRef(p, type);
+                    type->byRef = true;
+                }
+                LA(p, paramTypes, SigTypeName(p, type));
                 LA(p, paramRefs, type);
             } while (Match(p, TT_Comma));
         }
@@ -2112,6 +2139,7 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
     sig = (FcLambdaSignature*)fcAlloc(p->ctx, sizeof *sig);
     sig->returnTypeName = returnTypeName; sig->paramTypeNames = paramTypes; sig->selectorKind = "member"; sig->isExpression = expression;
     sig->paramTypes = paramRefs; sig->namespaces = CurrentNamespaces(p);
+    NoteSigRefs(p, paramRefs);
     return sig;
 }
 
@@ -2145,17 +2173,14 @@ static FcTypeRef* ParseParenLambdaType(FcParser* p) {
 static void CastLambdaSignature(FcParser* p, FcTypeRef* t) {
     FcLambdaSignature* sig;
     FcList* names = L(p);
-    int i, k;
+    int i;
     if (!streq(t->baseName, "lambda") || t->typeArgs == NULL || t->arrayRank > 0) return;
     for (i = 0; i < t->typeArgs->count; i++) {
-        FcTypeRef* type = (FcTypeRef*)t->typeArgs->items[i];
-        const char* name = type->lambdaSignature ? "lambda" : streq(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned ? "byte" : type->baseName;
-        if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
-        for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
-        LA(p, names, name);
+        LA(p, names, SigTypeName(p, (FcTypeRef*)t->typeArgs->items[i]));
     }
     sig = (FcLambdaSignature*)fcAlloc(p->ctx, sizeof *sig);
     sig->paramTypeNames = names; sig->paramTypes = t->typeArgs; sig->selectorKind = "member"; sig->namespaces = CurrentNamespaces(p);
+    NoteSigRefs(p, t->typeArgs);
     t->lambdaSignature = sig;
     t->typeArgs = NULL;
     t->typeArgCount = 0;
@@ -4399,7 +4424,7 @@ static FcLambdaParam* ParseOneParam(FcParser* p, bool allowRef) {
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "ref")) {
         FcTokenType t = PeekAt(p, 1)->type;
         if (!(t == TT_Comma || t == TT_RParen || t == TT_Assign || t == TT_Colon || t == TT_LBracket)) {
-            if (!allowRef) Error(p, "'ref' parameters are only possible in methods and constructors", Peek(p));
+            if (!allowRef) Error(p, "'ref' parameters are only possible in methods, constructors and lambdas", Peek(p));
             Advance(p);
             byRef = true;
         }
@@ -5316,7 +5341,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
             FcExpr* inner;
             if (!noShortLambda && IsParenLambda(p)) {
                 int lambdaLine = tok->line;
-                FcList* parms = ParseParamList(p, false);
+                FcList* parms = ParseLambdaParams(p);
                 return ParseLambdaTail(p, lambdaLine, parms, NULL);
             }
             Advance(p);
@@ -5387,7 +5412,7 @@ static FcExpr* ParseLambda(FcParser* p) {
     FcList* parms;
     FcExpr* onTarget = NULL;
     Expect(p, TT_Func, "Expected 'func'");
-    parms = ParseParamList(p, false);
+    parms = ParseLambdaParams(p);
     if (Match(p, TT_On)) {
         p->suppressShortLambda = true;
         onTarget = ParsePostfix(p);
@@ -5444,7 +5469,7 @@ static FcExpr* ParseProbe(FcParser* p) {
         FcBlockStmt* body = ParseBlock(p);
         handler = mkLambda(p, line, ImplicitProbeParams(p), NULL, body, true);
     } else if (Check(p, TT_Arrow)) handler = ParseLambdaTail(p, line, ImplicitProbeParams(p), NULL);
-    else if (IsParenLambda(p)) { FcList* parms = ParseParamList(p, false); handler = ParseLambdaTail(p, line, parms, NULL); }
+    else if (IsParenLambda(p)) { FcList* parms = ParseLambdaParams(p); handler = ParseLambdaTail(p, line, parms, NULL); }
     else handler = ParseExpression(p);
     return (FcExpr*)FC_NEW(C_, FcProbeExpr, .h = {EK_ProbeExpr, line}, .target = target, .member = member, .isChanging = changing, .handler = handler);
 }

@@ -10,6 +10,9 @@ static const char* InterfaceDispatcher(FgGen* g, const char* iface, const char* 
 typedef struct FgSelector FgSelector;
 static const char* SelectorFunction(FgGen* g, const FgSelector* selector);
 static const char* SelectorSignature(FgGen* g, const FgSelector* selector);
+typedef struct FgExactCall FgExactCall;
+static const char* ExactDispatcher(FgGen* g, const FgExactCall* x);
+static const char* ExactPrototypes(FgGen* g, const FgExactCall* x);
 static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix);
 static const char* InterfaceDispatcherSignature(FgGen* g, const char* iface, const char* name, int argc);
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
@@ -459,6 +462,7 @@ static const char* Run(FgGen* g) {
         idispatchers = fgSortedIDispatch(g);
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcListAdd(g->c, dispatcherCode, (void*)InterfaceDispatcher(g, x->iface, x->name, x->argc)); }
         FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
+    FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
         targTables = TArgTables(g, true);
         isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
         for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v);\n", HelperStorage, Mangle(g, (const char*)isOfTypes->items[i]));
@@ -504,6 +508,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "\n");
 
         FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
+    FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
         fcBufStr(&sb, OverloadClassFunctions(g, true));
         fcBufStr(&sb, "\n");
 
@@ -1059,9 +1064,12 @@ static FcList* fgArgNames(FgGen* g, int argc, const char* fallback) {
     if (argc == 0 && fallback) fcListAdd(g->c, l, (void*)fallback);
     return l;
 }
-static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
-    const char* direct = CallFn(g, name, argc, "direct_");
-    const char* msg = CallFn(g, name, argc, "msg_");
+/* call_ of a method name, with the names of the three functions in front of the method's: "call_", "direct_", "msg_" (ExactDispatcher: its own) */
+static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const char* callPrefix, const char* directPrefix, const char* msgPrefix);
+static const char* ActorWrapper(FgGen* g, const char* name, int argc) { return ActorWrapperOf(g, name, argc, "call_", "direct_", "msg_"); }
+static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const char* callPrefix, const char* directPrefix, const char* msgPrefix) {
+    const char* direct = CallFn(g, name, argc, directPrefix);
+    const char* msg = CallFn(g, name, argc, msgPrefix);
     FcBuf sb = {0};
     FcBuf argList = {0};
     const char* tail;
@@ -1070,7 +1078,7 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
     fcBufStr(&argList, "");
     for (i = 0; i < argc; i++) fcBufFmt(&argList, ", a%d", i);
     tail = fcFmt(g->c, "%s%s", DispatchNeedsList(g, name, argc) ? ", list" : "", DispatchHasCaller(g, name) ? ", caller" : "");
-    fcBufFmt(&sb, "%s\n", DispatcherSignature(g, name, argc, "call_"));
+    fcBufFmt(&sb, "%s\n", DispatcherSignature(g, name, argc, callPrefix));
     fcBufStr(&sb, "{\n");
     if (g->usesActors) {
         fcBufStr(&sb, "    if (self.kind == K_Class && FIRE_LIKELY(leafAlive(self)) && (asObj(self)->h.flags & 8)) {\n");
@@ -1371,6 +1379,11 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcBufStr(&sb, MergedCases(g, arms, "            "));
             fcBufStr(&sb, "            default: break;\n        }\n");
             if (g->usesThreads) fcBufStr(&sb, "        FIRE_DOM_TAKE(&asObj(self)->h, f_);\n");
+            if (d.derefs && argc > 0) {   /* (a call that passes addresses: a lambda without `ref` there gets the value) */
+                fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[%d] = { %s }; uint32_t at_ = 0;", argc, fcBufDone(g->c, &args));
+                for (i = 0; i < argc && i < 16; i++) fcBufFmt(&sb, " if (isPtr(a%d)) at_ |= %uu;", i, 1u << i);
+                fcBufFmt(&sb, " return callLamRefs(f_, %d, args_, at_, list); }\n    }\n", argc);
+            } else
             fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[%d] = { %s }; return callLamU(f_, %d, args_, list); }\n    }\n", argc > 0 ? argc : 1, fcBufDone(g->c, &args), argc);
         }
         fcBufFmt(&sb, "    return missingMethod(self, %s, %d);\n", CString(g, name), argc);

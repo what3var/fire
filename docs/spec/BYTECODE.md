@@ -2094,6 +2094,10 @@ Methodenreferenz) hat einen Eintrag mehr als Parameter: der letzte ist der Deskr
 hat die Form eines Überladungs-Deskriptors, `Art\x07Typtext` (`k:array\x07int[]`, `c:List\x07List<int>`, `k:lambda\x07(int lambda<int>)`).
 `MakeLambda` gibt Arten und Typtexte dem Wert mit. Der Text von `CheckLambdaTypes` (und der Probe `L<n>|...`, der Lambda-Prüfung von `is of`/Cast) nennt je Parameter die
 Alternativen, optional `\x07Typtext`, durch `;` getrennt, und - neu - hinter `\x08` das Ergebnis: seine Alternativen und `\x07Typtext`.
+**`ref`-Parameter** (24.12.2026, Stufe 10): das Proto eines Lambdas trägt die `ref`-Maske wie das einer Methode, sein Deskriptor beginnt
+mit `&` (`&k:int`, der Typtext `ref int`; `&` allein: ohne Typ), ebenso der Teil des Textes von `CheckLambdaTypes` (`&k:int\x07ref int`, `&a`, `&t:$0@Klasse`) - `ref` steht auf
+beiden Seiten und der Typ ist derselbe, ohne Alternativen (`lamRefPart`). Vor `Call` sagt `CopyArgs` mit 3, welches Argument eine Adresse ist; ein
+Lambda ohne `ref` an der Stelle bekommt den Wert.
 Ein Lambda passt, wenn jeder seiner Parameter nimmt, was die Deklaration übergibt, und sein Ergebnis unter dem ist, was die Deklaration
 nennt; was nicht bekannt ist, passt (`lambdaSigFits`). **Als Typargument** ist ein Lambda-Typ `lambda/<n>/<Typen>` (der Text von oben, jedes
 Zeichen außer Buchstaben und Ziffern als `_XX` hexadezimal) - `List<int lambda<int>>` und `List<string lambda<string>>` sind verschiedene

@@ -83,7 +83,7 @@ static bool SameParamType(const FcST* a, const FcST* b) {
     if (a->kind == STK_Array) return SameParamType(a->element, b->element);
     if (a->kind == STK_Lambda) {
         int i;
-        if (a->paramCount != b->paramCount) return false;
+        if (a->paramCount != b->paramCount || a->refs != b->refs) return false;
         if (a->params && b->params) for (i = 0; i < a->params->count && i < b->params->count; i++) if (!SameParamType((const FcST*)a->params->items[i], (const FcST*)b->params->items[i])) return false;
     }
     return true;
@@ -107,7 +107,8 @@ static const char* MethodRefTypeKey(FcTC* t, const FcST* s) {
     }
 }
 static const char* MethodRefParamKey(FcTC* t, FcMethodDecl* method, FcLambdaParam* p, FcDict* map) {
-    if (p->byRef || p->type == NULL || fcTrIsInferred(p->type)) return "";
+    if (p->byRef) { FcLambdaParam value = *p; value.byRef = false; return TF(t, "ref %s", MethodRefParamKey(t, method, &value, map)); }
+    if (p->type == NULL || fcTrIsInferred(p->type)) return "";
     if (fcHasTypeParamNamed(method->typeParams, p->type->baseName) && p->type->typeArgs == NULL) return p->arrayRanks->count > 0 || p->type->arrayRank > 0 ? "[]" : "";
     return MethodRefTypeKey(t, Declared(t, p->type, p->arrayRanks->count, map));
 }
@@ -195,7 +196,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     FcMethodDecl* root;
     FcDict* rootMap;
     const char* declKey = NULL;
-    bool anyStatic = false, anyInstance = false, refParam = false, genericFailed = false, isStatic;
+    bool anyStatic = false, anyInstance = false, genericFailed = false, isStatic;
     const char* lastWhy = NULL;   /* (why the last overload considered does not fit - the message of a single one) */
     int i, k, n, bestRank = 1 << 20, bestCount = 0, considered = 0, declIndex;
     for (i = 0; i < chain->count; i++) {
@@ -224,7 +225,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         FcCand* cand = (FcCand*)cands->items[i];
         FcMethodDecl* md = cand->method;
         FcDict* map = cand->map;
-        bool fits = true, same = true, generic = md->typeParams && md->typeParams->count > 0, byRef = false;
+        bool fits = true, same = true, generic = md->typeParams && md->typeParams->count > 0;
         const FcST* ret;
         int rank;
         if (staticOnly && !md->isStatic) continue;
@@ -243,8 +244,6 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             }
             if (shadowed) continue;
         }
-        for (k = 0; k < md->params->count; k++) if (((FcLambdaParam*)md->params->items[k])->byRef) byRef = true;
-        if (byRef) { refParam = true; continue; }   /* (a function type cannot express `ref` yet: ROADMAP) */
         considered++;
         if (generic) {   /* (its type parameters come from the target type, as a call's from its arguments) */
             FcDict* open = fcDictNew(TC_, FC_KEY_STR);
@@ -264,7 +263,17 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
             const char* why = NULL;
-            if (fits && expected->params && k < expected->params->count && (WordCrosses(want, have) || !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why))) {
+            bool wantRef = k < 32 && ((expected->refs >> k) & 1u) != 0;
+            if (wantRef || p->byRef) {
+                if (fits && wantRef != p->byRef) {
+                    fits = false;
+                    lastWhy = TF(t, "its parameter '%s' is '%s%s', the target's '%s%s' - 'ref' stands on both sides or on none", p->name, p->byRef ? "ref " : "", S_(t, have), wantRef ? "ref " : "", S_(t, want));
+                } else if (fits && !LambdaRefFits(t, want, have, 0, &why)) {
+                    fits = false;
+                    lastWhy = TF(t, "its parameter '%s' is 'ref %s', the target's 'ref %s'%s - a 'ref' parameter has the same type on both sides: the method reads and writes the variable",
+                        p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
+                }
+            } else if (fits && expected->params && k < expected->params->count && (WordCrosses(want, have) || !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why))) {
                 fits = false;
                 lastWhy = TF(t, "its parameter '%s' is '%s', the target's '%s'%s - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>')",
                     p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
@@ -291,8 +300,6 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     if (best == NULL || bestCount > 1) {
         if (best != NULL)
             ReportError(t, TC_MethodRefCode, TF(t, "'%s' is ambiguous for '%s': %d overloads fit - declare the target with the parameter types of the one that is meant", text, S_(t, expected), bestCount), line);
-        else if (refParam && considered == 0)
-            ReportError(t, TC_MethodRefCode, TF(t, "'%s' has a 'ref' parameter: a lambda type cannot express 'ref' yet, so the method cannot be used as a value - call it with '%s(...)' in a lambda", text, name), line);
         else if (genericFailed)
             ReportError(t, TC_MethodRefCode, TF(t, "The type parameters of '%s' cannot be inferred from '%s': the target type must give each of them (through the parameter types or the result)", text, S_(t, expected)), line);
         else if (considered == 1 && lastWhy)
@@ -318,12 +325,14 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     ref->method = best->method;
     ref->classTypeParams = declIndex >= 0 ? ((FcClassDecl*)((FcChainEntry*)chain->items[declIndex])->decl)->typeParams : NULL;
     ref->paramTypes = fcListNew(TC_);
+    ref->refs = expected->refs;
     for (k = 0; k < n; k++) {
         FcLambdaParam* p = (FcLambdaParam*)best->method->params->items[k];
         const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, bestMap);
         const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
-        if (TnOn()) TnLambdaParameter(t, want, have, TF(t, "parameter '%s' of '%s'", p->name, text), line);   /* (TYPING phase 0) */
+        if (TnOn() && !p->byRef) TnLambdaParameter(t, want, have, TF(t, "parameter '%s' of '%s'", p->name, text), line);   /* (TYPING phase 0) */
         /* (the parameter of the reference is typed like the one of a lambda that goes to the target: its value is converted and checked as for `(int x)`) */
+        if (p->byRef) { fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) ? NULL : ContextParamType(t, want)); continue; }
         fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) || stIsDynamic(have) ? NULL : ContextParamType(t, want));
     }
     if (TnOn() && expected->ret) TnMethodRefResult(t, ResultOf(t, best->method, bestMap), expected->ret, text, line);   /* (TYPING phase 0) */
@@ -1300,7 +1309,11 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
         int i;
         signature->paramTypeNames = fcListNew(TC_);
         signature->selectorKind = "member";
-        for (i = 0; i < type->paramCount; i++) fcListAdd(TC_, signature->paramTypeNames, (void*)"any");
+        for (i = 0; i < type->paramCount; i++) fcListAdd(TC_, signature->paramTypeNames, (void*)(i < 32 && ((type->refs >> i) & 1u) ? "ref any" : "any"));
+        if (type->refs != 0) {   /* (which of them are `ref` is checked: their types say it - an unknown one takes every type) */
+            signature->paramTypes = fcListNew(TC_);
+            for (i = 0; i < type->paramCount; i++) fcListAdd(TC_, signature->paramTypes, SigParamRef(t, NULL, i < 32 && ((type->refs >> i) & 1u)));
+        }
         r->lambdaSignature = signature;
         return r;
     }
@@ -1354,16 +1367,36 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     FcResolvedRef* lamRef;
     FcList* values;
     const FcST* returned;
-    bool anyDefault = false;
+    bool anyDefault = false, refLoose = t->refLoose;
+    unsigned refs = 0;
     int i;
     t->lambdaToTarget = false;
+    t->refLoose = false;
     t->anyArgsLoose = false;   /* (a lambda inside the body: its own target) */
     for (i = 0; i < lam->params->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)lam->params->items[i];
         const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
+        bool wantRef = context != NULL && i < 32 && ((expected->refs >> i) & 1u) != 0;
+        if (p->byRef && i < 32) refs |= 1u << i;
+        if (context && wantRef != p->byRef) {
+            /* (`ref` is written on both sides: without it `x => { x++ }` would look like a lambda that changes its own copy) */
+            ReportError(t, TC_ArgumentCode, wantRef ? TF(t, "The lambda gets the variable for its parameter '%s' by 'ref' ('%s'): write '(ref %s) => ...' - what it stores there changes the variable of the caller", p->name, S_(t, expected), p->name)
+                : TF(t, "Parameter '%s' of the lambda is a 'ref' parameter, but the lambda is called with a value%s", p->name, toTarget ? TF(t, " ('%s') - 'ref' stands on both sides or on none", S_(t, expected)) : ""), lam->h.line);
+            if (p->type == NULL) fcDictRemove(t->rr->contextParamTypes, p);
+            fcListAdd(TC_, parameterTypes, declared ? (void*)declared : context->items[i]);
+            continue;
+        }
         if (declared) {
             const char* why = NULL;
-            if (context && !(toTarget && !anyLoose ? LambdaParamTakes(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)   /* (a lambda type: TYPING 3.3) */
+            if (wantRef) {
+                bool fits;
+                t->refLoose = refLoose;
+                fits = LambdaRefFits(t, (const FcST*)context->items[i], declared, 0, &why);
+                t->refLoose = false;
+                if (!fits)
+                    ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type 'ref %s', but the lambda is called with 'ref %s'%s - a 'ref' parameter has the same type on both sides: the lambda reads and writes the variable",
+                        p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]), why ? TF(t, " (%s)", why) : ""), lam->h.line);
+            } else if (context && !(toTarget && !anyLoose ? LambdaParamTakes(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)   /* (a lambda type: TYPING 3.3) */
                     : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
@@ -1374,8 +1407,14 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
             fcListAdd(TC_, parameterTypes, context->items[i]);
             /* the type of the target is the parameter's declaration (12-lambdas.md): compiled like `(string s)`; a lambda without a typed target (the
              * arguments of 'await on', of a post to the globals) keeps its parameters as they are */
-            if (p->type == NULL && !p->byRef && p->arrayRanks->count == 0) {
-                if (toTarget && (contextType = ContextParamType(t, (const FcST*)context->items[i])) != NULL) fcDictPut(t->rr->contextParamTypes, p, contextType);
+            if (p->type == NULL && p->arrayRanks->count == 0) {
+                if (toTarget && (contextType = ContextParamType(t, (const FcST*)context->items[i])) != NULL) {
+                    fcDictPut(t->rr->contextParamTypes, p, contextType);
+                    if (p->byRef && ((contextType->bitWidth != FC_NULL_INT && contextType->bitWidth != 64) || contextType->unit != NULL) && contextType->arrayRank == 0)
+                        /* (the resolver makes the stores of a `ref` parameter from its written type: they keep the width and the unit of the variable) */
+                        ReportError(t, TC_ArgumentCode, TF(t, "Write the type of the 'ref' parameter '%s' of the lambda (it has a width or a unit): what is stored through it is checked by the written type",
+                            p->name), lam->h.line);
+                }
                 else fcDictRemove(t->rr->contextParamTypes, p);
             }
         } else {
@@ -1463,11 +1502,16 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     if (anyDefault) {
         /* (a lambda with default values takes from the number of the parameters without one up to all of them: CallLambda checks that range) */
         FcST* r = stCopy(TC_, stLambdaOf(TC_, -1, returned, parameterTypes));
+        r->refs = refs;
         r->required = 1;
         for (i = 0; i < lam->params->count; i++) if (((FcLambdaParam*)lam->params->items[i])->defaultValue == NULL) r->required++;
         return r;
     }
-    return stLambdaOf(TC_, lam->params->count, returned, parameterTypes);
+    {
+        const FcST* r = stLambdaOf(TC_, lam->params->count, returned, parameterTypes);
+        if (refs != 0) { FcST* w = stCopy(TC_, r); w->refs = refs; r = w; }
+        return r;
+    }
 }
 
 static const FcST* CommonBase(FcTC* t, FcList* types);
@@ -1761,11 +1805,17 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
         for (i = 0; i < args->count && i < lambda->params->count; i++)
         {   /* (as an argument of a method - TC002, TC037) */
             FcExpr* ae = (FcExpr*)c->args->items[i];
+            if (i < 32 && ((lambda->refs >> i) & 1u)) {
+                CheckRefArgument(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], ae, TF(t, "the 'ref' parameter %d of %s", i + 1, name && !streq0(name, "the lambda") ? TF(t, "the lambda '%s'", name) : "the lambda"),
+                    TF(t, "parameter %d of the lambda", i + 1), "lambda");
+                continue;
+            }
             const char* what = name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1);
             if (t->treeTypes != NULL) CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], what, ae->line);
             else CheckAssignable(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], ae->line, what, TC_ArgumentCode, ae);
         }
     }
+    if (lambda->paramCount >= 0 || lambda->params != NULL) fcDictPut(t->rr->lambdaCallRefs, c, FC_IVAL((int)lambda->refs + 1)); else fcDictRemove(t->rr->lambdaCallRefs, c);
     /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
      * the lambda type's result, `out` - TYPING phase 4, R4) */
     if (t->treeTypes == NULL && lambda->ret) {
@@ -1824,7 +1874,11 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
         if (signature->returnTypeName && fcDictHas(open, signature->returnTypeName) && arg->ret && arg->ret->kind != STK_Undefined) fcDictAdd(map, signature->returnTypeName, (void*)arg->ret);
         if (arg->params)
             for (i = 0; i < signature->paramTypeNames->count && i < arg->params->count; i++)
-                if (fcDictHas(open, signature->paramTypeNames->items[i]) && !stIsDynamic((const FcST*)arg->params->items[i])) fcDictAdd(map, signature->paramTypeNames->items[i], arg->params->items[i]);
+            {
+                const char* tp = (const char*)signature->paramTypeNames->items[i];
+                if (fcStartsWith(tp, "ref ")) tp += 4;
+                if (fcDictHas(open, tp) && !stIsDynamic((const FcST*)arg->params->items[i])) fcDictAdd(map, tp, arg->params->items[i]);
+            }
         return;
     }
     if (type->typeArgs && type->typeArgs->count > 0) {
@@ -2646,6 +2700,7 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
     int i;
     if (streq0(type->baseName, name) && type->lambdaSignature == NULL) {
         r = fcTrCopy(TC_, by);
+        r->byRef = type->byRef;
         r->arrayRank += type->arrayRank;
         *used = true;
         return r;
@@ -2660,7 +2715,7 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
         for (i = 0; type->lambdaSignature->paramTypes && i < type->lambdaSignature->paramTypes->count; i++) {
             FcTypeRef* p = WhereCastRef(t, (const FcTypeRef*)type->lambdaSignature->paramTypes->items[i], name, by, used);
             fcListAdd(TC_, ls->paramTypes, p);
-            fcListAdd(TC_, ls->paramTypeNames, (void*)WhereRefString(t, p));
+            fcListAdd(TC_, ls->paramTypeNames, (void*)TF(t, "%s%s", p->byRef ? "ref " : "", WhereRefString(t, p)));
         }
         if (result == NULL && streq0(ls->returnTypeName, name)) result = fcTrNew(TC_, name);
         if (result != NULL) ls->returnType = WhereCastRef(t, result, name, by, used);
@@ -2996,7 +3051,15 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             }
         } else if (lambda && lambda->params && i < lambda->params->count && c->argNames == NULL) expected = (const FcST*)lambda->params->items[i];
         if (param) arg = InferTreeArg(t, ae, param, open == NULL ? map : WithOpen(t, map, open), c->h.line);
-        if (!arg) arg = InferExpected(t, ae, expected);
+        if (!arg) {
+            bool loose = t->refLoose;
+            if (ae->kind == EK_LambdaExpr) {   /* (a `ref` parameter of a type parameter that a later argument - or this one - decides: checked with the bound types below) */
+                t->refLoose = false;
+                if (open) FC_DICT_EACH(open, e) if (!fcDictHas(map, e->key)) t->refLoose = true;
+            }
+            arg = InferExpected(t, ae, expected);
+            t->refLoose = loose;
+        }
         fcListAdd(TC_, args, (void*)arg);
         if (open && param) Bind(t, param->type, param->arrayRanks->count, arg, map, open);
         if (i == 0 && c->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)c->callee)->name, "Send") && calleeTarget && calleeTarget->kind == STK_Class && streq0(calleeTarget->cls, "Channel")

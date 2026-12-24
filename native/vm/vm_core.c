@@ -998,6 +998,7 @@ static Value vmMakeException(const char* cls, int argc, const Value* args) {
     o = newObject(c->id, c->nlayout, g_globalOwn);
     saved = g_unwind;
     clearUnwind();
+    vm->copyMask = 0;   /* (thrown by a call that does not start: its CopyArgs are not for this constructor) */
     if (ctor) vmCallNested(vm, ctor, argc, args, o, FR_CTOR);
     g_unwind = saved;
     if (FIRE_UNLIKELY(g_dbgArmed)) vmDbgSnapshot(vm);   /* (the runtime throws it: a debugger that stops there sees the frames - vm_debug.c) */
@@ -1058,6 +1059,7 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
     VmScope* s;
     int32_t base;
     if (vm->nframes >= VM_FRAMES) fire_crash("Stack overflow: the VM ran out of frames for a catch block.");
+    vm->copyMask = 0;   /* (the exception of a call that did not start: its CopyArgs are not for the first call of the catch block) */
     rec->token = g_pending ? g_pending->token : 0;
     rec->inCatch = true;
     rec->deferred = NULL;

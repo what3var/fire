@@ -28,6 +28,7 @@ struct FcST {
     int paramCount;
     const FcST* ret;
     FcList* params;     /* FcST* (NULL: none) */
+    unsigned refs;      /* a lambda: which of its parameters are `ref` (bit i: the parameter i; at most 16 of a call can be) */
     FcList* args;       /* FcST* (NULL: none) */
     const FcU* unit;    /* NULL: not known */
     bool unitIsDimension;
@@ -51,13 +52,13 @@ struct FcST {
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
-#define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
+#define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
-static const FcST fcSTNumber = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, true };
-static const FcST fcSTAny = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, true, 0, NUL_Unknown, 0, false };
+static const FcST fcSTNumber = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, true };
+static const FcST fcSTAny = { STK_Dynamic, NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, true, 0, NUL_Unknown, 0, false };
 static const FcST fcSTBool = ST_INIT(STK_Bool);
 static const FcST fcSTInt = ST_INIT(STK_Int);
-static const FcST fcSTWord = { STK_Word, NULL, NULL, -1, NULL, NULL, NULL, &fcUnitlessU, false, NULL, true, false, 0, NUL_Unknown, 0, false };
+static const FcST fcSTWord = { STK_Word, NULL, NULL, -1, NULL, NULL, 0, NULL, &fcUnitlessU, false, NULL, true, false, 0, NUL_Unknown, 0, false };
 static const FcST fcSTFloat = ST_INIT(STK_Float);
 static const FcST fcSTChar = ST_INIT(STK_Char);
 static const FcST fcSTString = ST_INIT(STK_String);
@@ -123,7 +124,7 @@ static const FcST* stNoDa(FcCtx* c, const FcST* t) {
 static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;
     if (!a || !b) return false;
-    if (a->kind != b->kind || !streq0(a->cls, b->cls) || !stEq(a->element, b->element) || a->paramCount != b->paramCount || !stEq(a->ret, b->ret)) return false;
+    if (a->kind != b->kind || !streq0(a->cls, b->cls) || !stEq(a->element, b->element) || a->paramCount != b->paramCount || a->refs != b->refs || !stEq(a->ret, b->ret)) return false;
     if (!stListEq(a->params, b->params) || !stListEq(a->args, b->args)) return false;
     if (a->unit == NULL || b->unit == NULL) { if (a->unit != b->unit) return false; }
     else if (!fcUEquals(a->unit, b->unit)) return false;
@@ -185,6 +186,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
                 fcBufChar(b, '<');
                 for (i = 0; i < n; i++) {
                     if (i) fcBufStr(b, ", ");
+                    if (i < 32 && ((t->refs >> i) & 1u)) fcBufStr(b, "ref ");
                     if (t->params) { if (i < t->params->count) stText(c, b, (const FcST*)t->params->items[i]); }
                     else fcBufStr(b, "any");
                     if (t->paramCount < 0 && i >= t->required - 1) fcBufStr(b, " = ...");

@@ -1,0 +1,7 @@
+'M' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+Method 'P' of 'D' is private and cannot be called from here.
+Access to a destroyed object.
+'M' (1 argument(s)) is not a known built-in method on a value of type Int.
+Call of a value of type Int which is not a lambda.
+Access to a destroyed lambda.
+a

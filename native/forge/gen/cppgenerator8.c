@@ -242,11 +242,12 @@ static FgStep xMakeLambda(FgSC* x) {
             for (i = 0; i < proto->paramTypes->count; i++) {
                 const char* t = (const char*)proto->paramTypes->items[i];
                 const char* sg = proto->paramSigs && i < proto->paramSigs->count ? (const char*)proto->paramSigs->items[i] : "";
-                fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount ? fgLamResultDesc(g, t) : t ? t : ""));
+                fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount || (t && t[0] == '&') ? fgLamResultDesc(g, t) : t ? t : ""));
                 fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
             }
             pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
         }
+        if (proto->refMask != 0) dI = fcFmt(g->c, " l->refs = %uu;%s", (unsigned)proto->refMask, dI);
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
@@ -257,6 +258,7 @@ static FgStep xCall(FgSC* x) {
     const char* owner;
     int64_t lamMask;
     FcList* argItems;
+    unsigned addresses = 0;
     bool anyTake = false;
     Need(argc + 1);
     slot = d - argc - 1;
@@ -264,6 +266,7 @@ static FgStep xCall(FgSC* x) {
     lamMask = ArgMask();
     for (i = 0; i < (argc < 16 ? argc : 16); i++) {
         int bits = (int)((lamMask >> (4 * i)) & 15);
+        if (bits == 3) addresses |= 1u << i;   /* (an address: a `ref` parameter, callLamRefs) */
         if (bits == 1 || bits == 2) {
             const char* s = S(slot + 1 + i);
             E("%s = copyValue(%s, %s, &%s);", s, s, bits == 2 ? "true" : "false", owner);
@@ -286,7 +289,8 @@ static FgStep xCall(FgSC* x) {
     {
         const char* decl = CArray(g, "Value", "args", argItems);
         const char* s = S(slot);
-        E("{ %s%s = callLamU(%s, %d, args, &%s); }", decl, s, s, argc, owner);
+        if (addresses != 0) E("{ %s%s = callLamRefs(%s, %d, args, %uu, &%s); }", decl, s, s, argc, addresses, owner);
+        else E("{ %s%s = callLamU(%s, %d, args, &%s); }", decl, s, s, argc, owner);
     }
     if (anyTake) E("finishArgs(%s, &AL);", S(slot));
     Check();

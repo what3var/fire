@@ -1699,6 +1699,7 @@ typedef struct Lam {
     uint32_t nreq;     /* parameters without a default value (they come first) */
     uint32_t home;     /* where its calls run (docs/ROADMAP_TASKS.md step 8 (e)): 0 here, 1 its target is an object of the main program (a call in a fire thread
                         * is a job there), 2 an object of another fire thread (homeBox) or an actor - set when it goes to another thread */
+    uint32_t refs;     /* its `ref` parameters (bit i: the parameter i): the call passes them the address of a variable (callLamRefs) */
     void* homeBox;     /* home 2: the fire thread its target lives in (its ThreadRec, counted; NULL: an actor, or a build with the GIL) */
     Value on;
     Value (*fn)(Value lam, const Value* args);
@@ -4544,6 +4545,7 @@ FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, c
     l->ncaps = ncaps;
     l->nreq = nparams;
     l->home = 0;
+    l->refs = 0;
     l->homeBox = NULL;
     l->h.rc = 0;
     l->on = Undef();
@@ -4590,6 +4592,7 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     Lam* l = allocLam(a->nparams, a->ncaps, a->fn, owner);
     uint32_t i;
     l->nreq = a->nreq;
+    l->refs = a->refs;
     l->dflt = a->dflt;
     l->targs = a->targs;
     l->origin = a->origin;
@@ -4708,6 +4711,20 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
         if (FIRE_LIKELY(plain)) return l->fn(callee, args);
     }
     return callLamUSlow(callee, argc, args, list);
+}
+/* `f(x)` where a `ref` parameter may be: `at` are the arguments that are addresses (bit i: the argument i). A lambda that declares the parameter without
+ * `ref` gets the value. */
+FIRE_FN Value ptrRead(Value p);
+FIRE_FN Value callLamRefs(Value callee, int argc, const Value* args, uint32_t at, OwnList* list) {
+    Value own[16];
+    uint32_t refs = callee.kind == K_Lambda ? lamOf(callee)->refs : 0;
+    int i;
+    if ((at & ~refs) == 0 || argc > 16) return callLamU(callee, argc, args, list);
+    for (i = 0; i < argc; i++) {
+        own[i] = args[i];
+        if (((at & ~refs) >> i) & 1u) { own[i] = ptrRead(args[i]); if (g_unwind.active) return Undef(); }
+    }
+    return callLamU(callee, argc, own, list);
 }
 /* A lambda that the runtime calls itself (a probe's handler, a callback of a native) bound with `on` to an object that is destroyed: it is skipped - not
  * called at all, its result undefined, no exception (SPEC 4.2; the VM the same, it goes through probeRun and fire_cbCall too). */
@@ -4831,6 +4848,28 @@ FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_
     if (kn > 2 && kind[0] == 'c' && (lamTextHas(taker, tn, '<') || lamTextHas(given, gn, '<')) && !(tn > 8 && memcmp(taker, "generic ", 8) == 0)) return false;
     return true;
 }
+/* A `ref` parameter (docs/spec/SPEC.md 4.3): its part of the text, declared or the lambda's own, starts with `&` ("&k:int", its full type "ref int"; "&" alone:
+ * no type - `any`). It has `ref` on both sides and the same type: the lambda reads and writes the variable. `g:` a type parameter: not known, passes. */
+FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const char* sig, size_t sn) {
+    const char* actual = l->ptypes && l->ptypes[i] ? l->ptypes[i] : "";
+    const char* mine = l->ptypes && l->psigs && l->psigs[i] ? l->psigs[i] : "";
+    size_t an, k;
+    if (!((l->refs >> i) & 1u)) return false;
+    if (l->ptypes == NULL || actual[0] != '&') return true;
+    actual++; d++; n--;
+    an = strcspn(actual, ",");
+    if (n == 0 || (an > 0 && actual[0] == 'g')) return true;   /* (a declared type that is not known here) */
+    if (n == 1 && d[0] == 'a') return an == 0;
+    k = 0;
+    while (k < n) {   /* (the declared type itself; of a type parameter bound to a name: a class, an interface or an enum of that name) */
+        const char* sep = (const char*)memchr(d + k, ',', n - k);
+        size_t len = sep ? (size_t)(sep - d) - k : n - k;
+        if (len == an && memcmp(d + k, actual, an) == 0 && (k == 0 || d[k] == 'i' || d[k] == 'e')) break;
+        k += len + 1;
+    }
+    if (k >= n) return false;
+    return !*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || (strlen(mine) == sn && memcmp(mine, sig, sn) == 0);
+}
 /* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based; nparams + 1: the
  * result) in *bad. */
 FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam, bool* exactOut) {
@@ -4840,7 +4879,23 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
     uint32_t i;
     bool exact = true;
     if (exactOut) *exactOut = false;
-    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL) return true;
+    if (v.kind != K_Lambda) return true;
+    l = lamOf(v);
+    if (l->refs != 0 || strchr(declared, '&') != NULL) {
+        for (i = 0; i < l->nparams && i < 32; i++) {
+            const char* end = lamPartEnd(d);
+            const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+            size_t n = sig ? (size_t)(sig - d) : (size_t)(end - d);
+            if (*d == '&' ? !lamRefPart(l, i, d, n, sig ? sig + 1 : "", sig ? (size_t)(end - sig - 1) : 0) : ((l->refs >> i) & 1u) != 0) {
+                if (bad) *bad = i + 1;
+                if (badParam) *badParam = d;
+                return false;
+            }
+            d = *end == ';' ? end + 1 : end;
+        }
+        d = declared;
+    }
+    if (l->ptypes == NULL) return true;
     for (i = 0; i < l->nparams && *d && *d != '\x08'; i++) {
         const char* end = lamPartEnd(d);
         const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
@@ -4849,6 +4904,11 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
         const char* mine = l->psigs && l->psigs[i] ? l->psigs[i] : "";
         size_t an = strlen(actual);
         bool primary = false;
+        if (*d == '&') {   /* (it fits: lamRefPart above) */
+            if (sig == NULL || strlen(mine) != (size_t)(end - sig - 1) || memcmp(mine, sig + 1, strlen(mine)) != 0) exact = false;
+            d = *end == ';' ? end + 1 : end;
+            continue;
+        }
         if (n > 0 && *actual && actual[0] != 'g') {
             bool ok = false;
             const char* alt = d;
@@ -4934,6 +4994,19 @@ FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
     const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
     const char* from;
     size_t k;
+    if (*d == '&') {   /* (a `ref` parameter: "ref int") */
+        if (cap > 5) { memcpy(out, "ref ", 4); out += 4; cap -= 4; }
+        d++;
+        if (d == end || d == sig || *d == 'a') { snprintf(out, cap, "any"); return; }
+        if (sig && (size_t)(end - sig) > 5 && !memcmp(sig + 1, "ref ", 4) && !memchr(sig, '$', (size_t)(end - sig))) {
+            k = (size_t)(end - sig) - 5;
+            if (k >= cap) k = cap - 1;
+            memcpy(out, sig + 5, k); out[k] = 0;
+            return;
+        }
+        if (sig) end = sig;
+        sig = NULL;
+    }
     /* (the full type where it says more than the kind: an array, a class with type arguments, a lambda type) */
     if (sig && (memchr(sig, '$', (size_t)(end - sig)) || !(memchr(sig, '[', (size_t)(end - sig)) || memchr(sig, '<', (size_t)(end - sig)) || memchr(sig, '(', (size_t)(end - sig))))) { end = sig; sig = NULL; }
     from = sig ? sig + 1 : d;
@@ -4947,12 +5020,30 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
     const char* d = declared;
     if (!lambdaTypesFit(v, declared, isOf, ctx, &i, &d)) {
         const Lam* l = lamOf(v);
-        const char* own = l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
-        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(')) && !strchr(own, '$') ? own : l->ptypes[i - 1];
+        const char* type = l->ptypes && l->ptypes[i - 1] ? l->ptypes[i - 1] : "";
+        const char* own = l->ptypes && l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
+        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(')) && !strchr(own, '$') ? own : type;
         char text[400], want[120], have[120];
         size_t hn;
+        if (i <= l->nparams && (*d == '&' || ((l->refs >> (i - 1)) & 1u))) {
+            bool mine = ((l->refs >> (i - 1)) & 1u) != 0;
+            lamPartText(d, want, sizeof want);
+            if (mine != (*d == '&'))
+                snprintf(text, sizeof text, mine ? "The lambda takes parameter %u by 'ref', its declaration passes a value - 'ref' stands on both sides or on none."
+                    : "The lambda takes a value as parameter %u, its declaration passes it by 'ref' - 'ref' stands on both sides or on none.", (unsigned)i);
+            else {
+                if (*own && !strchr(own, '$')) snprintf(have, sizeof have, "%s", own); else lamPartText(type, have, sizeof have);
+                snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration '%s' - a 'ref' parameter has the same type on both sides.", have, (unsigned)i, want);
+            }
+#ifndef FIRE_LIBRARY
+            fireError("ArgumentException", text);
+#else
+            fatal(text);
+#endif
+            return;
+        }
         lamPartText(d, want, sizeof want);
-        if (actual == l->ptypes[i - 1] && actual[0] && actual[1] == ':') actual += 2;
+        if (actual == type && actual[0] && actual[1] == ':') actual += 2;
         hn = strcspn(actual, ",");
         if (hn >= sizeof have) hn = sizeof have - 1;
         memcpy(have, actual, hn); have[hn] = 0;
@@ -5059,7 +5150,7 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
             start = false;
             continue;
         }
-        start = *s == ',' || *s == ';';
+        start = *s == ',' || *s == ';' || (start && *s == '&');
         out[n++] = *s++;
     }
     out[n] = 0;
@@ -5067,7 +5158,7 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
 }
 FIRE_FN void checkLambdaTypesT(Value v, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
     char buf[512];   /* (small: the stack of a 16-bit target) */
-    if (v.kind != K_Lambda || lamOf(v)->ptypes == NULL) return;
+    if (v.kind != K_Lambda || (lamOf(v)->ptypes == NULL && !strchr(declared, '&'))) return;
     checkLambdaTypes(v, lamSubstT(declared, res, rctx, buf, sizeof buf), isOf, ctx);
 }
 /* The text of a type argument `defined int[]` (an array whose elements are never undefined): "int![]", "List<int>![]" - the "!" before the brackets says it of the elements ("!int": of the value, `defined int`).
@@ -9516,6 +9607,8 @@ FIRE_NOINLINE FIRE_FN bool fireWhereLambda(const FireWhereAsk* q, Value v, int i
     if (at > l->nparams) return true;
     actual = l->ptypes[at];
     mine = l->psigs && l->psigs[at] ? l->psigs[at] : "";
+    if (actual != NULL && *actual == '&') actual++;   /* (a `ref` parameter: its type) */
+    if (!strncmp(mine, "ref ", 4)) mine += 4;
     if (actual == NULL || !actual[0] || actual[1] != ':' || actual[0] == 'g' || actual[0] == 't') return true;
     for (;;) {
         size_t n = strcspn(t, "&|");
@@ -15447,6 +15540,18 @@ FIRE_FN Value awaitOnJob(Value lam, const Value* args, uint32_t n) { return awai
 FIRE_FN Value lamMsgRun(Value self, const Value* args, OwnList* list) { (void)self; return callLamV(args[0], (int)args[1].i, args + 2, list); }
 /* The call of a lambda bound to an object of the main program, from a fire thread (docs/ROADMAP_TASKS.md step 8 (e)): a job of the main program - the
  * arguments are copied for it, the thread waits (and yields) until the result or the exception comes back. */
+/* (a `ref` parameter of a lambda whose object lives in another thread: the variable is this thread's, its address does not go there) */
+FIRE_FN bool lamRefAway(Lam* l, int argc, const Value* args) {
+    int i;
+    for (i = 0; i < argc && i < 32; i++)
+        if (((l->refs >> i) & 1u) && isPtr(args[i])) {
+            char text[200];
+            snprintf(text, sizeof text, "Parameter %d of the lambda is a 'ref' parameter, and the lambda is bound to an object of another thread: a variable of this thread cannot be passed there.", i + 1);
+            fireError("ArgumentException", text);
+            return true;
+        }
+    return false;
+}
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list) {
     Lam* l = lamOf(lam);
     if ((uint32_t)argc < l->nreq || (uint32_t)argc > l->nparams) {
@@ -15461,6 +15566,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
         int i;
         if (!b || b->home == fire_strandKey()) return callLamV(lam, argc, args, list);
         if (argc > 16) return fireError("ArgumentException", "A lambda bound to an actor takes at most 16 arguments when it is called from another thread.");
+        if (lamRefAway(l, argc, args)) return Undef();
         av[0] = lam;
         av[1] = Int((int64_t)argc);
         for (i = 0; i < argc; i++) av[i + 2] = args[i].kind == K_Class ? copyValue(args[i], true, list) : args[i];
@@ -15469,6 +15575,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
     if (l->home == 2) {
 #ifdef FIRE_NO_GIL
         if (!l->homeBox || l->homeBox == g_self) return callLamV(lam, argc, args, list);
+        if (lamRefAway(l, argc, args)) return Undef();
         return awaitJobEx(lam, args, (uint32_t)argc, false, l->homeBox);
 #else
         /* (with the GIL one thread runs at a time: the call may run here - unless its target is gone with its thread) */
@@ -15476,6 +15583,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
         return callLamV(lam, argc, args, list);
 #endif
     }
+    if (lamRefAway(l, argc, args)) return Undef();
     return awaitJobEx(lam, args, (uint32_t)argc, false, NULL);
 }
 FIRE_FN Value awaitReplyOf(ActorReply* reply);
@@ -15778,6 +15886,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l = allocLamBare(a->nparams, a->ncaps, a->fn);
     l->h.rc = rc;
     l->nreq = a->nreq;
+    l->refs = a->refs;
     l->dflt = a->dflt;
     l->targs = a->targs;
     l->origin = a->origin;

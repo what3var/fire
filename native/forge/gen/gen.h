@@ -355,6 +355,7 @@ struct FgGen {
     bool usesJson, callsJsonEngine;
     /* CppGenerator.Overloads.cs */
     FcDict* overloadSelectors;
+    FcDict* exactCalls;   /* text -> FgExactCall*: the dispatchers of method references (cppgenerator2.c ExactDispatcher) */
     FcDict* ovClassNames;       /* SortedSet<string> ordinal */
     FcDict* ovGenericTests;
     /* CppGenerator.Packed.cs */
