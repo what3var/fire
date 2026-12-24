@@ -331,7 +331,8 @@ static bool svTryParseChainBackward(SvIndex* x, int endIdx, FcList** segsOut, in
             isNew = k > 0 && SVTY(x, k - 1) == TT_New;
             seg = svSeg(t, isNew ? SG_NEW : SG_CALL, SVT(x, k)->lexeme);
             segStart = isNew ? k - 1 : k;
-        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base) {
+        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base
+                   || ((tk->type == TT_KwInt || tk->type == TT_KwFloat) && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot)) {   /* (`int.Parse`) */
             bool isNew = tk->type == TT_Identifier && j > 0 && SVTY(x, j - 1) == TT_New && !(j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot);
             seg = svSeg(t, isNew ? SG_NEW : SG_NAME, tk->lexeme);
             segStart = isNew ? j - 1 : j;
@@ -491,6 +492,8 @@ static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int dept
     int start;
     if (depth > SV_MAX_DEPTH || startIdx < 0 || startIdx > endIdx || endIdx >= x->ntok) return svUnknown;
     if (startIdx < endIdx && (SVTY(x, startIdx) == TT_Flat || SVTY(x, startIdx) == TT_Copy || SVTY(x, startIdx) == TT_Take)) return svEvalExprRangeCore(x, startIdx + 1, endIdx, depth + 1);
+    /* (`try delete x`, `try take x`: whether it went) */
+    if (startIdx + 1 < endIdx && SVTY(x, startIdx) == TT_Try && (svLex(x, startIdx + 1, "delete") || SVTY(x, startIdx + 1) == TT_Take)) return svT(TK_PRIMITIVE, "bool");
     if (startIdx == endIdx)
         switch (SVTY(x, startIdx)) {
             case TT_StringLiteral: case TT_InterpolatedStringLiteral: return svT(TK_PRIMITIVE, "string");
@@ -905,5 +908,7 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     if ((k = svDictKey(&x->classes, name)) != NULL) return svT(TK_STATIC, k);
     if ((k = svDictKey(&x->enumMembers, name)) != NULL) return svT(TK_ENUM, k);
     if ((k = svDictKey(&x->namespaces, name)) != NULL) return svT(TK_NAMESPACE, k);
+    /* (`int.Parse`: the static methods of the number types are those of the prelude's class __int, SPEC 8.12) */
+    if ((strcmp(name, "int") == 0 || strcmp(name, "float") == 0 || strcmp(name, "word") == 0) && (k = svDictKey(&x->classes, fcFmt(x->lang->tmp, "__%s", name))) != NULL) return svT(TK_STATIC, k);
     return svUnknown;
 }

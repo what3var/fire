@@ -4273,7 +4273,7 @@ typedef struct FcStmt FcStmt;
 typedef struct FcBlockStmt FcBlockStmt;
 
 /* ---- enums of the tree (names printed as the C# enums) ---- */
-typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP__NONE } FcUnaryOp;
+typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
 /* the access of a member (SPEC 5.1 "Access"): a field, a property or a method without a modifier is private, a constructor without one public;
@@ -4465,7 +4465,7 @@ static const char* const fcStmtKindNames[] = {
     FC_STMT_KINDS(FC_SKN)
 #undef FC_SKN
 };
-static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake" };
+static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake", "TryDelete" };
 static const char* const fcBinaryOpNames[] = { "Add", "Sub", "Mul", "Div", "Mod", "Eq", "NotEq", "Lt", "LtEq", "Gt", "GtEq", "And", "Or", "BitAnd", "BitOr",
     "BitXor", "ShiftLeft", "ShiftRight", "Power", "ShiftRightLogical", "Coalesce" };
 static const char* const fcAccessNames[] = { "Public", "Private", "Protected" };
@@ -6557,6 +6557,13 @@ static FcStmt* ParseProcessStmt(FcParser* p);
 static int ParseLoopLevels(FcParser* p, const char* keyword);
 static FcStmt* ParseImplicitCatchTail(FcParser* p);
 
+/* `delete` is a word only in front of a name (`this`, `*p`) on the same line (SPEC 2.5) - also in `try delete x` */
+static bool IsDeleteAt(FcParser* p, int offset) {
+    FcTokenType next = PeekAt(p, offset + 1)->type;
+    return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, "delete") && !PeekAt(p, offset + 1)->newlineBefore
+        && (next == TT_Identifier || next == TT_This || next == TT_Star);
+}
+
 static FcStmt* ParseStatement(FcParser* p) {
     FcExpr* expr;
     if (TryParseWarn(p)) return (FcStmt*)mkBlock(p, Previous(p)->line, L(p));
@@ -6567,9 +6574,7 @@ static FcStmt* ParseStatement(FcParser* p) {
         ExpectStatementTerminator(p);
         return mkExprStmt(p, probeLine, probe);
     }
-    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "delete") && !PeekAt(p, 1)->newlineBefore
-        && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This || PeekAt(p, 1)->type == TT_Star))
-        return ParseDelete(p);
+    if (IsDeleteAt(p, 0)) return ParseDelete(p);
     if (IsUnitDeclStart(p)) Error(p, "A unit is declared at the top level of a file, not inside a block, a class or a namespace", Peek(p));
     if (Check(p, TT_Replace)) return ParseReplace(p);
     if (Check(p, TT_Var)) return ParseVarDecl(p);
@@ -7272,6 +7277,7 @@ static FcList* ParseArrayRanks(FcParser* p) {
 
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
+    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, 1)->type == TT_Dot) return false;   /* (`int.Parse(text)`) */
     if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
     if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
@@ -9989,6 +9995,13 @@ static FcExpr* ParseUnary(FcParser* p) {
         e = ParseUnary(p);
         return mkUnary(p, tryTok->line, UOP_TryTake, e);
     }
+    if (Check(p, TT_Try) && IsDeleteAt(p, 1)) {   /* (`try delete x`: a bool - SPEC 2.5) */
+        FcToken* tryTok = Advance(p);
+        FcExpr* e;
+        Advance(p);
+        e = ParseUnary(p);
+        return mkUnary(p, tryTok->line, UOP_TryDelete, e);
+    }
     if (Check(p, TT_Take)) {
         FcToken* takeTok = Advance(p);
         FcExpr* e = ParseUnary(p);
@@ -10303,6 +10316,8 @@ static FcExpr* ParsePrimary(FcParser* p) {
             Advance(p);
             return (FcExpr*)FC_NEW(C_, FcTypeBitsExpr, .h = {EK_TypeBitsExpr, tok->line}, .baseName = tok->lexeme, .width = width);
         }
+        /* (`int.Parse(text)`, `float.TryParse(text)`: the static methods of the number types; `word` is a name anyway) */
+        if (dot == 1 && (tok->type == TT_KwInt || tok->type == TT_KwFloat) && PeekAt(p, 2)->type == TT_Identifier) { Advance(p); return mkIdent(p, tok->line, tok->lexeme); }
     }
     switch (tok->type) {
         case TT_Sync: return ParseSyncExpr(p);
@@ -11895,6 +11910,10 @@ static const char* fcPlainName(FcCtx* c, const char* name) {
     return q ? fcStrN(c, name, (size_t)(q - name)) : name;
 }
 
+/* `int.Parse`, `float.TryParse`, `word.Parse`: the class of the prelude with the static methods of a number type; NULL: another name */
+static const char* fcNumberClass(const char* type) { return streq0(type, "int") ? "__int" : streq0(type, "float") ? "__float" : streq0(type, "word") ? "__word" : NULL; }
+static const char* fcNumberClassShown(const char* name) { return name && name[0] == '_' && name[1] == '_' && fcNumberClass(name + 2) != NULL ? name + 2 : name; }   /* (__int is shown as `int`) */
+
 static bool fcTrIsInferred(const FcTypeRef* t) { return streq0(t->baseName, FC_INFERRED_MARKER); }
 static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL || streq0(t->unit, "any") ? NULL : t->unit; }
 FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
@@ -12253,7 +12272,8 @@ typedef struct FcMethodRef {
     const char* className; const char* name; bool isStatic; FcList* paramTypes; const char* origin;   /* paramTypes: FcTypeRef* or NULL each */
     bool isBase, throughObject;
     FcExpr* target;              /* the object or the class before the name; NULL: a bare name in the class (`this`, or the class of a static method) */
-    FcMethodDecl* method;        /* the overload the target type chose */
+    FcMethodDecl* method;        /* the overload the target type chose (builtin: a declaration made for it) */
+    bool builtin;                /* a method the kind of the value has built in (`n.ToString`, `bytes.Slice`): called by its name - there are no overloads to choose from */
     FcList* classTypeParams;     /* the type parameters of the class that declares it (NULL: none) */
     FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
 } FcMethodRef;
@@ -13712,6 +13732,7 @@ static const char* TryResolveStaticMemberAccess(FcResolver* r, FcMemberExpr* me)
 
 static bool IsChainRoot(FcResolver* r, const char* name);
 static bool IsVariableName(FcResolver* r, const char* name);
+static const char* NumberClassOf(FcResolver* r, FcMemberExpr* me);
 static bool ColorColorRoot(FcResolver* r, const char* root, int line);
 /* a type as it is written, resolved to its full name - NULL: none to compare in "Color Color" (`var`, an array, a generic, a pointer, a lambda) */
 static const char* PlainTypeName(FcResolver* r, FcTypeRef* tr) {
@@ -13914,6 +13935,20 @@ static const char* ColorColorKeeps(FcResolver* r, FcMemberExpr* me, const char* 
     }
     if ((root = ChainRootIdentifier(me->target)) != NULL) fcSetAdd(&r->colorColor, root);
     return typeName;
+}
+/* `int.Parse`, `word.TryParse` (SPEC 8.12): the prelude's class of the number type - NULL: no number type (`word` may be a variable or a class) */
+static const char* NumberClassOf(FcResolver* r, FcMemberExpr* me) {
+    const char* type = ((FcIdentifierExpr*)me->target)->name;
+    const char* cls = fcNumberClass(type);
+    bool known = streq0(me->name, "Parse") || streq0(me->name, "TryParse");
+    if (cls == NULL || !IsKnownClassName(r, cls)) return NULL;
+    if (streq0(type, "word")) {
+        FcResolverScope* s;
+        if (!known || IsVariableName(r, type) || IsKnownClassName(r, type)) return NULL;
+        for (s = r->current; s != NULL; s = s->parent) if (fcDictHas(&s->slots, type)) return NULL;
+    }
+    if (!known) RERR(me->h.line, "'%s' has no static member '%s' - it has Parse and TryParse", type, me->name);
+    return cls;
 }
 static bool IsVariableName(FcResolver* r, const char* name) {
     FcResolverScope* s;
@@ -14934,6 +14969,12 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             FcDict* enumMembers;
             const char* staticClassName;
             const char* receiverClass;
+            if (me->target->kind == EK_IdentifierExpr && (staticClassName = NumberClassOf(r, me)) != NULL) {
+                FcResolvedRef* ref = fcRef(R_, RR_StaticMember);
+                ref->className = staticClassName;
+                fcDictPut(&r->refs, me, ref);
+                break;
+            }
             r->colorColorHit = false;
             enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
             enumName = ColorColorKeeps(r, me, enumName, true);
@@ -16417,6 +16458,7 @@ static bool StIsGenericAny(FcTC* t, const FcST* s);
 static bool StGenericHook(void* self, const FcST* s) { return StIsGenericAny((FcTC*)self, s); }
 static const char* S_(FcTC* t, const FcST* s) {
     const char* text;
+    if (s->kind == STK_Class && fcNumberClassShown(s->cls) != s->cls) return fcNumberClassShown(s->cls);   /* (`int.Parse`: the class __int) */
     stGenericHook = StGenericHook; stGenericSelf = t;
     text = stStr(TC_, s);
     stGenericHook = NULL; stGenericSelf = NULL;
@@ -16508,7 +16550,9 @@ static bool IsInterface(FcTC* t, const char* name);
 static FcList* Chain(FcTC* t, const FcST* receiver);
 static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
-static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
+static const char* PlainName(FcTC* t, const char* name) {
+    return fcPlainName(TC_, fcNumberClassShown(name));
+}
 
 static void ReportOperator(FcTC* t, const char* text, int line);
 static const char* OperandText(FcExpr* e);
@@ -22096,6 +22140,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
         default: return ST_DYNAMIC;
     }
 }
@@ -22734,6 +22779,7 @@ static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool IsKnownValueType(const FcST* t);
 static bool ValueHasMember(FcTC* t, const FcST* target, const char* name);
 static bool EnumHasMember(FcTC* t, const char* enumName, const char* name);
+static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name, int argc);
 static bool IsUniversalMember(const char* name) { return streq0(name, "TakeLocal") || streq0(name, "TakeUpwards") || streq0(name, "TakeGlobal") || streq0(name, "TakeTo"); }
 
 static FcProof ProveMember(FcTC* t, const FcST* ty, const char* name) {
@@ -22906,12 +22952,13 @@ static bool WordCrosses(const FcST* from, const FcST* to) {
 }
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
- * class written before the name (NULL: a bare name). */
-static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected) {
+ * class written before the name (NULL: a bare name). `builtin`: the declaration of a method built into the kind of the value (BuiltinRefMethod; NULL: a
+ * declared method). */
+static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected, FcMethodDecl* builtin) {
     bool staticOnly = how == MR_Class || how == MR_ImplicitStatic;
     const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name
         : TF(t, "%s.%s", target->cls == NULL || target->cls[0] != '$' ? S_(t, target) : streq0(target->cls, "$array") ? S_(t, stArrayOf(TC_, (const FcST*)target->args->items[0])) : target->cls + 1, name);
-    FcList* chain = Chain(t, target);
+    FcList* chain = builtin ? fcListNew(TC_) : Chain(t, target);
     FcList* cands;
     FcCand* best = NULL;
     FcDict* bestMap = NULL;
@@ -22943,7 +22990,12 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     n = expected->paramCount;
     /* (FindMethods: the methods `name` a call with n arguments reaches - also those whose further parameters have default values, which the reference
      * fills with them) */
-    cands = FindMethods(t, target, name, n);
+    if (builtin) {
+        FcCand* only = (FcCand*)fcAlloc(TC_, sizeof *only);
+        only->method = builtin; only->map = NULL;
+        cands = fcListNew(TC_);
+        fcListAdd(TC_, cands, only);
+    } else cands = FindMethods(t, target, name, n);
     for (i = 0; i < cands->count; i++) {
         FcCand* cand = (FcCand*)cands->items[i];
         FcMethodDecl* md = cand->method;
@@ -22951,6 +23003,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         bool fits = true, same = true, generic = md->typeParams && md->typeParams->count > 0, byRef = false;
         const FcST* ret;
         int rank;
+        if (builtin && md->params->count != n) continue;
         if (staticOnly && !md->isStatic) continue;
         if (how == MR_Base && md->isStatic) continue;
         {   /* (an override that spells a parameter type differently - `Point` in its namespace, `Geo.Point` outside - is no other overload) */
@@ -23028,7 +23081,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     t->methodRefRank = bestRank;
     isStatic = best->method->isStatic;
     if (how == MR_Base) CheckAccess(t, target, name, MU_Call, n, line, false, true);
-    else CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
+    else if (!builtin) CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
     declIndex = MethodRefChainIndex(chain, best->method);
     if (declIndex >= 0) declKey = MethodRefClassKey(t, ((FcChainEntry*)chain->items[declIndex])->decl);
     ref = (FcMethodRef*)fcAlloc(TC_, sizeof *ref);
@@ -23040,6 +23093,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     ref->throughObject = isStatic && how == MR_Object;
     ref->target = targetExpr;
     ref->method = best->method;
+    ref->builtin = builtin != NULL;
     ref->classTypeParams = declIndex >= 0 ? ((FcClassDecl*)((FcChainEntry*)chain->items[declIndex])->decl)->typeParams : NULL;
     ref->paramTypes = fcListNew(TC_);
     for (k = 0; k < n; k++) {
@@ -23074,7 +23128,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, false, name), e->map, NULL));
         }
-        if (chain->count == 0) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
+        if (chain->count == 0 && !builtin) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
         for (i = 0; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
@@ -23131,22 +23185,57 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id) {
     else return NULL;
     fcDictRemove(t->rr->methodRefs, id);
     if (target->kind != STK_Class || target->cls == NULL || FindMember(t, target, id->name) != NULL || !HasMethodNamed(t, target, id->name)) return NULL;
-    return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected);
+    return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected, NULL);
 }
 
-/* `names.Head` of an array, `text.Shout` of a string: a method of `class extends T[]`, `class extends string` or an extended interface (SPEC 4.2.2) - the class
- * of the extension, with the element type of the array. NULL: no such method, or a built-in one of the name. */
-static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name) {
-    FcClassDecl* ext;
-    FcList* args = NULL;
+/* A method built into the kind of a value (`n.ToString`, `n.ToChar`, `flags.HasFlag`, `bytes.Slice`) as the declaration a method reference goes to: with as
+ * many parameters as the target type has (no names to choose by, so they are untyped), and the result a call has. NULL: it takes another number of arguments. */
+static FcMethodDecl* BuiltinRefMethod(FcTC* t, const FcST* target, const char* name, int n) {
+    FcMethodDecl* md;
+    const FcST* result;
     int min, max, gap, i;
-    if ((target->kind != STK_String && target->kind != STK_Array) || BuiltinValueMethod(target, name, &min, &max, &gap)
-        || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || (ext = ValueExtension(t, target)) == NULL) return NULL;
-    for (i = 0; i < ext->members->count; i++) {
-        const FcStmt* s = (const FcStmt*)ext->members->items[i];
-        if (s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name)) break;
+    if (!BuiltinValueMethod(target, name, &min, &max, &gap) || n < min || n > max || n == gap) return NULL;
+    result = BuiltinCallType(t, target, name, n);
+    if (result == NULL && streq0(name, "ToChar")) result = ST_CHAR;
+    if (result == NULL && streq0(name, "ToByte")) result = ST_INT;
+    md = (FcMethodDecl*)fcAlloc(TC_, sizeof *md);
+    memset(md, 0, sizeof *md);
+    md->h.kind = SK_MethodDecl; md->h.source = t->source;
+    md->name = name;
+    md->params = fcListNew(TC_);
+    for (i = 0; i < n; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)fcAlloc(TC_, sizeof *p);
+        memset(p, 0, sizeof *p);
+        p->name = TF(t, "arg%d", i);
+        p->arrayRanks = fcListNew(TC_);
+        fcListAdd(TC_, md->params, p);
     }
-    if (i == ext->members->count) return NULL;
+    md->returnType = result ? TypeRefOfST(t, result) : NULL;
+    return md;
+}
+/* `names.Head` of an array, `text.Shout` of a string, `n.Twice` of a number, `c.IsDigit`, `flag.Text`: a method of `class extends T[]`, `class extends string`,
+ * `class extends int`, ... or an extended interface (SPEC 4.2.2) - the class of the extension, with the element type of the array; or a method the kind has
+ * built in (*builtin, the type itself) - which of the two a call with as many arguments reaches. NULL: no such method. */
+static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name, const FcST* expected, FcMethodDecl** builtin) {
+    FcClassDecl* ext = NULL;
+    FcList* args = NULL;
+    int min, max, gap, i, n = expected != NULL && expected->kind == STK_Lambda ? expected->paramCount : -1;
+    bool declared = false, isBuiltin;
+    switch (target->kind) {
+        case STK_String: case STK_Array:
+            if (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count")) return NULL;
+            break;
+        case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Enum: case STK_Word: break;
+        default: return NULL;
+    }
+    if ((ext = ValueExtension(t, target)) != NULL)
+        for (i = 0; i < ext->members->count && !declared; i++) {
+            const FcStmt* s = (const FcStmt*)ext->members->items[i];
+            declared = s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name);
+        }
+    isBuiltin = BuiltinValueMethod(target, name, &min, &max, &gap);
+    if (isBuiltin && ((*builtin = BuiltinRefMethod(t, target, name, n)) != NULL || (!declared && (*builtin = BuiltinRefMethod(t, target, name, min)) != NULL))) return target;
+    if (!declared) return NULL;
     if (target->kind == STK_Array) { args = fcListNew(TC_); fcListAdd(TC_, args, (void*)(target->element != NULL ? stElementArg(TC_, target) : ST_DYNAMIC)); }
     return stClassOf(TC_, ext->name, args);
 }
@@ -23179,10 +23268,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         const FcST* refTarget = target;
         FcMethodRefHow how = isStatic ? MR_Class : MR_Object;
         const char* baseClass;
+        FcMethodDecl* builtin = NULL;
         if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) { refTarget = stClassOf(TC_, baseClass, NULL); how = MR_Base; }
         if (refTarget->kind == STK_Class && refTarget->cls != NULL && FindMember(t, refTarget, m->name) == NULL && HasMethodNamed(t, refTarget, m->name))
-            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
-        if ((refTarget = ValueMethodRefTarget(t, target, m->name)) != NULL) return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
+            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, NULL);
+        if (!isStatic && (refTarget = ValueMethodRefTarget(t, target, m->name, expected, &builtin)) != NULL)
+            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, builtin);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
@@ -23875,6 +23966,7 @@ static void CheckTreeRules(FcTC* t, FcExpr* e, int line) {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
             if (u->op == UOP_Negate || u->op == UOP_LogicalNot || u->op == UOP_BitNot) { CheckTreeRules(t, u->operand, line); return; }
             if (u->op == UOP_Take || u->op == UOP_TryTake) { NO("a 'take'"); return; }
+            if (u->op == UOP_TryDelete) { NO("a 'try delete'"); return; }
             break;
         }
         case EK_ConditionalExpr: CheckTreeRules(t, ((FcConditionalExpr*)e)->condition, line); CheckTreeRules(t, ((FcConditionalExpr*)e)->then, line); CheckTreeRules(t, ((FcConditionalExpr*)e)->otherwise, line); return;
@@ -24464,6 +24556,7 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     first = (FcIdentifierExpr*)root;
     if ((IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) && !IsColorColorRoot(t, (FcExpr*)first)) return NULL;
     name = target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : ((FcIdentifierExpr*)target)->name;
+    if (target == root && fcNumberClass(name) != NULL && !fcDictHas(t->classes, name)) return fcDictHas(t->classes, fcNumberClass(name)) ? fcNumberClass(name) : NULL;   /* (`int.Parse`) */
     dotted = fcDottedName(t, target);
     if (dotted && !streq0(dotted, name) && fcDictHas(t->classes, dotted)) return dotted;
     if (t->cls && (dot = strrchr(t->cls->name, '.')) != NULL && dot > t->cls->name) {
@@ -28662,6 +28755,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -28721,6 +28815,9 @@ FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (2
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -28730,10 +28827,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -28941,6 +29041,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -28996,6 +29097,9 @@ FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (2
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29005,10 +29109,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29088,6 +29195,9 @@ FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (2
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29097,10 +29207,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29174,6 +29287,9 @@ FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (2
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29183,10 +29299,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29265,6 +29384,9 @@ FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (2
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
 FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29274,10 +29396,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -33094,7 +33219,7 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
             if (e->kind == EK_AssignExpr) target = ((FcAssignExpr*)e)->target;
             else if (e->kind == EK_IncDecExpr) target = ((FcIncDecExpr*)e)->target;
             if (target && !(target->kind == EK_IdentifierExpr && fcDictHas(locals, ((FcIdentifierExpr*)target)->name))) return false;
-            if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; if (op == UOP_Take || op == UOP_TryTake || op == UOP_AddressOf) return false; }
+            if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; if (op == UOP_Take || op == UOP_TryTake || op == UOP_TryDelete || op == UOP_AddressOf) return false; }
             if (e->kind == EK_ProbeExpr || e->kind == EK_SyncExpr || e->kind == EK_SyncGlobalsExpr || e->kind == EK_TryProcessExpr || e->kind == EK_AwaitOnExpr) return false;
         } else if (tag == FN_STMT) {
             FcStmtKind k = ((FcStmt*)nodes->items[i])->kind;
@@ -34040,8 +34165,10 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     EmitLambdaParamChecks(cm, inner, params, NULL, true);
     if (!ref->isStatic && !ref->isBase) E_op(inner, OP_LoadThis);
     for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); }
-    E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
-    E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
+    if (!ref->builtin) {
+        E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
+        E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
+    }
     if (ref->typeArgTexts) {
         bool any = false;
         for (i = 0; i < ref->typeArgTexts->count; i++) if (((const char*)ref->typeArgTexts->items[i])[0]) any = true;
@@ -34186,7 +34313,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e) {
             return false;
         case EK_UnaryExpr: {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Take || u->op == UOP_TryTake) return false;
+            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_TryDelete) return false;
             if (u->op == UOP_Trust) return MayBeUnclaimed(cm, u->operand);
             return true;
         }
@@ -34207,7 +34334,7 @@ static bool MayLeaveTemps(FcComp* cm, FcExpr* e) {
         case EK_IncDecExpr: return ((FcIncDecExpr*)e)->target->kind != EK_IdentifierExpr;
         case EK_UnaryExpr: {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_Trust) return MayLeaveTemps(cm, u->operand);
+            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_TryDelete || u->op == UOP_Trust) return MayLeaveTemps(cm, u->operand);
             return true;
         }
         default: return true;
@@ -35008,6 +35135,7 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) { CompileAddressOf(cm, u->operand); return; }
     if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
+    if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
     if (u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) {
         CompileExpr(cm, u->operand);
@@ -38689,6 +38817,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -38881,6 +39010,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -40174,6 +40304,9 @@ static void FgFuncTextDone(FgFunc* f) {
 }
 static bool fgIsTop(const FgFunc* f) { return f->kind == FK_Main || f->kind == FK_FireBody; }
 static bool fgHasSelf(const FgFunc* f) { return f->kind == FK_Method || f->kind == FK_Ctor || f->kind == FK_Init || f->kind == FK_Dtor; }
+/* the instance the running call belongs to besides its scopes - what `try take x`, `try x.Take...` and `try delete x` take as the caller's (SPEC 2.2): `this`,
+ * in a lambda what it is bound to with `on` (undefined without it) */
+static const char* fgCallerInstance(const FgFunc* f) { return fgHasSelf(f) || f->kind == FK_Lambda ? "self" : "Undef()"; }
 static int fgParamCount(const FgFunc* f) { return f->kind == FK_FireBody ? 0 : f->proto ? f->proto->paramCount : 0; }
 static int fgThreadArgs(const FgFunc* f) { return f->kind == FK_FireBody ? f->proto->paramCount - f->globalSlotCount : 0; }
 static int fgParamLike(const FgFunc* f) { return fgParamCount(f) + f->captureCount; }
@@ -46992,6 +47125,7 @@ static int RunsFireCode(const FgInstr* ins) {
         case OP_CallProtoWithThis: return ins->a[1] + 1;
         case OP_Call: return ins->a[0];
         case OP_FirstValue: return 0;
+        case OP_TryDelete: return 1;   /* (a destructor) */
         case OP_NewObject: return ins->a[1];
         case OP_NewObjectOwned: return ins->a[1] + 1;
         case OP_CallNative: case OP_CallExtern: return ins->a[1];
@@ -53170,18 +53304,23 @@ static void xAccessCheck(FgSC* x, const FcRtClass* declaring, int access, const 
     Check();
 }
 static void xRequireSelf(FgSC* x) { if (!fgHasSelf(f) && f->kind != FK_Lambda) FG_NOTSUP("'this' outside of an instance member (%s at %d)", x->fn, ins->addr); }
-/* `try take x` (SPEC 2.2) */
-static const char* xTryTakeStmt(FgSC* x, const char* value, const char* take) {
+/* the arguments `lists, count, this, own argument list` of the ownership test of `try take x`, `try delete x` (`decl`: the declaration of the lists in front) */
+static const char* xOwnedByCallArgs(FgSC* x, const char** decl) {
     FcList* lists;
-    const char* decl;
     int i;
     if (!g->usesTryDepth) { g->usesTryDepth = true; g->version++; }
     f->usesTryTake = true;
     for (i = 0; i < st->scopeCount; i++) { fgISetAdd(g->c, f->needsList, st->scopes[i].id); fgISetAdd(g->c, f->needsList, TempOf(st->scopes[i].id)); }
     lists = CallLists(g, f, st);
-    decl = lists->count == 0 ? "" : CArray(g, "OwnList*", "TL_", lists);
+    *decl = lists->count == 0 ? "" : CArray(g, "OwnList*", "TL_", lists);
+    return fcFmt(g->c, "%s, %d, %s, MYARGS", lists->count == 0 ? "NULL" : "TL_", lists->count, fgCallerInstance(f));
+}
+/* `try take x` (SPEC 2.2) */
+static const char* xTryTakeStmt(FgSC* x, const char* value, const char* take) {
+    const char* decl;
+    const char* args = xOwnedByCallArgs(x, &decl);
     if (!fcDictHas(f->scalars, "took_")) fcDictPut(f->scalars, "took_", (void*)"bool");
-    return fcFmt(g->c, "{ %stook_ = tryTakeOwned(%s, %s, %d, %s, MYARGS); if (took_) %s }", decl, value, lists->count == 0 ? "NULL" : "TL_", lists->count, fgHasSelf(f) ? "self" : "Undef()", take);
+    return fcFmt(g->c, "{ %stook_ = tryTakeOwned(%s, %s); if (took_) %s }", decl, value, args, take);
 }
 
 /* the static types of the stack slots */
@@ -56117,7 +56256,7 @@ static FgStep xCallOwnMethod(FgSC* x, const char* method, int argc, int slot, co
         if (argc > baseArgs && !g->usesTakeEnumerate) { g->usesTakeEnumerate = true; g->version++; }
         if (isTry) {
             const char* s = S(slot);
-            call = fcFmt(g->c, "%s = Bool(ownMethodTry(%s, %s, %s, %s, &%s, %s, %d, %s, MYARGS));", s, ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count, fgHasSelf(f) ? "self" : "Undef()");
+            call = fcFmt(g->c, "%s = Bool(ownMethodTry(%s, %s, %s, %s, &%s, %s, %d, %s, MYARGS));", s, ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count, fgCallerInstance(f));
         }
         else call = fcFmt(g->c, "ownMethodT(%s, %s, %s, %s, &%s, %s, %d);", ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count);
         E("{ %s%s }", localsDecl, call);
@@ -56409,6 +56548,7 @@ static FgStep xCallMethod(FgSC* x) {
             && (!WrapDispatchers || callHint->exact)) {   /* (an exact hint - a method reference - also with actors and threads: an actor object, and every call on a thread, still go through the dispatcher) */
             FcList* classes;
             FcList* hinted = fcListNew(g->c);
+            FcList* values = fcListNew(g->c);   /* (FgExtension) */
             int k;
             if (ObjSlot(slot)) classes = InstancesOf(g, ObjClass(g, Ty(slot)));
             else {
@@ -56431,7 +56571,20 @@ static FgStep xCallMethod(FgSC* x) {
                 t->cls = c; t->proto = p;
                 fcListAdd(g->c, hinted, t);
             }
-            if (hinted->count > 0) {
+            /* (a reference on a string, a number, a char, a bool or an array: the overload of `class extends string`, `class extends T[]`, ... it chose) */
+            if (callHint->exact && !ObjSlot(slot)) {
+                FcList* exts = ExtensionMethods(g, method, argc);
+                for (i = 0; i < exts->count; i++) {
+                    FgExtension* ext = (FgExtension*)exts->items[i];
+                    FgExtension* t;
+                    FcProto* p;
+                    if (!FG_OVERLOADED(ext->rc, method, argc) || !(p = HintTarget(g, callHint, ext->rc)) || p->isStatic) continue;
+                    t = (FgExtension*)fcAlloc(g->c, sizeof *t);
+                    t->cpp = ext->cpp; t->proto = p; t->rc = ext->rc;
+                    fcListAdd(g->c, values, t);
+                }
+            }
+            if (hinted->count > 0 || values->count > 0) {
                 const char* hextra;
                 int64_t hmask;
                 const char* hargs;
@@ -56444,7 +56597,15 @@ static FgStep xCallMethod(FgSC* x) {
                 ArgsBefore(d - argc, argc, hmask);
                 hargs = Args(d - argc, argc);
                 dispatch = fcFmt(g->c, "%s(%s%s%s)", CallFn(g, method, argc, "call_"), S(slot), hargs, hextra);
-                {
+                for (i = 0; i < values->count; i++) {
+                    FgExtension* t = (FgExtension*)values->items[i];
+                    const char* vdefaults = "";
+                    const char* self = S(slot);
+                    const char* vpre = DefaultArgsPre(g, t->proto, argc, self, xDefaultsList(x, t->proto, argc), &vdefaults);
+                    fcBufFmt(&line, "if (%s.kind == %s) { g_explicitTArgs = 0; %s%s%s = %s(%s%s%s); } else ", self, t->cpp, vpre, ClearCallTArgs(t->proto), self,
+                        GetFunc(g, t->proto, FK_Method, 0)->name, self, hargs, vdefaults);
+                }
+                if (hinted->count > 0) {
                     const char* s = S(slot);
                     const char* holds = HintHolds(g, callHint, xHintArg, x);
                     fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s%s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, fcFmt(g->c, "%s%s", g->usesActors ? fcFmt(g->c, " && !(asObj(%s)->h.flags & 8)", s) : "", g->usesThreads ? fcFmt(g->c, " && !(FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && sharedValue(%s))", s) : ""), s);
@@ -56468,7 +56629,8 @@ static FgStep xCallMethod(FgSC* x) {
                     for (i = 0; i < hinted->count; i++) if (((FgImpl*)hinted->items[i])->proto == proto) fcBufFmt(&line, "case %d: ", ((FgImpl*)hinted->items[i])->cls->id);
                     fcBufFmt(&line, "{ %s%s%s = %s(%s%s%s); break; } ", hpre, ClearCallTArgs(proto), S(slot), target->name, S(slot), hargs, hdefaults);
                 }
-                fcBufFmt(&line, "default: %s = %s; break; } } else %s = %s;", S(slot), dispatch, S(slot), dispatch);
+                if (hinted->count > 0) fcBufFmt(&line, "default: %s = %s; break; } } else ", S(slot), dispatch);
+                fcBufFmt(&line, "%s = %s;", S(slot), dispatch);
                 ES(fcBufDone(g->c, &line));
                 ArgsAfter(argc, hmask, S(slot));
                 Check();
@@ -57823,6 +57985,19 @@ static FgStep StepCore4(FgSC* x) {
             E("deleteValue(%s);", S(d - 1));
             Check();
             d--; return Next();
+        case OP_TryDelete: {
+            const char* decl;
+            const char* args;
+            const char* s;
+            Need(1);
+            s = S(d - 1);
+            args = xOwnedByCallArgs(x, &decl);
+            E("{ %s%s = Bool(tryDeleteValue(%s, %s)); }", decl, s, s, args);
+            Check();
+            SetR(d - 1, false);
+            SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true;
+            return Next();
+        }
         case OP_ReplaceOld: {
             bool replaceStatic = ins->a[0] == 1;
             int oldAt;
@@ -92691,6 +92866,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -92880,6 +93056,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -95149,6 +95326,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };
@@ -103581,7 +103759,8 @@ static bool svTryParseChainBackward(SvIndex* x, int endIdx, FcList** segsOut, in
             isNew = k > 0 && SVTY(x, k - 1) == TT_New;
             seg = svSeg(t, isNew ? SG_NEW : SG_CALL, SVT(x, k)->lexeme);
             segStart = isNew ? k - 1 : k;
-        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base) {
+        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base
+                   || ((tk->type == TT_KwInt || tk->type == TT_KwFloat) && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot)) {   /* (`int.Parse`) */
             bool isNew = tk->type == TT_Identifier && j > 0 && SVTY(x, j - 1) == TT_New && !(j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot);
             seg = svSeg(t, isNew ? SG_NEW : SG_NAME, tk->lexeme);
             segStart = isNew ? j - 1 : j;
@@ -103741,6 +103920,8 @@ static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int dept
     int start;
     if (depth > SV_MAX_DEPTH || startIdx < 0 || startIdx > endIdx || endIdx >= x->ntok) return svUnknown;
     if (startIdx < endIdx && (SVTY(x, startIdx) == TT_Flat || SVTY(x, startIdx) == TT_Copy || SVTY(x, startIdx) == TT_Take)) return svEvalExprRangeCore(x, startIdx + 1, endIdx, depth + 1);
+    /* (`try delete x`, `try take x`: whether it went) */
+    if (startIdx + 1 < endIdx && SVTY(x, startIdx) == TT_Try && (svLex(x, startIdx + 1, "delete") || SVTY(x, startIdx + 1) == TT_Take)) return svT(TK_PRIMITIVE, "bool");
     if (startIdx == endIdx)
         switch (SVTY(x, startIdx)) {
             case TT_StringLiteral: case TT_InterpolatedStringLiteral: return svT(TK_PRIMITIVE, "string");
@@ -104155,6 +104336,8 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     if ((k = svDictKey(&x->classes, name)) != NULL) return svT(TK_STATIC, k);
     if ((k = svDictKey(&x->enumMembers, name)) != NULL) return svT(TK_ENUM, k);
     if ((k = svDictKey(&x->namespaces, name)) != NULL) return svT(TK_NAMESPACE, k);
+    /* (`int.Parse`: the static methods of the number types are those of the prelude's class __int, SPEC 8.12) */
+    if ((strcmp(name, "int") == 0 || strcmp(name, "float") == 0 || strcmp(name, "word") == 0) && (k = svDictKey(&x->classes, fcFmt(x->lang->tmp, "__%s", name))) != NULL) return svT(TK_STATIC, k);
     return svUnknown;
 }
 /* ---- (native/forge/serve_types.c ends: native/forge/serve.c) ---- */
@@ -104195,17 +104378,18 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`). */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try`. */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
     bool r;
     size_t i;
     while (p >= 0 && svIsSpaceTab(s[p])) p--;
+    if (streq0(kw, "delete") && (p < 0 || s[p] == '\n' || s[p] == '\r' || s[p] == '{' || s[p] == '}' || s[p] == ';' || s[p] == ')')) return true;
     if (p < 0 || s[p] == '\n' || s[p] == '\r') return false;
     if (streq0(kw, "where")) return s[p] == '>' || s[p] == ')';
     if (!svIsWord(s[p])) return streq0(kw, "is") && (s[p] == ')' || s[p] == ']' || s[p] == '"' || s[p] == '\'');
@@ -104221,6 +104405,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
             if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
+    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;
@@ -108061,7 +108246,7 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->member) {
         const SvMember* m = r->member;
         const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
-        const char* owner = m->owner[0] ? fcFmt(t, "%s.", m->owner) : "";
+        const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
         switch (m->kind) {
             case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
             case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, m->signature ? m->signature : "");

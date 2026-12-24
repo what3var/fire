@@ -2091,6 +2091,17 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_Delete: { Value v = POP(); SYNC(); deleteValue(v); CHECK(); break; }
+        case OP_TryDelete: {
+            OwnList* lists[128];
+            int n = vmCallLists(vm, fr, lists, 128);
+            bool gone;
+            Value v = POP();
+            SYNC();
+            gone = tryDeleteValue(v, lists, n, fr->self, NULL);
+            CHECK();
+            PUSH(Bool(gone));
+            break;
+        }
         case OP_ReplaceOld: {
             bool isStatic = *ip++ == 1;
             Value old = isStatic ? sp[-2] : sp[-3], nv = sp[-1];

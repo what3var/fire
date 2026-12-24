@@ -2263,6 +2263,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
         default: return ST_DYNAMIC;
     }
 }

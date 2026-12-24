@@ -15,6 +15,10 @@ static const char* fcPlainName(FcCtx* c, const char* name) {
     return q ? fcStrN(c, name, (size_t)(q - name)) : name;
 }
 
+/* `int.Parse`, `float.TryParse`, `word.Parse`: the class of the prelude with the static methods of a number type; NULL: another name */
+static const char* fcNumberClass(const char* type) { return streq0(type, "int") ? "__int" : streq0(type, "float") ? "__float" : streq0(type, "word") ? "__word" : NULL; }
+static const char* fcNumberClassShown(const char* name) { return name && name[0] == '_' && name[1] == '_' && fcNumberClass(name + 2) != NULL ? name + 2 : name; }   /* (__int is shown as `int`) */
+
 static bool fcTrIsInferred(const FcTypeRef* t) { return streq0(t->baseName, FC_INFERRED_MARKER); }
 static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL || streq0(t->unit, "any") ? NULL : t->unit; }
 FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
