@@ -5,7 +5,7 @@
  * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).
  *
  *   forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]
- *   forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json] [--root <folder>]... [--no-user] [--no-packages]
+ *   forge new <template> <folder> [--name <name>] [--project <name | file.fireproj>] [--solution] [--json] [--root <folder>]... [--no-user] [--no-packages]
  *
  * `new` with a code template makes its files in <folder> (the name default: the template's defaultName); with a project template the project
  * <folder>/<name>/<name>.fireproj (with --solution also <folder>/<name>.firesln, as File > New > Solution; the Empty template only so). */
@@ -658,7 +658,7 @@ static int tmNewMain(int argc, char** argv, const char* store) {
     rest = fcListNew(c);
     made = fcListNew(c);
     if (tmParseOptions(argc, argv, 2, &o, c, store, rest, &json, &name, &project, &solution) || rest->count != 2) {
-        if (rest->count != 2) fprintf(stderr, "usage: forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n");
+        if (rest->count != 2) fprintf(stderr, "usage: forge new <template> <folder> [--name <name>] [--project <name | file.fireproj>] [--solution] [--json]\n");
         fcCtxFree(c);
         return 2;
     }
@@ -677,6 +677,8 @@ static int tmNewMain(int argc, char** argv, const char* store) {
             const char* bad = tmCheckName(c, n);
             const char* ns = NULL;
             if (bad) pjThrow(c, bad);
+            /* --project with a file (spark gives the path): that project file, its name and its namespace - else the name of a project */
+            if (p && strlen(p) > 9 && gxIEq(p + strlen(p) - 9, ".fireproj")) { const char* pf = pjFull(c, p, "."); p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); }
             if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) { p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); } }
             if (!ns && p) ns = pjNamespaceOfName(c, p);   /* (--project NAME: the project is known by its name only) */
             tmValues(c, &v, n, p, ns);
