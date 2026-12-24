@@ -14,7 +14,7 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
-### Nachtrag 24.12.2026: SoftPWM im Paket `gpio` (Konzept, Fragen offen)
+### Nachtrag 24.12.2026: SoftPWM im Paket `gpio`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Kannst du ein konzept erstellen, wie wir da pwm rein bekommen? Es wäre schön, wenn man eine SoftPWM
 hätte. Hardware ist meistens zu eingeschränkt. Der Gedanke ist, dass man dem Eingang einfach einen Wert (int oder float) zuweist, und der in ein Verhältnis
@@ -29,6 +29,13 @@ esp8266 laufen lassen. Das funktionierte auf anhieb :)"** Dazu: **"Es ist bis je
 funktioniert."**
 
 Stand bei der Entscheidung: nicht gebaut.
+
+**Umgesetzt** (24.12.2026; Bedienung in [GPIO](devices/gpio.md#software-pwm), Aufbau und Tests in [GPIO_PWM](spec/GPIO_PWM.md)): `new Gpio.Pin(17).Pwm()`, `Value`
+(der Typ entscheidet), `Duty`, die Frequenz von Pin, Chip und Programm, der simulierte Chip mit gerechneten Flanken; ein Thread unter Linux, FRC1 auf dem ESP8266,
+ein `gptimer` auf dem ESP32; der Anteil im Devices-Panel von spark. **Auf Hardware ist davon noch nichts gelaufen**, die Teile für die ESP-Chips sind nur gegen
+Header der SDKs (und Ersatz für fehlende) übersetzt. Abweichungen vom Konzept: `Hz` wird nicht mit Vorsätzen im Paket erklärt (das Paket `circuits` tut es schon,
+zweimal ist E3000) - man schreibt `1000Hz`; der Thread wartet mit `pselect` auf einen `eventfd` statt mit `clock_nanosleep`, damit ein neuer Wert und ein Signal ihn
+wecken; auch bei Strg+C und `kill` (nicht `kill -9`) gehen die Leitungen auf 0.
 
 ### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
 
