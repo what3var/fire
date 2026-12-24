@@ -13,10 +13,16 @@
     "mirror.tip": "Dessiner des deux côtés du milieu de x",
     "part": "La partie des nouveaux blocs",
     "addPart": "Nouvelle partie",
+    "deletePart": "Supprimer la partie",
+    "deletePart.tip": "Supprimer la partie choisie : ce qui lui appartient passe à sa partie parente, ses clés disparaissent",
     "addColor": "Nouvelle couleur",
+    "deleteColor": "Supprimer la couleur",
+    "deleteColor.tip": "Supprimer la couleur choisie : ce qui la porte prend la première couleur",
     "size": "Taille de la grille",
     "animation": "L'animation dont le panneau Propriétés montre les clés",
     "addAnimation": "Nouvelle animation",
+    "deleteAnimation": "Supprimer l’animation",
+    "deleteAnimation.tip": "Supprimer l’animation choisie avec ses clés",
     "preview": "Aperçu",
     "preview.tip": "Le modèle tel qu'une compilation le fait, dessiné par scene3d (avec ses animations)",
     "export": "Exporter",
@@ -30,6 +36,7 @@
   },
   "status": {
     "cell": "x {x}, y {y}, z {z}",
+    "pose": "La vue montre une animation : les blocs se posent dans la pose de repos (choisir \"(aucune animation)\") ou dans la couche à gauche.",
     "position": "Couche {layer}, {blocks} blocs"
   },
   "color": {
@@ -72,6 +79,7 @@
     "loop": "Boucle",
     "time": "Temps (s)",
     "key": "Clé de la partie",
+    "keyHere": "Clé à cet instant",
     "rotate": "Rotation (degrés)",
     "move": "Déplacement",
     "scale": "Échelle"

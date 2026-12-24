@@ -148,6 +148,9 @@ namespace SparkBlocks {
         public defined float[] NewPivot() { return SparkBlocks.ModelData.Three(0.0) }
         // a colour of the palette was chosen / a part in the tool
         public undefined ColorChosen() { }
+        // a colour or a part taken out of the model (with what has it)
+        public undefined RemoveColor(defined int index) { }
+        public undefined RemovePart(defined int index) { }
         public undefined PartChosen() { }
         public string ModelText() { return "" }
         public undefined LoadModel(string text) { }
@@ -379,18 +382,60 @@ namespace SparkBlocks {
             this.Palette.Chosen = this.Color
             this.Palette.Invalidate()
             this.ColorChosen()
+            this.EnableTools()
         }
 
         public undefined ChoosePart(defined int i) {
             this.Part = UI.M.Clamp(i, 0, this.Data().Parts.Count - 1)
             this.PartChosen()
+            this.EnableTools()
             this.ShowPropertiesNow()
         }
 
         public undefined ChooseAnimation(defined int i) {
             this.Animation = i >= 0 && i < this.Data().Animations.Count ? i : -1
             this.Time = 0.0
+            this.EnableTools()
+            this.Panel.Invalidate()
             this.ShowPropertiesNow()
+        }
+
+        // Where the parts are in the views: the animation chosen at the time chosen; undefined: none is chosen (the rest pose).
+        public List<any> Pose() {
+            if (this.Animation < 0 || this.Animation >= this.Data().Animations.Count) { return undefined }
+            return this.Data().PoseMatrices(this.Data().Animations[this.Animation], this.Time)
+        }
+
+        // What can be deleted now: a part but the first, a colour while there is another, the animation chosen.
+        public undefined EnableTools() {
+            if (this.tools == undefined) { return }
+            this.tools.SetEnabled("blocks.deletePart", !this.ReadOnly && this.Part > 0)
+            this.tools.SetEnabled("blocks.deleteColor", !this.ReadOnly && this.Data().Palette.Count > 1)
+            this.tools.SetEnabled("blocks.deleteAnimation", !this.ReadOnly && this.Animation >= 0)
+        }
+
+        // The part chosen goes: its blocks (faces) and its children go to its parent, its keys go with it.
+        public undefined DeletePart() {
+            var index = this.Part
+            if (index < 1 || index >= this.Data().Parts.Count || !this.Begin()) { return }
+            this.Part = UI.M.Max(0, this.Data().Parts[index].Parent)
+            this.RemovePart(index)
+            this.EndStroke()
+        }
+
+        // The colour chosen goes: what has it takes the first colour.
+        public undefined DeleteColor() {
+            if (this.Data().Palette.Count < 2 || !this.Begin()) { return }
+            this.RemoveColor(this.Color)
+            this.EndStroke()
+        }
+
+        public undefined DeleteAnimation() {
+            if (this.Animation < 0 || this.Animation >= this.Data().Animations.Count || !this.Begin()) { return }
+            this.Data().Animations.RemoveAt(this.Animation)
+            this.Animation = -1
+            this.Time = 0.0
+            this.EndStroke()
         }
 
         // A colour of the palette (-1: a new one) as #RRGGBB.
@@ -463,7 +508,12 @@ namespace SparkBlocks {
             this.EndStroke()
         }
 
-        static string Three(defined float v[]) { return SparkBlocks.ModelData.N(v[0]) + " " + SparkBlocks.ModelData.N(v[1]) + " " + SparkBlocks.ModelData.N(v[2]) }
+        // three numbers of a pose (from `at`) as text
+        static string Three(defined float v[], defined int at) {
+            var s = ""
+            for (var i = at; i < at + 3; i = i + 1) { s = s + (i > at ? " " : "") + SparkBlocks.ModelData.N(SparkBlocks.ModelData.Tidy(v[i])) }
+            return s
+        }
 
         // three numbers ("1 2.5 -3"); undefined: not three numbers
         public static defined float[] ParseThree(string text) {
@@ -538,7 +588,17 @@ namespace SparkBlocks {
         public undefined SetTime(string v) {
             if (!SparkBlocks.ModelEditor.Number(v)) { return }
             this.Time = Math.Max(0.0, v.ToFloat())
+            this.Panel.Invalidate()
             this.ShowPropertiesNow()
+        }
+
+        // The key of the part chosen at the time chosen, made (it keeps the part where it is then) or taken away.
+        public undefined SetHasKey(bool value) {
+            if (this.Animation < 0 || !this.Begin()) { return }
+            var a = this.Data().Animations[this.Animation]
+            if (value) { this.Data().SetKey(a, this.Part, this.Time) }
+            else { this.Data().RemoveKey(a, this.Part, this.Time) }
+            this.EndStroke()
         }
 
         // The key of the part chosen at the time chosen (made when there is none): rotate (degrees), move (cells), scale.
@@ -582,13 +642,16 @@ namespace SparkBlocks {
                 loop.OnSet = func (string v) on this => { this.SetAnimation("loop", v) }
                 var t = set.Add(SparkBlocks.ModelEditor.T("props.time"), "number", SparkBlocks.ModelData.N(this.Time), ca)
                 t.OnSet = func (string v) on this => { this.SetTime(v) }
-                var key = a.KeyAt(this.Part, this.Time)
+                // (without a key at that time: where the animation has the part then)
+                var pose = SparkBlocks.ModelData.PoseShown(a, this.Part, this.Time)
                 var ck = SparkBlocks.ModelEditor.T("props.key")
-                var rot = set.Add(SparkBlocks.ModelEditor.T("props.rotate"), "text", key == undefined ? "0 0 0" : SparkBlocks.ModelEditor.Three(key.Rotate), ck)
+                var here = set.Add(SparkBlocks.ModelEditor.T("props.keyHere"), "bool", a.KeyAt(this.Part, this.Time) != undefined ? "true" : "false", ck)
+                here.OnSet = func (string v) on this => { this.SetHasKey(v == "true") }
+                var rot = set.Add(SparkBlocks.ModelEditor.T("props.rotate"), "text", SparkBlocks.ModelEditor.Three(pose, 0), ck)
                 rot.OnSet = func (string v) on this => { this.SetKey("rotate", v) }
-                var move = set.Add(SparkBlocks.ModelEditor.T("props.move"), "text", key == undefined ? "0 0 0" : SparkBlocks.ModelEditor.Three(key.Move), ck)
+                var move = set.Add(SparkBlocks.ModelEditor.T("props.move"), "text", SparkBlocks.ModelEditor.Three(pose, 3), ck)
                 move.OnSet = func (string v) on this => { this.SetKey("move", v) }
-                var scale = set.Add(SparkBlocks.ModelEditor.T("props.scale"), "text", key == undefined ? "1 1 1" : SparkBlocks.ModelEditor.Three(key.Scale), ck)
+                var scale = set.Add(SparkBlocks.ModelEditor.T("props.scale"), "text", SparkBlocks.ModelEditor.Three(pose, 6), ck)
                 scale.OnSet = func (string v) on this => { this.SetKey("scale", v) }
             }
         }
@@ -669,14 +732,18 @@ namespace SparkBlocks {
             this.tools.AddCommand("blocks.layerUp", SparkBlocks.ModelEditor.T("tool.layerUp"), "LayerUp", SparkBlocks.ModelEditor.T("tool.layerUp"), func () on this => { this.SetLayer(this.layer + 1) })
             var mirrorTool = this.tools.AddCommand("blocks.mirror", SparkBlocks.ModelEditor.T("tool.mirror"), "FlipHorizontal", SparkBlocks.ModelEditor.T("tool.mirror.tip"), func () on this => { this.SetMirror(!this.Mirror) })
             mirrorTool.Checkable = true
+            this.tools.AddCommand("blocks.size", SparkBlocks.ModelEditor.T("tool.size"), "Size", SparkBlocks.ModelEditor.T("tool.size"), func () on this => { this.AskSize() })
             this.tools.AddSeparator()
             this.tools.AddSelector("blocks.part", SparkBlocks.ModelEditor.T("tool.part"), this.PartNames(), 0, func (int i) on this => { this.ChoosePart(i) })
             this.tools.AddCommand("blocks.addPart", SparkBlocks.ModelEditor.T("tool.addPart"), "Add", SparkBlocks.ModelEditor.T("tool.addPart"), func () on this => { this.AskPart() })
+            this.tools.AddCommand("blocks.deletePart", SparkBlocks.ModelEditor.T("tool.deletePart"), "Delete", SparkBlocks.ModelEditor.T("tool.deletePart.tip"), func () on this => { this.DeletePart() })
+            this.tools.AddSeparator()
             this.tools.AddCommand("blocks.addColor", SparkBlocks.ModelEditor.T("tool.addColor"), "Palette", SparkBlocks.ModelEditor.T("tool.addColor"), func () on this => { this.AskColor(-1) })
-            this.tools.AddCommand("blocks.size", SparkBlocks.ModelEditor.T("tool.size"), "Size", SparkBlocks.ModelEditor.T("tool.size"), func () on this => { this.AskSize() })
+            this.tools.AddCommand("blocks.deleteColor", SparkBlocks.ModelEditor.T("tool.deleteColor"), "Delete", SparkBlocks.ModelEditor.T("tool.deleteColor.tip"), func () on this => { this.DeleteColor() })
             this.tools.AddSeparator()
             this.tools.AddSelector("blocks.animation", SparkBlocks.ModelEditor.T("tool.animation"), this.AnimationNames(), 0, func (int i) on this => { this.ChooseAnimation(i - 1) })
             this.tools.AddCommand("blocks.addAnimation", SparkBlocks.ModelEditor.T("tool.addAnimation"), "Animation", SparkBlocks.ModelEditor.T("tool.addAnimation"), func () on this => { this.AskAnimation() })
+            this.tools.AddCommand("blocks.deleteAnimation", SparkBlocks.ModelEditor.T("tool.deleteAnimation"), "Delete", SparkBlocks.ModelEditor.T("tool.deleteAnimation.tip"), func () on this => { this.DeleteAnimation() })
             this.tools.AddSeparator()
             var previewTool = this.tools.AddCommand("model.preview", SparkBlocks.ModelEditor.T("tool.preview"), "Preview", SparkBlocks.ModelEditor.T("tool.preview.tip"), func () on this => { this.ShowPreview(!this.PreviewPane.Visible) })
             previewTool.Checkable = true
@@ -722,12 +789,17 @@ namespace SparkBlocks {
             }
         }
 
+        // Blocks are built in the rest pose: a click while the view shows an animation says so.
+        public undefined PosedClick() { if (this.Host != undefined) { this.Host.Status(SparkBlocks.ModelEditor.T("status.pose")) } }
+
         // ---- the model ----
 
         public override string ModelText() { return this.model.ToJson() }
         public override undefined LoadModel(string text) { this.model = SparkBlocks.BlockModel.Parse(text) }
         public override string FileExtension() { return ".fblocks" }
         public override SparkBlocks.ModelData Data() { return this.model }
+        public override undefined RemoveColor(defined int index) { this.model.RemoveColor(index) }
+        public override undefined RemovePart(defined int index) { this.model.RemovePart(index) }
         public override defined float[] NewPivot() {
             defined float p[] = new float[3]
             p[0] = this.model.SizeX / 2.0
@@ -757,6 +829,7 @@ namespace SparkBlocks {
             if (this.tools != undefined) {
                 this.SetChoices("blocks.part", this.PartNames(), this.Part)
                 this.SetChoices("blocks.animation", this.AnimationNames(), this.Animation + 1)
+                this.EnableTools()
             }
         }
 

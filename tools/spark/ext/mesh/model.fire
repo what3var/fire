@@ -721,18 +721,20 @@ namespace SparkMesh {
             }
         }
 
-        // The nearest face a ray hits (either side; the faces as fans of triangles): its index (-1 none). HitDistance: how far along the ray
+        // The nearest face a ray hits (either side; the faces as fans of triangles; `pose`: the parts where an animation has them): its index (-1 none). HitDistance: how far along the ray
         // (in lengths of `d`; -1 when it hit nothing).
         public defined float HitDistance = -1.0
 
-        public defined int Raycast(defined float o[], defined float d[]) {
+        public defined int Raycast(defined float o[], defined float d[], List<any> pose = undefined) {
             var best = -1
             defined float bestT = 1000000000000.0
             this.HitDistance = -1.0
             for (var f = 0; f < this.Faces.Count; f = f + 1) {
                 var l = this.Faces[f].V
+                var part = this.Faces[f].Part
                 for (var i = 1; i + 1 < l.Count; i = i + 1) {
-                    var t = SparkMesh.MeshModel.RayTriangle(o, d, this.Vertex(l[0] ?? 0), this.Vertex(l[i] ?? 0), this.Vertex(l[i + 1] ?? 0))
+                    var t = SparkMesh.MeshModel.RayTriangle(o, d, SparkMesh.MeshModel.Posed(pose, part, this.Vertex(l[0] ?? 0)),
+                        SparkMesh.MeshModel.Posed(pose, part, this.Vertex(l[i] ?? 0)), SparkMesh.MeshModel.Posed(pose, part, this.Vertex(l[i + 1] ?? 0)))
                     if (t > 0.0 && t < bestT) {
                         bestT = t
                         best = f
@@ -741,6 +743,18 @@ namespace SparkMesh {
             }
             if (best >= 0) { this.HitDistance = bestT }
             return best
+        }
+
+        // A point (a direction) of a part where a pose has it (ModelData.PoseMatrices; undefined: the rest pose).
+        public static defined float[] Posed(List<any> pose, defined int part, defined float p[]) {
+            if (pose == undefined || part >= pose.Count) { return SparkMesh.MeshModel.P(p[0], p[1], p[2]) }
+            defined float m[] = pose[part]
+            return SparkBlocks.ModelData.Apply(m, p[0], p[1], p[2])
+        }
+        public static defined float[] PosedDir(List<any> pose, defined int part, defined float n[]) {
+            if (pose == undefined || part >= pose.Count) { return SparkMesh.MeshModel.P(n[0], n[1], n[2]) }
+            defined float m[] = pose[part]
+            return SparkBlocks.ModelData.ApplyDir(m, n[0], n[1], n[2])
         }
 
         // the distance along the ray to a triangle (-1: it misses)

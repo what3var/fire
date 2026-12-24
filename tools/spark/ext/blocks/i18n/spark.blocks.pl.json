@@ -13,10 +13,16 @@
     "mirror.tip": "Rysuj po obu stronach środka osi x",
     "part": "Część, do której należą nowe bloki",
     "addPart": "Nowa część",
+    "deletePart": "Usuń część",
+    "deletePart.tip": "Usuń wybraną część: to, co do niej należy, przechodzi do części nadrzędnej, jej klucze znikają",
     "addColor": "Nowy kolor",
+    "deleteColor": "Usuń kolor",
+    "deleteColor.tip": "Usuń wybrany kolor: to, co go ma, otrzymuje pierwszy kolor",
     "size": "Rozmiar siatki",
     "animation": "Animacja, której klucze pokazuje panel Właściwości",
     "addAnimation": "Nowa animacja",
+    "deleteAnimation": "Usuń animację",
+    "deleteAnimation.tip": "Usuń wybraną animację wraz z jej kluczami",
     "preview": "Podgląd",
     "preview.tip": "Model taki, jak tworzy go budowanie, rysowany przez scene3d (z animacjami)",
     "export": "Eksportuj",
@@ -30,6 +36,7 @@
   },
   "status": {
     "cell": "x {x}, y {y}, z {z}",
+    "pose": "Widok pokazuje animację: bloki układa się w pozycji spoczynkowej (wybierz \"(brak animacji)\") albo w warstwie po lewej.",
     "position": "Warstwa {layer}, bloki: {blocks}"
   },
   "color": {
@@ -72,6 +79,7 @@
     "loop": "Pętla",
     "time": "Czas (s)",
     "key": "Klucz części",
+    "keyHere": "Klucz w tej chwili",
     "rotate": "Obrót (stopnie)",
     "move": "Przesunięcie",
     "scale": "Skala"

@@ -319,7 +319,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Todo list in the Markdown preview (boxes of the four marks) | erledigt (`Markdown.MarkdownView.TaskMarks`: the boxes of `[ ]`, `[/]`, `[x]`, `[#]`; a list that has none of them stays as it is) | packages/markdown ViewTests, F5TodoTests |
 | Circuit editor (`.biscuit`) | erledigt | F4CircuitTests |
 | Block editor (`.fblocks`) | erledigt | F4BlocksTests |
-| CAD editor (`.fmesh`) | erledigt (F4MeshTests is known red: 19 pixels of a picture) | F4MeshTests |
+| CAD editor (`.fmesh`) | erledigt | F4MeshTests |
 | Markup designer (`.fxml`) | erledigt | F4Tests |
 | Data model designer (`.fdata`, database) | erledigt | F4DataTests |
 | Hex editor, image viewer, pixel editor | erledigt | ExtTests |

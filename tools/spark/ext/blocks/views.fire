@@ -31,6 +31,10 @@ namespace SparkBlocks {
         undefined Apply(defined int x, defined int y, defined int z, defined int face, bool erase)
         undefined EndStroke()
         undefined Hovered(defined int x, defined int y, defined int z)
+        // where the parts are (ModelData.PoseMatrices of the animation chosen at its time); undefined: the rest pose, the one blocks are built in
+        List<any> Pose()
+        // a click in the 3D view while it shows an animation
+        undefined PosedClick()
     }
 
     // The model in 3D: an orthographic view, turned around the middle of the grid.
@@ -117,21 +121,27 @@ namespace SparkBlocks {
             return this.Target.Model.Raycast(o, d)
         }
 
-        // the side a face looks to, seen from the viewer (> 0: towards it)
-        defined float Facing(defined int dir) {
+        // the side a face with this normal looks to, seen from the viewer (> 0: towards it)
+        defined float Facing(defined float n[]) {
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
-            defined float nx = SparkBlocks.BlockModel.DirX(dir)
-            defined float ny = SparkBlocks.BlockModel.DirY(dir)
-            defined float nz = SparkBlocks.BlockModel.DirZ(dir)
-            return ny * Math.Sin(pitch) + (nx * Math.Sin(yaw) + nz * Math.Cos(yaw)) * Math.Cos(pitch)
+            return n[1] * Math.Sin(pitch) + (n[0] * Math.Sin(yaw) + n[2] * Math.Cos(yaw)) * Math.Cos(pitch)
         }
 
-        static defined float Light(defined int dir) {
-            if (dir == 2) { return 1.0 }
-            if (dir == 3) { return 0.5 }
-            if (dir == 0 || dir == 1) { return 0.78 }
-            return 0.64
+        // the light on a face: 1 from above, 0.5 from below, 0.78 at x, 0.64 at z - and between them for a part that is turned
+        static defined float Light(defined float n[]) { return n[0] * n[0] * 0.78 + n[1] * n[1] * (n[1] > 0.0 ? 1.0 : 0.5) + n[2] * n[2] * 0.64 }
+
+        // the normal of a face where the pose has it
+        static defined float[] NormalOf(SparkBlocks.Quad q, List<any> pose) {
+            defined float x = SparkBlocks.BlockModel.DirX(q.Dir)
+            defined float y = SparkBlocks.BlockModel.DirY(q.Dir)
+            defined float z = SparkBlocks.BlockModel.DirZ(q.Dir)
+            if (pose != undefined && q.Part < pose.Count) {
+                defined float m[] = pose[q.Part]
+                return SparkBlocks.ModelData.ApplyDir(m, x, y, z)
+            }
+            defined float r[] = [x, y, z]
+            return r
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -150,11 +160,23 @@ namespace SparkBlocks {
             }
             // the faces seen, far ones first
             var quads = m.Quads()
+            // (an animation is chosen: every part where it is at the time chosen)
+            var pose = this.Target.Pose()
+            if (pose != undefined) {
+                foreach (q in quads) {
+                    if (q.Part >= pose.Count) { continue }
+                    defined float pm[] = pose[q.Part]
+                    for (var k = 0; k < 4; k = k + 1) {
+                        var at = SparkBlocks.ModelData.Apply(pm, q.P[k * 3], q.P[k * 3 + 1], q.P[k * 3 + 2])
+                        for (var a = 0; a < 3; a = a + 1) { q.P[k * 3 + a] = at[a] }
+                    }
+                }
+            }
             var depth = new List<float>()
             var order = new List<int>()
             for (var i = 0; i < quads.Count; i = i + 1) {
                 var q = quads[i]
-                if (this.Facing(q.Dir) <= 0.0) { continue }
+                if (this.Facing(SparkBlocks.BlockView.NormalOf(q, pose)) <= 0.0) { continue }
                 defined float d = 0.0
                 for (var k = 0; k < 4; k = k + 1) { d = d + this.Project(q.P[k * 3], q.P[k * 3 + 1], q.P[k * 3 + 2])[2] }
                 depth.Add(d)
@@ -179,7 +201,7 @@ namespace SparkBlocks {
                     pts[k * 2 + 1] = ay + p[1]
                 }
                 defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] ?? 0 : 0xFF00FF
-                root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(q.Dir))))
+                root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(SparkBlocks.BlockView.NormalOf(q, pose)))))
                 this.Drawn = this.Drawn + 1
             }
         }
@@ -242,6 +264,7 @@ namespace SparkBlocks {
                 }
                 return
             }
+            if (this.Target.Pose() != undefined) { return }
             var hit = this.Pick(px - this.Ax, py - this.Ay)
             if (hit != undefined) { this.Target.Hovered(hit.X, hit.Y, hit.Z) }
         }
@@ -258,6 +281,10 @@ namespace SparkBlocks {
         }
 
         undefined ApplyAt(defined int px, defined int py, bool erase) {
+            if (this.Target.Pose() != undefined) {
+                this.Target.PosedClick()
+                return
+            }
             var hit = this.Pick(px - this.Ax, py - this.Ay)
             if (hit == undefined) { return }
             this.Target.Apply(hit.X, hit.Y, hit.Z, hit.Face, erase)

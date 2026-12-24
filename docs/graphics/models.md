@@ -45,9 +45,9 @@ on the right when it is switched on, the palette below.
 | 3D view | a click uses the tool on the block under the pointer; the pencil puts the block on the face it points at, or on the floor. A right click takes a block away, the right button dragged turns the view, the arrow keys turn it too, the wheel zooms |
 | layer view | one layer from above, the blocks of the layer below small and dark: the left button uses the tool, the right one erases, both also dragged (a stroke is one step of undo). *Layer down* and *Layer up* change the layer; a frame in the 3D view shows it |
 | Mirror | every click also counts on the other side of the middle of x |
-| palette | a click chooses a colour, a double click changes it (`#RRGGBB`); *New colour* adds one |
+| palette | a click chooses a colour, a double click changes it (`#RRGGBB`); *New colour* adds one, *Delete colour* takes the one chosen away - what has it gets the first colour |
 | Size of the grid | width, height and depth in blocks; what lies outside goes. *Block (m)* in the Properties panel is the edge of a block in meters |
-| parts | new blocks belong to the part chosen in the tool bar; *New part* adds one that hangs from it. The Properties panel has its name, its parent and its **pivot** (in cells), the point it turns around. The parts are the parts of the model file that animations move (below) |
+| parts | new blocks belong to the part chosen in the tool bar; *New part* adds one that hangs from it. The Properties panel has its name, its parent and its **pivot** (in cells), the point it turns around. *Delete part* takes the part chosen away (not the first one): its blocks and its child parts go to its parent, its keys go. The parts are the parts of the model file that animations move (below) |
 | Delete | empties the layer shown |
 | Preview | the model as a build makes it, drawn by scene3d on a floor; *Animation* above it chooses the clip it plays |
 | Export | writes the model file (`.f3d`) next to the document, the same bytes as `forge model` |
@@ -56,17 +56,19 @@ Undo and redo are Ctrl+Z and Ctrl+Y. The preview takes the text as it is now, un
 
 ### Animations
 
-![The block editor with an animation chosen: its length and the key of the part at the time chosen in the Properties panel](../images/block-editor-animation.png)
+![The block editor with an animation chosen: the head bent in the 3D view, its key at the time chosen in the Properties panel](../images/block-editor-animation.png)
 
-*New animation* adds one (a second long, looping), the selector in front of it chooses the one to work on. The Properties panel then has two more groups:
+*New animation* adds one (a second long, looping), the selector in front of it chooses the one to work on, *Delete animation* takes it away. While one is chosen, the 3D
+view shows every part where the animation has it at the time chosen; blocks are built in the rest pose, so a click there builds nothing until *(no animation)* is chosen
+(the layer view always builds). The Properties panel has two more groups:
 
-- **Animation:** its *Length* in seconds, *Loop* (it starts again at its end) and *Time*, the moment the key below belongs to.
-- **Key of the part:** *Rotate* (degrees around x, y, z), *Move* (cells) and *Scale* of the part chosen at that time, each as three numbers. Writing one makes the
-  key. Without a key at that time the rows show `0 0 0`, `0 0 0` and `1 1 1` - also between two keys, and a new key starts with these values.
+- **Animation:** its *Length* in seconds, *Loop* (it starts again at its end) and *Time*, the moment that is shown and that the key below belongs to.
+- **Key of the part:** *Key at this time* says whether the part chosen has a key there; ticking it makes one that keeps the part where it is at that moment, taking the
+  tick away deletes the key. *Rotate* (degrees around x, y, z), *Move* (cells) and *Scale* are three numbers each; writing one makes the key if there is none. Between two
+  keys the rows show where the animation has the part then, and a new key starts from there.
 
-So a nod of the head is two keys of the part `head`: at the time `0` *Rotate* `0,0,0`, at `0.5` *Rotate* `30 0 0`; *Loop* brings it back. (A row that already shows
-`0 0 0` takes the same text for no change: written with commas it makes the key.) The movement is seen in the preview; the editor's own 3D view shows the rest pose.
-A key, a part, a colour or an animation cannot be deleted in the editor yet - Undo takes back a new one, and the file is text.
+So a nod of the head is two keys of the part `head`: at the time `0` a tick at *Key at this time* (the rest pose), at `0.5` *Rotate* `30 0 0`; *Loop* brings it back. The
+preview plays the animation.
 
 Between two keys of a part the numbers go linearly; with *Loop* they go from the last key back to the first. A part turns around its
 pivot and takes its children with it. In the model file every animation becomes a clip of 30 frames per second that `obj.Play("name")` plays (a clip without Loop stops at its end).
@@ -96,8 +98,8 @@ palette and belonging to a part. A new model is a box of a meter standing on the
 | Mirror | copies the faces chosen to the other side of x = 0; the corners on the plane are shared (the halves stay joined), the copies are turned round so that they face out |
 | Flip | turns the faces chosen round, so that they are seen from the other side |
 | Delete | deletes the faces chosen |
-| palette | a click colours the faces chosen, a double click changes the colour, *New colour* adds one |
-| parts, animations | choosing a part in the tool bar gives it the faces chosen - with none chosen it only becomes the part for new faces. *New part*, pivots and animations work as in the block editor, in meters |
+| palette | a click colours the faces chosen, a double click changes the colour, *New colour* adds one, *Delete colour* takes the one chosen away |
+| parts, animations | choosing a part in the tool bar gives it the faces chosen - with none chosen it only becomes the part for new faces. *New part*, *Delete part*, pivots and animations work as in the block editor, in meters. With an animation chosen the view shows its pose, and a click finds a face where it is seen; the tools change the rest pose |
 | Preview, Export | as in the block editor; Undo / Redo with Ctrl+Z / Ctrl+Y |
 
 A click on a face also makes its colour and its part the ones chosen.

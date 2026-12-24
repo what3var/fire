@@ -191,13 +191,17 @@ class RepoShotsTests {
         RepoShots.Save(w, "blocks")
         F4Circuit.ClickChoice(w, "blocks.part", 1)
         F4Circuit.ClickChoice(w, "blocks.animation", 1)
+        // (half a second in: the head is bent in the 3D view too)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Time (s)"), "0.5")
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
         RepoShots.Wait(w, 700)
         RepoShots.Save(w, "blocks-animation")
         Testing.Assert.IsTrue(w.OpenPath(RepoShots.Copy("samples/Graphics and UI/Scene3D Models/house.fmesh", "house.fmesh")))
         SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
-        m.Clicked(2, false)
         m.ShowPreview(true)
+        SparkShots.Settle(w)
+        // (the side of the roof that is seen: a third from the top of the view)
+        m.Clicked(m.MeshView.Pick(m.MeshView.ActualWidth * 4 / 10, m.MeshView.ActualHeight * 4 / 10), false)
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
         RepoShots.Save(w, "mesh")
     }

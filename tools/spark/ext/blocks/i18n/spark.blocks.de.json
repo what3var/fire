@@ -13,10 +13,16 @@
     "mirror.tip": "Auf beiden Seiten der Mitte von x zeichnen",
     "part": "Der Teil, zu dem neue Blöcke gehören",
     "addPart": "Neuer Teil",
+    "deletePart": "Teil löschen",
+    "deletePart.tip": "Den gewählten Teil löschen: was zu ihm gehört, geht an seinen übergeordneten Teil, seine Schlüssel entfallen",
     "addColor": "Neue Farbe",
+    "deleteColor": "Farbe löschen",
+    "deleteColor.tip": "Die gewählte Farbe löschen: was sie hat, bekommt die erste Farbe",
     "size": "Größe des Rasters",
     "animation": "Die Animation, deren Schlüssel das Eigenschaften-Panel zeigt",
     "addAnimation": "Neue Animation",
+    "deleteAnimation": "Animation löschen",
+    "deleteAnimation.tip": "Die gewählte Animation mit ihren Schlüsseln löschen",
     "preview": "Vorschau",
     "preview.tip": "Das Modell, wie ein Build es macht, gezeichnet von scene3d (mit seinen Animationen)",
     "export": "Exportieren",
@@ -30,6 +36,7 @@
   },
   "status": {
     "cell": "x {x}, y {y}, z {z}",
+    "pose": "Die Ansicht zeigt eine Animation: Blöcke werden in der Ruhehaltung gebaut (\"(keine Animation)\" wählen) oder links in der Ebene.",
     "position": "Ebene {layer}, {blocks} Blöcke"
   },
   "color": {
@@ -72,6 +79,7 @@
     "loop": "Schleife",
     "time": "Zeit (s)",
     "key": "Schlüssel des Teils",
+    "keyHere": "Schlüssel zu dieser Zeit",
     "rotate": "Drehen (Grad)",
     "move": "Verschieben",
     "scale": "Skalieren"

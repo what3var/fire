@@ -317,9 +317,28 @@ namespace SparkBlocks {
         public SparkBlocks.Key SetKey(SparkBlocks.Animation anim, defined int part, defined float time) {
             var k = anim.KeyAt(part, time)
             if (k != undefined) { return k }
+            // (a new key keeps the part where the animation has it at that time: adding one moves nothing)
+            var pose = SparkBlocks.ModelData.PoseOf(anim, part, time)
             anim.Keys.Add(new SparkBlocks.Key(part, time))
-            return anim.Keys[anim.Keys.Count - 1]
+            var made = anim.Keys[anim.Keys.Count - 1]
+            for (var i = 0; i < 3; i = i + 1) {
+                made.Rotate[i] = SparkBlocks.ModelData.Tidy(pose[i])
+                made.Move[i] = SparkBlocks.ModelData.Tidy(pose[3 + i])
+                made.Scale[i] = SparkBlocks.ModelData.Tidy(pose[6 + i])
+            }
+            return made
         }
+
+        // Takes the key of a part at a time away; false: there is none.
+        public bool RemoveKey(SparkBlocks.Animation anim, defined int part, defined float time) {
+            var k = anim.KeyAt(part, time)
+            if (k == undefined) { return false }
+            anim.Keys.RemoveAt(anim.Keys.IndexOf(k))
+            return true
+        }
+
+        // A number between two keys, to four digits after the point (what the Properties panel shows and a new key gets).
+        public static defined float Tidy(defined float v) { return Math.Round(v * 10000.0) / 10000.0 }
 
         // ---- poses ----
 
@@ -371,6 +390,17 @@ namespace SparkBlocks {
             return r
         }
 
+        // A direction through a matrix (no movement; as long as 1 again).
+        public static defined float[] ApplyDir(defined float m[], defined float x, defined float y, defined float z) {
+            defined float r[] = new float[3]
+            r[0] = m[0] * x + m[1] * y + m[2] * z
+            r[1] = m[4] * x + m[5] * y + m[6] * z
+            r[2] = m[8] * x + m[9] * y + m[10] * z
+            defined float n = Math.Sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2])
+            if (n > 0.000000000001) { for (var i = 0; i < 3; i = i + 1) { r[i] = r[i] / n } }
+            return r
+        }
+
         // The pose of a part at a time of an animation (relative to its rest pose): rotation, movement, scale (9 numbers) - between its keys linearly.
         public static defined float[] PoseOf(SparkBlocks.Animation anim, defined int part, defined float time) {
             defined float r[] = new float[9]
@@ -395,6 +425,13 @@ namespace SparkBlocks {
             return SparkBlocks.ModelData.Lerp(last, first, SparkBlocks.ModelData.Fraction(t, last.Time, first.Time + len))
         }
 
+        // The pose as the editor shows it: a key at exactly that time counts - at the end of a looping animation too, where playing it is at its start.
+        public static defined float[] PoseShown(SparkBlocks.Animation anim, defined int part, defined float time) {
+            var k = anim == undefined ? undefined : anim.KeyAt(part, time)
+            if (k != undefined) { return SparkBlocks.ModelData.Lerp(k, k, 0.0) }
+            return SparkBlocks.ModelData.PoseOf(anim, part, time)
+        }
+
         static defined float Fraction(defined float t, defined float ta, defined float tb) { return tb > ta ? (t - ta) / (tb - ta) : 0.0 }
 
         static defined float[] Lerp(SparkBlocks.Key a, SparkBlocks.Key b, defined float f) {
@@ -411,7 +448,7 @@ namespace SparkBlocks {
         public List<any> PoseMatrices(SparkBlocks.Animation anim, defined float time) {
             var result = new List<any>(Owns.Values)
             for (var i = 0; i < this.Parts.Count; i = i + 1) {
-                var pose = SparkBlocks.ModelData.PoseOf(anim, i, time)
+                var pose = SparkBlocks.ModelData.PoseShown(anim, i, time)
                 var pv = this.Parts[i].Pivot
                 defined float rot[] = new float[3]
                 defined float scale[] = new float[3]

@@ -5,6 +5,16 @@
 #import "testing"
 
 class F4Blocks {
+    // the picture of an element as a number (another picture: another number)
+    public static defined int Pixels(SparkApp.MainWindow w, UI.Element e) {
+        var pic = new Renderer(w.UIRoot.Framebuffer)
+        defined int h = 17
+        for (var y = 0; y < e.ActualHeight; y = y + 3) {
+            for (var x = 0; x < e.ActualWidth; x = x + 3) { h = (h * 31 + pic.GetPixel(e.Ax + x, e.Ay + y)) % 1000003 }
+        }
+        return h
+    }
+
     // the samples of the repository (samples/Graphics and UI/Scene3D Models)
     public static string Sample(string name) {
         return IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "samples/Graphics and UI/Scene3D Models", name)
@@ -120,6 +130,90 @@ class F4BlocksTests {
         Testing.Assert.IsFalse(view.HasModel)
         // what is no model
         Testing.Assert.Throws(func () => { SparkBlocks.BlockModel.Parse("{ \"size\": [1, 2, 3] }") })
+    }
+
+    [Test "the block editor: keys and deleting - a key made by its check box keeps the pose (a rest pose too), a new one between two keys starts where the animation has the part, it is taken away again; the 3D view shows the animation chosen and builds nothing then; an animation, a part and a colour deleted, each one undo"]
+    undefined Keys() {
+        var w = Ext.Window("f4keys")
+        var path = IO.Path.Combine(F4Blocks.Folder("f4keys"), "figure.fblocks")
+        IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks")))
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkBlocks.BlockEditor m = w.ActiveDocument.Editor!SparkBlocks.BlockEditor
+        SparkShots.Settle(w)
+        var none = m.Tools().Find("blocks.deletePart")
+        Testing.Assert.IsFalse(none.Enabled, "the first part cannot go")
+        Testing.Assert.IsFalse(m.Tools().Find("blocks.deleteAnimation").Enabled)
+        m.ChoosePart(1)
+        Testing.Assert.IsTrue(m.Tools().Find("blocks.deletePart").Enabled)
+        m.AddAnimation("tilt")
+        Testing.Assert.IsTrue(m.Tools().Find("blocks.deleteAnimation").Enabled)
+        var a = m.Model.Animations[2]
+        // the rest pose as a key
+        Testing.Assert.AreEqual("false", w.ShownSet.Find("Key at this time").Value)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Key at this time"), "true")
+        Testing.Assert.AreEqual(1, a.Keys.Count)
+        Testing.Assert.AreEqual("true", w.ShownSet.Find("Key at this time").Value)
+        // a second one at the end: what the panel and the view show there is this key, not the start of the next round
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Time (s)"), "1")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Rotate (degrees)"), "40 0 0")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Scale"), "1 2 1")
+        Testing.Assert.AreEqual("40 0 0", w.ShownSet.Find("Rotate (degrees)").Value)
+        // between them: the values of the animation, and a new key starts with them
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Time (s)"), "0.25")
+        Testing.Assert.AreEqual("false", w.ShownSet.Find("Key at this time").Value)
+        Testing.Assert.AreEqual("10 0 0", w.ShownSet.Find("Rotate (degrees)").Value)
+        Testing.Assert.AreEqual("1 1.25 1", w.ShownSet.Find("Scale").Value)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Move"), "0 3 0")
+        Testing.Assert.AreEqual(3, a.Keys.Count)
+        Testing.Assert.AreEqual(10.0, a.KeyAt(1, 0.25).Rotate[0])
+        Testing.Assert.AreEqual(1.25, a.KeyAt(1, 0.25).Scale[1])
+        Testing.Assert.AreEqual(3.0, a.KeyAt(1, 0.25).Move[1])
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Key at this time"), "false")
+        Testing.Assert.AreEqual(2, a.Keys.Count)
+        Testing.Assert.AreEqual("0 0 0", w.ShownSet.Find("Move").Value)
+        // the view: the head (part 1) is turned at the end - another picture than the rest pose, and a click builds nothing
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Time (s)"), "1")
+        var root = w.UIRoot
+        var bv = m.BlockView
+        SparkShots.Settle(w)
+        var posed = F4Blocks.Pixels(w, bv)
+        var count = m.Model.Count
+        bv.MouseDown(root, 1, bv.Ax + bv.ActualWidth / 2, bv.Ay + bv.ActualHeight / 2)
+        bv.MouseUp(root, 1, bv.Ax + bv.ActualWidth / 2, bv.Ay + bv.ActualHeight / 2)
+        Testing.Assert.AreEqual(count, m.Model.Count)
+        m.ChooseAnimation(-1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F4Blocks.Pixels(w, bv) != posed, "the view shows no pose")
+        bv.MouseDown(root, 1, bv.Ax + bv.ActualWidth / 2, bv.Ay + bv.ActualHeight / 2)
+        bv.MouseUp(root, 1, bv.Ax + bv.ActualWidth / 2, bv.Ay + bv.ActualHeight / 2)
+        Testing.Assert.AreEqual(count + 1, m.Model.Count)
+        m.Undo()
+        // an animation goes, and comes back
+        var text = m.Text()
+        m.ChooseAnimation(2)
+        m.Tools().Find("blocks.deleteAnimation").Run()
+        Testing.Assert.AreEqual(2, m.Model.Animations.Count)
+        Testing.Assert.AreEqual(-1, m.Animation)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Text())
+        // a part: its blocks go to its parent, its keys are gone
+        m.ChoosePart(1)
+        m.Tools().Find("blocks.deletePart").Run()
+        Testing.Assert.AreEqual(1, m.Model.Parts.Count)
+        Testing.Assert.AreEqual(0, m.Part)
+        Testing.Assert.AreEqual(count, m.Model.Count)
+        Testing.Assert.AreEqual(0, m.Model.Animations[2].Keys.Count)
+        Testing.Assert.IsFalse(m.Tools().Find("blocks.deletePart").Enabled)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Text())
+        // a colour
+        var colours = m.Model.Palette.Count
+        m.ChooseColor(colours - 1)
+        m.Tools().Find("blocks.deleteColor").Run()
+        Testing.Assert.AreEqual(colours - 1, m.Model.Palette.Count)
+        Testing.Assert.AreEqual(colours - 2, m.Color)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Text())
     }
 
     [Test "the block editor: a .fblocks in its editor - drawn on the layer with the tools (pencil, fill, erase, mirror) with undo, a colour, a part and an animation key through spark's dialogs and the Properties panel, saved; the preview draws the model file forge makes of it with scene3d, and the export writes the same model file as forge makes of the original"]

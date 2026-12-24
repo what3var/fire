@@ -67,6 +67,39 @@ class F4MeshTests {
         Testing.Assert.Throws(func () => { SparkMesh.MeshModel.Parse("{ \"fmesh\": 1, \"faces\": [[0, 0, 0, 1, 2]] }") })
     }
 
+    [Test "the CAD editor with an animation chosen: the view shows the pose at the time chosen, a click finds the face where it is seen; the part deleted gives its faces to its parent"]
+    undefined Posed() {
+        var w = Ext.Window("f4posed")
+        var path = IO.Path.Combine(F4Blocks.Folder("f4posed"), "house.fmesh")
+        IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
+        SparkShots.Settle(w)
+        // the roof (part 1) lifted by three meters: a ray above the house meets it there, one between them nothing of it
+        m.ChoosePart(1)
+        m.AddAnimation("lift")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Move"), "0 3 0")
+        var o = SparkMesh.MeshModel.P(0.1, 50.0, 0.1)
+        var d = SparkMesh.MeshModel.P(0.0, -1.0, 0.0)
+        var rest = m.Model.Raycast(o, d)
+        var restAt = m.Model.HitDistance
+        Testing.Assert.AreEqual(1, m.Model.Faces[rest].Part)
+        Testing.Assert.AreEqual(rest, m.Model.Raycast(o, d, m.Pose()))
+        Testing.Assert.IsTrue(Math.Abs(restAt - 3.0 - m.Model.HitDistance) < 0.0001, "the ray meets the roof where it was")
+        // seen in the view: the middle of the view shows the roof no more, or another face of the house
+        SparkShots.Settle(w)
+        var posed = F4Blocks.Pixels(w, m.MeshView)
+        m.ChooseAnimation(-1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F4Blocks.Pixels(w, m.MeshView) != posed, "the view shows no pose")
+        var text = m.Text()
+        m.Tools().Find("blocks.deletePart").Run()
+        Testing.Assert.AreEqual(1, m.Model.Parts.Count)
+        foreach (f in m.Model.Faces) { Testing.Assert.AreEqual(0, f.Part) }
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Text())
+    }
+
     [Test "the CAD editor: a .fmesh in its editor - a face chosen in the view, a box added, extruded, moved and coloured through the tools and spark's dialogs, with undo, saved; the preview of forge's model file of it, and the export the same model file as forge makes of the original"]
     undefined Editor() {
         var w = Ext.Window("f4mesh")

@@ -35,6 +35,8 @@ namespace SparkMesh {
     interface IMeshTarget {
         SparkMesh.MeshModel Mesh { get; }
         bool IsSelected(defined int face)
+        // where the parts are (the animation chosen at its time); undefined: the rest pose
+        List<any> Pose()
         // a click on a face (-1: none); `add`: Shift held (the face joins the selection or leaves it)
         undefined Clicked(defined int face, bool add)
     }
@@ -119,7 +121,7 @@ namespace SparkMesh {
             var s = this.Scale(mid[3])
             defined float x1 = (lx - this.ActualWidth / 2.0) / s
             defined float y2 = (this.ActualHeight / 2.0 - ly) / s
-            return this.Target.Mesh.Raycast(this.Unproject(x1, y2, 1000.0, mid, false), this.Unproject(0.0, 0.0, -1.0, mid, true))
+            return this.Target.Mesh.Raycast(this.Unproject(x1, y2, 1000.0, mid, false), this.Unproject(0.0, 0.0, -1.0, mid, true), this.Target.Pose())
         }
 
         // the light on a face: its normal against the light from above and the front (both sides lit)
@@ -139,11 +141,13 @@ namespace SparkMesh {
                 this.Line(root, ax, ay, g, 0.0, -2.0, g, 0.0, 2.0, mid, this.gridPen)
                 this.Line(root, ax, ay, -2.0, 0.0, g, 2.0, 0.0, g, mid, this.gridPen)
             }
+            // (an animation is chosen: every part where it is at the time chosen)
+            var pose = this.Target.Pose()
             var n = mesh.Faces.Count
             defined float keys[] = new float[n]
             defined int idx[] = new int[n]
             for (var f = 0; f < n; f = f + 1) {
-                var c = mesh.Center(f)
+                var c = SparkMesh.MeshModel.Posed(pose, mesh.Faces[f].Part, mesh.Center(f))
                 keys[f] = this.Project(c[0], c[1], c[2], mid)[2]
                 idx[f] = f
             }
@@ -153,13 +157,13 @@ namespace SparkMesh {
                 var face = mesh.Faces[idx[j]]
                 defined float pts[] = new float[face.V.Count * 2]
                 for (var k = 0; k < face.V.Count; k = k + 1) {
-                    var v = mesh.Vertex(face.V[k] ?? 0)
+                    var v = SparkMesh.MeshModel.Posed(pose, face.Part, mesh.Vertex(face.V[k] ?? 0))
                     var p = this.Project(v[0], v[1], v[2], mid)
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
                 defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] ?? 0 : 0xFF00FF
-                root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(mesh.Normal(idx[j])))))
+                root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(SparkMesh.MeshModel.PosedDir(pose, face.Part, mesh.Normal(idx[j]))))))
                 var pen = this.Target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
                 for (var k = 0; k < face.V.Count; k = k + 1) {
                     var k2 = (k + 1) % face.V.Count
@@ -278,9 +282,14 @@ namespace SparkMesh {
             this.tools.AddSeparator()
             this.tools.AddSelector("blocks.part", SparkBlocks.ModelEditor.T("tool.part"), this.PartNames(), 0, func (int i) on this => { this.ChoosePart(i) })
             this.tools.AddCommand("blocks.addPart", SparkBlocks.ModelEditor.T("tool.addPart"), "Add", SparkBlocks.ModelEditor.T("tool.addPart"), func () on this => { this.AskPart() })
+            this.tools.AddCommand("blocks.deletePart", SparkBlocks.ModelEditor.T("tool.deletePart"), "Delete", SparkBlocks.ModelEditor.T("tool.deletePart.tip"), func () on this => { this.DeletePart() })
+            this.tools.AddSeparator()
             this.tools.AddCommand("blocks.addColor", SparkBlocks.ModelEditor.T("tool.addColor"), "Palette", SparkBlocks.ModelEditor.T("tool.addColor"), func () on this => { this.AskColor(-1) })
+            this.tools.AddCommand("blocks.deleteColor", SparkBlocks.ModelEditor.T("tool.deleteColor"), "Delete", SparkBlocks.ModelEditor.T("tool.deleteColor.tip"), func () on this => { this.DeleteColor() })
+            this.tools.AddSeparator()
             this.tools.AddSelector("blocks.animation", SparkBlocks.ModelEditor.T("tool.animation"), this.AnimationNames(), 0, func (int i) on this => { this.ChooseAnimation(i - 1) })
             this.tools.AddCommand("blocks.addAnimation", SparkBlocks.ModelEditor.T("tool.addAnimation"), "Animation", SparkBlocks.ModelEditor.T("tool.addAnimation"), func () on this => { this.AskAnimation() })
+            this.tools.AddCommand("blocks.deleteAnimation", SparkBlocks.ModelEditor.T("tool.deleteAnimation"), "Delete", SparkBlocks.ModelEditor.T("tool.deleteAnimation.tip"), func () on this => { this.DeleteAnimation() })
             this.tools.AddSeparator()
             var previewTool = this.tools.AddCommand("model.preview", SparkBlocks.ModelEditor.T("tool.preview"), "Preview", SparkBlocks.ModelEditor.T("tool.preview.tip"), func () on this => { this.ShowPreview(!this.PreviewPane.Visible) })
             previewTool.Checkable = true
@@ -328,6 +337,8 @@ namespace SparkMesh {
         }
         public override string FileExtension() { return ".fmesh" }
         public override SparkBlocks.ModelData Data() { return this.Model }
+        public override undefined RemoveColor(defined int index) { this.Model.RemoveColor(index) }
+        public override undefined RemovePart(defined int index) { this.Model.RemovePart(index) }
         public override defined float[] Meters() {
             var b = this.Model.Bounds()
             defined float r[] = new float[3]
@@ -349,6 +360,7 @@ namespace SparkMesh {
             if (this.tools != undefined) {
                 this.SetChoices("blocks.part", this.PartNames(), this.Part)
                 this.SetChoices("blocks.animation", this.AnimationNames(), this.Animation + 1)
+                this.EnableTools()
             }
         }
 

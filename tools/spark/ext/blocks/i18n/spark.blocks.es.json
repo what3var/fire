@@ -13,10 +13,16 @@
     "mirror.tip": "Dibujar a ambos lados del centro de x",
     "part": "La parte de los bloques nuevos",
     "addPart": "Parte nueva",
+    "deletePart": "Eliminar parte",
+    "deletePart.tip": "Eliminar la parte elegida: lo que le pertenece pasa a su parte superior, sus claves desaparecen",
     "addColor": "Color nuevo",
+    "deleteColor": "Eliminar color",
+    "deleteColor.tip": "Eliminar el color elegido: lo que lo tiene toma el primer color",
     "size": "Tamaño de la cuadrícula",
     "animation": "La animación cuyas claves muestra el panel Propiedades",
     "addAnimation": "Animación nueva",
+    "deleteAnimation": "Eliminar animación",
+    "deleteAnimation.tip": "Eliminar la animación elegida con sus claves",
     "preview": "Vista previa",
     "preview.tip": "El modelo tal como lo hace una compilación, dibujado por scene3d (con sus animaciones)",
     "export": "Exportar",
@@ -30,6 +36,7 @@
   },
   "status": {
     "cell": "x {x}, y {y}, z {z}",
+    "pose": "La vista muestra una animación: los bloques se colocan en la pose de reposo (elija \"(sin animación)\") o en la capa de la izquierda.",
     "position": "Capa {layer}, {blocks} bloques"
   },
   "color": {
@@ -72,6 +79,7 @@
     "loop": "Bucle",
     "time": "Tiempo (s)",
     "key": "Clave de la parte",
+    "keyHere": "Clave en este momento",
     "rotate": "Rotar (grados)",
     "move": "Mover",
     "scale": "Escalar"

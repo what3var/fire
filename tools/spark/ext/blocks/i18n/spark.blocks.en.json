@@ -13,10 +13,16 @@
     "mirror.tip": "Draw on both sides of the middle of x",
     "part": "The part new blocks belong to",
     "addPart": "New part",
+    "deletePart": "Delete part",
+    "deletePart.tip": "Delete the part chosen: what belongs to it goes to its parent, its keys go",
     "addColor": "New colour",
+    "deleteColor": "Delete colour",
+    "deleteColor.tip": "Delete the colour chosen: what has it takes the first colour",
     "size": "Size of the grid",
     "animation": "The animation whose keys the Properties panel shows",
     "addAnimation": "New animation",
+    "deleteAnimation": "Delete animation",
+    "deleteAnimation.tip": "Delete the animation chosen with its keys",
     "preview": "Preview",
     "preview.tip": "The model as a build makes it, drawn by scene3d (with its animations)",
     "export": "Export",
@@ -30,6 +36,7 @@
   },
   "status": {
     "cell": "x {x}, y {y}, z {z}",
+    "pose": "The view shows an animation: blocks are built in the rest pose (choose \"(no animation)\") or in the layer at the left.",
     "position": "Layer {layer}, {blocks} blocks"
   },
   "color": {
@@ -72,6 +79,7 @@
     "loop": "Loop",
     "time": "Time (s)",
     "key": "Key of the part",
+    "keyHere": "Key at this time",
     "rotate": "Rotate (degrees)",
     "move": "Move",
     "scale": "Scale"
