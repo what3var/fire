@@ -447,7 +447,7 @@ alone again. The same holds for instruments of your own (any object with `Record
 class Lamp : Circuits.TwoTerminal {
     construct() : base("lamp") { }
     public override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
-    public override float CurrentRaw() { return this.VoltageRaw() / 50 }
+    public override defined float CurrentRaw() { return this.VoltageRaw() / 50 }
     bool Glows() { return this.PowerRaw() > 1 }
 }
 ```

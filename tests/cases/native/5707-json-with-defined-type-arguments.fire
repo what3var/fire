@@ -1,0 +1,46 @@
+#import "json"
+class Dog { public string name = "rex" }
+class Cfg { public List<defined int> xs; public Dictionary<string, defined string> m; public List<defined Dog> ds; public List<int> pl }
+class P {
+  public static undefined Try(string what, undefined lambda<> f) { try { f()
+ print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
+Cfg c = new Cfg()
+c.xs = new List<defined int>()
+c.xs.Add(4)
+c.m = new Dictionary<string, defined string>()
+c.m["a"] = "b"
+c.ds = new List<defined Dog>()
+c.ds.Add(new Dog())
+c.pl = new List<int>()
+c.pl.Add(undefined)
+string t = Json.Serialize(c)
+print(t)
+Cfg q = Json.Deserialize<Cfg>(t)
+print(q.xs.Count); print(q.m["a"]); print(q.ds[0].name)
+any qx = q.xs
+print(qx is of List<defined int>)
+any qd = q.ds
+print(qd is of List<defined Dog>)
+P.Try("null in", () => { Cfg z = Json.Deserialize<Cfg>("{\"xs\":[1,null]}")
+ print(z.xs.Count) })
+P.Try("null in obj", () => { Cfg z = Json.Deserialize<Cfg>("{\"ds\":[null]}")
+ print(z.ds.Count) })
+P.Try("top", () => { List<defined int> z = Json.Deserialize<List<defined int>>("[1,2]")
+ print(z.Count) })
+P.Try("top null", () => { List<defined int> z = Json.Deserialize<List<defined int>>("[1,null]")
+ print(z.Count) })
+P.Try("dict null", () => { Dictionary<string, defined string> z = Json.Deserialize<Dictionary<string, defined string>>("{\"a\":null}")
+ print(z.Count) })
+class Box<T> { public T v; public undefined T w; public T a[]; public T b }
+P.Try("box", () => { Box<defined int> z = Json.Deserialize<Box<defined int>>("{\"v\":3,\"w\":null,\"a\":[1,null]}")
+ print(z.v); print(z.b); print(z.a[1]); print(Json.Serialize(z)) })
+P.Try("box null", () => { Box<defined int> z = Json.Deserialize<Box<defined int>>("{\"v\":null}")
+ print(z.v) })
+P.Try("box dog", () => { Box<defined Dog> z = Json.Deserialize<Box<defined Dog>>("{\"v\":{}}")
+ print(z.v) })
+P.Try("round", () => { any z = Json.Deserialize("{\"$type\":\"Box<defined string>\",\"v\":\"x\"}")
+ print(z is of Box<defined string>); print(z is of Box<string>); print("[" + z.b + "]") })
+P.Try("wrong", () => { Cfg z = Json.Deserialize<Cfg>("{\"xs\":{\"$type\":\"List<int>\",\"$values\":[1]}}")
+ print(z.xs.Count) })
+print(Json.Serialize(c.xs))
+//# name: JSON with defined type arguments

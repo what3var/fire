@@ -102,7 +102,7 @@ class Window {
 
     // (for its WindowManager, Show(true): the modal window at `depth` blocks this one - false when another one blocks it already; Unblock(depth) lets it go
     // again when it was that one)
-    public bool Block(int depth) {
+    public bool Block(defined int depth) {
         if (this.blockedBy != 0) { return false }
         this.blockedBy = depth
         __GRPHWinSetBlocked(this.Id, true)

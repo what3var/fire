@@ -247,6 +247,8 @@ static bool IsUnitDeclStart(FcParser* p);
 static FcStmt* ParseUnitDecl(FcParser* p);
 static bool NextLooksLikeTypeThenName(FcParser* p);
 static int TypeArgListEnd(FcParser* p, int offset);
+static const char* TypeArgName(const FcTypeRef* arg);
+static bool WordAt(FcParser* p, int offset, const char* word);
 static FcList* ParseTypeArgRefs(FcParser* p);
 static const char* ParseTypeAnnotationName(FcParser* p);
 static const char* ParseDottedName(FcParser* p, const char* what);
@@ -1764,6 +1766,7 @@ static int DottedNameLength(FcParser* p) {
 }
 
 static bool DefinedAhead(FcParser* p, int offset);
+static bool UndefinedAhead(FcParser* p, int offset);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
 /* `generic List` (DECISIONS Nachtrag 21.12.2026 (7), the owner: "x is generic List", then "Überall erlauben"): the word `generic` before the name of a
  * generic class on its line - an object of that class with whatever type arguments. `generic` is no keyword: a name `generic` (a variable, a call
@@ -1778,8 +1781,17 @@ static bool GenericAhead(FcParser* p, int offset) {
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     FcToken* definedTok;
     FcTypeRef* type;
+    if (UndefinedAhead(p, 0)) {   /* (`undefined T x`: said explicitly that the value may be undefined) */
+        definedTok = Advance(p);
+        if (WordAt(p, 0, "defined") || Check(p, TT_Undefined))
+            Error(p, S(p, "'undefined %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", Peek(p)->lexeme), definedTok);
+        type = copyTypeRef(p, ParseTypeRefCore(p, allowArray));
+        type->mayUndef = true;
+        return type;
+    }
     if (!DefinedAhead(p, 0)) return ParseTypeRefCore(p, allowArray);
     definedTok = Advance(p);
+    if (Check(p, TT_Undefined)) Error(p, "'defined undefined' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", definedTok);
     type = ParseTypeRefCore(p, allowArray);
     if (type->pointerDepth > 0) Error(p, S(p, "'defined' marks a value that never holds undefined - a pointer is written '%s*' without it", type->baseName), definedTok);
     type = copyTypeRef(p, type);
@@ -1787,11 +1799,51 @@ static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     return type;
 }
 
+static bool WordAt(FcParser* p, int offset, const char* word) { return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, word); }
+/* The end of the type `Name`, `Geo.Name<...>`, `generic List`, `int[16] : m`, with its `[]`, that starts at `at` (-1: none) */
+static int TypeRefEnd(FcParser* p, int at) {
+    FcTokenType t = PeekAt(p, at)->type;
+    if (GenericAhead(p, at)) at++;
+    if (t == TT_KwInt || t == TT_KwFloat) {
+        at++;
+        if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_IntLiteral && PeekAt(p, at + 2)->type == TT_RBracket) at += 3;
+        if (PeekAt(p, at)->type == TT_Colon) at += 1 + CombinedUnitLengthAt(p, at + 1);
+    } else if (IsTypeKeyword(t) && t != TT_Undefined && t != TT_Class) at++;
+    else if (PeekAt(p, at)->type == TT_Identifier) {
+        at++;
+        while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
+        if (PeekAt(p, at)->type == TT_Lt && (at = TypeArgListEnd(p, at)) < 0) return -1;
+    } else return -1;
+    while (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket) at += 2;
+    return at;
+}
+/* `undefined T x`, `undefined T Try()`, `undefined T operator[](int i)`: the word `undefined` in front of a type on its line, a name after the type.
+ * `undefined Name(...)` stays the method without a result, `undefined lambda<...> f` the lambda without one. */
+static bool UndefinedAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    int end;
+    if (PeekAt(p, offset)->type != TT_Undefined || n->newlineBefore) return false;
+    if (n->type == TT_Undefined || (IsTypeKeyword(n->type) && n->type != TT_Class)) return true;
+    if (n->type != TT_Identifier || streq(n->lexeme, "lambda")) return false;
+    if (streq(n->lexeme, "defined") && (IsTypeKeyword(PeekAt(p, offset + 2)->type) || PeekAt(p, offset + 2)->type == TT_Identifier)) return true;
+    end = TypeRefEnd(p, offset + 1);
+    if (end < 0) return false;
+    n = PeekAt(p, end);
+    return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator);
+}
+/* `List<defined int>`, `Box<undefined T>`: one of the two words in front of a type argument */
+static bool ArgWordAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    if (!WordAt(p, offset, "defined") && PeekAt(p, offset)->type != TT_Undefined) return false;
+    return (n->type == TT_Identifier && !streq(n->lexeme, "lambda")) || (IsTypeKeyword(n->type) && n->type != TT_Class);
+}
+
 static bool DefinedAhead(FcParser* p, int offset) {
     FcTokenType t;
     int at;
-    if (PeekAt(p, offset)->type != TT_Identifier || !streq(PeekAt(p, offset)->lexeme, "defined")) return false;
+    if (!WordAt(p, offset, "defined")) return false;
     t = PeekAt(p, offset + 1)->type;
+    if (t == TT_Undefined && UndefinedAhead(p, offset + 1)) return true;   /* (the error `defined undefined T x`) */
     if (t == TT_KwInt || t == TT_KwFloat || t == TT_KwBool || t == TT_KwWord || t == TT_KwChar || t == TT_KwByte) return true;
     at = offset + 1;
     if (GenericAhead(p, at)) at++;   /* (`defined generic List l`) */
@@ -1937,9 +1989,18 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
     Expect(p, TT_Lt, "Expected '<'");
     do {
         FcTypeRef* arg;
-        if (DefinedAhead(p, 0))
-            Error(p, S(p, "'defined %s' cannot be a type argument - 'defined' belongs to variables, parameters, fields, properties and return types", PeekAt(p, 1)->lexeme), Peek(p));
-        arg = ParseTypeRef(p, true);
+        if (ArgWordAhead(p, 0)) {   /* (`List<defined int>`, `List<undefined T>`) */
+            FcToken* word = Advance(p);
+            if (ArgWordAhead(p, 0)) Error(p, S(p, "'%s %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", word->lexeme, Peek(p)->lexeme), word);
+            arg = copyTypeRef(p, ParseTypeRefCore(p, true));
+            if (word->type == TT_Undefined) arg->mayUndef = true;
+            else {
+                if (arg->arrayRank > 0)
+                    Error(p, S(p, "'defined %s[]' cannot be a type argument: of an array 'defined' says that its elements are never undefined, which a type argument does not carry - write '%s[]', or a list 'List<defined %s>'",
+                        TypeArgName(arg), TypeArgName(arg), TypeArgName(arg)), word);
+                arg->nonNull = true;
+            }
+        } else arg = ParseTypeRef(p, true);
         if ((streq(arg->baseName, "int") || streq(arg->baseName, "float")) && !arg->unit && arg->arrayRank == 0 && Check(p, TT_Colon)
             && (PeekAt(p, 1)->type == TT_Identifier || IsCustomUnitWordAt(p, 1))) {
             const char* unit;
@@ -2003,7 +2064,7 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
-                if (expectName && GenericAhead(p, i)) break;   /* (`List<generic List>`) */
+                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i))) break;   /* (`List<generic List>`, `List<defined int>`) */
                 if (!(token->type == TT_Identifier || IsTypeKeyword(token->type)) || !expectName) return -1;
                 expectName = false;
                 break;
@@ -2114,7 +2175,7 @@ static FcList* ParseArrayRanks(FcParser* p) {
 
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
-    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0)) return true;
+    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
     if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
         offset = 2;
@@ -2146,6 +2207,7 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
 static bool TypeThenOperatorAhead(FcParser* p) {
     int offset;
     if (DefinedAhead(p, 0) && PeekAt(p, 2)->type == TT_Operator) return true;
+    if (UndefinedAhead(p, 0)) { offset = TypeRefEnd(p, 1); return offset > 0 && PeekAt(p, offset)->type == TT_Operator; }
     if (IsTypeKeyword(Peek(p)->type)) offset = 1;
     else if (Check(p, TT_Identifier)) {
         offset = GenericAhead(p, 0) ? 2 : 1;

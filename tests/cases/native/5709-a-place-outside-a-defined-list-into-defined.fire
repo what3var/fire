@@ -1,0 +1,51 @@
+class Dog { public string name = "x" }
+class H { public defined int f; public defined Dog g; public static defined int s
+ public defined int R(List<defined int> l) { return l[5] }
+ public defined Dog RD(List<defined Dog> l) { return l[5] }
+ public defined string RS(List<defined string> l) { return l[5] }
+ public undefined Arg(defined int x) { print(x) }
+ public undefined ArgS(defined string x) { print(x) }
+ public undefined ArgD(defined Dog x) { print(x) } }
+class P { public static undefined Try(string what, undefined lambda<> f) { try { f()
+ print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
+List<defined int> l = new List<defined int>()
+l.Add(1)
+List<defined string> s = new List<defined string>()
+List<defined Dog> d = new List<defined Dog>()
+H h = new H()
+P.Try("loc", () => { defined int z = l[5]
+ print(z) })
+P.Try("locs", () => { defined string z = s[5]
+ print(z) })
+P.Try("locd", () => { defined Dog z = d[5]
+ print(z) })
+P.Try("asg", () => { defined int z = 1
+ z = l[5]
+ print(z) })
+P.Try("asgd", () => { defined Dog z = new Dog()
+ z = d[5]
+ print(z) })
+P.Try("fld", () => { h.f = l[5]
+ print(h.f) })
+P.Try("fldd", () => { h.g = d[5]
+ print(h.g) })
+P.Try("st", () => { H.s = l[5]
+ print(H.s) })
+P.Try("ret", () => print(h.R(l)))
+P.Try("retd", () => print(h.RD(d)))
+P.Try("rets", () => print(h.RS(s)))
+P.Try("arg", () => h.Arg(l[5]))
+P.Try("args", () => h.ArgS(s[5]))
+P.Try("argd", () => h.ArgD(d[5]))
+P.Try("arr", () => { defined int a[] = new int[2]
+ a[0] = l[5]
+ print(a[0]) })
+P.Try("lit", () => { defined int a[] = [1, l[5]]
+ print(a[1]) })
+P.Try("tern", () => { defined int z = true ? l[5] : 0
+ print(z) })
+P.Try("add", () => { l.Add(l[5])
+ print(l.Count) })
+P.Try("ctx", () => { defined int z = l[5] + 1
+ print(z) })
+//# name: a place of a List<defined int> that holds nothing does not get into a defined declaration

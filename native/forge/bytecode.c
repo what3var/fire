@@ -402,6 +402,8 @@ typedef struct FcExternSig {
 #define DT_TypeArgsMark '\x05'
 #define DT_TypeArgSep "\x06"
 static const char* fcDtNonNullOf(FcCtx* c, const char* text) { return text[0] == DT_NonNullMark ? text : fcFmt(c, "\x04%s", text); }
+#define DT_MayUndefMark '\x0e'
+static const char* fcDtMayUndefOf(FcCtx* c, const char* text) { return fcFmt(c, "\x0e%s", text); }
 static bool fcDtIsNonNull(const char* text) { return text && text[0] == DT_NonNullMark; }
 static const char* fcDtWithTypeArgs(FcCtx* c, const char* text, FcList* typeArgs) {
     FcBuf b = {0};
@@ -567,7 +569,7 @@ static int fcDtTypeParamIndex(FcCtx* c, const char* text, const char** typeParam
     const char* rest;
     const char* tpEnd;
     const char* at;
-    if (t[0] == DT_NonNullMark) t++;
+    if (t[0] == DT_NonNullMark || t[0] == DT_MayUndefMark) t++;
     end = strchr(t, '\x01');
     if (!end) return -1;
     rest = end + 1;

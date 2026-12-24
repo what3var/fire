@@ -69,6 +69,7 @@ static bool IsColorColorRoot(FcTC* t, FcExpr* e) {
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
 static const FcST* ResultOf(FcTC* t, FcMethodDecl* method, FcDict* map);
 static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg, FcDict* map, FcDict* open);
+static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg, FcDict* map, FcDict* open);
 /* how a reference reaches its method: through an object, the class name, `base`, or a bare name in the class (an instance or a static method) */
 typedef enum FcMethodRefHow { MR_Object, MR_Class, MR_Base, MR_ImplicitThis, MR_ImplicitStatic } FcMethodRefHow;
 /* the same parameter type for the choice of an overload: the kind, the class, the element (not the unit, the width or undefined) */
@@ -1298,14 +1299,18 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
         if (text == NULL) return NULL;
         r->unit = type->unitIsDimension ? TF(t, "any %s", text) : text;
     } else if ((type->kind == STK_Int || type->kind == STK_Float) && !type->raw && type->unit == NULL && type->anyUnit) r->unit = "any";
-    r->nonNull = type->nul == NUL_Defined && (type->kind == STK_Int || type->kind == STK_Float || type->kind == STK_Bool || type->kind == STK_Word || type->kind == STK_Char);
+    r->nonNull = type->nul == NUL_Defined && !type->da && (type->kind == STK_Int || type->kind == STK_Float || type->kind == STK_Bool || type->kind == STK_Word || type->kind == STK_Char);
     return r;
 }
 static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type) {
     /* 'any' (or a type the checker does not know) is the type argument that names no type; an array, a lambda: what the run time does not check either */
     if (type->kind == STK_Dynamic && type->typeParam == NULL) return fcTcTypeRef(t, "any", FC_NULL_INT);
     if (type->kind == STK_Array || type->kind == STK_Lambda || type->kind == STK_Undefined || type->kind == STK_Object) return NULL;
-    return ContextParamType(t, type);
+    {
+        FcTypeRef* r = ContextParamType(t, stNoDa(TC_, type));
+        if (r != NULL) r->nonNull = type->da;
+        return r;
+    }
 }
 static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expected) {
     bool toTarget = t->lambdaToTarget;
@@ -1638,6 +1643,16 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
+    if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
+        FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
+        if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {
+            int i;
+            for (i = 0; i < lit->types->count; i++) {
+                const FcST* x = (const FcST*)lit->types->items[i];
+                if (stIsNumber(x) && x->unit != NULL && !fcUIsUnitless(x->unit)) lit->ofVar = true;
+            }
+        } else if (lit != NULL && lit->unit != NULL) lit->ofVar = true;
+    }
     return type;
 }
 
@@ -1730,6 +1745,8 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
     /* (`undefined lambda<...>`: a lambda that gives a value fits the declaration, as a method's result may be left unused - the call gives nothing, the
      * value is discarded; a call that is a statement discards it anyway, typechecker2.c SK_ExprStmt - DECISIONS Nachtrag 21.12.2026 (7), point 3) */
     if (t->treeTypes == NULL && lambda->ret && lambda->ret->kind == STK_Undefined) fcSetAdd(t->rr->discardedResults, c);
+    /* (a lambda type does not say `defined`: a result `T` may be undefined) */
+    if (lambda->ret && lambda->ret->typeParam != NULL && lambda->ret->nul == NUL_Unknown) return stWithNull(TC_, lambda->ret, NUL_MayBeUndefined);
     return lambda->ret && lambda->ret->kind != STK_Undefined ? lambda->ret : ST_DYNAMIC;
 }
 static bool IsLocal(FcTC* t, const char* name) {
@@ -1744,6 +1761,10 @@ static FcDict* WithOpen(FcTC* t, FcDict* map, FcDict* open) {
     return result;
 }
 static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg, FcDict* map, FcDict* open) {
+    /* (`T` from a value of `defined int`: `int`, as the run time finds it - `defined` comes only from a type argument, a `List<defined int>`) */
+    BindArg(t, type, arrayRanks, stNoDa(TC_, arg), map, open);
+}
+static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg, FcDict* map, FcDict* open) {
     int ranks;
     if (type == NULL || (stIsDynamic(arg) && type->typeArgs == NULL)) {
         if (type != NULL && fcDictHas(open, type->baseName) && arrayRanks + type->arrayRank == 0) fcDictAdd(map, type->baseName, (void*)arg);
@@ -1757,7 +1778,7 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
     if (fcDictHas(open, type->baseName) && type->typeArgs == NULL) {
         void* found;
         if (arg->kind == STK_Float && fcDictTry(map, type->baseName, &found) && ((const FcST*)found)->kind == STK_Int) fcDictPut(map, type->baseName, (void*)arg);
-        else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)arg);
+        else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)(type->mayUndef && arg->da ? stWithNull(TC_, stNoDa(TC_, arg), NUL_Unknown) : arg));
         return;
     }
     if (streq0(type->baseName, "lambda") && type->lambdaSignature && !type->lambdaSignature->isSelector && arg->kind == STK_Lambda) {
@@ -1777,7 +1798,7 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         else if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
-        for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
+        for (i = 0; i < type->typeArgs->count && i < actual->count; i++) BindArg(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
     }
 }
 
@@ -2077,7 +2098,7 @@ static void fcTypeRefShort(FcTC* t, FcBuf* b, FcTypeRef* r) {
     fcBufStr(b, fcPlainName(TC_, r->baseName));
     if (r->typeArgs && r->typeArgs->count > 0) {
         fcBufChar(b, '<');
-        for (i = 0; i < r->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); fcTypeRefShort(t, b, (FcTypeRef*)r->typeArgs->items[i]); }
+        for (i = 0; i < r->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); if (((FcTypeRef*)r->typeArgs->items[i])->nonNull) fcBufStr(b, "defined "); fcTypeRefShort(t, b, (FcTypeRef*)r->typeArgs->items[i]); }
         fcBufChar(b, '>');
     }
     for (i = 0; i < r->arrayRank; i++) fcBufStr(b, "[]");
@@ -2420,6 +2441,8 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
 }
 static void WhereRefText(FcBuf* b, const FcTypeRef* r) {   /* a type as it is written, with its arrays and units (fcTrString leaves them out) */
     int i;
+    if (r->nonNull) fcBufStr(b, "defined ");
+    if (r->mayUndef) fcBufStr(b, "undefined ");
     if (r->lambdaSignature) { fcTrText(b, r); return; }
     if (r->anyArgs) fcBufStr(b, "generic ");
     if (r->isUnsigned && r->bitWidth == 8 && streq0(r->baseName, "int")) fcBufStr(b, "byte");
@@ -2703,7 +2726,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
     if (method->typeParams && method->typeParams->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
         if (c->typeArgs && c->typeArgs->count > 0)
-            for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map)));
+            for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)TypeArgOf(t, (FcTypeRef*)c->typeArgs->items[i], map));
         else {
             FcDict* open = fcDictNew(TC_, FC_KEY_STR);
             for (i = 0; i < method->typeParams->count; i++) fcSetAdd(open, ((FcTypeParam*)method->typeParams->items[i])->name);
@@ -2870,7 +2893,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
 
     if (method && method->typeParams && method->typeParams->count > 0 && c->typeArgs && c->typeArgs->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
-        for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)c->typeArgs->items[i], 0, map)));
+        for (i = 0; i < method->typeParams->count; i++) fcDictPut(map, ((FcTypeParam*)method->typeParams->items[i])->name, (void*)TypeArgOf(t, (FcTypeRef*)c->typeArgs->items[i], map));
     } else if (method && method->typeParams && method->typeParams->count > 0) {
         map = map ? fcDictCopy(TC_, map) : fcDictNew(TC_, FC_KEY_STR);
         open = fcDictNew(TC_, FC_KEY_STR);
@@ -2950,7 +2973,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     int i, k;
     if (n->classRef->typeArgs && n->classRef->typeArgs->count > 0) {
         typeArgs = fcListNew(TC_);
-        for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)stOpenArray(TC_, DeclaredOrDynamic(t, (FcTypeRef*)n->classRef->typeArgs->items[i], 0, NULL)));
+        for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)TypeArgOf(t, (FcTypeRef*)n->classRef->typeArgs->items[i], NULL));
     }
     plain = typeArgs ? GenericName(t, PlainName(t, n->classRef->baseName), typeArgs->count) : PlainName(t, n->classRef->baseName);
     if (!fcDictHas(t->classes, plain) && n->classRef->namespaces && n->classRef->namespaces->count > 0) {

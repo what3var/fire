@@ -140,7 +140,7 @@ namespace SparkPixel {
 
         static byte[] BytesOf(List<int> list) {
             var b = new byte[list.Count]
-            for (var i = 0; i < b.length; i = i + 1) { b[i] = list[i] }
+            for (var i = 0; i < b.length; i = i + 1) { b[i] = list[i]!byte }
             return b
         }
 
@@ -148,7 +148,7 @@ namespace SparkPixel {
         static undefined Chunk(List<int> out, string type, byte data[]) {
             SparkPixel.ImageCodec.Be32(out, data.length)
             var body = new byte[4 + data.length]
-            for (var i = 0; i < 4; i = i + 1) { body[i] = type[i]!int }
+            for (var i = 0; i < 4; i = i + 1) { body[i] = type[i]!int!byte }
             for (var i = 0; i < data.length; i = i + 1) { body[4 + i] = data[i] }
             for (var i = 0; i < body.length; i = i + 1) { out.Add(body[i]) }
             SparkPixel.ImageCodec.Be32(out, Hash.Crc32.Of(body))

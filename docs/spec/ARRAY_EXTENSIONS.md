@@ -119,8 +119,8 @@ argument keeps today's run-time choice.
   `[1m, 2m].Average()` is `1.5m`, statically too (`int m : m = [1m, 2m].Sum()` needs no cast). The sum begins with the first element, so elements of
   different dimensions are the `UnitMismatchException` of `+`. `Sum()` of an empty sequence is 0 in the unit of its type (`int a[] : m = []` gives `0m`),
   a 0 without a unit where the type is not known. `Average()` stays a `defined float`; of an empty sequence it stays the `LinqEmptyException`. The attribute is
-  `[__Average]`. Not covered: a literal with several units of one dimension (`[1m, 50cm]`) has the element type `int` without a unit, and every method of linq
-  refuses its elements - declare the array (`int a[] : m = [1m, 50cm]`).
+  `[__Average]`. A literal with several units of one dimension is made in the finest one (`[1m, 50cm].Sum()` is `150cm`,
+  [DEFINED_LITERALS](DEFINED_LITERALS.md#8-the-unit-of-a-literal)).
 - The guide (07, 12) and SPEC 5.5.1 get the new form. errors.md gets the codes for the new errors (section 7).
 
 ## 7. Open points (owner)

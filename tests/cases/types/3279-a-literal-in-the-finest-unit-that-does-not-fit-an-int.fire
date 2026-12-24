@@ -1,0 +1,5 @@
+var a = [9000000000000000000m, 5cm]
+var b = [-9000000000000000000m, 5cm]
+int:m c[] = [9000000000000000000m, 5cm]
+int:cm d[] = [9000000000000000000m, 5cm]
+//# name: a constant of a literal that does not fit an int in the finest unit is an error

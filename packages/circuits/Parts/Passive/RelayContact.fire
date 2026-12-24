@@ -38,7 +38,7 @@ namespace Circuits {
             }
         }
         public override undefined Reset() { this.Pulled = false }
-        public override float CurrentRaw() {
+        public override defined float CurrentRaw() {
             Port to = this.ports[1]
             if (this.Pulled) { to = this.ports[2] }
             return (this.ports[0].Raw() - to.Raw()) / this.ron

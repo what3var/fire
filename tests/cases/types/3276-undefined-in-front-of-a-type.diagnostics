@@ -1,0 +1,5 @@
+error TC022: The value may be undefined, but 'n' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 4)
+error TC022: The value may be undefined, but 'm' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 6)
+error TC022: The value may be undefined, but 'q' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 12)
+error TC022: The value may be undefined, but 'r' is 'defined string': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 13)
+error TC022: The value may be undefined, but 's' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 14)

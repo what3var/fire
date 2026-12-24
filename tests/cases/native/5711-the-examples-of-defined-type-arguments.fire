@@ -1,0 +1,44 @@
+List<defined int> l = new List<defined int>()
+l.Add(3)
+defined int first = l[0]                    // no TC022: what comes out is defined
+int unknown
+try { l.Add(unknown) } catch (e) { print(e.Message) }
+    // TC022 at compile time (an error with #strict); at run time: Parameter 'value' is of type T (defined int) and never undefined.
+print(l is of List<int>)                    // False
+
+class Slot<T> {
+    undefined T value                                  // starts at undefined, whatever T is
+    public undefined Put(T v) { this.value = v }
+    public undefined T TryGet() { return this.value }  // undefined: nothing there
+}
+var s = new Slot<defined int>()
+print(s.TryGet())                 // undefined
+defined int n = s.TryGet() ?? 0   // without the `?? 0`: TC022
+
+class K { public int z = 4
+ construct(int q = 1) { this.z = q } }
+class U { public defined K k
+ public defined List<int> l
+ public static defined K st
+ public defined K P { get; set; } }
+var uu = new U()
+print(uu.k.z + uu.P.z + U.st.z + uu.l.Count)
+var ld = new List<defined int>()
+ld.Add(1)
+var li = copy!List<int> ld
+print(li is of List<int>)
+var lk = copy!List<defined int> li
+print(lk is of List<defined int>)
+IReadOnlyList<int> ro = lk
+print(ro[0])
+class M { public static List<T> Of<T>(T a) { var l = new List<T>()
+ l.Add(a)
+ return l } }
+print(M.Of(3) is of List<int>)
+print(M.Of<defined int>(3) is of List<defined int>)
+class CB<T> { public T v }
+print(new CB<defined char>().v.ToInt())
+print(new CB<defined bool>().v)
+class A { public string P2() { return "" } }
+defined string sx = new A().P2()
+//# name: the examples of docs/spec/DEFINED_TYPE_ARGUMENTS.md; new K() as the first value of a field, a property and a static field; copy! both ways

@@ -1841,6 +1841,7 @@ static int RunsFireCode(const FgInstr* ins) {
         case OP_CallMethod: return ins->a[1] + 1;
         case OP_CallProtoWithThis: return ins->a[1] + 1;
         case OP_Call: return ins->a[0];
+        case OP_FirstValue: return 0;
         case OP_NewObject: return ins->a[1];
         case OP_NewObjectOwned: return ins->a[1] + 1;
         case OP_CallNative: case OP_CallExtern: return ins->a[1];

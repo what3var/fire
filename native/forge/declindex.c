@@ -203,6 +203,11 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
     if (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "defined") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore) {
         *isDefined = true;
         j++;
+    } else if (j + 2 < end && FDXTY(s, j) == TT_Undefined && !FDXT(s, j + 1)->newlineBefore && (fdxTypeKeyword(FDXTY(s, j + 1)) || (FDXTY(s, j + 1) == TT_Identifier && strcmp(FDXT(s, j + 1)->lexeme, "lambda") != 0))) {
+        int at = fdxReadType(s, j + 1, end, tFrom, tTo, isDefined, isArray);   /* (`undefined T TryReceive()`: `undefined` in front of a type; `undefined Name(...)` is the method without a result) */
+        if (at >= 0) return at;
+        *isDefined = false;
+        *isArray = false;
     }
     *tFrom = j;
     if (j >= end) return -1;

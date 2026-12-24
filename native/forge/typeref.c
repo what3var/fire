@@ -81,7 +81,7 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
     if (t->bitWidth != FC_NULL_INT) fcBufFmt(b, "[%d]", t->bitWidth);
     if (t->typeArgs && t->typeArgs->count > 0) {
         fcBufChar(b, '<');
-        for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); fcTrText(b, (const FcTypeRef*)t->typeArgs->items[i]); }
+        for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); if (((const FcTypeRef*)t->typeArgs->items[i])->nonNull) fcBufStr(b, "defined "); fcTrText(b, (const FcTypeRef*)t->typeArgs->items[i]); }
         fcBufChar(b, '>');
     }
     for (i = 0; i < t->pointerDepth; i++) fcBufChar(b, '*');

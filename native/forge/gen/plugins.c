@@ -207,7 +207,7 @@ static void RegisterPluginTargets(FgGen* g) {
 /* The flags as DescribeFlags names them: those `wanted` has and `has` has not. */
 static const char* DescribeFlags(FcCtx* c, uint32_t wanted, uint32_t has) {
     static const char* const names[] = { "exceptions", "threads", "actors", "reflection", "probes", "element pointers", "try depth", "global ownership", "take upwards",
-        "take enumerate", "json", "time objects", "string calls", "graphics", "windows" };
+        "take enumerate", "json", "time objects", "string calls", "graphics", "windows", "first values of type parameters", "defined T as a type argument" };
     FcList* l = fcListNew(c);
     int i;
     for (i = 0; i < MF_Count && i < (int)(sizeof names / sizeof names[0]); i++) if (FG_FLAG(wanted, i) && !FG_FLAG(has, i)) fcListAdd(c, l, (void*)names[i]);

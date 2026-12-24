@@ -1,0 +1,2 @@
+warning TC022: The value may be undefined, but 'x' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 6)
+error TC041: Class 'A' implements interface 'ITry', whose 'Try' is never undefined ('T') - the result of its own method 'Try' may be (it has undefined T Try()): declare it 'T', or the interface's 'undefined T' (line 2)

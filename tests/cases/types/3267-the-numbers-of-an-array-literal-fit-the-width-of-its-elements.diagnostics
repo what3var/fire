@@ -1,0 +1,5 @@
+error TC001: Cannot assign the array literal to 'a' of type 'int[]': its element 1 (400) - 400 never fits an 'int[8]' (-128 to 127) - write a value in range, or '400$int[8]' (cuts it) (line 3)
+error TC001: Cannot assign the array literal to 'b' of type 'int[]': its element 0 ('n', a 'int') - an 'int' is not proven to fit an 'int[8]' (-128 to 127) - write 'n!int[8]' (throws if it does not fit) or 'n$int[8]' (cuts it) (line 4)
+error TC001: Cannot assign the array literal to 'd' of type 'int[]': its element 1 (70000) - 70000 never fits an 'int[16]' (-32768 to 32767) - write a value in range, or '70000$int[16]' (cuts it) (line 6)
+error TC001: Cannot assign the array literal to 'h' of type 'int[]': its element 0 ('n', a 'int') - an 'int' is not proven to fit an 'int[32]' (-2147483648 to 2147483647) - write 'n!int[32]' (throws if it does not fit) or 'n$int[32]' (cuts it) (line 10)
+error TC001: Cannot assign the array literal to 'i' of type 'float[]': its element 0 ('g2', a 'float') - a 'float' is not proven to fit a 'float[32]' - write 'g2!float[32]' (throws out of its range) or 'g2$float[32]' (rounds; out of range it is infinity) (line 12)

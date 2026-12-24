@@ -1,0 +1,2 @@
+warning TC022: 'u' may be undefined, but parameter 'value' of 'Add' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust u' if it certainly is (line 21)
+warning TC001: Cannot assign a value of type 'any' to 'x' of type 'List<defined int>' without a cast - write 'ap!List<defined int>' where the value certainly is one (or test it: 'if (ap is of List<defined int> l)') (line 32)

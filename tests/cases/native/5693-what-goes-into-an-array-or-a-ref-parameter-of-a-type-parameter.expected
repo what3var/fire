@@ -11,4 +11,4 @@ An array of string cannot be stored where an array of float is declared.
 total1False
 of1of2
 An array of int cannot be stored where an array of int[8] is declared.
-of1
+Element 0 of the array is 300 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.

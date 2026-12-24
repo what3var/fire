@@ -480,6 +480,7 @@ static bool SpecKind(FgGen* g, const char* typeArg, int* kind, int* unit) {
     const char* nk;
     const char* nd;
     const char* demand;
+    if (typeArg[0] == '!') typeArg++;   /* (`defined int`: an int) */
     if (streq0(typeArg, "bool")) { *kind = KindBool; *unit = 0; return true; }
     if (!fgNumberDemand(g->c, typeArg, &nk, &nd)) return false;
     { int bits = 0; if (fgNumberWidth(typeArg, &bits, NULL, NULL) && bits) return false; }   /* (a width: the check of the type argument stays, no copy typed by the kind alone) */
@@ -687,7 +688,7 @@ static bool MethodKey(FgGen* g, const FcProto* proto, const char** name, int* ar
 
 static const char* TArgOfExpr(FgGen* g, const char* cls, int k, const char* ownerObj);
 static const char* TArgRef(FgGen* g, const char* text);
-static const char* SpecArgTest(FgGen* g, const FcProto* spec, int i, const char* v, int type);
+static const char* SpecArgTest(FgGen* g, const FcProto* spec, int i, const char* v, int type, const char* recv);
 static int KindOfDeclared(int declared);
 
 static const char* ParamTests(FgGen* g, FcList* ps) {
@@ -697,6 +698,18 @@ static const char* ParamTests(FgGen* g, FcList* ps) {
     for (i = 0; i < ps->count; i++) { FgSpecParam* p = (FgSpecParam*)ps->items[i]; fcBufFmt(&b, " && %s", KindTest(g, fcFmt(g->c, "P%d", p->slot), p->kind, p->unit)); }
     return fcBufDone(g->c, &b);
 }
+
+/* (a specialization written by hand for `int` is the one of `defined int` too: compared without the `defined`; the C as it was for a program without one) */
+static const char* PlainTArgC(FgGen* g, const char* expr) { return g->definedTArgs || Modular ? fcFmt(g->c, "targPlain(%s)", expr) : expr; }
+static const char* PlainTArgList(FgGen* g, const char* text) {
+    FcList* parts;
+    int i;
+    if (!strchr(text, '!')) return text;
+    parts = fgSplit(g->c, text, '|');
+    for (i = 0; i < parts->count; i++) parts->items[i] = (void*)fgPlainTArgText((const char*)parts->items[i]);
+    return fgJoin(g->c, parts, "|");
+}
+static void NoteDefinedTArgs(FgGen* g) { if (!g->definedTArgs) { g->definedTArgs = true; g->version++; } }
 
 /* The trampoline of a generic method: a call whose type arguments and arguments fit one of its copies goes there. */
 static const char* Trampoline(FgGen* g, FgFunc* f) {
@@ -721,14 +734,14 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
             FgFunc* target;
             FcBuf tests = {0};
             if (!specProto->specOwner || !specProto->specArgs) continue;
-            fcSetAdd(handTexts, fcFmt(g->c, "%s:%s", specProto->specOwner, fgJoin(g->c, specProto->specArgs, "|")));
+            fcSetAdd(handTexts, fcFmt(g->c, "%s:%s", specProto->specOwner, fgJoin(g->c, specProto->specArgs, "|")));   /* (for `defined int` too: PlainTArgList) */
             target = GetFunc(g, specProto, FK_Method, 0);
             fcBufStr(&tests, "");
             for (k = 0; k < specProto->specArgs->count; k++) {
                 const char* t = (const char*)specProto->specArgs->items[k];
-                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s == %s", TArgOfExpr(g, specProto->specOwner, k, "objAt(self)"), TArgRef(g, t));
+                if (!streq0(t, "any")) fcBufFmt(&tests, " && %s == %s", PlainTArgC(g, TArgOfExpr(g, specProto->specOwner, k, "objAt(self)")), TArgRef(g, t));
             }
-            for (k = 0; k < fgParamCount(f); k++) fcBufStr(&tests, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown));
+            for (k = 0; k < fgParamCount(f); k++) fcBufStr(&tests, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown, "self"));
             fcBufFmt(&lines, "    if (self.kind == K_Class%s) return %s%s(%s);\n", fcBufDone(g->c, &tests), target->name, Wrapped ? "_b" : "", args);
         }
     /* the type arguments of the call of a generic method */
@@ -776,7 +789,7 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
                 FcList* ps;
                 FgFunc* spec;
                 FcBuf targs = {0};
-                if (fcDictHas(handTexts, fcFmt(g->c, "%s:%s", owner, text))) continue;   /* (written by hand) */
+                if (fcDictHas(handTexts, fcFmt(g->c, "%s:%s", owner, PlainTArgList(g, text)))) continue;   /* (written by hand) */
                 parts = fgSplit(g->c, text, '|');
                 if (!(ps = SpecParamsFor(g, proto, owner, parts))) continue;
                 spec = SpecFunc(g, f, fcFmt(g->c, "c:%s:%s", owner, text), NULL, ps);
@@ -801,7 +814,18 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
 }
 
 /* SpecArgTest: the test that argument `i` (`v`, of static type `type`) fits parameter i of a specialization as it is */
-static const char* SpecArgTest(FgGen* g, const FcProto* spec, int i, const char* v, int type) {
+static const char* SpecArgKindTest(FgGen* g, const FcProto* spec, int i, const char* v, int type);
+static const char* SpecArgTest(FgGen* g, const FcProto* spec, int i, const char* v, int type, const char* recv) {
+    const char* test = SpecArgKindTest(g, spec, i, v, type);
+    FcBuf defined = {0};
+    int k;
+    /* (a `defined int` where the specialization is one for `int`: undefined is refused by the general method, whose parameter is the `T` - vmSpecializationFor) */
+    if (!(g->definedTArgs || Modular) || !spec->specOwner || !spec->specArgs || ((type & TypeNone) == 0 && type != TypeUnknown && !IsNullable(type))) return test;
+    for (k = 0; k < spec->specArgs->count; k++)
+        if (!streq0((const char*)spec->specArgs->items[k], "any")) fcBufFmt(&defined, "%s%s->plain", defined.len ? " || " : "", TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv)));
+    return defined.len ? fcFmt(g->c, " && (%s.kind != K_Undefined || !(%s))%s", v, fcBufDone(g->c, &defined), test) : test;
+}
+static const char* SpecArgKindTest(FgGen* g, const FcProto* spec, int i, const char* v, int type) {
     int declared = spec->specParamKinds && spec->specParamKindCount >= 0 && i < spec->specParamKindCount ? spec->specParamKinds[i] : 0;
     int kind;
     bool nonNull, unitless;
@@ -830,7 +854,7 @@ static FcList* HandSpecCalls(FgGen* g, FcList* specs, const char* recv) {
         conds = fcListNew(g->c);
         for (k = 0; k < spec->specArgs->count; k++) {
             const char* t = (const char*)spec->specArgs->items[k];
-            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)fcFmt(g->c, "%s == %s", TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv)), TArgRef(g, t)));
+            if (!streq0(t, "any")) fcListAdd(g->c, conds, (void*)fcFmt(g->c, "%s == %s", PlainTArgC(g, TArgOfExpr(g, spec->specOwner, k, fcFmt(g->c, "objAt(%s)", recv))), TArgRef(g, t)));
         }
         h = (FgHandSpec*)fcAlloc(g->c, sizeof *h);
         h->condition = fgJoin(g->c, conds, " && ");
@@ -873,7 +897,7 @@ static bool SpecKnownForSelf(FgGen* g, FgFunc* f, const FcProto* spec) {
     if (!spec->specOwner || !spec->specArgs || !(known = KnownSelfTypeArgs(g, f, spec->specOwner)) || known->count != spec->specArgs->count) return false;
     for (k = 0; k < spec->specArgs->count; k++) {
         const char* t = (const char*)spec->specArgs->items[k];
-        const char* kn = (const char*)known->items[k];
+        const char* kn = fgPlainTArgText((const char*)known->items[k]);
         if (!(streq0(t, "any") || (streq0(t, kn) && !streq0(kn, "any")))) return false;
     }
     return true;
@@ -883,7 +907,7 @@ static bool SpecArgsFit(FgGen* g, FcList* specArgs, const char* known) {
     FcList* parts = fgSplit(g->c, known, '|');
     int k;
     if (parts->count != specArgs->count) return false;
-    for (k = 0; k < specArgs->count; k++) if (!(streq0((const char*)specArgs->items[k], "any") || streq0((const char*)specArgs->items[k], (const char*)parts->items[k]))) return false;
+    for (k = 0; k < specArgs->count; k++) if (!(streq0((const char*)specArgs->items[k], "any") || streq0((const char*)specArgs->items[k], fgPlainTArgText((const char*)parts->items[k])))) return false;
     return true;
 }
 
@@ -1414,7 +1438,12 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
     size_t start;
     if (!token || !*token || streq0(token, "any")) return "NULL";
     if (token[0] == '$') return dollar(g, token, ctx);
-    if (!strchr(token, '$')) return TArgRef(g, token);
+    if (!strchr(token, '$')) return TArgRef(g, token[0] == '?' ? token + 1 : token);
+    if (token[0] == '!' || token[0] == '?') {   /* (`defined T`, `undefined T`: of what T stands for) */
+        NoteDefinedTArgs(g);
+        if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
+        return fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targPlain(%s)", TokenCExpr(g, token + 1, dollar, ctx));
+    }
     lt = strchr(token, '<');
     parts = fcListNew(g->c);
     for (start = (size_t)(lt - token) + 1, i = (int)start; token[i]; i++) {
@@ -1452,7 +1481,7 @@ static bool fgIsInterfaceName(FgGen* g, const char* name) {
     return false;
 }
 static const char* TArgHeadOf(FgGen* g, const char* text) {
-    const char* lt = strchr(text, '<');
+    const char* lt = strchr(text = fgPlainTArgText(text), '<');
     const char* head = lt ? fcStrN(g->c, text, (size_t)(lt - text)) : text;
     if (fgClassOf(g, head) || (lt && fgIsInterfaceName(g, head))) return head;
     return NULL;
@@ -1474,6 +1503,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     const FcRtClass* genericRc;
     const char* typeArg;
     const char* param;
+    const char* unlessUndef;
     int k;
     if (!ownerObj) ownerObj = "NULL";
     if (!afterText) afterText = "";
@@ -1547,13 +1577,14 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     typeArg = TypeArgOfSpec(g, parsed, ownerObj, callTArgs);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
+    unlessUndef = parsed->mayUndef ? fcFmt(g->c, " && %s.kind != K_Undefined", value) : "";   /* (`undefined T`) */
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
      * of it keeps and hands out what a generic container holds - an element destroyed after it went in passes, like in the VM's vmGuardDead) */
     if (!fcStartsWith(what, "Field ") && !fcStartsWith(what, "Return value"))
-        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(tga->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
-            typeArg, value, value, value, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
-    return fcFmt(g->c, "{ const TArg* tga = %s; if (tga) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(tga->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
-        typeArg, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
+            typeArg, unlessUndef, value, value, value, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+    return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
+        typeArg, unlessUndef, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
 }
 
 /* The C++ test of one condition of a declaration (or of a type argument) on `value`. */
@@ -1618,6 +1649,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head);
 static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char** text) {
     int code;
     const FcEnumType* et;
+    if (typeArg && typeArg[0] == '!') typeArg++;   /* (an array of `T` is a plain one: a defined array is no type argument) */
     if (!typeArg || !*typeArg || typeArg[0] == '$' || streq0(typeArg, "any") || fcStartsWith(typeArg, "in:")) return false;
     if (fgIsArrayText(typeArg)) {   /* (an array of arrays: the entry `[<code>]<text>` of the arrays that are its elements) */
         int inner;
@@ -1656,7 +1688,7 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
 
 /* A nested type argument's text ("Dictionary<string,List<int>>") -> its head and its type arguments at the top level (NULL: not nested). */
 static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
-    const char* lt = strchr(text, '<');
+    const char* lt = strchr(text = fgPlainTArgText(text), '<');
     FcList* parts;
     int i, depth = 0;
     size_t start;
@@ -1671,7 +1703,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
     return parts;
 }
 /* The text a TArg is tested and typed by: the head of a nested one ("List<int>": List - its type arguments are checked by objFitsTArgs) */
-static const char* TArgPlainText(FgGen* g, const char* text) { const char* head; return TArgNestedParts(g, text, &head) ? head : text; }
+static const char* TArgPlainText(FgGen* g, const char* text) { const char* head; return TArgNestedParts(g, text, &head) ? head : fgPlainTArgText(text); }
 
 /* The TArg of a type argument text (`&ta_N`; NULL for "": not known). A nested one registers its type arguments and its head first (DECISIONS Nachtrag
  * 19.12.2026 (3)), and the targOf_ functions of its class for its objArg. */
@@ -1686,7 +1718,8 @@ static const char* TArgRef(FgGen* g, const char* text) {
         const char* head = NULL;
         FcList* parts = TArgNestedParts(g, text, &head);
         const char* plain = parts ? head : text;
-        if (parts) {
+        if (text[0] == '!') { NoteDefinedTArgs(g); TArgRef(g, text + 1); plain = parts ? head : text + 1; }   /* (`defined int`: beside the TArg of `int`) */
+        else if (parts) {
             int k;
             TArgRef(g, head);
             for (k = 0; k < parts->count; k++) { const char* p = (const char*)parts->items[k]; if (!streq0(p, "any")) TArgRef(g, p); TArgOfExpr(g, head, k, "o"); }
@@ -1748,7 +1781,7 @@ static const char* TArgsExpr(FgGen* g, FgFunc* f, const char* text) {
         const char* t = (const char*)parts->items[i];
         const char* part;
         fcBufStr(&b, ", ");
-        if (t[0] != '$' && strchr(t, '$')) {   /* (nested, `List<$0@Box>`: made at run time - DECISIONS Nachtrag 19.12.2026 (3)) */
+        if (t[0] == '?' || (t[0] != '$' && strchr(t, '$'))) {   /* (nested, `List<$0@Box>`: made at run time - DECISIONS Nachtrag 19.12.2026 (3)) */
             FgDollarAround around;
             around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
             around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
@@ -1776,6 +1809,48 @@ static const char* CArray(FgGen* g, const char* type, const char* name, FcList* 
     return fcBufDone(g->c, &b);
 }
 
+static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* owner);
+static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char* self, const char* list, const char** args);
+static const char* RecInitEnter(const FgClassInfo* cls);
+static const char* RecInitLeave(const FgClassInfo* cls);
+/* taf_N: the first value of a `defined` type argument of this type (TArg.first; vmFirstPlain and OP_FirstValue of the VM); "NULL": there is none, or the
+ * program never asks (OpCode.FirstValue) */
+static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
+    const char* value = NULL;
+    const char* nk;
+    const char* nd;
+    const FcEnumType* et = NULL;
+    if (!g->usesFirstValue || !*text || streq0(text, "any") || fgIsArrayText(text) || fgLambdaParamsOf(text) >= 0) return "NULL";
+    if (fgNumberDemand(g->c, text, &nk, &nd)) {
+        const char* demand = fgTrimStart(nd, '#');
+        const char* unit = streq0(demand, "any") || fcStartsWith(demand, "any ") ? "0" : UnitC(g, UnitId(g, DemandUnit(g, demand)));
+        value = fcFmt(g->c, "%s(0, %s)", streq0(nk, "int") ? "Int" : "Float", unit);
+    }
+    else if (streq0(text, "bool")) value = "Bool(false)";
+    else if (streq0(text, "char")) value = "Char(0)";
+    else if (streq0(text, "word")) value = "WordV(0)";
+    else if (streq0(text, "string")) value = Constant(g, fcMakeString(g->c, ""));
+    else if (!strchr(text, '<') && ProgramEnumKnown(g, text, &et) && et->names->count > 0) value = Constant(g, fcMakeEnum(g->c, *(int64_t*)et->values->items[0], et));
+    if (!value) {
+        const char* head = NULL;
+        FcRtClass* rc = fgClassOf(g, TArgNestedParts(g, text, &head) ? head : text);
+        FcProto* ctor = rc ? fgFindConstructor(rc, 0) : NULL;
+        FgClassInfo* cls;
+        const char* dargs = "";
+        const char* dpre;
+        const char* make;
+        if (!ctor || (ctor->access >= 0 && ctor->access != ACC_Public)) return "NULL";
+        cls = RegisterClass(g, rc->name);
+        dpre = DefaultArgsPre(g, ctor, 0, "o", "list", &dargs);
+        make = NewObjectCall(g, cls, "list");
+        fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { Value o = %s; if (self->nargs) objSetTArgs(asObj(o), internTArgsN(self->args, self->nargs)); %s%s%s%s(o%s); %sctorEnd(o); return o; }\n",
+            Px, id, make, rc->isActor ? "markActor(o); " : "", dpre, RecInitEnter(cls), GetFunc(g, ctor, FK_Ctor, 0)->name, dargs, RecInitLeave(cls));
+        return fcFmt(g->c, "%staf_%d", Px, id);
+    }
+    fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { (void)self; (void)list; return %s; }\n", Px, id, value);
+    return fcFmt(g->c, "%staf_%d", Px, id);
+}
+
 /* The type arguments' tables: a TArg per text, the constant lists and the `targOf_` functions. */
 static int fgCmpTargOf(const void* a, const void* b) { return fgCmpNameArgc(a, b); }
 static int fgCmpIdValue(const void* a, const void* b) {
@@ -1797,6 +1872,7 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     FcList* parts = TArgNestedParts(g, text, &head);
     FcBuf b = {0};
     int k;
+    if (text[0] == '!') return fcFmt(g->c, "defined %s", fgDisplayNested(g, text + 1));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
         return types ? fcLambdaTypesDisplay(g->c, types, fgLambdaParamsOf(text)) : fcFmt(g->c, "lambda with %d parameter(s)", fgLambdaParamsOf(text));
@@ -2003,6 +2079,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
     FcDict* targOfDone = fcDictNew(g->c, FC_KEY_STR);
     FcDict* asArgDone = fcDictNew(g->c, FC_KEY_STR);
     FcDict* objArgArity = fcDictNew(g->c, FC_KEY_STR);
+    FcDict* bodies = fcDictNew(g->c, FC_KEY_STR);
     FcList* byId;
     bool changed = true;
     int i;
@@ -2110,6 +2187,12 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         const char* elemText;
         const char* isA;
         const char* nestedFields;
+        if (text[0] == '!') {   /* (`defined int`: the TArg of `int` - of a smaller number, so written already - with another display) */
+            const char* rest = (const char*)fcDictGet(bodies, text + 1);
+            const char* first = TArgFirstFn(g, text + 1, id, &sb);
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s, %s, %s};\n", Px, id, CString(g, fgDisplayNested(g, text)), rest, TArgRef(g, text + 1), first);
+            continue;
+        }
         if (fgNumberDemand(g->c, text, &nk, &nd)) {
             const char* demand = fgTrimStart(nd, '#');
             kind = streq0(nk, "int") ? "K_Int" : "K_Float";
@@ -2147,8 +2230,13 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL",
             head && fgVarianceText(g, head) ? CString(g, fgVarianceText(g, head)) : "NULL");
         /* (a type argument the stripped program no longer names is still written: unused, not an error under -Werror=all - the ESP SDKs) */
-        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %stah_%d, %s, %s, %s, %d, %d, %s%s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), Px, id,
-            fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false", kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass), nestedFields);
+        {
+            const char* body = fcFmt(g->c, "%stah_%d, %s, %s, %s, %d, %d, %s%s%s", Px, id, fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false",
+                kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass), nestedFields);
+            const char* first = g->composesDefined ? TArgFirstFn(g, text, id, &sb) : "NULL";   /* (`defined T`, made of it at run time, takes it over) */
+            fcDictPut(bodies, text, (void*)body);
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), body, streq0(first, "NULL") ? "" : fcFmt(g->c, ", NULL, %s", first));
+        }
     }
     byId = fgByValue(g, g->targListIds);
     for (i = 0; i < byId->count; i++) {
@@ -2245,7 +2333,6 @@ static int DispatchResultType(FgGen* g, const char* name, int argc) {
             FcProto* method = (FcProto*)methods->items[k];
             FgFunc* target;
             int type;
-            if (method->isStatic && !FG_OVERLOADED(cls->rc, name, argc)) continue;
             if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) return TypeUnknown;
             type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
@@ -2717,7 +2804,7 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         int i;
         fcBufStr(&b, spec->display);
         fcBufChar(&b, '<');
-        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? fgDisplayOf(g->c, a) : "any"); }
+        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? (strchr(a, '!') ? fgDisplayNested(g, a) : fgDisplayOf(g->c, a)) : "any"); }
         fcBufChar(&b, '>');
         return fcBufDone(g->c, &b);
     }

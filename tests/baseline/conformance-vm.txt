@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - extensions of interfaces, Sum/Average for numbers, Data.Group<K, T>, Dec 24
+# run: conformance, VM: every group of tests/cases except vm-life - List<defined int>, undefined T, the finest unit of a literal, Dec 24
 # command: forge conformance --engine vm --list -j 2
 # env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C
-# counts: 1692 right, 3 skip
+# counts: 1719 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -841,6 +841,18 @@ native/5697-linq-on-every-sequence right
 native/5698-sum-and-average-ask-for-numbers right
 native/5699-the-type-arguments-a-call-infers-enums-and-generic-classes right
 native/5700-data-the-key-of-a-group-has-its-type right
+native/5701-a-static-method-through-any right
+native/5702-an-untyped-array-into-a-narrower-element-type right
+native/5703-a-ref-parameter-through-any-is-checked right
+native/5704-a-method-reference-on-an-interface-with-an-array right
+native/5705-a-list-of-defined-int right
+native/5706-defined-type-arguments-composed right
+native/5707-json-with-defined-type-arguments right
+native/5708-what-comes-out-of-a-defined-list right
+native/5709-a-place-outside-a-defined-list-into-defined right
+native/5710-undefined-in-front-of-a-type-parameter right
+native/5711-the-examples-of-defined-type-arguments right
+native/5712-defined-type-arguments-in-the-collections right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1513,6 +1525,21 @@ types/3261-extension-of-an-interface-without-type-parameters right
 types/3262-sum-and-average-ask-for-numbers right
 types/3263-a-method-with-a-condition-on-a-receiver-of-any right
 types/3264-the-key-of-a-data-group-has-its-type right
+types/3265-a-ref-parameter-takes-a-variable-of-its-type right
+types/3266-a-value-of-a-known-type-into-a-type-parameter right
+types/3267-the-numbers-of-an-array-literal-fit-the-width-of-its-elements right
+types/3268-defined-type-arguments-in-the-type-checker right
+types/3269-a-defined-object-without-a-first-value right
+types/3270-overloads-that-differ-by-defined-alone right
+types/3271-an-implementation-keeps-the-defined-result right
+types/3272-an-override-keeps-the-defined-result right
+types/3273-an-override-keeps-the-result-of-a-type-parameter right
+types/3274-defined-undefined-says-two-things right
+types/3275-an-array-of-defined-as-a-type-argument right
+types/3276-undefined-in-front-of-a-type right
+types/3277-an-array-literal-takes-the-finest-unit-of-its-elements right
+types/3278-an-array-literal-takes-the-finest-unit-units-of-the-program right
+types/3279-a-literal-in-the-finest-unit-that-does-not-fit-an-int right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

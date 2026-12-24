@@ -879,14 +879,12 @@ static void RegisterTargets(FgGen* g) {
             for (k = 0; k < classes->count; k++) {
                 FgClassInfo* cls = (FgClassInfo*)classes->items[k];
                 FcList* methods = MethodsFor(g, cls->rc, d->name, d->argc);
-                bool overloaded = false;
                 int m;
                 const char* args;
-                if (methods->count > 1) for (m = 0; m < methods->count; m++) if (!((FcProto*)methods->items[m])->isStatic) overloaded = true;
                 for (m = 0; m < methods->count; m++) {
                     FcProto* method = (FcProto*)methods->items[m];
                     if (!method->isStatic) { GetFunc(g, method, FK_Method, 0); DefaultArgsPre(g, method, d->argc, "self", "list", &args); }
-                    else if (overloaded) { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
+                    else { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
                 }
             }
             extensions = ExtensionMethods(g, d->name, d->argc);
@@ -1098,7 +1096,7 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyWriting = true;
             } else {
                 FcProto* m = FG_FIND(cls->rc, name, argc).proto;
-                if (m && !m->isStatic) { if (m->readsOnly) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
+                if (m) { if (m->readsOnly || m->isStatic) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
             }
         }
         if (reading->count == 0) notReading = "";
@@ -1213,6 +1211,7 @@ static const char* fgDispCallImpl(FgDispatchCtx* d, const char* target, FcProto*
     const char* defaults;
     const char* pre = DefaultArgsPre(g, proto, d->argc, "self", "list", &defaults);
     const char* access = fgDispAccessCheck(d, proto, sample, extension, declaringOverload);
+    if (!extension && proto->isStatic) return *access ? fcFmt(g->c, "{ %s%s }", access, fgDispStaticImpl(d, proto)) : fgDispStaticImpl(d, proto);
     return !*pre ? fcFmt(g->c, "{ %sreturn %s(self%s); }", access, target, fgDispArgsFor(d, proto))
         : fcFmt(g->c, "{ %s%sreturn %s(self%s%s); }", access, pre, target, fgDispArgsFor(d, proto), defaults);
 }
@@ -1236,13 +1235,9 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
         FgCands* set;
-        bool anyInstance = false;
-        if (FG_OVERLOADED(cls->rc, name, argc)) {
-            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
-            for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyInstance = true;
-        }
-        if (anyInstance) {
+        if (FG_OVERLOADED(cls->rc, name, argc)) {   /* (a static method is reached through an object too, as in the VM: `o.Of(1)`) */
             FgDispGroup* group = NULL;
+            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
             for (k = 0; k < overloaded->count; k++) {
                 FgDispGroup* o = (FgDispGroup*)overloaded->items[k];
                 int m;
@@ -1254,7 +1249,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcListAdd(g->c, group->classes, cls);
         } else {
             FcProto* method = FG_FIND(cls->rc, name, argc).proto;
-            if (method && !method->isStatic) {
+            if (method) {
                 FgFunc* f = (FgFunc*)fcDictGet(g->funcByProto, method);
                 FcList* ids = (FcList*)fcDictGet(byFunc, f);
                 if (!ids) { ids = fcListNew(g->c); fcDictPut(byFunc, f, ids); }

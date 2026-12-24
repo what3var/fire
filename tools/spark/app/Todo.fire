@@ -10,14 +10,14 @@ namespace SparkApp {
         // "group" or "task"
         public string Kind = "task"
         // the line of the task in todo.md (-1: a heading)
-        public int Line = -1
+        public defined int Line = -1
         public string Text = ""
         public Spark.Services.TodoState State = Spark.Services.TodoState.Open
-        public int Depth = 0
+        public defined int Depth = 0
         // a heading: "done/all"
         public string Count = ""
 
-        construct(string kind = "task", int line = -1, string text = "", Spark.Services.TodoState state = Spark.Services.TodoState.Open, int depth = 0) {
+        construct(string kind = "task", defined int line = -1, string text = "", Spark.Services.TodoState state = Spark.Services.TodoState.Open, defined int depth = 0) {
             this.Kind = kind
             this.Line = line
             this.Text = text
@@ -766,7 +766,7 @@ namespace SparkApp {
         }
 
         // The box of a task was clicked: the task is chosen and moves on.
-        public undefined MarkClicked(int line) {
+        public undefined MarkClicked(defined int line) {
             var item = this.List.ItemAt(line)
             if (item == undefined) { return }
             this.SelectedLine = line
@@ -821,7 +821,7 @@ namespace SparkApp {
         // The field over a task ended: the new text replaces the one of that line (the task is found by its line and its old text: when the file changed
         // meanwhile, the change is refused and the list read anew). An empty text or the same one changes nothing. Enter in the last task of its group goes on
         // to the box for a new one.
-        undefined Edited(int line, string old, string text, bool entered) {
+        undefined Edited(defined int line, string old, string text, bool entered) {
             var changed = text.Trim()
             if (changed != "" && changed != old) {
                 this.SelectedLine = line

@@ -1,0 +1,2 @@
+class B<T> { public defined undefined T M() { return undefined } }
+//# name: defined undefined T is an error

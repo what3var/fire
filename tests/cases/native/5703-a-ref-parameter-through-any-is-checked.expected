@@ -1,0 +1,19 @@
+<object D>!
+<object D>!
+<object D>!
+An element of an array of int must be an int (or undefined), not Float.
+2
+True
+An element of a byte buffer must be an int from 0 to 255, not 300 (element 0) - 'copy$byte[] x' cuts the elements.
+30
+undefined
+undefined
+Parameter 'd' is of type D, not List.
+0
+Parameter 'l' is of type List<int>, not List<string>.
+8m
+Expected unit 'm', got: (no unit).
+400 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+Parameter 'x' is an int and never undefined.
+7
+undefined

@@ -1,0 +1,20 @@
+// SPEC 4.2: a static method is reached through an object too, also through `any` (native: it was "Method ... not found")
+class R { public static string St(int x) { return "st" + x } public static string Ref<T>(ref T x) { return "ref" } public static undefined Up(ref int x) { x = x + 1 }
+  public static string Ov(int x) { return "int" } public static string Ov(string x) { return "string" }  public static string De(int x, int y = 7) { return $"{x} {y}" }
+  private static string Pr() { return "pr" } public string Own() { any me = this; return me.Pr()!string } public static string Tk<T>(T x) { return $"{T is of int}" } }
+class D : R { public string In() { return "in" } }
+class Q { public undefined Up(ref int x) { x = x + 10 } public string St(string s) { return "q" + s } }
+any f = new R()
+print(f.St(2))
+string st = "y"; int i = 1; any d = 5
+try { print(f.Ref(st)) } catch (e) { print(e.Message) }
+try { f.Up(i); print(i) } catch (e) { print(e.Message) }
+try { f.Up(d); print(d) } catch (e) { print(e.Message) }
+print(f.Ov(1) + f.Ov("a") + f.De(1) + " " + f.De(1, 2) + " " + f.De(y: 3, x: 4) + f.Tk<int>(4) + f.Tk("a") + f.Own())
+try { f.Pr() } catch (e) { print(e.Message) }
+try { f.St(1, 2) } catch (e) { print(e.Message) }
+R g = new R(); print(g.St(3) + g.Ov(3) + g.De(5)); g.Up(i); print(i)
+f = new D(); print(f.St(9) + f.In() + f.Ov("s"))
+f = new Q(); print(f.St("4"))
+try { f.Up(i); print(i) } catch (e) { print(e.Message) }
+//# name: a static method through a value of type any

@@ -278,7 +278,7 @@ namespace Spark.Services {
     /// <summary>What every element of an overview has: the name (the title of its definition; undefined: none), its line (0-based) and its attributes.</summary>
     class OvElement {
         public string Name = undefined
-        public int Line = 0
+        public defined int Line = 0
         public OvAttributes Attributes
         construct() { this.Attributes = new OvAttributes() }
     }
@@ -307,9 +307,9 @@ namespace Spark.Services {
             return list
         }
 
-        public float X() { return this.Attributes.Number("x") == undefined ? 0.0 : this.Attributes.Number("x") }
-        public float Y() { return this.Attributes.Number("y") == undefined ? 0.0 : this.Attributes.Number("y") }
-        public float W() { return this.Attributes.Number("w") == undefined ? 300.0 : this.Attributes.Number("w") }
+        public defined float X() { return this.Attributes.Number("x") ?? 0.0 }
+        public defined float Y() { return this.Attributes.Number("y") ?? 0.0 }
+        public defined float W() { return this.Attributes.Number("w") ?? 300.0 }
         /// undefined: as high as its content.
         public float H() { return this.Attributes.Number("h") }
         /// The document it shows (a path relative to the overview); undefined: its own content.

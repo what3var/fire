@@ -1005,7 +1005,7 @@ namespace Tar {
                 }
                 int stored = Tar.Archive.Octal(d, pos + 148, 8)
                 if (stored != sum && stored != signed) { throw new Tar.TarException("A tar header with a wrong check sum (at byte " + pos + ").") }
-                int size = Tar.Archive.Octal(d, pos + 124, 12)
+                defined int size = Tar.Archive.Octal(d, pos + 124, 12)
                 int type = d[pos + 156]
                 if (paxSize != undefined && type != 120 && type != 103) { size = paxSize }
                 int start = pos + 512

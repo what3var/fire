@@ -61,6 +61,9 @@ run time (P3).
 the invariance): a `List<any>` fits only a `List<any>`, statically and at run time (casts and `is of` included). `generic List` is the list with whatever type arguments; a reader takes
 `IEnumerable<any>`/`IReadOnlyList<any>`, which a `List<int>` fits by `out T` (3.2) - `any` wanted in an `out` place takes every type, `any` had fits only `any`; in an `in` place the other way. Out of a `generic List` into a `List<int>` a cast is wanted, like for `any`. A class never declares variance - a field of type `T` is read and written.
 
+`List<defined int>` and `List<int>` are two types as well (since 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)); in an `out` place `defined int`
+fits `int`, not the other way.
+
 3.2 **Declaration-site variance** for interfaces. A type parameter of an interface may be declared `out T` (covariant: `T` appears only where a
 value comes out - a return value, a read-only property, a type argument that is itself `out`) or `in T` (contravariant: `T` only where a value goes
 in - a parameter). The compiler checks the positions at the declaration (a new error). Then `I<Dog>` fits `I<Animal>` for `out T`, and

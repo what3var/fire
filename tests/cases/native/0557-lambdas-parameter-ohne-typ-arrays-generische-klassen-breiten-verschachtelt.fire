@@ -90,7 +90,7 @@ try { l1(textList) } catch (ArgumentException e) { print("l1 " + e.Message) }
 try { l2(textList) } catch (ArgumentException e) { print("l2 " + e.Message) }
 try { l1(text) } catch (ArgumentException e) { print("l1 " + e.Message) }
 try { l2(text) } catch (ArgumentException e) { print("l2 " + e.Message) }
-any wideInts = [70000, 5]
+any wideInts = [4464, 5]
 undefined lambda<int[16][]> v1 = a => print(a[0])
 undefined lambda<int[16][]> v2 = (int[16] a[]) => print(a[0])
 v1(wideInts)

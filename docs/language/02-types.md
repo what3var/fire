@@ -160,10 +160,13 @@ try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Fi
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
-- An object has no zero: a variable (and a static field) needs its initializer (`defined Dog d` alone is an error), and a field without one is set by
-  **every constructor** of its class as one of its statements (`this.pet = d`, `if (this.pet = try take d)`) - not inside a branch or a loop. Otherwise
-  the program does not compile.
-- `defined any`, `defined var` and a lambda are errors (they name no type); so is `defined` at a type argument (`List<defined int>`). Overloads do not
+- An object starts at `new Dog()`: a field (also a static one) or an auto property without an initializer, when the class has a constructor without
+  parameters. When it has none, as `Dog` above, the field needs an initializer, or **every constructor** of its class sets it as one of its statements
+  (`this.pet = d`, `if (this.pet = try take d)`) - not inside a branch or a loop. Otherwise the program does not compile; neither does a class that
+  would contain itself that way (`class Node { defined Node next }`). A local variable always needs its value (`defined Dog d` alone is an error).
+- In front of a type argument it says it of what the object holds: a `List<defined int>` has no undefined elements
+  ([Generics](09-interfaces-and-generics.md#defined-and-undefined-with-type-arguments)).
+- `defined any`, `defined var` and a lambda are errors (they name no type). Overloads do not
   differ by `defined` alone. Of an array, `defined int a[]` says that its **elements** are never `undefined` (see
   [Arrays](07-arrays-and-lists.md#typed-arrays)).
 - `Json.Deserialize` and `Reflect.Set` keep the promise: a `defined` field that the JSON text does not give stays at zero (an object field: the

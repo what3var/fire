@@ -242,9 +242,8 @@ goes in as into `T v = element` (since 19 December 2026, DECISIONS "Option (a)";
 (`LocalGuards`, GuardForeachVariable in typechecker2.c: the declaration ContextParamType makes of `T`, so a class keeps its type arguments and a type
 parameter of the place is `$k@Class`), the compiler emits it after `GetCurrent` (EmitForeachGuard) - `GuardTop` for a number with the unit demand of
 the type argument (`int`/`float`: none, like a parameter `int x` and like `T w = x` in a `Box<int>`; `int : cm` converts), `GuardTopType` for a class, an
-interface, an enum or a type parameter, the conversion of a `string`. `undefined` passes when `T` holds it, as into `T v` (a type argument is never
-`defined`, so over a `List<T>` it always does - `RemoveAt`/`Add(undefined)` leave it in a list; only a `defined` element type of an enumerator of its own would
-refuse it, whose `GetCurrent` already checks its return), and so does a destroyed object (the class guard carries the mark `\x08` in front of its spec,
+interface, an enum or a type parameter, the conversion of a `string`. `undefined` passes when `T` holds it, as into `T v` (over a
+`List<defined int>` it does not - DEFINED_TYPE_ARGUMENTS), and so does a destroyed object (the class guard carries the mark `\x08` in front of its spec,
 FC_PASS_DEAD_MARK: enumerating gives the dead elements of a container without an exception, SPEC 2.5 - where `Dog d = x` would be the
 `DestroyedException`; the class of a dead object cannot be told any more); an assignment to the loop variable in the body is checked as for `int v` (DeclareLocalType). A raw
 `List`, `any`, an array or a string are not checked (an array's elements are typed by the array), nor are elements typed as an array or a lambda. The

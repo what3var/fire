@@ -30,6 +30,8 @@ print(b[2])                 // undefined
   **typed array** (below).
 - A unit at the declaration (`float:km/h speeds[]`, `int sizes[3] : mm`) converts every element stored into the array (see
   [Units in declarations](05-units.md#units-in-declarations)).
+- A literal without such a declaration whose elements have **different units of one dimension** takes the finest one: `var a = [1m, 50cm]` is
+  `[100cm, 50cm]`, an array of `int:cm` ([Units](05-units.md#calculating-with-units)).
 
 ```fire
 try {
@@ -291,7 +293,7 @@ Like a list, they keep keys and values of `int`, `float`, `bool` or `char` in ty
 | `dict[key] = value` | adds the key or replaces its value |
 | `dict[key]` | the value; an `ArgumentException` if the key is not there |
 | `Add(key, value)` | adds a new key; an `ArgumentException` if it is there already |
-| `Get(key, fallback)` | the value, or `fallback` (default `undefined`) |
+| `Get(key)`, `Get(key, fallback)` | the value, or `undefined` / `fallback` |
 | `TryGet(key, value)` | `True` and the value in the variable `value` (a `ref` parameter), or `False` |
 | `ContainsKey(key)`, `ContainsValue(value)` | whether it is there |
 | `Remove(key)` | removes key and value; `False` if the key is not there |

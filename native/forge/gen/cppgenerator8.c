@@ -210,7 +210,7 @@ static FgStep xMakeLambda(FgSC* x) {
             }
             pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
         }
-        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
+        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
 }
@@ -635,7 +635,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     fcBufStr(&arms, "");
     for (i = 0; i < getCalls->count; i++) {
         FgHandSpec* gc = (FgHandSpec*)getCalls->items[i];
-        const char* idxTest = SpecArgTest(g, gc->spec, 0, gidx, Ty(d - 1));
+        const char* idxTest = SpecArgTest(g, gc->spec, 0, gidx, Ty(d - 1), grecv);
         FgCAbi* gabi;
         FgCAbi* rabi;
         const char* call;
@@ -656,7 +656,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     }
     if (hi >= 0) {
         FgHandSpec* hc = (FgHandSpec*)getCalls->items[hi];
-        const char* idxTest = SpecArgTest(g, hc->spec, 0, gidx, Ty(d - 1));
+        const char* idxTest = SpecArgTest(g, hc->spec, 0, gidx, Ty(d - 1), grecv);
         const char* what = fcFmt(g->c, "The result of '[]' of a %s<%s>", fcPlainName(g->c, getIndex->chunk->ownerClass ? getIndex->chunk->ownerClass->name : ""), fgReplace(g->c, receiverArgs, "|", ", "));
         FgCAbi* habi;
         int declared, specType;
@@ -710,7 +710,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
         FgCAbi* sabi;
         const char* call;
         fcBufStr(&tests, "");
-        for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k))); }
+        for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k), srecv)); }
         if (SlotScalars() && (sabi = CAbiOf(g, sc->callee)) != NULL && xProvenCArgs(x, sabi, d - 2, 2)) {
             FcBuf b = {0};
             fcBufStr(&b, "");
@@ -1039,7 +1039,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* v;
             Need(1);
             v = S(d - 1);
-            E("if (FIRE_UNLIKELY(%s.kind != K_Class || !leafAlive(%s))) missingMethod(%s, %s, %d);", v, v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
+            E("if (FIRE_UNLIKELY(!methodTargetOk(%s))) missingMethod(%s, %s, %d);", v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
             Check();
             return Next();
         }
@@ -1081,7 +1081,17 @@ static FgStep StepCore4(FgSC* x) {
         case OP_TypeParamIsOf: {
             const char* targs = TArgsExpr(g, f, Str(ins->a[0]));
             const char* t = T(d);
-            E("{ TArgs ta_ = %s; %s = Bool(ta_ && ta_[0] && ta_[0]->display && typeNameIn(ta_[0]->display, %s)); }", targs, t, TypeIsOfTable(g, Str(ins->a[1])));
+            E("{ TArgs ta_ = %s; %s = Bool(ta_ && ta_[0] && ta_[0]->display && typeNameIn(targPlain(ta_[0])->display, %s)); }", targs, t, TypeIsOfTable(g, Str(ins->a[1])));
+            SetR(d, false);
+            d++;
+            return Next();
+        }
+        case OP_FirstValue: {   /* (what a `T v` without a value starts with - SPEC 5.8) */
+            const char* targs = TArgsExpr(g, f, Str(ins->a[0]));
+            const char* t = T(d);
+            if (!g->usesFirstValue) { g->usesFirstValue = true; g->version++; }
+            E("{ TArgs ta_ = %s; Value fv_ = fireFirstValue(ta_ ? ta_[0] : NULL, &%s); %s = fv_; }", targs, OwnerList(), t);
+            Check();
             SetR(d, false);
             d++;
             return Next();

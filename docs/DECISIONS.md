@@ -91,8 +91,17 @@ das weiter, ihr Ergebnis zählt als "kann undefined sein". **Antwort des Besitze
 schreiben, um explizit zu definieren, dass der typ immer undefined sein kann."** Gemessen: die Schreibweise ist frei (`undefined int x` und `undefined T Try()` sind heute
 Syntaxfehler); nur `undefined lambda<int>` ist vergeben (ein Lambda ohne Rückgabewert) und bleibt es.
 
-Stand: nicht gebaut, eingereiht nach dem Rest der Typisierung. Gemessen: Zahlen, `bool`, `char`, Enums und Strings beginnen heute so (`0`, `False`, `""`, erster Wert);
-ein `defined K k` ohne Initialisierer ist auch dann `E4000`, wenn `K` einen Konstruktor ohne Parameter hat - das `new()` wäre neu.
+Stand vor dem Bau, gemessen: Zahlen, `bool`, `char`, Enums und Strings begannen schon so (`0`, `False`, `""`, erster Wert); ein `defined K k` ohne
+Initialisierer war auch dann `E4000`, wenn `K` einen Konstruktor ohne Parameter hat.
+
+**Umgesetzt** (24.12.2026, [DEFINED_TYPE_ARGUMENTS](spec/DEFINED_TYPE_ARGUMENTS.md); SPEC 5.8, 8.5, 8.10b; Feature-Stufe 10): `defined` in jedem Typargument, VM
+und nativ, auch in `is of`, `copy!`, JSON und über die Grenzen von Modulen; `new K()` als Anfangswert von Feldern, Auto-Properties, statischen Feldern und
+eines `T v`; `undefined T`. Dabei festgelegt, was die Regeln oben offenließen: `undefined T` heißen `Receive`/`TryReceive` der Kanäle, `Dictionary.Get(key)`,
+`Handler.Live`, `Data`: `FirstOrDefault()`, `QueryOne<T>`, `Find<T>`; aus gewöhnlichen Werten gefundene Typargumente sind ohne `defined`; `T[]` bleibt ein
+gewöhnliches Array, `List<defined int[]>` ist ein Compilerfehler, ein Lambda-Typ kennt kein `defined`; eine lokale Variable `defined Dog d` braucht weiter ihren
+Wert (die Regel des Besitzers spricht von Feldern und Properties); eine Methode, deren Ergebnis `undefined` sein kann, ersetzt keine, deren Ergebnis es nie
+ist (`TC041`). Die Warnungen `TC022` im Repository: vorher 133; keine davon kam aus dem Element einer Liste, sie gingen durch `defined` an Konstanten
+und Feldern weg (vor allem `regex` und spark) - nachher 40.
 
 ### Nachtrag 23.12.2026 (spark 4): Rest der Typisierung, acht Fragen zu Sprache und spark, Tabs beim Schließen
 
@@ -162,7 +171,11 @@ Empfehlung: (b), und eine Warnung, wo ein ganzzahliges Ziel mit Einheit einen We
 
 **Antwort des Besitzers, 24.12.2026** (wörtlich): **"Beides so umsetzen"**
 
-Stand: nicht gebaut, eingereiht nach `List<defined int>`.
+**Umgesetzt** (24.12.2026): ein Literal ohne Ziel mit eigener Einheit steht in der feinsten Einheit seiner Elemente, auch geschachtelt und als `float`
+([DEFINED_LITERALS](spec/DEFINED_LITERALS.md#8-the-unit-of-a-literal) Abschnitt 8); eine Konstante, die darin nicht in einen `int` passt, ist `TC001`. `TC007` meldet
+jetzt auch die Elemente eines Literals (`int:m a[] = [1m, 50cm]`), und nicht mehr eine Konstante, die aufgeht (`int:m x = 200cm`). Verschiedene
+Dimensionen, eine Zahl ohne Einheit oder eine erst zur Laufzeit bekannte Einheit im Literal: jedes Element behält seine Einheit, wie bisher. Im
+Repository warnt keine Stelle.
 
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?

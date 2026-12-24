@@ -113,6 +113,7 @@ static const char* tdTypeText(FcCtx* c, const FcTypeRef* t) {
     }
     if (t->isUnsigned) fcBufStr(&b, " unsigned");
     if (t->nonNull) fcBufStr(&b, " defined");
+    if (t->mayUndef) fcBufStr(&b, " undefined");
     fcBufChar(&b, ')');
     return fcBufDone(c, &b);
 }

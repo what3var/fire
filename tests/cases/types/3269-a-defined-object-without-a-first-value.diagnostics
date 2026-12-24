@@ -1,0 +1,8 @@
+error E4000: 'Box<defined NoDef>': the field 'T v' of 'Box' starts with a value of 'defined NoDef', and 'NoDef' has no public constructor without parameters - declare it 'undefined T v' or set it in every constructor of 'Box' (line 4)
+error E4000: 'defined Node next' starts with 'new Node()', and that would never end: 'Node.next' is of type 'Node' - set it in every constructor, or declare it without 'defined' (line 6)
+error E4000: 'defined B1 b' starts with 'new B1()', and that would never end: 'A1.b' is of type 'B1', 'B1.a' is of type 'A1' - set it in every constructor, or declare it without 'defined' (line 7)
+error E4000: 'defined A1 a' starts with 'new A1()', and that would never end: 'B1.a' is of type 'A1', 'A1.b' is of type 'B1' - set it in every constructor, or declare it without 'defined' (line 7)
+error E4000: 'defined Box c' starts with 'new Box()', and that would never end: 'C1.c' is of type 'Box<defined C1>' - set it in every constructor, or declare it without 'defined' (line 8)
+error E4000: 'defined NoDef n' needs a value: 'NoDef' has no public constructor without parameters - give it an initializer or set it in a constructor (line 9)
+error E4000: 'defined I i' needs a value: 'I' is an interface, nothing can be made of it - give it an initializer or set it in a constructor (line 13)
+error E4000: 'defined' needs a type that says what the value is - 'any' takes anything (write 'defined int', 'defined string', a class, an interface or an enum) (line 14)

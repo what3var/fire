@@ -596,7 +596,7 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         const char* nargs;
         if (FG_OVERLOADED(c->rc, method, argc)) continue;
         namedFound = FG_FIND(c->rc, method, argc);
-        if (!namedFound.proto || namedFound.proto->isStatic) continue;
+        if (!namedFound.proto) continue;
         if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
             fcBufFmt(&line, "case %d: %s = accessDenied(%s); break; ", c->id, S(slot), CString(g, fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", method, namedFound.declaring->name, DescribeAccess(namedFound.access))));
             continue;
@@ -604,13 +604,14 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         if (!xNamedCallArgs(x, namedFound.proto, d - argc, argc, methodNames, nmask, S(slot), &npre, &nargs)) continue;
         {
             const char* clear = ClearCallTArgs(namedFound.proto);
-            const char* name = GetFunc(g, namedFound.proto, FK_Method, 0)->name;
-            fcBufFmt(&line, "case %d: { %s%s%s = %s(%s%s); break; } ", c->id, npre, clear, S(slot), name, S(slot), nargs);
+            const char* name = GetFunc(g, namedFound.proto, namedFound.proto->isStatic ? FK_Static : FK_Method, 0)->name;
+            if (namedFound.proto->isStatic) while (*nargs == ',' || *nargs == ' ') nargs++;
+            fcBufFmt(&line, "case %d: { %s%s%s = %s(%s%s); break; } ", c->id, npre, clear, S(slot), name, namedFound.proto->isStatic ? "" : S(slot), nargs);
         }
     }
     for (i = 0; i < classes->count && !anyProto; i++) {
         FcProto* p = FG_FIND(((FgClassInfo*)classes->items[i])->rc, method, argc).proto;
-        if (p && !p->isStatic) anyProto = p;
+        if (p) anyProto = p;
     }
     noFit = CString(g, anyProto ? NamedMismatch(g, anyProto, argc, methodNames) : fcFmt(g->c, "Named arguments do not fit '%s'.", method));
     notObject = CString(g, fcFmt(g->c, "Named arguments are not possible for the built-in method '%s'.", method));
@@ -714,7 +715,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         FcBuf b = {0};
         int k;
         fcBufStr(&b, "");
-        for (k = 0; k < argc; k++) { const char* v = S(d - argc + k); fcBufStr(&b, SpecArgTest(g, sc->spec, k, v, Ty(d - argc + k))); }
+        for (k = 0; k < argc; k++) { const char* v = S(d - argc + k); fcBufStr(&b, SpecArgTest(g, sc->spec, k, v, Ty(d - argc + k), SR(slot))); }
         definedTests[i] = fcBufDone(g->c, &b);
     }
     ArgsBefore(d - argc, argc, mask);
