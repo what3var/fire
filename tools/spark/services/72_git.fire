@@ -73,14 +73,14 @@ namespace Spark.Services {
         /// No commit yet on this branch (a new repository).
         public bool Unborn = false
         public bool HasUpstream = false
-        public int Ahead = 0
-        public int Behind = 0
+        public defined int Ahead = 0
+        public defined int Behind = 0
         /// A merge, cherry-pick, revert or rebase that is not finished (conflicts), and what it is.
         public bool Merging = false
         public string Operation = ""
         /// The step a rebase has reached (`OperationStep` of `OperationSteps`; 0 when git does not say).
-        public int OperationStep = 0
-        public int OperationSteps = 0
+        public defined int OperationStep = 0
+        public defined int OperationSteps = 0
         public List<GitChange> Changes
 
         construct() { this.Changes = new List<GitChange>(Owns.Values) }
@@ -495,10 +495,10 @@ namespace Spark.Services {
 
     /// <summary>A line of the commit graph from the middle of one row to the middle of the next: from lane `From` (this row) to lane `To` (the next row), in the colour `Color`.</summary>
     class GitGraphEdge {
-        public int From = 0
-        public int To = 0
-        public int Color = 0
-        construct(int from = 0, int to = 0, int color = 0) {
+        public defined int From = 0
+        public defined int To = 0
+        public defined int Color = 0
+        construct(defined int from = 0, defined int to = 0, defined int color = 0) {
             this.From = from
             this.To = to
             this.Color = color
@@ -508,8 +508,8 @@ namespace Spark.Services {
     /// <summary>A row of the commit graph: the lane of its dot, the lines that come in from the row above (`Up`, the same as the `Down` of that row) and go on to the row below (`Down`).</summary>
     class GitGraphRow {
         public string Sha = ""
-        public int Lane = 0
-        public int Color = 0
+        public defined int Lane = 0
+        public defined int Color = 0
         public bool IsMerge = false
         public List<GitGraphEdge> Up
         public List<GitGraphEdge> Down
@@ -519,11 +519,17 @@ namespace Spark.Services {
         }
 
         /// The lanes the row needs.
-        public int Width {
+        public defined int Width {
             get {
                 var w = this.Lane + 1
-                foreach (e in this.Up) { w = Math.Max(w, Math.Max(e.From, e.To) + 1) }
-                foreach (e in this.Down) { w = Math.Max(w, Math.Max(e.From, e.To) + 1) }
+                foreach (e in this.Up) {
+                    if (e.From >= w) { w = e.From + 1 }
+                    if (e.To >= w) { w = e.To + 1 }
+                }
+                foreach (e in this.Down) {
+                    if (e.From >= w) { w = e.From + 1 }
+                    if (e.To >= w) { w = e.To + 1 }
+                }
                 return w
             }
         }
@@ -539,16 +545,16 @@ namespace Spark.Services {
         public List<GitGraphRow> Rows
         // the commit each lane waits for ("" a free lane) and its colour
         List<string> lanes
-        List<int> colors
-        int nextColor = 0
+        List<defined int> colors
+        defined int nextColor = 0
 
         construct() {
             this.Rows = new List<GitGraphRow>(Owns.Values)
             this.lanes = new List<string>()
-            this.colors = new List<int>()
+            this.colors = new List<defined int>()
         }
 
-        int FreeLane(int except) {
+        defined int FreeLane(defined int except) {
             for (var i = 0; i < this.lanes.Count; i = i + 1) {
                 if (this.lanes[i] == "" && i != except) { return i }
             }
@@ -557,7 +563,7 @@ namespace Spark.Services {
             return this.lanes.Count - 1
         }
 
-        int NewColor() {
+        defined int NewColor() {
             var c = this.nextColor % GitGraphLayout.Colors()
             this.nextColor = this.nextColor + 1
             return c
@@ -571,7 +577,7 @@ namespace Spark.Services {
                 var before = new List<string>()
                 foreach (l in this.lanes) { before.Add(l) }
                 var lane = -1
-                var ending = new List<int>()
+                var ending = new List<defined int>()
                 for (var i = 0; i < this.lanes.Count; i = i + 1) {
                     if (this.lanes[i] == sha) {
                         if (lane < 0) { lane = i } else { ending.Add(i) }
@@ -589,7 +595,7 @@ namespace Spark.Services {
                     this.lanes[lane] = parents[0]
                     this.colors[lane] = color
                 }
-                var targets = new List<int>()
+                var targets = new List<defined int>()
                 for (var p = 1; p < parents.Count; p = p + 1) {
                     var existing = this.lanes.IndexOf(parents[p])
                     if (existing >= 0) {
@@ -1515,7 +1521,7 @@ namespace Spark.Services {
             }
         }
 
-        int ReadNumber(string path) {
+        defined int ReadNumber(string path) {
             if (!IO.File.Exists(path)) { return 0 }
             try { return IO.File.ReadAllText(path).Trim().ToInt() } catch (Exception x) { return 0 }
         }

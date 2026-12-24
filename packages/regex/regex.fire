@@ -9,17 +9,17 @@ class RegexException : Exception {
 
 /// <summary>A node of the parsed pattern.</summary>
 class RegexNode {
-    public static int KEmpty = 0
-    public static int KChar = 1
-    public static int KAny = 2
-    public static int KClass = 3
-    public static int KSeq = 4
-    public static int KAlt = 5
-    public static int KGroup = 6
-    public static int KRepeat = 7
-    public static int KAssert = 8
-    public static int KBackref = 9
-    public static int KLook = 10
+    public static defined int KEmpty = 0
+    public static defined int KChar = 1
+    public static defined int KAny = 2
+    public static defined int KClass = 3
+    public static defined int KSeq = 4
+    public static defined int KAlt = 5
+    public static defined int KGroup = 6
+    public static defined int KRepeat = 7
+    public static defined int KAssert = 8
+    public static defined int KBackref = 9
+    public static defined int KLook = 10
 
     public defined int Kind
     // the character (KChar), the class (KClass), the group (KGroup, -1: not capturing; KBackref), the assertion (KAssert), negative (KLook: 1)
@@ -153,26 +153,26 @@ class Regex {
     /// <summary>The most steps (instructions run, counting the backtracking) one call may take before it is a RegexException.</summary>
     public static defined int MaxSteps = 1000000
 
-    static int OpChar = 0
-    static int OpAny = 1
-    static int OpAnyNl = 2
-    static int OpClass = 3
-    static int OpSplit = 4
-    static int OpJmp = 5
-    static int OpSave = 6
-    static int OpBol = 7
-    static int OpEol = 8
-    static int OpWordB = 9
-    static int OpNotWordB = 10
-    static int OpBegin = 11
-    static int OpEnd = 12
-    static int OpEndZ = 13
-    static int OpMatch = 14
-    static int OpBackref = 15
-    static int OpLook = 16
-    static int OpMark = 17
-    static int OpCheck = 18
-    static int OpCharFold = 19
+    static defined int OpChar = 0
+    static defined int OpAny = 1
+    static defined int OpAnyNl = 2
+    static defined int OpClass = 3
+    static defined int OpSplit = 4
+    static defined int OpJmp = 5
+    static defined int OpSave = 6
+    static defined int OpBol = 7
+    static defined int OpEol = 8
+    static defined int OpWordB = 9
+    static defined int OpNotWordB = 10
+    static defined int OpBegin = 11
+    static defined int OpEnd = 12
+    static defined int OpEndZ = 13
+    static defined int OpMatch = 14
+    static defined int OpBackref = 15
+    static defined int OpLook = 16
+    static defined int OpMark = 17
+    static defined int OpCheck = 18
+    static defined int OpCharFold = 19
 
     string pattern
     defined int options

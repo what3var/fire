@@ -71,7 +71,7 @@ namespace Spark.Services {
     /// gone, a task is found again by its `Line`.</summary>
     class TodoItem {
         /// The line of the task (0-based).
-        public int Line = 0
+        public defined int Line = 0
         /// The indentation (a tab counts to the next multiple of 4).
         public int Indent = 0
         /// `-`, `*`, `+` or a number with `.` or `)`.
@@ -90,7 +90,7 @@ namespace Spark.Services {
         construct() { this.Children = new List<TodoItem>() }
 
         /// 0 for a task, 1 for a subtask, ...
-        public int Depth() {
+        public defined int Depth() {
             var d = 0
             var p = this.Parent
             while (p != undefined) {
