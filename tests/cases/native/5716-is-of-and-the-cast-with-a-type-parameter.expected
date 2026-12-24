@@ -1,0 +1,98 @@
+int: True 3
+int f: False THROW Cannot convert a value of type 'Float' to 'int'.
+int str: False THROW Cannot convert a value of type 'String' to 'int'.
+int undef: False undefined
+int m: False THROW Expected unit 'unitless', got: m.
+float: True 3.5
+float int: False 3
+string: True s
+string int: False 3
+bool: True True
+bool int: False THROW Cannot convert a value of type 'Int' to 'bool'.
+char: True a
+char int: False THROW Cannot convert a value of type 'Int' to 'char'.
+Color: True Red
+Color int: False THROW Cannot convert a value of type 'Int' to 'Color'.
+int Color: False 0
+unit: False 3m
+unit s: False THROW Expected unit 'm', got: s.
+unit fl: False 0.5m
+byte: True 200
+byte 300: False THROW 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+int16: False THROW 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+int16: True 7
+word: True 7
+word int: False THROW Cannot convert a value of type 'Int' to 'word'.
+defined: True 7
+defined u: False undefined
+any: True 7
+animal: True <object Zoo.Dog>
+dog: False THROW Cannot convert a value of type 'Zoo.Animal' to 'Zoo.Dog'.
+pet: True <object Cat>
+pet dog: False THROW Cannot convert a value of type 'Zoo.Dog' to 'IPet'.
+int[]: True <array>
+int[] typed: True <array>
+int[] str: False THROW Cannot convert an array of string to 'int[]'.
+int[] 3: False THROW Cannot convert a value of type 'Int' to 'int[]'.
+string[]: True <array>
+dog[]: True <array>
+dog[] a: False THROW Cannot convert an array to 'Zoo.Dog[]': its element 0 is of type 'Zoo.Animal', not 'Zoo.Dog'.
+int[][]: True <array>
+List<int>: True <object List>
+List<int> s: False THROW Cannot convert a value of type 'List<string>' to 'List<int>'.
+List<int> 3: False THROW Cannot convert a value of type 'Int' to 'List<int>'.
+IEn: True <array>
+IEn s: False THROW Cannot convert a value of type 'IEnumerable<string>' to 'IEnumerable<int>'.
+lam: True <lambda>
+lam 3: False THROW Cannot convert a value of type 'Int' to '(int lambda<int>)'.
+int[]: True ok
+int[]: False THROW Cannot convert an array of string to 'int[]'.
+int[]: False THROW Cannot convert an array to 'int[]': its element 1 is of type 'String', not 'int'.
+int[]: False THROW Cannot convert a value of type 'Int' to 'int[]'.
+fm[]: True ok
+dog[]: True ok
+animal[]: False THROW Cannot convert an array of Zoo.Dog to 'Zoo.Animal[]'.
+li[]: True ok
+li s[]: False THROW Cannot convert a value of type 'Array' to 'List<int>[]'.
+int[][]: True ok
+any[]: True ok
+int List: True ok
+int List: False THROW Cannot convert a value of type 'List<string>' to 'List<int>'.
+inst: True 3
+inst s: False 3
+int lam: TrueTrue 3
+str lam: FalseFalse 3
+str lam: FalseFalse THROW Cannot convert a value of type 'Zoo.Dog' to 'int'.
+gen: TrueFalse T 3 R 3
+gen lam: False
+gen: FalseTrue T THROW Cannot convert a value of type 'String' to 'int'. R a
+gen lam: True
+sub: TrueFalse T a R THROW Cannot convert a value of type 'String' to 'float'.
+sub lam: False
+gen: FalseTrue T THROW Cannot convert a value of type 'List' to 'int'. R <object List>
+gen lam: True
+pat
+True
+False
+2
+False
+True
+3
+True
+False
+3
+True
+True
+3
+True
+False
+True
+True
+True
+raw: TrueTrue T 3 R 3
+raw lam: False
+dyn: True 3
+Access to a destroyed object.
+Access to a destroyed object.
+any 3[]: False THROW Cannot convert a value of type 'Int' to 'any[]'.
+float Color: False 1

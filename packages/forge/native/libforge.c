@@ -4298,6 +4298,7 @@ typedef struct FcLambdaSignature { const char* returnTypeName; FcList* paramType
 typedef struct FcTypeRef {
     const char* baseName; int bitWidth; int pointerDepth; FcLambdaSignature* lambdaSignature; FcList* namespaces; const char* unit;
     int arrayRank; int typeArgCount; FcList* typeArgs; bool isUnsigned; bool nonNull;
+    bool ofParam; int paramRank;  /* stands for a type parameter (`T`, `T[]`: with that many ranks) in a class that got the code from `class extends IFoo<T>` (fcTpRenameRef) */
     bool mayUndef;  /* `undefined T x`: a value that may be undefined, said explicitly - for a type parameter it takes the `defined` of the type argument away (SPEC 8.10b) */
     bool anyArgs;   /* `generic List`: an object of the generic class with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7)) - no typeArgs */
 } FcTypeRef;
@@ -12463,6 +12464,8 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         by->arrayRank += t->arrayRank;
+        by->ofParam = true;
+        by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
         if (t->nonNull) { by->nonNull = true; by->mayUndef = false; }
         if (t->mayUndef) { by->nonNull = false; by->mayUndef = true; }
@@ -28661,7 +28664,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -28936,7 +28939,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29028,7 +29031,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29114,7 +29117,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29205,7 +29208,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33192,6 +33195,24 @@ static const char* ArrayTypeText(FcComp* cm, const FcTypeRef* t) {
     for (k = 0; k < t->arrayRank; k++) fcBufStr(&name, "[]");
     return fcBufDone(CC_, &name);
 }
+/* `x is of T`, `x!T`, `x!T[]` with a type parameter of the code around: where its type argument is found ("$0@Box", "$1@" of the call, a "[]" per rank); "=int"
+ * where a class got the code from `class extends IFoo<T>` and the type stands for its `T`. NULL: another type. */
+static const char* ParamTypeText(FcComp* cm, const FcTypeRef* tr) {
+    FcTypeRef* elem;
+    const char* t;
+    FcBuf b = {0};
+    int k;
+    if (tr == NULL || tr->lambdaSignature != NULL || (tr->typeArgs != NULL && !tr->ofParam)) return NULL;
+    elem = fcTrCopy(CC_, tr);
+    elem->arrayRank = tr->ofParam ? tr->arrayRank - tr->paramRank : 0;
+    t = TypeArgText(cm, elem, cm->enclosingClass, NULL, 0);
+    if (t[0] == '!' || t[0] == '?') t++;
+    if (t[0] != '$' && !tr->ofParam) return NULL;
+    fcBufFmt(&b, "%s%s", t[0] == '$' ? "" : "=", MapTypeRef(cm, t));
+    for (k = tr->ofParam ? tr->paramRank : tr->arrayRank; k > 0; k--) fcBufStr(&b, "[]");
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);   /* (an older VM takes the text for the name of a class) */
+    return fcBufDone(CC_, &b);
+}
 static void CompileExprCore(FcComp* cm, FcExpr* expr);
 static int TokenTypeToTag(FcComp* cm, int t);
 static void EmitCoerceTypeStatic(FcComp* cm, int tag);
@@ -33412,6 +33433,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
+            const char* paramText;
             if (tc->cut && tc->targetClass == NULL && tc->targetTypeKeyword >= 0) {
                 /* `x$int`, `x$int[8]`, `x$byte`, `x$word`, `x$char`, `x$float` (docs/spec/TYPING.md 4.2.1; `x$` the type checker made explicit): a float that goes to
                  * a whole number drops its fraction first (__MathCall 16), then the conversion of `!` - which cuts an int to the width */
@@ -33433,7 +33455,11 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 } else EmitCoerceTypeStatic(cm, TokenTypeToTag(cm, tc->targetTypeKeyword));
                 break;
             }
-            if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
+            if ((paramText = ParamTypeText(cm, tc->targetClass)) != NULL) {
+                CompileExpr(cm, tc->operand);
+                E_op(cm, OP_CastTo);
+                E_u16(cm, E_str(cm, paramText));
+            } else if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
                 /* `x!int[]`, `x!Circle[][]` (SPEC 6): CastTo of the element's name (as `is of` names it) with a "[]" per rank - the run time checks that the
                  * value is such an array (its element type the same or one below; an untyped one: each element is one) and converts nothing */
                 CompileExpr(cm, tc->operand);
@@ -33498,6 +33524,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             break;
         case EK_IsOfExpr: {
             FcIsOfExpr* iof = (FcIsOfExpr*)expr;
+            const char* paramText;
             if (iof->operand->kind == EK_IdentifierExpr && !fcDictHas(cm->sh->refs, iof->operand)) {
                 const char* tpIsOfText = TypeArgText(cm, iof->stands ? iof->stands : fcTrNew(c, ((FcIdentifierExpr*)iof->operand)->name), cm->enclosingClass, NULL, 0);
                 if (tpIsOfText[0] == '$' || iof->stands) {
@@ -33508,6 +33535,11 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 }
             }
             CompileExpr(cm, iof->operand);
+            if ((paramText = ParamTypeText(cm, iof->typeRef)) != NULL) {
+                E_op(cm, OP_IsOfType);
+                E_u16(cm, E_str(cm, paramText));
+                break;
+            }
             if (iof->typeRef->lambdaSignature && !iof->typeRef->lambdaSignature->isSelector && !iof->typeRef->lambdaSignature->isExpression) {
                 E_op(cm, OP_IsOfType);
                 E_u16(cm, E_str(cm, LambdaIsOfText(cm, iof->typeRef)));
@@ -54328,6 +54360,16 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
 
 /* ---- the local functions at the end of StepCore ---- */
 /* An operator overload runs only for an object on the left */
+/* the TArg of `x is of T`, `x!T[]` ("$0@Box", "$1@", "=int" with "[]" per rank: compiler2.c ParamTypeText); NULL where it is not known */
+static const char* ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank) {
+    FgDollarAround around;
+    size_t n = strlen(text);
+    for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '['; n -= 2) ++*rank;
+    around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
+    around.ownerObj = fgHasSelf(fn) ? SelfObj(fn) : "NULL";
+    text = fcStrN(gg->c, text, n);
+    return TokenCExpr(gg, text[0] == '=' ? text + 1 : text, DollarAround, &around);
+}
 static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k) {
     int type = Ty(k), baseKind, i;
     FcList* inst;
@@ -54944,6 +54986,16 @@ static FgStep StepCore2(FgSC* x) {
             const char* s;
             Need(1);
             castName = Str(ins->a[0]);
+            if (castName[0] == '$' || castName[0] == '=') {   /* (`x!T`, `x!T[]`: vmCastToParam of the VM) */
+                int rank;
+                const char* ta = ParamTArg(g, f, castName, &rank);
+                s = S(d - 1);
+                E("%s = fireCastToTArg(%s, %s, %d);", s, s, ta, rank);
+                Check();
+                SetR(d - 1, true);
+                g->kindsKept = true;
+                return Next();
+            }
             if (fcEndsWith(castName, "[]")) {
                 /* `x!int[]`, `x!Circle[][]` (SPEC 6): arrCastFits of the runtime - the element's `is of` function for a class, an interface or an enum */
                 size_t n = strlen(castName);
@@ -55090,6 +55142,15 @@ static FgStep StepCore2(FgSC* x) {
             const char* s;
             Need(1);
             typeName = Str(ins->a[0]);
+            if (typeName[0] == '$' || typeName[0] == '=') {   /* (`x is of T`, `x is of T[]`: vmIsOfParam of the VM) */
+                int rank;
+                const char* ta = ParamTArg(g, f, typeName, &rank);
+                s = S(d - 1);
+                E("%s = Bool(fireIsOfTArg(%s, %s, %d));", s, s, ta, rank);
+                SetR(d - 1, false);
+                Check();
+                return Next();
+            }
             test = streq0(typeName, "bool") ? "K_Bool" : streq0(typeName, "int") ? "K_Int" : streq0(typeName, "float") ? "K_Float" : streq0(typeName, "char") ? "K_Char"
                 : streq0(typeName, "word") ? "K_Word" : streq0(typeName, "string") ? "K_String" : streq0(typeName, "undefined") ? "K_Undefined" : streq0(typeName, "class") ? "K_Class"
                 : streq0(typeName, "lambda") ? "K_Lambda" : "";

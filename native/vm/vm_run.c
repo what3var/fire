@@ -975,6 +975,80 @@ static bool vmCastTypeArgs(Vm* vm, Value v, const char* t, Value self, TArgs cta
     castViewFailed(has, want);
     return false;
 }
+/* `x is of T`, `x!T`, `x!T[]` (IsOfType, CastTo with "$k@Class", "$k@", "=text" with "[]" per rank): fireIsOfTArg, fireCastToTArg of native. The type argument
+ * without its `defined`; NULL: not known here, or `any` - it refuses nothing. */
+static const char* vmParamType(Vm* vm, VmFrame* fr, const char* t, int* rank) {
+    size_t n = strlen(t);
+    const TArg* ta;
+    const char* d;
+    for (*rank = 0; n >= 2 && t[n - 1] == ']' && t[n - 2] == '['; n -= 2) ++*rank;
+    if (t[0] == '=') { t++; n--; ta = !n ? NULL : t[0] == '$' ? vmTArgOfToken(vm, fr, t, n) : memchr(t, '$', n) ? vmTArgOfNested(vm, fr, t, n) : vmTArgNamed(vm, vmIntern(vm->prog, t, n)); }
+    else ta = vmTArgOfToken(vm, fr, t, n);
+    d = ta && ta->display ? vmPlainTArg(ta->display) : NULL;
+    return d && d[0] && strcmp(d, "any") ? d : NULL;
+}
+static FIRE_TLS const char* g_vmParamElem;
+static bool vmParamElemIsOf(Value v) { return vmHolds(g_vmCur, v, g_vmParamElem, strlen(g_vmParamElem)) && (!strchr(g_vmParamElem, '<') || vmObjFitsTText(g_vmCur, v, g_vmParamElem)); }
+static bool vmParamArray(Value v, const char* targ, int rank, bool cast) {
+    char elem[240], shown[240], name[300];
+    const char* saved = g_vmParamElem;
+    bool ok;
+    rank += paramElemName(targ, elem, sizeof elem);
+    vmTArgDisplay(elem, shown, sizeof shown);
+    g_vmParamElem = elem;
+    ok = arrCastFits(v, shown, shown, rank, vmParamElemIsOf, 1);
+    if (!ok && cast) {
+        paramArrName(shown, rank, name, sizeof name);
+        if ((v.kind != K_Array && v.kind != K_Buffer) || strchr(elem, '<')) castFailed(v, name);
+        else arrCastFailed(v, shown, name, rank, vmParamElemIsOf);
+    }
+    g_vmParamElem = saved;
+    return ok;
+}
+static bool vmIsArrayText(const char* t) { size_t n = strlen(t); return n > 2 && t[n - 1] == ']' && t[n - 2] == '['; }
+static bool vmIsOfParam(Vm* vm, VmFrame* fr, Value v, const char* t) {
+    int rank;
+    const char* targ;
+    if (v.kind == K_Undefined) return false;
+    targ = vmParamType(vm, fr, t, &rank);
+    if (!targ) return rank == 0 || v.kind == K_Array || v.kind == K_Buffer;
+    if (rank || vmIsArrayText(targ)) return vmParamArray(v, targ, rank, false);
+    return vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ) && vmObjFitsTText(vm, v, targ);
+}
+static void vmCastToParam(Vm* vm, VmFrame* fr, Value* v, const char* t) {
+    int rank;
+    const char* targ;
+    TNum num;
+    char want[400], has[400];
+    if (v->kind == K_Undefined) return;
+    if ((targ = vmParamType(vm, fr, t, &rank)) == NULL) {
+        if (rank && v->kind != K_Array && v->kind != K_Buffer) { paramArrName("any", rank, want, sizeof want); castFailed(*v, want); }
+        return;
+    }
+    if (rank || vmIsArrayText(targ)) { vmParamArray(*v, targ, rank, true); return; }
+    if ((v->kind == K_Float || v->kind == K_Int) && targNumParse(targ, strlen(targ), &num) && (num.isFloat || v->kind == K_Int)) {   /* (as vmGuardType converts it) */
+        char demand[200];
+        if (v->kind == K_Int && v->reserved) *v = Int(v->i, 0);   /* (an enum: its number, as `x!int`) */
+        if (vmHolds(vm, *v, targ, strlen(targ)) && vmUnitFitsTArg(vm, *v, targ)) return;
+        if (!(num.isUnsigned && !num.demand)) {
+            snprintf(demand, sizeof demand, "%s%s", num.isFloat ? "#" : "", num.demand ? num.demand : "unitless");
+            *v = vmAdaptUnit(vm, *v, vmName(vm->prog, demand));
+        }
+        if (num.bits && !g_unwind.active) *v = convertWidthChecked(*v, num.bits, num.isFloat, num.isUnsigned);
+        return;
+    }
+    if (vmHolds(vm, *v, targ, strlen(targ))) {
+        if (vmObjFitsTText(vm, *v, targ)) return;
+        vmTArgDisplay(targ, want, sizeof want);
+        if (v->kind == K_Array || v->kind == K_Buffer || v->kind == K_String) fireEnumViewText(*v, want, has, sizeof has);
+        else vmObjViewDisplay(vm, *v, targ, has, sizeof has);
+        castViewFailed(has, want);
+        return;
+    }
+    if (!strcmp(targ, "string")) { *v = guardStr(*v); return; }
+    vmTArgDisplay(targ, want, sizeof want);
+    castFailed(*v, want);
+}
 /* What a sum of `T`s gives (GuardTopType with the mark \x05, FC_COMPUTED_MARK): fireComputedOf of native. */
 static bool vmComputedOf(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs) {
     VmSpec* sp = vmSpec(vm, text);
@@ -2847,6 +2921,12 @@ static void vmRun(Vm* vm, int32_t base) {
             Value v = sp[-1];
             ip += 2;
             SYNC();
+            if (t[0] == '$' || t[0] == '=') {   /* (`x!T`, `x!T[]`: of what the type parameter stands for) */
+                if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); goto unwind; }
+                vmCastToParam(vm, fr, &sp[-1], t);
+                CHECK();
+                break;
+            }
             {   size_t tn = strlen(t);
                 if (tn > 2 && t[tn - 1] == ']' && t[tn - 2] == '[') { if (!vmArrayCast(v, t)) goto unwind; break; }
             }
@@ -2868,6 +2948,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class") && strcmp(t, "bool") && strcmp(t, "int") && strcmp(t, "float") && strcmp(t, "char")
                 && strcmp(t, "word") && strcmp(t, "string") && strcmp(t, "undefined")) { SYNC(); destroyedError(v); goto unwind; }
+            if (t[0] == '$' || t[0] == '=') { SYNC(); sp[-1] = Bool(vmIsOfParam(vm, fr, v, t)); break; }   /* (`x is of T`, `x is of T[]`) */
             {   size_t tn = strlen(t);
                 /* (`x is of int[8][]`, `x is of Dog[]`: the array cast's test, without its exception; `x is of List<int>`: the class and the type arguments
                  * the object has as it, as the cast checks them - TYPING 5.1) */

@@ -75,7 +75,7 @@ Ein neuer Opcode bekommt eine neue [Feature-Stufe](#formatversion-und-feature-st
 | `UnregisterHandler` | – | entfernt den zuletzt registrierten Handler (try erfolgreich durchlaufen) |
 | `Throw` | – | pop value; wirft (siehe VM.ThrowException) |
 | `IsInUnit` | u16 unitIdx | pop value; push (value.Unit dimensional kompatibel zu Units[unitIdx]) |
-| `IsOfType` | u16 typeNameIdx | pop value; push (value "is of" Typname); `lambda\x01<n>\x01<Text von CheckLambdaTypes>` (Stufe 3, `x is of lambda<int, T>`, 21.12.2026): ein Lambda mit n Parametern, deren Typen die Deklaration nehmen - der Test von `CheckLambdaSignature`/`CheckLambdaTypes` ohne Ausnahme (`lambdaIsOf`) |
+| `IsOfType` | u16 typeNameIdx | pop value; push (value "is of" Typname); `lambda\x01<n>\x01<Text von CheckLambdaTypes>` (Stufe 3, `x is of lambda<int, T>`, 21.12.2026): ein Lambda mit n Parametern, deren Typen die Deklaration nehmen - der Test von `CheckLambdaSignature`/`CheckLambdaTypes` ohne Ausnahme (`lambdaIsOf`); `$k@Klasse`, `$k@` (Stufe 10, `x is of T`, 24.12.2026; `CastTo` ebenso für `x!T`): der Typ, für den der Typparameter steht (wie bei `SetTypeArgs`), `=Text`, wo eine Klasse den Code aus `class extends IFoo<T>` hat, dahinter ein `[]` je Rang |
 | `IsFrom` | u8 mode | pop ownerVal, pop operandVal; push Ownership-Check-Ergebnis (mode 0 `is from`, 1 `is under`, 2 `is from local` und `is local`, 3 `is from global` und `is global`, 4 `is alive`, 5 `is temporary` (Stufe 6, `OwnerTests`, 23.12.2026: der Wert gehört den Anweisungs-Temporären eines Scopes - `isTemporary` der Laufzeit, VM und nativ dieselbe); bei 2 bis 5 ist ownerVal ein `undefined` und zählt nicht) |
 | `ResumeException` | – | pop resumeValue, pop excValue; setzt die eingefrorene Wurfstelle fort |
 | `ClearPendingResume` | – | pop excValue; verwirft eine nie fortgesetzte eingefrorene Wurfstelle sauber |
@@ -2139,7 +2139,7 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   eines Arrays in einem Typargument mit Breite und Einheit (`int[8][]`, `float:m[]`; bis dahin stand dort `int[]`, mit Einheit nichts) und die Einheit in der
   Probe `A...` eines Arrays von Arrays. Stufe 10 (`DefinedTypeArgs`, 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `defined` im Text eines
   Typarguments - `!int` ist `defined int`, `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
-  steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; dieselben Texte in den Typen
+  steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; die Texte `$k@Klasse`, `$k@` und `=Text` in `IsOfType` und `CastTo` (`x is of T`, `x!T`); dieselben Texte in den Typen
   der Felder für JSON. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch

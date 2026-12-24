@@ -302,6 +302,8 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         by->arrayRank += t->arrayRank;
+        by->ofParam = true;
+        by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
         if (t->nonNull) { by->nonNull = true; by->mayUndef = false; }
         if (t->mayUndef) { by->nonNull = false; by->mayUndef = true; }

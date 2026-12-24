@@ -141,6 +141,24 @@ static const char* ArrayTypeText(FcComp* cm, const FcTypeRef* t) {
     for (k = 0; k < t->arrayRank; k++) fcBufStr(&name, "[]");
     return fcBufDone(CC_, &name);
 }
+/* `x is of T`, `x!T`, `x!T[]` with a type parameter of the code around: where its type argument is found ("$0@Box", "$1@" of the call, a "[]" per rank); "=int"
+ * where a class got the code from `class extends IFoo<T>` and the type stands for its `T`. NULL: another type. */
+static const char* ParamTypeText(FcComp* cm, const FcTypeRef* tr) {
+    FcTypeRef* elem;
+    const char* t;
+    FcBuf b = {0};
+    int k;
+    if (tr == NULL || tr->lambdaSignature != NULL || (tr->typeArgs != NULL && !tr->ofParam)) return NULL;
+    elem = fcTrCopy(CC_, tr);
+    elem->arrayRank = tr->ofParam ? tr->arrayRank - tr->paramRank : 0;
+    t = TypeArgText(cm, elem, cm->enclosingClass, NULL, 0);
+    if (t[0] == '!' || t[0] == '?') t++;
+    if (t[0] != '$' && !tr->ofParam) return NULL;
+    fcBufFmt(&b, "%s%s", t[0] == '$' ? "" : "=", MapTypeRef(cm, t));
+    for (k = tr->ofParam ? tr->paramRank : tr->arrayRank; k > 0; k--) fcBufStr(&b, "[]");
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);   /* (an older VM takes the text for the name of a class) */
+    return fcBufDone(CC_, &b);
+}
 static void CompileExprCore(FcComp* cm, FcExpr* expr);
 static int TokenTypeToTag(FcComp* cm, int t);
 static void EmitCoerceTypeStatic(FcComp* cm, int tag);
@@ -361,6 +379,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
+            const char* paramText;
             if (tc->cut && tc->targetClass == NULL && tc->targetTypeKeyword >= 0) {
                 /* `x$int`, `x$int[8]`, `x$byte`, `x$word`, `x$char`, `x$float` (docs/spec/TYPING.md 4.2.1; `x$` the type checker made explicit): a float that goes to
                  * a whole number drops its fraction first (__MathCall 16), then the conversion of `!` - which cuts an int to the width */
@@ -382,7 +401,11 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 } else EmitCoerceTypeStatic(cm, TokenTypeToTag(cm, tc->targetTypeKeyword));
                 break;
             }
-            if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
+            if ((paramText = ParamTypeText(cm, tc->targetClass)) != NULL) {
+                CompileExpr(cm, tc->operand);
+                E_op(cm, OP_CastTo);
+                E_u16(cm, E_str(cm, paramText));
+            } else if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
                 /* `x!int[]`, `x!Circle[][]` (SPEC 6): CastTo of the element's name (as `is of` names it) with a "[]" per rank - the run time checks that the
                  * value is such an array (its element type the same or one below; an untyped one: each element is one) and converts nothing */
                 CompileExpr(cm, tc->operand);
@@ -447,6 +470,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             break;
         case EK_IsOfExpr: {
             FcIsOfExpr* iof = (FcIsOfExpr*)expr;
+            const char* paramText;
             if (iof->operand->kind == EK_IdentifierExpr && !fcDictHas(cm->sh->refs, iof->operand)) {
                 const char* tpIsOfText = TypeArgText(cm, iof->stands ? iof->stands : fcTrNew(c, ((FcIdentifierExpr*)iof->operand)->name), cm->enclosingClass, NULL, 0);
                 if (tpIsOfText[0] == '$' || iof->stands) {
@@ -457,6 +481,11 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                 }
             }
             CompileExpr(cm, iof->operand);
+            if ((paramText = ParamTypeText(cm, iof->typeRef)) != NULL) {
+                E_op(cm, OP_IsOfType);
+                E_u16(cm, E_str(cm, paramText));
+                break;
+            }
             if (iof->typeRef->lambdaSignature && !iof->typeRef->lambdaSignature->isSelector && !iof->typeRef->lambdaSignature->isExpression) {
                 E_op(cm, OP_IsOfType);
                 E_u16(cm, E_str(cm, LambdaIsOfText(cm, iof->typeRef)));

@@ -1388,6 +1388,15 @@ for a buffer, `int[16]` for an `int[16] a[]`, `float:m` for a `float:m a[]` - `b
 stays true for every width. `int[64]` and `float[64]` are the plain kind. The type checker compares the same way: a `List<int[16]>` where a `List<int>`
 is declared is `TC001`.
 
+**`x is of T` and `x!T` with a type parameter** (of the class or of the method, in its lambdas too; since 24.12.2026 - before, the test was always `false`
+and the cast threw) ask for the type argument that runs. `x is of T` is `true` when the value is one as it is: its kind and width, exactly its unit (`300cm`
+is no `int:m`, `3` no `float`), its class or interface, the type arguments of a `List<int>`, an array of exactly the element type; `undefined` is `false`.
+`x!T` checks and converts like a declaration `T v`: an `int` becomes a `float`, a number goes into the unit (`300cm!T` is `3m`), an enum value becomes its
+number, any value its text for a `string`; anything else is the `ArgumentException` of a cast ("Cannot convert a value of type 'String' to 'int'."), a
+unit of another dimension or a number too large the exception of the declaration. `undefined` stays `undefined`. `x is of T[]` and `x!T[]` follow
+the rules of the array cast. A type argument that is `any` or not known at run time refuses nothing (`x is of T` is `true` for every value but `undefined`,
+`x is of T[]` for every array): a raw `new Box()`, a call through `any` or a method called without its type arguments being found.
+
 **Arrays by what their elements are.** An array of rank 1 carries the unit of its numbers, the type arguments of its objects, the signature of
 its lambdas, and `class`: `M(float:m a[])` next to `M(float:s a[])`, `G(List<int> a[])` next to `G(List<string> a[])`, `L(int lambda<int>
 a[])` next to `L(string lambda<string> a[])` and `C(class a[])` next to `C(any a[])` are overloads, chosen by the checker and, through `any`,

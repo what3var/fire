@@ -36,6 +36,7 @@ typedef struct FcLambdaSignature { const char* returnTypeName; FcList* paramType
 typedef struct FcTypeRef {
     const char* baseName; int bitWidth; int pointerDepth; FcLambdaSignature* lambdaSignature; FcList* namespaces; const char* unit;
     int arrayRank; int typeArgCount; FcList* typeArgs; bool isUnsigned; bool nonNull;
+    bool ofParam; int paramRank;  /* stands for a type parameter (`T`, `T[]`: with that many ranks) in a class that got the code from `class extends IFoo<T>` (fcTpRenameRef) */
     bool mayUndef;  /* `undefined T x`: a value that may be undefined, said explicitly - for a type parameter it takes the `defined` of the type argument away (SPEC 8.10b) */
     bool anyArgs;   /* `generic List`: an object of the generic class with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7)) - no typeArgs */
 } FcTypeRef;

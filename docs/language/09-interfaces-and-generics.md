@@ -497,6 +497,23 @@ print(new Box<Dog>().What() + " " + new Box<int>().What())   // animal int
 
 `List<int>` is of `List`; a type argument that is not known (the type is not generic there) is of nothing (`false`). The same in the VM and natively.
 
+A type parameter can also stand on the right: `x is of T` asks whether a value is one of the type argument, `x!T` casts to it:
+
+```fire
+class Filter {
+    public static int Count<R>(any items[]) {
+        int n = 0
+        foreach (var x in items) { if (x is of R) { n += 1 } }
+        return n
+    }
+}
+print(Filter.Count<string>([1, "a", "b"]))   // 2
+print(Filter.Count<int>([1, "a", "b"]))      // 1
+```
+
+The test takes the value as it is (`3` is no `float`, `300cm` no `int:m`); the cast converts a number as a declaration `T v` does (`3!T` is `3.0`) and throws an
+`ArgumentException` when the value does not fit. Where the type argument is `any` or not known (a call through `any`), nothing is refused.
+
 The conditions are checked at `new`. At run time fire does not create a separate class per type argument - a `Box<int>` and a `Box<string>` are
 the same class - but every object keeps its type arguments, and what is stored in a `T` is checked against them:
 

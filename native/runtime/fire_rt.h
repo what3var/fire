@@ -9133,6 +9133,79 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
         fireError("ArgumentException", text);
     }
 }
+/* ---- `x is of T`, `x!T`, `x!T[]` with a type parameter of the code around (OpCode.IsOfType, CastTo with "$k@Class"/"$k@", SPEC 5.8). `is of`: the value is one of
+ * the type argument as it is (its width, its unit, its type arguments too); the cast converts a number into it, as a declaration `T v` does (an int for a
+ * float, the unit), and makes a text of a value for a `string`. A type argument that is not known, or `any`, refuses nothing (`T[]`: an array). ---- */
+/* the type of the elements in the text of an array type ("Dog[][]": "Dog", 2 more ranks; a number without its unit, as `x!int[]` names it) */
+FIRE_FN int paramElemName(const char* type, char* elem, size_t cap) {
+    size_t n = strlen(type), i;
+    int ranks = 0;
+    while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; ranks++; }
+    if (!strncmp(type, "int", 3) || !strncmp(type, "float", 5) || !strncmp(type, "byte", 4))
+        for (i = 3; i < n; i++) if (type[i] == ':' || type[i] == ' ') { n = i; break; }
+    if (n >= cap) n = cap - 1;
+    memcpy(elem, type, n);
+    elem[n] = 0;
+    return ranks;
+}
+FIRE_FN void paramArrName(const char* elem, int rank, char* out, size_t cap) {
+    size_t n = (size_t)snprintf(out, cap, "%s", elem);
+    for (; rank > 0 && n + 3 < cap; rank--, n += 2) memcpy(out + n, "[]", 3);
+}
+typedef bool (*FireIsOfFn)(Value);
+FIRE_FN FireIsOfFn paramElemTest(const TArg* ta, const char* elem, int ranks) {   /* (an "Dog[]" tells nothing of a Dog itself: its entry among the arrays' classes does) */
+    uint32_t i;
+    if (ranks == 0) return ta->holds;
+    for (i = 0; i < g_arrClassCount; i++) if (g_arrClasses[i].display && arrDisplaySame(g_arrClasses[i].display, elem)) return g_arrClasses[i].fits;
+    return NULL;
+}
+FIRE_FN bool paramElemArgsFit(Value v, const TArg* ta, int rank) {   /* (the type arguments of the elements of an array without an element type) */
+    uint32_t i;
+    if (rank == 0) return v.kind == K_Undefined || objFitsTArgs(v, ta);
+    if (v.kind != K_Array || arrOf(v)->typed) return true;
+    for (i = 0; i < arrOf(v)->length; i++) if (!paramElemArgsFit(arrElemGet(arrOf(v), i), ta, rank - 1)) return false;
+    return true;
+}
+FIRE_FN bool fireArrOfTArg(Value v, const TArg* ta, const char* elem, int rank, int ranks) {
+    return arrCastFits(v, elem, elem, rank + ranks, paramElemTest(ta, elem, ranks), 1) && (ranks || !ta->nargs || paramElemArgsFit(v, ta, rank));
+}
+FIRE_NOINLINE FIRE_FN bool fireIsOfTArg(Value v, const TArg* ta, int rank) {
+    char elem[240];
+    int ranks;
+    if (v.kind == K_Undefined) return false;
+    if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return false; }
+    ta = targPlain(ta);
+    if (targIsAny(ta)) return rank == 0 || v.kind == K_Array || v.kind == K_Buffer;
+    ranks = paramElemName(ta->display, elem, sizeof elem);
+    if (rank + ranks > 0) return fireArrOfTArg(v, ta, elem, rank, ranks);
+    return ta->holds(v) && objFitsTArgs(v, ta);
+}
+FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
+    char elem[240], name[300];
+    int ranks;
+    Value r = v;
+    if (v.kind == K_Undefined) return v;
+    if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return v; }
+    ta = targPlain(ta);
+    if (targIsAny(ta)) {
+        if (rank && v.kind != K_Array && v.kind != K_Buffer) { paramArrName("any", rank, name, sizeof name); castFailed(v, name); }
+        return v;
+    }
+    ranks = paramElemName(ta->display, elem, sizeof elem);
+    if (rank + ranks > 0) {
+        if (fireArrOfTArg(v, ta, elem, rank, ranks)) return v;
+        paramArrName(elem, rank + ranks, name, sizeof name);
+        if ((v.kind != K_Array && v.kind != K_Buffer) || strchr(elem, '<')) castFailed(v, name);
+        else arrCastFailed(v, elem, name, rank + ranks, paramElemTest(ta, elem, ranks));
+        return v;
+    }
+    if (v.kind == K_Int && v.reserved && (ta->kind == K_Int || ta->isFloat)) r = Int(v.i, 0);   /* (an enum: its number, as `x!int`) */
+    if (fitsTArg(&r, ta)) return r;
+    if (!strcmp(ta->display, "string")) return guardStr(v);
+    if (ta->nargs && ta->holds(v)) castTArgsFailed(v, ta);
+    else castFailed(v, ta->display);
+    return v;
+}
 
 /* ---- the conditions of a type parameter at run time (OpCode.CheckWhere, feature level 8; SPEC 5.8, 5.4.3) ----
  * One driver for the generated code and the VM: what `T` is comes as a type argument (the TArg of the generated code, the text of the VM) or, where the
