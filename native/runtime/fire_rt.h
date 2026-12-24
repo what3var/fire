@@ -9293,13 +9293,13 @@ FIRE_FN bool fireWhereObject(const FireWhereAsk* q, Value v, const void* h, cons
 }
 /* the operations of the generated code: a type argument is a TArg */
 FIRE_FN int fireWhereTArgType(const void* want, const void* h) {
-    const TArg* w = (const TArg*)want;
-    const TArg* t = (const TArg*)h;
+    const TArg* w = targPlain((const TArg*)want);   /* (a condition says nothing about `defined`) */
+    const TArg* t = targPlain((const TArg*)h);
     if (targFits(w, t, FIRE_TARG_MODULAR)) return 1;
     return w->nargs && !t->nargs && w->head && ((t->head && !strcmp(w->head, t->head)) || (t->isA && typeNameIn(w->display, t->isA))) ? -1 : 0;
 }
 FIRE_FN bool fireWhereTArgValue(const void* want, Value v) { const TArg* t = (const TArg*)want; return targIsAny(t) || (t->holds(v) && objFitsTArgs(v, t)); }
-FIRE_FN const char* fireWhereTArgDisplay(const void* h, char* buf, size_t cap) { (void)buf; (void)cap; return targIsAny((const TArg*)h) ? "any" : ((const TArg*)h)->display; }
+FIRE_FN const char* fireWhereTArgDisplay(const void* h, char* buf, size_t cap) { (void)buf; (void)cap; return targIsAny((const TArg*)h) ? "any" : targPlain((const TArg*)h)->display; }
 FIRE_FN bool fireWhereTArgShown(const void* want, Value v, char* buf, size_t cap) {
     const TArg* t = (const TArg*)want;
     if (!t->nargs || !t->objArg || !t->holds(v)) return false;
