@@ -383,8 +383,8 @@ namespace Gpio {
             for (var line = 0; line < n; line = line + 1) {
                 var duty = __GpioSimDuty(line)!float
                 if (duty == undefined) { continue }
-                // (tenths of a percent as whole numbers: no digits of a float in the text)
-                var tenths = (duty * 1000 + 0.5)!int
+                // (tenths of a percent as whole numbers - `!int` rounds -: no digits of a float in the text)
+                var tenths = (duty * 1000)!int
                 text = text + " " + line + "=" + (tenths / 10) + (tenths % 10 == 0 ? "" : "." + tenths % 10) + "%"
             }
             return text

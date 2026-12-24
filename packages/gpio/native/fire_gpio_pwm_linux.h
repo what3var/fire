@@ -15,7 +15,6 @@
 #define FIRE_GPIO_PWM_LINUX_H
 
 #include <errno.h>
-#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
@@ -23,6 +22,7 @@
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/prctl.h>
+#include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -46,7 +46,7 @@ static struct {
     int atExit;
     struct sigaction before[4];
     int handled[4];
-} g_fireGpioPwm = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER };
+} g_fireGpioPwm = { .gate = PTHREAD_MUTEX_INITIALIZER, .lock = PTHREAD_MUTEX_INITIALIZER };
 static const int g_fireGpioPwmSignals[4] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };
 
 static int64_t fire_gpio_pwmClock(void) {
@@ -107,14 +107,13 @@ static void* fire_gpio_pwmThread(void* arg) {
         fire_gpio_pwmUnlock();
         if (wait >= 0 && wait < FIRE_GPIO_PWM_SPIN) { while (fire_gpio_pwmClock() < due) { } }
         else {
-            struct pollfd p;
+            fd_set woken;   /* (pselect: nanoseconds as with ppoll, which is an extension of glibc) */
             struct timespec t;
-            p.fd = g_fireGpioPwm.wake;
-            p.events = POLLIN;
-            p.revents = 0;
+            FD_ZERO(&woken);
+            FD_SET(g_fireGpioPwm.wake, &woken);
             t.tv_sec = (time_t)(wait / 1000000000);
             t.tv_nsec = (long)(wait % 1000000000);
-            if (ppoll(&p, 1, wait < 0 ? NULL : &t, NULL) > 0) fire_gpio_pwmHeard();
+            if (pselect(g_fireGpioPwm.wake + 1, &woken, NULL, NULL, wait < 0 ? NULL : &t, NULL) > 0) fire_gpio_pwmHeard();
         }
         fire_gpio_pwmLock();
     }
@@ -176,6 +175,7 @@ static int fire_gpio_pwmBeginThread(void) {
         pthread_mutexattr_t how;   /* (a normal thread that holds the mutex is not held up while the real-time thread waits for it) */
         g_fireGpioPwm.wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         if (g_fireGpioPwm.wake < 0) return errno;
+        if (g_fireGpioPwm.wake >= FD_SETSIZE) { close(g_fireGpioPwm.wake); return EMFILE; }
         pthread_mutexattr_init(&how);
         if (pthread_mutexattr_setprotocol(&how, PTHREAD_PRIO_INHERIT) == 0) {
             pthread_mutex_init(&g_fireGpioPwm.gate, &how);
