@@ -436,4 +436,70 @@ class F2DebugTests {
         }
         w.Bar.ChooseLocal(0)
     }
+
+    // the engine's session is over: the program ended
+    static undefined ToEnd(SparkApp.MainWindow w) {
+        w.Continue(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Debugger.HasSession && !this.Runner.IsBusy }, 30000), "the end: " + w.Runner.State + " " + w.output.Text)
+    }
+
+    [Test "Run to Cursor (Ctrl+F10): starts the program under the debugger and stops at the caret's line, a comment: the next line with code; while paused it runs on to there; a stop elsewhere takes the one-time breakpoint away; a conditional breakpoint of the line stays - in the VM and natively"]
+    undefined RunToCursor() {
+        var w = SparkShots.Make("debug-cursor")
+        var path = SparkShots.Sample("cursor.fire", "var total = 0\nfor (var i = 0; i < 4; i = i + 1) {\n    total = total + i\n}\n// a comment\n\nprint(\"total \" + total)\ntotal = 1\nprint(\"end\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        // the row of the editor's context menu, with its key
+        var holder = new UI.MenuItem("")
+        t.AddMenuRows(holder)
+        UI.MenuItem row = undefined
+        foreach (x in holder.Items) {
+            UI.MenuItem m = x
+            if (m.Shortcut == "Ctrl+F10") { row = m }
+        }
+        Testing.Assert.IsTrue(row != undefined && row.Enabled && w.menuRunToCursor.Enabled, "the row of the context menu")
+        // (the mode does not matter: it runs under the debugger)
+        w.Runner.Mode = 1
+        foreach (engine in [0, 1]) {
+            w.Bar.ChooseLocal(engine)
+            // no program: it starts and stops at the next line with code
+            t.Code.SetCaret(t.Code.Text.IndexOf("// a comment"))
+            w.RunToCursor(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 180000), "started: " + w.Runner.State + " " + w.output.Text)
+            Testing.Assert.AreEqual(7, w.Debugger.MarkLine, "the next line with code (engine " + engine + ")")
+            Testing.Assert.AreEqual(1, w.Debugger.Stops)
+            Testing.Assert.AreEqual("", w.Debugger.RunToFile, "the one-time breakpoint is gone")
+            Testing.Assert.AreEqual(0, w.Debugger.BreakpointsOf(path).Count, "no breakpoint of the user")
+            Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "run to cursor"), w.statusText.Text)
+            // paused: on to the caret
+            t.Code.SetCaret(t.Code.Text.IndexOf("print(\"end\")"))
+            SparkShots.Key(w.UIRoot, UI.Keys.F10!int, 64)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 2 }, 20000), "on to the caret: " + w.Runner.State)
+            Testing.Assert.AreEqual(9, w.Debugger.MarkLine)
+            F2DebugTests.ToEnd(w)
+            // the line has a conditional breakpoint: it stops there whatever the condition says, the breakpoint stays and asks again
+            w.Debugger.SetBreakpoint(path, 3, "i == 2", 0, "eq", "", true)
+            t.Code.SetCaret(t.Code.Text.IndexOf("total = total"))
+            w.RunToCursor(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 180000), "at the breakpoint's line")
+            Testing.Assert.AreEqual(3, w.Debugger.MarkLine)
+            // the program stops at another place first (the breakpoint, i == 2): the one-time breakpoint of line 8 goes away
+            t.Code.SetCaret(t.Code.Text.IndexOf("total = 1"))
+            w.RunToCursor(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 2 }, 20000), "the breakpoint")
+            Testing.Assert.AreEqual(3, w.Debugger.MarkLine)
+            Testing.Assert.AreEqual("", w.Debugger.RunToFile)
+            F2DebugTests.ToEnd(w)
+            Testing.Assert.AreEqual(2, w.Debugger.Stops, "line 8 did not stop")
+            Testing.Assert.AreEqual("i == 2", w.Debugger.BreakpointAt(path, 3).Condition)
+            w.Debugger.RemoveAllBreakpoints()
+        }
+        Testing.Assert.AreEqual(1, w.Runner.Mode, "the mode stays")
+        w.Runner.Mode = 0
+        w.Bar.ChooseLocal(0)
+    }
 }

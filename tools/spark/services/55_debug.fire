@@ -870,6 +870,18 @@ namespace Spark.Services {
             if (send) { this.SendBreakpoints(false) }
         }
 
+        /// The one-time breakpoint of "run to cursor": the program stops at `line` of `file`, or at the next line with code (the program knows them:
+        /// the option `near`), whatever a breakpoint there asks; `file` undefined takes it away. It stays until it is taken away - the caller does
+        /// that at the next stop - and is sent with the breakpoints.
+        public undefined SetRunTo(string file, defined int line = 0, bool send = true) {
+            this.runToFile = file == undefined ? undefined : DebugClient.Normal(file)
+            this.runToLine = line
+            if (send) { this.SendBreakpoints(false) }
+        }
+
+        private string runToFile = undefined
+        private defined int runToLine = 0
+
         /// The breakpoints as `[[source, line], ...]` for the sources the program has (a file it does not have is left out); one with a condition, a
         /// hit count or a message as `[source, line, {"condition", "hitCount", "hitOp", "log"}]`.
         public string BreakpointsJson() {
@@ -879,6 +891,8 @@ namespace Spark.Services {
                 var f = this.SourceFiles[i]
                 if (f == undefined) { continue }
                 var key = DebugClient.Normal(f)
+                // (first: the program takes the first one of a line)
+                if (this.runToFile != undefined && this.runToFile == key) { w.BeginArray().Int(i).Int(this.runToLine).Raw("{\"near\":true}").EndArray() }
                 if (!this.breakpoints.ContainsKey(key)) { continue }
                 foreach (b in this.breakpoints[key]) {
                     w.BeginArray().Int(i).Int(b.Line)

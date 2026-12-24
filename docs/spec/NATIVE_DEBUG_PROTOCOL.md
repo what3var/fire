@@ -197,7 +197,7 @@ Programm ohne Threads nur, solange der Hauptthread steht (sonst `ok: false`).
 
 | Befehl | Felder | Antwort |
 |---|---|---|
-| `breakpoints` | `breakpoints`: `[[source, line], ...]`; ein Eintrag auch `[source, line, {"condition", "hitCount", "hitOp", "log"}]` (additiv seit 1.12.2026, siehe "Bedingte Haltepunkte") | ersetzt die Haltepunkte (für alle Threads, auch laufende) |
+| `breakpoints` | `breakpoints`: `[[source, line], ...]`; ein Eintrag auch `[source, line, {"condition", "hitCount", "hitOp", "log", "near"}]` (additiv seit 1.12.2026, `near` seit 24.12.2026, siehe "Bedingte Haltepunkte") | ersetzt die Haltepunkte (für alle Threads, auch laufende) |
 | `continue` | `thread` (fehlt: alle angehaltenen), `breakpoints` (bool, Standard true; false = bis zum Ende, wie `RunUntilEnd`) | sofort `ok`; später `stopped` |
 | `step` | `thread`, `kind`: `line` (Step Over), `into`, `out` | sofort `ok`; später `stopped` (Grund `step`) - `out` auf Tiefe 0 ist `ok: false` (der Thread bleibt stehen) |
 | `pause` | `thread` (fehlt: alle laufenden) | `ok`; ein laufender Thread hält an seiner nächsten Zeile an (`stopped`, Grund `pause`) |
@@ -313,6 +313,7 @@ Ein Eintrag von `breakpoints` darf als drittes Element ein Objekt haben:
 | `condition` | ein Ausdruck: der Thread hält nur an, wenn er `true` ist |
 | `hitCount`, `hitOp` | die Treffer (Betreten der Zeile mit wahrer Bedingung) werden gezählt; er hält an, wenn sie `== N` (`hitOp` `eq`, Standard), `>= N` (`ge`) oder ein Vielfaches von N (`mod`) sind |
 | `log` | eine Meldung mit `{ausdruck}`: statt anzuhalten sendet der Thread das Ereignis `log` und läuft weiter (ein Ablaufverfolgungspunkt) |
+| `near` | `true`: hat die Zeile keinen Code, gilt die nächste Zeile der Quelle, die welchen hat (gibt es keine: die Zeile selbst) - *Run to Cursor* von spark; ohne `near` hält ein Haltepunkt auf einer Zeile ohne Code nie |
 
 Der **Thread selbst** wertet aus, wenn er die Zeile betritt (keine Nachricht an den Debugger, solange die Bedingung falsch ist; die VM macht dafür ihre Rahmen
 für den Agenten wie zu einem Halt). Eine Bedingung, die sich nicht auswerten lässt (oder kein `bool` ist), **hält an** und nennt den Grund im `stopped`

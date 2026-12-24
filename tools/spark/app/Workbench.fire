@@ -892,6 +892,7 @@ namespace SparkApp {
             else if (key == UI.Keys.F5) { this.Start(this) }
             else if (key == UI.Keys.F9 && !shift && !ctrl) { this.ToggleBreakpoint(this) }
             else if (key == UI.Keys.F10 && !shift && !ctrl) { this.StepOver(this) }
+            else if (key == UI.Keys.F10 && !shift && ctrl) { this.RunToCursor(this) }
             else if (key == UI.Keys.F11 && shift) { this.StepOut(this) }
             else if (key == UI.Keys.F11 && !ctrl) { this.StepInto(this) }
             else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
@@ -2650,6 +2651,8 @@ namespace SparkApp {
             this.toolStop.Enabled = running
             this.toolPause.Enabled = canPause
             this.menuPause.Enabled = canPause
+            // (paused: on to the caret; running under the debugger: it stops there; no program: it starts and stops there)
+            this.menuRunToCursor.Enabled = paused || canPause || (!running && canStart)
             this.toolStart.Enabled = canStart || paused
             this.menuStart.Enabled = canStart || paused
             this.menuStartWithout.Enabled = canStart

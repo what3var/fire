@@ -315,6 +315,7 @@ namespace SparkApp {
         public override undefined Continue(any sender) {
             if (this.Debugger.IsPaused) { this.Debugger.Continue() } else { this.Runner.Start() }
         }
+        public override undefined RunToCursor(any sender) { this.Debugger.RunToCursor() }
         public override undefined PauseDebugging(any sender) { this.Debugger.Pause() }
         public override undefined RunToEnd(any sender) {
             if (this.Debugger.IsPaused) { this.Debugger.Run.Client.Continue(undefined, false) }
