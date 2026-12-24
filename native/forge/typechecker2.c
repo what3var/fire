@@ -1136,13 +1136,16 @@ static bool ImplParamFits(FcTC* t, const FcST* want, bool wantAny, const FcST* h
     return true;
 }
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
- * derives from or implements the interface's; otherwise what can be assigned to it. */
+ * derives from or implements the interface's, with type arguments that fit; a value or a string of the same type, or an int for a float. Not all that can
+ * be assigned: nothing converts the result on its way through the interface (an int is no string there, a char no int). */
 static bool DefinedResultLost(const FcST* want, const FcST* have);
 static bool ImplTypeFits(FcTC* t, const FcST* want, const FcST* have) {   /* (whether the result may be undefined aside) */
     if (want == NULL || stIsDynamic(want) || want->kind == STK_Undefined || have == NULL || stIsDynamic(have)) return true;
     if (have->kind == STK_Undefined) return false;
-    if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls))
-        return DerivesFrom(t, have->cls, want->cls);
+    if (stIsValueKind(want) || stIsValueKind(have) || want->kind == STK_String || have->kind == STK_String)
+        if (want->kind != have->kind && !(want->kind == STK_Float && have->kind == STK_Int) && !(have->kind == STK_String && want->kind == STK_Class)) return false;
+    if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls)
+        && !DerivesFrom(t, have->cls, want->cls)) return false;
     return TypeFits(t, have, want);
 }
 static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) { return !DefinedResultLost(want, have) && ImplTypeFits(t, want, have); }

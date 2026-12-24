@@ -1,3 +1,4 @@
 warning TC041: The method 'Sure' of 'Row' replaces the one of 'class extends IEnumerable<int>', whose result is never undefined ('defined int') - its own may be ('int') (line 13)
+error TC041: The method 'FirstOne' of 'Below' replaces the one of its base class 'Names', which gives 'string' - its own gives 'int[]': the result is the type of the method it replaces, or a class derived from it (line 22)
 error TC041: The method 'FirstOne' of 'Row' replaces the one of 'class extends IEnumerable<int>', which gives 'int' - its own gives 'string': the result is the type of the method it replaces, or a class derived from it (line 11)
 error TC041: The method 'FirstOne' of 'Loose' replaces the one of 'class extends IEnumerable<int>', which gives 'int' - its own gives 'string': the result is the type of the method it replaces, or a class derived from it (line 25)

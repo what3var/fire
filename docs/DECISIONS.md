@@ -243,7 +243,17 @@ Stand bei der Entscheidung: nicht gebaut.
 **Umgesetzt** (24.12.2026): beides ist `TC041`, auch im laxen Modus, nach der Regel der Interface-Methode: derselbe Typ, eine abgeleitete Klasse, ein `int` für
 `float`, alles für `undefined` und `any`. Bei generischen Basen gilt der eingesetzte Typ (`string F()` über `T F()` von `Box<int>`). Eine Überschreibung ohne
 geschriebenen Typ gibt `any` und wird nicht verglichen (`TC005` warnt). Überschriebene Properties folgen der bestehenden Regel der Interface-Properties
-(`E4066`: gleicher Werttyp und gleiche Einheit, eine abgeleitete Klasse nur bei `get`), gemeldet als `TC041`. Im Repository trifft es nur den Testfall `native/5694` (`string Head()` über `T Head()` der Erweiterung), der jetzt `int` gibt.
+(`E4066`: gleicher Werttyp und gleiche Einheit, eine abgeleitete Klasse nur bei `get`), gemeldet als `TC041`. Im Repository trifft es nur den Testfall
+`native/5694` (`string Head()` über `T Head()` der Erweiterung), der jetzt `int` gibt.
+
+**Gefunden** (24.12.2026): die Prüfung verglich das Ergebnis wie eine Zuweisung. Damit ging `int F()` oder `bool F()` für `string F()` durch (eine Deklaration
+`string` nimmt den Text des Werts, D14), ebenso `char` für `int` und `List<string>` für `List<int>` - der Wert kam aber unverändert an, und `i.F().Length`
+warf. Das galt bei Interfaces schon länger. **Besitzer, 24.12.2026** (wörtlich): **"Wie bitte, was?? Wir haben doch explizit definiert, dass das nicht
+akzeptiert, sondern abgewiesen wird."** **Umgesetzt** (24.12.2026): das alles ist `TC041`, bei Interfaces, Überschreibungen und ersetzten
+Erweiterungsmethoden (`types/3288`).
+
+**Offen:** ein `int` für `float` ist nach SPEC 8.5 erlaubt, der Wert bleibt aber ein `int`: `m.Half() / 2` gibt bei 5 `2`. Möglich: (a) auch abweisen, wie bei
+Properties; (b) erlauben und umwandeln. Empfehlung: (a).
 
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
