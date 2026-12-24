@@ -178,8 +178,8 @@ print(a is of Dog)              // True
   modifier) that replace inherited ones. Without it the type checker warns (`TC014`, in strict mode an error); `override` on a
   member that replaces nothing - a typo in the name, other parameter types - is always an error (`TC015`). A method that only implements an interface method is
   not marked, nor are static members, constructors and destructors.
-- The result of an override is that of the method it replaces, or a class derived from it (`Dog Create()` for `Animal Create()`; an `int` for a `float`;
-  anything for `undefined` and `any`). A result is not converted: `int F()` over `string F()` is an error too, although `string s = 5` works. `string Count()` over `int Count()` is the error `TC041`, in lax mode too. A property has the same type and unit; where
+- The result of an override is that of the method it replaces, or a class derived from it (`Dog Create()` for `Animal Create()`;
+  anything for `undefined` and `any`). A result is not converted: `int F()` over `string F()` or `float F()` is an error too, although `string s = 5` and `float f = 5` work. `string Count()` over `int Count()` is the error `TC041`, in lax mode too. A property has the same type and unit; where
   the replaced one only has `get`, its type may be a derived class.
 - `construct(...) : base(args)` calls the constructor of the base class first.
 - `base.Method(...)` calls the version of the base class.

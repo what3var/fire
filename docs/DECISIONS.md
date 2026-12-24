@@ -264,8 +264,13 @@ verglichen (`TC041`, `types/3289`; `types/2891` hielt `any[]` für `int[]` noch 
 **Besitzer, 24.12.2026** (wörtlich): **"Zu der word-lücke: "word lambda g = T.B mit int B() ergibt 70000": Löse das bitte so, dass die Zuweisung schon zur
 Compilezeit einen Fehler wirft"** - so umgesetzt, an jeder Stelle, an die die Referenz geht (Variable, Property, Argument, Ergebnis, Element).
 
-**Offen:** ein `int` für `float` ist nach SPEC 8.5 erlaubt, der Wert bleibt aber ein `int`: `m.Half() / 2` gibt bei 5 `2`. Möglich: (a) auch abweisen, wie bei
+**Frage:** ein `int` für `float` war nach SPEC 8.5 erlaubt, der Wert bleibt aber ein `int`: `m.Half() / 2` gibt bei 5 `2`. Möglich: (a) auch abweisen, wie bei
 Properties; (b) erlauben und umwandeln. Empfehlung: (a).
+
+**Antwort des Besitzers, 24.12.2026** (wörtlich): **"int abweisen"**
+
+Stand: **Umgesetzt** (24.12.2026): `int F()` für `float F()` ist `TC041`, bei Interfaces, Überschreibungen und ersetzten Erweiterungsmethoden (`types/3288`). In einer
+Methode mit Ergebnis `float` wandelt `return 5` weiterhin um.
 
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?

@@ -1,5 +1,5 @@
 // TC041 (the owner, 24.12.2026: "Als Fehler melden"): the result of an override fits the one of the method it replaces, by the rule of the implementation of
-// an interface's method - the same type or a class derived from it; an int for a float; anything for 'undefined' or 'any'. In lax mode too.
+// an interface's method - the same type or a class derived from it; an int for a float is none (the owner: "int abweisen"); anything for 'undefined' or 'any'. In lax mode too.
 interface IShape { }
 class Animal { }
 class Dog : Animal, IShape { }

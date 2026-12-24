@@ -3197,9 +3197,9 @@ class List : IEnumerable<any> {
   both, a `lambda expression<...>` stands for one; or a parameter of `any`, without a type or of a type parameter in the class, which takes everything. An
   interface's `any` (or a parameter without a type) wants one of those in the class: `Handle(int)` and `Handle(string)` together implement no
   `Handle(any x)` (a float through the interface would find no method at run time), and no class type counts either. The
-  result of the method fits the interface's (a class derived from it, with type arguments that fit; an int for a float; anything for an interface's
+  result of the method fits the interface's (a class derived from it, with type arguments that fit; anything for an interface's
   `undefined` or `any`). Nothing converts a result on its way through the interface: what a declaration would convert does not fit here - an `int` or a
-  `bool` is no `string` result, a `char` no `int`. Without
+  `bool` is no `string` result, a `char` no `int`, an `int` no `float` (write `float` and return the `int`: a `return` converts it). Without
   such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
   (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
   base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). An override and a

@@ -1,5 +1,5 @@
 // TC041 (the owner, 24.12.2026: "Wir haben doch explizit definiert, dass das nicht akzeptiert, sondern abgewiesen wird."): nothing converts a result on its way
-// through an interface or a base class, so what can be assigned with a conversion is no fitting result - an int is no string, a char no int - and the type
+// through an interface or a base class, so what can be assigned with a conversion is no fitting result - an int is no string and no float, a char no int - and the type
 // arguments of the result are compared as everywhere (a List<string> is no List<int>).
 interface I { string S(); int N(); float X(); List<int> L(); IEnumerable<int> E(); IEnumerable<char> Q() }
 class A : I { construct() { }
