@@ -64,6 +64,7 @@ Handy shortcuts in the code editor:
 | `Shift+F12` | Find the references of the symbol. |
 | `F2` | Rename the symbol everywhere it is used. |
 | `Ctrl+Shift+C` | Comment or uncomment the selected lines. |
+| `Shift+Alt+F` | Format the document: indentation and blanks. |
 | `Ctrl+G` | Go to a line. |
 | `Ctrl+F`, `F3`, `Shift+F3` | Find, find next, find previous. |
 

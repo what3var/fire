@@ -2688,6 +2688,12 @@ class's own code is not told about its own obsolete parts. As the language has n
 a variable declared with a class (`Cache c`) or with `new` (`var c = new Cache()`), a parameter with a class. A call on an object of unknown class (an untyped parameter, the result of a call) reports
 the declared warnings of every class that has a member of that name and that number of arguments - with the class in the message, so that it can be told.
 
+**Switching warnings off** ([Switching warnings off](../tools/warnings.md)): `#nowarn CODE, CODE ...` (codes separated by commas or blanks, case-insensitive) is a directive of the preprocessor: a line whose
+first character is `#`, in a branch of `#if` that is taken. It holds for the whole **file it stands in** - not for files it includes, except for the script of an included markup file - and for every
+warning of forge with that code, whichever part reports it. `settings.noWarn` of a project does the same for all its files; the lists of the solution and the project are added up. Only
+warnings are switched off: an error, also a finding of the type checker in strict mode, stays. A code that no warning has is the warning `E2025`. The sources of imported packages
+follow their own directives and settings only.
+
 Every **error** of the compiler has a code, too: `E` and four digits (`E4022: Unknown identifier 'x'`); [Error codes and warnings](../tools/errors.md) lists them. After a build, its errors and warnings are in the Error List
 until the next build replaces them; the Error List has a filter for the warnings.
 

@@ -946,15 +946,18 @@ The menu has the built-in rows (*Undo*, *Redo*, *Cut*, *Copy*, *Paste*, *Select 
 | *Rename Symbol...* | `F2` |
 | *Refactor* > *Move to Namespace...*, *Split into Class Files* | |
 | *Toggle Comment* | `Ctrl+Shift+C` |
+| *Format Document* | `Shift+Alt+F` |
+| *Format Selection* (with a selection) | `Ctrl+Shift+Alt+F` |
 | *Toggle Breakpoint* (a saved file) | `F9` |
 | *Open Markup (Designer)* (a code-behind `X.fxml.fire` with its `X.fxml`) | |
 | *Find in Files...* | `Ctrl+Shift+F` |
 
-Other text files get *Find in Files...* only. There is no *Format Document* (forge has no formatter yet) and no *Run to Cursor* (the debugger has no such
-command yet); both are planned (ROADMAP_IDE, *Offen: spätere Punkte*).
+Other text files get *Find in Files...* only. *Format Document* and *Format Selection* put the indentation and the blanks in order
+([Formatting code](formatter.md)); a text with a syntax error stays as it is, and the status bar says why. There is no *Run to Cursor* yet (planned: ROADMAP_IDE,
+*Offen: spätere Punkte*).
 
 **The text of the markup editor** has its own rows after the built-in ones: *Toggle Comment* (`Ctrl+Shift+C`, `<!-- ... -->` around each line, or taken off
-when all of them have it; also *Edit > Toggle Comment*), *Go to Code-Behind* (the `X.fxml.fire`, when it is there), *Show Generated Script*, *View* >
+when all of them have it; also *Edit > Toggle Comment*), *Format Document* and *Format Selection*, *Go to Code-Behind* (the `X.fxml.fire`, when it is there), *Show Generated Script*, *View* >
 *Text*, *Split*, *Design*, and *Properties*.
 
 ## Classes and members in the strip of the code editor

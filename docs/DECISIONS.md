@@ -22,6 +22,12 @@ parallel die Kleinigkeiten aus spark angehen."**
 
 Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur die Roadmap sagte es nicht.
 
+**Umgesetzt** (24.12.2026), (3): `#nowarn TC022, E6004` in einer Datei und `"noWarn"` in den Einstellungen eines Projekts ([Switching warnings off](tools/warnings.md)); ein Fehler bleibt ein
+Fehler, ein Code ohne Warnung meldet `E2025`.
+
+**Umgesetzt** (24.12.2026), (4): `forge format`, die Anfrage `format` von `forge serve` und *Edit > Format Document* / *Format Selection* in spark ([Formatting code](tools/formatter.md)). Die Dateien des
+Repositorys sind nicht umformatiert.
+
 **Zu `try delete x`** (früher D2, offen): der Vorschlag des Besitzers: `try delete x` versucht, den Inhalt des Bezeichners zu löschen; ist er kein Objekt oder
 `undefined`, gibt es `false`, sonst `true`. Offen war, ob es nur löscht, was dem Aufrufer gehört, oder jedes Objekt wie `delete`. **Gebaut wird** (Lesart, vom Besitzer
 noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würde, und gibt `false`, wo es nichts zu löschen gibt.
