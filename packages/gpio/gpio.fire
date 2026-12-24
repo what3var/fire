@@ -352,42 +352,22 @@ namespace Gpio {
     // at `sim` under GPIO and in its packet trace. A line with PWM is told by its duty when that changes, not by its edges: `#<levels> 17=25% 18=7.5%`. Without
     // such a host (a native build, a board, the VM alone) nothing happens.
     class SimLink {
-        // the levels reported last (-1: none yet)
-        static defined int last = -1
-        // the duties reported last ("" - no line has PWM)
-        static string lastDuties = ""
+        // what was reported last: the levels and, while a line has PWM, the duties ("": nothing yet)
+        static string last = ""
         // > 0: a port sets several lines - the report waits for the last one
         static defined int held = 0
 
         /// The identifier the simulated chip has as a device (GpioDriver).
         public static string Identifier() { return "gpio:sim" }
 
-        /// The levels of all lines of the simulated chip (bit n = line n). A line with PWM counts as high while its duty is not 0.
+        /// The levels of all lines of the simulated chip (bit n = line n).
         public static defined int Levels() {
             var levels = 0
             var n = Gpio.Sim.Lines()
-            var pwm = __GpioSimPwmLines() > 0
             for (var line = 0; line < n; line = line + 1) {
-                var duty = pwm ? __GpioSimDuty(line)!float : undefined
-                var high = duty == undefined ? __GpioSimLevel(line) == 1 : duty > 0
-                if (high) { levels = levels | (1 << line) }
+                if (__GpioSimLevel(line) == 1) { levels = levels | (1 << line) }
             }
             return levels
-        }
-
-        /// The duties of the lines with PWM (their own, or through a wire) as a text: ` 17=25% 18=7.5%`, "" without PWM.
-        public static string Duties() {
-            if (__GpioSimPwmLines() == 0) { return "" }
-            var text = ""
-            var n = Gpio.Sim.Lines()
-            for (var line = 0; line < n; line = line + 1) {
-                var duty = __GpioSimDuty(line)!float
-                if (duty == undefined) { continue }
-                // (tenths of a percent as whole numbers - `!int` rounds -: no digits of a float in the text)
-                var tenths = (duty * 1000)!int
-                text = text + " " + line + "=" + (tenths / 10) + (tenths % 10 == 0 ? "" : "." + tenths % 10) + "%"
-            }
-            return text
         }
 
         public static undefined Hold() { Gpio.SimLink.held = Gpio.SimLink.held + 1 }
@@ -400,13 +380,11 @@ namespace Gpio {
         /// The lines may have changed (`sent`: the program set one; false: something outside did): the host hears the new levels, once.
         public static undefined Changed(bool sent) {
             if (Gpio.SimLink.held > 0 || !DeviceHost.TakesReports()) { return }
-            var levels = Gpio.SimLink.Levels()
-            var duties = Gpio.SimLink.Duties()
-            if (levels == Gpio.SimLink.last && duties == Gpio.SimLink.lastDuties) { return }
-            Gpio.SimLink.last = levels
-            Gpio.SimLink.lastDuties = duties
-            if (duties == "") { DeviceManager.Host.Report(Gpio.SimLink.Identifier(), sent, levels) }
-            else { DeviceManager.Host.Report(Gpio.SimLink.Identifier(), sent, "#" + levels + duties) }
+            var state = __GpioSimPwmReport()
+            if (state == "") { state = "#" + Gpio.SimLink.Levels() }
+            if (state == Gpio.SimLink.last) { return }
+            Gpio.SimLink.last = state
+            DeviceManager.Host.Report(Gpio.SimLink.Identifier(), sent, state)
         }
     }
 

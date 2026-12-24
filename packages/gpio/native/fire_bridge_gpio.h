@@ -199,9 +199,19 @@ typedef struct FireGpioPwmProgram {
     void (*advance)(FireGpioSim* s);                      /* the PWM lines of the simulated chip, up to now */
     void (*write)(FireGpioPin* p, double duty);           /* a new duty */
     void (*stop)(FireGpioPin* p);                         /* ends the PWM of the pin: its line is low */
+    void (*report)(char* text, size_t size);              /* fire_gpio_SimPwmReport */
     void (*forget)(struct FireGpioPwmProgram* program);   /* the program has ended */
 } FireGpioPwmProgram;
 static FireGpioPwmProgram* g_gpioPwm = NULL;
+
+/* What spark hears of the simulated chip while a line has PWM: `#<levels> 17=25% 18=7.5%` - a line with PWM, its own or through a wire, counts as high unless its duty
+ * is 0. "": no line has PWM. (In C and behind the pointer, so a program without PWM does not carry it.) */
+static Value fire_gpio_SimPwmReport(OwnList* list) {
+    char text[352];
+    text[0] = 0;
+    if (g_gpioPwm != NULL && g_gpioSim != NULL) g_gpioPwm->report(text, sizeof text);
+    return fire_gpiob_str8(text, list);
+}
 
 /* The simulated chip before it is looked at or changed: a PWM line has moved on meanwhile. */
 static void fire_gpiob_simNow(void) { if (g_gpioPwm != NULL && g_gpioSim != NULL) g_gpioPwm->advance(g_gpioSim); }
@@ -640,6 +650,28 @@ static void fire_gpiob_pwmForget(FireGpioPwmProgram* program) {
     free(program);
     g_gpioPwm = NULL;
 }
+static const FireGpioPin* fire_gpiob_simPwmOf(int line);
+static void fire_gpiob_pwmReport(char* text, size_t size) {
+    FireGpioSim* s = g_gpioSim;
+    unsigned long levels = 0;
+    size_t n;
+    int i, any = 0;
+    fire_gpiob_simAdvance(s);
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
+        const FireGpioPin* p = fire_gpiob_simPwmOf(i);
+        if (p != NULL) any = 1;
+        if (p != NULL ? p->pwm->duty > 0 : s->line[i].level != 0) levels |= 1UL << i;
+    }
+    if (!any) return;
+    n = (size_t)snprintf(text, size, "#%lu", levels);
+    for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) {
+        const FireGpioPin* p = fire_gpiob_simPwmOf(i);
+        int tenths;
+        if (p == NULL) continue;
+        tenths = (int)(p->pwm->duty * 1000 + 0.5);
+        n += (size_t)(tenths % 10 == 0 ? snprintf(text + n, size - n, " %d=%d%%", i, tenths / 10) : snprintf(text + n, size - n, " %d=%d.%d%%", i, tenths / 10, tenths % 10));
+    }
+}
 /* false: out of memory (the error is set). */
 static int fire_gpiob_pwmProgram(void) {
     if (g_gpioPwm != NULL) return 1;
@@ -649,6 +681,7 @@ static int fire_gpiob_pwmProgram(void) {
     g_gpioPwm->advance = fire_gpiob_simAdvance;
     g_gpioPwm->write = fire_gpiob_pwmWrite;
     g_gpioPwm->stop = fire_gpiob_pwmStop;
+    g_gpioPwm->report = fire_gpiob_pwmReport;
     g_gpioPwm->forget = fire_gpiob_pwmForget;
     return 1;
 }
@@ -827,11 +860,4 @@ static Value fire_gpio_SimFrequency(Value line) {
     p = fire_gpiob_simPwmOf((int)line.i);
     return p == NULL ? Undef() : Float((Real)p->pwm->inForce);
 }
-/* The number of PWM lines of the simulated chip (0: nobody has to ask for a duty). */
-static Value fire_gpio_SimPwmLines(void) {
-    int n = 0, i;
-    if (g_gpioPwm != NULL && g_gpioSim != NULL) for (i = 0; i < FIRE_GPIOB_SIM_LINES; i++) if (g_gpioSim->line[i].pwm != NULL) n++;
-    return Int(n);
-}
-
 #endif

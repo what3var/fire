@@ -192,10 +192,12 @@
         "c": "fire_gpio_SimFrequency"
       },
       {
-        "name": "__GpioSimPwmLines",
-        "returns": "int",
+        "name": "__GpioSimPwmReport",
+        "returns": "string",
         "arguments": 0,
-        "c": "fire_gpio_SimPwmLines"
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_gpio_SimPwmReport"
       }
     ],
     "reset": "fire_gpio_reset",
