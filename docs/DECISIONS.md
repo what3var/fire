@@ -22,6 +22,12 @@ parallel die Kleinigkeiten aus spark angehen."**
 
 Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur die Roadmap sagte es nicht.
 
+**Besitzer, 24.12.2026** (wörtlich): **"Soweit ich mich erinnere, sind aus http.pages die fxml-pages noch offen. Kannst du die auch noch parallel einreihen? Wichtig ist
+nur, dass wir nur testen, was wirklich getestet werden muss. Die komplette suite dauert für viele kleinigkeiten unverhältnismäßig lang. Nachdem die Sprachänderungen aus
+den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll testen."**
+
+Stand: eingereiht. Der Grundstock der FXML-Seiten ist gebaut ([HTTP](networking/http.md)); es fehlen Elemente, Zeigerereignisse, das Wiederverbinden und Seiten aus `wwwroot`.
+
 **Zu `try delete x`** (früher D2, offen): der Vorschlag des Besitzers: `try delete x` versucht, den Inhalt des Bezeichners zu löschen; ist er kein Objekt oder
 `undefined`, gibt es `false`, sonst `true`. Offen war, ob es nur löscht, was dem Aufrufer gehört, oder jedes Objekt wie `delete`. **Gebaut wird** (Lesart, vom Besitzer
 noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würde, und gibt `false`, wo es nichts zu löschen gibt.
