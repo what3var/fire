@@ -1,0 +1,21 @@
+a-112
+z-112
+b-112
+h-112
+l8ll16
+l8ll16
+ms-ms-
+mms-
+mms-
+kmhkmhm
+ok
+Parameter 'value' is of type T (float:m[]), not Array.
+1m
+Parameter 'value' is of type T (float:km[]), not Array.
+2TrueTrue
+4
+Cannot convert a value of type 'IEnumerable<int[8][]>' to 'IEnumerable<int[]>'.
+good
+Cannot convert a value of type 'IEnumerable<int[8][]>' to 'IEnumerable<int[]>'.
+Cannot convert a value of type 'IEnumerable<float:m[]>' to 'IEnumerable<float[]>'.
+good

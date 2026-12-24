@@ -283,7 +283,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
             break;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
-            int n;
+            int n, at;
             const SvBuiltin* b = svBuiltinsFor(receiver, &n);
             const char* ext;
             for (i = 0; i < n; i++) {
@@ -294,11 +294,13 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 detail = b[i].isProperty ? fcFmt(q->t, "Property : %s", type) : fcFmt(q->t, "(%s)%s%s", b[i].signature, type[0] ? " \xE2\x86\x92 " : "", type);
                 svAdd(q, b[i].name, b[i].isProperty ? CK_PROPERTY : CK_METHOD, svCompareKeywords(prefix, b[i].name, 0.3f), detail, NULL);
             }
-            if ((ext = svExtensionClassOf(receiver)) != NULL && fcDictHas(&x->classes, ext)) {
-                FcList* all = svMembersOfWithDepth(x, ext);
+            for (at = 0; (ext = svExtensionClassAt(receiver, at)) != NULL || at == 0; at++) {
+                FcList* all;
+                if (ext == NULL || !fcDictHas(&x->classes, ext)) continue;
+                all = svMembersOfWithDepth(x, ext);
                 for (i = 0; i < all->count; i++) {
                     SvMember* m = ((SvMemberAt*)all->items[i])->m;
-                    if (m->kind == SM_METHOD && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
+                    if (m->kind == SM_METHOD && (at == 0 || m->extension) && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
                 }
             }
             break;

@@ -481,6 +481,12 @@ static bool SameValueType(const FcST* v, const FcST* w) {
 }
 /* two type arguments of the same width: a `List<int[16]>` is no `List<int>` - as a `List<byte>` is none; the run time tells them apart too (feature level 7) */
 static bool SameWidth(const FcST* a, const FcST* b) { return stArgWidth(a) == stArgWidth(b); }
+/* two arrays inside a type argument, the width of their numbers: that of an `int[8][]` is no `int[]`'s (feature level 9); true where one is not known */
+static int ArrayArgBits(const FcST* a) { return a->argBits ? a->argBits : a->closedArray && a->element && stIsNumber(a->element) ? (a->elemBits ? a->elemBits : 64) : 0; }
+static bool SameArrayWidth(const FcST* a, const FcST* b) {
+    while (a->element && b->element && a->element->kind == STK_Array && b->element->kind == STK_Array) { a = a->element; b = b->element; }
+    return !ArrayArgBits(a) || !ArrayArgBits(b) || ArrayArgBits(a) == ArrayArgBits(b);
+}
 static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     (void)t;
     /* (inside a container - a type argument, an element of an array, a parameter or the result of a lambda type - nothing converts: the same value type, TYPING 4.1;
@@ -572,7 +578,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     }
     if (a->kind == STK_Array && b->kind == STK_Array) {
         const char* inner = NULL;
-        if (SameTypeArg(t, a->element, b->element, depth + 1, &inner)) return true;
+        if (SameArrayWidth(a, b) && SameTypeArg(t, a->element, b->element, depth + 1, &inner)) return true;
         return RelNo(why, TF(t, "'%s' is no '%s' - arrays are invariant%s", S_(t, a), S_(t, b), inner ? TF(t, " (%s)", inner) : ""));
     }
     if (a->kind == STK_Lambda && b->kind == STK_Lambda) {
@@ -625,6 +631,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Object) return RelNo(why, TF(t, "'class' is no '%s'", S_(t, w)));
     if (v->kind == STK_Array && w->kind == STK_Array) {
         const char* inner = NULL;
+        if (pos == REL_ARG && v->element && w->element && !SameArrayWidth(v, w)) return RelNo(why, NULL);
         if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
         if ((IsValueOrText(v->element) || v->element->kind == STK_Word) && (IsValueOrText(w->element) || w->element->kind == STK_Word) && v->element->kind != STK_String && w->element->kind != STK_String
                 && !streq0(NumberText(t, v->element), NumberText(t, w->element))) {   /* (the same number in another unit: the invariance below) */
@@ -647,7 +654,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         /* (read as the plain kind every width fits, as an enumeration of a width only an array of that width - fireEnumFitsTA; the width of a literal is open) */
         if (v->kind == STK_Array && v->closedArray) e = stElementArg(TC_, v);
         if (IsValueOrText(e) || IsValueOrText(want)) { if (IsValueOrText(e) && IsValueOrText(want) && SameValueType(e, want) && (!stArgWidth(want) || !v->closedArray || SameWidth(e, want))) return true; }   /* (no conversion inside: a byte[] is no IEnumerable<int>, 4.1) */
-        else if (TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
+        else if ((e->kind != STK_Array || want->kind != STK_Array || SameArrayWidth(e, want)) && TypeFitsAt(t, e, want, REL_ELEMENT, depth + 1, &inner)) return true;
+        e = stOpenArray(TC_, e);   /* (the texts below: `int[8][]` with its width) */
         return RelNo(why, TF(t, "%s is an '%s<%s>', no '%s'%s", v->kind == STK_String ? "a string" : v->element && v->element->raw ? "a buffer" : TF(t, "an array of '%s'", ArgS_(t, e)),
             PlainName(t, w->cls), ArgS_(t, e), S_(t, w), inner ? TF(t, " (%s)", inner) : IsValueOrText(e) || IsValueOrText(want) ? " - no conversion inside a container" : ""));
     }
@@ -831,9 +839,9 @@ static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, 
     he = have->element; we = want->element;
     if (we->raw || we->typeParam != NULL) return false;
     if (!(we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char || we->kind == STK_String || we->kind == STK_Class || we->kind == STK_Enum)) return false;
-    if ((we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char) && !want->closedArray) return false;   /* (a type written another way: not known here) */
+    if ((we->kind == STK_Int || we->kind == STK_Float || we->kind == STK_Bool || we->kind == STK_Char) && !want->closedArray && !want->argBits) return false;   /* (a type written another way: not known here) */
     hb = ElementBitsOf(t, he, have->elemBits);
-    wb = ElementBitsOf(t, we, want->elemBits);
+    wb = ElementBitsOf(t, we, want->closedArray ? want->elemBits : want->argBits == 64 ? 0 : want->argBits);
     same = he->kind == we->kind && hb == wb && (he->unit == NULL ? we->unit == NULL : we->unit != NULL && fcUEquals(he->unit, we->unit) && he->unitIsDimension == we->unitIsDimension);
     if (same) return false;
     if (we->kind == STK_Class || we->kind == STK_Enum) {   /* (the target is an array of objects or of an enum: the element kinds are two things - the plain text) */
@@ -2090,6 +2098,15 @@ static const FcST* ThisClass(FcTC* t) {
         a->typeParam = "$0@$array";
         return stArrayOf(TC_, a);
     }
+    if (t->cls->ofInterface) {   /* (`class extends IFoo<T>`: a value of the interface) */
+        FcList* args = NULL;
+        int k;
+        if (t->cls->typeParams && t->cls->typeParams->count > 0) {
+            args = fcListNew(TC_);
+            for (k = 0; k < t->cls->typeParams->count; k++) { FcST* a = stCopy(TC_, ST_DYNAMIC); a->typeParam = fcFmt(TC_, "$%d@%s", k, t->cls->name); fcListAdd(TC_, args, a); }
+        }
+        return stClassOf(TC_, t->cls->name + 1, args);
+    }
     if (t->cls->name[0] == '$') return streq0(t->cls->name, "$array") ? stArrayOf(TC_, ST_DYNAMIC) : FromName(t, t->cls->name + 1, NULL);
     if (t->cls->typeParams && t->cls->typeParams->count > 0 && !t->inLambda) {
         FcList* args = fcListNew(TC_);
@@ -2363,6 +2380,24 @@ static FcMethodDecl* fcSigMethod(FcTC* t, FcInterfaceMethodSig* sig) {
     return FC_NEW(TC_, FcMethodDecl, .h = {SK_MethodDecl, 0, sig->line}, .returnType = sig->returnType, .name = sig->name, .params = sig->params, .body = body);
 }
 
+/* The methods `name` of `class extends IFoo` for a receiver of the type of an interface (`ic`: its InterfaceChain): those of the nearest interface that has one
+ * with this number of arguments (argc -1: with any number). The type parameters have the names of the interface's: the maps of the chain. */
+static FcList* InterfaceExtensionMethods(FcTC* t, FcList* ic, const char* name, int argc, FcDict** map) {
+    FcList* found = fcListNew(TC_);
+    int i, k;
+    for (i = 0; i < ic->count && found->count == 0; i++) {
+        FcChainEntry* e = (FcChainEntry*)ic->items[i];
+        FcClassDecl* ext = (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", ((FcInterfaceDecl*)e->decl)->name));
+        if (ext == NULL || !ext->ofInterface) continue;
+        for (k = 0; k < ext->members->count; k++) {
+            FcStmt* s = (FcStmt*)ext->members->items[k];
+            if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name) && (argc < 0 || Fits(((FcMethodDecl*)s)->params, argc))) fcListAdd(TC_, found, s);
+        }
+        if (map) *map = e->map;
+    }
+    return found;
+}
+
 static FcMethodDecl* FindMethod(FcTC* t, const FcST* receiver, const char* name, int argc, FcDict** map) {
     FcList* chain;
     int i, k;
@@ -2380,7 +2415,11 @@ static FcMethodDecl* FindMethod(FcTC* t, const FcST* receiver, const char* name,
                 if (streq0(s->name, name) && Fits(s->params, argc)) { if (count == 0) { found = s; foundMap = e->map; } count++; }
             }
         }
-        if (count != 1) return NULL;
+        if (count == 0) {
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, argc, map);
+            if (ext->count == 1) return (FcMethodDecl*)ext->items[0];
+        }
+        if (count != 1) { *map = NULL; return NULL; }
         *map = foundMap;
         return fcSigMethod(t, found);
     }
@@ -2484,6 +2523,11 @@ static FcList* FindMethods(FcTC* t, const FcST* receiver, const char* name, int 
                 FcInterfaceMethodSig* s = (FcInterfaceMethodSig*)iface->methods->items[k];
                 if (streq0(s->name, name) && Fits(s->params, argc)) fcListAdd(TC_, found, fcCand(t, fcSigMethod(t, s), e->map));
             }
+        }
+        if (found->count == 0) {
+            FcDict* map = NULL;
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, argc, &map);
+            for (i = 0; i < ext->count; i++) fcListAdd(TC_, found, fcCand(t, (FcMethodDecl*)ext->items[i], map));
         }
         return found;
     }
@@ -2903,7 +2947,23 @@ static const char* TypeArgTextOfType(FcTC* t, const FcST* type) {
         case STK_Bool: return "bool";
         case STK_Char: return "char";
         case STK_String: return "string";
-        case STK_Class: return type->cls ? type->cls : "";
+        case STK_Word: return "word";
+        case STK_Enum: return type->cls ? type->cls : "";
+        case STK_Class: {   /* (with its own type arguments, as the compiler writes them: `List<int>`; one that is not known `any`, none known the plain name) */
+            FcBuf b = {0};
+            bool any = false;
+            int i;
+            if (type->cls == NULL || type->args == NULL || type->args->count == 0) return type->cls ? type->cls : "";
+            fcBufStr(&b, type->cls);
+            for (i = 0; i < type->args->count; i++) {
+                const FcST* a = (const FcST*)type->args->items[i];
+                const char* text = TypeArgTextOfType(t, a);
+                if (*text) any = true;
+                fcBufFmt(&b, "%s%s", i ? "," : "<", *text ? text : "any");
+            }
+            fcBufChar(&b, '>');
+            return any ? fcBufDone(TC_, &b) : type->cls;
+        }
         case STK_Dynamic: return type->typeParam ? type->typeParam : "";
         default: return "";
     }

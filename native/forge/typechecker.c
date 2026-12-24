@@ -44,6 +44,7 @@ struct FcST {
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
+    int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
@@ -85,6 +86,7 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     FcST* r;
     if (t->kind != STK_Array || t->element == NULL) return t;
     r = stCopy(c, t);
+    if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
     r->closedArray = false;
     r->elemBits = 0;
     r->element = stOpenArray(c, t->element);
@@ -158,7 +160,10 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Object: fcBufStr(b, "class"); return;
         case STK_Enum: fcBufStr(b, t->cls); return;
         case STK_Dynamic: fcBufStr(b, "any"); return;
-        case STK_Array: stText(c, b, t->element); fcBufStr(b, "[]"); return;
+        case STK_Array:
+            if (t->argBits && t->argBits != 64) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
+            else stText(c, b, t->element);
+            fcBufStr(b, "[]"); return;
         case STK_Lambda:
             if (t->ret) { stText(c, b, t->ret); fcBufChar(b, ' '); }
             fcBufStr(b, "lambda");

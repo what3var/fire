@@ -891,6 +891,27 @@ static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList*
         }
     }
 }
+/* `check` for a statement whose file reports: a class without the members others gave it (`class extends X`), those with the file they stand in */
+static void EachReported(FcTC* t, FcStmt* stmt, void (*check)(FcTC*, FcStmt*)) {
+    FcClassDecl* cd = (FcClassDecl*)stmt;
+    FcClassDecl* cls = t->cls;
+    FcList* own;
+    int i, source = t->source;
+    if (stmt->kind != SK_ClassDecl) { if (source >= t->reportFrom) check(t, stmt); return; }
+    own = fcListNew(TC_);
+    for (i = 0; i < cd->members->count; i++) {
+        FcStmt* m = (FcStmt*)cd->members->items[i];
+        if (m->kind == SK_MethodDecl && ((FcMethodDecl*)m)->ofInterface) continue;
+        if (!IsForeignMember(m, source)) { fcListAdd(TC_, own, m); continue; }
+        if (m->source < t->reportFrom) continue;
+        t->source = m->source; t->cls = cd;
+        check(t, m);
+        t->source = source; t->cls = cls;
+    }
+    if (source < t->reportFrom) return;
+    if (own->count != cd->members->count) { cd = (FcClassDecl*)fcNodeDup(TC_, cd, sizeof *cd); cd->members = own; }
+    check(t, (FcStmt*)cd);
+}
 static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     int saved = t->source, i;
     FcDict* topLevel = fcDictNew(TC_, FC_KEY_STR);
@@ -900,9 +921,10 @@ static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     fcCollectPropertyNames(t, program, t->tlProperties);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
+        if (stmt->kind == SK_ClassDecl) { t->source = stmt->source; EachReported(t, stmt, TakeLocalDecl); continue; }
         if (stmt->source < t->reportFrom) continue;
         t->source = stmt->source;
-        if (stmt->kind == SK_ClassDecl || stmt->kind == SK_NamespaceDecl || stmt->kind == SK_ClassExtensionDecl || stmt->kind == SK_MethodDecl || stmt->kind == SK_ConstructorDecl
+        if (stmt->kind == SK_NamespaceDecl || stmt->kind == SK_ClassExtensionDecl || stmt->kind == SK_MethodDecl || stmt->kind == SK_ConstructorDecl
             || stmt->kind == SK_DestructorDecl || stmt->kind == SK_PropertyDecl || stmt->kind == SK_InterfaceDecl || stmt->kind == SK_EnumDecl)
             TakeLocalDecl(t, stmt);
         else {
@@ -1027,7 +1049,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         t->source = stmt->source;
         KillStmt(t, stmt);
         Check(t, stmt);
-        if (t->source >= t->reportFrom) { CheckLambdaReturnTypes(t, stmt); CheckTypeArguments(t, stmt); }
+        EachReported(t, stmt, CheckLambdaReturnTypes);
+        EachReported(t, stmt, CheckTypeArguments);
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);

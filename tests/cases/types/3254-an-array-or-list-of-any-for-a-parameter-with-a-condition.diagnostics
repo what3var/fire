@@ -1,0 +1,5 @@
+warning TC002: Cannot assign a value of type 'any[]' to parameter 'a' of 'A' of type 'T[]' ('where T is of int, is of float') without a cast - write 'a!int[]' or 'a!float[]' where the value certainly is one (line 12)
+warning TC002: Cannot assign a value of type 'any[]' to parameter 'a' of 'E' of type 'IEnumerable<T>' ('where T is of float') without a cast - write 'a!IEnumerable<float>' where the value certainly is one (line 13)
+warning TC002: Cannot assign a value of type 'List<any>' to parameter 'a' of 'E' of type 'IEnumerable<T>' ('where T is of float') without a cast - write 'copy!List<float> l' where the value certainly is one (line 15)
+warning TC002: Cannot assign a value of type 'List<any>' to parameter 'a' of 'L' of type 'List<T>' ('where T is of float') without a cast - write 'copy!List<float> l' where the value certainly is one (line 16)
+warning TC002: Cannot assign a value of type 'Dictionary<string, any>' to parameter 'a' of 'M' of type 'Dictionary<K, T>' ('where T is of float') without a cast - write a copy with the type it needs where the value certainly is one (line 17)

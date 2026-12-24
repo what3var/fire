@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - conditions checked at the call (CheckWhere), Dec 23
+# run: conformance, VM: every group of tests/cases except vm-life - extensions of interfaces, Sum/Average for numbers, Data.Group<K, T>, Dec 24
 # command: forge conformance --engine vm --list -j 2
 # env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C
-# counts: 1671 right, 3 skip
+# counts: 1692 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -832,6 +832,15 @@ native/5688-a-condition-generic-ienumerable-takes-arrays-buffers-and-strings rig
 native/5689-a-method-asks-something-of-the-type-parameter-of-its-class right
 native/5690-the-conditions-of-a-type-parameter-are-checked-at-the-call right
 native/5691-a-call-through-any-names-fewer-type-arguments right
+native/5692-the-width-and-the-unit-of-an-array-inside-a-type-argument right
+native/5693-what-goes-into-an-array-or-a-ref-parameter-of-a-type-parameter right
+native/5694-class-extends-ienumerable right
+native/5695-class-extends-an-interface-of-the-program right
+native/5696-conditions-of-an-extension-of-an-interface right
+native/5697-linq-on-every-sequence right
+native/5698-sum-and-average-ask-for-numbers right
+native/5699-the-type-arguments-a-call-infers-enums-and-generic-classes right
+native/5700-data-the-key-of-a-group-has-its-type right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right
@@ -1492,6 +1501,18 @@ types/3249-a-condition-names-a-generic-type-with-generic-or-its-type-arguments r
 types/3250-a-type-argument-against-the-condition-of-a-method-of-the-class right
 types/3251-any-for-a-type-parameter-with-a-condition-asks-for-a-cast right
 types/3252-any-for-a-type-parameter-with-a-condition-is-an-error-in-strict right
+types/3253-an-array-of-another-width-or-unit-inside-a-type-argument right
+types/3254-an-array-or-list-of-any-for-a-parameter-with-a-condition right
+types/3255-conditions-of-an-extension-of-an-interface right
+types/3256-calls-of-an-extension-of-an-interface right
+types/3257-extension-of-an-interface-a-static-method right
+types/3258-extension-of-an-interface-a-field right
+types/3259-extension-of-an-interface-an-override right
+types/3260-extension-of-an-interface-a-method-the-interface-has right
+types/3261-extension-of-an-interface-without-type-parameters right
+types/3262-sum-and-average-ask-for-numbers right
+types/3263-a-method-with-a-condition-on-a-receiver-of-any right
+types/3264-the-key-of-a-data-group-has-its-type right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

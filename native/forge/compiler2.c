@@ -448,8 +448,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_IsOfExpr: {
             FcIsOfExpr* iof = (FcIsOfExpr*)expr;
             if (iof->operand->kind == EK_IdentifierExpr && !fcDictHas(cm->sh->refs, iof->operand)) {
-                const char* tpIsOfText = TypeArgText(cm, fcTrNew(c, ((FcIdentifierExpr*)iof->operand)->name), cm->enclosingClass, NULL, 0);
-                if (tpIsOfText[0] == '$') {
+                const char* tpIsOfText = TypeArgText(cm, iof->stands ? iof->stands : fcTrNew(c, ((FcIdentifierExpr*)iof->operand)->name), cm->enclosingClass, NULL, 0);
+                if (tpIsOfText[0] == '$' || iof->stands) {
                     E_op(cm, OP_TypeParamIsOf);
                     E_u16(cm, E_str(cm, tpIsOfText));
                     E_u16(cm, E_str(cm, ResolveTypeRef(cm, iof->typeRef)));

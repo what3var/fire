@@ -161,10 +161,10 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
             const char* elem;
             while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; rank++; }
             elem = fcStrN(g->c, type, n);
-            if (fcStartsWith(elem, "int:") || fcStartsWith(elem, "float:")) {   /* (an array of numbers with a unit: the unit apart, as the VM's vmOvArray) */
+            if ((fcStartsWith(elem, "int") || fcStartsWith(elem, "float")) && strchr(elem, ':') && !strchr(elem, '<')) {   /* (an array of numbers with a unit: the unit apart, as the VM's vmOvArray) */
                 const char* colon = strchr(elem, ':');
                 const char* kind = fcStrN(g->c, elem, (size_t)(colon - elem));
-                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScoreU(%s, %s, %s, %d, NULL, %s))", v, FGOV_UndefinedScore, v, CString(g, kind), CString(g, kind), rank,
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScoreU(%s, %s, %s, %d, NULL, %s))", v, FGOV_UndefinedScore, v, CString(g, kind), CString(g, rank > 1 ? fcStrN(g->c, type, strlen(type) - 2) : kind), rank,
                     UnitC(g, UnitId(g, DemandUnit(g, colon + 1))));
             }
             if (elem[0] == '(' || strchr(elem, '<') || fcStartsWith(elem, "generic ") || streq0(elem, "class"))   /* (a lambda type, a class with type arguments, `class`: by the element type the array carries) */

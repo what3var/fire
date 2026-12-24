@@ -3161,6 +3161,7 @@ typedef struct TNum { bool isFloat, isUnsigned; int bits; /* 0: no width written
 FIRE_FN bool targNumParse(const char* t, size_t len, TNum* n) {
     size_t k;
     n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL; n->head = 0;
+    if (len > 2 && t[len - 1] == ']' && t[len - 2] == '[') return false;   /* (an array type: "int[8][]", "float:m[]") */
     if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
     else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
     else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
@@ -8903,8 +8904,8 @@ enum { FIRE_OV_NOMATCH = -1, FIRE_OV_UNTYPED = -2, FIRE_OV_UNDEF = 8, FIRE_OV_AN
     FIRE_OV_ENUM2INT = 7680, FIRE_OV_EXACT = 8000, FIRE_OV_STEP = 8, FIRE_OV_UNIT_OTHER = 1, FIRE_OV_UNIT_ANY = 2, FIRE_OV_UNIT_PLAIN = 3, FIRE_OV_LOOSE = 4, FIRE_OV_OFPARAM = 5,
     FIRE_OV_LAMBDA_COUNT = 6, FIRE_OV_LAMBDA_FITS = 1 };
 /* an array for a parameter `<elem>[]...` of rank `rank`: a typed array (a buffer) that `x is of <elem>[]` holds for - arrCastFits. `generic X`: an array of X
- * with whatever type arguments, behind the one that names them. `unit` (not 0; `elem` is then `int` or `float`, rank 1): an array of numbers of exactly
- * that unit - DECISIONS Nachtrag 22.12.2026 (5), point 4: what the checker has not proven the run time tests. */
+ * with whatever type arguments, behind the one that names them. `unit` (not 0; `elem` is then `int` or `float` with its width; of rank above 1 `plain` the
+ * type of the elements of the outermost array, "float:m[]"): an array of numbers of exactly that unit - DECISIONS Nachtrag 22.12.2026 (5), point 4: what the checker has not proven the run time tests. */
 FIRE_FN int ovArrayScoreU(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), uint32_t unit) {
     const ArrTyped* t;
     bool loose = false;
@@ -8916,6 +8917,7 @@ FIRE_FN int ovArrayScoreU(Value v, const char* elem, const char* plain, int rank
     t = arrOf(v)->typed;
     if (!t) return FIRE_OV_UNTYPED;
     if (!arrCastFits(v, elem, plain, rank, isOf, 1)) return FIRE_OV_NOMATCH;
+    if (unit && rank > 1) return (t->flags & TU_CLASS) && g_arrClasses && t->unit && arrDisplaySame(g_arrClasses[t->unit - 1].display, plain) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
     if (unit) return rank == 1 && (t->flags & TU_UNIT) && !(t->flags & (TU_ANY | TU_DIMONLY)) && unitEq(t->unit, unit) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
     /* (`generic X a[]`: an array made as one - an array of `X<int>` is another array type, arrays are invariant; its parameter's check would refuse it) */
     if (loose) return (t->flags & TU_CLASS) && g_arrClasses && t->unit && !strchr(g_arrClasses[t->unit - 1].display, '<') ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;

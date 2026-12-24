@@ -12,8 +12,8 @@ class LinqWhereEnumerator : IEnumerator<any> {
     public bool MoveNext() {
         var p = this.pred
         while (this.inner.MoveNext()) {
-            any item = this.inner.GetCurrent()
-            if (p(item) == true) { this.current = item; return true }
+            this.current = this.inner.GetCurrent()   // (into the field at once: a pair a Dictionary makes for this pass stays with the query)
+            if (p(this.current) == true) { return true }
         }
         return false
     }
@@ -92,8 +92,8 @@ class LinqTakeWhileEnumerator : IEnumerator<any> {
         if (this.done) { return false }
         var p = this.pred
         if (this.inner.MoveNext()) {
-            any item = this.inner.GetCurrent()
-            if (p(item) == true) { this.current = item; return true }
+            this.current = this.inner.GetCurrent()
+            if (p(this.current) == true) { return true }
         }
         this.done = true
         return false
@@ -190,7 +190,8 @@ class Linq {
     public static Query<T> From<T>(IEnumerable<T> source) {
         var s = source
         var query = new Query<T>(func () on s => Linq.Iter(this), source)
-        try source.TakeTo(query)   // `Linq.From(new Bag())`: a fresh argument belongs to this call - the query keeps it
+        any owned = source
+        if (!(owned is of string)) { try owned.TakeTo(query) }   // `Linq.From(new Bag())`: a fresh argument belongs to this call - the query keeps it (a string has no owner)
         return query
     }
 
@@ -320,9 +321,10 @@ class LinqOrderedEnumerator : IEnumerator<any> {
 // not go where an `IEnumerator<T>` is declared - DECISIONS Nachtrag 19.12.2026 (3)); its elements as they come, checked where they are used (`foreach`).
 class LinqTypedEnumerator<T> : IEnumerator<T> {
     generic IEnumerator inner
+    any current   // (keeps an element that was made for this pass - a pair of a Dictionary: `d.Where(p).ToList()`)
     construct(generic IEnumerator inner) { this.inner = inner; inner.TakeTo(this) }
     public bool MoveNext() { return this.inner.MoveNext() }
-    public any GetCurrent() { return this.inner.GetCurrent() }
+    public any GetCurrent() { this.current = this.inner.GetCurrent(); return this.current }
 }
 
 class Query<T> : IEnumerable<T> {
@@ -514,7 +516,8 @@ class Query<T> : IEnumerable<T> {
     }
     // [__Sum], [__Average] (docs/spec/ARRAY_EXTENSIONS.md 6): what the compiler has to know of a value computed from `T`s - the sum of integers narrower
     // than `int` is an `int` (every other `T` stays), an average is a `float` in the unit of the `T`s; the 0 of an empty sequence takes that unit.
-    [__Sum] public T Sum() {
+    // (only of numbers, whatever their width and unit: `["a", "b"].Sum()` is an error at the call - owner, 23.12.2026; `Sum(x => ...)` for the rest)
+    [__Sum] public T Sum() where T is of int, is of float, is of word {
         any s = 0   // (the type of the elements decides: the sum of floats is a float, that of metres begins with the first one)
         var first = true
         foreach (x in this) {
@@ -548,7 +551,7 @@ class Query<T> : IEnumerable<T> {
         if (!found) { throw new LinqEmptyException("The sequence contains no element") }
         return best
     }
-    [__Average] public T Average() { return this.Average(x => x) }
+    [__Average] public T Average() where T is of int, is of float, is of word { return this.Average(x => x) }
     [__Average] public R Average<R>(R lambda<T> fn) {
         any s = 0.0
         var n = 0
@@ -602,7 +605,10 @@ class OrderedQuery<T> : Query<T>, IOrderedEnumerable<T> {
     public OrderedQuery<T> ThenByDescending(any lambda<T> key) { return new OrderedQuery<T>(this.order.Then(key, true), this) }
 }
 
-class extends List<T> {
+// The operators on every sequence (docs/spec/SPEC.md 5.5.1): a List, a Dictionary (its pairs), a HashSet, a class of the program that implements
+// `IEnumerable<T>`, an array (`T` is the type of its elements, docs/spec/ARRAY_EXTENSIONS.md), a string (its characters) - and a value declared as an
+// `IEnumerable<T>`. A method a class has itself comes first (`Query<T>`, `List.Contains`).
+class extends IEnumerable<T> {
     public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
     public Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }
     public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
@@ -633,64 +639,17 @@ class extends List<T> {
     public bool All(bool lambda<T> pred) { return Linq.From(this).All(pred) }
     public defined int Count() { return Linq.From(this).Count() }
     public defined int Count(bool lambda<T> pred) { return Linq.From(this).Count(pred) }
-    [__Sum] public T Sum() { return Linq.From(this).Sum() }
+    [__Sum] public T Sum() where T is of int, is of float, is of word { return Linq.From(this).Sum(x => x) }
     [__Sum] public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
     public T Min() { return Linq.From(this).Min() }
     public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
     public T Max() { return Linq.From(this).Max() }
     public R Max<R>(R lambda<T> fn) { return Linq.From(this).Max(fn) }
-    [__Average] public T Average() { return Linq.From(this).Average() }
-    [__Average] public R Average<R>(R lambda<T> fn) { return Linq.From(this).Average(fn) }
-    public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
-    // (Contains: List has it itself)
-    public undefined ForEach(any lambda<T> fn) { return Linq.From(this).ForEach(fn) }
-    public string Join(string separator) { return Linq.From(this).Join(separator) }
-    public List<T> ToList() { return new List<T>(this.ToArray()) }
-}
-
-// Arrays (and buffers): `T` is the element type of the array the method is called on (docs/spec/ARRAY_EXTENSIONS.md).
-class extends T[] {
-    public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
-    public Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }
-    public Query<any> SelectField(lambda field<class> sel) { return Linq.From(this).SelectField(sel) }
-    public Query<any> SelectProperty(lambda property<class> sel) { return Linq.From(this).SelectProperty(sel) }
-    public Query<any> SelectMember(lambda member<class> sel) { return Linq.From(this).SelectMember(sel) }
-    public Query<any> SelectMany(any lambda<T> fn) { return Linq.From(this).SelectMany(fn) }
-    public Query<T> Take(defined int n) { return Linq.From(this).Take(n) }
-    public Query<T> Skip(defined int n) { return Linq.From(this).Skip(n) }
-    public Query<T> TakeWhile(bool lambda<T> pred) { return Linq.From(this).TakeWhile(pred) }
-    public Query<T> SkipWhile(bool lambda<T> pred) { return Linq.From(this).SkipWhile(pred) }
-    public Query<T> Concat(IEnumerable<T> other) { return Linq.From(this).Concat(other) }
-    public Query<R> Zip<U, R>(IEnumerable<U> other, R lambda<T, U> fn) { return Linq.From(this).Zip(other, fn) }
-    public OrderedQuery<T> OrderBy(any lambda<T> key) { return Linq.From(this).OrderBy(key) }
-    public OrderedQuery<T> OrderByDescending(any lambda<T> key) { return Linq.From(this).OrderByDescending(key) }
-    public OrderedQuery<T> Order() { return Linq.From(this).Order() }
-    public OrderedQuery<T> OrderDescending() { return Linq.From(this).OrderDescending() }
-    public Query<T> Reverse() { return Linq.From(this).Reverse() }
-    public Query<T> Distinct() { return Linq.From(this).Distinct() }
-    public T[] ToArray() { return Linq.From(this).ToArray() }
-    public T First() { return Linq.From(this).First() }
-    public T First(bool lambda<T> pred) { return Linq.From(this).First(pred) }
-    public T FirstOrDefault(T fallback) { return Linq.From(this).FirstOrDefault(fallback) }
-    public T FirstOrDefault(bool lambda<T> pred, T fallback) { return Linq.From(this).FirstOrDefault(pred, fallback) }
-    public T Last() { return Linq.From(this).Last() }
-    public T ElementAt(defined int index) { return Linq.From(this).ElementAt(index) }
-    public bool Any() { return Linq.From(this).Any() }
-    public bool Any(bool lambda<T> pred) { return Linq.From(this).Any(pred) }
-    public bool All(bool lambda<T> pred) { return Linq.From(this).All(pred) }
-    public defined int Count() { return Linq.From(this).Count() }
-    public defined int Count(bool lambda<T> pred) { return Linq.From(this).Count(pred) }
-    [__Sum] public T Sum() { return Linq.From(this).Sum() }
-    [__Sum] public R Sum<R>(R lambda<T> fn) { return Linq.From(this).Sum(fn) }
-    public T Min() { return Linq.From(this).Min() }
-    public R Min<R>(R lambda<T> fn) { return Linq.From(this).Min(fn) }
-    public T Max() { return Linq.From(this).Max() }
-    public R Max<R>(R lambda<T> fn) { return Linq.From(this).Max(fn) }
-    [__Average] public T Average() { return Linq.From(this).Average() }
+    [__Average] public T Average() where T is of int, is of float, is of word { return Linq.From(this).Average(x => x) }
     [__Average] public R Average<R>(R lambda<T> fn) { return Linq.From(this).Average(fn) }
     public A Aggregate<A>(A seed, A lambda<A, T> fn) { return Linq.From(this).Aggregate(seed, fn) }
     public bool Contains(T value) { return Linq.From(this).Contains(value) }
     public undefined ForEach(any lambda<T> fn) { Linq.From(this).ForEach(fn) }
     public string Join(string separator) { return Linq.From(this).Join(separator) }
-    public List<T> ToList() { return new List<T>(this) }
+    public List<T> ToList() { return Linq.From(this).ToList() }
 }

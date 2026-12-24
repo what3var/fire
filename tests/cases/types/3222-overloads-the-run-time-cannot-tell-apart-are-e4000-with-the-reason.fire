@@ -1,13 +1,13 @@
 // SPEC 5.4.3: where the run time cannot tell two full types apart the pair stays E4000, and the message says why
 class S {
-    // (the width of a number that is a type argument is known at run time since 23.12.2026: overloads - native 5682; of an array inside one it is not)
+    // (the width of a number that is a type argument is known at run time since 23.12.2026: overloads - native 5682; of an array inside one too - native 5692)
     public static string A(List<byte> l) { return "" }
     public static string A(List<int> l) { return "" }
     public static string A2(List<int[8][]> l) { return "" }
     public static string A2(List<int[]> l) { return "" }
     public static string B(int[8] n) { return "" }
     public static string B(int n) { return "" }
-    // (arrays of rank 1 carry the unit, the type arguments and the lambda type of their elements: overloads - native 5674; of rank 2 the unit is not carried)
+    // (arrays of rank 1 carry the unit, the type arguments and the lambda type of their elements: overloads - native 5674; of rank 2 the unit too - native 5692)
     public static string C(float:m a[]) { return "" }
     public static string C(float:s a[]) { return "" }
     public static string C2(float:m a[][]) { return "" }
@@ -30,4 +30,4 @@ class K2 {
     construct(int lambda<int, int> f) { }
 }
 //# types: strict
-//# name: types: E4000 with the reason - widths of single numbers and inside type arguments, units of the elements of an array of arrays
+//# name: types: E4000 with the reason - widths of single numbers; not the widths and units of the elements of arrays

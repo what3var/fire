@@ -394,8 +394,8 @@ print(Linq.Range(1, 5).Select(n => n * n).Aggregate(0, (acc, n) => acc + n))   /
 print(nums.Where((int n) => n < 3).Count())     // 2
 ```
 
-The methods an array has directly know its element type (linq declares them as `class extends T[]`, see
-[Extensions](11-extensions.md#extending-base-types)): on an `int[]` they take a `lambda<int>` and give a `Query<int>`, on a `Dog[]` a `lambda<Dog>`; a
+The methods an array has directly know its element type (linq declares them as `class extends IEnumerable<T>`, see
+[Extensions](11-extensions.md#extending-interfaces); a `List`, a `Dictionary`, a string and a class of yours have them the same way): on an `int[]` they take a `lambda<int>` and give a `Query<int>`, on a `Dog[]` a `lambda<Dog>`; a
 buffer has them too (`bytes.Where((byte b) => b > 0)`), and on an array of arrays the element is the inner array (`int grid[][]`:
 `grid.Where((int row[]) => row.length > 1)`, `int first[] = grid.First()`). An array without an element type (`any a[]`) passes `any`: its
 lambda takes `(any x)` or leaves the type away.
@@ -413,6 +413,9 @@ another `IEnumerable`.
 | result | `ToArray`, `ToList`, `First`, `FirstOrDefault`, `Last`, `ElementAt`, `ForEach` |
 | test | `Any`, `All`, `Contains`, `Count` |
 | calculate | `Sum`, `Min`, `Max`, `Average`, `Aggregate` |
+
+`Sum()` and `Average()` without a lambda are for numbers, whatever their width and unit: `["a", "b"].Sum()` is a compile error (`E4013`). Of a
+`List<any>` or a `Query<any>` they ask for the type of the elements (`TC002`, at run time an `ArgumentException`): `rows.Sum(x => x!float)`.
 
 ### Ordering
 

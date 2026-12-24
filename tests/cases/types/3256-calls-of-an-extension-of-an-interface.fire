@@ -1,0 +1,19 @@
+// SPEC 5.5.1: the methods of `class extends IFoo<T>` are type-checked once as written, their calls as those of a method of the class
+class extends IEnumerable<T> {
+    public int Num() { return this.Nope() }
+    public T Head() { foreach (x in this) { return x } return undefined }
+    public R[] Map<R>(R lambda<T> fn) { return [] }
+    public int Text() { return "x" }
+}
+class Bag : IEnumerable<int> { public IEnumerator<int> GetEnumerator() { return new List<int>().GetEnumerator() } }
+var b = new Bag()
+var l = new List<string>()
+IEnumerable<string> e = l
+string t2 = b.Head()
+bool bb = e.Head()
+e.Num(3)
+l.Map(3)
+b.Map(4)
+[1.5].Num(1)
+"abc".Head(2)
+//# name: types: calls of an extension of an interface

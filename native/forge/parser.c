@@ -833,6 +833,226 @@ static bool fcFileDeclaresType(FcList* program, int source, const char* name) {
     return false;
 }
 #define FC_EXT_TYPE_ARG_TEXT "'class extends %s<%s>': '%s' is a type - the names in '<...>' are the type parameters of '%s' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends %s<T>', it extends every %s"
+/* ---- `class extends IFoo<T>` (docs/spec/SPEC.md 5.5.1): the methods go to every class that implements the interface, `T` replaced by what the class gives it;
+ * a method of the class or of a base class with the name that takes that number of arguments wins. `IEnumerable<T>` and `IReadOnlyList<T>` are what an array
+ * and a string are too (`$array`, `$string`). ---- */
+typedef struct FcIfaceExt { FcInterfaceDecl* decl; FcList* blocks; /* FcClassExtensionDecl* */ } FcIfaceExt;
+typedef struct FcIfaceView { const char* name; FcList* args; /* FcTypeRef* */ } FcIfaceView;
+typedef struct FcIfaceMerge { FcCtx* c; FcList* names; FcDict* classes; FcDict* interfaces; FcList* exts; FcDict* done; } FcIfaceMerge;
+static FcList* ExtensionMembersAgain(FcCtx* c, const FcClassExtensionDecl* e);
+static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* types);
+static FcTypeRef* fcTypeRefClone(FcCtx* c, const FcTypeRef* t);
+static const char* IfaceBaseName(FcIfaceMerge* m, const FcTypeRef* t) {
+    if (t->typeArgs && t->typeArgs->count > 0) {
+        FcTypeRef mangled = *t;
+        const char* name;
+        mangled.baseName = fcFmt(m->c, "%s`%d", t->baseName, t->typeArgs->count);
+        name = ResolveBaseName(m->c, &mangled, m->names);
+        if (fcNameIn(m->names, name)) return name;
+    }
+    return ResolveBaseName(m->c, t, m->names);
+}
+static FcTypeRef* IfaceSubst(FcCtx* c, const FcTypeRef* t, FcList* typeParams, FcList* args) {
+    FcTypeRef* r = fcTypeRefClone(c, t);
+    if (typeParams && args) {   /* (a field declaration around the type: what the walk of the members replaces) */
+        FcList* one = fcListNew(c);
+        FcList* names = ExtTypeParamNames(c, typeParams);
+        if (names->count > args->count) names->count = args->count;
+        fcListAdd(c, one, FC_NEW(c, FcFieldDecl, .h = {SK_FieldDecl, 0, 0}, .type = r, .name = "", .arrayRanks = fcListNew(c)));
+        fcSubstTypeParams(c, one, names, args);
+    }
+    return r;
+}
+/* the interfaces a list of bases names, with their bases: the nearest first, each once */
+static FcList* IfaceViews(FcIfaceMerge* m, FcList* baseRefs) {
+    FcList* views = fcListNew(m->c);
+    int at, i, k;
+    for (at = -1; at < views->count; at++) {
+        FcIfaceView* v = at < 0 ? NULL : (FcIfaceView*)views->items[at];
+        FcInterfaceDecl* id = v ? (FcInterfaceDecl*)fcDictGet(m->interfaces, v->name) : NULL;
+        FcList* refs = v ? id->baseRefs : baseRefs;
+        if (!refs) continue;
+        for (i = 0; i < refs->count; i++) {
+            const FcTypeRef* ref = (const FcTypeRef*)refs->items[i];
+            const char* name = IfaceBaseName(m, ref);
+            FcIfaceView* next;
+            bool have = false;
+            if (!fcDictHas(m->interfaces, name) || fcDictHas(m->classes, name)) continue;
+            for (k = 0; k < views->count; k++) if (streq(((FcIfaceView*)views->items[k])->name, name)) have = true;
+            if (have) continue;
+            next = (FcIfaceView*)fcAlloc(m->c, sizeof *next);
+            next->name = name;
+            next->args = fcListNew(m->c);
+            if (ref->typeArgs) for (k = 0; k < ref->typeArgs->count; k++) fcListAdd(m->c, next->args, v ? IfaceSubst(m->c, (const FcTypeRef*)ref->typeArgs->items[k], id->typeParams, v->args) : fcTypeRefClone(m->c, (const FcTypeRef*)ref->typeArgs->items[k]));
+            fcListAdd(m->c, views, next);
+        }
+    }
+    return views;
+}
+static void ParamRange(const FcList* params, int* least, int* most) {
+    int i;
+    *most = params->count;
+    for (*least = 0, i = 0; i < params->count; i++) if (((FcLambdaParam*)params->items[i])->defaultValue == NULL) (*least)++;
+}
+static bool SameCall(const char* aName, const FcList* a, const char* bName, const FcList* b) {
+    int al, am, bl, bm;
+    if (!streq(aName, bName)) return false;
+    ParamRange(a, &al, &am); ParamRange(b, &bl, &bm);
+    return al <= bm && bl <= am;
+}
+static FcClassDecl* IfaceBaseClass(FcIfaceMerge* m, const FcClassDecl* cd) {
+    int i;
+    if (cd->baseRefs)
+        for (i = 0; i < cd->baseRefs->count; i++) {
+            FcClassDecl* b = (FcClassDecl*)fcDictGet(m->classes, IfaceBaseName(m, (const FcTypeRef*)cd->baseRefs->items[i]));
+            if (b) return b;
+        }
+    return NULL;
+}
+/* the methods of the extension `x` for `cd`, whose view of the interface has the type arguments `args` */
+static void IfaceAdd(FcIfaceMerge* m, FcClassDecl* cd, const FcIfaceExt* x, FcList* args) {
+    FcCtx* c = m->c;
+    FcList* members = fcListCopy(c, cd->members);
+    int i, k, j, d;
+    for (i = 0; i < x->blocks->count; i++) {
+        const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+        FcList* again = ExtensionMembersAgain(c, e);
+        if (e->typeParams && args) fcSubstTypeParams(c, again, e->typeParams, args);
+        for (k = 0; k < again->count; k++) {
+            FcMethodDecl* md = (FcMethodDecl*)again->items[k];
+            const FcClassDecl* own = cd;
+            bool hidden = false;
+            for (d = 0; own && !hidden && d < 64; d++, own = IfaceBaseClass(m, own))
+                for (j = 0; j < own->members->count && !hidden; j++) {
+                    const FcStmt* s = (const FcStmt*)own->members->items[j];
+                    if (s->kind == SK_MethodDecl && SameCall(((const FcMethodDecl*)s)->name, ((const FcMethodDecl*)s)->params, md->name, md->params)) hidden = true;
+                }
+            if (hidden) continue;
+            md->ofInterface = true;
+            fcListAdd(c, members, md);
+        }
+    }
+    cd->members = members;
+}
+static void IfaceMergeClass(FcIfaceMerge* m, FcClassDecl* cd, int depth) {
+    FcClassDecl* base;
+    FcList* views;
+    int i, k;
+    if (depth > 64 || !fcSetAdd(m->done, cd->name)) return;
+    if ((base = IfaceBaseClass(m, cd)) != NULL) IfaceMergeClass(m, base, depth + 1);
+    if (!cd->baseRefs) return;
+    views = IfaceViews(m, cd->baseRefs);
+    for (i = 0; i < views->count; i++) {
+        const FcIfaceView* v = (const FcIfaceView*)views->items[i];
+        for (k = 0; k < m->exts->count; k++) if (streq(((FcIfaceExt*)m->exts->items[k])->decl->name, v->name)) IfaceAdd(m, cd, (FcIfaceExt*)m->exts->items[k], v->args);
+    }
+}
+static FcTypeRef* IfaceNamed(FcCtx* c, const char* name) { return FC_NEW(c, FcTypeRef, .baseName = name, .bitWidth = FC_NULL_INT); }
+static void IfaceValidate(FcCtx* c, const FcIfaceExt* x, FcList* views, FcDict* interfaces) {
+    int i, k, j, q;
+    for (i = 0; i < x->blocks->count; i++) {
+        const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+        for (k = 0; k < e->members->count; k++) {
+            const FcStmt* s = (const FcStmt*)e->members->items[k];
+            const char* name = s->kind == SK_MethodDecl ? ((const FcMethodDecl*)s)->name : NULL;
+            const char* what = name == NULL ? "an extension of an interface may only contain methods" : ((const FcMethodDecl*)s)->isStatic ? fcFmt(c, "static method '%s' is not allowed - an extension of an interface consists of instance methods only", name)
+                : fcStartsWith(name, "operator") || streq(name, "GetIndex") || streq(name, "SetIndex") ? "an extension of an interface cannot overload operators" : ((const FcMethodDecl*)s)->isOverride
+                ? fcFmt(c, "'%s' cannot be 'override' - a method of an extension of an interface replaces nothing, a method of the class itself comes first", name) : NULL;
+            for (j = -1; !what && j < views->count; j++) {
+                const FcInterfaceDecl* id = j < 0 ? x->decl : (const FcInterfaceDecl*)fcDictGet(interfaces, ((const FcIfaceView*)views->items[j])->name);
+                for (q = 0; id && !what && q < id->methods->count; q++) {
+                    const FcInterfaceMethodSig* sig = (const FcInterfaceMethodSig*)id->methods->items[q];
+                    if (SameCall(sig->name, sig->params, name, ((const FcMethodDecl*)s)->params)) what = fcFmt(c, "the interface '%s' declares '%s' with this number of arguments itself", id->name, name);
+                }
+            }
+            if (what) { c->err.source = s->source; fcThrow(c, FC_ERR_PARSE, s->line, 1, NULL, fcFmt(c, "'class extends %s': %s.", e->targetRef->baseName, what)); }
+        }
+    }
+}
+static FcList* MergeInterfaceExtensions(FcCtx* c, FcList* program, FcList* exts, FcList* names) {
+    FcIfaceMerge m;
+    FcList* result = fcListNew(c);
+    int i, k;
+    m.c = c; m.names = names; m.exts = exts; m.done = fcDictNew(c, FC_KEY_STR);
+    m.classes = fcDictNew(c, FC_KEY_STR); m.interfaces = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < program->count; i++) {
+        FcStmt* s = (FcStmt*)program->items[i];
+        if (s->kind == SK_ClassDecl) { s = (FcStmt*)fcNodeDup(c, s, sizeof(FcClassDecl)); fcDictPut(m.classes, ((FcClassDecl*)s)->name, s); }
+        else if (s->kind == SK_InterfaceDecl) fcDictPut(m.interfaces, ((FcInterfaceDecl*)s)->name, s);
+        fcListAdd(c, result, s);
+    }
+    for (k = 0; k < exts->count; k++) {
+        FcIfaceExt* x = (FcIfaceExt*)exts->items[k];
+        FcList* own = fcListNew(c);
+        fcListAdd(c, own, IfaceNamed(c, x->decl->name));
+        IfaceValidate(c, x, IfaceViews(&m, own), m.interfaces);
+    }
+    for (i = 0; i < result->count; i++) if (((FcStmt*)result->items[i])->kind == SK_ClassDecl) IfaceMergeClass(&m, (FcClassDecl*)result->items[i], 0);
+    /* what a value of the kind is a view of: the more derived one first */
+    for (i = 0; i < 2; i++) {
+        const char* kind = i == 0 ? "$array" : "$string";
+        FcClassDecl* cd = NULL;
+        FcList* args = fcListNew(c);
+        int v;
+        for (v = 0; v < 2; v++)
+            for (k = 0; k < exts->count; k++) {
+                FcIfaceExt* x = (FcIfaceExt*)exts->items[k];
+                if (!streq(x->decl->name, v == 0 ? "IReadOnlyList" : "IEnumerable")) continue;
+                if (!cd && (cd = (FcClassDecl*)fcDictGet(m.classes, kind)) == NULL) {
+                    FcList* typeParams = NULL;
+                    if (i == 0) {
+                        FcTypeParam* tp = (FcTypeParam*)fcAlloc(c, sizeof *tp);
+                        tp->name = "T"; tp->constraintGroups = fcListNew(c);
+                        typeParams = fcListNew(c);
+                        fcListAdd(c, typeParams, tp);
+                    }
+                    cd = FC_NEW(c, FcClassDecl, .h = ((FcStmt*)x->blocks->items[0])[0], .name = kind, .members = fcListNew(c), .typeParams = typeParams);
+                    cd->h.kind = SK_ClassDecl;
+                    fcListAdd(c, result, cd);
+                }
+                if (args->count == 0) fcListAdd(c, args, IfaceNamed(c, i == 0 ? ((FcTypeParam*)cd->typeParams->items[0])->name : "char"));
+                IfaceAdd(&m, cd, x, args);
+            }
+    }
+    for (k = 0; k < exts->count; k++) {
+        const FcIfaceExt* x = (const FcIfaceExt*)exts->items[k];
+        const FcStmt* first = (const FcStmt*)x->blocks->items[0];
+        FcList* members = fcListNew(c);
+        for (i = 0; i < x->blocks->count; i++) {
+            const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+            int q;
+            if (e->typeParams) fcRenameTypeParams(c, e->members, e->typeParams, ExtTypeParamNames(c, x->decl->typeParams));
+            for (q = 0; q < e->members->count; q++) fcListAdd(c, members, e->members->items[q]);
+        }
+        fcListAdd(c, result, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->source, first->line}, .name = fcFmt(c, "$%s", x->decl->name), .members = members, .typeParams = x->decl->typeParams,
+            .ofInterface = true));
+    }
+    return result;
+}
+
+/* how an extension names the type parameters of what it extends (`typeParams` of `cd` or `id`; type arguments are required, DECISIONS Nachtrag 21.12.2026 (6)
+ * point 5): as many as there are, and none of them a type of the file */
+static void CheckExtTypeParams(FcCtx* c, FcList* program, const FcClassExtensionDecl* e, const char* name, FcList* typeParams, const char* kind) {
+    int have = typeParams ? typeParams->count : 0, written = e->typeParams ? e->typeParams->count : 0, m;
+    const char* plain = strchr(name, '`') ? fcStrN(c, name, (size_t)(strchr(name, '`') - name)) : name;
+    if (have > 0 && written == 0) {
+        FcBuf b = {0};
+        int q;
+        for (q = 0; q < have; q++) { if (q) fcBufStr(&b, ", "); fcBufStr(&b, ((FcTypeParam*)typeParams->items[q])->name); }
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s': '%s' is a generic %s - the extension names its type parameters: 'class extends %s<%s>'",
+            e->targetRef->baseName, plain, kind, e->targetRef->baseName, fcBufDone(c, &b)));
+    }
+    if (have == 0 && written > 0)
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' is not generic, so the extension names no type parameters", e->targetRef->baseName, plain));
+    if (have != written)
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' has %d type parameter(s), the extension names %d", e->targetRef->baseName, plain, have, written));
+    /* (no concrete type arguments: `class extends List<Dog>` of a class, an interface or an enum of the same file names no type
+     * parameter - as `class extends Dog[]` above; a name of another file may be one, a program with a class `T` beside linq's) */
+    for (m = 0; m < written; m++)
+        if (fcFileDeclaresType(program, e->h.source, (const char*)e->typeParams->items[m]))
+            fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, FC_EXT_TYPE_ARG_TEXT, e->targetRef->baseName, (const char*)e->typeParams->items[m],
+                (const char*)e->typeParams->items[m], plain, e->targetRef->baseName, plain));
+}
 static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* extensions = fcListNew(c);
     FcList* baseTypeNames = fcListNew(c);
@@ -841,6 +1061,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* result;
     FcList* knownNames = fcListNew(c);
     FcList* extendedNames = fcListNew(c);
+    FcList* interfaceExts = fcListNew(c);
     int i, k, m;
     for (i = 0; i < program->count; i++) {
         FcStmt* s = (FcStmt*)program->items[i];
@@ -895,6 +1116,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     }
     if (extensions->count == 0) return rest;
     for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_ClassDecl) fcListAdd(c, knownNames, (void*)((FcClassDecl*)rest->items[i])->name);
+    for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_InterfaceDecl) fcListAdd(c, knownNames, (void*)((FcInterfaceDecl*)rest->items[i])->name);
     result = fcListNew(c);
     for (i = 0; i < rest->count; i++) {
         FcStmt* s = (FcStmt*)rest->items[i];
@@ -904,27 +1126,8 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             for (k = 0; k < extensions->count; k++) {
                 FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
                 if (streq(ExtensionTarget(c, e, knownNames), cd->name)) {
-                    int have = cd->typeParams ? cd->typeParams->count : 0, written = e->typeParams ? e->typeParams->count : 0;
-                    const char* plain = strchr(cd->name, '`') ? fcStrN(c, cd->name, (size_t)(strchr(cd->name, '`') - cd->name)) : cd->name;
-                    /* (type arguments are required, DECISIONS Nachtrag 21.12.2026 (6) point 5: the extension of a generic class names its type
-                     * parameters - as many as the class has) */
-                    if (have > 0 && written == 0) {
-                        FcBuf b = {0};
-                        int q;
-                        for (q = 0; q < have; q++) { if (q) fcBufStr(&b, ", "); fcBufStr(&b, ((FcTypeParam*)cd->typeParams->items[q])->name); }
-                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s': '%s' is a generic class - the extension names its type parameters: 'class extends %s<%s>'",
-                            e->targetRef->baseName, plain, e->targetRef->baseName, fcBufDone(c, &b)));
-                    }
-                    if (have == 0 && written > 0)
-                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' is not generic, so the extension names no type parameters", e->targetRef->baseName, plain));
-                    if (have != written)
-                        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' has %d type parameter(s), the extension names %d", e->targetRef->baseName, plain, have, written));
-                    /* (no concrete type arguments: `class extends List<Dog>` of a class, an interface or an enum of the same file names no type
-                     * parameter - as `class extends Dog[]` above; a name of another file may be one, a program with a class `T` beside linq's) */
-                    for (m = 0; m < written; m++)
-                        if (fcFileDeclaresType(program, e->h.source, (const char*)e->typeParams->items[m]))
-                            fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, FC_EXT_TYPE_ARG_TEXT, e->targetRef->baseName, (const char*)e->typeParams->items[m],
-                                (const char*)e->typeParams->items[m], plain, e->targetRef->baseName, plain));
+                    int have = cd->typeParams ? cd->typeParams->count : 0;
+                    CheckExtTypeParams(c, program, e, cd->name, cd->typeParams, "class");
                     if (have > 0) {
                         FcList* from = e->typeParams;   /* (names) */
                         FcList* to = ExtTypeParamNames(c, cd->typeParams);
@@ -946,6 +1149,18 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             fcListAdd(c, result, cd);
             continue;
         }
+        if (s->kind == SK_InterfaceDecl) {
+            FcInterfaceDecl* id = (FcInterfaceDecl*)s;
+            FcIfaceExt* x = NULL;
+            for (k = 0; k < extensions->count; k++) {
+                FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
+                if (fcNameIn(extendedNames, id->name) || !streq(ExtensionTarget(c, e, knownNames), id->name)) continue;
+                CheckExtTypeParams(c, program, e, id->name, id->typeParams, "interface");
+                if (!x) { x = (FcIfaceExt*)fcAlloc(c, sizeof *x); x->decl = id; x->blocks = fcListNew(c); fcListAdd(c, interfaceExts, x); }
+                fcListAdd(c, x->blocks, e);
+            }
+            if (x) fcListAdd(c, extendedNames, (void*)id->name);
+        }
         fcListAdd(c, result, s);
     }
     for (k = 0; k < extensions->count; k++) {
@@ -954,7 +1169,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
-    return result;
+    return interfaceExts->count > 0 ? MergeInterfaceExtensions(c, result, interfaceExts, knownNames) : result;
 }
 
 static void FlattenInto(FcCtx* c, FcList* program, FcList* result) {
@@ -3231,6 +3446,26 @@ static void ValidateBaseTypeExtensionMember(FcParser* p, const char* typeName, F
     }
 }
 
+static void ParseExtensionMembers(FcParser* p, FcList* members) {
+    int i;
+    while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
+        FcList* m;
+        if (TryParseWarn(p)) continue;
+        m = ParseClassMember(p);
+        for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
+    }
+}
+/* the members of the block once more, as nodes of their own (FcClassExtensionDecl.again) */
+static FcList* ExtensionMembersAgain(FcCtx* c, const FcClassExtensionDecl* e) {
+    FcList* members = fcListNew(c);
+    FcParser* p = (FcParser*)fcNodeDup(c, e->again, sizeof *p);
+    p->cleanups = NULL; p->cleanupCount = p->cleanupCap = 0;
+    p->withVarStack = fcListNew(c); p->enumDecls = fcListNew(c); p->hoistedInlineC = fcListNew(c); p->captureUses = fcListNew(c); p->braceArrayTokens = fcListNew(c);
+    p->patterns = fcListNew(c); p->pendingStmts = fcListNew(c);
+    ParseExtensionMembers(p, members);
+    return members;
+}
+
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     bool isBaseType;
     const char* targetName;
@@ -3239,7 +3474,8 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     FcList* extTypeParams = NULL;
     const char* elementParam = NULL;
     const char* savedExtension;
-    int i;
+    FcParser* again = NULL;
+    int i, first = 0;
     Expect(p, TT_Extends, "Expected 'extends'");
     isBaseType = IsTypeKeywordAt(p, 0) && Peek(p)->type != TT_Class && Peek(p)->type != TT_Undefined;
     targetName = isBaseType ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected the name of the class to extend")->lexeme;
@@ -3279,11 +3515,18 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     p->extensionClassName = targetName;
     p->ownerTypeParams = elementParam ? L1(p, (void*)elementParam) : extTypeParams;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
-    while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
-        FcList* m;
-        if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
-        for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
+    if (!isBaseType && elementParam == NULL) {   /* (it may be an interface's: MergeInterfaceExtensions reads the block again) */
+        again = (FcParser*)fcNodeDup(C_, p, sizeof *p);
+        first = p->pos;
+    }
+    ParseExtensionMembers(p, members);
+    if (again) {
+        int n = p->pos - first;
+        again->tokens = (FcToken*)fcAlloc(C_, sizeof(FcToken) * (size_t)(n + 2));
+        memcpy(again->tokens, p->tokens + first, sizeof(FcToken) * (size_t)(n + 1));   /* (with the '}') */
+        again->tokens[n + 1] = again->tokens[n];
+        again->tokens[n + 1].type = TT_Eof;
+        again->count = n + 2; again->pos = 0;
     }
     pPopCleanup(p);
     p->extensionClassName = savedExtension;
@@ -3292,7 +3535,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     if (isBaseType || IsExtendable(targetName))
         for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
     return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members,
-        .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam);
+        .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam, .again = again);
 }
 
 static FcStmt* ParseNamespaceDecl(FcParser* p) {

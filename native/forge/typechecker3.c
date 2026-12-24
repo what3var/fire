@@ -705,6 +705,11 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
             for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
+        if (InterfaceExtensionMethods(t, ic, name, argc, NULL)->count > 0) return;
+        if (sigs->count == 0) {
+            FcList* ext = InterfaceExtensionMethods(t, ic, name, -1, NULL);
+            for (i = 0; i < ext->count; i++) fcListAdd(TC_, sigs, FC_NEW(TC_, FcInterfaceMethodSig, .name = name, .params = ((FcMethodDecl*)ext->items[i])->params));
+        }
         if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
@@ -984,7 +989,7 @@ static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name) {
         FcInterfaceDecl* d = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
         for (k = 0; k < d->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)d->methods->items[k])->name, name)) return true;
     }
-    return false;
+    return ic->count > 0 && InterfaceExtensionMethods(t, ic, name, -1, NULL)->count > 0;
 }
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver) {
     FcList* closure;
@@ -1768,7 +1773,8 @@ static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg
         const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
         FcList* actual = NULL;
         int i;
-        if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
+        if (arg->kind == STK_String && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)ST_CHAR); }
+        else if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
         for (i = 0; i < type->typeArgs->count && i < actual->count; i++) Bind(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
@@ -2148,6 +2154,13 @@ static FcList* ArrayExtensionCandidates(FcTC* t, const FcST* target, const char*
     }
     return candidates;
 }
+/* the methods `name` a string has from extensions of interfaces alone (NULL: none, or `class extends string` has one too) */
+static FcList* InterfaceMethodsOfString(FcTC* t, const FcST* target, const char* name, int argc) {
+    FcList* l = ExtensionCandidates(t, target, name, argc);
+    int i;
+    for (i = 0; i < l->count; i++) if (!((FcCand*)l->items[i])->method->ofInterface) return NULL;
+    return l->count > 0 ? l : NULL;
+}
 /* The parameter of the single extension method an argument is checked against (DECISIONS Nachtrag 14.12.2026 (3)): only an argument whose type is
  * known (`any` stays the run time's), not a lambda or an array literal inferred without the parameter's type, not a generic or a lambda parameter */
 static FcLambdaParam* ExtensionCheckedParam(FcTC* t, FcMethodDecl* m, int i, const FcST* arg, FcExpr* ae) {
@@ -2509,8 +2522,8 @@ static void CheckWhere(FcTC* t, FcList* typeParams, FcList* refs, const char* of
 static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map) {
     void* found;
     int i;
-    if (t->source < t->reportFrom || map == NULL) return;
-    if (method->typeParams)
+    if (t->source < t->reportFrom || (map == NULL && !(method->ofInterface && method->receiverWhere))) return;
+    if (method->typeParams && map != NULL)
         for (i = 0; i < method->typeParams->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[i];
             const FcTypeRef* ref = c->typeArgs && i < c->typeArgs->count ? (const FcTypeRef*)c->typeArgs->items[i] : NULL;
@@ -2522,7 +2535,20 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         for (i = 0; i < method->receiverWhere->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->receiverWhere->items[i];
             FcClassDecl* owner;
-            if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
+            if (tp->stands) found = (void*)DeclaredOrDynamic(t, tp->stands, 0, map);
+            else if (!fcDictTry(map, tp->name, &found)) continue;
+            /* (a `List<any>`, an `any[]`: an `any` is cast, as where it is an argument - CheckWhereAnyArguments; not a type parameter of the code around) */
+            if (stIsDynamic((const FcST*)found) && ((const FcST*)found)->typeParam == NULL && tp->constraintGroups->count > 0) {
+                const FcExpr* on = c->callee->kind == EK_MemberExpr ? ((const FcMemberExpr*)c->callee)->target : NULL;
+                FcList* first = ((FcTypeConstraintGroup*)tp->constraintGroups->items[0])->constraints;
+                const FcTypeRef* by = first->count > 0 ? ((const FcTypeConstraint*)first->items[0])->type : NULL;
+                FcBuf cast = {0};
+                if (on == NULL || on->kind == EK_ArrayLiteralExpr || on->kind == EK_ThisExpr || !WhereOnce(t, c)) continue;
+                if (by && by->typeArgs == NULL && by->arrayRank == 0) { fcBufStr(&cast, ", 'x!"); WhereRefText(&cast, by); fcBufStr(&cast, "'"); }
+                Report(t, TC_ArgumentCode, TF(t, "'%s' is a method 'where %s %s', and '%s' is 'any' here - cast the elements%s, or declare their type", method->name, tp->name, WhereText(t, tp), tp->name, fcBufDone(TC_, &cast)), c->h.line);
+                continue;
+            }
+            if (WhereMet(t, tp, (const FcST*)found, NULL, map, WM_Element) || !WhereOnce(t, c)) continue;
             owner = (FcClassDecl*)fcDictGet(t->classes, "$array");
             if (owner && fcListHasPtr(owner->members, method))
                 ReportError(t, TC_WhereCode, TF(t, "'%s' is a method of arrays 'where %s %s' - the element type '%s' of this array does not satisfy it", method->name, tp->name, WhereText(t, tp),
@@ -2553,6 +2579,24 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
     }
     return r;
 }
+/* The elements of `arg` for a parameter type that uses `name` are `any`: an `any[]` for a `T[]`, a `List<any>` for a `List<T>` or an `IEnumerable<T>` */
+static bool WhereAnyInside(FcTC* t, const FcTypeRef* whole, const char* name, const FcST* arg) {
+    int i, rank = whole->arrayRank;
+    if (streq0(whole->baseName, name) && rank > 0) {
+        for (; rank > 0 && arg != NULL && arg->kind == STK_Array; rank--) arg = arg->element;
+        return rank == 0 && arg != NULL && RelDeclaredAny(arg);
+    }
+    if (rank > 0 || whole->typeArgs == NULL) return false;
+    if (arg->kind == STK_Array) return whole->typeArgs->count == 1 && streq0(((const FcTypeRef*)whole->typeArgs->items[0])->baseName, name) && ((const FcTypeRef*)whole->typeArgs->items[0])->arrayRank == 0
+        && arg->element != NULL && RelDeclaredAny(arg->element);
+    if (arg->kind != STK_Class || arg->cls == NULL) return false;
+    if ((arg = AsBase(t, arg, NameOf(t, whole))) == NULL || arg->args == NULL) return false;
+    for (i = 0; i < whole->typeArgs->count && i < arg->args->count; i++) {
+        const FcTypeRef* a = (const FcTypeRef*)whole->typeArgs->items[i];
+        if (streq0(a->baseName, name) && a->arrayRank == 0 && a->lambdaSignature == NULL && RelDeclaredAny((const FcST*)arg->args->items[i])) return true;
+    }
+    return false;
+}
 /* (the arguments for the check of the declared types: one reported here is not reported there again) */
 static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map, FcList* params, FcList* args) {
     FcList* rest = args;
@@ -2562,19 +2606,20 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
         const FcLambdaParam* p = (const FcLambdaParam*)params->items[i];
         const FcST* arg = (const FcST*)args->items[i];
         const FcExpr* ae = (const FcExpr*)c->args->items[i];
-        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || !IsDynamicValue(arg)) continue;
+        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || (!IsDynamicValue(arg) && arg->kind != STK_Array && arg->kind != STK_Class)) continue;
         for (k = 0; k < method->typeParams->count; k++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[k];
             const char* name = ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : "x";
             FcBuf casts = {0};
             FcBuf shown = {0};
             FcTypeRef* whole;
-            bool uses = false;
+            bool uses = false, inside;
             if (tp->constraintGroups->count == 0) continue;
             whole = fcTrCopy(TC_, p->type);
             whole->arrayRank += p->arrayRanks->count;
             WhereCastRef(t, whole, tp->name, whole, &uses);
-            if (!uses) continue;
+            inside = !IsDynamicValue(arg);
+            if (!uses || (inside && (ae->kind == EK_ArrayLiteralExpr || !WhereAnyInside(t, whole, tp->name, arg)))) continue;
             for (g = 0; g < tp->constraintGroups->count; g++) {
                 FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
                 FcTypeRef* by = NULL;
@@ -2606,15 +2651,26 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
                     if (names) named = false;
                 }
                 if (!named) continue;
+                /* (a `List<any>` is no `List<float>` and no cast makes one of it: a copy does) */
+                if (inside && arg->kind == STK_Class) {
+                    FcTypeRef* list;
+                    if (!streq0(PlainName(t, arg->cls), "List") || whole->typeArgs == NULL || whole->typeArgs->count != 1) continue;
+                    list = fcTrCopy(TC_, whole);
+                    list->baseName = "List";
+                    fcBufFmt(&casts, "%s'copy!", casts.len ? " or " : "");
+                    WhereRefText(&casts, WhereCastRef(t, list, tp->name, by, &uses));
+                    fcBufFmt(&casts, " %s'", name);
+                    continue;
+                }
                 fcBufFmt(&casts, "%s'%s!", casts.len ? " or " : "", name);
                 WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
                 fcBufChar(&casts, '\'');
             }
             WhereRefText(&shown, whole);
             Report(t, TC_ArgumentCode, TF(t, "Cannot assign %s to parameter '%s' of '%s' of type '%s' ('where %s %s') without a cast - write %s where the value certainly is one",
-                arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
-                casts.len ? fcBufDone(TC_, &casts) : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
-            {
+                inside ? TF(t, "a value of type '%s'", S_(t, arg)) : arg->declaredAny ? "a value of type 'any'" : "a value whose type is not known here ('any')", p->name, method->name, fcBufDone(TC_, &shown), tp->name, WhereText(t, tp),
+                casts.len ? fcBufDone(TC_, &casts) : inside ? "a copy with the type it needs" : TF(t, "a cast to its type ('%s!...')", name)), ae->line);
+            if (!inside) {
                 FcST* quiet = stCopy(TC_, arg);
                 quiet->silent = true;
                 if (rest == args) rest = fcListCopy(TC_, args);
@@ -2704,7 +2760,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
         if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return builtin; }
-        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
+        /* (a string has the methods of `class extends IEnumerable<T>` with `char` for T: checked like the call of a method of an array) */
+        if (!staticCall && target->kind == STK_String && (candidates = InterfaceMethodsOfString(t, target, m->name, c->args->count)) != NULL) virtualCall = false;
+        else if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
             FcList* inferred = fcListNew(TC_);
             for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
             ExtensionNoOverloadFits(t, target, m->name, inferred, c->args, c->h.line);

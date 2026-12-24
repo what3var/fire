@@ -80,7 +80,38 @@ Rules for base types:
 - `byte` is an `int` at run time: extend `int`. A buffer (`byte b[]`, `word w[]`) has the methods of `class extends T[]` too, with `T` = `byte`
   or `word`.
 - The methods of strings and characters of the standard library (`ToUpper`, `Split`, ...) are such extensions themselves, and `#import "linq"` adds
-  its queries to arrays the same way.
+  its queries by extending `IEnumerable<T>` (below).
+
+## Extending interfaces
+
+`class extends IEnumerable<T>` gives a method to everything that implements the interface: a `List`, a `Dictionary`, a `HashSet`, an array, a string,
+your own classes - and to a variable declared as the interface.
+
+```fire
+class extends IEnumerable<T> {
+    public T Middle() {
+        var all = new List<T>()
+        foreach (x in this) { all.Add(x) }
+        return all[all.Count / 2]
+    }
+}
+
+class Countdown : IEnumerable<int> {
+    List<int> left = new List<int>()
+    construct(int from) { for (int i = from; i > 0; i--) { this.left.Add(i) } }
+    public IEnumerator<int> GetEnumerator() { return this.left.GetEnumerator() }
+}
+
+print([1, 5, 9].Middle())           // 5
+print("abc".Middle())               // b
+print(new Countdown(3).Middle())    // 2
+```
+
+- `T` is what the class gives for it: `int` for a `Countdown`, `char` for a string, `KeyValuePair<K, V>` for a `Dictionary<K, V>`.
+- Interfaces of your program work the same way: `class extends IShape { public bool IsBigger(IShape o) { return this.Area() > o.Area() } }`. The
+  methods use what the interface declares (and other extension methods of it).
+- Only instance methods are allowed. A method the class has itself (same name, same number of arguments) comes first; no `override` is needed.
+- The operators of [linq](19-standard-library.md) are such a block: `#import "linq"` and every sequence has `Where`, `Select`, `OrderBy`, ...
 
 ## When to use it
 

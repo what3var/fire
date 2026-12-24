@@ -871,6 +871,8 @@ static void TypePendingVar(FcTC* t, FcIdentifierExpr* id, const FcST* value) {
     }
 }
 
+/* a member of `class extends X` in another file than the class (a node the compiler makes has the source 0 or that of the class) */
+static bool IsForeignMember(const FcStmt* member, int source) { return member->source > 0 && member->source != source; }
 static void CheckClass(FcTC* t, FcClassDecl* decl) {
     FcClassDecl* previousClass = t->cls;
     bool hasCtor = false;
@@ -1013,14 +1015,15 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
             bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
             const char* what = isOperator ? TF(t, "The operator '%s'", OperatorText(t, m->name)) : TF(t, "The method '%s'", m->name);
             FcClassDecl* replaced = NULL;
+            bool fromInterface = false;   /* (a method the base class has from `class extends IFoo<T>`: a method of a class itself comes first, no 'override') */
             for (b = 0; b < bases->count && !replaced; b++) {
                 FcClassDecl* bc = (FcClassDecl*)bases->items[b];
                 for (k = 0; k < bc->members->count && !replaced; k++) {
                     FcStmt* bm = (FcStmt*)bc->members->items[k];
-                    if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) replaced = bc;
+                    if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) { replaced = bc; fromInterface = ((FcMethodDecl*)bm)->ofInterface; }
                 }
             }
-            if (replaced && !m->isOverride)
+            if (replaced && !m->isOverride && !fromInterface)
                 Report(t, TC_MissingOverrideCode, TF(t, "%s of '%s' replaces the one of its base class '%s' - mark it 'override' (%soverride %s%s(%s))", what, plain, PlainName(t, replaced->name),
                     m->access == ACC_Public ? "" : TF(t, "%s ", AccessText(m->access)),
                     m->returnType && !fcTrIsInferred(m->returnType) ? TF(t, "%s ", TypeText(t, m->returnType)) : "",
@@ -1187,10 +1190,13 @@ static void ReportNoReturnType(FcTC* t, const char* method, int line) {
 static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST* returnType, FcTypeRef* returnTypeRef, const char* what);
 
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
-    int i, k;
+    int i, k, source = t->source;
     (void)ownerName;
     for (i = 0; i < members->count; i++) {
         FcStmt* member = (FcStmt*)members->items[i];
+        t->source = source;
+        if (IsForeignMember(member, source)) t->source = member->source;   /* (`class extends List<T>`: checked as the file that says it is) */
+        if (member->kind == SK_MethodDecl && ((FcMethodDecl*)member)->ofInterface) t->source = 0;   /* (checked where it is written, in `$IFoo`) */
         switch (member->kind) {
             case SK_FieldDecl: {
                 FcFieldDecl* f = (FcFieldDecl*)member;
@@ -1276,6 +1282,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
             default: break;
         }
     }
+    t->source = source;
 }
 
 static void CheckParametersTyped(FcTC* t, FcList* parameters, const char* owner, int line) {

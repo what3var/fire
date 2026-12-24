@@ -1,0 +1,35 @@
+// SPEC 5.5.1: `class extends IEnumerable<T>` - every class that implements the interface, a List, a Dictionary, a HashSet, an array and a string have the method,
+// a value declared as the interface too; a method of the class itself comes first
+class extends IEnumerable<T> {
+    public defined int Num() { var n = 0; foreach (x in this) { n = n + 1 } return n }
+    public T Head() { foreach (x in this) { return x } return undefined }
+    public R[] Map<R>(R lambda<T> fn) { var l = new List<R>(); foreach (x in this) { l.Add(fn(x)) } return l.ToArray2() }
+}
+class extends List<T> { public T[] ToArray2() { T r[] = new T[this.Count]; for (var i = 0; i < this.Count; i++) { r[i] = this[i] } return r } }
+class Bag : IEnumerable<int> {
+    List<int> items
+    construct() { this.items = new List<int>(); this.items.Add(4); this.items.Add(5); this.items.Add(6) }
+    public IEnumerator<int> GetEnumerator() { return this.items.GetEnumerator() }
+}
+class Sub : Bag { public override defined int Num() { return 99 } }
+var l = new List<string>()
+l.Add("a"); l.Add("bb")
+IEnumerable<string> e = l
+print($"{l.Num()} {l.Head()} {e.Num()} {e.Head()}")
+print($"{[1.5, 2.5].Head()} {"xyz".Num()} {"xyz".Head()}")
+var d = new Dictionary<string, int>()
+d["k"] = 7
+print($"{d.Num()} {d.Head().Key} {d.Head().Value}")
+var b = new Bag()
+int h = b.Head()
+print($"{b.Num()} {h} {new Sub().Num()} {new Sub().Head()}")
+Bag c = new Sub()
+print($"{c.Num()}")
+foreach (s in b.Map(x => "n" + x)) { print($"{s}") }
+foreach (s in e.Map(x => x + "!")) { print($"{s}") }
+var hs = new HashSet<int>()
+hs.Add(3)
+print($"{hs.Num()}")
+class Own : Bag { public string Head() { return "own" } }
+print(new Own().Head())
+//# name: class extends an interface: IEnumerable<T>

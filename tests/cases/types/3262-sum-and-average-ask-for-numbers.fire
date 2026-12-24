@@ -1,0 +1,24 @@
+// linq's Sum() and Average() without a lambda are for numbers (E4013); a List<any> or an any[] asks for a cast (TC002)
+#import "linq"
+class P { public int X; construct(int x) { this.X = x } }
+int[8] a[] = [1, 2]; byte b[] = [1, 2]; float:m fm[] = [1m, 2m]; float[32] f3[] = [1.5]; word w[] = [1, 2]
+print(a.Sum()); print(b.Sum()); print(fm.Sum()); print(f3.Average()); print(w.Sum()); print([1km, 2km].Average())
+int m[] : m = [1m, 2m]; print(m.Sum())
+int mm[] = [1, 2]; print(mm.Sum())
+any d[] = [1, 2.5]; print(d.Sum()); print(d.Average()); var la = new List<any>(); la.Add(1); 
+var ps = [new P(1), new P(4)]
+print(ps.SelectField(p => p.X).Sum()); print(ps.Select(p => p.X).Sum()); print(ps.Sum(p => p.X)); print(ps.Select((any p) => p.X).Average())
+var dd = new Dictionary<string, int>(); dd["a"] = 4; print(dd.Values.Sum()); print(dd.Sum(p => p.Value))
+IEnumerable<int> ei = a; print(ei.Sum())
+any none[] = []; print(none.Sum()); print([].Sum())
+print(["a", "b"].Sum())
+print(ps.Sum())
+print(Linq.From(["a"]).Average())
+print("ab".Sum())
+print(dd.Sum())
+print([true].Average())
+print(dd.Keys.Sum())
+IEnumerable<string> es = ["a"]
+print(es.Sum())
+print([[1], [2]].Sum())
+//# name: types: linq Sum() and Average() ask for numbers

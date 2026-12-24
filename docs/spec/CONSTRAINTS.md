@@ -13,5 +13,7 @@ What is left is small, and nothing of it is planned:
 - **`where B is of A` with an `A` only a value shows.** `f.Two(dog, cat)` through `any` passes: the `Dog` value may have been meant as an `Animal`, and then
   the `Cat` fits. An `A` that a `List<A>`, an `A a[]` or a written type argument shows is compared.
 - **The width of a single number.** A value does not carry it: `is of int[8]` for a `T x` that came as `any` asks whether the number fits 8 bits.
-- **An array of `any`, a raw list.** `any a[]` for a `T v[]` with a condition compiles without a cast; the run time looks at each element of the array.
-  A raw list (`List<any>`) for a `List<T>` with a condition compiles too and is refused at run time, whatever is in it: its type argument is `any`.
+- **A `ref` parameter is asked at run time only.** `ref T x` with a condition: the run time looks at what it refers to; a variable of type `any` for it is no
+  `TC002`, because a cast is no variable. Built on the same day after the list above was written: this check, the check that a `T v[]` parameter gets an array
+  of its type argument (`f.Total<float>(["Ann"])` through `any`), and `TC002` for an `any[]` or a `List<any>` where the elements have a condition - a cast for
+  the array (`a!float[]`), a copy for the list (`copy!List<float> l`: no cast makes one of a `List<any>`).

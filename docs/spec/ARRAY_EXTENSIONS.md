@@ -27,6 +27,9 @@ decided. The owner asked for it on 21.12.2026
 - **Not built here:** section 5. Overloads by the element type (`F(int[])` beside `F(string[])`) came with
   [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md) (22.12.2026, SPEC 5.4.3).
 
+- **Since 23 December 2026** linq has no `class extends T[]` of its own any more: one `class extends IEnumerable<T>` (SPEC 5.5.2) gives its methods
+  to arrays, strings, Lists and every other sequence. A width is kept: `T` is `int[8]` for an `int[8] a[]`.
+
 ## 1. The problem
 
 An extension of arrays is written `class extends array { ... }` today (SPEC 5.5.1). It applies to every array, but it cannot name the element

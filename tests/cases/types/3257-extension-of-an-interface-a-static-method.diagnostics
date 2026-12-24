@@ -1,0 +1,1 @@
+error E3000: 'class extends IEnumerable': static method 'A' is not allowed - an extension of an interface consists of instance methods only. (line 2)

@@ -1,0 +1,10 @@
+// Data.Group<K, T>: the key has the type the lambda of GroupBy gives
+#import "data.memory"
+#import "data"
+[Table "orders"]
+class Order { [Key] public int id; public string customer; public bool paid; construct() { } }
+var db = new Data.Connection("memory:")
+foreach (g in db.From<Order>().GroupBy(o => o.paid).ToList()) { int[8] n[] = g.Key }
+bool wrong = db.From<Order>().GroupBy(o => o.customer).ToList()[0].Key
+List<bool> keys = db.From<Order>().GroupBy(o => o.customer).Select(g => g.Key)
+//# name: types: the key of a Data.Group

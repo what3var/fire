@@ -1,3 +1,4 @@
+warning TC002: 'Total' is a method 'where T is of float', and 'T' is 'any' here - cast the elements, 'x!float', or declare their type (line 19)
 error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 7)
 error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 8)
 error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 9)

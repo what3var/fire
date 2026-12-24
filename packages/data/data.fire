@@ -1840,7 +1840,7 @@ namespace Data {
 
         // Groups of the objects by a key (`o => o.customerId`, `o => o.status`): Select on the groups (`g => new Total(g.Key, g.Count(), g.Sum(o => o.total))`)
         // runs as GROUP BY in the database; Having and OrderBy on the groups as well.
-        public Data.Grouping<T> GroupBy(lambda expression<T> key) { return new Data.Grouping<T>(this, take key) }
+        public Data.Grouping<K, T> GroupBy<K>(K lambda expression<T> key) { return new Data.Grouping<K, T>(this, take key) }
 
         // Pairs of objects of two tables by a condition (`Join<Customer>((o, c) => o.customerId == c.id)`): Where, OrderBy and Select on both, ToList as pairs.
         public Data.Joined<T, U> Join<U>(lambda expression<T, U> condition) { return new Data.Joined<T, U>(this, take condition, Type.Of<U>().Name, false) }
@@ -1927,12 +1927,12 @@ namespace Data {
         }
     }
 
-    /// <summary>A group of objects (Data.Query.GroupBy): its key and its objects - the aggregates run in the database in a Select of the groups, or here
+    /// <summary>A group of objects (Data.Query.GroupBy): its key (`K`, the type the lambda of GroupBy gives) and its objects - the aggregates run in the database in a Select of the groups, or here
     /// on the objects when the groups are read as they are.</summary>
-    class Group<T> {
-        public any Key
+    class Group<K, T> {
+        public K Key
         public List<T> Items
-        construct(any key) {
+        construct(K key) {
             this.Key = try take key
             this.Items = new List<T>()
         }
@@ -1975,7 +1975,7 @@ namespace Data {
 
     /// <summary>The groups of a query (Data.Query.GroupBy): Having and OrderBy on the groups, Select of what each group gives (GROUP BY in the database),
     /// or ToList: the groups with their objects.</summary>
-    class Grouping<T> {
+    class Grouping<K, T> {
         Data.Query<T> query
         LambdaExpression key
         List<LambdaExpression> havings
@@ -1989,22 +1989,22 @@ namespace Data {
             this.descending = new List<bool>()
         }
         // Only the groups for which the condition holds (`g => g.Count() > 2`): HAVING.
-        public Data.Grouping<T> Having(lambda expression<Data.Group<T>> condition) {
+        public Data.Grouping<K, T> Having(lambda expression<Data.Group<K, T>> condition) {
             this.havings.Add(take condition)
             return this
         }
-        public Data.Grouping<T> OrderBy(lambda expression<Data.Group<T>> key) {
+        public Data.Grouping<K, T> OrderBy(lambda expression<Data.Group<K, T>> key) {
             this.orders.Add(take key)
             this.descending.Add(false)
             return this
         }
-        Data.Grouping<T> OrderByDescending(lambda expression<Data.Group<T>> key) {
+        Data.Grouping<K, T> OrderByDescending(lambda expression<Data.Group<K, T>> key) {
             this.orders.Add(take key)
             this.descending.Add(true)
             return this
         }
         // What each group gives: `g => new Total(g.Key, g.Count(), g.Sum(o => o.total))`, `g => g.Key`.
-        public List<R> Select<R>(R lambda expression<Data.Group<T>> projection) {
+        public List<R> Select<R>(R lambda expression<Data.Group<K, T>> projection) {
             LambdaExpression e = projection
             var out = new List<R>()
             generic List rows = undefined
@@ -2013,7 +2013,7 @@ namespace Data {
                 for (var i = 0; i < rows.Count; i++) { out.Add(rows[i]) }
                 return out
             }
-            List<Data.Group<T>> groups = this.ToList()
+            List<Data.Group<K, T>> groups = this.ToList()
             for (var i = 0; i < groups.Count; i++) { out.Add(e.Invoke(groups[i])) }
             return out
         }
@@ -2062,8 +2062,8 @@ namespace Data {
             return Data.Projection.Run(db, e.Body, parts, q.Text + tail, Data.Connection.ArrayOf(args), this.query.TypeName)
         }
         // The groups with their objects (read here: every object of the query, then grouped by the key's value).
-        public List<Data.Group<T>> ToList() {
-            var groups = new List<Data.Group<T>>()
+        public List<Data.Group<K, T>> ToList() {
+            var groups = new List<Data.Group<K, T>>()
             var keys = new List<any>()
             List<T> all = this.query.ToList()
             for (var i = 0; i < all.Count; i++) {
@@ -2072,10 +2072,10 @@ namespace Data {
                 int at = keys.IndexOf(text)
                 if (at < 0) {
                     keys.Add(text)
-                    groups.Add(new Data.Group<T>(k))
+                    groups.Add(new Data.Group<K, T>(k))
                     at = groups.Count - 1
                 }
-                Data.Group<T> g = groups[at]
+                Data.Group<K, T> g = groups[at]
                 g.Items.Add(all[i])
             }
             var kept = new List<any>()
@@ -2088,7 +2088,7 @@ namespace Data {
                 if (ok) { kept.Add(groups[i]) }
             }
             generic List sorted = Data.InProgram.Sorted(kept, this.orders, this.descending, false)
-            var result = new List<Data.Group<T>>()
+            var result = new List<Data.Group<K, T>>()
             for (var i = 0; i < sorted.Count; i++) { result.Add(sorted[i]) }
             return result
         }

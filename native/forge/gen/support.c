@@ -230,6 +230,7 @@ typedef struct FgTNum { bool isFloat, isUnsigned; int bits; const char* demand; 
 static bool fgTNumParse(const char* t, size_t len, FgTNum* n) {
     size_t k;
     n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL;
+    if (len > 2 && t[len - 1] == ']' && t[len - 2] == '[') return false;   /* (an array type: "int[8][]", "float:m[]") */
     if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
     else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
     else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
@@ -338,6 +339,7 @@ static const char* fgDisplayOf(FcCtx* c, const char* typeArg) {
     const char* kind;
     if (fcStartsWith(typeArg, "in:")) return fcFmt(c, "in %s", typeArg + 3);
     if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", fgNumberHead(c, typeArg), strchr(typeArg, ':') + 1);
+    if (fcStartsWith(typeArg, "int") || fcStartsWith(typeArg, "float")) { const char* colon = strchr(typeArg, ':'); if (colon && !strchr(typeArg, '<')) return typeArg; }   /* ("float:kg.m[]": the dot is the unit's) */
     return fcPlainName(c, typeArg);
 }
 static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") ? atoi(name + 7) : -1; }

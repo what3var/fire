@@ -868,6 +868,11 @@ Ziel-Ausdruck zustande kam). Ownership-seitig unbedenklich: `var __with0__
 Ownership-Änderung - das Verlassen des with-Blocks gibt nur die temporäre
 Variable frei, nicht das Objekt selbst.
 
+**Erweiterungen von Interfaces** (`class extends IFoo<T> { ... }`, SPEC 5.5.2; 23.12.2026) löst derselbe Merge-Pass auf (parser.c
+`MergeInterfaceExtensions`): der Block wird für jede Klasse, die das Interface selbst nennt, noch einmal aus seinen Tokens gelesen, mit dem Typargument der
+Klasse für `T` (`$array`, `$string` bei `IEnumerable`/`IReadOnlyList`). Dazu steht er einmal, wie geschrieben, in einer Klasse `$IFoo`: dort wird er
+geprüft, und dort finden Typprüfer und Editor ihn für einen Wert vom Typ des Interfaces; Code entsteht aus ihr nicht.
+
 **Extension-Klassen** (`class extends Name { ... }`): ebenfalls komplett
 VOR dem Resolven/Kompilieren aufgelöst, diesmal aber nicht im Parser für
 EIN Statement, sondern als eigener Merge-Pass über das GANZE Programm
@@ -1709,7 +1714,7 @@ ist nicht numerisch“). Der Compiler emittiert jetzt vor dem `Return` je umgebe
 
 **`#import "linq"`** (`fire.Standard.LinqPrelude`, reiner fire-Quelltext wie die UI-Bibliothek, keine DLL): `Linq.From(quelle)`/`Linq.Range`/`Linq.Repeat` liefern eine `Query` (eine Fabrik-Lambda, die je Durchlauf einen frischen
 Enumerator liefert - nutzt selbst Captures); träge Operatoren `Where/Select/SelectMany/Take/Skip/TakeWhile/SkipWhile/Concat/Zip` als Enumerator-Klassen, eifrig `OrderBy/OrderByDescending` (stabiler Mergesort)/`Reverse/Distinct`,
-Abschluss `ToList/ToArray/First/FirstOrDefault/Last/ElementAt/Any/All/Count/Sum/Min/Max/Average/Aggregate/Contains/ForEach/Join` (Überladung nach Parameteranzahl). `List` bekommt dieselben Operatoren über `class extends List`
+Abschluss `ToList/ToArray/First/FirstOrDefault/Last/ElementAt/Any/All/Count/Sum/Min/Max/Average/Aggregate/Contains/ForEach/Join` (Überladung nach Parameteranzahl). Listen, Arrays, Strings und alle anderen Klassen mit `IEnumerable<T>` bekommen dieselben Operatoren über `class extends IEnumerable<T>` (seit 23.12.2026, vorher `class extends List`)
 (aus einer Tabelle erzeugt). Arrays: `Linq.From(array).…` (Arrays sind nicht erweiterbar). Leere Folgen: `LinqEmptyException`.
 
 Tests: Suite-Block "Lambda-Captures und LINQ" (Kurzsyntax, Capture-Semantik, Verdecken, Globals, Zuweisungsfehler, Objekte, `return` im `foreach`, LINQ in vier Gruppen) und der angepasste Resolver-Test.
@@ -2128,9 +2133,10 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   `OverloadHint` vor `New` und `TypeArray` mit elemType 14; Stufe 5 (`DefinedArrays`, 23.12.2026) `TypeArray` vom Rang 1 mit der Art der Stelle
   über dem Rang (Abschnitt 2, `TypeArray` - eine ältere VM läse die Bits als Rang); Stufe 7 (`TypeArgWidths`, 23.12.2026) die Breite einer
   Zahl im Text eines Typarguments: `byte`, `int[16]`, `int[u16]`, `float[32]`, mit Einheit dahinter `int[16]:m` (`SetTypeArgs`, `New`, die
-  Typtexte von `is of` und der Parameter; bis dahin stand dort die Art allein, `List<byte>` war `List<int>`). Die Elemente eines Arrays in
-  einem Typargument tragen weiter keine Breite (`int[]`). Eine ältere VM läse `int[16]` als unbekannten Typnamen. Stufe 8 (`Conditions`, 23.12.2026): `CheckWhere`
-  (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Der Prelude hat solche Parameter
+  Typtexte von `is of` und der Parameter; bis dahin stand dort die Art allein, `List<byte>` war `List<int>`). Eine ältere VM läse `int[16]` als unbekannten Typnamen. Stufe 8 (`Conditions`, 23.12.2026): `CheckWhere`
+  (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Stufe 9 (`TypeArgArrays`, 23.12.2026): die Zahlen
+  eines Arrays in einem Typargument mit Breite und Einheit (`int[8][]`, `float:m[]`; bis dahin stand dort `int[]`, mit Einheit nichts) und die Einheit in der
+  Probe `A...` eines Arrays von Arrays. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).

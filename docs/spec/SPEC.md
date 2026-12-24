@@ -1361,8 +1361,8 @@ parameter takes an array without an element type and no other (5.1: an `int[]` i
 
 **What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('int' next to
 'int[8]'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
-`float` next to `float[32]`; a value carries no width), the width of the numbers of an array inside a type argument (`List<int[8][]>` next to
-`List<int[]>`), and the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`).
+`float` next to `float[32]`; a value carries no width). The width of the numbers of an array inside a type argument (`List<int[8][]>` next to
+`List<int[]>`) and the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`) are told apart since 23.12.2026.
 
 **A number as a type argument keeps its width and its unit at run time** (since 23.12.2026): a `List<byte>` is no `List<int>`, a
 `List<int[16]>` no `List<int[8]>`, a `List<float[32]:m>` no `List<float:m>` - for `is of`, for a cast, for a parameter and for the choice of
@@ -1493,7 +1493,7 @@ prelude: combined) program, otherwise it is an error –
 an extension cannot create a new class. Several `class extends
 Name` blocks for the same name are all merged. This allows
 e.g. your own additional methods for `List` from the standard library without having to
-touch its source code yourself. **A generic class is extended with names for its type parameters**
+touch its source code yourself. An interface can be extended too (5.5.2). **A generic class is extended with names for its type parameters**
 (since 21 December 2026, type arguments are required, 5.8): `class extends List<T> { public T Last() { return this[this.Count - 1] } }`.
 The names are the extension's own - `class extends List<E>` is the same extension -, as many as the class has;
 inside the block they stand for the type parameters of the class. `class extends List { ... }` is an error that shows the
@@ -1549,11 +1549,10 @@ array e.g. the LINQ operators (`#import "linq"`):
   passing it to a parameter `int a[]` does (in place: `var a = [1, 2]; a.Where(...)` makes `a` the `int[]` its static type says, 2.3 "typed
   arrays"). So the `T` at run time is the `T` the type checker bound, also for an array literal that no declaration has typed yet.
 - **At run time** (a receiver only known as `any`, the checks of a `lambda<T>` parameter, `new List<T>()` inside the method) `T` is the element type
-  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (a width is not kept: an `int[8] a[]` gives `int`, like a `byte` type
-  argument), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
+  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (with their width and unit: `int[8]` for an `int[8] a[]`), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
   `List<int>[]`), a lambda type by the number of its parameters (what an array of lambdas checks), `int` for a byte buffer and `word` for a
   buffer of words - and for an array of arrays the type of the inner arrays (`int[]` for an `int[][]`, `Dog[][]` for a `Dog[][][]`, `byte[]` for
-  an array of buffers; a width or a unit of the innermost numbers is not kept: an `int[8][][]` gives `int[]`). An array that carries no element
+  an array of buffers; with the width and the unit of the innermost numbers: an `int[8][][]` gives `int[8][]`, a `float:m[][]` `float:m[]`). An array that carries no element
   type (`any a[]`, a literal no declaration has typed) gives none: a `lambda<T>` parameter is not checked there (the lambda checks what it is
   called with) and `new List<T>()` is a `List<any>`. VM and native agree (`native/5652`, `5653`).
 - **Buffers** have the methods too (`bytes.Where((byte b) => b > 0)`).
@@ -1563,8 +1562,42 @@ array e.g. the LINQ operators (`#import "linq"`):
   an error that names the new form. 
 - **A method of the block can restrict `T`** (since 23 December 2026) with a `where` clause of its own, beside those of its type parameters:
   `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
-  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. On an `any[]` and on a receiver
-  known only as `any` nothing is checked. The condition takes no part in the choice of an overload.
+  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. An `any[]` (a `List<any>` for a method of `List<T>` too)
+  asks for a cast, as an argument `any` does: `TC002`, a warning in lax mode; a receiver known only as `any` is checked at run time, an array without
+  an element type by its elements. The condition takes no part in the choice of an overload.
+
+### 5.5.2 Extending interfaces (`class extends IEnumerable<T>`)
+
+```
+class extends IEnumerable<T> {
+    public defined int Size() { var n = 0; foreach (x in this) { n++ } return n }
+    public T Head() { foreach (x in this) { return x } return undefined }
+}
+class Bag : IEnumerable<int> { ... }
+
+int h = new Bag().Head()          // T is int
+print([1.5, 2.5].Size())          // an array, a List, a Dictionary (T: its pairs), a HashSet, a string (T: char) ...
+IEnumerable<string> e = names
+print(e.Head())                   // ... and a value declared as the interface
+```
+
+Since 23 December 2026 the name may be an **interface**, of the standard library or of the program. Every class that implements it - by itself,
+through an interface that extends it or through its base class - gets the methods, and a value whose type is the interface has them. An array
+and a string are an `IReadOnlyList<T>` and an `IEnumerable<T>` (3.4), so extensions of these two are for them too. linq is one block of this kind.
+
+- **The names in `<...>` are the interface's type parameters** as the block calls them, as many as it has (`class extends IShape { ... }` for an
+  interface without any). In a class `T` is what the class gives for it: `int` in `class Bag : IEnumerable<int>`, `KeyValuePair<K, V>` in a
+  Dictionary. Inside the block `this` is a value of the interface: the methods use what the interface, the interfaces it extends and their
+  extensions have; another member is `TC008`.
+- **Only instance methods**: no field, property, constructor, operator or `static` method, no `override`, and none that the interface declares itself.
+- **A method of the class itself comes first.** Where a class (or a base class) has a method of the name that takes the same number of arguments, it
+  has that one and not the extension's, also for a value declared as the interface: `List.Contains`, `Query<T>.Where`. A class that derives from
+  one with the extension's method replaces it by a method of its own without `override`. An overload with another number of arguments is added
+  beside the class's own. Extensions of `IReadOnlyList<T>` come before those of `IEnumerable<T>`. The class does not have to implement a method
+  of the block, and two extensions of one interface with the same method are a duplicate definition as in a class.
+- **A condition on `T`** (`public float Total() where T is of float`, below 5.8) is checked with the type the class gives: `E4013` at the call, an
+  `ArgumentException` at run time through `any`.
+- The code of the block is part of every class that has the methods (a native program keeps the ones it calls). It is type-checked once, as written.
 
 The prelude methods for `string` and `char` (8.12) are exactly such extensions. A method of your own
 with the same name and the same number of parameters as an existing one is - as with any class -
@@ -1651,11 +1684,13 @@ together with those of the class. It takes no part in the choice of an overload 
 
 **`any` and the conditions** (since 23 December 2026). A value of type `any` for a parameter whose type uses a type parameter with conditions asks
 for a cast, as an `int` parameter does: `Feed(a)` with `any a` and `Feed<T>(T x) where T is of Animal` is `TC002` - a warning in lax mode, an error
-in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). A `T` without
+in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). An `any[]` and a
+`List<any>` whose elements have a condition ask for it too: `arr!Animal[]`, and for the list a copy (`copy!List<Animal> l`; no cast makes one of a `List<any>`). A `T` without
 a condition takes `any` as before, and a method call on an `any` receiver needs no cast. What was not proven that way the **run time checks at the
 call**, for every form of a condition: `'Total' asks 'where T is of float' - here 'T' is 'string'.` is an `ArgumentException`. What `T` is it takes from
 the type arguments of the call or of the receiver, else from the arguments: a value, the element type of an array (of one without an element type,
-each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition). `undefined` passes. Not
+each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition), for a `ref` parameter from what it
+refers to. `undefined` passes. Not
 checked: `where B is of A` where the only trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no argument
 shows, one that shows only in a lambda type or deeper inside a type argument (`List<List<T>>`).
 
@@ -1760,7 +1795,8 @@ are both a `Box`); the native backend additionally makes **specialised copies** 
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
 (the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
-written at the call: `M.Pick<Dog>(x)`.
+written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word` and a class with type arguments
+of its own (`List<int>`; since 23 December 2026) - not yet an array and a lambda type.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
@@ -2738,8 +2774,9 @@ is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that al
 int too: an array of more than 32767 elements is made with a computed size, and its `length` reads cut (a constant `40000` is
 already `-25536`). `#if int16` sees the width as for `int32`.
 
-**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): a type argument names no width, so an array of a width (`int[8] a[]`) is an
-`IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]`; the width of its elements stays with the array (8.4.2). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
+**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): an array of a width (`int[8] a[]`) is an
+`IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]` (and an `IEnumerable<int[8]>`); the width of its elements stays with the array (8.4.2). Deeper inside
+nothing widens: an `int[8][][]` is an `IEnumerable<int[8][]>`, no `IEnumerable<int[]>`, a `List<int[8][]>` no `List<int[]>` (5.4.3). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
 argument is an `int` there).
 
 ### 8.3 Pointers & `unsafe`
@@ -2921,7 +2958,7 @@ n `undefined` elements and is an array of Dog from the start, also where no decl
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
-assignment. Generic code does the same by the type argument: `T items[]` and `new T[n]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
+assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and (since 23 December 2026) a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.

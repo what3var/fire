@@ -1,0 +1,17 @@
+class Bag : IEnumerable<int> { public IEnumerator<int> GetEnumerator() { return new List<int>().GetEnumerator() } }
+class extends IEnumerable<T> {
+    /// The first one.
+    public T Leading() { foreach (x in this) { return x }; return undefined }
+    T LeadHidden() { return undefined }
+}
+var bag = new Bag()
+IEnumerable<int> seq = bag
+var list = new List<int>()
+string text = "abc"
+int xs[] = [1, 2]
+bag.Lea
+seq.Lea
+list.Lea
+text.Lea
+xs.Lea
+print(bag.Leading())

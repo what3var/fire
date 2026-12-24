@@ -1,3 +1,4 @@
+warning TC002: 'Total' is a method 'where T is of float', and 'T' is 'any' here - cast the elements, 'x!float', or declare their type (line 23)
 error E4013: 'Total' is a method of arrays 'where T is of float' - the element type 'string' of this array does not satisfy it (line 14)
 error E4013: 'Total' is a method of arrays 'where T is of float' - the element type 'int' of this array does not satisfy it (line 16)
 error E4013: 'Total' is a method of arrays 'where T is of float' - the element type 'string' of this array does not satisfy it (line 17)

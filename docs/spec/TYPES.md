@@ -184,8 +184,8 @@ array of objects is an entry of `g_arrClasses` (`ArrTyped.unit`, `TU_CLASS`) - f
 display `List<int>`, the check `objFitsTArgs`/`vmObjFitsTText` beside the class), for a lambda type `lambda/N`, and for an array of arrays an entry of its own keyed
 `[<element code>]<text of the inner entry>` (display `int[]`, `Dog[][]`, `byte[]`; the check `arrOfFits`: an inner array that is typed has exactly that element type - arrays are
 invariant -, one without a type becomes one when every element fits, as a declaration types a literal; `arrBufFits` for buffers). `TypeArray` with a rank above 1 types the inner
-arrays as before and then each level outwards (`vmTypeArrayCode`, the generator's `TypeArrayOuter`); no opcode and no file format changed. A width, a unit or `defined` of the
-innermost numbers is checked on the innermost arrays as before and is no part of the outer entries. The type argument an element is (`T` of `class extends T[]`, of `T items[]`, of
+arrays as before and then each level outwards (`vmTypeArrayCode`, the generator's `TypeArrayOuter`); no opcode and no file format changed. The width and the unit of the innermost numbers are part of the entry
+(`int[8][]`, `float:m[]`: `ArrClass.display`), a unit `: any` as written; `defined` is checked on the innermost arrays and is no part of the outer entries. The type argument an element is (`T` of `class extends T[]`, of `T items[]`, of
 an `IEnumerable<T>`) is the text the compiler writes for the same type as a type argument (`TypeArgText`: `int[]`, `Dog[][]`, `List<int>`, `lambda/1`; the VM `g_vmArrTArg`, the
 generator `ArrKeyTArgText`), so a `List<int[]>`, a `Box<int lambda<int>>` and a `Dictionary<string, int[]>` check what goes in (`vmHoldsArrayText`, `HoldsExpr`) - before, a type
 argument that was an array or a lambda type was not known at run time. The table of the VM holds 256 entries (64 before).
