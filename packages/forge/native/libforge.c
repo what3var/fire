@@ -41210,7 +41210,6 @@ static int DispatchResultType(FgGen* g, const char* name, int argc) {
             FcProto* method = (FcProto*)methods->items[k];
             FgFunc* target;
             int type;
-            if (method->isStatic && !FG_OVERLOADED(cls->rc, name, argc)) continue;
             if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) return TypeUnknown;
             type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
@@ -42836,14 +42835,12 @@ static void RegisterTargets(FgGen* g) {
             for (k = 0; k < classes->count; k++) {
                 FgClassInfo* cls = (FgClassInfo*)classes->items[k];
                 FcList* methods = MethodsFor(g, cls->rc, d->name, d->argc);
-                bool overloaded = false;
                 int m;
                 const char* args;
-                if (methods->count > 1) for (m = 0; m < methods->count; m++) if (!((FcProto*)methods->items[m])->isStatic) overloaded = true;
                 for (m = 0; m < methods->count; m++) {
                     FcProto* method = (FcProto*)methods->items[m];
                     if (!method->isStatic) { GetFunc(g, method, FK_Method, 0); DefaultArgsPre(g, method, d->argc, "self", "list", &args); }
-                    else if (overloaded) { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
+                    else { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
                 }
             }
             extensions = ExtensionMethods(g, d->name, d->argc);
@@ -43055,7 +43052,7 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyWriting = true;
             } else {
                 FcProto* m = FG_FIND(cls->rc, name, argc).proto;
-                if (m && !m->isStatic) { if (m->readsOnly) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
+                if (m) { if (m->readsOnly || m->isStatic) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
             }
         }
         if (reading->count == 0) notReading = "";
@@ -43170,6 +43167,7 @@ static const char* fgDispCallImpl(FgDispatchCtx* d, const char* target, FcProto*
     const char* defaults;
     const char* pre = DefaultArgsPre(g, proto, d->argc, "self", "list", &defaults);
     const char* access = fgDispAccessCheck(d, proto, sample, extension, declaringOverload);
+    if (!extension && proto->isStatic) return *access ? fcFmt(g->c, "{ %s%s }", access, fgDispStaticImpl(d, proto)) : fgDispStaticImpl(d, proto);
     return !*pre ? fcFmt(g->c, "{ %sreturn %s(self%s); }", access, target, fgDispArgsFor(d, proto))
         : fcFmt(g->c, "{ %s%sreturn %s(self%s%s); }", access, pre, target, fgDispArgsFor(d, proto), defaults);
 }
@@ -43193,13 +43191,9 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
         FgCands* set;
-        bool anyInstance = false;
-        if (FG_OVERLOADED(cls->rc, name, argc)) {
-            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
-            for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyInstance = true;
-        }
-        if (anyInstance) {
+        if (FG_OVERLOADED(cls->rc, name, argc)) {   /* (a static method is reached through an object too, as in the VM: `o.Of(1)`) */
             FgDispGroup* group = NULL;
+            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
             for (k = 0; k < overloaded->count; k++) {
                 FgDispGroup* o = (FgDispGroup*)overloaded->items[k];
                 int m;
@@ -43211,7 +43205,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcListAdd(g->c, group->classes, cls);
         } else {
             FcProto* method = FG_FIND(cls->rc, name, argc).proto;
-            if (method && !method->isStatic) {
+            if (method) {
                 FgFunc* f = (FgFunc*)fcDictGet(g->funcByProto, method);
                 FcList* ids = (FcList*)fcDictGet(byFunc, f);
                 if (!ids) { ids = fcListNew(g->c); fcDictPut(byFunc, f, ids); }
@@ -54946,7 +54940,7 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         const char* nargs;
         if (FG_OVERLOADED(c->rc, method, argc)) continue;
         namedFound = FG_FIND(c->rc, method, argc);
-        if (!namedFound.proto || namedFound.proto->isStatic) continue;
+        if (!namedFound.proto) continue;
         if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
             fcBufFmt(&line, "case %d: %s = accessDenied(%s); break; ", c->id, S(slot), CString(g, fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", method, namedFound.declaring->name, DescribeAccess(namedFound.access))));
             continue;
@@ -54954,13 +54948,14 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         if (!xNamedCallArgs(x, namedFound.proto, d - argc, argc, methodNames, nmask, S(slot), &npre, &nargs)) continue;
         {
             const char* clear = ClearCallTArgs(namedFound.proto);
-            const char* name = GetFunc(g, namedFound.proto, FK_Method, 0)->name;
-            fcBufFmt(&line, "case %d: { %s%s%s = %s(%s%s); break; } ", c->id, npre, clear, S(slot), name, S(slot), nargs);
+            const char* name = GetFunc(g, namedFound.proto, namedFound.proto->isStatic ? FK_Static : FK_Method, 0)->name;
+            if (namedFound.proto->isStatic) while (*nargs == ',' || *nargs == ' ') nargs++;
+            fcBufFmt(&line, "case %d: { %s%s%s = %s(%s%s); break; } ", c->id, npre, clear, S(slot), name, namedFound.proto->isStatic ? "" : S(slot), nargs);
         }
     }
     for (i = 0; i < classes->count && !anyProto; i++) {
         FcProto* p = FG_FIND(((FgClassInfo*)classes->items[i])->rc, method, argc).proto;
-        if (p && !p->isStatic) anyProto = p;
+        if (p) anyProto = p;
     }
     noFit = CString(g, anyProto ? NamedMismatch(g, anyProto, argc, methodNames) : fcFmt(g->c, "Named arguments do not fit '%s'.", method));
     notObject = CString(g, fcFmt(g->c, "Named arguments are not possible for the built-in method '%s'.", method));
@@ -58052,16 +58047,7 @@ static int RequiredArgs(const FcProto* p) {
 
 /* Does the dispatcher of `name(argc)` have a case for the class (the same test as Dispatcher)? */
 static bool HasCase(FgGen* g, const FcRtClass* rc, const char* name, int argc) {
-    if (FG_OVERLOADED(rc, name, argc)) {
-        FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc);
-        int i;
-        for (i = 0; i < set->count; i++) if (!set->protos[i]->isStatic) return true;
-        return false;
-    }
-    {
-        FcProto* p = FG_FIND(rc, name, argc).proto;
-        return p && !p->isStatic;
-    }
+    return FG_OVERLOADED(rc, name, argc) || FG_FIND(rc, name, argc).proto;
 }
 
 /* Can this module call `name(argc)` of the class directly: its code is in this module or one it needs? The program knows all. */
@@ -58142,7 +58128,7 @@ static FcList* TableMethodsOf(FgGen* g, const FgClassInfo* cls) {
         /* (a private method only when the module's own code calls it by that name: on an object of a class derived from its class in another module) */
         for (i = 0; i < protos->count; i++) {
             FcProto* p = (FcProto*)protos->items[i];
-            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name) || fgPrivateAccessorUsed(g->fieldNames, name))
+            if (OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name) || fgPrivateAccessorUsed(g->fieldNames, name))
                 && fgDemandsProto(g, p)) fcListAdd(g->c, mine, p);
         }
         if (mine->count == 0) continue;
@@ -58228,12 +58214,10 @@ static void RegisterServedTargets(FgGen* g) {
         const char* args;
         for (k = 0; k < served->count; k++) {
             FcList* methods = MethodsFor(g, ((FgClassInfo*)served->items[k])->rc, d->name, d->argc);
-            bool overloaded = false;
-            if (methods->count > 1) for (m = 0; m < methods->count; m++) if (!((FcProto*)methods->items[m])->isStatic) overloaded = true;
             for (m = 0; m < methods->count; m++) {
                 FcProto* method = (FcProto*)methods->items[m];
                 if (!method->isStatic) { GetFunc(g, method, FK_Method, 0); DefaultArgsPre(g, method, d->argc, "self", "list", &args); }
-                else if (overloaded) { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
+                else { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
             }
         }
         exts = ExtensionMethods(g, d->name, d->argc);
@@ -58290,7 +58274,7 @@ static const char* fgDispStaticImplG(FgDispatchCtx* d, FcProto* proto) {
  * itself), and the code of this module may not call it: the VM's AccessDeniedException. */
 static bool ForeignPrivate(FgGen* g, const FcProto* p) {
     FgModuleSpec* owner;
-    return LibraryRole && !p->isStatic && fgAccessOf(p) == ACC_Private && ProtoKey(g, p, &owner, NULL) && owner && owner != g->self;
+    return LibraryRole && fgAccessOf(p) == ACC_Private && ProtoKey(g, p, &owner, NULL) && owner && owner != g->self;
 }
 /* The case of a private method of another module: the access check of the call without the call - a caller it lets through (none of this module's code
  * can be the class that declares it) goes through the runtime, `miss_` (the tables of the method's module). */
@@ -58331,15 +58315,11 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
     int i, k;
     for (i = 0; i < served->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)served->items[i];
-        bool anyInstance = false;
         FgCands* set = NULL;
         if (!VisibleMember(g, cls->rc, name, argc)) continue;   /* (a member another module adds that this one does not know: through the runtime, `miss_`) */
         if (FG_OVERLOADED(cls->rc, name, argc)) {
-            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
-            for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyInstance = true;
-        }
-        if (anyInstance) {
             FgDispGroup* group = NULL;
+            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
             for (k = 0; k < overloaded->count; k++) {
                 FgDispGroup* o = (FgDispGroup*)overloaded->items[k];
                 int m;
@@ -58351,8 +58331,8 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
             fcListAdd(g->c, group->classes, cls);
         } else {
             FcProto* method = FG_FIND(cls->rc, name, argc).proto;
-            if (method && !method->isStatic) {
-                FgFunc* f = ForeignPrivate(g, method) ? NULL : GetFunc(g, method, FK_Method, 0);
+            if (method) {
+                FgFunc* f = ForeignPrivate(g, method) ? NULL : GetFunc(g, method, method->isStatic ? FK_Static : FK_Method, 0);
                 void* key = f ? (void*)f : (void*)method;   /* (a private method of another module: no function of it here, ModForeignPrivateCall) */
                 FgModFuncIds* ids = (FgModFuncIds*)fcDictGet(byFunc, key);
                 if (!ids) { ids = (FgModFuncIds*)fcAlloc(g->c, sizeof *ids); ids->f = f; ids->proto = method; ids->ids = fcListNew(g->c); fcDictPut(byFunc, key, ids); fcListAdd(g->c, byFuncOrder, ids); }
@@ -58946,7 +58926,7 @@ static const char* LibraryClassTable(FgGen* g, FgModuleSpec* m, const FcRtClass*
         for (j = 0; j < protos->count; j++) {
             FcProto* p = (FcProto*)protos->items[j];
             FgModuleSpec* o;
-            if (!p->isStatic && ProtoKey(g, p, &o, NULL) && o == m
+            if (ProtoKey(g, p, &o, NULL) && o == m
                 && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && (fgAnyDispatcherNamed(g, libNeeds->dispatchers, name) || fgPrivateAccessorUsed(libNeeds->fields, name))))
                 && (!fgLibraryDemand || fcDictHas(fgLibraryDemand->protos, p))) fcListAdd(g->c, mine, p);   /* (a library built for this program: what it keeps) */
         }

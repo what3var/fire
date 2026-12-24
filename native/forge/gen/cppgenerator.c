@@ -2245,7 +2245,6 @@ static int DispatchResultType(FgGen* g, const char* name, int argc) {
             FcProto* method = (FcProto*)methods->items[k];
             FgFunc* target;
             int type;
-            if (method->isStatic && !FG_OVERLOADED(cls->rc, name, argc)) continue;
             if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) return TypeUnknown;
             type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
