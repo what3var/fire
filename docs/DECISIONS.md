@@ -25,7 +25,8 @@ Stand: das Konzept ist [GPIO_PWM](spec/GPIO_PWM.md), nichts gebaut. **Fragen:** 
 Bereichs begrenzen (Empfehlung) oder werfen? (4) 200 Hz als Anfangswert der Frequenz (Empfehlung)?
 
 **Antwort des Besitzers, 24.12.2026** (wörtlich): **"Mache das gerne, wie du empfiehlst. Ich habe tatsächlich schon ein fire-programm mit gpio auf einem
-esp8266 laufen lassen. Das funktionierte auf anhieb :)"**
+esp8266 laufen lassen. Das funktionierte auf anhieb :)"** Dazu: **"Es ist bis jetzt nur der Output getestet, aber das lässt immerhin vermuten, dass der rest ähnlich gut
+funktioniert."**
 
 Stand bei der Entscheidung: nicht gebaut.
 

@@ -79,7 +79,7 @@ motor needs a protection of its own in any case.
 - On **Linux** the edges come late by what the system needs to wake the thread: usually some ten microseconds, under load milliseconds. LEDs, fans, heating
   and motors with a driver do not mind; a **servo** can twitch, and exact pulses are out of reach.
 - The proposed limits are 1 Hz to 1 kHz on Linux and to 5 kHz on the ESP chips; outside, an `ArgumentException`. These numbers are estimates and get
-  corrected by measuring on a real board. Of the GPIO backends only the one of the ESP8266 has run on a board so far.
+  corrected by measuring on a real board. Of the GPIO backends only the one of the ESP8266 has run on a board so far, and only its outputs.
 - At 200 Hz a step of 1/255 is 20 µs: on Linux very small values get uneven. A lower frequency makes them better.
 
 **Hardware PWM later:** the interface leaves room for it (`Pwm(..., hardware: true)`, an exception where the line has none). It would help servos. Not part of this concept.

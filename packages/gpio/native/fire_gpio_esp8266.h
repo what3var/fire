@@ -6,7 +6,7 @@
  *   - the interrupt handler is in IRAM and notes the cycle counter, not a clock call in the flash: pollEdge turns it into microseconds - an edge that is
  *     polled more than 53 s (at 80 MHz) after it happened has a wrong time.
  * Edges are caught by an interrupt handler that notes the level in a small queue per pin; `fire_gpio_pollEdge` takes the next one (the fire code is never
- * called from the interrupt). (A program with it has run on a board.) The interface is the one of fire_gpio_c.h. */
+ * called from the interrupt). (Outputs have worked on a board; inputs and edges are not tried yet.) The interface is the one of fire_gpio_c.h. */
 #ifndef FIRE_GPIO_ESP8266_H
 #define FIRE_GPIO_ESP8266_H
 
