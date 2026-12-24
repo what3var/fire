@@ -1,7 +1,7 @@
-# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20; Dec 22: native/5647-5651 new; Dec 22 (arrays of arrays carry their element type, List<any> takes only a List<any>, lambda result types): 15 cases re-run with a fresh dist (native/1230, 3690, 4861, 5552-5554, 5559, 5560, 5579, 5650-5655), the other lines are those of the run before; Dec 23: native/5682 new, 9 affected cases re-run; Dec 23: native/5683, 5684 new, 7 affected cases re-run; Dec 23 (conditions at the call): native/565-569 re-run
+# run: conformance, native, tcc: the group native as native programs (release, TinyCC) - interface and nested type arguments checked, cast x!List<int>, Dec 20; Dec 22: native/5647-5651 new; Dec 22 (arrays of arrays carry their element type, List<any> takes only a List<any>, lambda result types): 15 cases re-run with a fresh dist (native/1230, 3690, 4861, 5552-5554, 5559, 5560, 5579, 5650-5655), the other lines are those of the run before; Dec 23: native/5682 new, 9 affected cases re-run; Dec 23: native/5683, 5684 new, 7 affected cases re-run; Dec 23 (conditions at the call): native/565-569 re-run; Dec 24: native/56 and native/57 run again (extensions of interfaces)
 # command: forge conformance native --engine native --toolchain tcc --list (in two parts: native/0 native/1 native/2 native/5 -j 2, native/3 native/4 -j 3)
 # env: Linux x86_64 (4 vCPU VM), tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, FIRE_BUILD_JOBS=1
-# counts: 747 right, 3 skip
+# counts: 775 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -713,6 +713,25 @@ native/5561-the-type-arguments-of-an-interface-are-checked-at-run-time [native] 
 native/5562-type-arguments-of-type-arguments-are-checked-nested [native] right
 native/5563-a-cast-to-a-generic-type-checks-its-type-arguments [native] right
 native/5579-type-arguments-are-invariant-at-run-time-readers-take-ienumerable [native] right
+native/5600-a-bang-cast-to-a-width-throws-when-the-value-does-not-fit [native] right
+native/5601-dollar-cuts-and-bang-rounds-a-float [native] right
+native/5602-a-store-of-a-value-of-type-any-into-a-width-is-checked [native] right
+native/5603-a-typed-copy-converts-the-elements-of-an-array [native] right
+native/5604-a-compound-assignment-cuts-to-the-width [native] right
+native/5605-a-char-goes-into-an-int-as-its-code [native] right
+native/5620-an-implicit-char-takes-only-a-char [native] right
+native/5621-a-store-through-an-array-of-unknown-type-is-checked [native] right
+native/5622-a-lambda-from-any-must-take-the-parameter-types [native] right
+native/5623-the-call-checks-the-result-of-a-lambda [native] right
+native/5624-json-into-a-typed-target-is-checked [native] right
+native/5625-class-takes-an-array-in-overloading [native] right
+native/5640-a-typed-lambda-from-any-into-lambda-any-throws [native] right
+native/5641-a-unit-cast-across-dimensions-from-any-converts [native] right
+native/5642-an-assignment-of-a-lambda-from-any-checks-it [native] right
+native/5643-lambda-t-checks-the-type-argument [native] right
+native/5644-a-lambda-cast-test-and-return-check-the-signature [native] right
+native/5645-a-lambda-cast-with-its-return-type [native] right
+native/5646-a-lambda-into-a-type-parameter-or-base-is-checked [native] right
 native/5647-a-lambda-that-gives-a-value-fits-an-undefined-lambda-the-value-is-discarded [native] right
 native/5648-generic-x-an-object-of-a-generic-class-with-whatever-type-arguments [native] right
 native/5649-class-extends-list-t-the-extension-names-the-type-parameters [native] right
@@ -752,3 +771,12 @@ native/5688-a-condition-generic-ienumerable-takes-arrays-buffers-and-strings [na
 native/5689-a-method-asks-something-of-the-type-parameter-of-its-class [native] right
 native/5690-the-conditions-of-a-type-parameter-are-checked-at-the-call [native] right
 native/5691-a-call-through-any-names-fewer-type-arguments [native] right
+native/5692-the-width-and-the-unit-of-an-array-inside-a-type-argument [native] right
+native/5693-what-goes-into-an-array-or-a-ref-parameter-of-a-type-parameter [native] right
+native/5694-class-extends-ienumerable [native] right
+native/5695-class-extends-an-interface-of-the-program [native] right
+native/5696-conditions-of-an-extension-of-an-interface [native] right
+native/5697-linq-on-every-sequence [native] right
+native/5698-sum-and-average-ask-for-numbers [native] right
+native/5699-the-type-arguments-a-call-infers-enums-and-generic-classes [native] right
+native/5700-data-the-key-of-a-group-has-its-type [native] right
