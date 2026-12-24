@@ -10,13 +10,13 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
-### Nachtrag 25.12.2026: Reihenfolge der offenen Punkte, `try delete x`
+### Nachtrag 24.12.2026: Reihenfolge der offenen Punkte, `try delete x`
 
 **Frage:** was von der Liste der offenen Punkte zuerst? Schon entschieden und nicht gebaut: (1) `int.Parse`/`TryParse`, (2) statische und normale Methode gleichen
 Namens melden, (3) `#nowarn` im Skript und im Projekt, (4) Formatierer, (5) Bis Cursor ausführen, (6) Publish-Skript. Sprache: unveränderliche Typen, `try delete x`,
 Lambda-Typen mit `ref`-Parametern, `List<defined int[]>`, Methodenreferenzen auf Zahlen, `char` und `bool`, die Reste bei `where`. Dazu Kleinigkeiten in spark.
 
-**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Mir sind zuerst die 5 ersten Punkte aus "Schon entschieden" und die teile der Sprache wichtig. Unveränderliche
+**Antwort des Besitzers, 24.12.2026** (wörtlich): **"Mir sind zuerst die 5 ersten Punkte aus "Schon entschieden" und die teile der Sprache wichtig. Unveränderliche
 Typen würde ich erstmal weiter nach hinten schieben, aber try delete soll schonmal rein. Genauso die anderen 4 Sprachpunkte. Außerdem würde ich begrüßen, wenn wir
 parallel die Kleinigkeiten aus spark angehen."**
 
