@@ -183,6 +183,12 @@ Repository warnt keine Stelle.
 gemeldet, ebenso wenig eine eigene Methode, die eine Erweiterungsmethode des Interfaces mit anderem Rückgabetyp ersetzt; nur ein verlorenes `defined` ist
 `TC041`. Bei der Implementierung eines Interfaces ist der falsche Rückgabetyp `TC041`.
 
+**Frage:** Soll eine Überschreibung mit unpassendem Rückgabetyp ein Fehler werden, nach derselben Regel wie beim Interface, auch bei einer eigenen Methode, die
+eine Erweiterungsmethode ersetzt? Empfehlung: ja; der Versuch traf keine Stelle im Repository. **Antwort des Besitzers, 24.12.2026** (wörtlich):
+**"Als Fehler melden"**
+
+Stand bei der Entscheidung: nicht gebaut.
+
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
 
