@@ -2929,9 +2929,9 @@ An array stored in a variable or a field declared with the element type `int`, `
 every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a[i]++`) keeps it:
 
 * an `int` element must fit the width (since December 2026, [TYPING](TYPING.md) 4.2: the type checker wants `n!int[8]` or `n$int[8]` for a
-  value it cannot prove, and a value of type `any` is checked like `!` before the store); the store itself cuts to the width (two's complement,
-  `byte`: 0..255) - what a compound assignment (`a[i] += 1`, `a[i]++`) and a store through an array whose type is not known (`any d = a; d[0] =
-  300`) do -, a `float` element is rounded to it, an `int` becomes a `float` in a float array;
+  value it cannot prove; a value of type `any`, and every value stored through an array whose type is not known (`any d = a; d[0] = 300`), is checked
+  like `!` before the store: an `ArgumentException`); only a compound assignment (`a[i] += 1`, `a[i]++`) cuts to the width (two's complement,
+  `byte`: 0..255); a `float` element is rounded to it, an `int` becomes a `float` in a float array;
 * `undefined` fits every element type (it is what a new array holds);
 * any other value is a catchable `ArgumentException` (`An element of an array of int[8] must be an int (or undefined),
   not String.`), a number with another unit a `UnitMismatchException` (without a declared unit the elements have no
@@ -3061,8 +3061,8 @@ does not reach the array - TC032 warns for an array of a variable or a field), a
 `length`/`Length`, `Count`, `[i]`, `foreach`, `copy`/`flat` (byte by byte), `is generic IEnumerable`/`is of IReadOnlyList<byte>` and passing it to natives work the
 same; an element is always an `int` 0..255 - it cannot be `undefined` (a new buffer holds zeros), writing a non-int
 (`x[0] = "a"`, `x[0] = undefined`) is an `ArgumentException`; an int the type checker does not prove to fit is `TC001` (`x[0] = n!byte` checks,
-`n$byte` cuts), one of type `any` is checked like `!`, and a compound assignment (`x[0] += 10`, `x[0]++`) and a store through a buffer whose type is
-not known cut. `print(x)` shows `<buffer 3 bytes>`
+`n$byte` cuts), one of type `any` and one stored through a buffer whose type is not known are checked like `!`; a compound assignment (`x[0] += 10`, `x[0]++`)
+cuts. `print(x)` shows `<buffer 3 bytes>`
 (an array: `<array>`), JSON writes a buffer as base64 (`{"$buffer":"..."}`, a field declared `byte data[]`: the base64
 string), and the buffer has the methods of 8.10 (`ToString()`, `littleEndian`, ...). `ref x[i]` gives a pointer to a byte.
 The VM and the native backend behave the same (VM.BufferFromArrayValue, fire_rt.h bufFromArray).
