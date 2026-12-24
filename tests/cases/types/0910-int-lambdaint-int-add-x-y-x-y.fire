@@ -1,8 +1,8 @@
 int lambda<int, int> add = (x, y) => x + y
 try { any rA = add(1, 2); bool r = rA } catch (ArgumentException e) { }
 any wl = (string z) => z
-lambda<string> wrong = wl
-any sl = x => "s"
+any lambda<string> wrong = wl
+any sl = x => 1
 int lambda<int> sq = sl
 var u = (p) => p
 var f = (int k, string m) => k

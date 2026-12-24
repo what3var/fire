@@ -1,0 +1,48 @@
+#strict
+// linq orders as C# does: OrderBy/OrderByDescending/Order/OrderDescending give an ordered query (an IOrderedEnumerable<T> that is still a
+// Query<T>), ThenBy/ThenByDescending add keys, the sort is stable and runs when the result is enumerated - the source keeps its order
+#import "linq"
+class Pet { public string name; public int price; public int age; construct(string n, int p, int a) { this.name = n; this.price = p; this.age = a } }
+class Keys { public static int calls = 0 }
+var pets = new List<Pet>()
+pets.Add(new Pet("a", 20, 3)); pets.Add(new Pet("b", 10, 5)); pets.Add(new Pet("c", 20, 1)); pets.Add(new Pet("d", 10, 5)); pets.Add(new Pet("e", 20, 3))
+// ties of the first key go to the second; equal in both: the order of the source (stable)
+print(pets.OrderBy((Pet p) => p.price).ThenBy((Pet p) => p.age).Select((Pet p) => p.name).Join(""))
+print(pets.OrderBy((Pet p) => p.price).ThenByDescending((Pet p) => p.age).Select((Pet p) => p.name).Join(""))
+// three keys, each with its own direction
+print(pets.OrderByDescending((Pet p) => p.price).ThenBy((Pet p) => p.age).ThenByDescending((Pet p) => p.name).Select((Pet p) => p.name).Join(""))
+print(pets.OrderBy((Pet p) => p.price).Select((Pet p) => p.name).Join("") + " " + pets.OrderByDescending((Pet p) => p.price).Select((Pet p) => p.name).Join(""))
+// ThenBy gives a new ordered query, the one it came from stays as it was
+OrderedQuery<Pet> byPrice = pets.OrderBy((Pet p) => p.price)
+OrderedQuery<Pet> byPriceName = byPrice.ThenByDescending((Pet p) => p.name)
+// deferred: nothing is sorted at OrderBy - an element added afterwards is in the result, every enumeration reads the source again
+pets.Add(new Pet("f", 5, 9))
+print(byPrice.Select((Pet p) => p.name).Join("") + " " + byPriceName.Select((Pet p) => p.name).Join(""))
+pets.Add(new Pet("g", 30, 0))
+print(byPrice.Select((Pet p) => p.name).Join("") + " " + byPriceName.Take(3).Select((Pet p) => p.name).Join(""))
+print(Linq.From(pets).Select((Pet p) => p.name).Join(""))
+// the keys: none at the call, one per element and enumeration
+int nums[] = [5, 3, 8, 1]
+var counted = nums.OrderBy((int n) => { Keys.calls = Keys.calls + 1; return n })
+print(Keys.calls)
+print(counted.Join(",") + " " + Keys.calls)
+nums[2] = 0
+print(counted.Join(",") + " " + Keys.calls)
+// Order()/OrderDescending(): by the element itself - arrays, a defined array, lists, queries
+print(nums.Order().Join(",") + " " + nums.OrderDescending().Join(",") + " " + Linq.From(nums).Join(","))
+defined int fixed[] = [4, 2, 9]
+print(fixed.Order().Join(",") + " " + fixed.OrderByDescending((int n) => n).ThenBy((int n) => n).First())
+var words = new List<string>(["pear", "fig", "apple"])
+print(words.Order().Join(",") + " " + words.OrderDescending().First() + " " + words.OrderBy((string s) => s.length).ThenBy((string s) => s).Join(","))
+print(Linq.From(nums).Where((int n) => n > 0).OrderDescending().Take(2).Join(","))
+print(new List<int>().Order().ThenBy((int n) => n).Count())
+// the ordered type: a Query<T> with every operator, and the interface of C#
+Query<int> q = nums.OrderBy((int n) => n % 2)
+print(q.Join(","))
+IOrderedEnumerable<int> ordered = nums.OrderBy((int n) => n % 2)
+IEnumerable<int> plain = ordered.ThenBy((int n) => n)
+foreach (n in plain) { print(n) }
+print(ordered is of Query<int>)
+print(q is of IOrderedEnumerable<int>)
+print(Linq.From(nums) is of IOrderedEnumerable<int>)
+//# name: linq: ordering as in C# - ThenBy, Order, deferred, an ordered type

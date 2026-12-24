@@ -32,7 +32,7 @@ print("set " + pts[0].Y)
 print("call " + Reflect.Call(pts[1], "CompareTo", [pts[2]]))
 var b = new Bag<int>()
 b.Add(4); b.Add(5)
-print("bag " + b.Count + " " + b.Twice() + " " + b.Label + " " + (b is of List) + " " + (b is of IEnumerable))
+print("bag " + b.Count + " " + b.Twice() + " " + b.Label + " " + (b is generic List) + " " + (b is generic IEnumerable))
 var any = b
 var total = 0
 foreach (var v in any) { total += v }
@@ -40,7 +40,7 @@ print("total " + total)
 try { throw new MyError("bad", 7) } catch (ArgumentException e) { print("caught " + e.Message) }
 try { b.Add(Untyped.Text()) } catch (Exception e) { print("type " + e.Message) }
 var o = pts[1]
-var holder = new List()
+var holder = new List<any>()
 holder.Add(o)
 var d = holder[0]
 print("dyn " + d.X + " " + d.Sum)

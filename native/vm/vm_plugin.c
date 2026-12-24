@@ -847,11 +847,11 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     for (k = 0; k < nexts; k++) {
         struct VmPlExt* x = &exts[k];
         if (!x->target) {
-            static const uint8_t kinds[] = { K_String, K_Char, K_Int, K_Float, K_Bool, K_Array };
-            static const char* const names[] = { "$string", "$char", "$int", "$float", "$bool", "$array" };
+            static const uint8_t kinds[] = { K_String, K_Char, K_Int, K_Float, K_Bool, K_Array, K_Buffer };
+            static const char* const names[] = { "$string", "$char", "$int", "$float", "$bool", "$array", "$array" };
             uint32_t q;
             fbMapPut(&hp->classByName, x->copy->name, x->copy);
-            for (q = 0; q < 6; q++) if (!strcmp(x->copy->name, names[q])) hp->extClass[kinds[q]] = x->copy;
+            for (q = 0; q < 7; q++) if (!strcmp(x->copy->name, names[q])) hp->extClass[kinds[q]] = x->copy;
             if (x->copy->base && !vmPlHasClass(f, x->copy->base->name)) { VmClass* hb = (VmClass*)fbMapGet(&hp->classByName, x->copy->base->name); if (hb) x->copy->base = hb; }
             if (nreg < nown + 16) reg[nreg++] = x->copy;
             continue;

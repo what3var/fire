@@ -1,0 +1,34 @@
+// 'class extends T[]' on an array of arrays, of lambdas, of generic objects: 'T' is 'int[]', a lambda type, 'List<int>' - for the type checker and at run
+// time, so linq's 'grid.Where((int row[]) => ...)' checks its lambda against 'int[]' (DECISIONS Nachtrag 22.12.2026 (2): "Das grid sollten wir korrigiert bekommen.")
+#import "linq"
+class extends E[] {
+    public E Head() { return this[0] }
+    public int Hits(bool lambda<E> pred) { int n = 0; foreach (x in this) { if (pred(x)) { n++ } } return n }
+    public List<E> Own() { return new List<E>() }
+}
+int grid[][] = [[1, 2], [3], [4, 5, 6]]
+print(grid.Where((int row[]) => row.Length > 1).Count())
+print(grid.Where(row => row.Length > 1).Count())
+int first[] = grid.Head()
+print(first.Length)
+print(grid.Hits((int row[]) => row[0] > 2))
+var lits = [[1], [2, 3]]
+print(lits.Hits((int r[]) => r.Length == 2))
+any la = lits
+print(la is of int[][])
+try { la[0] = ["x"]; print("stored") } catch (Exception e) { print(e.Message) }
+any lambda<int> fs[] = [(int x) => x + 1, (int x) => x * 2]
+print(fs.Hits((any lambda<int> f) => f(2) == 4))
+any lambda<int> f0 = fs.Head()
+print(f0(1))
+List<int> ls[] = [new List<int>()]
+List<int> l0 = ls.Head()
+l0.Add(3)
+print(ls.Hits((List<int> l) => l.Count == 1))
+List<List<int>> lo = ls.Own()
+print(lo.Count)
+any g = grid
+try { print(g.Hits((string s) => s == "x")) } catch (Exception e) { print(e.Message) }
+int back[][] = grid.Where(r => r.Length != 1).ToArray()
+print(back.Length)
+//# name: class extends T[] and linq on a grid: T is the type of the inner arrays

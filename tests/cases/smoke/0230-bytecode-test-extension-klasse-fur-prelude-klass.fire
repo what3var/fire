@@ -1,10 +1,10 @@
-class extends List {
+class extends List<T> {
     public Peek() {
         return this[this.count - 1]
     }
 }
 
-var list = new List()
+var list = new List<any>()
 list.Add(1)
 list.Add(2)
 list.Add(3)

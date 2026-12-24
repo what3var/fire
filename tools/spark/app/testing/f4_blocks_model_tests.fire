@@ -1,0 +1,248 @@
+// The block models of the block editor (.fblocks, docs/graphics/models.md): the text, the faces that are seen, the greedy rectangles, the ray that
+// picks a block, the poses of an animation, regions and filling, and the model file forge makes of a model. Ported from the C# test program
+// (fire.Testing/BlockModelTests.cs, commit 82101ed8): every check keeps its German title as the message. The model is SparkBlocks.BlockModel
+// (tools/spark/ext/blocks/model.fire); the model file is forge's (serve's generate, as the preview and the export get it).
+#import "testing"
+
+class F4BlocksModelTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static float[] F3(defined float x, defined float y, defined float z) {
+        var r = new float[3]
+        r[0] = x
+        r[1] = y
+        r[2] = z
+        return r
+    }
+
+    static bool Near3(defined float a[], defined int at, defined float x, defined float y, defined float z) {
+        return Math.Abs(a[at] - x) < 0.000000001 && Math.Abs(a[at + 1] - y) < 0.000000001 && Math.Abs(a[at + 2] - z) < 0.000000001
+    }
+
+    // A small figure: a body of two colours with a head (a part of its own) on top; "nod": the head turns around x (0, 30, 0 degrees in a
+    // second); "hop": the body goes up and down once (half a second, no loop).
+    public static string Figure() {
+        var m = SparkBlocks.BlockModel.CreateDefault(6, 8, 4)
+        m.Parts.Add(new SparkBlocks.Part("head", 0, 3.0, 5.0, 2.0))
+        for (var x = 1; x < 5; x = x + 1) { for (var y = 0; y < 5; y = y + 1) { for (var z = 1; z < 3; z = z + 1) { m.Set(x, y, z, y < 2 ? 10 : 4) } } }
+        for (var x = 2; x < 4; x = x + 1) { for (var y = 5; y < 7; y = y + 1) { for (var z = 1; z < 3; z = z + 1) { m.Set(x, y, z, 15, 1) } } }
+        var nod = new SparkBlocks.Animation("nod", 1.0, true)
+        nod.Keys.Add(new SparkBlocks.Key(1, 0.0))
+        var k = new SparkBlocks.Key(1, 0.5)
+        k.Rotate[0] = 30.0
+        nod.Keys.Add(take k)
+        var hop = new SparkBlocks.Animation("hop", 0.5, false)
+        hop.Keys.Add(new SparkBlocks.Key(0, 0.0))
+        var up = new SparkBlocks.Key(0, 0.25)
+        up.Move[1] = 2.0
+        up.Scale[0] = 1.1
+        up.Scale[1] = 0.9
+        up.Scale[2] = 1.1
+        hop.Keys.Add(take up)
+        hop.Keys.Add(new SparkBlocks.Key(0, 0.5))
+        m.Animations.Add(take nod)
+        m.Animations.Add(take hop)
+        return m.ToJson()
+    }
+
+    static bool Throws(string text) {
+        try { SparkBlocks.BlockModel.Parse(text) } catch (Exception e) { return true }
+        return false
+    }
+
+    // the area of a rectangle: |AB x AD|
+    static defined float Area(SparkBlocks.Quad q) {
+        defined float ux = q.P[3] - q.P[0]
+        defined float uy = q.P[4] - q.P[1]
+        defined float uz = q.P[5] - q.P[2]
+        defined float vx = q.P[9] - q.P[0]
+        defined float vy = q.P[10] - q.P[1]
+        defined float vz = q.P[11] - q.P[2]
+        defined float cx = uy * vz - uz * vy
+        defined float cy = uz * vx - ux * vz
+        defined float cz = ux * vy - uy * vx
+        return Math.Sqrt(cx * cx + cy * cy + cz * cz)
+    }
+
+    [Test "the text of a block model and the faces that are seen: there and back, a block a line, what is no model; merged rectangles of blocks, colours, parts, a plate, stairs, wound outwards (12 checks)"]
+    undefined TextAndFaces() {
+        var m = SparkBlocks.BlockModel.CreateDefault(8, 8, 8)
+        m.Set(1, 2, 3, 4)
+        m.Set(0, 0, 0, 2, 0)
+        m.Parts.Add(new SparkBlocks.Part("arm", 0, 2.0, 3.5, 1.0))
+        m.Set(5, 5, 5, 7, 1)
+        var text = m.ToJson()
+        var back = SparkBlocks.BlockModel.Parse(text)
+        Testing.Assert.IsTrue(back.ToJson() == text && back.Count == 3 && back.Parts.Count == 2 && back.Parts[1].Pivot[1] == 3.5, "Text hin und zurueck (Groesse, Palette, Teile, Bloecke): " + text)
+        Testing.Assert.IsTrue(text.Contains("[0, 0, 0, 2],\n    [1, 2, 3, 4],\n    [5, 5, 5, 7, 1]"), "Text: ein Block je Zeile, nach y, z, x: " + text)
+        Testing.Assert.IsTrue(F4BlocksModelTests.Throws("{\"x\": 1}") && F4BlocksModelTests.Throws("{\"fblocks\": 1, \"blocks\": [[1, 2]]}"), "Text: ungueltig -> InvalidDataException")
+        Testing.Assert.IsTrue(SparkBlocks.BlockModel.Parse("").Palette.Count == 16 && SparkBlocks.BlockModel.Parse("").Parts.Count == 1, "Leerer Text: ein Standardmodell")
+
+        var one = SparkBlocks.BlockModel.CreateDefault(4, 4, 4)
+        one.Set(1, 1, 1, 3)
+        Testing.Assert.IsTrue(one.Quads().Count == 6 && one.VisibleFaceCount() == 6, "Ein Block: 6 Flaechen")
+        var two = SparkBlocks.BlockModel.CreateDefault(4, 4, 4)
+        two.Set(1, 1, 1, 3)
+        two.Set(2, 1, 1, 3)
+        Testing.Assert.IsTrue(two.Quads().Count == 6 && two.VisibleFaceCount() == 10, "Zwei Bloecke einer Farbe: die Flaeche dazwischen faellt weg, gleiche Flaechen verschmelzen (6 Rechtecke): " + two.Quads().Count + " " + two.VisibleFaceCount())
+        two.Set(2, 1, 1, 4)
+        Testing.Assert.AreEqual(10, two.Quads().Count, "Zwei Farben: 10 Flaechen (nichts zwischen ihnen)")
+        two.Parts.Add(new SparkBlocks.Part("b", 0))
+        two.Set(2, 1, 1, 3, 1)
+        Testing.Assert.AreEqual(12, two.Quads().Count, "Zwei Teile: die Flaechen zwischen ihnen bleiben (12)")
+        var plate = SparkBlocks.BlockModel.CreateDefault(8, 2, 8)
+        for (var x = 0; x < 8; x = x + 1) { for (var z = 0; z < 8; z = z + 1) { plate.Set(x, 0, z, 5) } }
+        Testing.Assert.IsTrue(plate.Quads().Count == 6 && plate.VisibleFaceCount() == 8 * 8 * 2 + 8 * 4, "Eine Platte 8x1x8: 6 Rechtecke statt 256 Flaechen: " + plate.Quads().Count)
+        var stairs = SparkBlocks.BlockModel.CreateDefault(4, 4, 1)
+        for (var x = 0; x < 4; x = x + 1) { for (var y = 0; y <= x; y = y + 1) { stairs.Set(x, y, 0, 1) } }
+        Testing.Assert.AreEqual(4 + 1 + 4 + 1 + 4 + 4, stairs.Quads().Count, "Eine Treppe: 4 Deckel, 1 Boden, 4 Stufen-Waende, je eine Seite vorn und hinten pro Saeule")
+        defined float sum = 0.0
+        foreach (q in stairs.Quads()) { sum = sum + F4BlocksModelTests.Area(q) }
+        Testing.Assert.IsTrue(Math.Abs(sum - stairs.VisibleFaceCount()) < 0.000000001, "Die Rechtecke der Treppe decken genau ihre sichtbaren Flaechen: " + sum + " / " + stairs.VisibleFaceCount())
+        var outward = true
+        foreach (q in one.Quads()) {
+            defined float ux = q.P[3] - q.P[0]
+            defined float uy = q.P[4] - q.P[1]
+            defined float uz = q.P[5] - q.P[2]
+            defined float vx = q.P[6] - q.P[0]
+            defined float vy = q.P[7] - q.P[1]
+            defined float vz = q.P[8] - q.P[2]
+            defined float nx = uy * vz - uz * vy
+            defined float ny = uz * vx - ux * vz
+            defined float nz = ux * vy - uy * vx
+            if (nx * SparkBlocks.BlockModel.DirX(q.Dir) + ny * SparkBlocks.BlockModel.DirY(q.Dir) + nz * SparkBlocks.BlockModel.DirZ(q.Dir) <= 0.0) { outward = false }
+        }
+        Testing.Assert.IsTrue(outward, "Die Ecken laufen von aussen gesehen gegen den Uhrzeigersinn (die Normale zeigt nach aussen)")
+    }
+
+    static string HitText(SparkBlocks.Hit h) { return h == undefined ? "nothing" : "(" + h.X + ", " + h.Y + ", " + h.Z + ") " + h.Face }
+
+    [Test "the ray that picks a block: from above through the top, from the side, slanting, onto the floor, past the grid (5 checks)"]
+    undefined Ray() {
+        var one = SparkBlocks.BlockModel.CreateDefault(4, 4, 4)
+        one.Set(1, 1, 1, 3)
+        var h = one.Raycast(F4BlocksModelTests.F3(1.5, 10.0, 1.5), F4BlocksModelTests.F3(0.0, -1.0, 0.0))
+        Testing.Assert.AreEqual("(1, 1, 1) 2", F4BlocksModelTests.HitText(h), "Strahl von oben trifft den Block, durch seinen Deckel")
+        h = one.Raycast(F4BlocksModelTests.F3(10.0, 1.5, 1.5), F4BlocksModelTests.F3(-1.0, 0.0, 0.0))
+        Testing.Assert.AreEqual("(1, 1, 1) 0", F4BlocksModelTests.HitText(h), "Strahl von der Seite (von +x her) trifft die +x-Flaeche")
+        h = one.Raycast(F4BlocksModelTests.F3(-3.0, 5.2, -3.0), F4BlocksModelTests.F3(1.0, -1.0, 1.0))
+        Testing.Assert.IsTrue(h != undefined && h.X == 1 && h.Y == 1 && h.Z == 1, "Strahl schraeg trifft den Block: " + F4BlocksModelTests.HitText(h))
+        h = one.Raycast(F4BlocksModelTests.F3(3.5, 10.0, 0.5), F4BlocksModelTests.F3(0.0, -1.0, 0.0))
+        Testing.Assert.AreEqual("(3, -1, 0) 2", F4BlocksModelTests.HitText(h), "Strahl ohne Block trifft den Boden (Zelle y = -1, Flaeche nach oben)")
+        Testing.Assert.IsTrue(one.Raycast(F4BlocksModelTests.F3(30.0, 10.0, 30.0), F4BlocksModelTests.F3(0.0, -1.0, 0.0)) == undefined, "Strahl am Gitter vorbei: nichts")
+    }
+
+    [Test "animations: the text there and back, the pose between keys, in a loop and at the end, a part around its pivot, a child with its parent, the keys of a removed part (7 checks)"]
+    undefined Poses() {
+        var figText = F4BlocksModelTests.Figure()
+        var fig = SparkBlocks.BlockModel.Parse(figText)
+        Testing.Assert.IsTrue(fig.ToJson() == figText && fig.Animations.Count == 2 && !fig.Animations[1].Loop && fig.Animations[1].Keys.Count == 3, "Animationen: Text hin und zurueck (Name, Laenge, Schleife, Schluessel): " + figText)
+        var nod = fig.Animations[0]
+        // (a pose: rotation, movement, scale - 9 numbers)
+        Testing.Assert.IsTrue(F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(nod, 1, 0.25), 0, 15.0, 0.0, 0.0), "Pose: zwischen zwei Schluesseln linear (0.25 s: 15 Grad)")
+        Testing.Assert.IsTrue(F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(nod, 1, 0.75), 0, 15.0, 0.0, 0.0) && F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(nod, 1, 1.25), 0, 15.0, 0.0, 0.0),
+            "Pose: Schleife - nach dem letzten Schluessel zurueck zum ersten (0.75 s: 15 Grad), 1.25 s wie 0.25 s")
+        Testing.Assert.IsTrue(F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(nod, 0, 0.3), 3, 0.0, 0.0, 0.0) && F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(nod, 0, 0.3), 6, 1.0, 1.0, 1.0),
+            "Pose: ein Teil ohne Schluessel bleibt in Ruhe")
+        var hop = fig.Animations[1]
+        Testing.Assert.IsTrue(F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(hop, 0, 0.125), 3, 0.0, 1.0, 0.0) && F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(hop, 0, 0.125), 6, 1.05, 0.95, 1.05)
+            && F4BlocksModelTests.Near3(SparkBlocks.ModelData.PoseOf(hop, 0, 2.0), 3, 0.0, 0.0, 0.0), "Pose: ohne Schleife bleibt das Ende (2 s wie 0.5 s), Verschieben und Skalieren")
+        var turn = SparkBlocks.BlockModel.CreateDefault(4, 4, 4)
+        turn.Parts.Add(new SparkBlocks.Part("arm", 0, 1.0, 1.0, 1.0))
+        var spin = new SparkBlocks.Animation("spin")
+        var sk = new SparkBlocks.Key(1, 0.0)
+        sk.Rotate[2] = 90.0
+        spin.Keys.Add(take sk)
+        turn.Animations.Add(take spin)
+        var lift = new SparkBlocks.Animation("lift")
+        var lk = new SparkBlocks.Key(0, 0.0)
+        lk.Move[1] = 1.0
+        lift.Keys.Add(take lk)
+        turn.Animations.Add(take lift)
+        var mats = turn.PoseMatrices(turn.Animations[0], 0.0)
+        defined float arm[] = mats[1]
+        defined float body[] = mats[0]
+        Testing.Assert.IsTrue(F4BlocksModelTests.Near3(SparkBlocks.ModelData.Apply(arm, 2.0, 1.0, 1.0), 0, 1.0, 2.0, 1.0) && F4BlocksModelTests.Near3(SparkBlocks.ModelData.Apply(arm, 1.0, 1.0, 1.0), 0, 1.0, 1.0, 1.0)
+            && F4BlocksModelTests.Near3(SparkBlocks.ModelData.Apply(body, 2.0, 1.0, 1.0), 0, 2.0, 1.0, 1.0), "Pose: ein Teil dreht um seinen Drehpunkt (90 Grad um z: (2, 1, 1) -> (1, 2, 1)), der Drehpunkt bleibt")
+        var lifted = turn.PoseMatrices(turn.Animations[1], 0.0)
+        defined float child[] = lifted[1]
+        Testing.Assert.IsTrue(F4BlocksModelTests.Near3(SparkBlocks.ModelData.Apply(child, 2.0, 1.0, 1.0), 0, 2.0, 2.0, 1.0), "Pose: ein Kind geht mit seinem Eltern-Teil")
+        turn.RemovePart(1)
+        Testing.Assert.IsTrue(turn.Animations[0].Keys.Count == 0 && turn.Animations[1].Keys.Count == 1, "Ein Teil entfernt: seine Schluessel gehen mit")
+    }
+
+    [Test "regions and filling: the layer filled up to the walls, blocks of a colour recoloured, a box copied, deleted, pasted (clipped at the edge), filled (8 checks)"]
+    undefined Regions() {
+        var r = SparkBlocks.BlockModel.CreateDefault(8, 4, 8)
+        // a cross of walls on layer 0
+        for (var x = 0; x < 8; x = x + 1) {
+            r.Set(x, 0, 3, 1)
+            r.Set(3, 0, x, 1)
+        }
+        defined int filled = r.FloodFillLayer(0, 0, 0, 4, 0)
+        Testing.Assert.IsTrue(filled == 9 && r.ColorAt(2, 0, 2) == 4 && !r.Has(5, 0, 5), "Fuellen: die leere Ecke bis zu den Waenden (3 x 3 Zellen): " + filled)
+        Testing.Assert.IsTrue(r.FloodFillLayer(3, 0, 3, 6, 0) == 15 && r.ColorAt(7, 0, 3) == 6, "Fuellen: Bloecke einer Farbe werden umgefaerbt (die Wand, 15 Bloecke)")
+        Testing.Assert.AreEqual(0, r.FloodFillLayer(3, 0, 3, 6, 0), "Fuellen: dieselbe Farbe nochmal aendert nichts")
+        var box = new SparkBlocks.Box(4, 0, 4, 2, 1, 2)
+        Testing.Assert.IsTrue(box.X0 == 2 && box.X1 == 4 && box.Width == 3 && box.Height == 2, "Box: Ecken in beliebiger Reihenfolge")
+        var copied = r.Copy(box)
+        defined int before = r.Count
+        var inside = true
+        for (var i = 0; i + 4 < copied.Blocks.Count; i = i + 5) { if (copied.Blocks[i] < 0 || copied.Blocks[i] >= 3 || copied.Blocks[i + 2] < 0 || copied.Blocks[i + 2] >= 3) { inside = false } }
+        Testing.Assert.IsTrue(copied.Blocks.Count == 6 * 5 && inside, "Kopieren: die Bloecke der Box relativ zu ihrer Ecke: " + copied.Blocks.Count / 5)
+        Testing.Assert.IsTrue(r.Delete(box) == 6 && r.Count == before - 6, "Loeschen: die Bloecke der Box gehen")
+        Testing.Assert.IsTrue(r.Paste(copied, 2, 2, 2) == 6 && r.ColorAt(3, 2, 2) == 6, "Einfuegen: an anderer Stelle (zwei Ebenen hoeher)")
+        var p2 = SparkBlocks.BlockModel.CreateDefault(4, 4, 4)
+        var c2 = new SparkBlocks.Clip()
+        c2.Width = 2
+        c2.Height = 1
+        c2.Depth = 1
+        // (two blocks of colour 3: one of part 0, one of a part 5 the model has not got)
+        foreach (v in [0, 0, 0, 3, 0, 1, 0, 0, 3, 5]) { c2.Blocks.Add(v) }
+        Testing.Assert.IsTrue(p2.Paste(c2, 3, 0, 0) == 1 && p2.Paste(c2, 0, 0, 0) == 2 && p2.PartAt(1, 0, 0) == 0 && p2.Paste(c2, 0, 2, 0, 0) == 2 && p2.Delete(new SparkBlocks.Box(0, 2, 0, 3, 2, 3)) == 2,
+            "Einfuegen: am Rand abgeschnitten; ein fehlender Teil wird Teil 0, mit Teilangabe gehoeren alle zu ihm")
+        Testing.Assert.IsTrue(p2.FillBox(new SparkBlocks.Box(0, 1, 0, 3, 1, 3), 7, 0) == 16 && p2.Count == 3 + 16, "Box fuellen: " + p2.Count)
+    }
+
+    public static defined int U16(byte b[], defined int at) { return b[at] | (b[at + 1] << 8) }
+
+    // the float (32 bit, little endian) at a place of the bytes
+    public static defined float F32(byte b[], defined int at) {
+        defined int bits = b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)
+        defined int exponent = (bits >> 23) & 255
+        defined int mantissa = bits & 0x7FFFFF
+        defined float sign = ((bits >> 31) & 1) == 1 ? -1.0 : 1.0
+        defined float value = exponent == 0 ? mantissa / 8388608.0 : 1.0 + mantissa / 8388608.0
+        defined int shift = exponent == 0 ? -126 : exponent - 127
+        while (shift > 0) {
+            value = value * 2.0
+            shift = shift - 1
+        }
+        while (shift < 0) {
+            value = value / 2.0
+            shift = shift + 1
+        }
+        return sign * value
+    }
+
+    [Test "the model file forge makes of a block model: F3D1, the parts and a part per colour below them, the box around the origin, the clips (4 checks)"]
+    undefined ModelFile() {
+        var dir = F4Blocks.Folder("blocks-model-file")
+        var path = IO.Path.Combine(dir, "figure.fblocks")
+        var text = F4BlocksModelTests.Figure()
+        IO.File.WriteAllText(path, text)
+        var w = SparkShots.Make("blocks-model-file")
+        w.Begin(new string[0])
+        byte f3d[] = F4Blocks.Generated(w, path, text)
+        Testing.Assert.IsTrue(f3d.length > 40 && f3d[0] == 70 && f3d[1] == 51 && f3d[2] == 68 && f3d[3] == 49 && F4BlocksModelTests.U16(f3d, 6) == 5,
+            "Modelldatei: F3D1, Teile body/head und je Farbe ein Teil darunter (5): " + F4BlocksModelTests.U16(f3d, 6))
+        // (the box: six floats from byte 12 - min x, y, z, max x, y, z; the grid of 6 x 8 x 4 blocks of 0.1 m around the origin, on the floor)
+        defined float minX = F4BlocksModelTests.F32(f3d, 12)
+        defined float maxY = F4BlocksModelTests.F32(f3d, 28)
+        Testing.Assert.IsTrue(Math.Abs(minX + 0.2) < 0.000001 && Math.Abs(maxY - 0.7) < 0.000001, "Modelldatei: die Box ist das Gitter um den Ursprung unten in der Mitte: " + minX + " .. " + maxY)
+        Testing.Assert.AreEqual(2, F4BlocksModelTests.U16(f3d, 8), "Modelldatei: zwei Clips")
+        // (ModelConverter.IsModelSource/ConvertBlocks of the C# forge: the generator "model" of forge takes .fblocks - the same bytes for the same text)
+        Testing.Assert.IsTrue(F4Blocks.Same(f3d, F4Blocks.Generated(w, path, SparkBlocks.BlockModel.Parse(text).ToJson())), "forge: ConvertFile nimmt .fblocks")
+    }
+}

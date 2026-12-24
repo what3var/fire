@@ -1,0 +1,3 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'x' of 'A' of type 'int[]' without a cast - write 'l!int[]' where the value certainly is one (the cast checks at run time that it is an array of 'int') (line 9)
+warning TC001: Cannot assign a value of type 'any' to 'z' of type 'int[]' without a cast - write 'l2!int[]' where the value certainly is one (the cast checks at run time that it is an array of 'int') (line 11)
+warning TC002: Cannot assign a value of type 'any' to parameter 'x' of 'B' of type 'int[][]' without a cast - write 'g!int[][]' where the value certainly is one (the cast checks at run time that it is an array of 'int[]') (line 13)

@@ -14,10 +14,10 @@ class Thing {
     public int Size = 3
 }
 class Main : Controls4850Base {
-    List rows
+    generic List rows
     public Thing thing
     construct() : base() {
-        this.rows = new List()
+        this.rows = new List<any>()
         var a = new Row("b", 2)
         var b = new Row("a", 1)
         a.TakeTo(this)

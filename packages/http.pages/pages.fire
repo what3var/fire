@@ -134,7 +134,7 @@ namespace Http {
             var rows = ic.Rows()
             if (ic.ItemTemplate != undefined && index < ic.RowElements.Count) {
                 var built = ic.RowElements[index]
-                if (built != undefined) { return Http.PageHtml.Render(built, new List()) }
+                if (built != undefined) { return Http.PageHtml.Render(built, new List<any>()) }
             }
             if (ic.ItemTemplate == undefined && ic is of UI.ListView) {
                 UI.ListView lv = ic
@@ -211,7 +211,7 @@ namespace Http {
             return t
         }
 
-        public static string MenuRows(List items, string path) {
+        public static string MenuRows(generic List items, string path) {
             var t = ""
             for (var i = 0; i < items.Count; i++) {
                 UI.MenuItem item = items[i]!UI.MenuItem
@@ -297,7 +297,7 @@ namespace Http {
         }
 
         // The elements of the tree in the order of the HTML (their index is their id).
-        public static undefined Collect(UI.Element e, List into) {
+        public static undefined Collect(UI.Element e, generic List into) {
             into.Add(e)
             if (e is of UI.Panel) {
                 UI.Panel p = e
@@ -309,7 +309,7 @@ namespace Http {
             }
         }
 
-        public static defined int IdOf(List elements, UI.Element e) {
+        public static defined int IdOf(generic List elements, UI.Element e) {
             for (var i = 0; i < elements.Count; i++) { if (e == elements[i]) { return i } }
             return -1
         }
@@ -336,7 +336,7 @@ namespace Http {
             return " style=\"" + s + "\""
         }
 
-        static string Attrs(UI.Element e, List elements, string cls, string extraStyle) {
+        static string Attrs(UI.Element e, generic List elements, string cls, string extraStyle) {
             var id = Http.PageHtml.IdOf(elements, e)
             var a = " class=\"" + cls + "\"" + Http.PageHtml.Style(e, extraStyle)
             if (id >= 0) { a = " id=\"f" + id + "\"" + a }   // (the elements of a template row have none)
@@ -349,7 +349,7 @@ namespace Http {
 
         // (does a trigger of the element's style or template ask for Hover? then the pointer's coming and going goes to the server)
         static bool HoverStyled(UI.Element e) { return Http.PageHtml.AsksHover(e.StyleStates) || Http.PageHtml.AsksHover(e.TemplateStates) }
-        static bool AsksHover(List states) {
+        static bool AsksHover(generic List states) {
             if (states == undefined) { return false }
             for (var i = 0; i < states.Count; i++) {
                 any state = states[i]
@@ -363,7 +363,7 @@ namespace Http {
         }
 
         // The HTML of an element and what is inside it.
-        public static string Render(UI.Element e, List elements) {
+        public static string Render(UI.Element e, generic List elements) {
             if (e is of UI.DrawingCanvas) {
                 UI.DrawingCanvas dc = e
                 var size = " width=\"" + dc.ActualWidth + "\" height=\"" + dc.ActualHeight + "\""
@@ -497,7 +497,7 @@ namespace Http {
             return "<div data-type=\"" + Type.Of(e).Name + "\"" + Http.PageHtml.Attrs(e, elements, "f-other", "") + "></div>"
         }
 
-        static string Children(UI.Element e, List elements) {
+        static string Children(UI.Element e, generic List elements) {
             UI.Panel p = e!UI.Panel
             var t = ""
             for (var i = 0; i < p.Children.Count; i++) { t = t + Http.PageHtml.Render(p.Children[i], elements) }
@@ -505,7 +505,7 @@ namespace Http {
         }
 
         // A DockPanel as nested flex boxes: each child takes its side of what the ones before it left, the last one fills the rest (LastChildFill).
-        static string Dock(UI.DockPanel dp, defined int index, List elements) {
+        static string Dock(UI.DockPanel dp, defined int index, generic List elements) {
             if (index >= dp.Children.Count) { return "" }
             UI.Element c = dp.Children[index]
             var html = Http.PageHtml.Render(c, elements)
@@ -521,7 +521,7 @@ namespace Http {
         }
 
         // grid-template of the tracks: auto, Npx, Nfr ("1fr" without any).
-        static string Tracks(List tracks) {
+        static string Tracks(generic List tracks) {
             if (tracks == undefined || tracks.Count == 0) { return "1fr" }
             var t = ""
             for (var i = 0; i < tracks.Count; i++) {
@@ -575,7 +575,7 @@ namespace Http {
 
         // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
         // returns true when it took the key.
-        public undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = take handler }
+        public undefined OnKey(any lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = take handler }
 
         // Runs JS code in the page (no result).
         public undefined Run(string code) {
@@ -958,10 +958,10 @@ namespace Http {
     // The home of the handler of Http.Pages.OnError: an actor on a thread of its own (the handler was handed over to it). The directory sends it the
     // errors of the pages - the handler never runs on the thread of a page, a connection or the directory.
     actor PageErrors {
-        lambda<any> handler
+        any lambda<Http.PageError> handler
         public bool Stopped
 
-        construct(lambda<any> handler) {
+        construct(any lambda<Http.PageError> handler) {
             this.handler = take handler
             this.Stopped = false
         }
@@ -1342,7 +1342,7 @@ namespace Http {
         // and the session, the phase, the class and the message of the exception). The handler is handed over to a thread of its own and runs there,
         // one error after the other (bound with `on` to an object it runs where the object lives). Without a handler every error is a line on standard
         // error. Either way only the circuit of that page ends (its WebSocket closes with 4500). Set it before the server runs.
-        public undefined OnError(lambda<any> handler) {
+        public undefined OnError(any lambda<Http.PageError> handler) {
             var ready = new Completion()
             var back = ready.Share()
             Http.Pages.StartErrors(take handler, take back)
@@ -1351,7 +1351,7 @@ namespace Http {
             d.Reporter(errors)
         }
 
-        static undefined StartErrors(lambda<any> handler, Completion back) {
+        static undefined StartErrors(any lambda<Http.PageError> handler, Completion back) {
             fire handover back handover handler {
                 var errors = new Http.PageErrors(take handler)
                 back.Set(errors)

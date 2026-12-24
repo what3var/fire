@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A ring counter (Falstad's, like a 4017): one of Q0..Q(bits-1) is high, the next on every rising clock edge; reset (active low unless
     /// `resetActiveHigh`) goes back to Q0; with `clockInhibit` (3 bits or more) a high /CE stops it.</summary>
     class RingCounter : Chip {
-        construct(int bits = 10, float supply : any = 5, bool clockInhibit = true, bool resetActiveHigh = false)
+        construct(defined int bits = 10, defined float supply : any = 5, bool clockInhibit = true, bool resetActiveHigh = false)
             : base("RingCounter", Circuits.Chip.Layout("RingCounter", bits, Circuits.RingCounter.Flags(clockInhibit, resetActiveHigh, bits)), bits,
                    Circuits.RingCounter.Flags(clockInhibit, resetActiveHigh, bits), supply) {
             if (bits < 2) { throw new ArgumentException("A ring counter needs 2 bits or more.") }

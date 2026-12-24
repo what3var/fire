@@ -61,6 +61,8 @@
     "white": "Biały",
     "save.hint": "To jest kanwa: zostanie zapisana jako .xmd, plik Markdown, który spark otwiera jako kanwę.",
     "embed.done": "Osadzono {file}.",
+    "task.changed": "{file} zmienił się w międzyczasie: wczytano ponownie.",
+    "task.gone": "Zadanie w {file} nie jest już takie, jak zostawiło je to płótno: nic nie zmieniono.",
     "delete": "Usuń",
     "delete.tip": "Usuń zaznaczenie (Del)",
     "fit": "Dopasuj",

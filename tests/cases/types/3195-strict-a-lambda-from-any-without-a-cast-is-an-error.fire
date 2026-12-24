@@ -1,0 +1,15 @@
+// DECISIONS Nachtrag 21.12.2026 (5): in strict mode the value of type 'any' going into a lambda declaration without a cast is an error (TC001, TC002, TC003);
+// the cast 'x!lambda<...>' has the whole type: a lambda of another number of parameters does not fit (TC001).
+class Box<T> {
+    public any lambda<T> f
+    construct(any lambda<T> g) { this.f = g }
+    public any lambda<T> Get(any x) { return x }
+}
+any raw = (int x) => x * 2
+any lambda<int> a = raw
+var b = new Box<string>(raw)
+any lambda<int, int> two = raw!lambda<int>
+var ok = new Box<int>(raw!lambda<int>)
+//# types: strict
+//# modes: Release
+//# name: types: strict - a lambda from any into a lambda declaration without a cast is an error (DECISIONS 21.12.2026 (5))

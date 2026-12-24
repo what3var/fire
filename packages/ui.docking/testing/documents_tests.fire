@@ -176,7 +176,7 @@ class DocumentTests {
         var dm = DockShots.Manager(root)
         var docs = dm.Documents()
         UI.Docking.DocumentGroup g = docs.GroupAt(0)
-        var pinned = new List()
+        var pinned = new List<any>()
         docs.OnPin = func (UI.TabItem t) on pinned => { this.Add(t.Header + (t.IsPinned ? "+" : "-")) }
         // pinning the last one: it goes to the front, with the room for its pin
         var readme = docs.Find("/README.md")

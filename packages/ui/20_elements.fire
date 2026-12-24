@@ -893,11 +893,11 @@ namespace UI {
         [NoMarkup]
         public static int TreeVersion = 0
         static int TreeWatchers = 0
-        lambda fxWatch
+        any lambda fxWatch
 
         /// <summary>The element calls `watch` when its chain of parents changed (it or an element above it was added to or taken out of a container) and when its data context
         /// changed: a generated class connects its bindings with a source of the element's surroundings again (one watcher per element).</summary>
-        public undefined WatchTree(lambda watch) {
+        public undefined WatchTree(any lambda watch) {
             if (this.fxWatch == undefined) { UI.Element.TreeWatchers = UI.Element.TreeWatchers + 1 }
             this.fxWatch = take watch
         }
@@ -1007,12 +1007,12 @@ namespace UI {
         // OnDragOver (data, x, y) says what a drop would do (a UI.DropEffect; undefined: Copy), OnDrop (data, x, y) takes it, OnDragLeave when the pointer
         // leaves it. The source hears with OnDragDone (data, effect) how it ended: UI.DropEffect.None when it was cancelled (Escape) or refused, Move
         // when it should remove what it gave. A drop from another program (files, text) goes to the same targets.
-        public lambda<int, int> OnDragStart
+        public any lambda<int, int> OnDragStart
         public bool AllowDrop = false
-        public lambda<UI.DragData, int, int> OnDragOver
-        public lambda<UI.DragData, int, int> OnDrop
-        lambda OnDragLeave
-        lambda<UI.DragData, UI.DropEffect> OnDragDone
+        public any lambda<UI.DragData, int, int> OnDragOver
+        public any lambda<UI.DragData, int, int> OnDrop
+        undefined lambda OnDragLeave
+        undefined lambda<UI.DragData, UI.DropEffect> OnDragDone
 
         // The methods behind them; a control overrides them (a TextBox takes text).
         public UI.DragData DragStart(Root root, defined int px, defined int py) {

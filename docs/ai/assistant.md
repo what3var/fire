@@ -17,9 +17,8 @@ can use spark the same way.
 
 spark starts the assistant (`forge run Assistant/assistant.fire`, the package `assistant`) when it is switched on, and the assistant connects to spark's
 MCP server (HTTP on localhost, with the token of the connection file, [spark as an MCP server](../tools/spark-mcp.md)). It ends with spark. Its first start
-builds the packages it uses for this machine (a minute or two); spark's status bar shows that with a small bar. Both sparks do this the same way - the C# spark
-(`MainWindow.Assistant`, `AssistantNative`) and spark in fire (`tools/spark/app/Assistant.fire`, [spark.md](../tools/spark.md)); spark in fire ships the script as
-`Assistant/assistant.fire` next to itself as well.
+builds the packages it uses for this machine (a minute or two); spark's status bar shows that with a small bar. The code is `tools/spark/app/Assistant.fire` ([spark.md](../tools/spark.md)); spark ships the script as
+`Assistant/assistant.fire` next to itself.
 
 **Native.** Where a C toolchain is found, the assistant runs as a native program: spark builds it (`forge build Assistant/assistant.fire --engine native`,
 at a low priority - the status bar shows "Building the assistant as a native program") into `assistant-native/` beside its settings and starts it as soon as the build is done - it does not start in the virtual machine meanwhile,
@@ -156,6 +155,6 @@ its own way of speaking (a line in the system prompt). They are not, and do not 
 | 2 | The package `mcp`: JSON-RPC 2.0, client and server, stdio and HTTP (Streamable HTTP) | built |
 | 2b | The package `ai.models`: the catalog, the choice by the machine, the download (resumable, SHA-256) | built |
 | 3 | The package `assistant`: characters, bubble, choices, the question line, tips, the model setup, build errors explained | built |
-| 4 | spark as an MCP server (tools, resources, notifications), *Tools > Assistant*, Ctrl+^, the setup task - in the C# spark and in spark in fire | built |
+| 4 | spark as an MCP server (tools, resources, notifications), *Tools > Assistant*, Ctrl+^, the setup task | built |
 | 4b | A window without a frame that stays on top, at the bottom right of the desktop; dragging the character moves it; no button in the task bar, the character as its picture (`Window.Frameless`, `TopMost`, `SetPosition`, `WorkArea`, `BeginMove`, `ShowInTaskbar`, `SetIcon`) | built |
 | 5 | Code completion and small tasks | |

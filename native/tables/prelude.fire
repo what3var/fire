@@ -153,8 +153,8 @@ class Completion {
 /// (as IChannel<T>, both directions the same type) Channel<T> between threads, Net.Channel<T> (`#import "net.channel"`) between programs.
 interface IChannelEnd<A, B> : IEnumerable<B> {
     bool Send(A value)
-    B Receive(any limit = undefined)
-    B TryReceive()
+    undefined B Receive(any limit = undefined)
+    undefined B TryReceive()
     undefined Close()
     bool IsClosed { get; }
     int Count { get; }
@@ -183,8 +183,8 @@ class Channel<T> : IChannel<T> {
         return c
     }
     public bool Send(T value) { return __chan_send(this.Node, value, value is from local) }
-    public T Receive(any limit = undefined) { return __chan_receive(this.Node, limit, true) }
-    public T TryReceive() { return __chan_receive(this.Node, undefined, false) }
+    public undefined T Receive(any limit = undefined) { return __chan_receive(this.Node, limit, true) }
+    public undefined T TryReceive() { return __chan_receive(this.Node, undefined, false) }
     public undefined Close() { __chan_close(this.Node) }
     public bool IsClosed { get { return __chan_closed(this.Node) } }
     public int Count { get { return __chan_count(this.Node) } }
@@ -203,8 +203,8 @@ class ChannelEnd<A, B> : IChannelEnd<A, B> {
     Channel<B> incoming
     construct(Channel<A> o, Channel<B> i) { this.outgoing = take o; this.incoming = take i }
     public bool Send(A value) { return this.outgoing.Send(try take value) }
-    public B Receive(any limit = undefined) { return this.incoming.Receive(limit) }
-    public B TryReceive() { return this.incoming.TryReceive() }
+    public undefined B Receive(any limit = undefined) { return this.incoming.Receive(limit) }
+    public undefined B TryReceive() { return this.incoming.TryReceive() }
     public undefined Close() { this.outgoing.Close() }
     public bool IsClosed { get { return this.incoming.IsClosed } }
     public int Count { get { return this.incoming.Count } }
@@ -641,7 +641,7 @@ class __ExpressionParameterRenamer : ExpressionRewriter {
 
 class ChannelIter<T> : IEnumerator<T> {
     any ch
-    T current
+    any current   // (undefined behind the last value, also of a `Channel<defined int>`)
     construct(any ch) { this.ch = ch }
     public bool MoveNext() {
         any v = this.ch.Receive()   // (`any`: a lent value its owner destroyed meanwhile is handed on as it is - its use throws, SPEC 2.5)
@@ -782,11 +782,11 @@ interface ICommand<T> {
 
 /// <summary>A command object without a context. The lambda in `Command` is its body; derive from the class and override `Execute` if you need more.</summary>
 class Command : ICommand {
-    public lambda Command
+    public any lambda Command
 
     construct() { }
 
-    construct(lambda command) {
+    construct(any lambda command) {
         this.Command = try take command   // (a fresh lambda belongs to the call: the command keeps it)
     }
 
@@ -803,11 +803,11 @@ class Command : ICommand {
 
 /// <summary>A command object with a context of type T (e.g. `Command<IDevice>`). The lambda in `Command` receives the context as its argument.</summary>
 class Command<T> : ICommand<T> {
-    public lambda<T> Command
+    public any lambda<T> Command
 
     construct() { }
 
-    construct(lambda<T> command) {
+    construct(any lambda<T> command) {
         this.Command = try take command   // (a fresh lambda belongs to the call: the command keeps it)
     }
 
@@ -842,7 +842,7 @@ interface IReadOnlyList<out T> : IEnumerable<T> {
     T operator[](int index)
 }
 
-class ListEnumerator : IEnumerator {
+class ListEnumerator : IEnumerator<any> {
     any items
     int count
     int index
@@ -1541,8 +1541,15 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
         this.Insert(key, value, h)
     }
 
+    /// The value of `key`, undefined if it is not there.
+    public undefined V Get(K key) {
+        var at = this.Find(key, this.HashOf(key))
+        if (at < 0) { return undefined }
+        return this.vals[at]
+    }
+
     /// The value of `key`, or `fallback` if it is not there.
-    public V Get(K key, V fallback = undefined) {
+    public V Get(K key, V fallback) {
         var at = this.Find(key, this.HashOf(key))
         if (at < 0) { return fallback }
         return this.vals[at]
@@ -1738,8 +1745,9 @@ class __CopyCheck<E> : __CopyTo {
     E Pass(E v) { return v }
     public any Element(any v, int at) {
         if (v == undefined) { return undefined }
-        // (a string parameter takes the text of every value - an element is no string unless it is one)
-        if (this.text && !(v is of string)) { throw new ArgumentException(this.Where(at) + " is of type '" + __EnvCall(15, v) + "', not '" + this.shown + "'.") }
+        // (a `string` element holds the text of what goes in, as a declaration `string` does - D14; the typed copy is the conversion a literal or a
+        // typed array of other values takes to become a `string[]`, DECISIONS Nachtrag 22.12.2026 (5))
+        if (this.text && !(v is of string)) { string s = v; return s }
         try {
             return this.Pass(v)
         } catch (ArgumentException e) {
@@ -1763,7 +1771,7 @@ class __CopyList<E> : __CopyContainer<E> {
     construct(string shown, int mode, any elem) : base(shown, mode, elem) { }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of List)) { this.NotA(src, at, "a List") }
+        if (!(src is generic List)) { this.NotA(src, at, "a List") }
         var r = new List<E>()
         int n = src.Count
         for (int i = 0; i < n; i++) {
@@ -1781,7 +1789,7 @@ class __CopyArray<E> : __CopyContainer<E> {
     public any Make(int n) { return new E[n] }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
+        if (!(src is generic IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
         int n = src.length
         any r = this.Make(n)
         for (int i = 0; i < n; i++) {
@@ -1818,7 +1826,7 @@ class __CopyDict<K, V> : __CopyContainer<K> {
     construct(string shown, int mode, any key, any value) : base(shown, mode, key) { this.value = take value }
     public any Element(any src, int at) {
         if (src == undefined) { return undefined }
-        if (!(src is of Dictionary)) { this.NotA(src, at, "a Dictionary") }
+        if (!(src is generic Dictionary)) { this.NotA(src, at, "a Dictionary") }
         var r = new Dictionary<K, V>()
         int i = 0
         foreach (kv in src) {
@@ -1917,7 +1925,7 @@ class extends string {
     public bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }
     public string Join(any items) {
         int n = 0
-        if (items is of List) { n = items.Count } else { n = items.length }
+        if (items is generic List) { n = items.Count } else { n = items.length }
         var texts = new string[n]
         for (int i = 0; i < n; i++) { texts[i] = "" + items[i] }
         return __StringCall(22, this, texts)
@@ -2040,11 +2048,11 @@ class Math {
     }
     // the numbers of an array or a List as an array (an ArgumentException for anything else, or an element that is not a number)
     private static any Numbers(any values, string name) {
-        if (values is of List) {
+        if (values is generic List) {
             var items = new any[values.Count]
             for (int i = 0; i < values.Count; i++) { items[i] = values[i] }
             values = items
-        } else if (!(values is of IEnumerable) || __EnvCall(16, values) || values is of string) {
+        } else if (!(values is generic IEnumerable) || __EnvCall(16, values) || values is of string) {
             throw new ArgumentException("Math." + name + " expects an array or a List, or two numbers.")
         }
         foreach (v in values) {
@@ -2138,7 +2146,7 @@ class Handler {
     public static bool Alive(any handler) { return __EnvCall(13, handler) }
     /// The handler kept in `slot` (a field, a variable), ready to call - or undefined when there is none or its `on` target is destroyed; then the slot
     /// is cleared (set to undefined).
-    public static T Live<T>(ref T slot) {
+    public static undefined T Live<T>(ref T slot) {
         if (slot == undefined) { return undefined }
         if (!__EnvCall(13, slot)) {
             slot = undefined
@@ -2148,7 +2156,7 @@ class Handler {
     }
     /// Removes the handlers whose `on` target is destroyed from a list (an array or anything else is left as it is); the number removed.
     public static int Prune(any handlers) {
-        if (!(handlers is of List)) { return 0 }
+        if (!(handlers is generic List)) { return 0 }
         int removed = 0
         for (int i = handlers.Count - 1; i >= 0; i--) {
             if (handlers[i] != undefined && !__EnvCall(13, handlers[i])) {

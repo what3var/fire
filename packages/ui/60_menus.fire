@@ -3,7 +3,7 @@ namespace UI {
     [Markup]
     class MenuItem {
         public string Header = ""
-        public lambda OnClick
+        public undefined lambda OnClick
         [NoMarkup]
         public List<MenuItem> Items
         [NoMarkup]
@@ -30,9 +30,9 @@ namespace UI {
         public bool Radio = false
         // Called right before the submenu of the row opens (a menu of the bar too): it may fill Items anew - a list that changes (the files of a folder,
         // what is installed). A row with it counts as a submenu even while Items is empty; it opens only when Items has rows after the call.
-        public lambda OnOpen
+        public undefined lambda OnOpen
 
-        construct(string header = "", any onClick = undefined) {
+        construct(string header = "", undefined lambda onClick = undefined) {
             this.Header = header
             this.OnClick = take onClick   // (the row owns its action - a lambda belongs to its owner like an object)
             this.Items = new List<MenuItem>()

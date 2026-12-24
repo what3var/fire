@@ -1,0 +1,19 @@
+// SPEC 5.4.2: what a `ref` parameter gets through `any` is checked at the call; what is converted is written back
+class D { public int v }
+class M { public static undefined S(ref string s) { s = s + "!" } public static undefined A(ref int a[]) { print(a[0]) } public static undefined B(ref byte a[]) { print(a[0]) } public static undefined DD(ref D d) { print(d.v) } public static undefined P(ref D d) { any x = d; M.DD(d) }
+ public static undefined LL(ref List<int> l) { print(l.Count) } public static undefined Loop() { for (int i = 0; i < 3; i++) { any s = new D(); M.S(s); print(s) } }
+ public static undefined Un(ref float:m x) { x = x * 2 } public static undefined U8(ref byte x) { x = x!byte }  public static undefined DI(ref defined int x) { x = 1 } public static undefined Out(ref int x) { x = 7 } }
+M.Loop()
+any a = [1.5]; try { M.A(a) } catch (e) { print(e.Message) }
+a = [2]; M.A(a); print(a is of int[])
+a = [300]; try { M.B(a) } catch (e) { print(e.Message) }
+a = [30]; M.B(a)
+a = new D(); M.DD(a); M.P(a)
+a = new List<int>(); try { M.DD(a) } catch (e) { print(e.Message) }
+M.LL(a); a = new List<string>(); try { M.LL(a) } catch (e) { print(e.Message) }
+a = 4m; M.Un(a); print(a); a = 4; try { M.Un(a) } catch (e) { print(e.Message) }
+a = 400; try { M.U8(a) } catch (e) { print(e.Message) }
+a = undefined; try { M.DI(a) } catch (e) { print(e.Message) }
+M.Out(a); print(a)
+D n = new D(); M.P(n)
+//# name: a ref parameter through any is checked

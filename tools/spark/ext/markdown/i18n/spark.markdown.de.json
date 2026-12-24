@@ -61,6 +61,8 @@
     "white": "Weiß",
     "save.hint": "Das ist ein Canvas: Es wird als .xmd gespeichert, eine Markdown-Datei, die spark als Canvas öffnet.",
     "embed.done": "{file} eingebettet.",
+    "task.changed": "{file} wurde inzwischen geändert: neu gelesen.",
+    "task.gone": "Die Aufgabe in {file} ist nicht mehr so, wie dieser Canvas sie hinterlassen hat: Es wurde nichts geändert.",
     "delete": "Löschen",
     "delete.tip": "Das Gewählte löschen (Entf)",
     "fit": "Einpassen",

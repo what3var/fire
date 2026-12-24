@@ -1,0 +1,32 @@
+// DECISIONS Nachtrag 21.12.2026 (4), TYPING 3.3: what 'lambda<any>' takes - a parameter without a type, 'any', a type parameter; the lambda narrows
+// inside. A lambda declared with a typed parameter goes where that type is declared. The values of a probe are no declared 'any': a typed handler takes them.
+class Tools {
+    public static any Same(any x) { return x }
+    public static any Run(any lambda<any> f, any v) { return f(v) }
+}
+class Box<T> {
+    public any lambda<any> Of() { return (T x) => x }
+}
+class Cfg { public int volume = 1 }
+any lambda<any> f = (any x) => {
+    if (x is of int n) { return n * 2 }
+    return x
+}
+undefined lambda<any> u = x => print(x)
+any lambda<any> m = Tools.Same
+int lambda<int> typed = (int x) => x * 2
+print(f(21))
+print(f("a"))
+u("u")
+print(m(3))
+print(Tools.Run(v => v, 4))
+print(typed(5))
+print(new Box<int>().Of()(9))
+var c = new Cfg()
+probe c.volume changing (int old, int nv) => nv <= 100
+c.volume = 50
+c.volume = 500
+print(c.volume)
+//# types: strict
+//# modes: Release
+//# name: types: 'lambda<any>' takes parameters without a type and 'any', a probe's handler a typed one (DECISIONS 21.12.2026 (4))

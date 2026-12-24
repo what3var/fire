@@ -1,0 +1,4 @@
+// `class extends Pair<T>`: as many names as the class has type parameters
+class Pair<A, B> { public A First; public B Second }
+class extends Pair<T> { public int One() { return 1 } }
+//# name: types: class extends Pair<T> of a class with two type parameters is an error

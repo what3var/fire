@@ -55,7 +55,7 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   `Parameter 'v' is of type T (int), not String.`). A number type argument is what the same declaration means: `Box<int>` holds ints without a unit
   (`UnitMismatchException` for `5cm`), `Box<int : cm>` ints converted into cm, `Box<int : any m>` lengths in their own unit, `Box<int : any>` ints
   in any unit. A type argument found for a generic method from a value carries that value's unit (`Max(5cm, 3cm)`: `int : cm`; unknown: `int : any`). Without a known
-  type argument (the raw form `new Box()`) a type parameter is checked by its `where` conditions (`is of`, `is in`) and not at all without them;
+  type argument that is `any` (`new Box<any>()`) a type parameter is checked by its `where` conditions (`is of`, `is in`) and not at all without them;
   `any` and `class` are not checked.
 - A **declaration `string`** (a variable, a field, a static field, a property, a parameter, a return value, an element of `string a[]`, a type parameter
   whose type argument is `string`) holds a string or `undefined`: any other value is converted into its text, `x.ToString()` - the text `"" + x`
@@ -64,7 +64,13 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   (`defined string`: the `ArgumentException`). A value the type checker knows to be a string is not checked (no instruction); a parameter that every
   call of the program gives a string is not checked either (derived like `defined`, 8.10b). Strict mode reports a value that is certainly no string
   as the warning `TC034`; a number, a char or a bool passed to a `string` parameter (an argument, an indexer, an operator, a setter, a typed lambda, a
-  default value) is the warning `TC037` in both modes. DECISIONS D14.
+  default value) is the warning `TC037` in both modes. DECISIONS D14. **Not inside an array literal, and not for a whole array** (since 22.12.2026,
+  DECISIONS Nachtrag 22.12.2026 (5): "Ich bin da auch für die strenge Variante"): a literal whose target is an array of `string` holds only strings -
+  `string s[] = [true]`, `string s[] = [1, 2]` are `TC001` (an argument `TC002`), in lax and strict mode ("... its element 0 (1) is no string - a literal
+  takes only values of its element type; 'copy!string[] [...]' converts the elements to their text"), and an array without an element type that is typed
+  as a `string[]` at run time (`string s[] = anyValue`) must hold strings ("An element of an array of string must be a string (or undefined), not Int -
+  element 0 of the array; 'copy!string[] x' converts the elements to their text."). The copy-cast converts (`copy!string[] [1, 2]`, 2.4); a single
+  element stored later (`s[0] = 5`) is converted as before.
 - **Every value but `undefined` has `ToString()`**, and every object (a class without one gives `<object Name>`); it is the text of `"" + x`, except
   for a byte buffer (`ToString()` decodes it, `"" + buffer` is `<buffer n bytes>`).
 - A **local variable** declared with int/float/bool, a class, an interface or a type parameter holds the same: a value the type checker cannot
@@ -278,7 +284,8 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   `take x` goes to the current scope. A destroyed value throws a `DestroyedException`; moving it below itself is a run-time error (cycle). Anywhere else `take` is a compile error; it is a reserved word (not an identifier any more) - `Take`, `TakeTo` and the other methods are unaffected.
   `list.Add(take it)` therefore does not make the list the owner - `Add` only keeps a reference; use `it.TakeTo(list)` for that.
 - **`try take x`** - the same places and receivers as `take x`, but `x` only moves if the **running call owns it** at this moment, like `try x.Take...` below: it belongs to a scope of the
-  running call (a local, an argument the call was given with `take` or as the result of a call, a statement temporary), or to `this`; at the top level also to the global scope. Otherwise nothing
+  running call (a local, an argument the call was given with `take` or as the result of a call, a statement temporary), or to `this`; at the top level also to the global scope; or it is a statement
+  temporary of a caller (a fresh receiver - since 23 December 2026, see `try` below). Otherwise nothing
   changes - the value keeps its owner and is still passed or assigned as a reference. A destroyed value is not taken and does not throw (unlike `take`). A function can thereby keep
   what is handed to it without stealing from the caller: `undefined Keep(Item i) { this.held = try take i }` keeps `b.Keep(new Item())` and `b.Keep(take mine)`, but leaves `b.Keep(mine)` with the caller.
   Like `take` it is allowed only as an argument of a call and on the right of `=` / `var a =`. **As a value, `a = try take x` is a `bool`**: whether the
@@ -300,6 +307,9 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   current object (`this`) - and gives `true` if it moved it, else `false` (nothing changes). A library can thereby take what is handed to it without stealing what belongs to somebody else:
   `construct(source) { this.source = source; try source.TakeTo(this) }` keeps a stream that is only the result of a call passed straight on (`new Reader(File.Open(p))`, 2.1) and leaves a stream of the caller alone.
   What travels along (`Takes`) only moves when the object itself moved.
+  **`try` takes a statement temporary too** (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md) 5): a value that belongs to the statement temporaries of a scope - also a
+  caller's, as a fresh receiver (`[3, 1, 2].OrderBy(k)`: `try this.TakeTo(q)` in `OrderBy`) or the result of a call used as the receiver - is owned by nobody who
+  could miss it and would die at the end of its statement; `try x.Take...` and `try take x` move it and give `true` (`x is temporary` is the test alone, 6).
 - **Cycle protection:** `TakeTo(other)` checks whether `other` is transitively already a "descendant" (directly or indirectly owned) of `obj`. If so: run-time error instead of a cycle in the ownership tree.
 - **Race with an ongoing deletion:** If `other` (the target of `TakeTo`) is itself currently in cascade deletion (its own owner was just destroyed, its `destruct()` cascade is already running), the transfer is treated as if it had happened one second *before* the start of that deletion: `obj` is also taken into the running cascade immediately and deleted along with it (including the `destruct()` call), instead of remaining behind as an orphan with a half-destroyed owner.
 - Variable bindings (name → value) themselves do **not** move – only object ownership is transferable.
@@ -483,9 +493,10 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 **Typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `flat$T x`** (since December 2026, [TYPING](TYPING.md) 4.9). A copy that converts into the type `T` -
 a `List<...>`, a `Dictionary<..., ...>` or an array (`int[]`, `int[8][]`, `byte[]` a byte buffer, `word[]`, nested `List<List<byte>>`): the result is a new
 container of that type, and each element is converted like a single value by a cast - `!` checks (a number that does not fit the element type, an object of
-another class, a value that is no `string` for a `string` element is the `ArgumentException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
+another class is the `ArgumentException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
 typed copy with '$' cuts it: 'copy$T x')."), `$` cuts numbers (only numbers, widths, `word` and `char` elements: `copy$List<string> x` is `TC050`).
-`copy!List<int> byteList` widens. `copy` converts every level (the nested containers are new ones of their type), `flat` the elements of the top level
+A value that is no `string` becomes its text for a `string` element (`copy!string[] [1, true]` is `["1", "True"]` - the way to make strings of a literal of other
+values, DECISIONS Nachtrag 22.12.2026 (5)). `copy!List<int> byteList` widens. `copy` converts every level (the nested containers are new ones of their type), `flat` the elements of the top level
 (a container in it stays the one of the source - checked, not copied). `copy! x` / `flat! x` without a type take `T` from the variable, the field, the
 parameter or the return value they go to (`List<byte> b = copy! ints`, `F(copy! ints)`, `return flat! x`); without one it is `TC050`. The value must be a
 container of the same kind (a List for a List - or a class derived from it -, a Dictionary for a Dictionary, an array or a buffer for an array): another
@@ -501,6 +512,9 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 - `:` operator for **unit** annotation/coercion on a value: `undefined : km`.
   - `value:` (without an argument) → the unit is derived automatically from the context: the other operand of the operation (the anchor, see 3.2) or the declaration the value goes to; without a context it becomes `unitless`.
   - `value:unit` → the unit is explicitly forced/converted to `unit`. `:` never fails: a value of the same dimension is converted (`2km:m` is `2000m`), one of another dimension (or a unitless one) gets its number in the base unit with the target unit (`5mm:kg` is `0.005kg`, `7:s` is `7s`).
+    Another dimension is allowed - it is a cast - but a warning where the compiler knows both units (`TC053`, in lax and strict mode; owner,
+    21.12.2026): for `x:unit`, `x!int:unit`/`x!float:unit` and `x:` (3.2), not for `::`, a value without a unit, the target `unitless` or a value
+    from `any` (no static unit: the run time converts it the same way, also for a unit cast `x!int:cm`).
   - To `unitless` the **dimension is calculated out**: the number in the base unit, `12mm:unitless` is `0.012` (an int stays an int when the result is whole: `2km:unitless` is `2000`).
 - `::` operator (**relabel**): `value::unit` gives the same number the other unit and calculates nothing - `12mm::unitless` is `12`, `12mm::m` is `12m`. The unit after `::` is always written out.
 - `!` operator for **type** coercion: `value!`, `value!int`.
@@ -529,7 +543,7 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
-instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` the same since 21.12.2026); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
+instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` the same since 21.12.2026); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `undefined lambda<int> onTick`,
 `any value`): `var` is for local variables, because their type comes from the initializer (error `E4059`/`E4060`). That type is fixed for good, at run time
 too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float) - **also for an array**: `var a = new int[n]` is an `int[]` at run time, typed
 exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException` of an element of the wrong type (`An element of an array of int must be an int (or undefined), not String.`),
@@ -543,7 +557,7 @@ mode, an error in strict mode). **A method says what it returns** (`int Area()`,
 (`TC005`, a warning in lax mode, an error in strict mode; constructors, destructors and operators need none). A method that returns nothing is declared `undefined`; one that sometimes returns a
 value and sometimes nothing declares the type of the value, because `undefined` fits every type (a bare `return` is `return undefined`) - `any` is for methods that return values of different
 types. Operators can say it too (`bool operator==(any o)`). A declaration can say that it accepts values of every unit with `: any` (`float width : any`), or of every unit of one dimension with `: any m` (see 3.5); a declaration without a unit takes the unit of its initializer (`int a = 5mm` is in mm), without one it is unitless; only `var` takes any unit.
-A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `lambda<int, int>` = two); an optional callback is therefore declared `any`, because `undefined` is not a lambda.
+A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `lambda<int, int>` = two) and names its return type before `lambda` (`undefined lambda`, `int lambda<int, int>`; required in every declaration since 21.12.2026, `TC054`, 4.3); an optional callback is therefore declared `any`, because `undefined` is not a lambda.
 **Lambdas are typed**: a lambda takes the types of its parameters and of its result from the target it goes to - the typed parameter, field or variable
 (`int lambda<int, int> add = (x, y) => x + y`: `x` and `y` are `int`, the result must be an `int`); without such a target (`var f = ...`, an `any` parameter) the types
 written at its own parameters count (`var f = (int k, string s) => k`), and a parameter without one is `any` and said so (`TC004`). A lambda with another number of
@@ -552,7 +566,7 @@ are reported. A call of a lambda value whose type is known with a number of argu
 `g` is a `lambda<int>`, `f(1)` where `f` is a `lambda`): the run time refuses it as well (`ArgumentException`). A lambda written with default values (`var h = (int x, int y = 2) => x + y`)
 takes from the number of its parameters without one up to all of them (`h(1)`, `h(1, 2)`; `h()` is the error); a `lambda<...>` type carries no default values. Through `any` the call is checked at run time only. **Arrays** have the type of their elements (`int[]`, from the declaration, `new int[n]` or a literal `[1, 2]`): an element, `foreach` over the array and
 `a.length` are typed; `s[i]` of a string is a `char`, `obj[i]` is what the `operator[]` of the class returns. A **generic method** (`T Id<T>(T x)`) takes its type parameters from the arguments (`Util.Id("a")` is a `string`); the queries of `#import "linq"` are typed this way (`Query<T>`). Using a member that a known class does not have is `TC008`. **If the static type of a receiver is not `any`, only its known members can be used** - on a receiver whose class (or interface) is fully known these are errors in lax mode too (since December 2026): reading or assigning a field or property the class does not have (`TC008`, also `with { .x = ... }`), calling a method it does not have (`TC008`), a call of a method whose name it has with a number of arguments that no overload takes (`TC002`; arguments with a default value may be left out - also `M(...)` inside the class), a member that an interface type does not declare itself or over the interfaces it extends (`TC008`/`TC002`: `(s!IShape).Radius` is an error, `(s!Circle).Radius` reaches the field of the class, `(s!any).Radius` is looked up at run time), `resume` on a value whose type is known and is no `Exception` (7.5) and `new C(...)` with a number of arguments that no constructor of `C` takes (`TC002`; a class without a constructor takes none). Through `any` all of them stay dynamic (the run-time `MissingMemberException`/`ArgumentException`); a call inside an expression tree stays `TC008`/`TC002` of the mode (a warning in lax mode: a provider may translate a method the class does not have, `orders.Any(...)` for SQL) - reading an unknown member there (and in the body of a selector, `lambda field<C>`, 8.13) is the error as everywhere. A class whose base is not known (a native or an unknown package) is not checked.
-The rule holds for every static type that is not `any`, not only for classes (since December 2026, an error in lax mode too): a **string**, a **char**, an **int**, a **float**, a **bool**, a **word**, an **enum value**, an **array** (a buffer) and a **lambda** have exactly the members of their kind - the built-in ones (`Length`/`length` and `Count` of a string or an array, `ToString()` of every value, `ToBytes()`/`ToUnicode(w)` of a string, `ToByte()`/`ToUnicode(w)` of a char, `ToChar()` of an int, `HasFlag(f)` of an enum value, `GetEnumerator()` of a string or an array, `littleEndian`, `Fill`, `CopyTo`, `Slice`, `IndexOf`, `Compare`, `ReadInt32`, ... of a `byte[]`/`word[]` buffer (also an `any[]`, which may hold one), `Bits` of a number), the methods of the base-type extensions (`class extends string { ... }` of the prelude - `Substring`, `IndexOf`, `Split`, ... - and of the program and its packages - linq's `class extends array`), and the ownership methods (`TakeTo`, `TakeLocal`, `TakeUpwards`, `TakeGlobal`). Anything else is `TC008` (`"x".Foo()`, `arr.Nope`, `n.Round()`, `f.Invoke()`; `s.Length()` - `Length` is a property), a known method with a number of arguments it does not take is `TC002` (`s.Substring()`); a call inside an expression tree stays of the mode. Through a value typed `any` the member is looked up at run time (`MissingMemberException`).
+The rule holds for every static type that is not `any`, not only for classes (since December 2026, an error in lax mode too): a **string**, a **char**, an **int**, a **float**, a **bool**, a **word**, an **enum value**, an **array** (a buffer) and a **lambda** have exactly the members of their kind - the built-in ones (`Length`/`length` and `Count` of a string or an array, `ToString()` of every value, `ToBytes()`/`ToUnicode(w)` of a string, `ToByte()`/`ToUnicode(w)` of a char, `ToChar()` of an int, `HasFlag(f)` of an enum value, `GetEnumerator()` of a string or an array, `littleEndian`, `Fill`, `CopyTo`, `Slice`, `IndexOf`, `Compare`, `ReadInt32`, ... of a `byte[]`/`word[]` buffer (also an `any[]`, which may hold one), `Bits` of a number), the methods of the base-type extensions (`class extends string { ... }` of the prelude - `Substring`, `IndexOf`, `Split`, ... - and of the program and its packages - linq's `class extends T[]`), and the ownership methods (`TakeTo`, `TakeLocal`, `TakeUpwards`, `TakeGlobal`). Anything else is `TC008` (`"x".Foo()`, `arr.Nope`, `n.Round()`, `f.Invoke()`; `s.Length()` - `Length` is a property), a known method with a number of arguments it does not take is `TC002` (`s.Substring()`); a call inside an expression tree stays of the mode. Through a value typed `any` the member is looked up at run time (`MissingMemberException`).
 
 The **type** of a variable is given BEFORE the name (`int x`, `float y = 2.5`, `Foo f`); `var x` derives it from the value. A `:` after the variable name (`var x : mm`), on the other hand, only fixes the **unit** (see "unit declarations") – `var x : int` as a type declaration no longer exists.
 
@@ -562,7 +576,7 @@ For a binary operation between operands with units:
 
 - If **exactly one** operand does not request a coercion from the context (`:`, `!` or `:!` without an argument), it is the **anchor**: the other operand takes its unit (`:`), its type (`!`) or both (`:!`).
 - If **both** operands request one, there is no anchor: their units become `unitless`, their types stay as they are.
-- `:` to the anchor never fails, like `value:unit`: a value of another dimension gets its number in the base unit with the anchor's unit (`500m: + 2kg` is `502kg`). A whole number converted into a coarser unit is rounded (`500m: + 2km` is `2km`; `TC007`) - ask for the type too next to a float (`500m:! + 2.0km` is `2.5km`).
+- `:` to the anchor never fails, like `value:unit`: a value of another dimension gets its number in the base unit with the anchor's unit (`500m: + 2kg` is `502kg`; the warning `TC053`, also for `:` to the unit of a declaration). A whole number converted into a coarser unit is rounded (`500m: + 2km` is `2km`; `TC007`) - ask for the type too next to a float (`500m:! + 2.0km` is `2.5km`).
 - `!` to the anchor is `value!type` with the type of the anchor: `int`, `float`, `char`, `word` (an enum value counts as its number, an `int`); `undefined` becomes `0`. An anchor that is `undefined` at run time is an `ArgumentException` for `==`/`!=` (`Cannot coerce type Int to Undefined: the operand that gives '!' its type is undefined.`) and the error of the operation itself otherwise.
 - **The conversion is fixed at compile time** where the type checker knows the type and the unit of the anchor (TYPES.md): the compiler emits `value!float`, `value:km` instead of looking at the anchor at run time, and the result has a static type (`var c = b + a:!` is a `float` in km). Where the anchor is not known (`any`), the conversion looks at it at run time - with the same result.
 - **The context of a declaration**: a value that goes to a typed variable, field, parameter or return value takes the declared type for `!` (`int`, `float`, `char`, `word`) and the declared unit for `:` - `int i = 2.6!` (3, rounded like `!int`), `float:km d = a:!`, `F(x!)` for a parameter `int x`, `return x:!` in a `float:km` method. A declaration of another type (`string`, `bool`, a class, `any`) and one without a unit are no context: the type stays, the unit becomes `unitless`.
@@ -677,7 +691,8 @@ in it always happens in that dimension **and** factor:
 
 - A value of the **same dimension is converted** into the declared unit when it is stored: `int a : mm = 2m` holds `2000mm`, `bx.Set(2cm)` with `float v : mm` gets `20mm`.
   A method with a unit at its return type and the getter of a property with a unit convert their result the same way. If the converted number does not fit an `int`, that is an `OverflowException` (the factor is never raised for
-  a declared unit). A whole number converted into a coarser unit may lose its fraction (`int r : m = 5mm` is `0m`) - the compiler warns about that (`TC007`, a warning also in strict mode).
+  a declared unit). A whole number converted into a coarser unit may lose its fraction (`int r : m = 5mm` is `0m`) - the compiler warns about that (`TC007`, a warning also in strict mode; not for a constant that is a whole number there: `int r : m = 200cm`), for the elements of an array literal too (`int:m a[] = [1m, 50cm]`).
+- **An array literal without a target that has a unit** whose elements have different units of one dimension is made in the finest of them (`[1m, 50cm]` is `[100cm, 50cm]`, `int:cm`; [DEFINED_LITERALS 8](DEFINED_LITERALS.md#8-the-unit-of-a-literal)).
 - A value of **another dimension** (or a unitless number) is a `UnitMismatchException`; where the compiler knows both units it reports it already (`TC006`, a warning in lax mode,
   an error in strict mode). `:` and `::` coerce explicitly when that is really meant (`7:mm`, `x::mm`).
 - **Without a unit** a variable or field takes the unit of its **initializer** for good: `int a = 5mm` is in mm from then on (`a = 3cm` holds `30mm`, `a = 2kg` is `TC006`).
@@ -821,10 +836,10 @@ class Window {
     public string title = "main"
     public undefined OnClick(string who) { print(this.title + " got " + who) }
     public static int Twice(int x) { return x * 2 }
-    public lambda<string> Handler() { return OnClick }   // a bare name: this.OnClick
+    public any lambda<string> Handler() { return OnClick }   // a bare name: this.OnClick
 }
 var w = new Window()
-lambda<string> h = w.OnClick          // bound to w
+any lambda<string> h = w.OnClick          // bound to w
 h("ok")                               // main got ok
 int lambda<int> t = Window.Twice
 print(t(21))                          // 42
@@ -839,9 +854,13 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   equals `Class.StaticM` and does not depend on the object's life. `base.M` is bound to `this` and calls the base class's implementation, not
   virtually, as `base.M()` does. Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3,
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
+- **On an array or a string** (since 24 December 2026): `names.Head`, `text.Half` name a method of `class extends T[]`, `class extends string` or an extended
+  interface (5.5), `text.IndexOf` one of the string's own; bound to the array (dead with it) or to the text (it lives with the reference; two references
+  on equal texts are equal). In such an extension write `this.Head` - a bare name is no reference there. Not on a number, a `char` or a `bool`.
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
-  element (`List<lambda<string>>.Add`, the index of `Dictionary<lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
-  overload with a lambda parameter at that position. That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
+  element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
+  overload with a lambda parameter at that position - with several, the one whose lambda type the method fits (5.4.3 "Lambda types": `TC056`
+  when several fit, `TC038` when none). That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
   `base.M`, either for the other forms) a call with as many arguments as the target has parameters reaches, without a `ref` parameter, those whose
   parameter types take the target's parameter types and whose result fits the target's result (a method that gives nothing fits no target with a
   result). The closest wins: parameter types exactly the target's first, then a method with exactly as many parameters (no default filled in), then
@@ -889,7 +908,7 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
 
 ```
 class Runner {
-    public Execute(lambda<int> callback, int x) {
+    public int Execute(int lambda<int> callback, int x) {
         return callback(x)
     }
 }
@@ -901,27 +920,66 @@ print(r.Execute(doubleIt, 21))         // 42
 int lambda<int, int> adder = func (a, b) => { return a + b }
 print(adder(3, 4))                     // 7
 
-lambda greet = func () => { print("hi") }   // 'lambda' without '<...>' = 0 parameters
+undefined lambda greet = func () => { print("hi") }   // 'lambda' without '<...>' = 0 parameters; 'undefined': it gives nothing
 greet()
 ```
 
-`lambda` alone stands for a lambda without parameters; `lambda<P1,...,Pn>` for
-one with `n` parameters; an optional return type goes **before** `lambda`
-(`int lambda<int>`, not inside the angle brackets) – this makes the
-grammar unambiguous without needing a separator between return and
-parameter types. Unlike other type annotations (SPEC
-8.1: purely syntactic, not enforced at run time), for `lambda` the
-**number of parameters is actually checked** – and everywhere a
-value is assigned to a `lambda` annotation: in a `var`
-declaration with an initializer, and in every function call for a parameter
-typed this way (right at the start of the function body, before any
-user code runs). If the number of parameters does not match, that is a
-run-time error. The individual parameter/return **type names** themselves,
-on the other hand, are not checked (only their number) – a lambda does not reliably expose its
-parameter types at run time (dynamically typed
-language), and a parameter or return type that is itself a
-`lambda<...>` with a signature of its own (nested) is not
-supported.
+`lambda` alone stands for a lambda without parameters; `lambda<P1,...,Pn>` for one with `n` parameters; the **return type** goes **before** `lambda`
+(`int lambda<int>`, not inside the angle brackets) – this makes the grammar unambiguous without needing a separator between return and parameter
+types. **The return type is required** in every declaration that has a lambda type (since 21.12.2026, DECISIONS Nachtrag (6): "Pflicht machen") - a
+variable, a field, a property, a parameter, the return type of a method, a type argument (`List<undefined lambda<string>>`) and a parameter type of
+another lambda type (`int lambda<int lambda<int>> n`): a lambda that gives nothing is declared `undefined lambda<...>`, one that gives values of
+different kinds `any lambda<...>`. A lambda type without one there is the error `TC054` (in lax mode too). A selector (`lambda member<T>`, 8.13) and
+an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
+a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`);
+`any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (since 21.12.2026, DECISIONS Nachtrag (7): "Ja, wie bei
+aufrufen in methoden") - a call through that type gives `undefined`, the value is discarded like the unused result of a method call
+(`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`). **Using the result of a call that gives nothing is `TC019`** wherever a
+value stands (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3): "Ja, da sollten wir warnen. Der wert ist dann undefined."): an argument
+(`print(f())`), an operand, an initializer (`var r = f()`, `any r = f()`), a condition, an interpolation, an element of an array literal, an
+assignment, and `return f()` of a method or a lambda that gives a result - for a lambda of a type `undefined lambda<...>` and for a method
+declared `undefined` alike ("'f(...)' gives nothing - 'f' is an 'undefined lambda': the value here is 'undefined'."); a warning in lax mode, an
+error in strict mode, and the value at run time is `undefined`. Not reported: the call as a statement (also as the branch of `c ? f() : g()`,
+after `ok && f()`, `x?.F()`), `x => f(x)` given to an `undefined lambda`. **`return` with a value in a method declared `undefined` is the
+error `TC003`** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), point 4: "einen wert sollte man nicht returnen können, wenn die methode
+undefined ist"), in lax and strict mode, also when the expression gives nothing (`return 5`, `return f()` with `undefined f()`): "'return' with
+a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value".
+The same holds for the `return` statement of a block lambda written where an `undefined lambda<...>` is declared
+(`undefined lambda<int> f = (int x) => { return x }`); an expression lambda (`x => x * 2`) is no return statement and still fits, as does a
+lambda value of another type (`any lambda<int> g = ...; undefined lambda<int> f = g`).
+
+**A lambda at run time** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), point 1: "Ja, das ist nötig."). A lambda value carries the
+types of its parameters and of its result: those the lambda declares, those the declaration it was written for gave it (`int lambda<int> f =
+x => x + 1`), for a method reference those of its method; the result of a lambda literal is what its body gives where the checker knows it (a
+number, `bool`, `char`, `string`, a class, an enum). So `x is of (int lambda<int>)`, the cast `x!(int lambda<int>)`, a store into a variable,
+a field or a parameter of a lambda type, a type argument (`List<int lambda<int>>` - a `List<string lambda<string>>` is another type) and the
+choice of an overload (5.4.3) test the signature of a lambda that came through `any`: a parameter must take every value the declaration
+passes ("The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes."),
+and the result must be what the declaration says ("The lambda gives 'string', its declaration 'int' - a lambda gives at most what its
+declaration says."; an `int` for `float`, a derived class for its base, anything for `any` or `undefined` fit). A lambda without types
+(`x => x` through `any`) fits every lambda type of its parameter count, and a result the lambda does not know (an array, a value of type
+`any`, a lambda that ends without a value) is checked where it is called, as before.
+
+**The result of a lambda type is a whole type** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (5)): with type arguments (`List<int>
+lambda<int>`, `Dictionary<string, int> lambda`), an array (`int[] lambda<string>`, `byte[] lambda<int>`, `int[][] lambda`), `generic List
+lambda<int>`, and a lambda type again (`int lambda<int> lambda<string>`: a lambda that takes a string and gives an `int lambda<int>`) - in every
+declaration, in a type argument, in the cast `x!(List<int> lambda<int>)` and the test `x is of (List<int> lambda<int>) f`. The word `lambda`
+after a lambda type is its type only before `<`, another `lambda` or a name on the same line (`int lambda<int> lambda = f` still declares the
+variable `lambda`). The type checker checks the result as written (a `List<int> lambda<int>` is no `List<string> lambda<int>`; what a call
+gives is a `List<int>`); at run time a lambda value is tested by the number of its parameters as before, and the check of a call's result
+(above) covers the results with a name alone - one with type arguments, an array or a lambda type is not checked at the call.
+
+Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
+checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):
+in a declaration with an initializer, an assignment, a return, and in every function call for a parameter typed this way (right at the start of the
+function body, before any user code runs; for a parameter typed by a type parameter at the call). If the number of parameters does not match, that is
+a run-time error (`ArgumentException`), and so is a lambda parameter that does not take the type the declaration passes.
+
+**Casts.** A value from `any` goes into a lambda declaration with a cast (5.1). `x!lambda` takes the whole type from the declaration it goes to
+(`int lambda<int> d = raw!lambda` checks the lambda as `int lambda<int>`), `x!lambda<int>` names the parameters and takes the return type from there;
+where no lambda declaration takes the value (`var v = raw!lambda`, an `any` parameter, an operand) that is the error `TC055`. The whole type is
+written in parentheses: `x!(int lambda<string>)`, and `x is of (int lambda<string>) l` is its test (true when the lambda takes those parameters; the
+result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
 
 ## 5. Classes
 
@@ -964,14 +1022,27 @@ supported.
   the VM and natively. Numbers, strings and the other value kinds as element types are not converted either (since December 2026, [TYPING](TYPING.md)
   4.1, phase 3): an `int[]` is no `byte[]`, `float[]` or `IEnumerable<float>` - `byte b[] = ints` is `TC001` with the fix in the message,
   `copy!byte[] ints` (a new buffer, every element checked) or `copy$byte[] ints` (cut); an `IEnumerable<T>` takes an array, a buffer or a string only by its exact element type.
+  **`any` as an element type is a type of its own** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (2): "Das soll wie bei List<any> streng
+  werden"): an `any[]` is an array without an element type - an `int[]` is no `any[]`, nor the other way (`any xs[] = ints`, `int is[] = anys`,
+  `Len(ints)` for `Len(any a[])`: `TC001`/`TC002`/`TC003` in lax mode too), as a `List<int>` is no `List<any>`. A literal is made for its
+  target (`any xs[] = [1, 2]`; a literal whose values have no common type, `int a[] = [1, x]` with `any x`, is typed by its target too and the
+  run time checks each element, as before), `copy!any[] ints` makes an array without an element type of a typed one, `x!int[]` types one. Through `any`
+  the run time checks the same: "An array of int cannot be stored where an array of any is declared: ...", `ints is of any[]` is false,
+  `ints!any[]` throws. A method that takes arrays of every element type declares `any a` (or `class a`, an `IEnumerable<T>`, a `T a[]` of a
+  generic method) - there is no spelling for "an array of whatever element type". Of an array of arrays (`any g[][]`) the run time checks
+  the outer array only.
+  **`generic X` inside another type** (the same decision: "generic List in List<int> soll einen cast brauchen"): a `List<generic List>` is no
+  `List<List<int>>`, nor the other way, at every depth - the cast (`x!List<List<int>>`) and `is of` test it.
+  **The declared variance decides for `any` too** ("Das sollte korrigiert werden"): `ISink<int> s = new Sink<any>()` is allowed for an
+  `in T` (a sink of every value is a sink of ints); `ISource<int> s = new Src<any>()` of an `out T` stays an error.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
-  `int`, `float`, `bool`, `char`, `word`, `string` or an array of these only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`) or where a
+  `int`, `float`, `bool`, `char`, `word`, `string`, an array of these or a lambda type (`lambda<int>`, `lambda<T>`; since 21.12.2026) only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`, `a!lambda<int>`) or where a
   test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (a value of a type the checker knows that does not fit is an error in both modes, 3.1) (`TC001`/`TC002`/`TC003`, the code of
   the place), at every place a value is assigned. One rule for every value whose type is not known: a declared `any` (a variable, a parameter, a
   field, a result declared `any`, a `var` initialized from one), the type `class`, and a value the checker has no type for - an element of a raw
   `List`, a member read or a call on `any`, the result of a native without a declared type, a member of a value of a type parameter. The value is
   still checked where it is assigned, at run time, as before. Method calls and member reads on such a value stay dynamic (`a.radius`). Not
-  reported: a lambda, `any` itself, a value of a type parameter, a value that is known to be a number of either kind (`int` or `float`), and a
+  reported: a lambda going into `lambda` without parameter types, `any` itself, a value of a type parameter, a value that is known to be a number of either kind (`int` or `float`), and a
   value whose expression already has an error (an unknown member, a wrong call) or that is a `throw` (it has no value). The checker knows some
   results the prelude declares `any`: `Math.Abs`, `Math.Min`, `Math.Max`, `Math.Clamp` of values of one number type (with the same unit) and
   `Math.Round`, `Math.Floor`, `Math.Ceiling` of one have that type; `"5".TryToInt()` is an `int : any`, `TryToFloat()` a `float : any`;
@@ -1084,7 +1155,8 @@ Several methods with the same name are allowed as long as they differ in the
 methods with the same name, the same number of parameters and the same
 parameter types in the same class are an error (an untyped parameter and a
 type parameter count as the same type there, and so do two spellings of one
-fully qualified type: `Point` and `Geo.Point` in the namespace `Geo`). A derived class can add
+fully qualified type: `Point` and `Geo.Point` in the namespace `Geo`; the type is the full type - `int a[]` and `string a[]`, `List<int>` and
+`List<string>` are different types, 5.4.3). A derived class can add
 overloads without hiding the inherited overloads of the base class – the call
 searches across the whole inheritance chain for the overload that matches the
 arguments.
@@ -1150,11 +1222,11 @@ What a parameter receives depends on the kind of the argument:
 
 - **Objects and arrays (also byte buffers) are passed by reference.** The function works on the very same instance; nothing changes about its owner (2).
   Whoever wants a copy writes `flat x` or `copy x` in front of the argument (2.4).
-- **public Basic types (`bool`, `int`, `float`, `char`) and strings are copied.** Assigning to the parameter does not change the variable of the caller.
-- **public `ref`**: a parameter declared with a leading `ref` is passed by reference, whatever its type. The function reads and writes the variable of the caller itself.
+- **Basic types (`bool`, `int`, `float`, `char`) and strings are copied.** Assigning to the parameter does not change the variable of the caller.
+- **`ref`**: a parameter declared with a leading `ref` is passed by reference, whatever its type. The function reads and writes the variable of the caller itself.
 
 ```
-claspublic s Util {
+class Util {
     public static Swap(ref a, ref b) { var t = a; a = b; b = t }
     static Add10(ref int x) { x = x + 10 }
 }
@@ -1167,6 +1239,9 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 - The call needs **no marker**: when the parameter is declared `ref`, the passing is implicitly by reference. The argument has to be a **variable, a
   field or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
   is declared 'ref'", catchable in the VM and natively). A `ref` argument can be handed on to another `ref` parameter. `copy x`/`flat x` do not combine with `ref`.
+- A `ref` parameter with a type takes a variable of that type: another known one is the error `TC002` (nothing is converted: the method reads and writes the
+  variable itself). What it gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
+  int, not String."); a converted value (an int for a `ref float`, the text for a `ref string`) is written back into the variable.
 - `ref` is possible for the parameters of **methods and constructors** (not for lambdas, `extern` functions and operators), also with a unit
   (`ref int len : mm`, checked at the call and on every assignment), but a `ref` parameter **cannot have a default value**. The first 16 parameters of a call can be `ref`.
 - A lambda that is created inside the function captures the **value** of a `ref` parameter (4.2.1), not the reference.
@@ -1202,7 +1277,7 @@ Show.Of<string>("x")    // generic - written type arguments mean the generic met
 Per argument the closeness is, from the closest:
 
 1. the exact basic type (`int`, `float`, `bool`, `char`, `string`, `word`, a lambda,
-   an array) or the exact class of the object,
+   an array) or the exact class of the object - with its full type, see "The full type" below,
 2. a base class of the object – the closer in the chain, the better,
 3. an `int` for a `word` parameter (the store converts it; where the type checker knows the argument is an `int`, only a literal that
    fits goes without `!word` - 8.10a), then an `int` for a
@@ -1236,6 +1311,95 @@ Show.Of(v)               // shade
 Show.Of(Color.Red!int)   // int
 ```
 
+**The full type** (DECISIONS Nachtrag 22.12.2026, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). The signature of an overload is the **full type of each
+parameter**, the type the relation of 8.10 compares everywhere else: an array with its element type at every depth and its width (`int[]`,
+`string[]`, `Dog[]`, `int[][]`, `int[8][]`), a buffer as its own type (`byte[]`, `word[]`), a generic class or interface with its type arguments
+(`List<int>`, `Dictionary<string, List<int>>`, `IEnumerable<Dog>`), a lambda type with its parameter and return types (`bool lambda<int>`), a
+number with its unit (`float:m`). Two methods of one name and one parameter count are the same signature (`E4000`) only if every parameter has the
+same full type; the name of a parameter, `defined` (8.10b) and a default value are no part of it.
+
+```
+class S {
+    public static string F(int a[]) { return "int[]" }
+    public static string F(string a[]) { return "string[]" }
+    public static string F(any a[]) { return "any[]" }
+    public static string G(List<int> l) { return "List<int>" }
+    public static string G(List<string> l) { return "List<string>" }
+    public static string H(int a[]) { return "array" }
+    public static string H(byte a[]) { return "buffer" }
+}
+int xs[] = [1, 2]
+S.F(xs)                   // int[]
+S.F(["a"])                // string[] - a literal with values has the type of its values
+any a = xs
+S.F(a)                    // int[] - the array carries its element type
+S.G(new List<string>())   // List<string>
+S.H(new byte[4])          // buffer
+```
+
+An argument fits a parameter if the relation lets it be passed there without a cast - arrays and type arguments are invariant, so a `Dog[]`
+fits `F(Dog a[])` and not `F(Animal a[])`. Among the overloads that fit, the full types slot into the order above:
+
+- **Exact** (1.): an `int[]` for `int a[]`, a `List<string>` for `List<string>`, a byte buffer for `byte a[]`, a `float:m` for `float:m`.
+  Just below the exact type, in this order: a number with another unit of the dimension (`3cm` for `float:m`, converted) or for a parameter that
+  names only the dimension; a number with a unit for a parameter that declares none;
+  `generic X` (every `X<...>`) for an object of `X`; a parameter typed with a type parameter (`T a[]`, `List<T>`); and, where the values decide, a lambda type for a
+  lambda with another number of parameters (as before: its call throws; the checker takes such a lambda for no overload). All of them rank
+  above a base class.
+- **An interface** with type arguments ranks where interfaces rank (4.), by its variance: a `List<Dog>` fits `M(IEnumerable<Animal>)`
+  (`out T`), behind an exact `M(List<Dog>)`; an array fits `M(IEnumerable<int>)` behind `M(int a[])`.
+- `class`, then `any`, as before.
+
+**Literals.** A literal with values is typed by its values first (a float value makes it a `float[]`, else `int[]`; strings a `string[]`;
+bools a `bool[]`; mixed values an `any[]`) and then ranked like a typed array: `S.A([true])` with only `A(int a[])` and `A(string a[])` is
+`TC002` - no overload takes a `bool[]` (DECISIONS Nachtrag 22.12.2026 (5)). An argument that has no type of its own does not choose: the
+empty literal `[]`, a literal whose values fit the element types of two overloads only by taking the type of the parameter (`W([1, 2])` with
+`W(byte a[])` and `W(float[32] a[])`), a lambda whose parameters have no types. Where two overloads that differ in that parameter fit it
+equally, the call is the compile error **`TC056`**, in lax mode too - a cast (`[]!int[]`, `[1, 2]!byte[]`) or a variable of the type says which
+is meant, a lambda writes the types of its parameters. Where the overloads declare one type there, the argument takes it as for a single
+method.
+
+**An array without an element type** - one that came through `any` (`any a = [1, 2]`), an `any x[]` - fits only an `any[]` parameter, always:
+there is no exception to "a cast is required" (DECISIONS Nachtrag 22.12.2026 (5)). If no overload takes the call, it throws an
+`ArgumentException` that asks for the cast: `No overload of 'F' takes an array without an element type (...) - say the element type with a
+cast ('x!int[]') or pass a typed array.` An array the checker passes to the typed array parameter of the overload it chose (a literal, a
+`var`, a cast `x!float[]` beside arguments of type `any`) is typed as that parameter at the call, so it reaches that overload. An `any a[]`
+parameter takes an array without an element type and no other (5.1: an `int[]` is no `any[]`).
+
+**What the run time cannot tell apart stays `E4000`**, and the message says why (`... the two differ only in parameter 1 ('int' next to
+'int[8]'), and the run time does not tell two values apart by that ...`): the width of a single number (`int n` next to `int[8] n`,
+`float` next to `float[32]`; a value carries no width). The width of the numbers of an array inside a type argument (`List<int[8][]>` next to
+`List<int[]>`) and the unit of the numbers inside an array of arrays (`float:m a[][]` next to `float:s a[][]`) are told apart since 23.12.2026.
+
+**A number as a type argument keeps its width and its unit at run time** (since 23.12.2026): a `List<byte>` is no `List<int>`, a
+`List<int[16]>` no `List<int[8]>`, a `List<float[32]:m>` no `List<float:m>` - for `is of`, for a cast, for a parameter and for the choice of
+an overload (`F(List<int> l)` next to `F(List<byte> l)` are overloads). What reaches a `T` of such an object through `any` must fit: a value
+of the kind that does not fit the width is the `ArgumentException` of the checked conversion (`300 does not fit 'byte' (0 to 255) ...`), a
+`float` into a `float[32]` is rounded to it, the unit is adapted first (`2km` into a `List<int[16]:m>` is `2000m`, `70km` does not fit).
+Read as an enumeration, a narrow array stays what it was: an `int[8] a[]` is an `IEnumerable<int[8]>` and an `IEnumerable<int>`, a buffer an
+`IEnumerable<byte>` and an `IEnumerable<int>` (`T` is `out`, a narrow number read as an `int` loses nothing); an `int[]` is no
+`IEnumerable<byte>`. An array made inside the class with `new T[n]` stays an array of the plain kind (`int`, `float`).
+The `T` of `class extends T[]`, of a `T a[]` and of an `IEnumerable<T>` that takes an array is the element type with its width and its unit: `byte`
+for a buffer, `int[16]` for an `int[16] a[]`, `float:m` for a `float:m a[]` - `bytes.ToList()` is a `List<byte>`. `T is of int` asks for the kind and
+stays true for every width. `int[64]` and `float[64]` are the plain kind. The type checker compares the same way: a `List<int[16]>` where a `List<int>`
+is declared is `TC001`.
+
+**Arrays by what their elements are.** An array of rank 1 carries the unit of its numbers, the type arguments of its objects, the signature of
+its lambdas, and `class`: `M(float:m a[])` next to `M(float:s a[])`, `G(List<int> a[])` next to `G(List<string> a[])`, `L(int lambda<int>
+a[])` next to `L(string lambda<string> a[])` and `C(class a[])` next to `C(any a[])` are overloads, chosen by the checker and, through `any`,
+by the array (`new class[n]` and `new any[n]` make an array without an element type; the declaration `class cs[]` types it). `generic List a[]` takes the array made as one (a `List<int>[]` is no `generic List[]`, arrays are invariant), and an array of
+numbers with a unit is no array of plain numbers.
+
+**Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
+a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
+`L(string lambda<string> f)`, `construct(int lambda<int> f)` next to `construct(string lambda<string> f)`): the checker chooses by the types
+of the lambda, and the call (also a `new`) carries that choice (it calls exactly that overload; an override of it in the object's class is
+called). A **method reference** chooses the overload whose lambda type its method fits (`S.L(S.Twice)`; of an overloaded method the pair
+that fits); when several fit it is `TC056`, when none does `TC038` (4.2.2). A lambda that came through `any` chooses by its signature. A
+lambda without types (`x => x`) fits every lambda type of its parameter count: where two overloads then differ only in the types of the
+lambda type, the call throws an `ArgumentException` (`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that
+came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').`).
+
 So between a derived class, its base class, an interface and a generic
 parameter the priority is exactly that order: **derived > base > interface >
 generic > `class` > `any`**. The scores of all arguments add up; the overload with the best sum
@@ -1244,7 +1408,8 @@ object of an unrelated class) is out. Where two overloads fit equally well, the
 one of the most derived class wins, then the one whose number of parameters
 matches without default values, then the one declared first. `undefined` fits
 every parameter equally. When no overload fits, the first one (in that order)
-is called and its parameter check reports the `ArgumentException`.
+is called and its parameter check reports the `ArgumentException` (the two cases of "The full type" above - an array without an element type,
+a lambda through `any` - throw their own message instead).
 
 **No overload fits: `TC002`** (DECISIONS D8, Nachtrag 14.12.2026). Where the type checker knows the static type of **every** argument and no
 overload with that number of arguments (default values filled in) takes them by the scores above, the call is the compile error `TC002`, in lax mode
@@ -1279,6 +1444,8 @@ The type checker reports `TC002` when there is no such generic method.
 when it has the same number of parameters and, per parameter, the same type –
 or an untyped parameter or a type parameter on either side (`public override string Over(int
 x)` in the derived class overrides `string Over(any x)` of the base class; such a method is marked `override`, 5.1).
+The type is the full type (above): `M(float a[])` in the derived class stands next to the inherited `M(int a[])` as another overload, `M(List<int> l)`
+overrides `M(List<T> l)` of a generic base class (a type that names a type parameter is replaced by whatever stands there).
 Types are compared by their fully qualified names: an override that spells a
 type differently - `Point` inside its namespace `Geo`, `Geo.Point` outside - is
 the same method, not another overload (a call through the base class reaches it,
@@ -1333,7 +1500,11 @@ prelude: combined) program, otherwise it is an error –
 an extension cannot create a new class. Several `class extends
 Name` blocks for the same name are all merged. This allows
 e.g. your own additional methods for `List` from the standard library without having to
-touch its source code yourself. The name may be qualified (`class extends Api.Device`). In a
+touch its source code yourself. An interface can be extended too (5.5.2). **A generic class is extended with names for its type parameters**
+(since 21 December 2026, type arguments are required, 5.8): `class extends List<T> { public T Last() { return this[this.Count - 1] } }`.
+The names are the extension's own - `class extends List<E>` is the same extension -, as many as the class has;
+inside the block they stand for the type parameters of the class. `class extends List { ... }` is an error that shows the
+form, and so are names for a class that has no type parameters and another number of them. The name may be qualified (`class extends Api.Device`). In a
 fire plugin (`--linkage plugin`) an extension of a class it does not declare (of a library, a
 base type) may contain only methods and properties with bodies - a field, an auto-property, a
 constructor, a destructor or an operator is a build error, because the program that loads the
@@ -1366,8 +1537,74 @@ namespaces - are merged; the extension applies to all values of that type.
 could live. A field, an (auto-)property, a constructor/destructor, a `static` method
 (`string.Foo()` does not exist) and an operator overload are a compile error
 ("'class extends string': field 'x' is not allowed ..."). `byte` cannot be extended - a `byte`
-is an `int` at run time, so use `class extends int`. For **arrays** there is `class extends array { ... }` (an identifier, not a keyword; `this` is the array, the same rules apply: instance methods only) - this gives every
-array e.g. the LINQ operators (`#import "linq"`). Buffers cannot be extended.
+is an `int` at run time, so use `class extends int`. For **arrays** there is **`class extends T[] { ... }`** (since 22.12.2026, [ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md); the same rules apply: instance methods only) - this gives every
+array e.g. the LINQ operators (`#import "linq"`):
+
+- The block extends **every array**, and it declares the type parameter `T` (the name is free: `class extends E[]`), which stands for the **element
+  type of the array the method is called on**. Inside the block `this` is a `T[]`, an element (`this[i]`, `foreach (x in this)`) a `T`; the methods
+  use `T` in their parameters, their result and beside type parameters of their own (`Query<R> Select<R>(R lambda<T> fn)`), like the methods of
+  `class extends List<T>`. Several blocks are merged (each may use its own name for `T`).
+- **The type checker** binds `T` at a call `a.M(...)` to the element type of `a`'s static type where the array carries that type at run time too:
+  `int` for an `int[]`, `Dog` for a `Dog[]` (a class, an interface, an enum, `string`), `byte`/`word` for a buffer, `any` for an `any[]`; the call
+  is then checked like one of a method of `List<int>`. Arrays stay invariant (8.4): `T` is exactly the element type. **An array of arrays, of
+  lambdas or of generic objects** binds the whole type of its elements (since 22 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026
+  (2)): `int[]` for an `int[][]`, `int lambda<int>` for an array of those, `List<int>` for a `List<int>[]` - `grid.Where((int row[]) =>
+  row.length > 1)` and `grid.Where(row => ...)` are checked with `int[]`, and `int first[] = grid.First()` needs no cast. For a name and a number of arguments
+  that an array or a buffer has built in (`GetEnumerator()`, a buffer's `Fill`, `Slice`, `IndexOf`, `ReadInt32`, ... 8.10) the type checker
+  checks the call as the built-in one.
+- **The receiver is the method's `T this[]`:** a call on an array of a static element type the run time can carry types the array with it, as
+  passing it to a parameter `int a[]` does (in place: `var a = [1, 2]; a.Where(...)` makes `a` the `int[]` its static type says, 2.3 "typed
+  arrays"). So the `T` at run time is the `T` the type checker bound, also for an array literal that no declaration has typed yet.
+- **At run time** (a receiver only known as `any`, the checks of a `lambda<T>` parameter, `new List<T>()` inside the method) `T` is the element type
+  the array carries: `int`, `float`, `bool`, `char` of a typed array of numbers (with their width and unit: `int[8]` for an `int[8] a[]`), the class, interface, enum or `string` of a typed array of these, a generic class with its type arguments (`List<int>` for a
+  `List<int>[]`), a lambda type by the number of its parameters (what an array of lambdas checks), `int` for a byte buffer and `word` for a
+  buffer of words - and for an array of arrays the type of the inner arrays (`int[]` for an `int[][]`, `Dog[][]` for a `Dog[][][]`, `byte[]` for
+  an array of buffers; with the width and the unit of the innermost numbers: an `int[8][][]` gives `int[8][]`, a `float:m[][]` `float:m[]`). An array that carries no element
+  type (`any a[]`, a literal no declaration has typed) gives none: a `lambda<T>` parameter is not checked there (the lambda checks what it is
+  called with) and `new List<T>()` is a `List<any>`. VM and native agree (`native/5652`, `5653`).
+- **Buffers** have the methods too (`bytes.Where((byte b) => b > 0)`).
+- There is one extension of arrays. `class extends int[]` (an extension of the arrays of one element type; also `class extends Dog[]` of a class,
+  an interface or an enum declared in the same file - elsewhere the name is the type parameter, as a class `T` beside linq's `T[]`) is an error
+  ("'class extends int[]': an extension of arrays names a type parameter for the element type, not a type ..."), `class extends T[][]` too; the spelling of before, `class extends array`, is
+  an error that names the new form. 
+- **A method of the block can restrict `T`** (since 23 December 2026) with a `where` clause of its own, beside those of its type parameters:
+  `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
+  (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. An `any[]` (a `List<any>` for a method of `List<T>` too)
+  asks for a cast, as an argument `any` does: `TC002`, a warning in lax mode; a receiver known only as `any` is checked at run time, an array without
+  an element type by its elements. The condition takes no part in the choice of an overload.
+
+### 5.5.2 Extending interfaces (`class extends IEnumerable<T>`)
+
+```
+class extends IEnumerable<T> {
+    public defined int Size() { var n = 0; foreach (x in this) { n++ } return n }
+    public T Head() { foreach (x in this) { return x } return undefined }
+}
+class Bag : IEnumerable<int> { ... }
+
+int h = new Bag().Head()          // T is int
+print([1.5, 2.5].Size())          // an array, a List, a Dictionary (T: its pairs), a HashSet, a string (T: char) ...
+IEnumerable<string> e = names
+print(e.Head())                   // ... and a value declared as the interface
+```
+
+Since 23 December 2026 the name may be an **interface**, of the standard library or of the program. Every class that implements it - by itself,
+through an interface that extends it or through its base class - gets the methods, and a value whose type is the interface has them. An array
+and a string are an `IReadOnlyList<T>` and an `IEnumerable<T>` (3.4), so extensions of these two are for them too. linq is one block of this kind.
+
+- **The names in `<...>` are the interface's type parameters** as the block calls them, as many as it has (`class extends IShape { ... }` for an
+  interface without any). In a class `T` is what the class gives for it: `int` in `class Bag : IEnumerable<int>`, `KeyValuePair<K, V>` in a
+  Dictionary. Inside the block `this` is a value of the interface: the methods use what the interface, the interfaces it extends and their
+  extensions have; another member is `TC008`.
+- **Only instance methods**: no field, property, constructor, operator or `static` method, no `override`, and none that the interface declares itself.
+- **A method of the class itself comes first.** Where a class (or a base class) has a method of the name that takes the same number of arguments, it
+  has that one and not the extension's, also for a value declared as the interface: `List.Contains`, `Query<T>.Where`. A class that derives from
+  one with the extension's method replaces it by a method of its own without `override`. An overload with another number of arguments is added
+  beside the class's own. Extensions of `IReadOnlyList<T>` come before those of `IEnumerable<T>`. The class does not have to implement a method
+  of the block, and two extensions of one interface with the same method are a duplicate definition as in a class.
+- **A condition on `T`** (`public float Total() where T is of float`, below 5.8) is checked with the type the class gives: `E4013` at the call, an
+  `ArgumentException` at run time through `any`.
+- The code of the block is part of every class that has the methods (a native program keeps the ones it calls). It is type-checked once, as written.
 
 The prelude methods for `string` and `char` (8.12) are exactly such extensions. A method of your own
 with the same name and the same number of parameters as an existing one is - as with any class -
@@ -1423,23 +1660,55 @@ Every `where` clause consists of one or more **condition groups**,
 joined with `,` (**OR** – at least one group must be satisfied);
 within a group several conditions can be joined with `:`
 (**AND** – all must be satisfied). A single condition is either
-`is of Name` (Name is a class/an interface, or the base class/
-interface chain of the type argument contains Name) or `is in "unit"`
+`is of Type` or `is in "unit"`
 (the type argument, read as a unit name, is dimensionally compatible).
 
+**What satisfies `is of Type`** (since 23 December 2026; before, only names were compared). `Type` is a whole type, compared
+by the type relation with the whole type argument:
+
+- a class or an interface: itself and what derives from it or implements it. With type arguments (`is of List<int>`,
+  `is of IEnumerable<int>`) they have to fit too, by the declared variance (an `int[]` is an `IEnumerable<int>`); `is of generic List`
+  takes a `List` with any type arguments, `is of generic IEnumerable` and `is of generic IReadOnlyList` also an array, a buffer and a `string`.
+  A generic type is named here like everywhere, with its type arguments or with `generic`: `is of List` is `TC045`. `is of class`: every class, interface and array.
+- `int`, `float`, `word`, `bool`, `char`, `string`: that kind, with every width and unit (`is of float` takes `float[32]` and
+  `float:m`); with a width or a unit written, that one. Nothing is converted: an `int` is no `float` here, and a `float[]` is none either.
+- an array (`is of int[]`), a lambda type, an enum: that very type.
+- another type parameter (`class Pair<A, B> where B is of A`): what stands for it.
+- **A type parameter as the argument** (`new Box<U>()` inside `class Shelf<U> where U is of Animal`) satisfies what its own conditions
+  say; without conditions it satisfies none.
+
 A generic class is instantiated with **explicit** type arguments:
-`new Name<Arg1, Arg2>(...)`. The arguments are checked against the `where` conditions at
-resolve time – a violation, a
+`new Name<Arg1, Arg2>(...)`. The type checker compares the arguments with the `where` conditions – a violation (`E4013`, in lax mode too), a
 wrong number of arguments or type arguments on a non-generic
-class are errors. `T` itself may be used inside the class anywhere
+class are errors. The same check is made for the type arguments of a **base** (`class Kennel : Box<Dog>`, `interface IPets<T> : IBox<T>`) and
+for those of a **generic method**, written (`Pick<Dog>(x)`) or found from the arguments (`Pick(x)`) - where the type of an argument is not known, see
+"`any` and the conditions" below. A **declared type** is checked like `new` (since 23 December 2026): a variable, a field, a property, a
+parameter, a return type, a lambda type, a cast, `is of` and a type argument (`Box<string> b`, `List<Box<string>>`) that names type arguments
+which do not satisfy the conditions is `E4013` - it could only ever hold `undefined`. A **method can ask something of the type parameters of its class** (since 23 December 2026), with a `where` clause beside
+those of its own type parameters: `class Bag<T> { public float Total() where T is of float { ... } }`, also in `class extends List<T>` and
+`class extends T[]` (5.5.1). The call on a receiver whose type argument does not satisfy it is `E4013`; inside the method the condition holds
+together with those of the class. It takes no part in the choice of an overload or in `override`; a static method has no `T` of the class.
+
+**`any` and the conditions** (since 23 December 2026). A value of type `any` for a parameter whose type uses a type parameter with conditions asks
+for a cast, as an `int` parameter does: `Feed(a)` with `any a` and `Feed<T>(T x) where T is of Animal` is `TC002` - a warning in lax mode, an error
+in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). An `any[]` and a
+`List<any>` whose elements have a condition ask for it too: `arr!Animal[]`, and for the list a copy (`copy!List<Animal> l`; no cast makes one of a `List<any>`). A `T` without
+a condition takes `any` as before, and a method call on an `any` receiver needs no cast. What was not proven that way the **run time checks at the
+call**, for every form of a condition: `'Total' asks 'where T is of float' - here 'T' is 'string'.` is an `ArgumentException`. What `T` is it takes from
+the type arguments of the call or of the receiver, else from the arguments: a value, the element type of an array (of one without an element type,
+each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition), for a `ref` parameter from what it
+refers to. `undefined` passes. Not
+checked: `where B is of A` where the only trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no argument
+shows, one that shows only in a lambda type or deeper inside a type argument (`List<List<T>>`).
+
+`T` itself may be used inside the class anywhere
 a type name would otherwise stand (fields, parameters,
 return types) – without the resolver reporting "unknown type".
 
 Type ARGUMENTS may be NESTED arbitrarily deeply
 (`new Container<Box<int>>(...)`, `new Container<Box<Box<int>>>(...)`, ...)
-- fully supported syntactically. For the
-constraint check (`where`) on a nested type argument only
-its OUTER name counts (`Box`, not `Box<int>`); the object keeps the whole type
+- fully supported syntactically. The
+constraint check (`where`) compares the whole type argument; the object keeps the whole type
 argument (see below, since 19 December 2026): an element of a `Container<Box<int>>`
 is checked to be a `Box<int>` (a `Box<string>` through `any` is the `ArgumentException`
 "Field 'item' is of type T (Box<int>), not Box<string>.").
@@ -1455,39 +1724,65 @@ var a = new Box()             // the non-generic one
 var b = new Box<int>()        // the generic one
 ```
 
-The **number of type arguments** in `new` selects the class. Every place
-WITHOUT type arguments (type annotation, `is of Box`, `catch (Box e)`,
+The **number of type arguments** selects the class. Every place
+WITHOUT type arguments (type annotation, `new Box()`, `is of Box`, `catch (Box e)`,
 `Box.Static`, base class, `class extends Box`) means the non-generic
-class - for the generic one there is (only) the form `new Box<...>(...)`.
+class; the generic one is written with its type arguments (`Box<int> b`, `new Box<int>()`,
+`class extends Box<T>`) or as `generic Box` (below).
 Internally the generic class is then called `Box`1` (name + '`' + number of
 type parameters, see `Ast.GenericClassNames`), which is only visible in error messages
 and stack output. Only "generic NEXT TO non-generic" is allowed;
 two generic classes of the same name remain a duplicate definition (even
 with a different number of type parameters).
 
-**Type arguments in declarations and the raw form.** A generic class (or interface) can be named with its type arguments wherever a type stands: `List<int> xs`,
-`Box<Dog> b`, `List<List<int>> rows`, `IEnumerable<float> GetValues()`, `class Bag : IEnumerable<float>`. The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
+**Type arguments are required.** A generic class (or interface) is named with its type arguments wherever a type stands (since 21 December 2026,
+[DECISIONS](../DECISIONS.md) Nachtrag (7): "Das sollte allgemein zur Pflicht werden"): a declared type - a variable, a field, a property, a parameter, a return
+type, a type argument, a lambda type (`List<int> xs`, `Box<Dog> b`, `List<List<int>> rows`, `IEnumerable<float> GetValues()`, `undefined lambda<List<int>>`) -,
+`new List<int>()` (also where the target says the type: `List<int> l = new List<int>()`), a base class or interface (`class Bag : List<int>`,
+`class Bag<T> : IEnumerable<T>`), a cast (`x!List<int>`) and a test (`x is of List<int>`). Without them it is the error `TC045`, in lax mode too; the message
+shows what to write. Not checked, because their syntax takes no type arguments: the element class of `new Box[n]`, of an array cast `x!Box[]` and of an
+array test `x is of Box[]`. A static access names the class alone (`Box.Make()`). A name that also has a non-generic class (`Box` beside `Box<T>`) means that one.
+
+**`generic X`** is the type of an object of the generic class or interface `X` whatever its type arguments are: `generic List items`, `generic IEnumerable seq`.
+It stands everywhere a type stands (the owner: "Überall erlauben") - a variable, a field, a property, a parameter, a return type, inside type arguments
+(`List<generic Box>`) and lambda types (`undefined lambda<generic List>`, `generic List lambda<int>`), the cast `x!generic List` (checks the class, not the
+type arguments) and the test `x is generic List` (`if (x is generic List l) { ... }` binds `l`; `is of List` is `TC045` and names both `is generic List` and
+`is of List<int>`). Every `X<...>` goes into a `generic X` without a cast. Out of it, into an `X<int>`, a cast is wanted like for `any`
+(`g!List<int>`, or `if (g is of List<int> l)`): a warning in lax mode, an error in strict mode, checked at run time. Through a `generic X` a read gives a
+value whose type is not known (`any`), and a write is checked at run time against the type arguments the object has (`g.Add("x")` on a `List<int>` is the
+`ArgumentException` of `Add`). `generic` is a word only before the name of a class (`var generic = 1` stays a name); `new generic List()`, `generic List<int>`
+and `generic` before a class that is not generic (`TC046`) are errors. At run time a `generic List` is the declaration `List` without type arguments:
+nothing about the type arguments is checked there.
+
+**`defined` in a type argument** (since 24 December 2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `List<defined int>` is a list whose elements are
+never undefined. It is a type of its own - it does not go into a `List<int>`, nor the other way; into an `IEnumerable<int>` or an `IReadOnlyList<int>` (`out T`) it
+goes, and `copy!List<defined int> l` converts (an undefined element throws). What goes into its `T` is checked like a `defined int` parameter (`TC022`, at
+run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
+starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
+(and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
+
+**Type arguments in declarations.** The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
 the `GetCurrent()` of its enumerator returns). **At run time the loop variable is what its type says** (since 19 December 2026, [DECISIONS](../DECISIONS.md)
 "Option (a)"): over an expression whose static type gives the elements a type `T` that is not `any` - a `List<T>`, an `IEnumerable<T>`, a class derived from
 one or one that implements it, whether the expression is a local, a parameter, a field or a return value - every element goes into `x` as into a local
 `T x = element`: the same check, in the VM and natively, with the same exception (an `IEnumerable<int> xs` that is a raw list with a string: the `ArgumentException`
 "Variable 'x' is an int, not String.", where the loop is; an `IEnumerable<Dog>` with a `Cat`: "Variable 'x' is of type Dog, not Cat." - a `List<int>` itself holds
-only ints since the raw form does not go into it, below). A number takes the unit of
+only ints since a `List<any>` does not go into it, below). A number takes the unit of
 the type argument (`int` and `float` none - an int in cm is the `UnitMismatchException`, as for a parameter `int x`; `int : cm` converts into cm), an `int`
 goes into a `List<float>`'s variable as a float (`float x = 1`), any value into a `List<string>`'s as its text (`string x = 5`), and `undefined` passes as
-it does into `int x` (`RemoveAt`, `Add(undefined)`; a type argument is never `defined`, so `T` always holds it). A destroyed object passes too: enumerating a container gives its dead elements without an exception
-(2.5), only a typed declaration of one in the body (`Dog d = x`) is the `DestroyedException`. An assignment to the loop variable in the body is checked the same way. Over a raw `List`, `any` or an
+it does into `int x` (`RemoveAt`, `Add(undefined)`; over a `List<defined int>` nothing undefined comes out). A destroyed object passes too: enumerating a container gives its dead elements without an exception
+(2.5), only a typed declaration of one in the body (`Dog d = x`) is the `DestroyedException`. An assignment to the loop variable in the body is checked the same way. Over a `generic List`, a `List<any>`, `any` or an
 enumerator whose elements have no known type nothing is checked; arrays and strings keep their own rule (their elements are typed by the array), and so do
-elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other, nor `List<Dog>` into `List<Animal>` (type arguments are invariant, 5.1; a reader takes an `IReadOnlyList<Animal>`). Without type arguments a generic class is its **raw form**:
-`new List()` and `List xs` are `List<any>` - every type argument is `any`, and they take values of every type. **The raw form does not go where a type argument is
-fixed** (since 19 December 2026, [DECISIONS](../DECISIONS.md) "the raw form is `List<any>`"): a `new List()` is no `List<int>`, as a `List<string>` is none -
+elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other, nor `List<Dog>` into `List<Animal>` (type arguments are invariant, 5.1; a reader takes an `IReadOnlyList<Animal>`). A list of values of every type is a `List<any>`
+(`new List<any>()`): every type argument is `any`. **A `List<any>` does not go where a type argument is
+fixed** (since 19 December 2026, [DECISIONS](../DECISIONS.md) "the raw form is `List<any>`"): a `new List<any>()` is no `List<int>`, as a `List<string>` is none -
 for every generic class and interface (`Dictionary`, `HashSet`, `IEnumerable`, a class of the program), for each type argument (a `new Dictionary<string, any>()`
-is no `Dictionary<string, int>`). Where the type checker knows it - the value is a `new` (`List<int> l = new List()`, an argument, a return value, a field
-initialiser), or of a class that gives its base no type arguments (`class Bag : List`) - it is an error in both modes ("'new List()' makes the raw form, a
-List<any>, ... - write 'new List<int>()'"); where it does not (a variable declared `List` or `List<any>`, `any`), the check of the type arguments at run time
-says so, in the VM and natively alike: `ArgumentException` "Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write
-'new List<int>()')." **Interfaces and type arguments of type arguments are checked too** (since 19 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag
+is no `Dictionary<string, int>`). Where the type checker knows it - the value is a `new` (`List<int> l = new List<any>()`, an argument, a return value, a field
+initialiser), or of a class that gives its base `any` (`class Bag : List<any>`) - it is an error in both modes ("'new List<any>()' makes a
+List<any>, ... - write 'new List<int>()'"); where it does not (a variable declared `generic List`, `any`), the check of the type arguments at run time
+says so, in the VM and natively alike: `ArgumentException` "Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made
+with: write 'new List<int>()')." **Interfaces and type arguments of type arguments are checked too** (since 19 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag
 19.12.2026 (3)): an object has the type arguments for an interface that its class declares - `class List<T> : IEnumerable<T>` gives a `List<int>` the
 `IEnumerable<int>`, `class IntIter : IEnumerator<int>` fixed ones, `Dictionary<K, V>` an `IEnumerable<KeyValuePair<K, V>>`, through base classes and the
 interfaces an interface extends -, a raw object `any`; `IEnumerable<int> e = x` of a `List<string>` is "Variable 'e' is of type IEnumerable<int>, not
@@ -1495,8 +1790,14 @@ IEnumerable<string> (an object of class 'List')." And type arguments are compare
 type List<List<int>>, not List<List<any>>."), a `T` that is a `List<int>` no raw list ("Parameter 'value' is of type T (List<int>), not List<any>."). Where the
 type checker has proven the fit nothing is checked at run time. Since phase 2 of [TYPING](TYPING.md) the comparison follows the declared variance (8.5) and
 arrays, buffers and strings are checked as an `IEnumerable<T>` of their element type too ("Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<char>
-(a string)."). (Not at run time: an object reached through an interface whose type arguments its class does not give.) The other direction stays: a `List<int>` goes where `List` or `List<any>` is declared (and keeps checking what goes in), and a generic
-method takes the raw form for its `List<T>` (`T` is `any` there). So the elements of a `List<int>` are ints: `l[i]` gives no other type. The number of type arguments must be
+(a string)."). (Not at run time: an object reached through an interface whose type arguments its class does not give.) The other direction: a `List<int>` goes where `generic List` is declared (and keeps checking what goes in) - **not where `List<any>` is
+declared** (since 22 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026 (4), the owner: "Ich möchte möglichst wenig bis keine ausnahmeregeln"): `any` is a type argument
+like every other, the type arguments of a class are invariant, so a `List<any>` takes only a `List<any>` - in the type checker (TC001/TC002: "its type argument 'int' is no 'any' ... a
+'List<any>' takes only a 'List<any>'; 'generic List' is a List with whatever type arguments; a reader takes an 'IReadOnlyList<any>' or an 'IEnumerable<any>'"), in a cast, in `is of List<any>`
+and in every check at run time, VM and native alike ("Parameter 'l' is of type List<any>, not List<int>."). What takes every list is `generic List` (any type arguments, written and read through `any`),
+a generic method (`List<T>`), or - for reading - an interface that declares `out T` (`IEnumerable<any>`, `IReadOnlyList<any>` take a `List<int>` by the variance, no special case; an `in T`
+goes the other way: an `ISink<any>` is an `ISink<int>`, not the reverse). A generic
+method takes a `List<any>` for its `List<T>` (`T` is `any` there). So the elements of a `List<int>` are ints: `l[i]` gives no other type. The number of type arguments must be
 the number of type parameters (`E4061`), a class that is not generic takes none (`E4045`). `List<T>`, `IEnumerable<T>` and `IEnumerator<T>` of the standard library are
 generic in this way.
 
@@ -1506,13 +1807,18 @@ then takes only what the type argument says (`new Box<int>()`: ints; a whole num
 section 3 and [Gradual typing](TYPES.md)). There is one class at run time for all instantiations (a `Box<int>` and a `Box<string>`
 are both a `Box`); the native backend additionally makes **specialised copies** of the methods for type arguments
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
+Inside a generic class, a generic method or an extension block a declaration of type `T` takes only a value of type `T` (since 24 December 2026): a value of
+a known other type is the error `TC001`/`TC002`/`TC003` (`public T Text() { return "x" }`), as is one of another type parameter. A number goes into a `T`
+whose conditions name only numbers (`where T is of int, is of float`: `T sum = 0`), `undefined` into every `T` without `defined`, and a value of type `any`
+is checked at run time.
+
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
-(the type checker finds them and passes them to the call, where they are kept like those of an object); explicit
-type arguments at the call site are not written – `Name<T>(x)` as call syntax would be
-ambiguous with `<`/`>` as comparison operators at normal expression positions
-(unlike `new Name<...>`, where an argument list must
-follow directly after the class name, which makes it unambiguous). A
-generic method is therefore called quite normally without `<...>`.
+(the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
+written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word`, a class with type arguments
+of its own (`List<int>`; since 23 December 2026), an array and a lambda type (`int[8][]`, `int lambda<int>`; since 24 December 2026) - not an array of `any`, of a
+type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
+it has that width (since 24 December 2026): `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
+widths have `int` in common.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
@@ -1812,7 +2118,7 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   `then` leaves when the negated test fails (`if (!(a is of Circle c)) return` - then `c` is a local of the rest of the block). Its scope is the
   `if` or the `while` otherwise; reading it where it is not bound is `TC042` (an error in lax mode too). An `int`/`float` pattern takes the number
   without its unit; `x is of int n` is true only for an int (a float is no int).
-- **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IEnumerable`): true if the class (or a base class) names it in `class X : IFoo`; **arrays, buffers and strings** satisfy `IEnumerable` and `IReadOnlyList` (a string since phase 2 of [TYPING](TYPING.md): it is an `IEnumerable<char>`; `IReadOnlyList` since 21.12.2026, with `Count`); `is of IReadOnlyList<int>` of an `int[]` is true. `is of class` is true for an object, an array and a buffer (since 21.12.2026, as a declaration `class`; not a string, not a lambda).
+- **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IShape`, `value is of IEnumerable<int>`): true if the class (or a base class) names it in `class X : IFoo`; **arrays, buffers and strings** satisfy `IEnumerable` and `IReadOnlyList` (a string since phase 2 of [TYPING](TYPING.md): it is an `IEnumerable<char>`; `IReadOnlyList` since 21.12.2026, with `Count`); `is of IReadOnlyList<int>` of an `int[]` is true. `is of class` is true for an object, an array and a buffer (since 21.12.2026, as a declaration `class`; not a string, not a lambda). **A generic class or interface is tested with its type arguments (`x is of List<int>`) or as `x is generic List`** - of that class with whatever type arguments; `x is of List` is the error `TC045` (5.8). The pattern form binds both: `if (x is generic List l) { ... }`. The same for the cast: `x!List<int>`, `x!generic List`.
   A **destroyed object** (2.3, 2.5) has no class any more: `x is of Dog` (a class, an interface or an enum), `x!Dog` and `throw x` throw the `DestroyedException`,
   in the VM and natively; the kind tests (`x is of class`, `is of int`, ...) only look at the value and stay answerable (`is of class` is `true`).
   `undefined is of Dog` stays `false`. `x is from`/`is under` of a destroyed object is `false` (it belongs to nothing).
@@ -1824,6 +2130,17 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   alive) { ... }`. It looks at the value only (no class, no type argument): the same in the VM and natively, a load and a compare of the generation natively. While the destruction of a scope runs,
   its objects are still alive (2.3). In `#performance` nothing is checked: natively the generation is not kept, so there only `undefined` is `false` (the VM still answers). There is no `is not alive`
   (as there is no `is not of`): `!(x is alive)` - `!` binds tighter than `is`. `alive` is a word only after `is` (a name everywhere else). Bytecode: `IsFrom 4` (BYTECODE.md).
+- **`value is temporary`** → `bool` (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md)): true when the value belongs to the **statement temporaries** of a scope (2.1) - the
+  running one's (`new Dog() is temporary`) or a caller's: a fresh receiver (`[3, 1, 2].Keep()`: `this is temporary` in `Keep`), the result of a call used as the receiver
+  (`Make().Keep()`). Such a value dies at the end of its statement unless somebody keeps it; `if (this is temporary) { this.TakeTo(h) }` keeps it. A **fresh argument is not
+  temporary** (`f(new Dog())`, `f(Make())`): it belongs to the call of `f` (`x is local` there, and `try x.TakeTo(obj)` takes it). False for a value a variable, a field, an
+  element or the global scope owns, for a destroyed value and for `undefined`. Nothing moves by the test. Bytecode: `IsFrom 5`.
+- **`value is local`**, **`value is global`** → `bool` (since 23 December 2026): what `value is from local` and `value is from global` ask (2.2) - the value belongs to a scope of
+  the running call (a local, something the call made in this statement, a fresh argument) / to the global scope.
+- **Values without an owner** in these three tests: only objects, arrays, buffers and lambdas have an owner. `x is temporary`, `x is local`, `x is global` of a number, a
+  `bool`, a `char`, a text or an enum value is the error **`TC060`** where the type is known (the test could only be false); behind `any` it is `false` at run time.
+  (`x is from local`, `x is from global` keep their answer `false` without a report.) `temporary` and `local` are words only after `is` (names everywhere else); `global`
+  after `is` is this test.
 
 ## 7. Exceptions
 
@@ -2444,7 +2761,7 @@ nearest 32-bit float, which is exactly what a float32 CPU computes for `+ - * /`
 as the same 32-bit float (`0.1 + 0.2` is `0.3`, `1.0 / 3` is `0.33333334`). The native backend (see `NATIVE_BACKEND.md`) then computes
 with `float` instead of `double`.
 
-The build can override the directive: `fire.Compiler run|build|native ... -f 32|64` (and `floatWidth:` / `floatWidthOverride:` for
+The build can override the directive: `forge run|build|native ... -f 32|64` (and `floatWidth:` / `floatWidthOverride:` for
 hosts that call `Linker.CompileAndLink`). Any other value is an error. The precision is process-wide while a
 program runs (`Value.SingleFloats`); explicit widths (`float[16]`, `float[64]`) keep their meaning.
 
@@ -2479,8 +2796,9 @@ is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that al
 int too: an array of more than 32767 elements is made with a computed size, and its `length` reads cut (a constant `40000` is
 already `-25536`). `#if int16` sees the width as for `int32`.
 
-**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): a type argument names no width, so an array of a width (`int[8] a[]`) is an
-`IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]`; the width of its elements stays with the array (8.4.2). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
+**Widths inside a container** (since phase 2 of [TYPING](TYPING.md)): an array of a width (`int[8] a[]`) is an
+`IEnumerable<int>` and an `IReadOnlyList<int>` like an `int[]` (and an `IEnumerable<int[8]>`); the width of its elements stays with the array (8.4.2). Deeper inside
+nothing widens: an `int[8][][]` is an `IEnumerable<int[8][]>`, no `IEnumerable<int[]>`, a `List<int[8][]>` no `List<int[]>` (5.4.3). A buffer is an `IEnumerable<byte>`, no `IEnumerable<int>` (at run time, through `any`, it passes for one: a `byte` type
 argument is an `int` there).
 
 ### 8.3 Pointers & `unsafe`
@@ -2617,9 +2935,9 @@ An array stored in a variable or a field declared with the element type `int`, `
 every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a[i]++`) keeps it:
 
 * an `int` element must fit the width (since December 2026, [TYPING](TYPING.md) 4.2: the type checker wants `n!int[8]` or `n$int[8]` for a
-  value it cannot prove, and a value of type `any` is checked like `!` before the store); the store itself cuts to the width (two's complement,
-  `byte`: 0..255) - what a compound assignment (`a[i] += 1`, `a[i]++`) and a store through an array whose type is not known (`any d = a; d[0] =
-  300`) do -, a `float` element is rounded to it, an `int` becomes a `float` in a float array;
+  value it cannot prove; a value of type `any`, and every value stored through an array whose type is not known (`any d = a; d[0] = 300`), is checked
+  like `!` before the store: an `ArgumentException`); only a compound assignment (`a[i] += 1`, `a[i]++`) cuts to the width (two's complement,
+  `byte`: 0..255); a `float` element is rounded to it, an `int` becomes a `float` in a float array;
 * `undefined` fits every element type (it is what a new array holds);
 * any other value is a catchable `ArgumentException` (`An element of an array of int[8] must be an int (or undefined),
   not String.`), a number with another unit a `UnitMismatchException` (without a declared unit the elements have no
@@ -2627,7 +2945,9 @@ every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a
 * the assignment yields the stored value (`print(a[0] = n$int[8])` prints 44 for an `int[8]` array and `n = 300`).
 
 It becomes typed where it is stored: the declaration's initializer, the automatic allocation (`int a[10]`), a later
-assignment to the variable or field. Its elements are converted then; one that does not fit is the exception. An array
+assignment to the variable or field. Its elements are converted then; one that does not fit is the exception (also a number that does not fit the width: `any a = [400]` into an
+`int[8] b[]` - "Element 0 of the array is 400 - it does not fit 'int[8]' ..."; in a literal, `int[8] b[] = [400]`
+or `[n]`, it is the error `TC001` of a single value). An array
 that is typed already stays as it is if the types agree; an array of another element type, width or unit is an `ArgumentException` (it is never retyped: `E4088` where the checker sees it).
 A parameter types what it receives the same way (`int a[]`: the array given to it becomes typed, in place - one with an element that does not fit
 is the exception, undefined passes; anything else but an array is the exception). A copy (`copy`, `flat`, `taking`, `sync`) of a typed array is typed.
@@ -2662,23 +2982,70 @@ n `undefined` elements and is an array of Dog from the start, also where no decl
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
-assignment. Generic code does the same by the type argument: `T items[]` and `new T[n]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
+assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and (since 23 December 2026) a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
 
-**Arrays of lambdas.** `lambda<int, int> fs[]` (and `int lambda<int> fs[]`) types the array, too: an element is a lambda with that many parameters or
+**A lambda into a lambda declaration** (since 21.12.2026, DECISIONS Nachtrag (5), [TYPING](TYPING.md) phase 4): wherever a lambda goes into a
+`lambda<...>` declaration - a variable, a parameter, a field, a property, a static field, an element of an array or a `List`, an assignment, a `with`, a
+`return` - the run time checks the number of its parameters (`CheckLambdaSignature`) and that they take the declared types (`CheckLambdaTypes`: `The
+lambda takes 'string' as parameter 1, its declaration passes 'int' - ...`, an `ArgumentException`), except where the type checker proved it fits (a
+lambda literal, a value of a fitting lambda type, `undefined`): there nothing is checked. A value from `any` wants a cast, as above: `x!lambda<int, Dog>`
+checks the same and has that type (the parameter types; the return type it takes from the declaration it goes to), `x!lambda` takes the whole type
+from there, `x!(int lambda<int, Dog>)` names it whole (4.3; without a lambda declaration to go to `x!lambda` and `x!lambda<int>` are `TC055`);
+`x is of lambda<int> l` and `x is of (int lambda<int>) l` test it without the exception and bind it. A parameter declared with a type parameter
+(`lambda<T>` in `Box<T>`, in `Apply<T>`) is checked against the type argument where the code runs: `new Box<string>(f)` takes no `(int x) => ...`; the
+`generic Box` and `Box<any>` pass every value, so only a parameter without a type, `any` or a type parameter goes (as into `lambda<any>`). Since 21.12.2026
+(DECISIONS Nachtrag (6)) a lambda is also checked where it is passed to a parameter typed by a type parameter bound to a lambda type
+(`List<undefined lambda<string>>.Add(raw)`, `T item` of a `Holder<int lambda<int>>`) and to a `lambda<T>` parameter of a generic method whose type
+argument the type checker found from the other arguments (`Apply(f, s)` with `any s`: `T` is `any`, the lambda must take every value) - at the call,
+against the type the parameter has there; the arguments of `: base(...)` and of `base.M(...)` are checked as those of every other call (in the type
+checker too: `TC002` for `any`, a known type that does not fit is the error; the result of `base.M(...)` has the method's return type). A call through a receiver of type `any` (`anyObj.Apply(f, 1)`) knows no type argument: there the method's `lambda<T>` is not checked.
+Where the type checker proved the value fits, none of these checks is made.
+
+**Arrays of lambdas.** `any lambda<int, int> fs[]` (and `int lambda<int> fs[]`) types the array, too: an element is a lambda with that many parameters or
 `undefined` - what a single `lambda<...>` declaration checks (the types of a signature are hints for the type checker). Anything else is an
 `ArgumentException` (`An element of an array of lambda with 2 parameter(s) must be a lambda with 2 parameter(s) (or undefined), not a lambda with 1
-parameter(s).`). `defined lambda<int> fs[]` only takes an array whose elements are all given. An array of trees
+parameter(s).`; since 21.12.2026 an element assigned from `any` also has the types of its parameters checked, as a lambda declaration does). `defined lambda<int> fs[]` only takes an array whose elements are all given. An array of trees
 (`lambda expression<T> es[]`) is an array of `LambdaExpression`; an array of selectors (`lambda member<T> xs[]`) stays untyped.
 
 **Defined arrays.** `defined` in front of the element type (`defined int a[]`, `defined float[32] v[]`, `defined bool f[8]`) makes the elements
 never `undefined`: the array keeps that as part of its type (ArrayElem.DefinedFlag in TypeArray and FieldInfo.RequiredArray, natively TU_DEFINED).
-A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); an array that goes into such a declaration becomes
-defined in place - its `undefined` elements become the zero; storing `undefined` into an element is an `ArgumentException` (`An element of a defined
-array of int cannot be undefined.`), through any reference (a defined array also goes into a declaration without `defined`; it stays defined). JSON
-reads `null` there as 0. An element read is `defined` for the type checker; natively it is one load into a C number.
+A new one starts at the zero of the type (0, 0.0, false, '\0', in the unit of the elements); storing `undefined` into an element is an
+`ArgumentException` (`An element of a defined array of int cannot be undefined.`), through any reference. JSON reads `null` there as 0. An element
+read is `defined` for the type checker; natively it is one load into a C number. An element read from a plain `int a[]` may be undefined: it is
+`TC022` where a defined value is needed (8.10b) - `defined int a[]`, `a[i] ?? 0` or a local variable that was checked (`var n = a[i]; if (n != undefined) ...`).
+
+**A defined array and a plain declaration** (since 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) section 7; before, an array that went into a
+`defined` declaration became defined in place, for everybody who held it). An array never becomes another one for somebody who holds it:
+
+- A defined array given to a plain declaration (`int y[] = e`, a field, a static field, a return type) is **copied**; the copy is the plain array
+  and belongs to where it is stored. Nothing is reported, the copy changes nothing for anybody.
+- A plain array given to a `defined` declaration is refused: `TC057` where the type checker sees a named array, otherwise an `ArgumentException`
+  (`An array of int cannot be stored where a defined array of int is declared: it would change for everyone who holds it - 'copy x' makes a copy
+  that becomes the defined array.`). `defined int d[] = copy b` is the way: `b` stays as it is.
+- An array that is nobody else's changes in place, without a copy: a literal, `new int[n]`, what a call gives (a statement temporary), a fresh
+  argument, an array of the returning call itself.
+- **Parameters**: a defined array is copied into an `int[]` parameter like into a variable. The copy is left out where the method is proven only to
+  read the array (element reads, `Length`/`Count`/`length`, `foreach` - no store, no passing on); where the method writes into the parameter the call warns
+  (`TC059`): the method changes its copy, not the caller's array. A method that is meant to change the caller's array declares `defined int p[]`.
+- **What a method or a property gives**: `defined int[] Made()` (also `defined Dog[]`, `defined float[32][]`) - the only place where the brackets
+  follow the type, there is no name to put them after. The elements of the result are `defined` for the type checker.
+
+Byte and word buffers have no `defined`; arrays of rank 2 and more keep the rule of before (an inner array that goes into a `defined` declaration
+becomes defined in place).
+
+**Array literals and `var`** ([DEFINED_LITERALS](DEFINED_LITERALS.md)). The literal of a `var` is typed by its values where it is made, and it is
+a **defined** array when every element is certainly a defined value, for every element type (`var a = [1, 2]`: a `defined int[]`; `var d = [new
+Dog()]`: a `defined Dog[]`; `var u = [1, undefined]`: an `int[]`). A `var` is typed once, at its statement: when `undefined`, or a value that is
+not certainly defined, is stored through the variable anywhere in its scope (`a[i] = x`, `a = other`, `&a`, a `ref` argument), the array is a plain
+one from the statement on - nothing changes in the order of the source. The same holds for a single value: `var x = 5` is "may be undefined" from
+its statement on when `x = undefined` (or a value that is not certainly defined) is assigned anywhere in the scope, and `TC022` is reported at every
+use that needs a defined value, also at those before the assignment. A literal with a typed target is the array its target declares (`int b[] = [1,
+2]` stays a plain array); a literal that goes anywhere else without a typed target (`any x = [1, 2]`, an argument of `any`) is the array without an
+element type it was. A literal whose values are known not to fit its typed target is an error (`int a[] = ['a']`, `int bad[] = [1, "z"]`, `Dog d[] = [new Dog(), "rex"]`:
+`TC001`, as for `string s[] = [true]`).
 
 **`byte` declarations hold byte buffers** (8.10), not typed arrays: `byte x[16]` (variable, field, static field, global) is
 `new byte[16]` (16 zeros), and an array stored in a `byte` declaration - the initializer (`byte x[] = [1, 2, 3]`), a later
@@ -2697,11 +3064,11 @@ array of buffers). The buffer belongs to the owner of the array it replaces (the
 the outer array for an inner one). A parameter is a declaration like a variable: `byte data[]` converts an array given to it into a new buffer (what the method writes
 does not reach the array - TC032 warns for an array of a variable or a field), a buffer and `undefined` pass, any other value is an
 `ArgumentException` (`A byte buffer is declared here, not String.`; the same for every `byte`/`word` declaration). What a buffer can do differently from an array:
-`length`/`Length`, `Count`, `[i]`, `foreach`, `copy`/`flat` (byte by byte), `is of IEnumerable`/`IReadOnlyList` and passing it to natives work the
+`length`/`Length`, `Count`, `[i]`, `foreach`, `copy`/`flat` (byte by byte), `is generic IEnumerable`/`is of IReadOnlyList<byte>` and passing it to natives work the
 same; an element is always an `int` 0..255 - it cannot be `undefined` (a new buffer holds zeros), writing a non-int
 (`x[0] = "a"`, `x[0] = undefined`) is an `ArgumentException`; an int the type checker does not prove to fit is `TC001` (`x[0] = n!byte` checks,
-`n$byte` cuts), one of type `any` is checked like `!`, and a compound assignment (`x[0] += 10`, `x[0]++`) and a store through a buffer whose type is
-not known cut. `print(x)` shows `<buffer 3 bytes>`
+`n$byte` cuts), one of type `any` and one stored through a buffer whose type is not known are checked like `!`; a compound assignment (`x[0] += 10`, `x[0]++`)
+cuts. `print(x)` shows `<buffer 3 bytes>`
 (an array: `<array>`), JSON writes a buffer as base64 (`{"$buffer":"..."}`, a field declared `byte data[]`: the base64
 string), and the buffer has the methods of 8.10 (`ToString()`, `littleEndian`, ...). `ref x[i]` gives a pointer to a byte.
 The VM and the native backend behave the same (VM.BufferFromArrayValue, fire_rt.h bufFromArray).
@@ -2748,12 +3115,12 @@ interface IEnumerator {
 }
 
 interface IEnumerable {
-    IEnumerator GetEnumerator()
+    generic IEnumerator GetEnumerator()
 }
 
-class List : IEnumerable {
+class List : IEnumerable<any> {
     // ...
-    IEnumerator GetEnumerator() { ... }
+    generic IEnumerator GetEnumerator() { ... }
 }
 ```
 
@@ -2813,7 +3180,9 @@ class List : IEnumerable {
   interface's `any` (or a parameter without a type) wants one of those in the class: `Handle(int)` and `Handle(string)` together implement no
   `Handle(any x)` (a float through the interface would find no method at run time), and no class type counts either. The
   result of the method fits the interface's (a class derived from it, an int for a float; anything for an interface's `undefined` or `any`). Without
-  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). A parameter may also be **more general** than the
+  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
+  (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
+  base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). A parameter may also be **more general** than the
   interface's (contravariance): a class or an interface the interface's class derives from or implements - directly or through a chain of bases
   (`Take(Circle)` of the interface, `Take(Shape)` in the class, `Circle : Round`, `Round : Shape`); a class that only shares a base with it
   (`Take(Rock)`, `Rock : Shape`) or a more specific one does not implement it. The result goes the other way (a class derived from the
@@ -2831,7 +3200,7 @@ class List : IEnumerable {
   Likewise a **base class** may carry type arguments: `class Home : Command<IDevice>` inherits from the generic class `Command<T>`. An interface is also allowed as the **type of a
   parameter** (`Use(IShape s)`).
 - **`Command`, `Command<T>`, `ICommand`, `ICommand<T>`** (part of the prelude): a command as an object. `Command` has the lambda field `Command` and `Execute()`, which
-  calls it; `Command<T>` has a `lambda<T> Command` and `Execute(T context)`. You assign the lambda (`c.Command = d => { ... }`), pass it to the constructor
+  calls it; `Command<T>` has a `any lambda<T> Command` and `Execute(T context)`. You assign the lambda (`c.Command = d => { ... }`), pass it to the constructor
   (`new Command<IDevice>(d => ...)`) or derive and override `Execute` (`class Home : Command<IDevice> { Execute(IDevice context) { ... } }`). Without a lambda `Execute` does nothing
   (returns `undefined`), otherwise it returns its result. `Device.DoCommand`/`DoCommands` (8.16) execute such commands with the device as the context.
   (A class of your own named `Command` collides with the prelude class.)
@@ -3214,16 +3583,20 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment.
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
-  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An object has no zero:
-  a variable or a static field needs its initializer (`defined Dog d` alone is an error), and a field without one is set by **every
-  constructor** of its class as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take d)`; not inside a branch or a
-  loop) - otherwise it is an error, as for a class without a constructor. `Json.Deserialize` has no constructor to run: a `defined Dog` field
+  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object starts at `new
+  Dog()`** (since 24 December 2026): a field, an auto property or a static field without an initializer, when `Dog` has a public constructor that needs no
+  argument. No object is made when **every constructor** of the class sets the field as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take
+  d)`; not inside a branch or a loop). Without such a constructor of `Dog`, and for an interface, it is the error `E4000`; so is a class that would contain
+  itself that way, directly or in a circle (`class Node { defined Node next }`). A local variable needs its value (`defined Dog d` alone is an error). `Json.Deserialize` has no constructor to run: a `defined Dog` field
   the text does not give, or gives as `null`, is an `ArgumentException` (`$.pet is of type Dog and never undefined.`). `defined any`, `defined var`
   and a lambda are errors (they name no type). A string or an object that may be undefined going into one is TC022, like a number.
 * `defined` stands in front of the type and its width (`defined int[16] x`, `defined byte b`, `defined float : m len`); it is
   a word of its own only there (a variable may still be called `defined`). Of an array (`defined int a[]`) it says that
-  the elements are never undefined (8.4.2); not for a pointer or a type argument (`List<defined int>` is an error). `int!` is an error
-  that names `defined int`. Overloads do not differ by `defined` alone.
+  the elements are never undefined (8.4.2); not for a pointer. In front of a type argument it says it of what the object holds
+  (`List<defined int>`, 5.8). `int!` is an error that names `defined int`. Overloads do not differ by `defined` alone.
+* **`undefined` in front of a type** (`undefined T x`, `undefined int M()`; since 24 December 2026) says that the value may be undefined: the type is the same
+  one, a `T` loses the `defined` of its type argument (5.8), and the type checker reports `TC022` where such a value goes into a `defined` declaration.
+  `undefined Name(...)` is the method without a result, `undefined lambda<...>` the lambda without one.
 * **Derived for fields** (in a debug build exactly as in a release build; `FIRE_NO_DERIVE=1` switches all derivation off): a field of a
   class of the program declared `int`, `float` or `bool` without `defined` is compiled as a `defined` one when every write the type checker sees
   gives a number (or the result of a method, a parameter or another field that is derived itself) and none can write it unseen (`&`, a `ref`
@@ -3244,10 +3617,24 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 
 **The type checker** (docs/spec/TYPES.md) knows what is certainly defined - a literal, what an operator computes (an
 undefined operand throws), a `defined` declaration, a call of a method with a `defined` return value - and what may be
-`undefined` as far as the code says: a parameter, a field or a property declared without `defined`, a variable without an
-initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
+`undefined` as far as the code says: a parameter, a field or a property declared without `defined`, **an element read from a plain array** (`a[i]`,
+the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
+byte or word buffer), **an element of a list or a dictionary** (`list[i]`, `dict[k]`, the variable of a `foreach` over a `List` or an `IReadOnlyList`,
+the `Value` of an entry of a dictionary, also in a class derived from them; the result of an `operator[]` of the program declared without `defined`;
+nothing is said for the enumeration of an `IEnumerable` or of a query, and for `First()`, `Pop()`; not of a `List<defined int>` or another object whose type
+argument is `defined`), what a method declared `undefined T` gives (`Receive()`, `Dictionary.Get(k)`), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
+
+**The check for undefined counts** (owner, 23.12.2026: "Setze die 4 Punkte bitte um"). Where `n != undefined` is true or `n == undefined` is false,
+a local variable or a parameter `n` counts as defined. The places are those of `is of` narrows ("**`is of` narrows**"): the `then` or the `else` of an `if`, the rest of the
+block after an `if` that leaves (`return`, `throw`, `break`, `continue`), the right side of `&&` and `||`, the branches of `c ? a : b`, the body of a
+`while` and of a `for`. In addition: after `if (n == undefined) n = x` (also as the last statement of a block) with a defined `x`. It ends with the statement
+that assigns `n` a value not certainly defined, or passes it to a `ref` parameter; in a loop that contains such an assignment (one the
+checker cannot see to be defined without types: anything but literals, `n` itself, arithmetic of these, `x ?? 0`, `trust x`) it ends before the loop. A
+lambda has its own copy of `n`: the check holds in its body too, unless the body assigns `n`. Not covered: fields, properties, elements (`a[i]`, `list[i]`)
+and calls - each read may give another value -, a variable whose address is taken (`&n`), a global variable that a method or a lambda assigns.
+Only the checks of the type checker see it; the run time still checks what goes into a `defined` declaration.
 
 **`trust x`** says the developer has checked that `x` is defined: no `TC022`. It is a word of its own only in front of an
 operand on the same line (`trust u`, `trust this.n`). In the VM (and a native debug build) the check still runs. A native
@@ -3597,7 +3984,7 @@ foreach (d in DeviceManager.Devices()) { print(d.Identifier()) }
 ```
 
 Drivers of the standard libraries: `SerialDriver` (`serial:COM3`, `loopback:echo`; the C of `packages/devices/native/fire_bridge_devices.h`, which in the VM asks the host's device
-manager through the callbacks of the package ABI), `GpioDriver` (`gpio:gpioa`, `gpio:gpiosim`; Read/Write the whole port as an int, `PinAt(n)` for one line), `I2cDriver` (the buses `i2c:i2c-1`,
+manager through the callbacks of the package ABI), `GpioDriver` (`gpio:gpioa`, `gpio:sim`; Read/Write the whole port as an int, `PinAt(n)` for one line), `I2cDriver` (the buses `i2c:i2c-1`,
 `i2c:sim` - Read/Write are NotSupported - and the devices on them `i2c:i2c-1/0x48`, made with `bus.At(0x48)` or by `Get`), `SpiDriver` (`spi:spidev0.0`, `spi:sim`; `Transfer`, `WriteRead`).
 A driver of your own derives from `Driver` (`Refresh` adds its devices with `Add`, `Find` may make one on demand) and its devices from `Device`.
 
@@ -3679,7 +4066,7 @@ thread). Several directives: the last one counts. Precedence (as for `#floatwidt
 
 **Shared devices.** If a script runs in the editor, its serial devices are those of the editor's common manager (`DeviceManager.IsShared()`): devices and open connections survive the run, several scripts one after the other work with
 the same devices. A script can destroy neither the manager nor a shared device (there is no function for it; `DeviceManager.Dispose()` has no effect on a shared manager, only the owner tears it down via `Shutdown()`).
-A standalone program (or `fire.Compiler run`) gets an own, non-shared manager with the built-in drivers, which is released (devices disconnected) after the run. Receive hooks of a run are released at the end.
+A standalone program (or `forge run`) gets an own, non-shared manager with the built-in drivers, which is released (devices disconnected) after the run. Receive hooks of a run are released at the end.
 
 **Default device.** The host sets `DeviceManager.DefaultIdentifier`; in the editor by right-click in the device tree ("Set as Default Device") or via the selection in the toolbar (kept across restarts).
 

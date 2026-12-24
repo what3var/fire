@@ -65,4 +65,17 @@ print(Linq.From(nums).Sum())                       // 28
 print(Linq.Range(1, 5).Select(n => n * n).Aggregate(0, (acc, n) => acc + n))   // 55
 ```
 
-All methods are in [arrays and lists](../language/07-arrays-and-lists.md#queries-import-linq).
+`Sum()` of numbers narrower than `int` (`byte[]`, `int[8]`, `int[16]`) is an `int`: `bytes.Sum()` does not overflow at 255. A sum of `int[64]` or
+`float[32]` keeps that type. `Sum()` and `Average()` keep a unit: `[1m, 2m].Sum()` is `3m`, `[1m, 2m].Average()` is `1.5m`, `[1m, 50cm].Sum()` is `150cm`.
+
+Ordering is as in C#: `OrderBy`/`OrderByDescending`/`Order()`/`OrderDescending()` give an ordered query (`OrderedQuery<T>`, an
+`IOrderedEnumerable<T>`) that takes further keys with `ThenBy`/`ThenByDescending`; nothing is sorted before the result is enumerated, and the
+source is never changed (`pets.OrderBy(p => p.price).ThenByDescending(p => p.age).ToList()`).
+
+A query owns what was handed to it as a temporary, at every link of a chain: `var s = [3, 1, 2].Order()` and
+`var q = Make().Where(p).Take(2)` keep the fresh array, the fresh list and the queries in between, and destroy them with the result. A
+collection or a query that belongs to a variable or a field is only read. Arrays and lists have every method of a query directly
+(`nums.Select(n => n * 2).Join(",")`); `Linq.From(x)` starts from any other `IEnumerable`.
+
+All methods are in [arrays and lists](../language/07-arrays-and-lists.md#queries-import-linq), ordering in
+[Ordering](../language/07-arrays-and-lists.md#ordering).

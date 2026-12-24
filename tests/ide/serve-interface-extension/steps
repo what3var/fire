@@ -1,0 +1,13 @@
+title: forge serve - the methods of `class extends IEnumerable<T>` (SPEC 5.5.1): completion on a class that implements the interface, on a value of the interface, a List, a string and an array (a private one is not offered), definition and hover of the call
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class Bag : IEnumerable<int> { public IEnumerator<int> GetEnumerator() { return new List<int>().GetEnumerator() } }\nclass extends IEnumerable<T> {\n    /// The first one.\n    public T Leading() { foreach (x in this) { return x }; return undefined }\n    T LeadHidden() { return undefined }\n}\nvar bag = new Bag()\nIEnumerable<int> seq = bag\nvar list = new List<int>()\nstring text = \"abc\"\nint xs[] = [1, 2]\nbag.Lea\nseq.Lea\nlist.Lea\ntext.Lea\nxs.Lea\nprint(bag.Leading())\n"}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":409}}' '{"id":3,"method":"completion","params":{"path":"$OUT/a.fire","offset":417}}' '{"id":4,"method":"completion","params":{"path":"$OUT/a.fire","offset":426}}' '{"id":5,"method":"completion","params":{"path":"$OUT/a.fire","offset":435}}' '{"id":6,"method":"completion","params":{"path":"$OUT/a.fire","offset":442}}' '{"id":7,"method":"definition","params":{"path":"$OUT/a.fire","offset":455}}' '{"id":8,"method":"hover","params":{"path":"$OUT/a.fire","offset":455}}' '{"id":9,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"replaceStart\":406,\"items\":[{\"text\":\"Leading\",\"kind\":\"method\","
+contains "{\"id\":3,\"result\":{\"replaceStart\":414,\"items\":[{\"text\":\"Leading\",\"kind\":\"method\","
+contains "{\"id\":4,\"result\":{\"replaceStart\":423,\"items\":[{\"text\":\"Leading\",\"kind\":\"method\","
+contains "{\"id\":5,\"result\":{\"replaceStart\":432,\"items\":[{\"text\":\"Leading\",\"kind\":\"method\","
+contains "{\"id\":6,\"result\":{\"replaceStart\":439,\"items\":[{\"text\":\"Leading\",\"kind\":\"method\","
+lacks "LeadHidden"
+contains "{\"id\":7,\"result\":{\"path\":\"$OUT/a.fire\",\"line\":4}}"
+contains "{\"id\":8,\"result\":{\"header\":\"(method) IEnumerable.Leading()"
+sh test ! -s $OUT/serve.err

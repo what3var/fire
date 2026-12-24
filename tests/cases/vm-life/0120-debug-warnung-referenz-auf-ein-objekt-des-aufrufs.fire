@@ -1,7 +1,7 @@
 class Item { public int n; construct(int n) { this.n = n } }
 class Box { public Item last }
 class Shelf {
-    public List items = new List()
+    public List<any> items = new List<any>()
     public Item slots[] = new Item[2]
     Box box = new Box()
     public Keep(Item item) { this.items.Add(item) }

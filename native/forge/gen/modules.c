@@ -42,6 +42,11 @@ static FcList* fgClassesByName(FgGen* g) {
     if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpRtClassName);
     return l;
 }
+static bool fgNeedsModule(const FgModuleSpec* m, const FgModuleSpec* other) {
+    int i;
+    for (i = 0; m && i < m->deps->count; i++) if (m->deps->items[i] == (void*)other) return true;
+    return false;
+}
 static void fgProtoKeyAdd(FgGen* g, FcProto* p, const char* k, FgModuleSpec* classModule, bool parentKnown, FgModuleSpec* parentModule) {
     /* (the module of a member is that of its code: a class extension of a library - `Where` of linq on List - adds members of its own module to a class of
      * another; a default value - often without lines of its own - belongs to its method) */
@@ -52,6 +57,9 @@ static void fgProtoKeyAdd(FgGen* g, FcProto* p, const char* k, FgModuleSpec* cla
     void* m;
     if (src >= 0) mod = fgIMapTry(g->moduleOfSource, src, &m) ? (FgModuleSpec*)m : NULL;
     else mod = parentKnown ? parentModule : classModule;
+    /* (a method of `class extends IFoo<T>` of a library in a class that library does not know: the class's module has it if it needs the library,
+     * otherwise the program - `Where` of linq on a class of the program or on `Data.Reader`) */
+    if (src >= 0 && mod != NULL && mod != classModule && !fgNeedsModule(mod, classModule)) mod = fgNeedsModule(classModule, mod) ? classModule : NULL;
     if (fcDictHas(g->protoKeys, p)) return;
     fgPermIn(g);
     pk = (FgProtoKey*)fcAlloc(g->c, sizeof *pk);
@@ -162,7 +170,7 @@ static uint32_t CurrentFlags(FgGen* g) {
     b[MF_Exceptions] = g->usesExceptions; b[MF_Threads] = g->usesThreads; b[MF_Actors] = g->usesActors; b[MF_Reflection] = g->usesReflection; b[MF_Probes] = g->usesProbes;
     b[MF_ElementPointers] = g->usesElementPointers; b[MF_TryDepth] = g->usesTryDepth; b[MF_GlobalOwn] = g->usesGlobalOwn; b[MF_TakeUpwards] = g->usesTakeUpwards;
     b[MF_TakeEnumerate] = g->usesTakeEnumerate; b[MF_Json] = g->usesJson; b[MF_TimeObj] = g->needsTimeObj; b[MF_StringCall] = g->usesStringCall; b[MF_Graphics] = g->usesGraphics;
-    b[MF_Windows] = g->usesWindows;
+    b[MF_Windows] = g->usesWindows; b[MF_FirstValue] = g->usesFirstValue; b[MF_DefinedParts] = g->composesDefined;
     for (i = 0; i < MF_Count; i++) if (b[i]) f |= 1u << i;
     return f;
 }
@@ -188,6 +196,8 @@ static void ApplyForcedFlags(FgGen* g) {
     if (FG_FLAG(f, MF_Json)) UseJson(g);
     g->needsTimeObj |= FG_FLAG(f, MF_TimeObj);
     g->usesStringCall |= FG_FLAG(f, MF_StringCall);
+    g->usesFirstValue |= FG_FLAG(f, MF_FirstValue);
+    g->composesDefined |= FG_FLAG(f, MF_DefinedParts);
 }
 
 /* FIRE_MODULES=1 (tests, phase A of ROADMAP 9): every native build is made of modules, in one file. */
@@ -791,8 +801,8 @@ static void fgKeepMethodsOf(FgGen* g, FcRtClass* rc, bool own) {
             FgModuleSpec* owner;
             bool keyed = ProtoKey(g, m, &owner, NULL);
             bool mine = own ? (!keyed || owner == g->self) : (keyed && owner == g->self);
-            if (!mine || !(fgAccessOf(m) != ACC_Private || m->access < 0 || KeepsPrivate(g, rc, name))) continue;
-            if (!fgDemandsProto(g, m)) continue;   /* (built for one program: what it reaches) */
+            if (!mine || !fgDemandsProto(g, m)) continue;   /* (built for one program: what it reaches - a private `ToString` in the table of its class too) */
+            if (!g->demand && !(fgAccessOf(m) != ACC_Private || m->access < 0 || KeepsPrivate(g, rc, name))) continue;
             GetFunc(g, m, m->isStatic ? FK_Static : FK_Method, 0);
             for (d = 0; d < m->paramDefaults->count; d++) if (m->paramDefaults->items[d]) GetFunc(g, (FcProto*)m->paramDefaults->items[d], FK_Init, 0);
         }

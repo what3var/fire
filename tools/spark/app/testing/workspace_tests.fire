@@ -94,7 +94,7 @@ class WorkspaceTests {
         again.Services.Shutdown()
     }
 
-    [Test "another workspace has its own arrangement; a workspace without one changes nothing; at most 20 are kept"]
+    [Test "another workspace has its own arrangement; a workspace without one opens nothing; the documents of the one that is left close; at most 20 are kept"]
     undefined OnePerWorkspace() {
         var a = Fixture.Solution("ws-one-a")
         var b = Fixture.Solution("ws-one-b")
@@ -103,13 +103,12 @@ class WorkspaceTests {
         Testing.Assert.IsTrue(w.Explorer.Open(a))
         var mainA = IO.Path.Combine(IO.Path.GetDirectoryName(a), "App", "main.fire")
         Testing.Assert.IsTrue(w.OpenPath(mainA))
-        // b has nothing saved: the document of a stays open, nothing else comes
+        // b has nothing saved: the document of a closes with it, nothing comes
         Testing.Assert.IsTrue(w.Explorer.Open(b))
         Testing.Assert.AreEqual(0, w.Workspaces.Restored)
-        Testing.Assert.IsTrue(w.OpenOfPath(mainA) != undefined)
+        Testing.Assert.IsTrue(w.OpenOfPath(mainA) == undefined)
         var greeterB = IO.Path.Combine(IO.Path.GetDirectoryName(b), "App", "greeter.fire")
         w.OpenPath(greeterB)
-        w.dock.Documents().Close(w.OpenOfPath(mainA).Tab)
         Testing.Assert.IsTrue(w.Explorer.Open(a))
         Testing.Assert.AreEqual(1, w.Workspaces.Restored)
         Testing.Assert.IsTrue(w.OpenOfPath(mainA) != undefined)

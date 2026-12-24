@@ -1,7 +1,7 @@
 // The model of a project overview (docs/tools/notes.md "Project overviews") without a user interface: the canvas `.xmd` is Markdown in which what only spark
 // understands is written as link reference definitions - `[container]: <x= y= w=> "name"` ... `[/]: <>`, `[sketch]: <>` with shapes, `[line]: <from= to=>`.
 // OverviewParser reads it into containers, sketches and lines; OverviewSource makes the changes the surface does to the text, line by line, so that a change
-// touches only the lines it concerns. A port of src/fire.Editor/Notes/OverviewParser.cs of the C# spark: the files are the same, the two programs take turns
+// touches only the lines it concerns. A port of the former src/fire.Editor/Notes/OverviewParser.cs of the C# spark: the files are the same, the two programs take turns
 // on one file. Tests: tools/spark/services/testing/overview_tests.fire.
 namespace Spark.Services {
     /// <summary>A number from text: only what is plainly a number (`-3`, `1.5`, `.5`, `2e3`), without a unit - `5mm` is no number here.</summary>
@@ -278,7 +278,7 @@ namespace Spark.Services {
     /// <summary>What every element of an overview has: the name (the title of its definition; undefined: none), its line (0-based) and its attributes.</summary>
     class OvElement {
         public string Name = undefined
-        public int Line = 0
+        public defined int Line = 0
         public OvAttributes Attributes
         construct() { this.Attributes = new OvAttributes() }
     }
@@ -307,9 +307,9 @@ namespace Spark.Services {
             return list
         }
 
-        public float X() { return this.Attributes.Number("x") == undefined ? 0.0 : this.Attributes.Number("x") }
-        public float Y() { return this.Attributes.Number("y") == undefined ? 0.0 : this.Attributes.Number("y") }
-        public float W() { return this.Attributes.Number("w") == undefined ? 300.0 : this.Attributes.Number("w") }
+        public defined float X() { return this.Attributes.Number("x") ?? 0.0 }
+        public defined float Y() { return this.Attributes.Number("y") ?? 0.0 }
+        public defined float W() { return this.Attributes.Number("w") ?? 300.0 }
         /// undefined: as high as its content.
         public float H() { return this.Attributes.Number("h") }
         /// The document it shows (a path relative to the overview); undefined: its own content.
@@ -325,7 +325,7 @@ namespace Spark.Services {
     /// <summary>Drawings, relative to the container the sketch is in.</summary>
     class OvSketch : OvElement {
         public List<OvShape> Shapes
-        public int EndLine = -1
+        public defined int EndLine = -1
         construct() : base() { this.Shapes = new List<OvShape>(Owns.Values) }
     }
 

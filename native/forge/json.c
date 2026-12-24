@@ -2,7 +2,7 @@
  * reader's errors as JsonReaderException's message, with its LineNumber and BytePositionInLine), the start of every token (Utf8JsonReader.
  * TokenStartIndex: DataModelGenerator.LineIndex), TryGetProperty (the last property of a name wins, as JsonDocument), TryGetInt32, TryGetDouble,
  * and JsonSerializer.Serialize of an element (compact, JavaScriptEncoder.UnsafeRelaxedJsonEscaping) and of a string (the default encoder).
- * src/fire.UI.Markup/BiscuitGenerator.cs and DataModelGenerator.cs (commit 7a594769) read their files with it. Not a port of .NET's reader
+ * the former src/fire.UI.Markup/BiscuitGenerator.cs and DataModelGenerator.cs (commit 7a594769) read their files with it. Not a port of .NET's reader
  * (not C# of this repository) but its behaviour. The JSON is read as UTF-8 (JsonDocument.Parse(string) transcodes); strings are fc8. */
 
 typedef enum FjKind { FJK_OBJECT, FJK_ARRAY, FJK_STRING, FJK_NUMBER, FJK_TRUE, FJK_FALSE, FJK_NULL } FjKind;

@@ -3,9 +3,9 @@
 // target is destroyed - then the field is cleared; Handler.Prune drops such ones from a list; Handler.Alive asks. The packages dispatch their handlers
 // so (IO.FileWatcher below, the controls of ui, Process, ...).
 class Button {
-    public lambda OnClick
-    public lambda<int, int> OnMove
-    public List<lambda> listeners = new List<lambda>()
+    public undefined lambda OnClick
+    public undefined lambda<int, int> OnMove
+    public List<any lambda> listeners = new List<any lambda>()
     public undefined Click() {
         var h = Handler.Live(this.OnClick)
         if (h != undefined) { h() }

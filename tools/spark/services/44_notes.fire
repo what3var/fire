@@ -4,7 +4,7 @@
 // Notes of projects and solutions (docs/tools/notes.md) without a user interface: where the folder `notes/` is (ProjectNotes), and the todo list - a
 // Markdown task list read into groups, tasks and subtasks and written back only where something changed (TodoList). The Todo window of spark
 // (tools/spark/app/Todo.fire) and the overview editor (tools/spark/ext/overview) work on these; the tests are in tools/spark/services/testing/notes_tests.fire.
-// A port of fire.Projects.ProjectNotes and TodoList of the C# spark (src/fire.Project/Notes.cs); the files are the same, the two programs may take turns.
+// A port of fire.Projects.ProjectNotes and TodoList of the C# spark (the former src/fire.Project/Notes.cs); the files are the same, the two programs may take turns.
 namespace Spark.Services {
     /// <summary>The state of a task: `[ ]` open, `[/]` in progress, `[#]` blocked, `[x]` done.</summary>
     enum TodoState { Open, InProgress, Blocked, Done }
@@ -71,7 +71,7 @@ namespace Spark.Services {
     /// gone, a task is found again by its `Line`.</summary>
     class TodoItem {
         /// The line of the task (0-based).
-        public int Line = 0
+        public defined int Line = 0
         /// The indentation (a tab counts to the next multiple of 4).
         public int Indent = 0
         /// `-`, `*`, `+` or a number with `.` or `)`.
@@ -90,7 +90,7 @@ namespace Spark.Services {
         construct() { this.Children = new List<TodoItem>() }
 
         /// 0 for a task, 1 for a subtask, ...
-        public int Depth() {
+        public defined int Depth() {
             var d = 0
             var p = this.Parent
             while (p != undefined) {

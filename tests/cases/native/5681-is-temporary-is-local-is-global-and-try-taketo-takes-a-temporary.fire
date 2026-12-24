@@ -1,0 +1,73 @@
+// `x is temporary`, `x is local`, `x is global` (SPEC 6) and `try x.TakeTo(obj)`, which takes a statement temporary too
+// (DECISIONS, Nachtrag 22.12.2026 (4)): a fresh receiver is a temporary of the caller, a fresh argument belongs to the call.
+class Dog { public string Name = "d" }
+class Holder {
+    public any Kept
+    public bool Keep(any x) {
+        if (try x.TakeTo(this)) { this.Kept = x; return true }
+        return false
+    }
+    public string Ask(any x) { return "temporary " + (x is temporary) + ", local " + (x is local) + ", global " + (x is global) }
+}
+class extends T[] {
+    public string Mine() { return "temporary " + (this is temporary) + ", local " + (this is local) }
+    // the test, then the take: a fresh array lives as long as the holder
+    public Holder Held() {
+        var h = new Holder()
+        if (this is temporary) { this.TakeTo(h); h.Kept = this }
+        return h
+    }
+    // the same with try alone
+    public Holder TryHeld() {
+        var h = new Holder()
+        if (try this.TakeTo(h)) { h.Kept = this }
+        return h
+    }
+}
+class Maker {
+    public static Dog Make() { return new Dog() }
+    public static int[] Numbers() { return [7, 8, 9] }
+}
+class Demo {
+    public static undefined Run() {
+        var h = new Holder()
+        var mine = new Dog()
+        var far = new Dog()
+        far.TakeGlobal()
+        int kept[] = [1, 2, 3]
+        print("a local of the caller: " + h.Ask(mine))
+        print("a fresh argument: " + h.Ask(new Dog()))
+        print("a result as the argument: " + h.Ask(Maker.Make()))
+        print("a global: " + h.Ask(far))
+        print("a number behind any: " + h.Ask(5))
+        print("a text behind any: " + h.Ask("x"))
+        print("undefined: " + h.Ask(undefined))
+        print("where it is declared: " + (mine is temporary) + " " + (mine is local) + " " + (mine is global) + " " + (far is global) + " " + (far is local))
+        print("a fresh value in its statement: " + (new Dog() is temporary) + " " + (new Dog() is local) + " " + (new Dog() is global))
+        print("a lambda: " + ((() => 1) is temporary))
+        print("a fresh receiver: " + [3, 1, 2].Mine())
+        print("a result as the receiver: " + Maker.Numbers().Mine())
+        print("a kept receiver: " + kept.Mine())
+        var a = [3, 1, 2].Held()
+        print("held: " + (a.Kept != undefined) + " " + (a.Kept is from a) + " " + a.Kept[0])
+        var b = kept.Held()
+        print("a kept array stays: " + (b.Kept == undefined) + " " + (kept is local))
+        var c = [4, 5].TryHeld()
+        print("try, a fresh receiver: " + (c.Kept != undefined) + " " + (c.Kept is from c) + " " + c.Kept[1])
+        var r = Maker.Numbers().TryHeld()
+        print("try, a result as the receiver: " + (r.Kept is from r) + " " + r.Kept[2])
+        var d = kept.TryHeld()
+        print("try, a kept receiver: " + (d.Kept == undefined) + " " + kept[0] + " " + (kept is local))
+        print("try, a local of the caller: " + h.Keep(mine) + " " + (mine is local))
+        print("try, a fresh argument: " + h.Keep(new Dog()) + " " + (h.Kept is from h))
+        print("try, a result as the argument: " + h.Keep(Maker.Make()))
+        delete mine
+        print("destroyed: " + h.Ask(mine))
+        // the three are words only after `is`
+        int temporary = 1
+        int local = 2
+        int global = 3
+        print(temporary + local + global)
+    }
+}
+Demo.Run()

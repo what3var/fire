@@ -7,12 +7,12 @@ class Dog { public string name
 }
 class Box<T> { public T item }
 class IntBox : Box<int> { }
-class RawBag : List { }
+class RawBag : List<any> { }
 class H {
     public List<int> field
     public static int Count(List<int> l) { return l.Count }
     public static int CountAny(List<any> l) { return l.Count }
-    public static int CountRaw(List l) { return l.Count }
+    public static int CountRaw(generic List l) { return l.Count }
     public static int CountSeq(IEnumerable<int> l) { int n = 0; foreach (x in l) { n++ } return n }
     public static int Len<T>(List<T> l) { return l.Count }
     public static List<int> Back(any l) { return l }
@@ -21,7 +21,7 @@ class H {
     public static string Boxed(Box<int> b) { return "a Box<int>" }
     public static string Dogs(List<Dog> l) { return "dogs " + l.Count }
 }
-any raw = new List()
+any raw = new List<any>()
 raw.Add(1); raw.Add("two")
 try { List<int> l = raw; print("never " + l.Count) } catch (ArgumentException e) { print("variable: " + e.Message) }
 try { print(H.Count(raw)) } catch (ArgumentException e) { print("parameter: " + e.Message) }
@@ -30,16 +30,16 @@ var h = new H()
 try { h.field = raw; print("never") } catch (ArgumentException e) { print("field: " + e.Message) }
 any explicitAny = new List<any>()
 try { print(H.Count(explicitAny)) } catch (ArgumentException e) { print("List<any>: " + e.Message) }
-any dogs = new List()
+any dogs = new List<any>()
 dogs.Add(new Dog("rex"))
 try { print(H.Dogs(dogs)) } catch (ArgumentException e) { print("class: " + e.Message) }
-any d = new Dictionary()
+any d = new Dictionary<any, any>()
 try { print(H.Keys(d)) } catch (ArgumentException e) { print("dictionary: " + e.Message) }
 any half = new Dictionary<string, any>()
 try { print(H.Keys(half)) } catch (ArgumentException e) { print("half: " + e.Message) }
-any s = new HashSet()
+any s = new HashSet<any>()
 try { print(H.Set(s)) } catch (ArgumentException e) { print("hashset: " + e.Message) }
-any b = new Box()
+any b = new Box<any>()
 try { print(H.Boxed(b)) } catch (ArgumentException e) { print("box: " + e.Message) }
 any ib = new IntBox()
 print(H.Boxed(ib))
@@ -47,18 +47,21 @@ any rb = new RawBag()
 try { print(H.Count(rb)) } catch (ArgumentException e) { print("derived from the raw form: " + e.Message) }
 // what takes the raw form: List, List<any>, a generic method (T is any)
 print("raw " + H.CountRaw(raw) + " " + H.CountAny(raw) + " " + H.Len(raw))
-// the other direction: a List<int> goes into List, List<any> and IEnumerable<int> - and keeps checking what goes in
+// the other direction: a List<int> goes into 'generic List' and IEnumerable<int> - and keeps checking what goes in; a List<any> takes only a
+// List<any> (DECISIONS Nachtrag 22.12.2026 (4))
 List<int> ints = new List<int>()
 ints.Add(3); ints.Add(4)
-print("typed " + H.CountRaw(ints) + " " + H.CountAny(ints) + " " + H.CountSeq(ints) + " " + H.Len(ints))
-List r2 = ints
+print("typed " + H.CountRaw(ints) + " " + H.CountSeq(ints) + " " + H.Len(ints))
+any intsAny = ints
+try { print(H.CountAny(intsAny)) } catch (ArgumentException e) { print("a List<int> where a List<any> is declared: " + e.Message) }
+generic List r2 = ints
 any viaAny = "x"
 try { r2.Add(viaAny) } catch (ArgumentException e) { print("still typed: " + e.Message) }
 any back = ints
 List<int> again = back
 print("again " + again.Count)
 // l[i] of a List<int> is an int: no raw list gets in, so nothing else can come out
-any peek = new List()
+any peek = new List<any>()
 peek.Add("s")
 int total = 0
 try {
@@ -68,6 +71,6 @@ try {
 for (var i = 0; i < again.Count; i++) { total = total + again[i] }
 print("total " + total)
 // uncaught nowhere: catch-able like every ArgumentException
-try { any q = new List(); List<string> names = q } catch (Exception e) { print("Exception: " + e.Message) }
+try { any q = new List<any>(); List<string> names = q } catch (Exception e) { print("Exception: " + e.Message) }
 //# build: -m debug
 //# name: debug build: the raw form is a List<any>: new List() does not go into a List<int> - variable, parameter, return value, field, Dictionary, HashSet, Box<T>, a class derived from the raw List; a List<int> goes into List and List<any>

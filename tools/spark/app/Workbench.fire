@@ -49,7 +49,7 @@ namespace SparkApp {
         public Dictionary<string, int> Failures
         public List<string> Disabled
         // work for the next cycle (host.Post)
-        List posted
+        generic List posted
         // the answers of IEditorHost.ChooseFile that wait for spark's next cycle
         List<FileAnswer> fileAnswers
         // the last Save As: the name proposed, its filter and the title of the dialog (what the tests look at)
@@ -141,7 +141,7 @@ namespace SparkApp {
         // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes as soon as its modal loop returned)
         List<DialogHost> dialogHosts
         // shows a dialog window instead of its modal loop (the tests: they answer the dialog in it); undefined: DialogHost.Run
-        public lambda<DialogHost> DialogWindowHook
+        public any lambda<DialogHost> DialogWindowHook
         // the progress of downloads and installations (a popup of the root while it is shown; Hide destroys it, the next work makes a new one)
         ProgressPopup progress
         // the first-start assistant: whether Begin asks (the tests switch it off) and its check
@@ -190,7 +190,7 @@ namespace SparkApp {
             this.PanelVisible = new Dictionary<string, bool>()
             this.ExtensionRows = new List<Extension>()
             this.pendingFactory = new PendingFactory()
-            this.posted = new List(Owns.Values)
+            this.posted = new List<any>(Owns.Values)
             this.fileAnswers = new List<FileAnswer>(Owns.Values)
             this.busyKeys = new List<string>()
             this.busyCancels = new Dictionary<string, BusyCancel>(Owns.Values)
@@ -553,7 +553,7 @@ namespace SparkApp {
 
         // A work begins (key: what it is, e.g. "setup", "ext:<name>"): its row in the progress popup, which comes up again if it was hidden.
         // `cancel` (undefined: none) makes the row stoppable: its Cancel button runs it.
-        public undefined ProgressBegin(string key, string title, lambda cancel = undefined) {
+        public undefined ProgressBegin(string key, string title, any lambda cancel = undefined) {
             var p = this.Progress
             if (p == undefined) {
                 p = new ProgressPopup(this)
@@ -586,7 +586,7 @@ namespace SparkApp {
         // A work that takes a while and must not block the window (opening a project, the preview of a split): its row in the progress popup (with a Cancel button
         // when `cancel` is given) and the busy pointer over the whole window (UI.Root.BeginBusy; `wait`: the pointer of a window that does not answer, else the
         // arrow with the spinner) until BusyEnd. A key that is busy already only changes its title. Put BusyEnd in a `finally` - also after an error.
-        public undefined BusyBegin(string key, string title, lambda cancel = undefined, bool wait = false) {
+        public undefined BusyBegin(string key, string title, any lambda cancel = undefined, bool wait = false) {
             if (!this.busyKeys.Contains(key)) {
                 this.busyKeys.Add(key)
                 this.UIRoot.BeginBusy(wait ? UI.Cursor.Wait : UI.Cursor.Progress)
@@ -801,7 +801,7 @@ namespace SparkApp {
             }
             while (this.posted.Count > 0) {
                 t = Spark.Services.SparkTrace.Enter("posted work")
-                lambda work = this.posted.TakeAt(0)
+                any lambda work = this.posted.TakeAt(0)!lambda
                 try { work() } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault("spark: post", e)) }
                 Spark.Services.SparkTrace.Leave(t)
             }
@@ -861,7 +861,7 @@ namespace SparkApp {
             this.Output(I18n.Format("spark", "trace.blocked", "seconds", "" + (ms / 1000), "what", by == "" ? "-" : by, "hint", hint))
         }
 
-        public undefined Post(lambda work) { this.posted.Add(take work) }
+        public undefined Post(any lambda work) { this.posted.Add(take work) }
 
         // The keys of the menus in the small mode (there is no menu bar to take them): run, build, save, open, new, definition, references, F1 (First Steps)
         // and Ctrl+F1 (Help > Documentation, the command markdown.help of spark.markdown).
@@ -911,11 +911,27 @@ namespace SparkApp {
 
         public bool IsSmall { get { return this.Small } }
 
+        /// A project or a solution (.fireproj, .firesln): what the Solution Explorer opens, not a document.
+        public static bool IsWorkspaceFile(string path) {
+            if (path == undefined) { return false }
+            var ext = IO.Path.GetExtension(path).ToLower()
+            return ext == ".firesln" || ext == ".fireproj"
+        }
+
+        // File > Open File in the full mode: the question for the first of these project and solution files, then for the others (OpenProjectDialog).
+        public undefined AskOpenProject(List<string> files) {
+            var rest = new List<string>()
+            for (var i = 1; i < files.Count; i = i + 1) { rest.Add(files[i]) }
+            this.ShowDialog(new OpenProjectDialog(this, files[0], rest))
+        }
+
         // The small mode (one document): the title bar of spark instead of the frame of the desktop, no menus and main strips, the panels the concept
         // names (output, runtime, devices, properties); the full mode: menus, strips, the solution explorer.
         public undefined SetSmallMode(bool small) {
             Spark.Services.SparkTrace.Mark("the mode changes: " + (small ? "small" : "full") + (Spark.Services.SparkTrace.On ? "; before it: " + this.TraceWindowText() : ""))
             var modeBegan = Spark.Services.SparkTrace.Begin()
+            // (the arrangement of an open workspace as the full mode had it: the small one hides panels)
+            if (small && !this.Small && this.Workspaces != undefined) { this.Workspaces.Save(false) }
             this.Small = small
             this.titleBar.Visible = small
             this.captionBar.Visible = !small
@@ -1062,17 +1078,21 @@ namespace SparkApp {
             var doc = new Document("", I18n.Format("spark", "generated.title", "file", name) + (this.Generators.Resource ? ".txt" : ".fire"), Spark.DocumentKind.Text)
             doc.SetText(this.Generators.Shown())
             doc.ReadOnly = true
-            return this.Show(take doc)
+            var shown = this.Show(take doc)
+            if (shown != undefined) { shown.About = this.Generators.Path }
+            return shown
         }
 
-        // A read-only document with a title and a text, without a file (the changes of a file: Git.fire); one with the same title is replaced.
-        public OpenDocument ShowText(string title, string text) {
+        // A read-only document with a title and a text, without a file (the changes of a file: Git.fire); one with the same title is replaced. `about`: the
+        // file it is about ("" none).
+        public OpenDocument ShowText(string title, string text, string about = "") {
             foreach (d in this.Open) {
                 if (d.Doc.Title == title && d.Doc.Path == "") {
                     d.Doc.ReadOnly = false
                     d.Doc.SetText(text)
                     d.Doc.ReadOnly = true
                     d.Editor.Reload(d.Doc)
+                    d.About = about
                     this.dock.Documents().Activate(d.Tab)
                     return d
                 }
@@ -1080,7 +1100,9 @@ namespace SparkApp {
             var doc = new Document("", title, Spark.DocumentKind.Text)
             doc.SetText(text)
             doc.ReadOnly = true
-            return this.Show(take doc)
+            var shown = this.Show(take doc)
+            if (shown != undefined) { shown.About = about }
+            return shown
         }
 
         // A document without a file in its editor (a live packet trace, Devices.fire): it belongs to spark from now on.
@@ -1304,6 +1326,8 @@ namespace SparkApp {
             this.outline.Clear()
             this.RefreshOutline()
             if (this.ErrorTools != undefined && this.ErrorFilter("errors.current")) { this.RebuildErrors() }
+            // (Track Active Document of the Solution Explorer)
+            if (this.Explorer != undefined) { this.Explorer.ActiveDocumentChanged() }
         }
 
         public OpenDocument ActiveDocument { get { return this.Active } }
@@ -1389,7 +1413,7 @@ namespace SparkApp {
         }
 
         // IEditorHost.ChooseFile: spark's file dialog (the tests answer with a path); the answer goes to the extension in the next cycle.
-        public undefined ChooseFileFor(string title, string filter, string folder, lambda<string> reply) {
+        public undefined ChooseFileFor(string title, string filter, string folder, undefined lambda<string> reply) {
             string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(filter == "" ? "*|*.*" : filter, title, folder)
             this.fileAnswers.Add(new FileAnswer(take reply, path == undefined ? "" : path))
             this.Post(func () on this => { this.RunFileAnswers() })
@@ -1426,8 +1450,76 @@ namespace SparkApp {
 
         public override bool DocumentClosing(any sender, UI.TabItem tab) {
             var d = this.OpenOf(tab)
-            if (tab == this.welcome) { return true }
+            if (tab == this.welcome || this.closingAsked) { return true }
             return this.MayClose(d)
+        }
+
+        // ---- the documents of a project or solution that is closed (Explorer.Close, ExplorerMenu.RemoveFromSolution) ----
+
+        // the documents close without a question: AskToClose asked it
+        bool closingAsked = false
+
+        // The open documents that go with what is closed (Spark.Services.ProjectFiles.Goes): by their file, one without a file by the file it is about.
+        public List<OpenDocument> DocumentsOf(Spark.Services.ProjectFiles closed, Spark.Services.ProjectFiles stays) {
+            var list = new List<OpenDocument>()
+            foreach (d in this.Open) {
+                var path = d.Doc.Path != "" ? d.Doc.Path : d.About
+                if (path != "" && Spark.Services.ProjectFiles.Goes(path, closed, stays)) { list.Add(d) }
+            }
+            return list
+        }
+
+        // Asks whether to save the changes of these documents: one document as when its tab is closed (MayClose), several in one dialog (UnsavedDialog).
+        // false: the user cancelled, or one could not be saved - nothing is to be closed then.
+        public bool AskToClose(List<OpenDocument> list) {
+            var asked = new List<OpenDocument>()
+            // (once more after a save: it may have changed another one - a markup and its code file)
+            while (true) {
+                var dirty = new List<OpenDocument>()
+                foreach (d in list) { if (d.Doc.IsDirty && !asked.Contains(d)) { dirty.Add(d) } }
+                if (dirty.Count == 0) { return true }
+                foreach (d in dirty) { asked.Add(d) }
+                if (dirty.Count > 1 && (this.Answer == undefined || this.Answer is of string)) {
+                    if (!this.AskTogether(dirty)) { return false }
+                } else {
+                    foreach (d in dirty) { if (!this.MayClose(d)) { return false } }
+                }
+            }
+            return true
+        }
+
+        // The UnsavedDialog for these documents, modal; the ticked ones are saved.
+        bool AskTogether(List<OpenDocument> dirty) {
+            var root = this.Explorer != undefined && this.Explorer.IsOpen ? IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Explorer.Workspace)) : ""
+            var rows = new List<string>()
+            foreach (d in dirty) {
+                var folder = d.Doc.Path == "" ? "" : IO.Path.GetDirectoryName(d.Doc.Path)
+                if (root != "" && folder != "") { folder = IO.Path.GetRelativePath(root, folder) }
+                rows.Add(folder == "" || folder == "." ? d.Doc.Title : d.Doc.Title + "  -  " + folder)
+            }
+            var dialog = new UnsavedDialog(this, rows)
+            var host = new DialogHost(this, dialog)
+            var hook = this.DialogWindowHook
+            if (hook != undefined) {
+                hook(host)
+                if (!host.Dialog.IsClosed) { host.Dialog.Press("cancel") }
+            } else { host.Run() }
+            UnsavedDialog answered = host.Dialog!UnsavedDialog
+            if (answered.Chosen == "cancel") { return false }
+            if (answered.Chosen != "save") { return true }
+            for (var i = 0; i < dirty.Count; i = i + 1) {
+                if (answered.Files.IsTicked(i) && !this.SaveDocument(dirty[i], false)) { return false }
+            }
+            return true
+        }
+
+        // Closes them, the pinned ones too, without a question (AskToClose came before); the read-only viewers of files that go close as well.
+        public undefined CloseAsked(List<OpenDocument> list, Spark.Services.ProjectFiles closed, Spark.Services.ProjectFiles stays) {
+            this.closingAsked = true
+            try { foreach (d in list) { this.dock.Documents().Close(d.Tab) } } finally { this.closingAsked = false }
+            foreach (v in this.Viewers) {
+                if (v.IsOpen && v.Path != "" && Spark.Services.ProjectFiles.Goes(v.Path, closed, stays)) { v.Window.Close() }
+            }
         }
 
         public override undefined DocumentClosed(any sender, UI.TabItem tab) {
@@ -1472,7 +1564,10 @@ namespace SparkApp {
             if (d.Doc.Kind == Spark.DocumentKind.Text) {
                 if (text == d.Doc.DiskText) { return }
                 if (text == this.CurrentText(d)) {
+                    // (what is on the disk is what the editor holds: nothing to read, and nothing unsaved any more - a file that was deleted and kept
+                    // open has come back as it was)
                     d.Doc.DiskText = text
+                    if (d.Doc.IsDirty) { d.Doc.SetDirty(false) }
                     return
                 }
             }
@@ -1542,6 +1637,39 @@ namespace SparkApp {
             this.Status(I18n.Format("spark", "status.reloaded", "file", d.Doc.Title))
         }
 
+        // IEditorHost.WriteFile: a text file that is not the caller's document is written (a task of a todo list ticked off in a canvas that shows it).
+        // An open document of the file follows at once; one with unsaved changes is in the way - nothing is written then (as the Todo window does not
+        // write its list while todo.md has unsaved changes in its document). "" when written, else why not.
+        public string WriteFileFor(string path, string text) {
+            if (path == undefined || path == "" || text == undefined) { return I18n.Format("spark", "documents.writeFailed", "file", "" + path, "reason", "-") }
+            var full = IO.Path.GetFullPath(path)
+            var name = IO.Path.GetFileName(full)
+            var d = this.OpenOfPath(full)
+            if (d != undefined && (d.Doc.IsDirty || d.Doc.ReadOnly)) { return I18n.Format("spark", "documents.writeDirty", "file", name) }
+            try { IO.File.WriteAllText(full, text) } catch (Exception e) { return I18n.Format("spark", "documents.writeFailed", "file", name, "reason", e.Message) }
+            if (d != undefined) { this.ReloadFromDisk(d) }
+            // (the Todo window shows the file when it is its list)
+            if (this.Todo != undefined && this.Todo.Path == full) { this.Todo.Refresh(false) }
+            return ""
+        }
+
+        // "Show Diff" of the question about a file that changed on the disk under changes of the editor: what is on the disk (-) and what the editor
+        // holds (+) as a read-only document with the colours of a diff. The question stays open. The text of the diff ("": the same, or no such document).
+        public string ShowReloadDiff(string path) {
+            var d = this.OpenOfPath(path)
+            if (d == undefined) { return "" }
+            var disk = d.Doc.ReadDisk()
+            if (disk == undefined) { disk = "" }
+            var name = IO.Path.GetFileName(path)
+            var diff = Spark.Services.TextDiff.Unified(disk, this.CurrentText(d), I18n.Format("spark", "dialog.reload.onDisk", "file", name), I18n.Format("spark", "dialog.reload.inEditor", "file", d.Doc.Title))
+            if (diff == "") {
+                this.Status(I18n.Format("spark", "dialog.reload.same", "file", d.Doc.Title))
+                return ""
+            }
+            this.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", diff, path)
+            return diff
+        }
+
         public OpenDocument OpenOfPath(string path) {
             foreach (d in this.Open) {
                 if (d.Doc.Path == path) { return d }
@@ -1567,7 +1695,7 @@ namespace SparkApp {
 
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
 
-        public undefined Guard(OpenDocument d, lambda call) {
+        public undefined Guard(OpenDocument d, any lambda call) {
             try { call() } catch (Exception e) { this.GuardFailed(d, e.Message) }
         }
 
@@ -1651,7 +1779,8 @@ namespace SparkApp {
                     this.Failed(d.Extension, d.Doc.Title, e.Message)
                     continue
                 }
-                var want = !this.Small && bar != undefined && bar.Items.Count > 0
+                // (the small mode: only the tools the editor wants in a strip of its own - ToolItem.Place "editor"; all others are in the title bar)
+                var want = bar != undefined && (this.Small ? Workbench.EditorPlaced(bar).Count > 0 : bar.Items.Count > 0)
                 if (want && (d.Strip == undefined || d.ShownVersion != bar.Version)) {
                     this.BuildEditorStrip(d, bar)
                 } else if (!want && d.Strip != undefined) {
@@ -1688,7 +1817,8 @@ namespace SparkApp {
             }
             var strip = new UI.Docking.ToolStrip("")
             strip.ShowGrip = false
-            this.FillStrip(strip, bar.Items, true)
+            if (this.Small) { this.FillStrip(strip, Workbench.EditorPlaced(bar), true) }
+            else { this.FillStrip(strip, bar.Items, true) }
             strip.Dock = UI.Dock.Top
             d.Page.Children.Insert(0, strip)
             strip.TakeTo(d.Page)
@@ -1696,6 +1826,22 @@ namespace SparkApp {
             d.Strip = strip
             d.ShownVersion = bar.Version
             d.Page.Invalidate()
+        }
+
+        // The tools of a toolbar that the small mode shows in a strip of the editor (ToolItem.Place "editor"), in their order; empty when none of
+        // them is visible (a strip of separators only is no strip).
+        public static List<Spark.ToolItem> EditorPlaced(Spark.Toolbar bar) {
+            var out = new List<Spark.ToolItem>()
+            var any = false
+            foreach (x in bar.Items) {
+                if (x.Place != "editor") { continue }
+                // (two separators that the tools between them left behind are one)
+                if (x.Kind == Spark.ToolKind.Separator && out.Count > 0 && out[out.Count - 1].Kind == Spark.ToolKind.Separator) { continue }
+                out.Add(x)
+                if (x.Visible && x.Kind != Spark.ToolKind.Separator) { any = true }
+            }
+            if (!any) { out.Clear() }
+            return out
         }
 
         // The title bar: the selectors into the pill, the commands right of it (an overflow menu takes what does not fit).
@@ -1709,15 +1855,21 @@ namespace SparkApp {
             selectors.Filled = false
             // (the pill keeps the short selectors: a tree - the members of a code file - is a box of the full mode)
             var plain = new List<Spark.ToolItem>()
-            foreach (x in tools.Selectors()) { if (x.Levels.Count == 0) { plain.Add(x) } }
+            foreach (x in tools.Selectors()) { if (x.Levels.Count == 0 && x.ChoiceIcons.Count == 0 && x.Place != "editor") { plain.Add(x) } }
             this.FillStrip(selectors, plain, false)
             if (selectors.Children.Count > 0) { this.pillSelectors.Add(selectors) }
             var commands = new UI.Docking.ToolStrip("")
             commands.ShowGrip = false
             commands.Filled = false
             // (a separator that stood before a selector - the box of the members - would stand last)
-            var cmds = tools.Commands()
+            // (with them the selectors that are a row of symbols; not what the editor shows in its own strip)
+            var cmds = new List<Spark.ToolItem>()
+            foreach (x in tools.Items) {
+                if (x.Place == "editor") { continue }
+                if (x.Kind != Spark.ToolKind.Selector || x.ChoiceIcons.Count > 0) { cmds.Add(x) }
+            }
             while (cmds.Count > 0 && cmds[cmds.Count - 1].Kind == Spark.ToolKind.Separator) { cmds.RemoveAt(cmds.Count - 1) }
+            while (cmds.Count > 0 && cmds[0].Kind == Spark.ToolKind.Separator) { cmds.RemoveAt(0) }
             this.FillStrip(commands, cmds, false)
             this.titleTools.Add(commands)
             this.TitleToolsSurface()
@@ -1725,7 +1877,7 @@ namespace SparkApp {
 
         // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or
         // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
-        undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
+        undefined FillStrip(UI.Docking.ToolStrip strip, generic List items, bool withSelectors, string owner = "editor") {
             // (a tool that is not Visible is left out; then so is a separator that would stand first, last or twice in a row; without hidden tools the
             // separators stay as they are)
             var hidden = false
@@ -1772,16 +1924,34 @@ namespace SparkApp {
                 box.Id = id
                 box.ToolTip = t.ToolTip
                 box.Enabled = t.Enabled
-                for (var i = 0; i < t.Choices.Count; i = i + 1) { box.AddEntry(t.Choices[i], i < t.Levels.Count ? t.Levels[i] : 0) }
+                for (var i = 0; i < t.Choices.Count; i = i + 1) { box.AddEntry(t.Choices[i], i < t.Levels.Count ? t.Levels[i] ?? 0 : 0) }
                 if (t.Selected >= 0 && t.Selected < t.Choices.Count) { box.Select(t.Selected) }
                 box.OnSelect = func () on box => { this.Chosen() }
                 strip.Add(box)
+                return
+            }
+            // (1.12) a symbol per choice: a row of symbol buttons, the chosen one pressed
+            if (t.ChoiceIcons.Count > 0) {
+                for (var k = 0; k < t.Choices.Count; k = k + 1) {
+                    defined int choice = k
+                    var c = strip.AddButton(t.Choices[k], func () on this => { this.SelectorChosenId((taking owner), (taking id), (taking choice)) }, SparkApp.Icons.Named(k < t.ChoiceIcons.Count ? t.ChoiceIcons[k] : ""))
+                    c.ToolTip = t.Choices[k]
+                    c.ShowText = c.Icon == undefined
+                    c.Enabled = t.Enabled
+                    c.IsChecked = k == t.Selected
+                }
                 return
             }
             // (a selector may have a symbol before its value: the speed of a circuit)
             var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(t.Icon))
             s.ToolTip = t.ToolTip
             s.Enabled = t.Enabled
+            // (1.12) the symbol alone, in its colour: the value is in the tooltip
+            if (t.IconOnly && s.Icon != undefined) {
+                s.ShowText = false
+                s.ToolTip = t.ToolTip + ": " + t.SelectedText()
+                if (t.IconColor >= 0) { s.Foreground = new SolidBrush(UI.Theme.FromRgb(t.IconColor)) }
+            }
             for (var i = 0; i < t.Choices.Count; i = i + 1) {
                 defined int index = i
                 s.AddItem(t.Choices[i], func () on this => { this.SelectorChosenId((taking owner), (taking id), (taking index)) })
@@ -2041,8 +2211,16 @@ namespace SparkApp {
             return out
         }
 
-        // Every diagnostic of the Error List, whatever its filters show (the MCP server's get_diagnostics; the list is the workbench's: read it only).
-        public List<Spark.Diagnostic> AllDiagnostics() { return this.diagnostics }
+        // Every diagnostic of the Error List, whatever its filters show (the MCP server's get_diagnostics; its entries are the workbench's: read them only).
+        // One entry per finding: what forge serve says of an open document (full path, column) and what the last build said of the same place (the path
+        // as forge printed it) is in the list twice, once per source - the richer one is shown (Spark.Services.DiagnosticMerge).
+        public List<Spark.Diagnostic> AllDiagnostics() {
+            var plain = new List<Spark.Services.Diagnostic>(Owns.Values)
+            foreach (d in this.diagnostics) { plain.Add(new Spark.Services.Diagnostic(d.Line, d.Message, "error", d.Code, d.Path, d.Column)) }
+            var shown = new List<Spark.Diagnostic>()
+            foreach (i in Spark.Services.DiagnosticMerge.Kept(plain)) { shown.Add(this.diagnostics[i]) }
+            return shown
+        }
 
         // One more diagnostic (a build reports them one by one).
         public undefined AddDiagnostic(Spark.Diagnostic d) {
@@ -2222,9 +2400,11 @@ namespace SparkApp {
             defined int nErrors = 0
             defined int nWarnings = 0
             defined int nMessages = 0
+            // (one row per finding: a finding that forge serve and the last build both report is there once)
+            var all = this.AllDiagnostics()
             foreach (kind in [1, 2, 3]) {
                 var shown = this.ErrorTools == undefined || this.ErrorFilter(kind == 1 ? "errors.errors" : (kind == 2 ? "errors.warnings" : "errors.messages"))
-                foreach (d in this.diagnostics) {
+                foreach (d in all) {
                     if (d.Kind!int != kind) { continue }
                     if (onlyActive && d.Path != activePath) { continue }
                     if (kind == 1) { nErrors = nErrors + 1 } else if (kind == 2) { nWarnings = nWarnings + 1 } else { nMessages = nMessages + 1 }
@@ -2290,7 +2470,7 @@ namespace SparkApp {
         }
 
         // The places of a name (Find References): the References panel.
-        public undefined ShowReferences(List places, string name) {
+        public undefined ShowReferences(generic List places, string name) {
             this.ReferenceRows.Clear()
             foreach (x in places) {
                 Spark.Location l = x!Spark.Location
@@ -2374,10 +2554,10 @@ namespace SparkApp {
             TextEditor t = d.Editor!TextEditor
             if (t.Language == undefined || t.Language.Id != "fire") { return }
             string path = SparkApp.Workbench.PathAtServe(d)
-            t.Language.Symbols(d.Doc, func (List symbols) on this => { this.FillOutline(symbols, (taking path)) })
+            t.Language.Symbols(d.Doc, func (generic List symbols) on this => { this.FillOutline(symbols, (taking path)) })
         }
 
-        undefined FillOutline(List symbols, string path = "") {
+        undefined FillOutline(generic List symbols, string path = "") {
             // (an answer for a document that is no longer the active one is not its outline)
             if (path != "" && (this.Active == undefined || SparkApp.Workbench.PathAtServe(this.Active) != path)) { return }
             var tree = this.outline
@@ -2804,7 +2984,7 @@ namespace SparkApp {
                     item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == true ? "true" : "false") }
                 } else if (row.Kind == "choice") {
                     // (the first choice is the empty one: the attribute is not given)
-                    var choices = new List()
+                    var choices = new List<any>()
                     choices.Add("")
                     foreach (c in row.Choices) { choices.Add(c) }
                     item = grid.AddEnum(row.Category, row.Name, undefined, choices)
@@ -2812,7 +2992,7 @@ namespace SparkApp {
                     item.Setter = func (any v) on row => { SparkApp.Workbench.SetProperty(this, v == undefined ? "" : "" + v) }
                 } else if (row.Kind == "flags") {
                     // (a flag enum, Anchor: a check box per member; the value is the names joined with ", " - none checked: None)
-                    var flags = new List()
+                    var flags = new List<any>()
                     foreach (c in row.Choices) { flags.Add(c) }
                     item = grid.AddFlags(row.Category, row.Name, undefined, flags)
                     item.Getter = func () on row => { return this.Value }
@@ -3146,7 +3326,14 @@ namespace SparkApp {
                     if (m.StartsWith("edit")) { this.menuEdit.Add(row) }
                     else if (m.StartsWith("view")) { this.menuView.Add(row) }
                     else if (m.StartsWith("file")) { this.menuFile.Add(row) }
-                    else if (m.StartsWith("help")) { this.AddHelpRow(row) }
+                    else if (m.StartsWith("help")) {
+                        this.AddHelpRow(this.menuHelp, row)
+                        // (and into Help of the menu of the small mode: the same rows)
+                        string again = c.Id
+                        var small = new UI.MenuItem(SettingsDialog.TitleOf(c.Title, x.Name), func () on this => { this.RunExtensionCommand((taking again)) })
+                        small.Shortcut = c.Keys
+                        this.AddHelpRow(this.hamburgerHelp, small)
+                    }
                     else { this.menuTools.Add(row) }
                 }
                 // the panels: View shows them (and loads their extension)
@@ -3159,17 +3346,17 @@ namespace SparkApp {
         }
 
         // A command of an extension for the Help menu goes below First Steps (the row with F1), before the language reference; at the end when there is none.
-        undefined AddHelpRow(UI.MenuItem row) {
+        undefined AddHelpRow(UI.MenuItem menu, UI.MenuItem row) {
             var at = -1
-            for (var i = 0; i < this.menuHelp.Items.Count; i = i + 1) {
-                if (this.menuHelp.Items[i].Shortcut == "F1") { at = i + 1 }
+            for (var i = 0; i < menu.Items.Count; i = i + 1) {
+                if (menu.Items[i].Shortcut == "F1") { at = i + 1 }
             }
             if (at < 0) {
-                this.menuHelp.Add(row)
+                menu.Add(row)
                 return
             }
-            row.TakeTo(this.menuHelp)
-            this.menuHelp.Items.Insert(at, row)
+            row.TakeTo(menu)
+            menu.Items.Insert(at, row)
         }
 
         // The panel of an extension (View): its extension is loaded first; a panel that was closed is shown again.
@@ -3388,6 +3575,7 @@ namespace SparkApp {
             this.RebuildErrors()
             this.CheckCulture()
             this.FillRecent()
+            if (this.Explorer != undefined) { this.Explorer.Retranslate() }
             if (this.welcome != undefined) { this.welcome.Header = I18n.Text("spark", "documents.welcome") }
             foreach (d in this.Open) {
                 // the editors' tools carry texts: they are made anew by the editor at its next Tools() (a text editor reads I18n at creation)

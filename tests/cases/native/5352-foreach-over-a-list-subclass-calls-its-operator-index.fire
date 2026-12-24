@@ -1,21 +1,21 @@
 // `foreach` over a subclass of List that overrides `operator[]` reads the elements through the override, as `list[i]` does (SPEC 8.4.2): the enumerator that reads
 // the array of the list itself (the fast path) is for a List and for a subclass that does not override it only - the same output in the VM and in the native
 // build, with and without `-D listgeneric`.
-class Doubled : List {
+class Doubled : List<any> {
     public int reads = 0
     override any operator[](int i) { this.reads = this.reads + 1; return 100 + i }
 }
-class Untouched : List { }
+class Untouched : List<any> { }
 class Offset : List<int> {
     override int operator[](int i) { return 1000 + i }
 }
 class Deeper : Doubled { }
-class Shifted : List {
+class Shifted : List<any> {
     construct() { }
     override any operator[](int i) { return "item " + i }
 }
 
-var plain = new List()
+var plain = new List<any>()
 plain.Add("a"); plain.Add("b")
 var seen = ""
 foreach (p in plain) { seen = seen + p + ";" }

@@ -1,0 +1,1 @@
+error E3196: 'class extends Plain<...>': 'Plain' is not generic, so the extension names no type parameters (line 3)

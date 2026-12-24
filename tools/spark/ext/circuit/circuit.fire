@@ -12,7 +12,7 @@
 // selected element - or of the circuit with its positions (a potentiometer as a slider, a push button held while it is pressed) and the pins of its
 // inputs and outputs - in the Properties panel (a Spark.PropertySet), the inputs and outputs with their colours in a panel of their own, the problems and
 // the script a build makes of the file from forge (serve's `generate`), and the import of a circuit of Falstad's simulator (`forge falstad`).
-// A port of src/fire.Editor/Editors/CircuitEditorControl.cs.
+// A port of the former src/fire.Editor/Editors/CircuitEditorControl.cs.
 namespace SparkCircuit {
     class Extension : Spark.IExtension {
         construct() { }
@@ -47,7 +47,7 @@ namespace SparkCircuit {
 
     // The view of the editor; its Poll is the tick of the editor.
     class CircuitPanel : UI.DockPanel {
-        public lambda OnTick
+        public undefined lambda OnTick
         construct() : base(0, 0, -1, -1) { }
         public override undefined Poll(UI.Root root) {
             var f = this.OnTick
@@ -489,7 +489,7 @@ namespace SparkCircuit {
                     diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, m))
                 }
             }
-            var shown = new List()
+            var shown = new List<any>()
             foreach (p in this.Problems) { shown.Add(p) }
             if (shown.Count == 0) { shown.Add(SparkCircuit.CircuitEditor.T("problem.none")) }
             this.ProblemList.SetItems(shown)
@@ -906,7 +906,7 @@ namespace SparkCircuit {
         }
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
-        undefined RunForge(string args[], lambda<string, string> reply, string remove = "") {
+        undefined RunForge(string args[], undefined lambda<string, string> reply, string remove = "") {
             var job = new SparkCircuit.Job()
             job.Reply = take reply
             job.Remove = remove
@@ -1029,7 +1029,7 @@ namespace SparkCircuit {
     // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.
     class Job {
         public List<string> Lines
-        public lambda<string, string> Reply
+        public undefined lambda<string, string> Reply
         public string Remove = ""
         public defined int Id = 0
         construct() { this.Lines = new List<string>() }

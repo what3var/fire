@@ -33,7 +33,7 @@ for (var f = 1; f <= 1100; f++) {
     for (var i = 0; i < 20; i++) { box.Add(new Entry("entry " + i, i)) }
     box.Items.Add(keep)   // (put into the list, not given to the box with Add: it stays the program's)
     box.Remove(box.Items[3])
-    view.SetItems(new List())
+    view.SetItems(new List<any>())
     for (var i = 0; i < 10; i++) { view.Add(new Entry("row " + i, i)) }
     view.SortBy("Name")
     combo.Clear()

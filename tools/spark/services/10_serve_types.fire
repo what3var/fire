@@ -49,7 +49,7 @@ namespace Spark.Services {
         public string Message = ""
         public string File = undefined
         /// The project the diagnostic belongs to (a report of forge build; undefined from serve).
-        string Project = undefined
+        public string Project = undefined
 
         construct(defined int line = 0, string message = "", string severity = "error", string code = "", string file = undefined, defined int column = 0) {
             this.Line = line
@@ -629,9 +629,9 @@ namespace Spark.Services {
 
     /// <summary>A file of a project as the server gets it: its path and text (undefined: the server reads the file).</summary>
     class ServeFile {
-        string Path = ""
-        string Text = undefined
-        construct(string path, string text = undefined) {
+        public string Path = ""
+        public string Text = undefined
+        public construct(string path, string text = undefined) {
             this.Path = path
             this.Text = text
         }

@@ -5,8 +5,8 @@ class Box {
 }
 
 class Shelf {
-    public List Boxes
-    construct() { this.Boxes = new List() }
+    public List<any> Boxes
+    construct() { this.Boxes = new List<any>() }
     public undefined Put(any box) {
         box.TakeTo(this)          // the shelf owns the box from now on
         this.Boxes.Add(box)

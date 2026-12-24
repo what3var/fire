@@ -15,7 +15,7 @@ From the loosest to the tightest binding:
 | `#` | bitwise exclusive or (int, word, char) |
 | `&` | bitwise and (int, word, char; two bools: write `&&`) |
 | `==` `!=` `##` | equality (`##` is the same as `!=`) |
-| `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` `is alive` | comparison and tests (see below), left to right |
+| `<` `<=` `>` `>=` `is of` `is in` `is from` `is under` `is alive` `is temporary` `is local` `is global` | comparison and tests (see below), left to right |
 | `a..b` | range: the whole numbers from `a` to `b` (see below) |
 | `<<` `>>` `>>>` | bit shift (int and word only; `>>>` is the logical shift right) |
 | `+` `-` | addition, subtraction, joining texts |
@@ -204,16 +204,19 @@ For a value that may be no bool at all (`any` - JSON, settings) **`x == true` is
 `if (x != false)` skips its `then` there too - write `if (x == true)` and let `else` take the rest. The compiler warns about a `!=` (or `!(a == b)`)
 of a value of type `any` and a bool, a number, a string, an array or a lambda (`TC043`): it is undefined, not `true`, when the kinds differ.
 
-## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`
+## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`, `is temporary`
 
 | Test | True when |
 |---|---|
+| `value is generic Type` | the value is an object of the generic class or interface `Type`, whatever its type arguments are (`x is generic List`; `x is of List<int>` tests the type arguments too, `x is of List` is the error `TC045`) |
 | `value is of Type` | the value has the type `Type`: a base type, the class or one of its base classes, an interface the class implements (an array, a buffer and a string are `IEnumerable` and `IReadOnlyList` of their element type; `is of class` is an object, an array or a buffer; a destroyed object: a `DestroyedException`, except for `is of class` and the base types) |
 | `value is of Type name` | the same test; where it succeeded (in the condition of an `if` or a `while`) `name` holds the value as a `Type` - a pattern, see [`is of` narrows](02-types.md#is-of-narrows) |
 | `value is in unit` | the value carries a unit of the same dimension as `unit` (`5mm is in m`) |
 | `object is from owner` | the object's owner is exactly `owner` (see [Ownership](13-ownership.md)) |
 | `object is under owner` | `owner` is anywhere in the chain of owners above the object |
 | `x is from local`, `x is from global` | `x` belongs to a scope of the running call / to the global scope (see [Ownership](13-ownership.md#testing-the-owner)) |
+| `x is local`, `x is global` | the same, written short (`TC060` for a number, a text, a `bool`, a `char` or an enum value: they have no owner) |
+| `x is temporary` | `x` belongs to the statement temporaries of a scope: a value just made that nobody holds, also a fresh receiver of the running method (see [Ownership](13-ownership.md#testing-the-owner)) |
 | `x is alive` | `x` is not `undefined` and not a destroyed object, array or buffer - never throws (see [Ownership](13-ownership.md#is-alive)) |
 
 ```fire

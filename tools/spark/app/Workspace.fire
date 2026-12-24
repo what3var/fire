@@ -35,8 +35,8 @@ namespace SparkApp {
 
         // ---- what the window shows now ----
 
-        // The arrangement of the window as JSON (see the class).
-        public string Json() {
+        // The arrangement of the window as JSON (see the class); `layout`: the panels as they were saved, instead of those of the window.
+        public string Json(string layout = "") {
             var w = new Spark.Services.JsonWriter()
             var area = this.bench.dock.Documents()
             w.BeginObject()
@@ -67,7 +67,7 @@ namespace SparkApp {
             }
             w.EndArray()
             w.Name("activeGroup").Int(activeIndex)
-            w.Name("layout").Raw(this.bench.LayoutJson())
+            w.Name("layout").Raw(layout != "" ? layout : this.bench.LayoutJson())
             w.EndObject()
             return w.ToString()
         }
@@ -97,8 +97,16 @@ namespace SparkApp {
 
         // Saves the arrangement of the workspace when it changed (the others stay, at most MaxWorkspaces in all); `toFile`: the settings file is written too.
         public undefined Save(bool toFile = false) {
-            if (this.Workspace == "" || this.Restoring || this.bench.IsSmall) { return }
-            var now = this.Json()
+            if (this.Workspace == "" || this.Restoring) { return }
+            var layout = ""
+            if (this.bench.IsSmall) {
+                // (left in the small mode: the documents as they are now, the panels as the full mode had them)
+                if (!toFile) { return }
+                any before = Spark.Services.J.Get(this.StateOf(this.Workspace), "layout")
+                if (!Spark.Services.J.IsObject(before)) { return }
+                layout = Spark.Services.JsonWriter.ToJson(before)
+            }
+            var now = this.Json(layout)
             if (now == this.saved) {
                 if (toFile) { this.bench.Settings.Save() }
                 return

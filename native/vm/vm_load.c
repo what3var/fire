@@ -234,6 +234,40 @@ static VmProto* rdProto(VmReader* r) {
     f->refMask = rdUInt(r); f->captureCopyMask = rdUInt(r); f->captureMovedMask = rdUInt(r);
     f->selectorPath = rdOptStrList(r, &f->nselectorPath);   /* (reflection: a lambda that is a member chain on its parameter) */
     f->paramTypes = rdOptStrList(r, &f->nparamTypes);
+    {   /* (the full type behind a kind: "<kind>\x07<signature>[\x08<test>]" - FullTypeOverloads) */
+        uint32_t k;
+        for (k = 0; k < f->nparamTypes; k++) {
+            const char* d = f->paramTypes[k];
+            const char* cut = d ? strchr(d, '\x07') : NULL;
+            const char* op;
+            char* kind;
+            char* sig;
+            size_t n;
+            if (!cut) continue;
+            if (!f->paramSigs) {
+                f->paramSigs = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+                f->paramOps = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+                memset((void*)f->paramSigs, 0, (f->nparamTypes + 1) * sizeof(char*));
+                memset((void*)f->paramOps, 0, (f->nparamTypes + 1) * sizeof(char*));
+            }
+            kind = (char*)vmAlloc(a, (size_t)(cut - d) + 1);
+            memcpy(kind, d, (size_t)(cut - d));
+            kind[cut - d] = 0;
+            op = strchr(cut + 1, '\x08');
+            n = op ? (size_t)(op - cut - 1) : strlen(cut + 1);
+            sig = (char*)vmAlloc(a, n + 1);
+            memcpy(sig, cut + 1, n);
+            sig[n] = 0;
+            f->paramTypes[k] = kind;
+            f->paramSigs[k] = sig;
+            f->paramOps[k] = op && op[1] ? op + 1 : NULL;
+        }
+    }
+    /* (a lambda with its full signature: one entry more than it has parameters, its result - Lam.psigs) */
+    if (f->paramTypes && f->nparamTypes == (uint32_t)f->nparams + 1 && !f->paramSigs) {
+        f->paramSigs = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+        memset((void*)f->paramSigs, 0, (f->nparamTypes + 1) * sizeof(char*));
+    }
     f->fieldGetterOf = rdStr(r);
     f->paramNames = rdOptStrList(r, &f->nparamNames);
     f->typeParamCount = (int32_t)rdInt(r);
@@ -686,6 +720,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     p->extClass[K_Float] = (VmClass*)fbMapGet(&p->classByName, "$float");
     p->extClass[K_Bool] = (VmClass*)fbMapGet(&p->classByName, "$bool");
     p->extClass[K_Array] = (VmClass*)fbMapGet(&p->classByName, "$array");
+    p->extClass[K_Buffer] = p->extClass[K_Array];   /* (`class extends T[]` is the extension of buffers too: `T` is `byte` or `word`) */
     if (host) host->interns = p->interns;   /* (a plugin's program interns nothing after this: vm_plugin.c uses the program's names) */
     return p;
 }

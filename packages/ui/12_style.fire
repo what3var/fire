@@ -189,11 +189,11 @@ namespace UI {
     // AddTrigger(...) changes it under a condition (setters with `target` = name of the part).
     // Without a template the control draws itself.
     class ControlTemplate {
-        public lambda<Element> Factory
+        public any lambda<Element> Factory
         public List<TemplateBinding> Bindings
         public List<Trigger> Triggers
 
-        construct(lambda<Element> factory) {
+        construct(any lambda<Element> factory) {
             this.Factory = take factory
             this.Bindings = new List<TemplateBinding>()
             this.Triggers = new List<Trigger>()
@@ -213,9 +213,9 @@ namespace UI {
 
     // Builds the element that shows a data item (a row of a list, a tree): `factory` is a lambda with one parameter (the data item).
     class DataTemplate {
-        lambda<any> factory
+        any lambda<any> factory
 
-        construct(lambda<any> factory) { this.factory = take factory }
+        construct(any lambda<any> factory) { this.factory = take factory }
 
         public UI.Element Build(any item) {
             var make = this.factory
@@ -330,13 +330,13 @@ namespace UI {
     // on the element); the search goes upwards from the element (Element.FindResource, Element.FindStyle).
     class ResourceDictionary {
         List<string> keys
-        List values
+        List<any> values
         List<Style> styles
         Dictionary<string, List<Style>> resolved
 
         construct() {
             this.keys = new List<string>()
-            this.values = new List()
+            this.values = new List<any>()
             this.styles = new List<Style>()
         }
 

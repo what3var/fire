@@ -147,7 +147,7 @@ namespace WiFi {
         bool closed
         string name
         defined int lastState
-        public lambda<any> OnState
+        public undefined lambda<any> OnState
 
         construct(string name = undefined) {
             this.handle = -1

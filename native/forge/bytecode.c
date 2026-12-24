@@ -255,6 +255,8 @@ struct FcProto {
     FcList* selectorPath;    /* NULL: none */
     uint64_t captureCopyMask, captureMovedMask;
     FcList* paramTypes;      /* fc8 or NULL entries; NULL: none */
+    FcList* paramSigs;       /* per parameter the full type behind its kind (SPEC 5.4.3): "" or "<signature>" or "<signature>\x08<run-time test>"; NULL: none.
+                              * In the program file it follows the descriptor after \x07 (FullTypeOverloads). */
     const char* fieldGetterOf;
     FcList* paramNames;      /* NULL: none */
     int typeParamCount;
@@ -351,10 +353,30 @@ static const char* fcOverloadTypeAt(const FcProto* p, int i) {
     const char* t = p->paramTypes && i < p->paramTypes->count ? (const char*)p->paramTypes->items[i] : NULL;
     return t ? t : "";
 }
+/* the full type of a parameter behind its kind: "<signature>" up to \x08, then the run-time test ("": none) */
+static const char* fcOverloadSigAt(const FcProto* p, int i) {
+    const char* t = p->paramSigs && i < p->paramSigs->count ? (const char*)p->paramSigs->items[i] : NULL;
+    return t ? t : "";
+}
+static const char* fcOverloadOpAt(const FcProto* p, int i) {
+    const char* op = strchr(fcOverloadSigAt(p, i), '\x08');
+    return op ? op + 1 : "";
+}
+static bool fcSameSigKey(const char* a, const char* b) {
+    for (; *a && *a != '\x08' && *a == *b; a++, b++) {}
+    return (!*a || *a == '\x08') && (!*b || *b == '\x08');
+}
+static bool fcSigKeyOfParam(const char* sig) { for (; *sig && *sig != '\x08'; sig++) if (*sig == '$') return true; return false; }   /* (it names a type parameter) */
+static bool fcSameOverloadType(const FcProto* a, const FcProto* b, int i) {
+    return strcmp(fcOverloadTypeAt(a, i), fcOverloadTypeAt(b, i)) == 0 && fcSameSigKey(fcOverloadSigAt(a, i), fcOverloadSigAt(b, i));
+}
+/* (the descriptor as the program file and an exact hint have it: the kind, then \x07 and the signature) */
+static const char* fcOverloadJoined(FcCtx* c, const char* kind, const char* sig) { return sig && *sig ? fcFmt(c, "%s\x07%s", kind ? kind : "", sig) : kind; }
+static const char* fcSigKeyOnly(FcCtx* c, const char* sig) { const char* cut = sig ? strchr(sig, '\x08') : NULL; return cut ? fcFmt(c, "%.*s", (int)(cut - sig), sig) : sig; }
 static bool fcSameSignature(const FcProto* a, const FcProto* b) {
     int i;
     if (a->paramCount != b->paramCount || a->typeParamCount != b->typeParamCount) return false;
-    for (i = 0; i < a->paramCount; i++) if (strcmp(fcOverloadTypeAt(a, i), fcOverloadTypeAt(b, i)) != 0) return false;
+    for (i = 0; i < a->paramCount; i++) if (!fcSameOverloadType(a, b, i)) return false;
     return true;
 }
 /* RuntimeClass.AddMethod */
@@ -380,6 +402,8 @@ typedef struct FcExternSig {
 #define DT_TypeArgsMark '\x05'
 #define DT_TypeArgSep "\x06"
 static const char* fcDtNonNullOf(FcCtx* c, const char* text) { return text[0] == DT_NonNullMark ? text : fcFmt(c, "\x04%s", text); }
+#define DT_MayUndefMark '\x0e'
+static const char* fcDtMayUndefOf(FcCtx* c, const char* text) { return fcFmt(c, "\x0e%s", text); }
 static bool fcDtIsNonNull(const char* text) { return text && text[0] == DT_NonNullMark; }
 static const char* fcDtWithTypeArgs(FcCtx* c, const char* text, FcList* typeArgs) {
     FcBuf b = {0};
@@ -427,16 +451,93 @@ static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args) {
 }
 static const char* fcDtWithoutTypeArgs(FcCtx* c, const char* text) { const char* at = strchr(text, DT_TypeArgsMark); return at ? fcStrN(c, text, (size_t)(at - text)) : text; }
 static const char* fcDtOfName(FcCtx* c, const char* name) { return fcFmt(c, "%s" DT_DisplayEnd "%s", fcPlainName(c, name), name); }
+/* A lambda type as a type argument: "lambda/<n>", and where its types are known "lambda/<n>/<the text of CheckLambdaTypes>" - the text in letters, digits
+ * and `_XX` (the byte in hex), so that it stands in a type argument text as a name does (lamTArgDecode of the run time reads it back). */
+static const char* fcLambdaTArgText(FcCtx* c, int paramCount, const char* types) {
+    FcBuf b = {0};
+    const unsigned char* s;
+    if (!types || !*types || strstr(types, "t:") || strchr(types, '$')) return fcFmt(c, "lambda/%d", paramCount);
+    fcBufFmt(&b, "lambda/%d/", paramCount);
+    for (s = (const unsigned char*)types; *s; s++) {
+        if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9')) fcBufChar(&b, (char)*s);
+        else fcBufFmt(&b, "_%02X", (unsigned)*s);
+    }
+    return fcBufDone(c, &b);
+}
+/* (and back; NULL: the text carries no types) */
+static const char* fcLambdaTArgTypes(FcCtx* c, const char* targ) {
+    FcBuf b = {0};
+    const char* s = targ && !strncmp(targ, "lambda/", 7) ? strchr(targ + 7, '/') : NULL;
+    if (!s) return NULL;
+    fcBufStr(&b, "");
+    for (s++; *s; s++) {
+        if (*s == '_' && s[1] && s[2]) {
+            int hi = s[1] <= '9' ? s[1] - '0' : s[1] - 'A' + 10, lo = s[2] <= '9' ? s[2] - '0' : s[2] - 'A' + 10;
+            fcBufChar(&b, (char)(hi * 16 + lo));
+            s += 2;
+        } else fcBufChar(&b, *s);
+    }
+    return fcBufDone(c, &b);
+}
+/* (the type as a program writes it, for a message and as the element type an array displays: "(int lambda<int,string>)" - `types`: the text of
+ * CheckLambdaTypes; lamTypesDisplay of the run time writes the same) */
+static const char* fcLambdaTypesDisplay(FcCtx* c, const char* types, int paramCount) {
+    FcBuf b = {0};
+    const char* res = strchr(types, '\x08');
+    const char* d;
+    int i;
+    res = res ? strchr(res, '\x07') : NULL;
+    fcBufFmt(&b, "(%s lambda<", res ? res + 1 : "any");
+    for (i = 0, d = types; i < paramCount; i++) {
+        const char* end = d;
+        const char* sig;
+        while (*end && *end != ';' && *end != '\x08') end++;
+        sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        fcBufFmt(&b, "%s%s", i ? "," : "", sig ? fcStrN(c, sig + 1, (size_t)(end - sig - 1)) : "any");
+        d = *end == ';' ? end + 1 : end;
+    }
+    fcBufStr(&b, ">)");
+    return fcBufDone(c, &b);
+}
+/* the DeclaredType of a lambda type from its type argument text ("lambda/2", "lambda/1/<types>"): what an array of lambdas checks its elements with */
+static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
+    const char* types = fcLambdaTArgTypes(c, targ);
+    int n = atoi(targ + 7);
+    if (!types) return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", n, n);
+    return fcFmt(c, "%s" DT_DisplayEnd "%s", fcLambdaTypesDisplay(c, types, n), targ);
+}
 static const char* fcDtOfLambda(FcCtx* c, int paramCount) { return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", paramCount, paramCount); }
+/* What the run time can ask a value (`T (is of Animal)`): the outer name of a type - not an array, a lambda type or another type parameter (resolveName
+ * gives NULL), which the type checker alone compares (CheckWhere). A group of which nothing is left would refuse or let through every value: then the
+ * parameter has no conditions at run time. */
+static bool fcTcAtRunTime(const FcTypeConstraint* tc, const char* (*resolveName)(void* self, const char* n), void* self) {
+    if (tc->kind != TCK_IsOf) return true;
+    if (tc->type && (tc->type->arrayRank > 0 || tc->type->pointerDepth > 0 || (tc->type->lambdaSignature && (tc->type->lambdaSignature->paramTypeNames->count > 0 || tc->type->lambdaSignature->returnTypeName || tc->type->lambdaSignature->returnType)))) return false;
+    return resolveName(self, tc->name) != NULL;
+}
+static FcList* fcTpRunTimeGroups(FcCtx* c, const FcTypeParam* tp, const char* (*resolveName)(void* self, const char* n), void* self) {
+    FcList* groups = fcListNew(c);
+    int g, k;
+    for (g = 0; g < tp->constraintGroups->count; g++) {
+        FcList* all = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+        FcTypeConstraintGroup* kept = (FcTypeConstraintGroup*)fcAlloc(c, sizeof *kept);
+        kept->constraints = fcListNew(c);
+        for (k = 0; k < all->count; k++) if (fcTcAtRunTime((const FcTypeConstraint*)all->items[k], resolveName, self)) fcListAdd(c, kept->constraints, all->items[k]);
+        if (kept->constraints->count == 0) return fcListNew(c);
+        fcListAdd(c, groups, kept);
+    }
+    return groups;
+}
 /* DeclaredType.OfTypeParam */
 static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const char* owner, const char* (*resolveName)(void* self, const char* n), void* self) {
     FcBuf b = {0};
+    FcList* groups = fcTpRunTimeGroups(c, tp, resolveName, self);
     int g, k;
     fcBufStr(&b, tp->name);
-    if (tp->constraintGroups->count > 0) {
+    if (groups->count > 0) {
         fcBufStr(&b, " (");
-        for (g = 0; g < tp->constraintGroups->count; g++) {
-            FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)tp->constraintGroups->items[g];
+        for (g = 0; g < groups->count; g++) {
+            FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)groups->items[g];
             if (g) fcBufStr(&b, " or ");
             for (k = 0; k < grp->constraints->count; k++) {
                 FcTypeConstraint* tc = (FcTypeConstraint*)grp->constraints->items[k];
@@ -449,8 +550,8 @@ static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const c
     }
     fcBufFmt(&b, DT_DisplayEnd "@%d@%s", index, owner);
     fcBufChar(&b, DT_TypeParamEnd);
-    for (g = 0; g < tp->constraintGroups->count; g++) {
-        FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)tp->constraintGroups->items[g];
+    for (g = 0; g < groups->count; g++) {
+        FcTypeConstraintGroup* grp = (FcTypeConstraintGroup*)groups->items[g];
         if (g) fcBufChar(&b, '|');
         for (k = 0; k < grp->constraints->count; k++) {
             FcTypeConstraint* tc = (FcTypeConstraint*)grp->constraints->items[k];
@@ -468,7 +569,7 @@ static int fcDtTypeParamIndex(FcCtx* c, const char* text, const char** typeParam
     const char* rest;
     const char* tpEnd;
     const char* at;
-    if (t[0] == DT_NonNullMark) t++;
+    if (t[0] == DT_NonNullMark || t[0] == DT_MayUndefMark) t++;
     end = strchr(t, '\x01');
     if (!end) return -1;
     rest = end + 1;

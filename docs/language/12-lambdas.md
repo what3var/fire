@@ -29,20 +29,52 @@ print(inc(1))
 - Parameters are written like method parameters: `(int a, int b = 10)` - with types and default values. A parameter without a type is `any`
   (`TC004`) - unless the lambda goes to a typed target, which gives it its types (below).
 - A lambda is called like a method: `f(1, 2)`. The wrong number of arguments is an `ArgumentException`; where the type of the lambda is known
-  (`lambda<int> g`, `var f = (int a, int b) => a + b`) it is already the compile error `TC002` - a lambda with default values takes from its
+  (`any lambda<int> g`, `var f = (int a, int b) => a + b`) it is already the compile error `TC002` - a lambda with default values takes from its
   parameters without one up to all of them. Through `any` it is checked when it is called.
 
 ## Lambda types
 
-The type of a lambda is `lambda`, with the parameter types in angle brackets and the result type in front:
+The type of a lambda is `lambda`, with the parameter types in angle brackets and the result type in front. The result type is required: a lambda that
+gives nothing is `undefined lambda<...>`, one that gives values of different kinds `any lambda<...>` (a declaration without one is the error `TC054`):
 
 | Type | Meaning |
 |---|---|
-| `lambda` | a lambda without parameters |
-| `lambda<int>` | one `int` parameter |
+| `undefined lambda` | a lambda without parameters that gives nothing |
+| `undefined lambda<int>` | one `int` parameter, gives nothing |
 | `int lambda<int, int>` | two `int` parameters, returns an `int` |
-| `lambda<int[]>`, `lambda<List<int>>`, `lambda<int[16]>` | an array, a generic class, a width - written as for a parameter |
-| `int lambda<int lambda<string>>` | a lambda type as parameter type, with its own parameters |
+| `any lambda<int[]>`, `any lambda<List<int>>`, `any lambda<int[16]>` | an array, a generic class, a width - written as for a parameter |
+| `int lambda<int lambda<string>>` | a lambda type as parameter type, with its own parameters and result |
+| `List<int> lambda<int>`, `Dictionary<string, int> lambda`, `int[] lambda<string>` | the result is a whole type: with type arguments, an array |
+| `int lambda<int> lambda<string>` | the result is a lambda type: takes a string, gives an `int lambda<int>` |
+
+A lambda that gives a value also fits an `undefined lambda<...>`: the value is discarded, a call through that type gives `undefined` - like a
+method call whose result is not used. So a handler may be written `x => count = count + x` without caring what the expression gives:
+
+```fire
+undefined lambda<int> log = x => x * 2          // fits: what it gives is discarded
+log(3)                                          // a statement: nothing is used
+any r = log(3)                                  // warning TC019: 'log(...)' gives nothing - 'log' is an 'undefined lambda': the value here is 'undefined'
+print(r)                                        // undefined
+```
+
+What does not fit is a `return` statement with a value in a block lambda written for such a declaration - as in a method declared
+`undefined`, it is the error `TC003`: `undefined lambda<int> log = (int x) => { return x * 2 }`.
+
+Using the result of a call that gives nothing is reported wherever a value stands - `print(log(3))`, `1 + log(3)`, `if (log(3))`, `$"{log(3)}"`,
+`return log(3)` of a method with a result - for a method declared `undefined` just the same (`TC019`: a warning, an error in strict mode). The
+value there is `undefined`.
+
+The result of a lambda type is written like every type, also with type arguments, as an array, or as a lambda type again:
+
+```fire
+List<int> lambda<int> upTo = (int n) => { var l = new List<int>(); for (var i = 0; i < n; i++) { l.Add(i) } return l }
+int[] lambda<string> lengths = (string s) => { int r[] = [s.Length]; return r }
+int lambda<int> lambda<int> adder = (int a) => { return (int b) => (taking a) + b }
+print(upTo(3).Count)                            // 3
+print(adder(2)(5))                              // 7
+any f = upTo
+var back = f!(List<int> lambda<int>)            // the cast, and 'f is of (List<int> lambda<int>) g' as a test
+```
 
 ```fire
 int lambda<int, int> mul = (a, b) => a * b      // a and b are ints, from the declaration
@@ -61,9 +93,9 @@ is unitless like `(int x)`, and a type argument brings its unit (`Box<float : cm
 holds for every target with a lambda type - a variable, a field, a parameter, a return value, an assignment, an element of `List<int lambda<string>>`, a
 type argument - and for every parameter type of the signature:
 
-- an array: `lambda<int[]>` is `(int a[])` - the elements are converted or checked (`lambda<Point[]>`: every element a `Point`);
-- a generic class: `lambda<List<int>>` is `(List<int> l)` - a `List<string>` is an `ArgumentException`;
-- a lambda type: `int lambda<lambda<int>> n = g => g(3)` is `(lambda<int> g) => g(3)` - the lambda passed must take one parameter (a plain `lambda`
+- an array: `any lambda<int[]>` is `(int a[])` - the elements are converted or checked (`lambda<Point[]>`: every element a `Point`);
+- a generic class: `any lambda<List<int>>` is `(List<int> l)` - a `List<string>` is an `ArgumentException`;
+- a lambda type: `int lambda<any lambda<int>> n = g => g(3)` is `(any lambda<int> g) => g(3)` - the lambda passed must take one parameter (a plain `lambda`
   is one without parameters, as everywhere);
 - a type parameter of the place: inside `class Box<T>` (or a method `Run<T>`), `undefined lambda<T> f = x => ...` is `(T x) => ...` and is checked
   against the type argument the object (or the call) got. A `T` of another class or method, and a lambda bound with `on`, stay as they are.
@@ -86,18 +118,99 @@ print(makeAnimal().Name)                         // animal
 ```
 
 A method used as a value follows the same rule (`TC038`, [Methods as values](#methods-as-values)). Through `any` the type checker cannot see the
-lambda's type, and the run time checks the number of its parameters.
+lambda's type: the run time checks the number of its parameters and the types they were written with, by the same rule.
+
+`lambda<any>` passes every value, so only a lambda whose parameter takes every value fits: one without a type or with `any` (narrow it inside).
+A typed parameter - `int`, `string`, a class - does not, also through `any` at run time (`ArgumentException`):
+
+```fire
+class Tools {
+    public static int Twice(int x) { return x * 2 }
+    public static any Run(any lambda<any> f, any v) { return f(v) }
+}
+any lambda<any> f = (any x) => {
+    if (x is of int n) { return n * 2 }
+    return x
+}
+print(f(21))                                     // 42
+print(Tools.Run(v => v, "a"))                    // a
+int lambda<int> twice = Tools.Twice              // a typed lambda goes where its type is declared
+print(twice(4))                                  // 8
+// any lambda<any> g = (int x) => x * 2          // error TC002: 'any' passes every value, a parameter of type 'int' does not take them all
+// any lambda<any> h = Tools.Twice               // error TC038: the same for a method
+```
 
 The names in a lambda type are resolved like every other type at that place: inside `namespace Geo`, `lambda<Point>` and `Point lambda<int>` mean
 `Geo.Point`, and `#using` works for them too.
 
 At an overloaded call the lambda takes the types of the one overload that can take a lambda at that position (its parameter has a lambda type, the
 others an `int`, a `string`, a class, ...): whichever overload the run time picks for a lambda is that one. If another overload could take it as well
-(`any`, no type, a type parameter, a second lambda type), the parameters stay untyped (`TC004`).
+(`any`, no type, a type parameter, a second lambda type), the parameters stay untyped (`TC004`). Where two overloads declare lambda types of the
+same number of parameters (`L(int lambda<int> f)` next to `L(string lambda<string> f)`), a lambda that writes the types of its parameters chooses
+(`L((int x) => x)`); one that does not is the error `TC056` ([Overloading by type](08-classes.md#overloading-by-type)).
+
+**A lambda knows its types at run time.** It carries the types of its parameters and of its result - those it declares, those its target gave
+it, for a method reference those of its method. So everything that tests a lambda that came through `any` tests its signature:
+
+```fire
+any f = (int x) => x * 2
+print(f is of (int lambda<int>))        // True
+print(f is of (string lambda<string>))  // False
+print(f is of (float lambda<int>))      // True - an int is a float; 'any lambda<int>' and 'undefined lambda<int>' take it too
+any g = x => x                          // no types: fits every lambda type with one parameter
+print(g is of (string lambda<string>))  // True
+```
+
+The cast (`f!(string lambda<string>)` throws: "The lambda takes 'int' as parameter 1, its declaration passes 'string' ..."), a store into a
+lambda declaration, a `List<int lambda<int>>` (which is no `List<string lambda<string>>`) and the choice of an overload work the same way. The
+result of a lambda the compiler does not know (an array, a value of type `any`) is checked when the lambda is called, as before.
 
 The lambdas of `await on`, `fire on` and `fire global` get the values of their arguments themselves: their parameters have the static types of the
 arguments, with no conversion at run time (there is no type to write for them).
-An optional callback is declared `any` (or `lambda` and checked for `undefined`).
+An optional callback is declared `any` (or `undefined lambda` and checked for `undefined`).
+
+### A lambda from `any`
+
+A lambda whose type is not known (`any`) goes into a lambda type as an object goes into a class: with a cast. Without one the type checker warns in
+lax mode and stops in strict mode (`TC001`/`TC002`/`TC003`). The cast checks at run time the number of parameters and that each takes what the
+declaration passes - and so does every store into a lambda type the compiler cannot prove: an assignment to a variable, a field, a property, an element
+of an array or a `List`, a `with`, a `return`, an argument of a parameter typed by a type parameter (`List<undefined lambda<string>>.Add`) and an
+argument of `: base(...)` or `base.M(...)`. A lambda the compiler proved to fit (a lambda literal, a value of a fitting lambda type) is not checked again.
+
+The cast has three forms:
+
+| Cast | Its type |
+|---|---|
+| `raw!lambda` | the whole type of the declaration it goes to (`int lambda<int> d = raw!lambda`) |
+| `raw!lambda<int>` | these parameters, the result type of the declaration it goes to |
+| `raw!(int lambda<int>)` | the whole type as written - also where no lambda declaration takes the value |
+
+`raw!lambda` and `raw!lambda<int>` need a lambda declaration to go to: `var v = raw!lambda` or an `any` parameter is the error `TC055`. The test is
+`raw is of lambda<int> l` or, with the result type, `raw is of (int lambda<int>) l`.
+
+```fire
+class Box<T> {
+    public any lambda<T> f
+    construct(any lambda<T> g) { this.f = g }
+}
+any raw = (int x) => x * 2
+int lambda<int> twice = raw!lambda               // checked: one parameter that takes an int
+print(twice(4))                                  // 8
+var again = raw!(int lambda<int>)                // the whole type written: 'var' needs it
+print(again(5))                                  // 10
+if (raw is of lambda<string> s) { print("no") }  // false: it takes no string
+var ints = new Box<int>(raw!lambda)
+print(ints.f(5))                                 // 10
+// new Box<string>(raw!lambda)                   // ArgumentException: the lambda takes 'int' as parameter 1, its declaration passes 'string'
+// twice = raw                                   // warning TC001 (error in strict mode): write 'raw!lambda'
+// var bad = raw!lambda                          // error TC055: no lambda declaration to take the type from
+```
+
+`lambda<T>` is checked against the type argument of `T` where the code runs - of the object, of its base class, of the call: a `Box<string>` takes no
+`(int x)` lambda, a `Box<any>` (and a `generic Box`) only one whose parameter takes every value, as `lambda<any>`. A generic method whose type
+argument the compiler found from the other arguments (`Apply(f, v)`) checks the lambda at the call, against what `T` is there (`any` for a value of
+type `any`). The result of a lambda from `any` is checked at each call where its type names one (`int lambda<int>`: `The result of the lambda 'twice' is
+a string, not Int.`).
 
 ## Captured values
 
@@ -109,7 +222,7 @@ class Box {
     construct(int v) { this.V = v }
 }
 class Demo {
-    static lambda Counter() {
+    static any lambda Counter() {
         var box = new Box(0)
         return () => { (handover box).V++; return box.V }   // the lambda owns the box: every call gets the same one
     }
@@ -146,7 +259,7 @@ Demo.Run()
   (`(() => n++) on counter`) is bound there and may use them.
 
 ```fire
-var fs = new List<lambda>()
+var fs = new List<any lambda>()
 for (int i = 0; i < 3; i++) { fs.Add(() => (taking i)) }
 foreach (g in fs) { print(g()) }        // 0 1 2
 ```
@@ -267,12 +380,12 @@ class Window {
     construct(string title) { this.Title = title }
     public undefined OnClick(string who) { print(this.Title + " got " + who) }
     public static int Twice(int x) { return x * 2 }
-    public lambda<string> Handler() { return OnClick }   // the same as this.OnClick
+    public any lambda<string> Handler() { return OnClick }   // the same as this.OnClick
 }
 class Button {
-    List<lambda<string>> handlers = new List<lambda<string>>()
-    public undefined Subscribe(lambda<string> h) { this.handlers.Add(take h) }
-    public bool Unsubscribe(lambda<string> h) { return this.handlers.Remove(h) }
+    List<any lambda<string>> handlers = new List<any lambda<string>>()
+    public undefined Subscribe(any lambda<string> h) { this.handlers.Add(take h) }
+    public bool Unsubscribe(any lambda<string> h) { return this.handlers.Remove(h) }
     public undefined Click() { foreach (var h in this.handlers) { h("ok") } }
 }
 var main = new Window("main")
@@ -289,7 +402,9 @@ print(twice == alsoTwice)                       // True
 - **It needs a lambda type to go to** - a variable, field, parameter or return value declared with one. That type chooses the overload: the method
   a call with as many arguments reaches whose parameter types take the type's and whose result fits - the one with exactly the type's parameter
   types first, then one with exactly as many parameters, then one that is not generic. `var f = obj.M`, `any f = obj.M`, `print(obj.M)` or a type
-  that fits no overload or several of them equally are the error `TC038`.
+  that fits no overload or several of them equally are the error `TC038`. At an **overloaded call** (`L(int lambda<int> f)` next to
+  `L(string lambda<string> f)`) the reference chooses the overload whose lambda type its method fits: `S.L(S.Twice)` with `int Twice(int x)`
+  calls the first; an overloaded method that fits several of them is `TC056`, a method that fits none `TC038`.
 - The reference calls **exactly the overload chosen there** - also when the values would choose another one at run time (a `lambda<any>` that chose
   `Show(any)` calls it with an int too); an override of that overload in the object's class is called. *Today's limit of native programs:* when the
   object is shared by the main program and the reference is called on a fire thread, in a program that also calls a method of that name through
@@ -299,6 +414,8 @@ print(twice == alsoTwice)                       // True
   reference is another function than one to the whole method: the two are not equal.
   **Generic methods** get their type parameters from the type (`int lambda<int> f = obj.Id` calls `Id<int>`); when the type does not give them all:
   `TC038`. A method with a **`ref` parameter** cannot be used as a value yet (`TC038`; [roadmap](roadmap.md#2-language)).
+- An array and a string work as `obj` too, with the methods of their extensions and the string's own: `string lambda first = names.Head`,
+  `int lambda<string> index = text.IndexOf`.
 - `obj.M` is bound to the object like a lambda with `on` (`func (string who) on main => this.OnClick(who)`): the object is not kept alive - a call
   after it is destroyed is a `DestroyedException` - and an override of its class is called. `base.M` is bound to `this` and calls the base class's
   method (not the override), as `base.M()` does. A static method through an object binds nothing: `obj.Twice` equals `Window.Twice`.
@@ -388,4 +505,4 @@ print(adult.Equals(trees.Keep(x => x.Age >= 18)) + " " + adult.Equals(trees.Keep
 2. Store three lambdas `+`, `-` and `*` in an array and apply each of them to `6` and `3`.
 3. Write a method `Counter(int start)` that returns a lambda that counts up from `start` on every call. (Hint: a `taking` copy is new in every call -
    hand an object over to the lambda.)
-4. Build a small event: a class with a `List<lambda>` of handlers and a method `Raise()` that calls all of them.
+4. Build a small event: a class with a `List<undefined lambda>` of handlers and a method `Raise()` that calls all of them.

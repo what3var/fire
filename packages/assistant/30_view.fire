@@ -342,7 +342,7 @@ namespace Assistant {
 
         // At the start: the bottom right corner of the desktop (the work area comes with a cycle of the window).
         undefined Place() {
-            int area[] = this.win.WorkArea()
+            defined int area[] = this.win.WorkArea()
             this.win.Position()   // (from now on the window says where it is: the bubble grows upwards from there)
             if (area[2] <= 0) { return }
             this.placed = true
@@ -565,7 +565,7 @@ namespace Assistant {
             var items = new List<UI.MenuItem>()
             items.Add(new UI.MenuItem("New session", func () on this => ChooseSession("new")))
             items.Add(UI.MenuItem.Separator())
-            List ids = Assistant.Session.All()
+            generic List ids = Assistant.Session.All()
             defined int shownCount = 0
             foreach (x in ids) {
                 string id = x
@@ -594,7 +594,7 @@ namespace Assistant {
             var items = new List<UI.MenuItem>()
             items.Add(new UI.MenuItem("Change folder...", func () on this => ChooseMenu("folder")))
             // the open sparks: the assistant works with one of them (its tools, its folder)
-            List sparks = this.Brain.SparkIds()
+            generic List sparks = this.Brain.SparkIds()
             if (sparks.Count > 0) {
                 var sparkMenu = new UI.MenuItem("spark")
                 foreach (x in sparks) {

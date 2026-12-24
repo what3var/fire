@@ -1,5 +1,5 @@
 /* fire native bridge "ui.host": the host's side of the display of a program in another process (FIRE_DISPLAY_SHM, native/abi/fire_gfx_host.h - the
- * program's side; docs/spec/VM_C.md, "Programme im Fenster der IDE"; the port of spark's HostDisplayFile, src/fire.Tooling/HostDisplayFile.cs). One file
+ * program's side; docs/spec/VM_C.md, "Programme im Fenster der IDE"; the port of spark's HostDisplayFile, the former src/fire.Tooling/HostDisplayFile.cs). One file
  * that both map: the program writes its pictures into it (a sequence number that is odd while it writes) and its mouse pointer, the host writes its
  * events into a ring in it. The layout (little-endian):
  *

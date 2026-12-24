@@ -70,7 +70,7 @@ namespace Spark.Services {
         /// The rest of the server before its analysis (ms, `initialize`).
         public int Debounce = 300
         /// A log of the server for people (`--log`).
-        string LogFile = undefined
+        public string LogFile = undefined
         /// The name of the client in `initialize`.
         string ClientName = "spark"
         /// Start the server again when it ends without Shutdown (at most MaxRestarts times within RestartWindow ms).
@@ -87,16 +87,16 @@ namespace Spark.Services {
 
         // ---- events (called by Pump) ----
         /// The server pushed the diagnostics of a document (after its own debounce) - only those of the version the client has or a newer one.
-        public lambda<DocumentDiagnostics> OnDiagnostics
+        public undefined lambda<DocumentDiagnostics> OnDiagnostics
         /// The server started (again) and was initialized: Capabilities are known, the documents and projects were sent anew. The number of the start (1: the first).
-        public lambda<int> OnReady
+        public undefined lambda<int> OnReady
         /// The server ended: its exit code and why (a line of its stderr, "fatal: ...", or "EOF").
-        public lambda<int, string> OnEnded
+        public undefined lambda<int, string> OnEnded
         /// A line of the server's stderr.
-        lambda<string> OnLog
+        undefined lambda<string> OnLog
         /// An exception of one of these handlers or of the handler of an answer (with its trace): the client goes on (undefined: the text goes to the
         /// output of the program).
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<HandlerFault> OnFault
 
         // ---- state ----
         private Process child = undefined
@@ -354,6 +354,7 @@ namespace Spark.Services {
             var ids = new List<int>()
             foreach (pair in this.pending) { ids.Add(pair.Key) }
             foreach (id in ids) {
+                if (id == undefined) continue
                 if (this.pending.ContainsKey(id)) {
                     var answer = this.Shape(this.pending[id], undefined)
                     answer.Fail(code, message)
@@ -373,6 +374,7 @@ namespace Spark.Services {
                 if (p.FailCode != undefined || (p.Deadline > 0 && now >= p.Deadline)) { late.Add(pair.Key) }
             }
             foreach (id in late) {
+                if (id == undefined) continue
                 var entry = this.pending[id]
                 var answer = this.Shape(entry, undefined)
                 if (entry.FailCode != undefined) {
@@ -782,7 +784,7 @@ namespace Spark.Services {
         }
 
         /// The installed packages changed: the server forgets its indexes of preludes and imports and checks the open documents again.
-        undefined Invalidate() { this.Notify("invalidate", undefined) }
+        public undefined Invalidate() { this.Notify("invalidate", undefined) }
 
         /// The JSON of a list of ServeFile (undefined for undefined).
         static string FilesJson(any files) {

@@ -1,0 +1,29 @@
+// TYPING 3, TYPE_RELATION_EXCEPTIONS (DECISIONS Nachtrag 22.12.2026 (2)): 1. an `any[]` is no `int[]`, nor the other way - a literal is made for
+// its target; 2. `generic List` inside another type is compared, the cast says which is meant; 3. a `Sink<any>` goes where an `ISink<int>` of an
+// `in T` is declared, not where an `ISource<int>` of an `out T` is.
+interface ISink<in T> { undefined Put(T v) }
+interface ISource<out T> { T Get() }
+class Sink<T> : ISink<T> { public undefined Put(T v) { } }
+class Src<T> : ISource<T> { public T Get() { return undefined } }
+class S {
+    public static int Len(any a[]) { return a.Length }
+    public static any[] Mk() { return [1, "a"] }
+    public static int[] Ints() { return S.Mk() }
+}
+int is[] = [1, 2]
+any xs[] = [1, "a"]
+any bad[] = is
+int bad2[] = xs
+print(S.Len(is))
+print(S.Len(xs) + S.Len([1, 2]))
+any copied[] = copy!any[] is
+int back[] = S.Mk()!int[]
+List<generic List> lg = new List<generic List>()
+List<List<int>> li = new List<List<int>>()
+List<generic List> b3 = li
+List<List<int>> b4 = lg
+Dictionary<string, generic List> d1 = new Dictionary<string, List<int>>()
+ISink<int> s1 = new Sink<any>()
+ISink<any> s2 = new Sink<int>()
+ISource<int> s3 = new Src<any>()
+ISource<any> s4 = new Src<int>()

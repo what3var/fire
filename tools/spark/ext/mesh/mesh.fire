@@ -7,7 +7,7 @@
 // spark.mesh (ROADMAP_IDE F4): the CAD editor of spark (.fmesh, docs/graphics/models.md) - a model of corners and flat faces: the primitives (box,
 // cylinder, sphere, plane), the faces chosen moved, scaled, turned, extruded, mirrored, turned round, recoloured or deleted; the palette, the parts and
 // the keys of their animations, undo, the preview of the model file a build makes of it and its export are those of the block editor (spark.blocks).
-// A port of src/fire.Editor/Editors/MeshEditorControl.cs (with src/fire.Tooling/MeshModel.cs) - the view is one turned view in place of four.
+// A port of the former src/fire.Editor/Editors/MeshEditorControl.cs (with the former src/fire.Tooling/MeshModel.cs) - the view is one turned view in place of four.
 namespace SparkMesh {
     class Extension : Spark.IExtension {
         construct() { }
@@ -66,9 +66,9 @@ namespace SparkMesh {
         public override bool Focusable() { return true }
 
         // the middle of the model and its size (with the floor of 2 m at least)
-        float[] Middle() {
+        defined float[] Middle() {
             var b = this.Target.Mesh.Bounds()
-            var m = new float[4]
+            defined float m[] = new float[4]
             for (var a = 0; a < 3; a = a + 1) { m[a] = (b[a] + b[3 + a]) / 2.0 }
             defined float dx = b[3] - b[0]
             defined float dy = b[4] - b[1]
@@ -80,7 +80,7 @@ namespace SparkMesh {
         defined float Scale(defined float span) { return Math.Max(1.0, Math.Min(this.ActualWidth, this.ActualHeight) / span * 0.9 * this.Zoom) }
 
         // A point of the model (meters) in the view: x, y on the screen (relative to the view), depth (larger: nearer).
-        public float[] Project(defined float x, defined float y, defined float z, float mid[]) {
+        public defined float[] Project(defined float x, defined float y, defined float z, defined float mid[]) {
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
             defined float qx = x - mid[0]
@@ -91,19 +91,19 @@ namespace SparkMesh {
             defined float y2 = qy * Math.Cos(pitch) - z1 * Math.Sin(pitch)
             defined float z2 = qy * Math.Sin(pitch) + z1 * Math.Cos(pitch)
             var s = this.Scale(mid[3])
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = this.ActualWidth / 2.0 + x1 * s
             r[1] = this.ActualHeight / 2.0 - y2 * s
             r[2] = z2
             return r
         }
 
-        float[] Unproject(defined float x1, defined float y2, defined float z2, float mid[], bool vector) {
+        defined float[] Unproject(defined float x1, defined float y2, defined float z2, defined float mid[], bool vector) {
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
             defined float y = y2 * Math.Cos(pitch) + z2 * Math.Sin(pitch)
             defined float z1 = -y2 * Math.Sin(pitch) + z2 * Math.Cos(pitch)
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = x1 * Math.Cos(yaw) + z1 * Math.Sin(yaw)
             r[1] = y
             r[2] = -x1 * Math.Sin(yaw) + z1 * Math.Cos(yaw)
@@ -140,8 +140,8 @@ namespace SparkMesh {
                 this.Line(root, ax, ay, -2.0, 0.0, g, 2.0, 0.0, g, mid, this.gridPen)
             }
             var n = mesh.Faces.Count
-            var keys = new float[n]
-            var idx = new int[n]
+            defined float keys[] = new float[n]
+            defined int idx[] = new int[n]
             for (var f = 0; f < n; f = f + 1) {
                 var c = mesh.Center(f)
                 keys[f] = this.Project(c[0], c[1], c[2], mid)[2]
@@ -151,14 +151,14 @@ namespace SparkMesh {
             this.Drawn = 0
             for (var j = 0; j < n; j = j + 1) {
                 var face = mesh.Faces[idx[j]]
-                var pts = new float[face.V.Count * 2]
+                defined float pts[] = new float[face.V.Count * 2]
                 for (var k = 0; k < face.V.Count; k = k + 1) {
-                    var v = mesh.Vertex(face.V[k])
+                    var v = mesh.Vertex(face.V[k] ?? 0)
                     var p = this.Project(v[0], v[1], v[2], mid)
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
-                defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] : 0xFF00FF
+                defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(mesh.Normal(idx[j])))))
                 var pen = this.Target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
                 for (var k = 0; k < face.V.Count; k = k + 1) {
@@ -185,7 +185,7 @@ namespace SparkMesh {
             }
         }
 
-        undefined Line(UI.Root root, defined int ax, defined int ay, defined float x0, defined float y0, defined float z0, defined float x1, defined float y1, defined float z1, float mid[], Pen pen) {
+        undefined Line(UI.Root root, defined int ax, defined int ay, defined float x0, defined float y0, defined float z0, defined float x1, defined float y1, defined float z1, defined float mid[], Pen pen) {
             var a = this.Project(x0, y0, z0, mid)
             var b = this.Project(x1, y1, z1, mid)
             root.Renderer.DrawLine(ax + a[0]!int, ay + a[1]!int, ax + b[0]!int, ay + b[1]!int, pen)
@@ -328,9 +328,9 @@ namespace SparkMesh {
         }
         public override string FileExtension() { return ".fmesh" }
         public override SparkBlocks.ModelData Data() { return this.Model }
-        public override float[] Meters() {
+        public override defined float[] Meters() {
             var b = this.Model.Bounds()
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = b[3] - b[0]
             r[1] = b[4] - b[1]
             r[2] = b[5] - b[2]
@@ -347,8 +347,8 @@ namespace SparkMesh {
                 this.Palette.Colors = this.Model.Palette.Count
             }
             if (this.tools != undefined) {
-                this.SetChoices("blocks.Part", this.PartNames(), this.Part)
-                this.SetChoices("blocks.Animation", this.AnimationNames(), this.Animation + 1)
+                this.SetChoices("blocks.part", this.PartNames(), this.Part)
+                this.SetChoices("blocks.animation", this.AnimationNames(), this.Animation + 1)
             }
         }
 

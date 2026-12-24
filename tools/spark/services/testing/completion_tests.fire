@@ -1,0 +1,219 @@
+// The completion of the editor against the real `forge serve` (`completion`, native/forge/serve_complete.c): what `x.` and a name being typed offer -
+// only what the code at the cursor may use (`private` in the class itself, `protected` also in derived classes), static members only on the class and
+// instance members only on objects, the receiver's type also when it comes from `var`, a global variable or a lambda - and the order.
+// Ported from the C# test program (fire.Testing/CompletionTests.cs, commit 82101ed8): every check keeps its German title as the message.
+// The sources differ from the C# ones in one point: a member without a modifier is private today, so the members the checks mean to be visible from
+// outside are written `public`. The internals of a library (UI.Button's `cw`, `templateRoot`) are private now: the two checks of the order "API before
+// internals" check that they are not offered at all.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class CompletionTests {
+    Spark.Services.ServeClient serve = undefined
+    int document = 0
+    List<string> failures
+
+    construct() { this.failures = new List<string>() }
+
+    [PrepareTesting]
+    undefined Prepare() { this.serve = ServeTests.Started() }
+
+    [CleanTesting]
+    undefined Clean() { if (this.serve != undefined) { this.serve.Shutdown() } }
+
+    [PrepareTest]
+    undefined Reset() { this.failures.Clear() }
+
+    static string Bank() {
+        return "class Account {\n    private int balance = 0\n    protected string owner = \"nobody\"\n    public static int Count = 0\n"
+            + "    public undefined Deposit(int amount) { this.balance += amount }\n    public int Balance() { return this.balance }\n"
+            + "    public static Account Make() { return new Account() }\n    public bool Same(Account other) { return other.| == this.balance }\n}\n"
+            + "class Savings : Account {\n    public float rate = 0.01\n    public undefined Grow() { this.| }\n}\n\n"
+    }
+
+    /// Bank without a cursor.
+    static string bank() { return CompletionTests.Bank().Replace("other.|", "other.balance").Replace("this.| }", "this.rate }") }
+
+    /// The names suggested at `|` in `source`, the best first (as the server sorts them); `files` are the other files of the project (List<ServeFile>).
+    List<string> Names(string source, any files = undefined) {
+        var cursor = source.IndexOf("|")
+        var text = source.Substring(0, cursor) + source.Substring(cursor + 1)
+        this.document = this.document + 1
+        var path = "/completion/case" + this.document + ".fire"
+        this.serve.Open(path, text, undefined, undefined, undefined, files)
+        Spark.Services.CompletionList c = this.serve.Answer(this.serve.Completion(path, cursor))
+        this.serve.Close(path)
+        var names = new List<string>()
+        if (!c.Ok) { names.Add("<error: " + c.ErrorMessage + ">"); return names }
+        foreach (item in c.Items) { names.Add(item.Text) }
+        return names
+    }
+
+    static List<string> Parts(string list) {
+        var parts = new List<string>()
+        foreach (p in list.Split(",")) { if (p != "") { parts.Add(p) } }
+        return parts
+    }
+
+    /// `expected` must be suggested, `forbidden` must not (comma-separated); `exact`: nothing else.
+    undefined Check(string title, string source, string expected, string forbidden = "", bool exact = false, any files = undefined) {
+        var names = this.Names(source, files)
+        var want = CompletionTests.Parts(expected)
+        var missing = new List<string>()
+        var tooMuch = new List<string>()
+        foreach (w in want) { if (!names.Contains(w)) { missing.Add(w) } }
+        foreach (d in CompletionTests.Parts(forbidden)) { if (names.Contains(d)) { tooMuch.Add(d) } }
+        if (missing.Count > 0 || tooMuch.Count > 0 || (exact && names.Count != want.Count)) {
+            this.failures.Add(title + ": bekommen (" + names.Count + "): " + ", ".Join(names) + " | fehlt: " + ", ".Join(missing) + " | zu viel: " + ", ".Join(tooMuch))
+        }
+    }
+
+    /// `first` comes before `second` in the list (both must be there).
+    undefined CheckOrder(string title, string source, string first, string second) {
+        var names = this.Names(source)
+        var a = names.IndexOf(first)
+        var b = names.IndexOf(second)
+        if (!(a >= 0 && b >= 0 && a < b)) { this.failures.Add(title + ": " + first + ": " + a + ", " + second + ": " + b + " in " + ", ".Join(names)) }
+    }
+
+    undefined Done() { Testing.Assert.AreEqual(0, this.failures.Count, "\n".Join(this.failures)) }
+
+    [Test "private / protected: only where the code may use them (15 checks)"]
+    undefined Visibility() {
+        var bank = CompletionTests.bank()
+        var Bank = CompletionTests.Bank()
+        this.Check("private/protected ausserhalb jeder Klasse versteckt", bank + "var acc = new Account()\nacc.|", "Deposit,Balance,Same", "balance,owner,Count,Make")
+        this.Check("private/protected mit Praefix ausserhalb versteckt", bank + "var acc = new Account()\nacc.b|", "", "balance")
+        this.Check("in der Klasse selbst sichtbar (this.)", bank.Replace("this.balance += amount", "this.|"), "balance,owner,Deposit,Count")
+        this.Check("in der Klasse: private eines anderen Objekts derselben Klasse", Bank.Replace("this.| }", "this.rate }"), "balance,owner,Deposit")
+        this.Check("protected in der Ableitung sichtbar, private der Basis nicht", Bank.Replace("other.|", "other.balance"), "owner,rate,Deposit,Grow", "balance")
+        this.Check("protected ausserhalb auch an der Ableitung versteckt", bank + "var s = new Savings()\ns.|", "Deposit,Grow,rate", "owner,balance")
+        this.Check("private in einer fremden Klasse versteckt", bank + "class Other { public M(Account a) { a.| } }", "Deposit", "balance,owner")
+        this.Check("protected in einer fremden Klasse versteckt", bank + "class Other { public M(Savings a) { a.| } }", "Deposit,rate", "balance,owner")
+        this.Check("Lambda in einer Methode zaehlt zur Klasse", bank.Replace("this.balance += amount", "var f = func () => { this.| }"), "balance,owner")
+        this.Check("Lambda auf oberster Ebene zaehlt zu keiner Klasse", bank + "var acc = new Account()\nvar f = func () => { acc.| }", "Deposit", "balance,owner,Grow")
+        this.Check("Name in der Klasse: private sichtbar", bank.Replace("this.balance += amount", "bal|"), "balance,Balance")
+        this.Check("Name ausserhalb: keine Mitglieder", bank + "bal|", "", "balance,Balance")
+        this.Check("private Felder mit 'defined', Generics, Lambda-Typ und Liste versteckt",
+            "class Box {\n private defined int size = 1\n private List<int> items\n private int lambda clock\n private int a, b\n public Open() { }\n}\nvar x = new Box()\nx.|",
+            "Open", "size,items,clock,a,b", true)
+        this.Check("dieselben Felder in der Klasse sichtbar",
+            "class Box {\n private defined int size = 1\n private List<int> items\n private int lambda clock\n private int a, b\n public Open() { this.| }\n}",
+            "Open,size,items,clock,a,b", "", true)
+        this.Check("benannte Argumente: private Methode bietet ihre Parameter nicht an", "class W { private static F(int size) { } }\nW.F(|", "", "size: ")
+        this.Done()
+    }
+
+    [Test "inherited members and the receiver's type: var, globals, lambdas, fields (20 checks)"]
+    undefined Receiver() {
+        var bank = CompletionTests.bank()
+        this.Check("geerbte oeffentliche Mitglieder", bank + "var s = new Savings()\ns.|", "Deposit,Balance,Same,Grow,rate")
+        this.Check("var aus anderer Variable", bank + "var a = new Account()\nvar b = a\nb.|", "Deposit", "balance")
+        this.Check("var aus statischer Methode", bank + "var a = Account.Make()\na.|", "Deposit", "Make")
+        this.Check("var aus Methodenkette", "class A { public B Next() { return new B() } }\nclass B { public Z() { } }\nvar a = new A()\nvar b = a.Next()\nb.|", "Z", "", true)
+        this.Check("globale Variable in einer Methode", bank + "var acc = new Account()\nclass User { M() { acc.| } }", "Deposit", "balance,owner,Grow")
+        this.Check("globale Variable in einem Lambda", bank + "var acc = new Account()\nvar f = func () => { acc.| }", "Deposit", "Grow")
+        this.Check("globale Variable nach der Methode deklariert", bank + "class User { M() { acc.| } }\nvar acc = new Account()", "Deposit", "Grow")
+        this.Check("lokale Variable der Methode im Lambda", bank + "class User { M() {\n var a = new Account()\n var f = func () => { a.| }\n } }", "Deposit", "Grow")
+        this.Check("Parameter der Methode im Lambda", bank + "class User { M(Account a) {\n var f = func () => { a.| }\n } }", "Deposit", "Grow")
+        this.Check("Lambda mit Block ohne func", bank + "var f = (int n) => {\n var a = new Account()\n a.|\n}", "Deposit", "Grow,balance")
+        this.Check("Parameter eines Lambdas mit Block", bank + "var f = (Account a) => {\n a.|\n}", "Deposit", "Grow")
+        this.Check("Feld der Klasse geht der globalen Variablen vor", bank + "var acc = new Savings()\nclass User {\n Account acc\n M() { acc.| } }", "Deposit", "Grow")
+        this.Check("Variable einer anderen Methode bleibt unsichtbar", "class A { M() { var q = new B() }\n N() { var r = 1\n | } }\nclass B { }", "r", "q")
+        this.Check("Variable einer Methode auf oberster Ebene unsichtbar", "class A { M() { var q = 1 } }\nvar top = 2\nq|", "", "q")
+        this.Check("globale Variable als Name in einer Methode", "var counter = 1\nclass A { M() { cou| } }", "counter")
+        this.Check("generischer Typ einer Variablen", "class P { Name() { } }\nList<P> people\npeople.|", "Add,Count")
+        this.Check("Feld mit generischem Typ", "class A { List<string> lines\n M() { this.lines.| } }", "Add,Count")
+        this.Check("Feld mit 'defined'", "class P { public Go() { } }\nclass A { defined P p = new P()\n M() { this.p.| } }", "Go", "", true)
+        this.Check("Feld und Methode mit 'undefined T'", "class P { public Go() { } }\nclass A { undefined P p\n public undefined P Try() { return undefined }\n M() { this.Try().| } }", "Go", "", true)
+        this.Check("Variable mit 'undefined T'", "class P { public Go() { } }\nundefined P p\np.|", "Go", "", true)
+        this.Done()
+    }
+
+    [Test "static vs. instance: the class offers static members, an object the others (7 checks)"]
+    undefined StaticAndInstance() {
+        var bank = CompletionTests.bank()
+        this.Check("Klasse.: nur statische Mitglieder", bank + "Account.|", "Count,Make", "Deposit,Balance,balance", true)
+        this.Check("Objekt.: keine statischen Mitglieder", bank + "var a = new Account()\na.|", "Deposit", "Count,Make")
+        this.Check("this.: auch statische Mitglieder", bank.Replace("this.balance += amount", "this.|"), "Count,Make,Deposit")
+        this.Check("statische Methode: nur statische Mitglieder ohne this", "class A { int n\n static int total\n static Sum() { | }\n Get() { } }", "total,Sum", "n,Get")
+        this.Check("Instanzmethode: alle Mitglieder", "class A { int n\n static int total\n M() { | } }", "n,total,M")
+        this.Check("statische Klasse der Bibliothek", "#import \"windows\"\nWindowManager.|", "Default", "Attach,windows")
+        this.Check("inline c ist statisch", "class N { public inline c int Add(int a, int b) { return a + b; }\n public Go() { } }\nN.|", "Add", "Go")
+        this.Done()
+    }
+
+    [Test "what the index collects: no junk members from types, attributes or several fields in a line (3 checks)"]
+    undefined NoJunk() {
+        this.Check("keine Scheinmitglieder aus Typen (defined, List, lambda)",
+            "class A {\n public defined int Left\n public List<string> Lines(int n) { return undefined }\n public int lambda clock\n public lambda<int, int> OnMove\n public Dictionary<string, int> map\n}\nvar a = new A()\na.|",
+            "Left,Lines,clock,OnMove,map", "", true)
+        this.Check("Attribute sind keine Mitglieder", "class T {\n [Test \"Adds\"]\n public undefined Adds() { }\n [Colorize 0xFF0000]\n public int Port\n}\nvar t = new T()\nt.|", "Adds,Port", "", true)
+        this.Check("mehrere Felder in einer Zeile", "class A { public int x = 1, y\n public float z }\nvar a = new A()\na.|", "x,y,z", "", true)
+        this.Done()
+    }
+
+    [Test "libraries: the API first, no junk, no internals of the runtime (12 checks)"]
+    undefined Libraries() {
+        var bank = CompletionTests.bank()
+        var button = "#import \"ui\"\nvar b = new UI.Button(\"x\")\nb.|"
+        this.Check("UI.Button: API da, keine Scheinmitglieder", button, "Text,OnClick,Width,Click,Visible", "defined,List,lambda")
+        this.Check("UI.Button: API vor den Interna der Bibliothek", button, "Width", "cw")
+        this.CheckOrder("UI.Button: eigene vor geerbten", button, "Text", "Background")
+        this.CheckOrder("genaue Gross-/Kleinschreibung zuerst", "#import \"ui\"\nvar b = new UI.Button(\"x\")\nb.T|", "Text", "Template")
+        this.Check("genaue Gross-/Kleinschreibung zuerst (die Interna gar nicht)", "#import \"ui\"\nvar b = new UI.Button(\"x\")\nb.T|", "Text", "templateRoot")
+        this.Check("UI.Root aus var", "#import \"ui\"\nvar fb = new Framebuffer(10, 10)\nvar win = new Window(fb, \"x\")\nvar ui = new UI.Root(fb, win)\nui.|", "Add,Run", "defined")
+        this.Check("Window aus var", "#import \"ui\"\nvar fb = new Framebuffer(10, 10)\nvar win = new Window(fb, \"x\")\nwin.|", "Close,Show,Run", "defined")
+        this.Check("UI-Element in einem Lambda (Ereignis)", "#import \"ui\"\nvar answer = new UI.Label(\"x\")\nvar greet = new UI.Button(\"Greet\")\ngreet.OnClick = func () => { answer.| }", "Text", "OnClick")
+        this.Check("Klassen der Laufzeit (__Await) nicht angeboten", "__A|", "", "__Await")
+        this.Check("unbekannter Typ: Mitglieder der eigenen Klassen", "#import \"ui\"\nclass Mine { public Go() { } }\nvar q = something()\nq.|", "Go", "Text,Width,Add,cw")
+        this.Check("unbekannter Typ ohne eigene Klassen: nichts ohne Praefix", "#import \"ui\"\nvar q = something()\nq.|", "", "Text,Width,Add", true)
+        this.Check("unbekannter Typ ohne eigene Klassen: API der Bibliothek mit Praefix", "#import \"ui\"\nvar q = something()\nq.Te|", "Text", "templateRoot,templateParts")
+        this.Check("unbekannter Typ: private bleibt versteckt", bank + "var q = something()\nq.|", "Deposit", "balance,owner,Count")
+        this.Done()
+    }
+
+    [Test "the order of names being typed: the program's own names before keywords and library classes (3 checks)"]
+    undefined Order() {
+        this.CheckOrder("lokale Variable vor Schluesselwort", "var count = 1\nco|", "count", "continue")
+        this.CheckOrder("eigene Klasse vor gleich gut passender Bibliotheksklasse", "class Bolt { }\nvar x = new B|", "Bolt", "Bits")
+        this.CheckOrder("Mitglied der Klasse vor Schluesselwort", "class A { int retries\n M() { re| } }", "retries", "return")
+        this.Done()
+    }
+
+    [Test "the contextual words is, of, from, under, where: offered only where they mean something (7 checks)"]
+    undefined ContextWords() {
+        this.Check("kontextuelle Woerter: nicht am Anfang einer Anweisung", "var a = 1\n|", "if,var", "is,of,from,under,where")
+        this.Check("kontextuelle Woerter: nicht nach einem Schluesselwort", "var a = 1\nreturn i|", "", "is")
+        this.Check("kontextuelle Woerter: eine Variable 'where' ist ein Name", "string where = \"x\"\nprint(wh|", "where,while")
+        this.Check("is nach einem Operanden", "var a = 1\nvar b = a i|", "is,in")
+        this.Check("of, from, under, alive nach is", "var a = 1\nvar b = a is |", "of,from,under,alive", "is,where")
+        this.Check("from nach coerce, nicht of", "unit Foot: ft\ncoerce |", "from", "of,under")
+        this.Check("where nach dem Kopf einer generischen Klasse", "class A { }\nclass Box<T> wh|", "where")
+        this.Done()
+    }
+
+    [Test "markup: the code-behind sees the generated class and the library it imports (4 checks)"]
+    undefined Markup() {
+        var markup = "<Window Class=\"Greeter\" Title=\"Greeter\" Width=\"360\" Height=\"200\">\n  <Resources>\n    <Converter Key=\"Upper\" Type=\"UpperConverter\"/>\n  </Resources>\n"
+            + "  <StackPanel Margin=\"16\" Spacing=\"8\">\n    <TextBox Name=\"nameBox\" OnEnter=\"Greet\" Text=\"{Binding Name, Mode=TwoWay}\"/>\n"
+            + "    <Button Text=\"Greet\" OnClick=\"Greet\"/>\n    <Label Name=\"answer\" Text=\"Type a name\"/>\n  </StackPanel>\n</Window>\n"
+        // (the generated script of the markup file, as forge makes it: the request `generate`; the window of the generated class is the property `Window`
+        // today - the C# check named the field `window`, which is private now and must not be offered)
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("path").String("/completion/Greeter.fxml").Name("text").String(markup).EndObject()
+        var reply = this.serve.Request("generate", w.ToString())
+        var generated = Spark.Services.J.Str(reply.Result, "text")
+        Testing.Assert.IsTrue(reply.Ok && generated != undefined, "generate: " + reply.ErrorMessage)
+        var project = new List<Spark.Services.ServeFile>()
+        project.Add(new Spark.Services.ServeFile("/completion/Greeter.fxml", generated))
+        project.Add(new Spark.Services.ServeFile("/completion/Upper.fire", "class UpperConverter : UI.Converter { public override any Convert(any value) { return value } }"))
+        var codeBehind = "class GreeterWindow : GreeterBase {\n    public override undefined Greet(any sender) { this.| }\n}\n"
+        this.Check("Markup: die Felder und Methoden der erzeugten Klasse", codeBehind, "nameBox,answer,Greet,Run,Show,UIRoot,Window", "window,fxBindAll,fxConv_Upper,fxHandles0,fxBusy0", false, project)
+        this.Check("Markup: Elemente ohne eigenes #import (das erzeugte Skript importiert ui)", codeBehind.Replace("this.|", "this.nameBox.|"), "Text,OnEnter", "nameBox,Greet", false, project)
+        this.Check("Markup: Wurzel des Fensters", codeBehind.Replace("this.|", "this.UIRoot.|"), "Add,Run", "defined", false, project)
+        this.Check("Markup: von aussen", codeBehind.Replace("this.|", "") + "var w = new GreeterWindow()\nw.|", "Run,Show,nameBox", "fxBindAll", false, project)
+        this.Done()
+    }
+}

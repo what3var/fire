@@ -207,7 +207,7 @@ using it then throws a `DestroyedException`. Whoever wants to keep an object tak
 | `obj.TakeUpwards()` | the scope around the current owner |
 | `obj.TakeGlobal()` | the global scope of the main program - also in a fire thread (see below) |
 | `obj.TakeGlobal(true)` | the global scope of the running thread (`currentThread`; in the main program the same as `TakeGlobal()`) |
-| `try obj.TakeTo(other)` | only if the caller owns `obj` now; returns `True`/`False` (a number or a text has no `TakeTo`: `try x??.TakeTo(other)` skips it, see [Conditional access](03-operators.md#conditional-access--and-)) |
+| `try obj.TakeTo(other)` | only if the caller owns `obj` now, or `obj` is a statement temporary (a fresh receiver such as `[3, 1, 2].Keep()`, see [below](#testing-the-owner)); returns `True`/`False` (a number or a text has no `TakeTo`: `try x??.TakeTo(other)` skips it, see [Conditional access](03-operators.md#conditional-access--and-)) |
 
 The target of `TakeTo` is an object. Anything else - through `any`: `b.TakeTo(5)` - is the catchable `ArgumentException`
 `TakeTo on a value of type Int which is not an object.`; a number or a text has no `Take...` methods at all (`any n = 5; n.TakeLocal()` is the
@@ -352,8 +352,8 @@ class Item {
     construct(string n) { this.Name = n }
 }
 class Shelf {
-    public List Items
-    construct() { this.Items = new List() }
+    public generic List Items
+    construct() { this.Items = new List<any>() }
     public undefined Put(Item i) { this.Items.Add(take i) }     // hand it on: the list owns it
     public undefined Look(Item i) { this.Items.Add(i) }         // only a reference: it dies with the call
 }
@@ -435,7 +435,7 @@ class Item {
 }
 class Shelf {
     Item top
-    List log = new List()
+    List<any> log = new List<any>()
     public Item Top {
         get { return this.top }
         set { this.top = value }            // the shelf owns the new item
@@ -635,12 +635,35 @@ owner:
 | `x is from local` | `x` belongs to a scope of the running call - a local of it, something it made in this statement, or an argument it was handed fresh (`f(new Foo())`) - in the top-level code: to its scope |
 | `x is from global` | `x` belongs to the global scope (a global variable, the top-level code) |
 
+| `x is local`, `x is global` | the same two tests, written short |
+| `x is temporary` | `x` belongs to the statement temporaries of a scope - nobody holds it and it dies at the end of its statement: a value made in this statement (`new Foo() is temporary`), or in a method the receiver the caller made fresh (`[3, 1, 2].Keep()`, `Make().Keep()`: `this is temporary`). An argument handed fresh is not temporary - it belongs to the call (`x is local`) |
+
 The tests work for objects, arrays, buffers and lambdas; a number, a text or `undefined` belongs to nothing - every test is `False`. (A variable
-called `local` or `global` as the owner: `x is from (local)`.)
+called `local` or `global` as the owner: `x is from (local)`.) The short forms and `is temporary` say so at compile time: of a number, a `bool`,
+a `char`, a text or an enum value they are the error `TC060` (behind `any` they are `False`).
+
+A method that hands back something holding its receiver keeps a fresh receiver with it - by the test, or with `try` alone, which takes what
+the running call owns and a statement temporary:
+
+```fire
+class Row { public any Cells }
+class extends T[] {
+    public Row AsRow() {
+        var r = new Row()
+        r.Cells = this
+        if (this is temporary) { this.TakeTo(r) }     // or: try this.TakeTo(r)
+        return r
+    }
+}
+int kept[] = [1, 2, 3]
+var a = [4, 5, 6].AsRow()       // the fresh array lives as long as the row
+var b = kept.AsRow()            // kept stays with its variable
+print((a.Cells is from a) + " " + (kept is local))      // True True
+```
 
 ```fire
 class Bag {
-    List items = new List()
+    List<any> items = new List<any>()
     public undefined Put(any x) {
         if (x is from local) { print("mine to keep") }
         try x??.TakeTo(this)        // keeps it only if the call owns it; a number has no TakeTo: skipped

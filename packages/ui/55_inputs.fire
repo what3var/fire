@@ -6,13 +6,13 @@ namespace UI {
     // `selectedIndex`/`selectedItem`, `onChange`/`TakeChanged()`; arrow keys change the choice. `horizontal` places the options side by side, `header` is a heading.
     [Markup]
     class RadioButtons : Element {
-        List items
+        generic List items
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         public bool Horizontal = false
         public defined int Spacing = 6
         public string Header = ""
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
         defined int hotIndex = -1
         // the selected element the watchers of `selectedItem` were told last; `holding`/`selecting` while SelectedChanged tells them
@@ -21,7 +21,7 @@ namespace UI {
         defined int selecting = -1
 
         construct(defined int x = 0, defined int y = 0) : base(x, y, -1, -1) {
-            this.items = new List()
+            this.items = new List<any>()
         }
 
         public override string StyleKey() { return "RadioButtons" }
@@ -224,20 +224,20 @@ namespace UI {
     // (`onChosen`/`TakeChosen()`, `chosenItem`), Escape closes.
     [Markup]
     class AutoSuggestBox : TextBox {
-        List suggestions
+        List<any> suggestions
         public string DisplayMember = ""
         [NoMarkup]
-        public lambda<string> Provider
+        public any lambda<string> Provider
         public defined int MaxSuggestions = 6
         SuggestList popupList
-        public lambda OnChosen
+        public undefined lambda OnChosen
         bool chosen = false
         [NoMarkup]
         public any ChosenItem
         bool suppress = false
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24) : base(text, x, y, width, height) {
-            this.suggestions = new List()
+            this.suggestions = new List<any>()
             this.popupList = new SuggestList(0, 0, width, 24)
         }
 
@@ -259,8 +259,8 @@ namespace UI {
         string TextOf(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
         // The suggestions matching the text.
-        List Matches() {
-            var found = new List()
+        generic List Matches() {
+            var found = new List<any>()
             var make = this.Provider
             if (make != undefined) {
                 any list = make(this.Text)
@@ -411,13 +411,13 @@ namespace UI {
     // `selectedIndex`/`selectedItem`/`text`, `onSelect`/`TakeChanged()`. Closed, Up/Down select the previous/next element directly.
     [Markup]
     class ComboBox : Element {
-        List items
+        generic List items
         // the list the box began with: while another list is shown without being owned (`ItemsSource`) it stays - the markup puts it back when a binding has no value
-        List homeItems
+        generic List homeItems
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         defined int seenSelected = -1
-        public lambda OnSelect
+        public undefined lambda OnSelect
         bool changed = false
         // at most that many rows are visible at once, more scroll
         public defined int MaxDropDownItems = 8
@@ -428,7 +428,7 @@ namespace UI {
         defined int selecting = -1
 
         construct(defined int x = 0, defined int y = 0, defined int width = 140, defined int height = 24) : base(x, y, width, height) {
-            this.items = new List()
+            this.items = new List<any>()
             this.homeItems = this.items
             this.popupList = new ComboList()
         }
@@ -484,13 +484,13 @@ namespace UI {
 
         // Shows `list`; `own`: it becomes the own list of the box and goes with it, the own list that was there goes with the elements it owns and `list` does not hold. Without
         // `own` (`ItemsSource`) the list belongs to somebody else: the own list stays and comes back with `ItemsSource = undefined` (see ItemsControl.SetItems).
-        public undefined SetItems(List list, bool own = true) {
+        public undefined SetItems(generic List list, bool own = true) {
             this.CloseDropDown()
             this.SelectedIndex = -1
             this.seenSelected = -1
             this.SelectedChanged()
-            List prev = this.items
-            List old = undefined
+            generic List prev = this.items
+            generic List old = undefined
             if (own && this.homeItems != list) {
                 old = this.homeItems
                 for (var i = 0; i < list.Count; i = i + 1) {
@@ -510,7 +510,7 @@ namespace UI {
         }
 
         // The list of elements: another list is shown without being owned (`Add`, `Remove` and `Clear` work on it); `undefined` shows the own list again.
-        public List<any> ItemsSource {
+        public generic List ItemsSource {
             get { return this.items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }
@@ -763,7 +763,7 @@ namespace UI {
 
         public override string StyleKey() { return "ToolBar" }
 
-        UI.Button AddButton(string text, any onClick = undefined) {
+        UI.Button AddButton(string text, undefined lambda onClick = undefined) {
             var button = new Button(text, 0, 0, -1, -1)
             button.OnClick = take onClick
             this.Add(button)

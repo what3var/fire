@@ -4,7 +4,7 @@
 class Animal { public string Name = "animal" }
 class Dog : Animal { }
 class R {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             return "" + f()
         } catch (ArgumentException e) { return "ArgumentException: " + e.Message } catch (MissingMemberException e) { return "MissingMemberException: " + e.Message }
@@ -13,7 +13,7 @@ class R {
     public static string Chars(IReadOnlyList<char> r) { string s = ""; foreach (c in r) { s = s + c } return s + "/" + r.Count }
     public static int Bytes(IReadOnlyList<byte> r) { return r.Count * 100 + r[0] }
     public static string Names(IReadOnlyList<Animal> r) { return r.Count + " " + r[1].Name }
-    public static int Any(IReadOnlyList r) { return r.Count }
+    public static int Any(generic IReadOnlyList r) { return r.Count }
 }
 any ints = [1, 2, 3]
 int t4[] = new int[4]
@@ -38,7 +38,7 @@ print(R.Try(() => R.Sum(words)))
 print(R.Try(() => R.Sum(text)))
 print(R.Try(() => R.Chars(buffer)))
 print((ints is of IReadOnlyList<int>) + " " + (words is of IReadOnlyList<int>) + " " + (words is of IReadOnlyList<string>) + " " + (text is of IReadOnlyList<char>)
-    + " " + (buffer is of IReadOnlyList<byte>) + " " + (dogs is of IReadOnlyList<Animal>) + " " + (text is of IReadOnlyList))
+    + " " + (buffer is of IReadOnlyList<byte>) + " " + (dogs is of IReadOnlyList<Animal>) + " " + (text is generic IReadOnlyList))
 print(R.Try(() => { var r = words!IReadOnlyList<int>; return r.Count }))
 print(R.Try(() => { var r = text!IReadOnlyList<char>; return r[1] }))
 print(R.Try(() => ints.Size))

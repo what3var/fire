@@ -1,4 +1,4 @@
-/* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): src/fire.Project/FireProject.cs (FireProject,
+/* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): the former src/fire.Project/FireProject.cs (FireProject,
  * ProjectReference, ProjectNative, OutputType, ImportName, DeriveImportName, Validate), FireSolution.cs, ProjectSettings.cs (Merge, WithAbsolutePaths,
  * Validate, the stripping as text), ProjectPublish.cs (FileBuildActions, PublishSettings, CopyItem, ProjectContent) and ProjectOutput.cs (Folder,
  * ProgramPath, ModeTag). The files are read as System.Text.Json reads them with the options of FireProject/FireSolution (property names in any case,

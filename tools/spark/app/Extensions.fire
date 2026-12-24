@@ -11,11 +11,11 @@ namespace SparkApp {
     // project file, embedded in it) and how to make its entry - the same Spark.IExtension and the same Register as a plugin's.
     class BuiltIn {
         public string Manifest = ""
-        public lambda Make
+        public any lambda Make
         // adds its texts (I18n, the domain of its name): at the start, for the titles of its description
-        public lambda Texts
+        public any lambda Texts
 
-        construct(string manifest, lambda make, lambda texts = undefined) {
+        construct(string manifest, any lambda make, any lambda texts = undefined) {
             this.Manifest = manifest
             this.Make = take make
             this.Texts = take texts

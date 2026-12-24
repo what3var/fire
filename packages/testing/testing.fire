@@ -9,7 +9,7 @@ namespace Testing {
 
         // The number of items of an array or a list.
         static int CountOf(any items) {
-            if (items is of List) { return items.Count }
+            if (items is generic List) { return items.Count }
             return items.Length
         }
 
@@ -82,7 +82,7 @@ namespace Testing {
         }
 
         // Calls `action` and expects an exception; returns it (check its class with `is of`).
-        public static any Throws(lambda action, string message = "") {
+        public static any Throws(undefined lambda action, string message = "") {
             try {
                 action()
             } catch (e) {
@@ -93,7 +93,7 @@ namespace Testing {
         }
 
         // Calls `action` and expects that it does not throw.
-        public static undefined DoesNotThrow(lambda action, string message = "") {
+        public static undefined DoesNotThrow(undefined lambda action, string message = "") {
             try {
                 action()
             } catch (e) {

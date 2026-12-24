@@ -215,9 +215,12 @@ print(s.Get())
 - Several parameters: `class Pair<K, V>`. Type arguments can be nested: `new Box<List<int>>(...)`.
 - A type with arguments can be used everywhere a type stands: `Box<int> b`, `List<List<string>> rows`, `IEnumerable<float> Values()`.
 - The type checker replaces `T` by the argument: `new Box<int>(5).Get()` is an `int`, and `b.item = "x"` is reported.
-- Without arguments a generic class is its **raw form**: `new List()` is a `List<any>` - it takes values of every type, and it is no `List<int>`
-  (see "The raw form is `List<any>`" below).
-- A generic class can have the same name as a non-generic one (`Box` and `Box<T>`); the number of type arguments at `new` selects the class.
+- **The type arguments are required**: a generic class is named with them everywhere - `List<int> xs`, `new List<int>()`, `class Bag : List<int>`,
+  `x!List<int>`, `x is of List<int>`. `List xs` or `new List()` is the error `TC045` (lax and strict); the message shows what to write. A list for values
+  of every type is a `List<any>` - it is no `List<int>` (see "A `List<any>` is no `List<int>`" below).
+- **`generic List`** is the type of a list with whatever type arguments (see "`generic X`" below).
+- A generic class can have the same name as a non-generic one (`Box` and `Box<T>`); the number of type arguments selects the class, and `Box` alone is
+  the non-generic one.
 
 ### Declarations with type arguments are checked
 
@@ -233,31 +236,67 @@ U.Count(floats)         // ArgumentException: Parameter 'l' is of type List<int>
 An object of a class derived from the generic one with these type arguments (`class IntBag : Bag<int>`) passes. A declaration `Bag` or `Bag<any>` takes
 every `Bag`.
 
-### The raw form is `List<any>`
+### `generic X`: whatever the type arguments are
 
-`new List()` - a generic class without type arguments - is the class with every type argument `any`: a `List<any>`. It does not go where a type argument
+A method that only counts the elements of a list does not care what they are. `generic List` says that: a `List` with whatever type arguments.
+
+```fire
+class U {
+    public static int Size(generic List l) { return l.Count }
+    public static string Describe(any x) {
+        if (x is generic List l) { return "a list of " + l.Count }     // the class alone; `x is of List<int> l` tests the type arguments too
+        return "something else"
+    }
+}
+print(U.Size(new List<int>([1, 2])))        // 2 - every List<...> goes into a generic List
+print(U.Size(new List<string>()))           // 0
+print(U.Describe(new List<float>([1.5])))   // a list of 1
+
+generic List g = new List<int>([1, 2])
+any first = g[0]                            // a read gives a value whose type is not known
+g.Add(3)                                    // a write is checked at run time: g.Add("x") is an ArgumentException here
+List<int> ints = g!List<int>                // out of it: a cast, like for any (the cast checks the type arguments)
+```
+
+`generic X` stands everywhere a type stands: variables, fields, parameters, return types, inside type arguments (`List<generic Box>`) and lambda types
+(`undefined lambda<generic List>`), the cast `x!generic List` and the test `x is generic List`. It exists for generic classes and interfaces only
+(`generic Dog` of a class without type parameters is `TC046`), and it is a type, not something to make: `new generic List()` is an error.
+`generic` is a word only in front of a class name - a variable may still be called `generic`.
+
+When to write which: the **type arguments** where the code knows them (`List<int>`); **`generic List`** where any list is meant and the code does
+not depend on what is inside; **`List<any>`** for a list that really holds values of every type (`new List<any>()`).
+
+### A `List<any>` is no `List<int>`
+
+A `new List<any>()` is the class with every type argument `any`. It does not go where a type argument
 is fixed, just as a `List<string>` does not go where a `List<int>` is declared:
 
 ```fire
 class U { public static int Count(List<int> l) { return l.Count } }
-List<int> a = new List()          // error TC001: 'new List()' makes the raw form, a List<any>, ... - write 'new List<int>()'
+List<int> a = new List<any>()     // error TC001: 'new List<any>()' makes a List<any>, ... - write 'new List<int>()'
 List<int> b = new List<int>()     // fine
-List raw = new List()
+List<any> raw = new List<any>()
 any x = raw
-U.Count(x)                        // ArgumentException: Parameter 'l' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
-List anything = b                 // fine: a List<int> goes where List or List<any> is declared - and still takes only ints
+U.Count(x)                        // ArgumentException: Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+generic List anything = b         // fine: a List<int> goes where generic List is declared - and still takes only ints
+List<any> wrong = b               // error TC001: its type argument 'int' is no 'any' ... a 'List<any>' takes only a 'List<any>'
+IEnumerable<any> reader = b       // fine: IEnumerable declares 'out T', a reader of 'any' reads every list
 ```
 
-The type checker reports it where it knows it (a `new`, a class that gives its base no type arguments: `class Bag : List`); where the value is only known
-as `List`, `List<any>` or `any` the check at run time says so, in the VM and natively alike. It holds for every generic class and interface (`Dictionary`,
+`any` is a type argument like every other: a declared `List<any>` holds only a `List<any>` - for the type checker, a cast, `is of List<any>` and
+the checks at run time alike. What takes every list is `generic List`, a generic method (`List<T>`), or, for reading, `IEnumerable<any>` and
+`IReadOnlyList<any>`.
+
+The type checker reports it where it knows it (a `new`, a class that gives its base `any`: `class Bag : List<any>`); where the value is only known
+as `generic List` or `any` the check at run time says so, in the VM and natively alike. It holds for every generic class and interface (`Dictionary`,
 `HashSet`, `IEnumerable`, classes of the program) and for each type argument: a `new Dictionary<string, any>()` is no `Dictionary<string, int>`. A generic
-method takes the raw form for a `List<T>` parameter (`T` is `any` there). So the elements of a `List<int>` are ints - `l[i]` and `foreach` give nothing else.
+method takes a `List<any>` for a `List<T>` parameter (`T` is `any` there). So the elements of a `List<int>` are ints - `l[i]` and `foreach` give nothing else.
 
 ### Interfaces and nested type arguments are checked too
 
 An object has the type arguments for an interface that its class declares: a `List<int>` is an `IEnumerable<int>` (`class List<T> : IEnumerable<T>`), an
-object of `class IntIter : IEnumerator<int>` is an `IEnumerator<int>`, a `Dictionary<string, int>` an `IEnumerable<KeyValuePair<string, int>>`; a raw object
-has `any`. And type arguments are compared whole - the type argument of a type argument too:
+object of `class IntIter : IEnumerator<int>` is an `IEnumerator<int>`, a `Dictionary<string, int>` an `IEnumerable<KeyValuePair<string, int>>`; a
+`List<any>` has `any`. And type arguments are compared whole - the type argument of a type argument too:
 
 ```fire
 class U {
@@ -274,7 +313,7 @@ U.Rows(loose)                     // ArgumentException: Parameter 'rows' is of t
 ("$[1]: expected 'int', found a string."), as for a field of that type.
 
 A class that implements an interface for a type and hands out values it does not check returns them as `any` (`public any GetCurrent()`); an enumerator
-made raw (`new LooseIter()`) is an `IEnumerator<any>` and does not go where an `IEnumerator<int>` is declared - make it with the type argument
+made with `any` (`new LooseIter<any>()`) is an `IEnumerator<any>` and does not go where an `IEnumerator<int>` is declared - make it with the type argument
 (`new LooseIter<int>()`). Arrays, buffers and strings are checked the same way, as an `IEnumerable<T>` and an `IReadOnlyList<T>` of their element type
 (a string where an `IEnumerable<int>` is declared: "... is of type IEnumerable<int>, not IEnumerable<char> (a string).").
 
@@ -287,7 +326,7 @@ A value whose type is not known goes into a generic type with a cast that names 
 any x = new List<int>()
 List<int> l = x                   // warning TC001: ... without a cast - write 'x!List<int>' where the value certainly is one (or test it: 'if (x is of List<int> l)')
 var ints = x!List<int>            // a List<int> for the type checker, checked at run time
-any raw = new List()
+any raw = new List<any>()
 var no = raw!List<int>            // ArgumentException: Cannot convert a value of type 'List<any>' to 'List<int>'.
 ```
 
@@ -297,8 +336,10 @@ type arguments too, and a pattern names the result: `if (x is of List<int> l) { 
 
 **Migrating** code written before 19 December 2026: where a list made without type arguments goes into a typed declaration, give it the type
 arguments of that declaration - `new List()` becomes `new List<int>()` (`new Dictionary<string, int>()`, `new HashSet<string>()`, `new Box<Dog>()`);
-`class Bag : List` that is used as a `List<int>` becomes `class Bag : List<int>`. A method that returns a raw `List` to callers that declare a
-`List<string>` returns a `List<string>`. A list that really holds values of every type stays `List` (or `List<any>`) everywhere it goes.
+`class Bag : List` that is used as a `List<int>` becomes `class Bag : List<int>`. A method that returns a `List` to callers that declare a
+`List<string>` returns a `List<string>`. Since 21 December 2026 every place names the type arguments: a list that really holds values of every type is a
+`List<any>` (`new List<any>()`), a parameter or a field that takes any list is a `generic List`, `x is of List` becomes `x is generic List`, and
+`class extends List { ... }` becomes `class extends List<T> { ... }`.
 
 ### Type arguments are invariant
 
@@ -313,6 +354,19 @@ List<Dog> dogs = new List<Dog>()
 List<Animal> animals = dogs          // error TC001: ... its type argument 'Dog' is no 'Animal' - the type arguments of 'List' are invariant;
                                      // a reader takes an 'IReadOnlyList<Animal>' or an 'IEnumerable<Animal>'
 ```
+
+The run time knows it too, with the width and the unit of a number: behind `any`, a `List<byte>` is of `List<byte>` and not of `List<int>`,
+and what is put into it must fit:
+
+```fire
+any bytes = new List<byte>()
+print(bytes is of List<int>)     // False
+bytes.Add(255)                   // fits
+bytes.Add(300)                   // ArgumentException: 300 does not fit 'byte' (0 to 255) ...
+```
+
+So `Show(List<int> l)` and `Show(List<byte> l)` are two overloads. Read as an enumeration, a buffer or an `int[8] a[]` still passes for an
+`IEnumerable<int>` as well as for one of its own width.
 
 A method that only reads takes an `IReadOnlyList<Animal>` or an `IEnumerable<Animal>` - those interfaces declare `out T` (next section) and take a
 `List<Dog>`, a `Dog[]` and every other reader of dogs; a method that writes takes the exact `List<Animal>`. Arrays are invariant the same way
@@ -346,6 +400,40 @@ sink.Put(source.Get()!Dog)                   // got animal
 - The run time follows the same rule when the static type is lost (`any`): the `ArgumentException` names the declared variance.
 - Lambda types work the same way, as `<in P..., out R>` (see [Lambdas](12-lambdas.md#lambda-types)).
 
+### `defined` and `undefined` with type arguments
+
+A `List<int>` may hold `undefined`; a `List<defined int>` never does. What goes in is checked, what comes out needs no check:
+
+```fire
+var l = new List<defined int>()
+l.Add(3)
+defined int first = l[0]
+int unknown
+try { l.Add(unknown) } catch (e) { print(e.Message) }   // Parameter 'value' is of type T (defined int) and never undefined.
+```
+
+The compiler warns at `l.Add(unknown)` already (`TC022`; with `#strict` an error). `List<defined int>` and `List<int>` are two types that do not go into
+each other; a method that only reads takes both as an `IEnumerable<int>` or an `IReadOnlyList<int>`, and `copy!List<defined int> l` makes one of the other. In a
+generic class a field `T v` without a value starts at the first value of the type: a `Box<defined int>` at 0, a `Box<defined Dog>` at `new Dog()` (`Dog` needs a
+constructor without parameters for that), a `Box<int>` at `undefined`.
+
+`undefined` in front of a `T` says the opposite: the value may be undefined, whatever `T` is - for a method that has nothing to give:
+
+```fire
+class Slot<T> {
+    undefined T value
+    public undefined Put(T v) { this.value = v }
+    public undefined T TryGet() { return this.value }
+}
+var s = new Slot<defined int>()
+print(s.TryGet())                      // undefined
+defined int n = s.TryGet() ?? 0
+print(n)                               // 0
+```
+
+`Channel.TryReceive()`, `Dictionary.Get(key)` and others are declared like this. `undefined Put(...)` stays the method without a result. All rules:
+[DEFINED_TYPE_ARGUMENTS](../spec/DEFINED_TYPE_ARGUMENTS.md).
+
 ### Conditions: `where`
 
 `where` restricts the type arguments. Conditions joined with `:` must all hold, groups separated by `,` are alternatives:
@@ -358,12 +446,40 @@ class Kennel<T> where T is of Animal {
 }
 var k = new Kennel<Dog>()       // fine
 // new Kennel<int>()            // error E4013: int is not an Animal
-print(k is of Kennel)
+print(k is generic Kennel)   // True (`k is of Kennel<Dog>` tests the type argument too)
 ```
 
-- `where T is of Name` - `T` is the class/interface `Name` or derives from it.
+- `where T is of Name` - `T` is the class/interface `Name` or derives from it. A whole type can stand there: `is of IEnumerable<int>`, `is of int[]`,
+  another type parameter (`class Pair<A, B> where B is of A`). `is of float` takes every width and unit of a `float`, but no `int`.
+  For a generic type with whatever type arguments write `generic`: `where T is of generic IEnumerable` takes every list, array and string.
 - `where T is in "mm"` - `T` is a unit of the same dimension as `mm`.
 - `where T is of float : is in "mm"` - both; `where T is of Dog, is of Cat` - one of them.
+
+The conditions are checked at `new`, at a base (`class Dogs : Kennel<Dog>`), at the call of a generic method and wherever a type is declared
+(`Kennel<string> k`, a parameter, a return type, `x!Kennel<string>`, `List<Kennel<string>>` - all `E4013`). A type parameter counts as what its own
+conditions say: `new Kennel<U>()` needs a `where U is of Animal` in the class or method around it.
+
+A method can ask something of the `T` of its class, so the class takes every type and only the method does not:
+
+```fire
+class Bag<T> {
+    T items[]
+    public float Total() where T is of float { ... }    // bag.Total() on a Bag<string> is E4013
+}
+```
+
+The same goes for `class extends List<T>` and `class extends T[]`.
+
+A value of type `any` needs a cast to go into a parameter with a condition - otherwise the compiler warns (`TC002`, an error with `#strict`):
+
+```fire
+public static undefined Feed<T>(T x) where T is of Animal { ... }
+any a = new Dog()
+Feeder.Feed(a!Animal)       // Feeder.Feed(a): TC002
+```
+
+What the compiler cannot know, a call on an `any` receiver above all, is checked when the method is called: `names.Total()` with `any names = ["Ann"]` and
+`where T is of float` throws an `ArgumentException` ("'Total' asks 'where T is of float' - here 'T' is 'string'.").
 
 In the code of a generic class or method, `T is of Name` asks the same at run time - about the type argument that runs, not about a value:
 

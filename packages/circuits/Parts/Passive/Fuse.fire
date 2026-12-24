@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A fuse: the heat i^2 t of its current builds up (and goes away within 3 seconds); when it reaches `i2t` (A^2 s) the fuse blows and stays
     /// open (1 GOhm) until Repair. Falstad's fuse.</summary>
     class Fuse : StateResistor {
-        construct(float resistance : any = 0.0613, float i2t = 6.73) : base("F", 8, Circuits.Units.Ohms(resistance), i2t, 0.0, 0.0) {
+        construct(defined float resistance : any = 0.0613, defined float i2t = 6.73) : base("F", 8, Circuits.Units.Ohms(resistance), i2t, 0.0, 0.0) {
             if (i2t <= 0.0) { throw new ArgumentException("A fuse needs an i2t above zero.") }
         }
 

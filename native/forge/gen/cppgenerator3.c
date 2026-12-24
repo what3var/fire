@@ -694,7 +694,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             && code.p[k + 2].op == OP_StoreLocal && code.p[k + 2].a[0] == 0 && code.p[k + 2].a[1] == code.p[k].a[1] && !fgIMapTry(f->guardAddr, code.p[k].a[1], NULL))) continue;
         for (m = 0; m < k; m++) {
             int op = code.p[m].op;
-            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs)) { prefix = false; break; }
+            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs || op == OP_ClaimToScope)) { prefix = false; break; }
         }
         if (prefix) fgIMapPut(g->c, f->guardAddr, code.p[k].a[1], FC_IVAL(code.p[k + 2].addr));
     }
@@ -1757,7 +1757,7 @@ static bool IsLoopJump(int op) {
 }
 static bool SelfNeutral(int op) {
     return op == OP_LoadConst || op == OP_LoadLocal || op == OP_LoadThis || op == OP_LoadGlobal || op == OP_Pop || op == OP_Dup || op == OP_StoreLocal || op == OP_StoreLocalPop
-        || op == OP_DeclareLocal || op == OP_ClaimToScope || op == OP_CopyArgs || op == OP_GuardTop || op == OP_GuardLocal || op == OP_GuardLocalType;
+        || op == OP_DeclareLocal || op == OP_ClaimToScope || op == OP_CopyArgs || op == OP_GuardTop || op == OP_GuardLocal || op == OP_GuardLocalType || op == OP_CheckWhere;
 }
 static bool fgPlainAt(const int* types, int k) { return k >= 0 && k < 64 && types[k] != TypeUnknown && IsPlainType(types[k]); }
 static bool fgArrayAt(const int* types, int k) { return k >= 0 && k < 64 && (types[k] & TypeNone) == 0 && (BaseKindOfType(types[k]) == KindArr || BaseKindOfType(types[k]) == KindBuf); }
@@ -1841,6 +1841,7 @@ static int RunsFireCode(const FgInstr* ins) {
         case OP_CallMethod: return ins->a[1] + 1;
         case OP_CallProtoWithThis: return ins->a[1] + 1;
         case OP_Call: return ins->a[0];
+        case OP_FirstValue: return 0;
         case OP_NewObject: return ins->a[1];
         case OP_NewObjectOwned: return ins->a[1] + 1;
         case OP_CallNative: case OP_CallExtern: return ins->a[1];

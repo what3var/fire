@@ -232,7 +232,13 @@ static int fire_fs_removeTree(const char* path, FireFsStatus* st) {
 
 static int fire_fs_removeDir(const char* path, int recursive, FireFsStatus* st) {
     int isDir = 0;
+    struct stat own;
     if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    /* A symbolic link to a directory: the link is removed, never what it points to (a recursive delete through the link would empty the target). */
+    if (lstat(path, &own) == 0 && S_ISLNK(own.st_mode)) {
+        if (unlink(path) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+        return 1;
+    }
     if (recursive) return fire_fs_removeTree(path, st);
     if (rmdir(path) != 0) {
         if (errno == ENOTEMPTY || errno == EEXIST) return fire_fs_fail(st, FIRE_FS_E_OTHER, "The directory '%s' is not empty.", path);

@@ -6,7 +6,7 @@
  *   - the interrupt handler is in IRAM and notes the cycle counter, not a clock call in the flash: pollEdge turns it into microseconds - an edge that is
  *     polled more than 53 s (at 80 MHz) after it happened has a wrong time.
  * Edges are caught by an interrupt handler that notes the level in a small queue per pin; `fire_gpio_pollEdge` takes the next one (the fire code is never
- * called from the interrupt). (Compiled against the SDK, not tried on a board yet.) The interface is the one of fire_gpio_c.h. */
+ * called from the interrupt). (Outputs have worked on a board; inputs and edges are not tried yet.) The interface is the one of fire_gpio_c.h. */
 #ifndef FIRE_GPIO_ESP8266_H
 #define FIRE_GPIO_ESP8266_H
 
@@ -16,15 +16,22 @@
 #include <esp_clk.h>
 #include <esp_err.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
 
 #include "fire_gpio_c.h"
 
 #define FIRE_GPIO_QUEUE 16
 
+/* The software PWM (its state is made with the first PWM line, below): NULL while there is none. */
+struct FireGpioPwmState;
+static struct FireGpioPwmState* g_gpioPwmState = NULL;
+
 struct FireGpioLine {
     int number;
     int direction;
     int handler;
+    struct FireGpioPwm* pwm;   /* a PWM line (NULL: none) */
+    int keepLow;               /* it was one: closed it stays an output that is low - a heater or a motor must not hang on a floating pin */
     /* written by the interrupt handler (the only producer), read by pollEdge (the only consumer) */
     volatile uint8_t events[FIRE_GPIO_QUEUE];
     volatile uint32_t cycles[FIRE_GPIO_QUEUE];   /* the cycle counter when the edge came */
@@ -64,6 +71,15 @@ static void IRAM_ATTR fire_gpio_edgeHandler(void* arg) {
     l->head = next;
 }
 
+/* gpio_set_level of the SDK reads the register it sets a bit in and writes it back: with the edges of the PWM in between (from an interrupt) that could undo one of
+ * them. Without PWM it is the plain call. */
+static void fire_gpio_setLevel(gpio_num_t pin, uint32_t level) {
+    if (g_gpioPwmState == NULL) { gpio_set_level(pin, level); return; }
+    portENTER_CRITICAL();
+    gpio_set_level(pin, level);
+    portEXIT_CRITICAL();
+}
+
 static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edge, int value, FireGpioStatus* st) {
     gpio_num_t pin;
     gpio_config_t cfg;
@@ -82,11 +98,12 @@ static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edg
     cfg.pull_up_en = pull == 1 ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE;
     cfg.pull_down_en = pull == 2 ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE;
     cfg.intr_type = edge == 0 ? GPIO_INTR_DISABLE : edge == 1 ? GPIO_INTR_POSEDGE : edge == 2 ? GPIO_INTR_NEGEDGE : GPIO_INTR_ANYEDGE;
-    if (direction == 1) gpio_set_level(pin, value ? 1 : 0);
+    if (direction == 1) fire_gpio_setLevel(pin, value ? 1 : 0);
     err = gpio_config(&cfg);
     if (err != ESP_OK) return fire_gpio_fail(st, FIRE_GPIO_E_OTHER, "gpio_config: %s", esp_err_to_name(err));
-    if (direction == 1) gpio_set_level(pin, value ? 1 : 0);
+    if (direction == 1) fire_gpio_setLevel(pin, value ? 1 : 0);
     l->direction = direction;
+    l->keepLow = 0;
     l->head = l->tail = 0;
     if (edge != 0) {
         static int installed = 0;
@@ -109,7 +126,7 @@ static int fire_gpio_read(FireGpioLine* l, int* value, FireGpioStatus* st) {
 
 static int fire_gpio_write(FireGpioLine* l, int value, FireGpioStatus* st) {
     if (l->direction != 1) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "The pin is an input.");
-    gpio_set_level((gpio_num_t)l->number, value ? 1 : 0);
+    fire_gpio_setLevel((gpio_num_t)l->number, value ? 1 : 0);
     return fire_gpio_success(st);
 }
 
@@ -130,7 +147,7 @@ static int fire_gpio_pollEdge(FireGpioLine* l, int* event, int64_t* micros, Fire
 static void fire_gpio_closeLine(FireGpioLine* l) {
     if (!l) return;
     if (l->handler) gpio_isr_handler_remove((gpio_num_t)l->number);
-    {   /* (no gpio_reset_pin in this SDK: the pin is an input without pull again) */
+    if (!l->keepLow) {   /* (no gpio_reset_pin in this SDK: the pin is an input without pull again) */
         gpio_config_t cfg;
         memset(&cfg, 0, sizeof cfg);
         cfg.pin_bit_mask = 1UL << l->number;
@@ -138,6 +155,125 @@ static void fire_gpio_closeLine(FireGpioLine* l) {
         gpio_config(&cfg);
     }
     free(l);
+}
+
+/* ---- the software PWM ----
+ * One hardware timer, FRC1, counts down to the next edge; its interrupt sets the lines (fire_gpio_pwm.h says which) and starts it for the edge after that. Is FRC1
+ * free? In ESP8266_RTOS_SDK v3.4 only its own driver (components/esp8266/driver/hw_timer.c) touches it, and only the infrared transmitter (ir_tx.c) uses that:
+ * the tick of FreeRTOS is the cycle counter's compare interrupt (port.c), esp_timer is made of FreeRTOS timers, the SDK's pwm.c uses the timer of the WiFi clock
+ * (WDEV TSF0), and the closed libraries (libpp, libphy, libcore, libnet80211) do not contain its address, only that of FRC2. hw_timer_init says so when somebody has it.
+ * The time is what FreeRTOS counts: the cycles up to the last tick (g_esp_os_cpu_clk) and the cycle counter, which the tick sets back to 0.
+ * What the interrupt runs is in IRAM and its data in DRAM: hw_timer's own handler is, too. It needs no PWM library function and no other of the SDK - hw_timer_alarm_us
+ * is in the flash, so the registers are written here. A program without PWM has none of this (its natives are not linked) but the pointer above.
+ * (Compiled against the headers of the SDK, not tried on a board yet.) */
+#include <driver/hw_timer.h>
+#include <esp8266/eagle_soc.h>
+#include <esp8266/gpio_struct.h>
+#include <esp8266/timer_struct.h>
+
+#define FIRE_GPIO_PWM_CODE IRAM_ATTR
+#define FIRE_GPIO_PWM_LEVEL(p) fire_gpio_pwmLevel((uint32_t)((FireGpioLine*)(p)->line)->number, (p)->level)
+static void IRAM_ATTR fire_gpio_pwmLevel(uint32_t pin, uint32_t level) {
+    if (pin == 16) { if (level) SET_PERI_REG_MASK(RTC_GPIO_OUT, 0x1); else CLEAR_PERI_REG_MASK(RTC_GPIO_OUT, 0x1); }
+    else if (level) GPIO.out_w1ts = 1UL << pin;
+    else GPIO.out_w1tc = 1UL << pin;
+}
+#include "fire_gpio_pwm.h"
+
+#define FIRE_GPIO_PWM_MAX 5000            /* Hz */
+#define FIRE_GPIO_PWM_FRC1_ON 0x84        /* FRC1: on, 80 MHz / 16 = 5 MHz, once, edge interrupt */
+
+typedef struct FireGpioPwmState {
+    FireGpioPwmList list;
+    int lines;
+    uint32_t mhz;        /* cycles in a microsecond (80 or 160) */
+    uint32_t shift;      /* cycles >> shift: ticks of FRC1 */
+} FireGpioPwmState;
+
+extern uint64_t g_esp_os_cpu_clk;   /* (port.c of FreeRTOS; its header declares it only for the run time statistics) */
+/* (interrupts are off) */
+static int64_t IRAM_ATTR fire_gpio_pwmClock(void) { return (int64_t)(g_esp_os_cpu_clk + soc_get_ccount()); }
+
+/* Starts FRC1 for the next edge (off when there is none). */
+static void IRAM_ATTR fire_gpio_pwmArm(FireGpioPwmState* s) {
+    uint32_t ticks = 100;   /* the edges come faster than they can be made: 20 us for the rest of the program */
+    frc1.ctrl.val = 0;
+    if (s->list.first == NULL) return;
+    {
+        int64_t wait = s->list.first->due - fire_gpio_pwmClock();
+        if (wait > 0) {
+            ticks = (uint32_t)wait >> s->shift;   /* (at most two periods of 1 s: 32 bits are enough) */
+            if (ticks < 10) ticks = 10;
+            if (ticks > 0x7FFFFF) ticks = 0x7FFFFF;
+        }
+    }
+    frc1.load.val = ticks;
+    frc1.ctrl.val = FIRE_GPIO_PWM_FRC1_ON;
+}
+static void IRAM_ATTR fire_gpio_pwmTick(void* arg) {
+    FireGpioPwmState* s = (FireGpioPwmState*)arg;
+    int64_t begin = fire_gpio_pwmClock(), now = begin;
+    uint32_t us = s->mhz, near = (us << 2) + us;   /* 5 us: an edge that near is waited for */
+    uint32_t longest = near << 3;                  /* 40 us: the interrupt ends whatever is due */
+    for (;;) {
+        fire_gpio_pwmRun(&s->list, now);
+        if (s->list.first == NULL) break;
+        now = fire_gpio_pwmClock();
+        if (s->list.first->due - now > (int64_t)near || now - begin > (int64_t)longest) break;
+    }
+    fire_gpio_pwmArm(s);
+}
+
+static double fire_gpio_pwmMax(void) { return FIRE_GPIO_PWM_MAX; }
+
+static int fire_gpio_pwmStart(FireGpioLine* l, double hz, FireGpioStatus* st) {
+    FireGpioPwm* p = (FireGpioPwm*)calloc(1, sizeof(FireGpioPwm));
+    if (p == NULL) return fire_gpio_fail(st, FIRE_GPIO_E_OTHER, "Out of memory.");
+    if (g_gpioPwmState == NULL) {
+        FireGpioPwmState* s = (FireGpioPwmState*)calloc(1, sizeof(FireGpioPwmState));
+        if (s == NULL) { free(p); return fire_gpio_fail(st, FIRE_GPIO_E_OTHER, "Out of memory."); }
+        s->mhz = (uint32_t)(esp_clk_cpu_freq() / 1000000);
+        s->shift = s->mhz > 80 ? 5 : 4;
+        if (hw_timer_init(fire_gpio_pwmTick, s) != ESP_OK) {
+            free(s);
+            free(p);
+            return fire_gpio_fail(st, FIRE_GPIO_E_BUSY, "The PWM needs the hardware timer FRC1, which is in use already.");
+        }
+        g_gpioPwmState = s;
+    }
+    p->line = l;
+    p->phase = fire_gpio_pwmNextPhase(&g_gpioPwmState->list.phase);
+    p->period = fire_gpio_pwmPeriod(g_gpioPwmState->mhz * 1000000.0, hz);
+    g_gpioPwmState->lines++;
+    l->pwm = p;
+    l->keepLow = 1;
+    return fire_gpio_success(st);
+}
+
+static void fire_gpio_pwmSet(FireGpioLine* l, double hz, double duty) {
+    uint32_t period = fire_gpio_pwmPeriod(g_gpioPwmState->mhz * 1000000.0, hz), high = fire_gpio_pwmHigh(period, duty);
+    const FireGpioPwm* first;
+    portENTER_CRITICAL();
+    first = g_gpioPwmState->list.first;
+    fire_gpio_pwmListPut(&g_gpioPwmState->list, l->pwm, period, high, fire_gpio_pwmClock());
+    if (g_gpioPwmState->list.first != first) fire_gpio_pwmArm(g_gpioPwmState);
+    portEXIT_CRITICAL();
+}
+
+static void fire_gpio_pwmStop(FireGpioLine* l) {
+    FireGpioPwmState* s = g_gpioPwmState;
+    if (l->pwm == NULL) return;
+    portENTER_CRITICAL();
+    fire_gpio_pwmListRemove(&s->list, l->pwm);
+    fire_gpio_pwmArm(s);
+    portEXIT_CRITICAL();
+    free(l->pwm);
+    l->pwm = NULL;
+    if (--s->lines == 0) {
+        hw_timer_deinit();
+        g_gpioPwmState = NULL;
+        free(s);
+    }
 }
 
 #endif

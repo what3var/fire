@@ -211,10 +211,10 @@ namespace Net {
         }
 
         /// <summary>The next value (waits; at most `limit`: then the TimeoutException) - undefined when the other side closed and everything was received.</summary>
-        public T Receive(any limit = undefined) { return this.Inbox.Receive(limit) }
+        public undefined T Receive(any limit = undefined) { return this.Inbox.Receive(limit) }
 
         /// <summary>The next value if one is there, else undefined (does not wait).</summary>
-        public T TryReceive() { return this.Inbox.TryReceive() }
+        public undefined T TryReceive() { return this.Inbox.TryReceive() }
 
         /// <summary>Ends this side's direction: the other side receives what was sent, then undefined.</summary>
         public undefined Close() {

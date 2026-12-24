@@ -4,17 +4,17 @@
 namespace SparkApp {
     // The undo history of a document (Spark.IUndoStack): steps in order, the current position, the position of the last save, groups.
     class UndoStack : Spark.IUndoStack {
-        List steps
+        generic List steps
         // steps[0 .. position - 1] are done
         defined int position = 0
         defined int saved = 0
         // the open group (nested groups are one): it collects its steps into one GroupStep
         GroupStep group
         defined int depth = 0
-        public lambda OnChange
+        public undefined lambda OnChange
 
         construct() {
-            this.steps = new List(Owns.Values)
+            this.steps = new List<any>(Owns.Values)
         }
 
         public undefined Push(Spark.IUndoStep step) {
@@ -86,11 +86,11 @@ namespace SparkApp {
     // Several steps as one (BeginGroup .. EndGroup).
     class GroupStep : Spark.IUndoStep {
         string title
-        public List Steps
+        public generic List Steps
 
         construct(string title) {
             this.title = title
-            this.Steps = new List(Owns.Values)
+            this.Steps = new List<any>(Owns.Values)
         }
 
         public string Title { get { return this.title } }
@@ -120,7 +120,7 @@ namespace SparkApp {
         UndoStack undo
         // the handlers of Watch: ids and lambdas
         List<int> watchIds
-        List<lambda<string>> watchers
+        List<any lambda<string>> watchers
         defined int nextWatch = 1
         // the editor's own undo says whether the content is at the saved state (a text editor with its own history); -1: the document's stack decides
         defined int savedVersion = 0
@@ -134,7 +134,7 @@ namespace SparkApp {
             this.undo = new UndoStack()
             this.undo.OnChange = func () on this => { this.UndoChanged() }
             this.watchIds = new List<int>()
-            this.watchers = new List<lambda<string>>(Owns.Values)
+            this.watchers = new List<any lambda<string>>(Owns.Values)
         }
 
         // A document of a file on the disk (text unless the name says it is a picture or other bytes).
@@ -268,7 +268,7 @@ namespace SparkApp {
             this.Tell("path")
         }
 
-        public defined int Watch(lambda<string> handler) {
+        public defined int Watch(any lambda<string> handler) {
             var id = this.nextWatch
             this.nextWatch = this.nextWatch + 1
             this.watchIds.Add(id)

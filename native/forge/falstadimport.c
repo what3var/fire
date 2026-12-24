@@ -1,4 +1,4 @@
-/* native/forge/falstadimport.c - port of src/fire.UI.Markup/FalstadImport.cs (commit 7a594769): a circuit of Paul Falstad's simulator (the
+/* native/forge/falstadimport.c - port of the former src/fire.UI.Markup/FalstadImport.cs (commit 7a594769): a circuit of Paul Falstad's simulator (the
  * text of File > Export As Text, or the XML format of the newer simulator, `<cir>`, read with xml.c) as a `.biscuit` schematic. The grid of the
  * schematic is 8 pixels of Falstad's; elements the package `circuits` does not have are left out and named in the warnings. The exceptions
  * C# catches while it reads an element (FormatException, IndexOutOfRangeException, OverflowException) are FC_ERR_INTERNAL thrown and caught here. */

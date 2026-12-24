@@ -1,4 +1,5 @@
 #import "ui"
+#import "ui.docking"
 #import "spark.api"
 #import "spark.services"
 #import "filesystem"
@@ -45,7 +46,7 @@ namespace SparkApp {
         // the last row reads the next page when it is chosen
         public bool More = false
         // OnMenu(index, holder): the commands of the right click on the commit `index`
-        public lambda<int, UI.MenuItem> OnMenu
+        public undefined lambda<int, UI.MenuItem> OnMenu
 
         construct() : base(0, 0, -1, -1) {
             this.Commits = new List<Spark.Services.GitCommit>(Owns.Values)
@@ -191,6 +192,13 @@ namespace SparkApp {
         public UI.TextBox FilterAuthor
         public UI.TextBox FilterPath
         public UI.Label Info
+        // the toolbar and its commands (symbols; Fetch and Stash with their text)
+        public UI.Docking.ToolStrip Strip
+        public UI.Docking.ToolStripButton FetchTool
+        public UI.Docking.ToolStripButton PullTool
+        public UI.Docking.ToolStripButton PushTool
+        public UI.Docking.ToolStripButton StashTool
+        public UI.Docking.ToolStripButton RefreshTool
         public UI.Label Notice
         public UI.DockPanel Banner
         public UI.Label BannerText
@@ -254,24 +262,29 @@ namespace SparkApp {
             this.Layout = new Spark.Services.GitGraphLayout()
             var page = new UI.DockPanel(0, 0, -1, 654)
 
-            // the toolbar: the commands of the servers, and the filter
-            var bar = new UI.StackPanel(0, 0, -1, 30, true, 6, 0)
+            // the toolbar (a tool strip with symbols, as the Git panel has it - the same symbols for the same commands): the commands of the servers, the
+            // stash and reading again, then the filter. A text stands next to the symbol only where the symbol alone does not say it (Fetch next to Pull:
+            // two arrows down) or the command is rare (Stash); every tool has a tooltip, and what does not fit goes into the strip's overflow menu.
+            var bar = new UI.Docking.ToolStrip("")
+            bar.ShowGrip = false
             bar.Dock = UI.Dock.Top
-            bar.Add(this.ToolButton("fetch", func () on this => { this.Bench.GitWindow.Fetch() }))
-            bar.Add(this.ToolButton("pull", func () on this => { this.Bench.GitWindow.Pull() }))
-            bar.Add(this.ToolButton("push", func () on this => { this.Bench.GitWindow.Push() }))
-            bar.Add(this.ToolButton("stash", func () on this => { this.Command("stash", "", "") }))
-            bar.Add(this.ToolButton("refresh", func () on this => { this.Reload() }))
+            this.Strip = bar
+            this.FetchTool = this.Tool("fetch", "Download", true, func () on this => { this.Bench.GitWindow.Fetch() })
+            this.PullTool = this.Tool("pull", "Down", false, func () on this => { this.Bench.GitWindow.Pull() })
+            this.PushTool = this.Tool("push", "Up", false, func () on this => { this.Bench.GitWindow.Push() })
+            bar.AddSeparator()
+            this.StashTool = this.Tool("stash", "Package", true, func () on this => { this.Command("stash", "", "") })
+            this.RefreshTool = this.Tool("refresh", "Refresh", false, func () on this => { this.Reload() })
+            bar.AddSeparator()
             this.FilterText = this.FilterBox("text", 190)
             this.FilterAuthor = this.FilterBox("author", 120)
             this.FilterPath = this.FilterBox("path", 170)
             bar.Add(this.FilterText)
             bar.Add(this.FilterAuthor)
             bar.Add(this.FilterPath)
-            this.Info = new UI.Label("")
-            this.Info.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
-            this.Info.VerticalAlign = UI.VAlign.Center
-            bar.Add(this.Info)
+            var info = bar.AddLabel("", true)
+            info.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Info = info
             page.Add(bar)
 
             // the banner of an operation that is not finished
@@ -359,15 +372,20 @@ namespace SparkApp {
 
         static string T(string key) { return I18n.Text("spark", key) }
 
-        UI.Button ToolButton(string id, lambda action) {
-            var b = new UI.Button(SparkApp.GitRepositoryDialog.T("git.repo.tool." + id), 0, 0, 96, 28)
-            b.ToolTip = SparkApp.GitRepositoryDialog.T("git.repo.tool." + id + ".tip")
+        // A tool of the strip: the symbol `icon` (SparkApp.Icons), the text next to it only with `labelled` (it is the name in the overflow menu and what
+        // the button shows without the font of the symbols), the tooltip with the name first (a symbol alone has no name to read).
+        UI.Docking.ToolStripButton Tool(string id, string icon, bool labelled, undefined lambda action) {
+            var name = SparkApp.GitRepositoryDialog.T("git.repo.tool." + id)
+            var b = this.Strip.AddButton(name, undefined, SparkApp.Icons.Named(icon))
             b.OnClick = take action
+            b.ShowText = labelled || b.Icon == undefined
+            var plain = name.EndsWith("...") ? name.Substring(0, name.Length - 3) : name
+            b.ToolTip = plain + ": " + SparkApp.GitRepositoryDialog.T("git.repo.tool." + id + ".tip")
             return b
         }
 
         UI.TextBox FilterBox(string id, defined int width) {
-            var box = new UI.TextBox("", 0, 0, width, 28)
+            var box = new UI.Docking.ToolStripTextBox("", width)
             box.Hint = SparkApp.GitRepositoryDialog.T("git.repo.filter." + id)
             box.ToolTip = SparkApp.GitRepositoryDialog.T("git.repo.filter." + id + ".tip")
             return box
@@ -474,7 +492,7 @@ namespace SparkApp {
 
         // The rows of the list from the commits (the one that was shown stays chosen, else the commit you are on).
         undefined FillLog(string keep) {
-            var texts = new List()
+            var texts = new List<any>()
             foreach (c in this.Log.Commits) { texts.Add(c.Subject) }
             if (this.HasMore) { texts.Add("") }
             this.Log.SetItems(texts)
@@ -605,7 +623,7 @@ namespace SparkApp {
             this.Refs.Invalidate()
         }
 
-        undefined ReselectRef(List nodes, string key) {
+        undefined ReselectRef(generic List nodes, string key) {
             foreach (n in nodes) {
                 var v = n.Value
                 if (v is of RepoRef) {
@@ -663,7 +681,7 @@ namespace SparkApp {
             this.Details.Text = ""
             this.DiffText.Text = ""
             this.FilePaths.Clear()
-            this.Files.SetItems(new List())
+            this.Files.SetItems(new List<any>())
             this.Git.Describe(id)
             this.Git.CommitFiles(id)
         }
@@ -676,7 +694,7 @@ namespace SparkApp {
 
         undefined ReadFiles(Spark.Services.GitResult r) {
             this.FilePaths.Clear()
-            var texts = new List()
+            var texts = new List<any>()
             if (r.Ok) {
                 foreach (f in r.Files) {
                     this.FilePaths.Add(f.Path)
@@ -923,7 +941,7 @@ namespace SparkApp {
         // ---- the menus ----
 
         // A row of a menu: its text and hint from the texts of the view (`git.repo.cmd.<key>`, `.tip`), with the name and the branch in them.
-        UI.MenuItem Row(string key, string name, lambda action) {
+        UI.MenuItem Row(string key, string name, undefined lambda action) {
             var cur = this.CurrentName()
             var item = new UI.MenuItem(I18n.Format("spark", "git.repo.cmd." + key, "name", name, "branch", cur), action)
             item.ToolTip = I18n.Format("spark", "git.repo.cmd." + key + ".tip", "name", name, "branch", cur)

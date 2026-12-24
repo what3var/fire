@@ -19,7 +19,7 @@ server.Run()                                                       // or ServeOn
 | `Http.Client` | `Get(url)`, `Head`, `Delete`, `Post(url, body, contentType = undefined)`, `Put`, `Request(method, url, body, headers)`; a body is a text (UTF-8) or a byte buffer; `headers` an `Http.Headers` or undefined. Settings: `Timeout` (ms, connect and every read; 30000), `FollowRedirects` (true), `maxRedirects` (5), `MaxBodyBytes` (16 MiB), `UserAgent`, `Headers` (sent with every request). Redirects 301/302/303 become a GET without body, 307/308 keep method and body. Sends `Connection: close`. Understands `Content-Length`, chunked bodies (trailer fields in `response.Trailers`) and bodies that end with the connection; sends no `Accept-Encoding`, so bodies come uncompressed. `Send(method, url, body, headers)` streams the body instead of reading it (below), `GetFile(url, path, headers)` writes it into a file. |
 | `Http.Response` | `Status`, `Reason`, `Headers`, `Body` (bytes), `Url` (the final URL), `Ok` (2xx), `Length`, `Text()` (UTF-8), `Header(name)`; of `Send`: `Stream` (the body as it arrives), `SaveTo(path)`, `ReadBody()`, `Close()`; for routes: `FromText(text, status = 200, contentType)`, `FromHtml`, `FromJson`, `Error(status, message)`, `Redirect(location, status = 302)` and `new Http.Response(status, body)` |
 | `Http.Request` (server side) | `Method`, `Target`, `Path` (percent decoded), `Version`, `Headers`, `Body`, `RemoteHost`, `Query(name, fallback)` (percent decoded, `+` is a space), `Text()`, `Header(name)` |
-| `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, lambda)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(lambda)` (default 404), `OnError(lambda)` (a route's lambda threw: the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; `readTimeout` (10 s) and `maxBodyBytes` (1 MiB) |
+| `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, lambda)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(lambda)` (default 404), `OnError(lambda<Exception>)` (a route's lambda threw: the handler gets the exception, `server.OnError((Exception e) => ...)`; the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; `readTimeout` (10 s) and `maxBodyBytes` (1 MiB) |
 | `Http.Headers` | `Get(name)` (not case sensitive), `Set`, `Add`, `Has`, `Remove`, `Count`; `Set`/`Add` return the headers |
 | `Http.Url` | `Parse(text)` (http and https, IPv6 in brackets), `Scheme`, `Host`, `Port`, `Path`, `Resolve(reference)` (RFC 3986 section 5.2: absolute, `//host/...`, `/path`, relative with `./` and `../`, `?query`, `#fragment`; the dot segments are removed - `Http.Url.Parse("http://a/b/c/d;p?q").Resolve("../../g")` is `http://a/g`), `RemoveDotSegments(path)` |
 | `Http.Uri` | `Encode(text)`, `Decode(text, plus = false)` (UTF-8 percent encoding) |
@@ -239,8 +239,8 @@ Methods and properties of classes marked `[Remote]` are called over HTTP with JS
 [Lifetime "session"]                         // one instance per session (Http.Sessions before Http.Rpc); "request" (default), "single"
 [Timeout 600]                                // seconds without a call until the instance ends (default 300)
 class Cart {
-    List items
-    construct() { this.items = new List() }
+    generic List items
+    construct() { this.items = new List<any>() }
     [Remote] int Put(string name) { this.items.Add(name); return this.items.Count }
     [Remote] List Items() { return this.items }
 }
@@ -349,7 +349,7 @@ server.Run()
   `browser.Call`, a `TimeoutException` of a waiting `browser.Call` - ends **that circuit only**: its WebSocket is closed with **4500** ("page error" -
   the text of the exception stays on the server), the directory forgets it (a new socket for its id gets 4404), its thread ends and with it the page,
   its UI root, window and framebuffer. The other pages, the session and the server go on; the script of the page shows a bar "This page ended with an
-  error. Reload" (nothing reconnects). `pages.OnError(func (any error) => ...)` gets every such error as an `Http.PageError`: `Page` (the class),
+  error. Reload" (nothing reconnects). `pages.OnError(func (Http.PageError error) => ...)` gets every such error as an `Http.PageError` (the handler is a `lambda<Http.PageError>`): `Page` (the class),
   `Path`, `Circuit` and `Session` (their ids), `Phase`, `Type` (the class of the exception) and `Message` - texts, the exception object stays in the
   thread that ended. The handler is handed over to a thread of its own and runs there, one error after the other, never on the thread of a page or a
   connection (bound with `on` to an object it runs where the object lives; set it before the server runs; a handler that throws is a line on standard
@@ -357,7 +357,7 @@ server.Run()
   `Http.Pages: page 'HelloPage' (/hello), circuit <id>: a handler of the page threw Boom: bang`.
   ```fire
   var pages = new Http.Pages("My site")
-  pages.OnError(func (any error) => { print(error.Phase + " " + error.Page + " " + error.Type + ": " + error.Message) })
+  pages.OnError(func (Http.PageError error) => { print(error.Phase + " " + error.Page + " " + error.Type + ": " + error.Message) })
   ```
   The phases: `"event"` - what is described above. `"start"` - the constructor of the page threw: there is no circuit, the request that asked for the
   page gets the exception (a 500, like every exception of a router) and OnError hears of it. `"html"` - the first HTML could not be made: the circuit

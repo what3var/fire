@@ -14,7 +14,23 @@
     "color": "Kolor",
     "zoom": "Powiększenie",
     "grid": "Siatka",
-    "grid.tip": "Pokaż siatkę pikseli"
+    "grid.tip": "Pokaż siatkę pikseli",
+    "line": "Linia",
+    "rectangle": "Prostokąt",
+    "filled": "Wypełniony prostokąt",
+    "size": "Rozmiar",
+    "size.tip": "Zmień rozmiar obrazu",
+    "palette": "Paleta",
+    "palette.tip": "Kolory palety (256, jeden przezroczysty) zamiast pełnego koloru"
   },
-  "status": "{width} × {height} pikseli, powiększenie {zoom}×"
+  "status": "{width} × {height} pikseli, powiększenie {zoom}×",
+  "kind": {
+    "palette": "kolory palety",
+    "truecolor": "pełny kolor"
+  },
+  "size": {
+    "title": "Rozmiar obrazu",
+    "prompt": "Szerokość x wysokość w pikselach:",
+    "bad": "Rozmiar to szerokość x wysokość, każda od 1 do 4096 - na przykład 64 x 48."
+  }
 }

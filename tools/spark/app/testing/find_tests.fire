@@ -49,7 +49,7 @@ class FindUi {
     }
 
     public static undefined Click(UI.MenuItem row) {
-        lambda f = row.OnClick
+        any lambda f = row.OnClick
         f()
     }
 }
@@ -251,7 +251,7 @@ class FindTests {
         t.Code.SetCaret(t.Code.Text.Length)
         var root = w.UIRoot
         root.Dispatch([9, t.Code.Ax + t.Code.ActualWidth - 30, t.Code.Ay + 6])
-        List rows = t.Code.BuiltInMenu(root)
+        generic List rows = t.Code.BuiltInMenu(root)
         Testing.Assert.AreEqual(0, t.Code.CaretLine)
         var labels = new List<string>()
         foreach (r in rows) { labels.Add(r.Header) }

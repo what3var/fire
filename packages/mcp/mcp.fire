@@ -199,7 +199,7 @@ namespace Mcp {
         }
 
         // The data of the server-sent events in `text` (an event is lines "data: ..." up to an empty line).
-        public static undefined Events(string text, List into) {
+        public static undefined Events(string text, generic List into) {
             string data = ""
             foreach (raw in text.Split("\n")) {
                 string line = raw
@@ -334,7 +334,7 @@ namespace Mcp {
             var waited = 0
             while (true) {
                 for (var i = this.waiting.Count - 1; i >= 0; i--) {
-                    string done = this.server.Collect(this.waiting[i])
+                    string done = this.server.Collect(this.waiting[i] ?? 0)
                     if (done != "") {
                         this.waiting.RemoveAt(i)
                         this.queue.Add(done)
@@ -647,7 +647,7 @@ namespace Mcp {
 
     // The answer of a tool of the server: Text("...") or Error("..."); a picture with Image.
     class Result {
-        List parts = new List()
+        List<string> parts = new List<string>()
         public bool IsError = false
         string Structured = ""
         // A result that comes later (Later): asked at every turn of the transport until it gives an Mcp.Result (undefined: not yet).
@@ -1033,7 +1033,7 @@ namespace Mcp {
             }
             if (method == "ping") { return "{}" }
             if (method == "tools/list") {
-                var items = new List()
+                var items = new List<string>()
                 foreach (x in this.tools) {
                     Mcp.ServerTool t = x
                     items.Add("{\"name\":" + Mcp.Rpc.Text(t.Name) + ",\"description\":" + Mcp.Rpc.Text(t.Description) + ",\"inputSchema\":" + t.Schema + "}")
@@ -1062,7 +1062,7 @@ namespace Mcp {
                 throw new Mcp.McpException("There is no tool '" + name + "'.", -32602)
             }
             if (method == "resources/list") {
-                var items = new List()
+                var items = new List<string>()
                 foreach (x in this.resources) {
                     Mcp.ServerResource r = x
                     items.Add("{\"uri\":" + Mcp.Rpc.Text(r.Uri) + ",\"name\":" + Mcp.Rpc.Text(r.Name) + ",\"description\":" + Mcp.Rpc.Text(r.Description) + ",\"mimeType\":" + Mcp.Rpc.Text(r.MimeType) + "}")
@@ -1093,10 +1093,10 @@ namespace Mcp {
                 return "{}"
             }
             if (method == "prompts/list") {
-                var items = new List()
+                var items = new List<string>()
                 foreach (x in this.prompts) {
                     Mcp.ServerPrompt pr = x
-                    var args = new List()
+                    var args = new List<string>()
                     foreach (a in pr.Arguments) { args.Add("{\"name\":" + Mcp.Rpc.Text(a) + ",\"required\":true}") }
                     items.Add("{\"name\":" + Mcp.Rpc.Text(pr.Name) + ",\"description\":" + Mcp.Rpc.Text(pr.Description) + ",\"arguments\":[" + ",".Join(args) + "]}")
                 }

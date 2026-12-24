@@ -1,0 +1,35 @@
+// SPEC 5.5.1: extensions of interfaces of the program: overloads, a private helper, a class with a method of the name, a condition on the type parameter of the interface
+#strict
+interface IShape { float Area() }
+interface INamed<T> { T Name() }
+interface IBoth : IShape, INamed<string> { }
+class extends IShape {
+    public defined bool Bigger(IShape o) { return this.Area() > o.Area() }
+    public string Info() { return $"area {this.Area()}" }
+    public string Info(int n) { return $"{this.Info()} #{n}" }
+}
+class extends INamed<K> {
+    public K Twice() where K is of string { return this.Name() + this.Name() }
+    public K Same() { return this.Name() }
+    public bool IsText() { return K is of string }
+    string hidden() { return "h" }
+    public string Shown() { return this.hidden() }
+}
+class Sq : IBoth {
+    float s
+    construct(float s) { this.s = s }
+    public float Area() { return this.s * this.s }
+    public string Name() { return "sq" }
+    public string Info() { return "own" }
+}
+class Num : INamed<int> { public int Name() { return 3 } }
+Sq a = new Sq(2.0)
+Sq b = new Sq(3.0)
+IShape sh = b
+IBoth bo = a
+INamed<int> n = new Num()
+print(b.Bigger(a)); print(sh.Bigger(a)); print(sh.Info()); print(sh.Info(2)); print(a.Info(1))
+print(bo.Twice()); print(a.Twice()); print(n.Same()); print(new Num().IsText()); print(bo.IsText()); print(a.Shown())
+any any1 = new Num()
+try { print(any1.Twice()) } catch (e) { print(e.Message) }
+//# name: class extends an interface of the program

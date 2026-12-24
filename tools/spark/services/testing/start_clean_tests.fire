@@ -1,0 +1,149 @@
+// The start project of a solution, which project Start runs from the active file, the order of Build Solution and what Clean removes - never a
+// source (docs/tools/spark.md, "The start project" and "Build, Build Solution and Clean"; docs/tools/projects.md). Ported from the C# test program
+// (fire.Testing/StartProjectTests.cs, commit 82101ed8): every check keeps its German title as the message. The C# spark read the solution itself
+// (Workspace); here forge plans it (`forge plan`: the start project and the build order are forge's), Spark.Services.StartTarget says what Start
+// runs and Spark.Services.ProjectClean cleans. Writing "startup" and removing a project are the Explorer's: app/testing/start_project_tests.fire.
+#import "testing"
+#import "filesystem"
+
+class StartCleanTests {
+    static string Write(string root, string rel, string text) {
+        var full = IO.Path.Combine(root, rel)
+        var dir = IO.Path.GetDirectoryName(full)
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        IO.File.WriteAllText(full, text)
+        return full.Replace("\\", "/")
+    }
+
+    // A solution: a library, two programs that reference it (App first in the file, Tool second), and a script in the solution folder that
+    // belongs to no project. An old solution file: no `startup`.
+    public static string Make() {
+        var root = FakeServe.Folder().Replace("\\", "/")
+        StartCleanTests.Write(root, "Lib/Lib.fireproj", "{ \"name\": \"Lib\", \"type\": \"library\" }")
+        StartCleanTests.Write(root, "Lib/lib.fire", "namespace Lib {\n    class G { public static string Hi() { return \"hi\" } }\n}\n")
+        StartCleanTests.Write(root, "App/App.fireproj", "{ \"name\": \"App\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
+        StartCleanTests.Write(root, "App/main.fire", "#import \"Lib\"\nprint(Lib.G.Hi())\n")
+        StartCleanTests.Write(root, "Tool/Tool.fireproj", "{ \"name\": \"Tool\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
+        StartCleanTests.Write(root, "Tool/main.fire", "print(\"tool\")\n")
+        StartCleanTests.Write(root, "Tool/testing/tool_test.fire", "#import \"testing\"\nclass ToolTests {\n    [Test \"t\"]\n    undefined T() { Testing.Assert.IsTrue(true) }\n}\n")
+        StartCleanTests.Write(root, "Tool/notes/overview.md", "# Tool\n")
+        StartCleanTests.Write(root, "scratch.fire", "print(\"alone\")\n")
+        StartCleanTests.Write(root, "README.md", "# the solution\n")
+        StartCleanTests.Write(root, "Demo.firesln", "{ \"format\": 1, \"name\": \"Demo\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tool/Tool.fireproj\"] }")
+        return root
+    }
+
+    static Spark.Services.SolutionPlan Plan(string file) {
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(file)
+        Testing.Assert.IsNotUndefined(plan, client.LastError)
+        return plan
+    }
+
+    [Test "the start project of a solution: without `startup` the first program, a saved one is read (also in another case), an unknown one falls back (5 checks)"]
+    undefined Startup() {
+        var root = StartCleanTests.Make()
+        var sln = root + "/Demo.firesln"
+        var plan = StartCleanTests.Plan(sln)
+        Testing.Assert.AreEqual("App", Spark.Services.StartTarget.StartupOf(plan), "ohne startup: das erste Programm der Mappe ist das Startprojekt")
+        Testing.Assert.AreEqual("App", plan.Startup, "ohne startup: das erste Programm der Mappe ist das Startprojekt")
+        Testing.Assert.IsFalse(IO.File.ReadAllText(sln).Contains("startup"), "ohne startup: die Datei bleibt beim Laden ohne startup")
+        StartCleanTests.Write(root, "Demo.firesln", "{ \"format\": 1, \"name\": \"Demo\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tool/Tool.fireproj\"], \"startup\": \"Tool\" }")
+        var saved = StartCleanTests.Plan(sln)
+        Testing.Assert.IsTrue(saved.Startup == "Tool" && saved.StartupProject.Name == "Tool", "gespeichertes Startprojekt wird wieder geladen")
+        var other = StartCleanTests.Plan(StartCleanTests.Write(root, "Case.firesln", "{ \"name\": \"Case\", \"projects\": [\"App/App.fireproj\", \"Tool/Tool.fireproj\"], \"startup\": \"tool\" }"))
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.StartupOf(other), "startup mit anderer Gross-/Kleinschreibung findet das Projekt")
+        var gone = StartCleanTests.Plan(StartCleanTests.Write(root, "Gone.firesln", "{ \"name\": \"Gone\", \"projects\": [\"Lib/Lib.fireproj\", \"App/App.fireproj\"], \"startup\": \"Removed\" }"))
+        Testing.Assert.AreEqual("App", Spark.Services.StartTarget.StartupOf(gone), "unbekanntes startup: zurueck auf das erste Programm")
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "which project Start runs from the active file: the start project from every file of the solution, a script of no project alone (12 checks)"]
+    undefined StartFrom() {
+        var root = StartCleanTests.Make()
+        var sln = StartCleanTests.Write(root, "Demo.firesln", "{ \"format\": 1, \"name\": \"Demo\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tool/Tool.fireproj\"], \"startup\": \"Tool\" }")
+        var ws = StartCleanTests.Plan(sln)
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, root + "/Tool/main.fire", true), "Start aus einer Datei des Startprojekts: das Startprojekt")
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, root + "/App/main.fire", true), "Start aus einer Datei eines anderen Programms der Mappe: das Startprojekt")
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, root + "/Lib/lib.fire", true), "Start aus einer Datei der Bibliothek: das Startprojekt")
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, root + "/Tool/testing/tool_test.fire", true), "Start aus einem Test des Projekts (testing/): das Startprojekt")
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, root + "/App/App.fireproj"), "Start aus einer Projektdatei: das Startprojekt")
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, sln), "Start aus der Mappendatei: das Startprojekt")
+        Testing.Assert.IsTrue(Spark.Services.StartTarget.ProjectFor(ws, root + "/Tool/notes/overview.md") == "Tool" && Spark.Services.StartTarget.ProjectFor(ws, root + "/README.md") == "Tool",
+            "Start aus einer Notiz oder einem anderen Dokument: das Startprojekt")
+        Testing.Assert.AreEqual("Tool", Spark.Services.StartTarget.ProjectFor(ws, undefined), "Start ohne Dokument: das Startprojekt")
+        Testing.Assert.IsTrue(Spark.Services.StartTarget.ProjectFor(ws, root + "/scratch.fire", true) == undefined && Spark.Services.StartTarget.ProjectFor(ws, root + "/scratch.fire") == undefined,
+            "ein Skript, das zu keinem Projekt gehoert, laeuft allein")
+        Testing.Assert.IsTrue(Spark.Services.StartTarget.ProjectFor(ws, undefined, true) == undefined, "ein ungespeichertes Skript laeuft allein")
+        var single = StartCleanTests.Plan(root + "/App/App.fireproj")
+        Testing.Assert.IsTrue(Spark.Services.StartTarget.ProjectFor(single, root + "/App/main.fire", true) == "App" && Spark.Services.StartTarget.ProjectFor(single, root + "/App/App.fireproj") == "App",
+            "ohne Mappe: das Projekt selbst")
+        Testing.Assert.IsTrue(Spark.Services.StartTarget.ProjectFor(undefined, root + "/App/main.fire", true) == undefined, "nichts offen: kein Projekt")
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "the order of Build Solution: a library before the programs that reference it, else the order of the solution; a circle of references does not hang (2 checks)"]
+    undefined BuildOrder() {
+        var root = StartCleanTests.Make()
+        var ws = StartCleanTests.Plan(root + "/Demo.firesln")
+        Testing.Assert.AreEqual("Lib,App,Tool", ",".Join(ws.BuildOrder), "Build Solution: die Bibliothek vor den Programmen, sonst die Reihenfolge der Mappe")
+        StartCleanTests.Write(root, "Cyc/A/A.fireproj", "{ \"name\": \"A\", \"type\": \"library\", \"references\": [ { \"project\": \"../B/B.fireproj\" } ] }")
+        StartCleanTests.Write(root, "Cyc/B/B.fireproj", "{ \"name\": \"B\", \"type\": \"library\", \"references\": [ { \"project\": \"../A/A.fireproj\" } ] }")
+        StartCleanTests.Write(root, "Cyc/C/C.fireproj", "{ \"name\": \"C\", \"type\": \"library\" }")
+        StartCleanTests.Write(root, "Cyc/P/P.fireproj", "{ \"name\": \"P\", \"references\": [ { \"project\": \"../A/A.fireproj\" }, { \"project\": \"../C/C.fireproj\" } ] }")
+        var cyc = StartCleanTests.Plan(StartCleanTests.Write(root, "Cyc/Cyc.firesln", "{ \"name\": \"Cyc\", \"projects\": [\"P/P.fireproj\", \"B/B.fireproj\", \"A/A.fireproj\"] }"))
+        var order = cyc.BuildOrder
+        Testing.Assert.IsTrue(order.Count == 3 && order.Contains("A") && order.Contains("B") && !order.Contains("C") && order.IndexOf("P") == 2,
+            "Build Solution: ein Kreis von Verweisen haengt nicht, nur Projekte der Mappe, jedes einmal: " + ",".Join(order))
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "Clean removes bin/ and obj/ of the project and nothing else: no source, no other project, no folder that holds a source or a project file; of a link only the link (7 checks)"]
+    undefined Clean() {
+        var root = StartCleanTests.Make()
+        var program = StartCleanTests.Write(root, "Tool/bin/linux-dbg/Tool", "binary")
+        StartCleanTests.Write(root, "Tool/bin/linux-dbg/Tool.src/fire_program.c", "int main() {}")
+        StartCleanTests.Write(root, "Tool/bin/Lib-1.0.0.fpk", "package")
+        StartCleanTests.Write(root, "Tool/obj/native/libx.a", "lib")
+        var resource = StartCleanTests.Write(root, "Tool/resources/data.txt", "keep")
+        var ws = StartCleanTests.Plan(root + "/Demo.firesln")
+        var tool = ws.Project("Tool")
+        var cleaned = Spark.Services.ProjectClean.Clean(tool)
+        Testing.Assert.IsTrue(!IO.Directory.Exists(root + "/Tool/bin") && !IO.Directory.Exists(root + "/Tool/obj") && cleaned.Removed.Count == 2 && cleaned.Kept.Count == 0,
+            "Clean entfernt bin/ und obj/ des Projekts: " + "\n".Join(cleaned.Removed) + "\n".Join(cleaned.Kept))
+        Testing.Assert.IsTrue(IO.File.Exists(root + "/Tool/main.fire") && IO.File.Exists(root + "/Tool/testing/tool_test.fire") && IO.File.Exists(root + "/Tool/notes/overview.md") && IO.File.Exists(resource)
+            && IO.File.Exists(root + "/Tool/Tool.fireproj") && !IO.File.Exists(program), "Clean laesst Quellen, Tests, Notizen, Ressourcen und die Projektdatei stehen")
+        Testing.Assert.IsTrue(IO.File.Exists(root + "/App/main.fire") && IO.File.Exists(root + "/Lib/lib.fire"), "Clean laesst die anderen Projekte stehen")
+        var again = Spark.Services.ProjectClean.Clean(tool)
+        Testing.Assert.IsTrue(again.Removed.Count == 0 && again.Kept.Count == 0, "Clean ohne Build-Ordner: nichts zu tun")
+        // a project that names a file in bin/ as a source: bin/ is no build folder for it - kept
+        StartCleanTests.Write(root, "Odd/Odd.fireproj", "{ \"name\": \"Odd\", \"files\": [\"bin/main.fire\"] }")
+        var oddSource = StartCleanTests.Write(root, "Odd/bin/main.fire", "print(1)\n")
+        StartCleanTests.Write(root, "Odd/obj/x.o", "o")
+        var odd = StartCleanTests.Plan(root + "/Odd/Odd.fireproj")
+        var oddClean = Spark.Services.ProjectClean.Clean(odd.Projects[0])
+        Testing.Assert.IsTrue(IO.File.Exists(oddSource) && !IO.Directory.Exists(root + "/Odd/obj") && oddClean.Kept.Count == 1 && oddClean.Kept[0].Contains("bin/main.fire"),
+            "Clean laesst einen Ordner stehen, der eine Quelle des Projekts enthaelt: " + "\n".Join(oddClean.Removed) + "\n".Join(oddClean.Kept))
+        // a nested project in bin/ (unusual, but its files are no build output)
+        StartCleanTests.Write(root, "Nest/Nest.fireproj", "{ \"name\": \"Nest\" }")
+        StartCleanTests.Write(root, "Nest/main.fire", "print(1)\n")
+        var nested = StartCleanTests.Write(root, "Nest/bin/Inner/Inner.fireproj", "{ \"name\": \"Inner\" }")
+        var nest = StartCleanTests.Plan(root + "/Nest/Nest.fireproj")
+        var nestClean = Spark.Services.ProjectClean.Clean(nest.Projects[0])
+        Testing.Assert.IsTrue(IO.File.Exists(nested) && nestClean.Kept.Count == 1, "Clean laesst einen Ordner stehen, der eine Projektdatei enthaelt")
+        // a build folder that is a link: the link goes, not what it points to
+        if (IO.Path.DirectorySeparatorChar != "\\" && IO.File.Exists("/bin/ln")) {
+            var outside = StartCleanTests.Write(root, "Elsewhere/keep.txt", "keep")
+            StartCleanTests.Write(root, "Linked/Linked.fireproj", "{ \"name\": \"Linked\" }")
+            StartCleanTests.Write(root, "Linked/main.fire", "print(1)\n")
+            var ln = new Spark.Services.Job("/bin/ln", new List<string>(["-s", root + "/Elsewhere", root + "/Linked/bin"]))
+            Testing.Assert.IsTrue(ln.Start() && ln.Wait(20000) && ln.ExitCode == 0, "ln -s: " + ln.Error)
+            Testing.Assert.IsTrue(IO.Directory.Exists(root + "/Linked/bin"))
+            var linked = StartCleanTests.Plan(root + "/Linked/Linked.fireproj")
+            var linkClean = Spark.Services.ProjectClean.Clean(linked.Projects[0])
+            Testing.Assert.IsTrue(IO.File.Exists(outside) && !IO.Directory.Exists(root + "/Linked/bin") && linkClean.Removed.Count == 1,
+                "Clean: ein bin/, das ein Link ist - der Link geht, das Ziel bleibt: " + "\n".Join(linkClean.Removed) + "\n".Join(linkClean.Kept))
+        }
+        IO.Directory.Delete(root, true)
+    }
+}

@@ -1,36 +1,36 @@
-// The raw form is the class with every type argument `any` (DECISIONS Nachtrag 19.12.2026, option 1): a `new List()` - or a `new List<any>()`, a
+// The raw form is the class with every type argument `any` (DECISIONS Nachtrag 19.12.2026, option 1): a `new List<any>()` - or a `new List<any>()`, a
 // `new Dictionary<string, any>()` for its second type argument - does not go where a type argument is fixed. Where the checker knows it (the value is a
 // `new`, or of a class that is not generic and gives its base no type arguments) that is an error in both modes, like a List<string> into a List<int>:
 // a variable, a field, a parameter, a return value, a derived class, an interface. A variable declared `List` or `List<any>` may hold a List<int>: the
 // run time checks it (no error here). `List`, `List<any>` and a generic method's `List<T>` take the raw form.
 class Box<T> { public T item }
-class RawBag : List { }
+class RawBag : List<any> { }
 class IntBag : List<int> { }
 class H {
-    public List<int> field = new List()
+    public List<int> field = new List<any>()
     public static int Count(List<int> l) { return l.Count }
     public static int Seq(IEnumerable<int> l) { return 0 }
     public static int Len<T>(List<T> l) { return l.Count }
-    public static List<int> Make() { return new List() }
+    public static List<int> Make() { return new List<any>() }
     public static string Keys(Dictionary<string, int> d) { return "" + d.Count }
     public static string Set(HashSet<string> s) { return "" + s.Count }
     public static string Boxed(Box<int> b) { return "box" }
 }
-List<int> a = new List()
+List<int> a = new List<any>()
 List<int> b = new List<any>()
-H.Count(new List())
-H.Seq(new List())
-H.Keys(new Dictionary())
+H.Count(new List<any>())
+H.Seq(new List<any>())
+H.Keys(new Dictionary<any, any>())
 H.Keys(new Dictionary<string, any>())
-H.Set(new HashSet())
-H.Boxed(new Box())
+H.Set(new HashSet<any>())
+H.Boxed(new Box<any>())
 RawBag rb = new RawBag()
 List<int> c = rb
 H.Count(new RawBag())
 List<int> fine1 = new IntBag()
-List raw = new List()
-List<int> fine2 = raw
-List<any> fine3 = new List()
-List fine4 = new List<int>()
-print(H.Len(new List()))
-//# name: types: the raw form (new List(), new List<any>()) does not go where a type argument is fixed - variable, field, parameter, return value, derived class, interface, Dictionary, HashSet, Box<T>
+List<any> raw = new List<any>()
+List<int> wrong9 = raw   // (a variable declared List<any> holds only a List<any> - DECISIONS Nachtrag 22.12.2026 (4))
+List<any> fine3 = new List<any>()
+generic List fine4 = new List<int>()
+print(H.Len(new List<any>()))
+//# name: types: the raw form (new List<any>(), new List<any>()) does not go where a type argument is fixed - variable, field, parameter, return value, derived class, interface, Dictionary, HashSet, Box<T>

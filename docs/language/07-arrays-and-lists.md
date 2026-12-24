@@ -30,6 +30,8 @@ print(b[2])                 // undefined
   **typed array** (below).
 - A unit at the declaration (`float:km/h speeds[]`, `int sizes[3] : mm`) converts every element stored into the array (see
   [Units in declarations](05-units.md#units-in-declarations)).
+- A literal without such a declaration whose elements have **different units of one dimension** takes the finest one: `var a = [1m, 50cm]` is
+  `[100cm, 50cm]`, an array of `int:cm` ([Units](05-units.md#calculating-with-units)).
 
 ```fire
 try {
@@ -84,7 +86,7 @@ try {
 
 - `undefined` fits every element type (it is what a new array holds). Any other value is an `ArgumentException`, a number with another unit a
   `UnitMismatchException`; the type checker reports both already where it can see them (`TC001`, `TC006`).
-- An assignment yields the stored value: `print(a[0] = 300)` prints `44` for an `int[8]` array.
+- An assignment yields the stored value: `print(a[0] = n$int[8])` prints `44` for `n` = 300 (`a[0] = 300` itself is `TC001`: it does not fit).
 - The array becomes typed where it is stored: the declaration's initializer, a declaration with a size (`int a[10]`), a later assignment to the
   variable or field. Its elements are converted then. An array typed already for another element type is an `ArgumentException`, and so is a value
   that is no array at all (`int a[] = 5`): a typed array declaration holds an array or `undefined`, like `int x` holds an int. This holds for every way
@@ -107,14 +109,20 @@ defined float speeds[] = new float[3]
 print(speeds[0])                // 0 - a new defined array starts at 0 (false, '\0')
 speeds[1] = 2.5
 int raw[] = [1, undefined, 3]
-defined int sure[] = raw        // the array becomes defined: its undefined element becomes 0
-print(raw[1])                   // 0 - it is the same array
+defined int sure[] = copy raw   // a copy that becomes the defined array: its undefined element becomes 0 (without `copy`: TC057)
+print(raw[1])                   // undefined - raw stays as it is
+defined int first = raw[0] ?? 0 // an element of a plain array may be undefined: without `??` it is TC022
 any nothing = undefined
 try { sure[0] = nothing } catch (ArgumentException e) { print(e.Message) }   // An element of a defined array of int cannot be undefined.
 ```
 
 - Reading an element gives a `defined` value (the type checker knows it; storing `undefined` where it can see it is `TC022`). Natively an element of a
   defined array is read with one load into a C number - use it for the numbers of a hot loop.
+- An element of a plain array may be `undefined`: where a defined value is needed (`defined int d = raw[0]`, a `defined` parameter, also through
+  `var n = raw[0]` or a `foreach`) the type checker says so (`TC022`, an error with `#strict`), and the run time throws when it is. Declare the
+  array `defined` where all its elements are set, give a value for the gap (`raw[0] ?? 0`), or put the element into a variable and check that (`if (n != undefined)`).
+- The elements of a list and of a dictionary follow the same rule: `defined int d = list[0]`, `dict["a"]`, the variable of a `foreach` over a list and
+  `pair.Value` are `TC022` for a number, a `bool`, a `char` or an enum - a `List<int>` can hold `undefined`. Write `list[0] ?? 0`, or check it in a variable.
 - The array stays defined through every reference: an `int b[] = sure` may not store `undefined` either. The variable or field itself may still be
   `undefined` (no array yet). `byte`/`word` declarations are buffers - never undefined anyway.
 
@@ -143,6 +151,12 @@ int lambda<int, int> ops[] = [(int a, int b) => a + b, (int a, int b) => a * b]
 print(ops[1](6, 7))                 // 42
 ```
 
+- **`any xs[]` is an array without an element type**, and that is a type of its own: an `int[]` does not go where `any a[]` is declared, nor an
+  `any[]` where `int a[]` is (`TC001`/`TC002`, through `any` an `ArgumentException`) - as a `List<int>` is no `List<any>`. A literal is made
+  for its target (`any xs[] = [1, "a"]`), `copy!any[] ints` makes an untyped copy, `xs!int[]` types an untyped array. A method that takes
+  arrays of every element type declares `any a`, `class a` or an `IEnumerable<T>`.
+- **A literal for an array of `string` holds strings**: `string s[] = [1, 2]` is the error `TC001` - `copy!string[] [1, 2]` converts the
+  elements to their text (`["1", "2"]`). A single element stored later is converted as every value stored where `string` is declared.
 - Neither direction (a `Dog` array where `Animal a[]` is declared, an `Animal` array where `Dog d[]` is) nor an array of an unrelated class goes in
   (`An array of Dog cannot be stored where an array of Cat is declared.`) - by the type checker where it knows both types (`TC001`), at run time in
   any case. To change the element type, copy: `copy!Animal[] dogs` ([typed copies](13-ownership.md#typed-copies-copyt-flatt-copyt)).
@@ -158,7 +172,7 @@ print(ops[1](6, 7))                 // 42
   class or a value that is no array is the same `ArgumentException`.
 - `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, a `defined` enum array with the first value; `defined Dog d[]` has
   no zero, so it only takes an array whose elements are all given (`new Dog[2]` there is an `ArgumentException`).
-- `lambda<int, int> fs[]` holds lambdas with two parameters (or `undefined`); the types of the signature are hints for the type checker.
+- `any lambda<int, int> fs[]` holds lambdas with two parameters (or `undefined`); the types of the signature are hints for the type checker.
 - Generic code does the same by its type argument: `T items[]` and `new T[n]` in a `Bag<Dog>` are an array of Dog - so `List<Dog>`,
   `Dictionary<string, Dog>` and `List<Color>` check their elements.
 
@@ -243,8 +257,8 @@ print(names[2])
 
 A list owns the objects that are handed over to `Add`: one made in the argument (`list.Add(new Item())`) or given with `take` (`list.Add(take item)`).
 An object that `Add` only gets a reference to (`list.Add(item)`) keeps its owner and dies with it (see [Ownership](13-ownership.md)). `List<int>` and `List<string>` are
-checked by the type checker: `list.Add("x")` on a `List<int>` is reported. `new List()` without a type argument takes everything - it is a `List<any>`,
-which does not go where a `List<int>` is declared ([the raw form](09-interfaces-and-generics.md#the-raw-form-is-listany)). A `List<int>`,
+checked by the type checker: `list.Add("x")` on a `List<int>` is reported. The type argument is always written (`new List()` is the error `TC045`); a `new List<any>()` takes everything,
+and it does not go where a `List<int>` is declared ([a `List<any>` is no `List<int>`](09-interfaces-and-generics.md#a-listany-is-no-listint)). A `List<int>`,
 `List<float>`, `List<bool>` or `List<char>` keeps its elements in a typed array (like `int a[]`: raw numbers, natively 8 bytes or less each) - inside a
 generic class `new T[n]` makes such an array for the type argument it runs with. `foreach` over a list reads the elements as `list[i]` does: a class derived from `List` that overrides
 `operator[]` (`override any operator[](int i) { ... }`) is read through its override by `foreach` as well - only a `List` itself is enumerated by reading its array directly (the same elements, faster).
@@ -279,7 +293,7 @@ Like a list, they keep keys and values of `int`, `float`, `bool` or `char` in ty
 | `dict[key] = value` | adds the key or replaces its value |
 | `dict[key]` | the value; an `ArgumentException` if the key is not there |
 | `Add(key, value)` | adds a new key; an `ArgumentException` if it is there already |
-| `Get(key, fallback)` | the value, or `fallback` (default `undefined`) |
+| `Get(key)`, `Get(key, fallback)` | the value, or `undefined` / `fallback` |
 | `TryGet(key, value)` | `True` and the value in the variable `value` (a `ref` parameter), or `False` |
 | `ContainsKey(key)`, `ContainsValue(value)` | whether it is there |
 | `Remove(key)` | removes key and value; `False` if the key is not there |
@@ -382,15 +396,79 @@ print(Linq.Range(1, 5).Select(n => n * n).Aggregate(0, (acc, n) => acc + n))   /
 print(nums.Where((int n) => n < 3).Count())     // 2
 ```
 
+The methods an array has directly know its element type (linq declares them as `class extends IEnumerable<T>`, see
+[Extensions](11-extensions.md#extending-interfaces); a `List`, a `Dictionary`, a string and a class of yours have them the same way): on an `int[]` they take a `lambda<int>` and give a `Query<int>`, on a `Dog[]` a `lambda<Dog>`; a
+buffer has them too (`bytes.Where((byte b) => b > 0)`), and on an array of arrays the element is the inner array (`int grid[][]`:
+`grid.Where((int row[]) => row.length > 1)`, `int first[] = grid.First()`). An array without an element type (`any a[]`) passes `any`: its
+lambda takes `(any x)` or leaves the type away.
+
+Every method of the table that a query has is there directly on an array and on a list as well - also `Select`, `SelectMany`, `Concat`,
+`Zip`, `Join`, `ToList`, `ToArray` and `ForEach` (`nums.Select(n => n * 2).Join(",")`, `names.Join(", ")`); `Linq.From(x)` is needed only for
+another `IEnumerable`.
+
 | Kind | Methods |
 |---|---|
 | start | `Linq.From(x)`, `Linq.Range(start, count)`, `Linq.Repeat(value, count)` |
 | filter | `Where`, `Take`, `Skip`, `TakeWhile`, `SkipWhile`, `Distinct` |
 | transform | `Select`, `SelectMany`, `Zip`, `Concat`, `Join` |
-| order | `OrderBy`, `OrderByDescending`, `Reverse` |
+| order | `OrderBy`, `OrderByDescending`, `Order`, `OrderDescending`, then `ThenBy`, `ThenByDescending`; `Reverse` |
 | result | `ToArray`, `ToList`, `First`, `FirstOrDefault`, `Last`, `ElementAt`, `ForEach` |
 | test | `Any`, `All`, `Contains`, `Count` |
 | calculate | `Sum`, `Min`, `Max`, `Average`, `Aggregate` |
+
+`Sum()` and `Average()` without a lambda are for numbers, whatever their width and unit: `["a", "b"].Sum()` is a compile error (`E4013`). Of a
+`List<any>` or a `Query<any>` they ask for the type of the elements (`TC002`, at run time an `ArgumentException`): `rows.Sum(x => x!float)`.
+
+### Ordering
+
+Ordering works as in C#. `OrderBy(key)` and `OrderByDescending(key)` sort by what the lambda gives for an element, `Order()` and
+`OrderDescending()` by the element itself. They never change the array or list they are called on (there is no sorting `Sort` for arrays in
+linq): the result is an `OrderedQuery<T>` - a `Query<T>` with every method of the table, which is also an `IOrderedEnumerable<T>`. Only this
+ordered type has `ThenBy(key)` and `ThenByDescending(key)`: one more key, which decides where all keys before it are equal. Any number of them
+can follow, each with its own direction. The sort is stable: elements that are equal in every key stay in the order of the source.
+
+```fire
+#import "linq"
+class Pet { public string name; public int price; public int age; construct(string n, int p, int a) { this.name = n; this.price = p; this.age = a } }
+var pets = new List<Pet>()
+pets.Add(new Pet("a", 20, 3)); pets.Add(new Pet("b", 10, 5)); pets.Add(new Pet("c", 20, 1)); pets.Add(new Pet("d", 10, 5))
+var byPrice = pets.OrderBy(p => p.price).ThenByDescending(p => p.age)     // nothing is sorted yet
+pets.Add(new Pet("e", 5, 9))
+print(byPrice.Select(p => p.name).Join(""))     // ebdac - "e" is there; b and d are equal in both keys and keep their order
+int nums[] = [5, 3, 8, 1]
+print(nums.Order().Join(","))                   // 1,3,5,8
+print(nums.OrderDescending().Take(2).Join(",")) // 8,5
+print(nums[0])                                  // 5 - the array keeps its order
+```
+
+The sort is **deferred**, like `Where` and `Select`: `OrderBy` and `ThenBy` only note the keys. The elements are read and sorted when the result is
+enumerated (`foreach`, `ToList`, `First`, ...), and every enumeration reads the source again - so the result shows what the source holds then,
+and a result that is used several times is sorted several times (keep `ToList()` or `ToArray()` of it to sort once). Every key lambda runs once
+per element and enumeration. `ThenBy` gives a new ordered query; the one it was called on stays as it was.
+
+**A query owns what was handed to it as a temporary**, at every link of a chain - this holds for every lazy method (`Where`, `Select`, `Take`,
+`Concat`, ...), not only for ordering. A collection that is made in the statement (`[3, 1, 2].Order()`, `Make().Where(p)`,
+`Linq.From(new Bag())`), the query a method was called on (`Make().Where(p).OrderBy(k).ThenBy(k2)`: three queries, each keeps the one before
+it) and a fresh second sequence (`a.Take(2).Concat(Make())`, `Zip`) live as long as the resulting query and are destroyed with it:
+
+```fire
+#import "linq"
+var s = [3, 1, 2].Order()               // the array belongs to the query
+var top = [4, 5, 6, 7].Where(n => n > 4).Take(2)
+print(s.Join(",") + " " + top.Join(","))    // 1,2,3 5,6
+int own[] = [9, 8]
+var q = own.Order()                     // `own` belongs to its variable: the query only reads it
+delete q
+print(own[0])                           // 9
+```
+
+What belongs to somebody else - a variable, a field - is never taken: it must still be alive when the query is enumerated, as with every
+reference ([Ownership](13-ownership.md)). The same holds for a query: `var a = list.OrderBy(k)`, `var b = a.ThenBy(k2)` leaves `a` with its
+variable, and `b` reads it. A function can return a query over its own local or over a fresh collection (`return mine.Where(p)`): what the
+query reads goes to the caller with it.
+
+A variable of the interface type `IOrderedEnumerable<T>` reaches what the interface declares (`ThenBy`, `ThenByDescending`, `foreach`); for
+the other methods declare it `OrderedQuery<T>` or `Query<T>`, or start again with `Linq.From(x)`.
 
 ## Byte buffers
 
@@ -510,7 +588,7 @@ class Packet {
 - An element of a buffer is always an `int` from 0 to 255: it is never `undefined`. Writing one follows the rules of a `byte` variable - an `int`
   that is not proven to fit needs `!byte` or `$byte`, `magic[i]++` and `magic[i] += 10` cut - and assigning something else through `any`
   (`magic[0] = "a"`, `magic[0] = undefined`, `300`) is an `ArgumentException`.
-- `length`, `Count`, `[i]`, `foreach`, `copy`/`flat` and `is of IEnumerable`/`IReadOnlyList` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
+- `length`, `Count`, `[i]`, `foreach`, `copy`/`flat` and `is generic IEnumerable`/`is of IReadOnlyList<byte>` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
   base64 text.
 - A parameter `byte data[]` is a `byte` declaration too: an array given to it becomes a new buffer with its elements (what the method writes then
   does not reach the array; an `int[]` there is the error `TC002` - pass a buffer or `copy!byte[] x`), a buffer and `undefined` pass, anything else is an

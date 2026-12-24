@@ -1,0 +1,31 @@
+// SPEC 8.10b: an element of a list or a dictionary may be undefined, as the element of a plain array: TC022 where a defined value is needed
+class Numbers : List<int> { }
+class Row { int cells[] = [1, 2]; public int operator[](int i) { return this.cells[i] } }
+class A {
+  public static undefined D(defined int d) { print(d) }
+  public static undefined F(defined float f) { print(f) }
+  public static undefined S(defined string s) { print(s) }
+  public static defined int First(List<int> list) { return list[0] }          // TC022
+  public static undefined Read(IReadOnlyList<int> list) { A.D(list[0]) }      // TC022
+}
+var list = new List<int>([1, 2])
+A.D(list[0])                                                                  // TC022
+foreach (x in list) { A.D(x) }                                                // TC022
+var dict = new Dictionary<string, float>()
+dict["a"] = 2.5
+A.F(dict["a"])                                                                // TC022
+foreach (pair in dict) { A.F(pair.Value) }                                    // TC022
+var own = new Numbers(); own.Add(3)
+A.D(own[0])                                                                   // TC022
+A.D(new Row()[1])                                                             // TC022
+print(A.First(list)); A.Read(list)
+// nothing is said:
+A.D(list[0] ?? 0)
+foreach (x in list) { if (x == undefined) continue; A.D(x) }
+var n = list[1]
+if (n != undefined) A.D(n)
+A.D(list[0] + list[1])
+A.S(new List<string>(["s"])[0])                                               // (a string: as for a field)
+A.D(list.Count)
+list.Add(undefined)
+try { A.D(list[2]) } catch (ArgumentException e) { print(e.Message) }         // TC022 - and this is why

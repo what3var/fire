@@ -1,0 +1,1 @@
+error E3000: 'class extends IEnumerable': an extension of an interface may only contain methods. (line 2)

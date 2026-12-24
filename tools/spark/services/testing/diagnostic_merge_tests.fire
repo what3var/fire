@@ -1,0 +1,85 @@
+// One row per finding in the Error List (33_diagnosticmerge.fire): what forge serve (full path, column) and a build (the path as forge printed it)
+// both report is one finding; the richer copy is kept.
+#import "testing"
+
+class DiagnosticMergeTests {
+    static Spark.Services.Diagnostic D(string file, defined int line, defined int column, string code, string message) {
+        return new Spark.Services.Diagnostic(line, message, "error", code, file, column)
+    }
+
+    static string Shown(List<Spark.Services.Diagnostic> items) {
+        var parts = new List<string>()
+        foreach (i in Spark.Services.DiagnosticMerge.Kept(items)) {
+            var d = items[i]
+            parts.Add(d.File + ":" + d.Line + ":" + d.Column + " " + d.Code)
+        }
+        return ", ".Join(parts)
+    }
+
+    [Test "paths: slashes, ./ and a drive letter are normalised; a relative path is the file of a full path that ends with it - by whole names"]
+    undefined Paths() {
+        Testing.Assert.AreEqual("App/main.fire", Spark.Services.DiagnosticMerge.CleanPath(".\\App\\main.fire"))
+        Testing.Assert.AreEqual("c:/p/app/main.fire", Spark.Services.DiagnosticMerge.CleanPath("C:\\P\\App\\main.fire"))
+        Testing.Assert.AreEqual("", Spark.Services.DiagnosticMerge.CleanPath(undefined))
+        Testing.Assert.IsTrue(Spark.Services.DiagnosticMerge.SamePath("/p/App/main.fire", "main.fire"))
+        Testing.Assert.IsTrue(Spark.Services.DiagnosticMerge.SamePath("./App/main.fire", "/p/App/main.fire"))
+        Testing.Assert.IsTrue(Spark.Services.DiagnosticMerge.SamePath("/p/App/main.fire", "/p/App/main.fire"))
+        Testing.Assert.IsTrue(Spark.Services.DiagnosticMerge.SamePath("C:\\P\\App\\main.fire", "app/Main.fire"), "Windows: without regard to case")
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.SamePath("/p/App/main.fire", "ain.fire"), "a whole name")
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.SamePath("/p/App/main.fire", "Lib/main.fire"))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.SamePath("/p/App/main.fire", "/q/App/main.fire"))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.SamePath("main.fire", "App/main.fire"), "two relative paths are two files")
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.SamePath("/p/App/main.fire", ""))
+    }
+
+    [Test "the same finding from forge serve and from a build is one row: the one with the column and the full path, where the first of them stood"]
+    undefined ServeAndBuild() {
+        var items = new List<Spark.Services.Diagnostic>(Owns.Values)
+        // the build came first (relative, no column), then the analysis of the open document
+        items.Add(DiagnosticMergeTests.D("main.fire", 2, 0, "E3000", "Expected ')'"))
+        items.Add(DiagnosticMergeTests.D("lib.fire", 7, 0, "TC008", "no such method"))
+        items.Add(DiagnosticMergeTests.D("/p/App/main.fire", 2, 16, "E3000", "Expected ')'"))
+        Testing.Assert.AreEqual("/p/App/main.fire:2:16 E3000, lib.fire:7:0 TC008", DiagnosticMergeTests.Shown(items))
+        // the other way round: the richer one stays where it is
+        var other = new List<Spark.Services.Diagnostic>(Owns.Values)
+        other.Add(DiagnosticMergeTests.D("/p/App/main.fire", 2, 16, "E3000", "Expected ')'"))
+        other.Add(DiagnosticMergeTests.D("main.fire", 2, 0, "E3000", "Expected ')'"))
+        Testing.Assert.AreEqual("/p/App/main.fire:2:16 E3000", DiagnosticMergeTests.Shown(other))
+        // both with a column and the same one; a relative path with a column against a full one without: the column counts more
+        var cols = new List<Spark.Services.Diagnostic>(Owns.Values)
+        cols.Add(DiagnosticMergeTests.D("/p/App/main.fire", 2, 0, "E3000", "Expected ')'"))
+        cols.Add(DiagnosticMergeTests.D("main.fire", 2, 16, "E3000", "Expected ')' "))
+        Testing.Assert.AreEqual("main.fire:2:16 E3000", DiagnosticMergeTests.Shown(cols))
+        // three copies are one row
+        cols.Add(DiagnosticMergeTests.D("/p/App/main.fire", 2, 16, "E3000", "Expected ')'"))
+        Testing.Assert.AreEqual("/p/App/main.fire:2:16 E3000", DiagnosticMergeTests.Shown(cols))
+    }
+
+    [Test "what differs stays two rows: another line, another column (when both have one), another code, another message, another file"]
+    undefined Different() {
+        var a = DiagnosticMergeTests.D("/p/App/main.fire", 2, 16, "E3000", "Expected ')'")
+        Testing.Assert.IsTrue(Spark.Services.DiagnosticMerge.Same(a, DiagnosticMergeTests.D("main.fire", 2, 0, "E3000", "Expected ')'")))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.Same(a, DiagnosticMergeTests.D("main.fire", 3, 0, "E3000", "Expected ')'")))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.Same(a, DiagnosticMergeTests.D("main.fire", 2, 4, "E3000", "Expected ')'")))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.Same(a, DiagnosticMergeTests.D("main.fire", 2, 0, "E3001", "Expected ')'")))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.Same(a, DiagnosticMergeTests.D("main.fire", 2, 0, "E3000", "Expected ']'")))
+        Testing.Assert.IsFalse(Spark.Services.DiagnosticMerge.Same(a, DiagnosticMergeTests.D("other.fire", 2, 0, "E3000", "Expected ')'")))
+        // two findings of one line with the same code and message at two columns stay two; a copy without a column joins the first of them
+        var items = new List<Spark.Services.Diagnostic>(Owns.Values)
+        items.Add(DiagnosticMergeTests.D("/p/App/main.fire", 5, 3, "TC001", "any"))
+        items.Add(DiagnosticMergeTests.D("/p/App/main.fire", 5, 9, "TC001", "any"))
+        items.Add(DiagnosticMergeTests.D("main.fire", 5, 0, "TC001", "any"))
+        items.Add(DiagnosticMergeTests.D("/p/Lib/main.fire", 5, 3, "TC001", "any"))
+        Testing.Assert.AreEqual("/p/App/main.fire:5:3 TC001, /p/App/main.fire:5:9 TC001, /p/Lib/main.fire:5:3 TC001", DiagnosticMergeTests.Shown(items))
+        Testing.Assert.AreEqual("", DiagnosticMergeTests.Shown(new List<Spark.Services.Diagnostic>(Owns.Values)))
+    }
+
+    [Test "a finding only the build reported stays a row when the analysis of the editor no longer reports it (the list holds what the last build said)"]
+    undefined BuildOnly() {
+        var items = new List<Spark.Services.Diagnostic>(Owns.Values)
+        items.Add(DiagnosticMergeTests.D("main.fire", 2, 0, "E3000", "Expected ')'"))
+        Testing.Assert.AreEqual("main.fire:2:0 E3000", DiagnosticMergeTests.Shown(items))
+        Testing.Assert.AreEqual(0, Spark.Services.DiagnosticMerge.Richness(items[0]))
+        Testing.Assert.AreEqual(3, Spark.Services.DiagnosticMerge.Richness(DiagnosticMergeTests.D("/p/App/main.fire", 2, 16, "E3000", "x")))
+    }
+}

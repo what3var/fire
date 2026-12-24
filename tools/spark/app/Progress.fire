@@ -57,7 +57,7 @@ namespace SparkApp {
         }
 
         // `cancel` (undefined: none): the row gets a Cancel button that runs it (a work that can be stopped: opening a project, the preview of a split).
-        public ProgressRow Begin(string key, string title, lambda cancel = undefined) {
+        public ProgressRow Begin(string key, string title, any lambda cancel = undefined) {
             var r = this.Work(key)
             if (r == undefined) {
                 r = new ProgressRow(key, this.bench.UIRoot.Dark)
@@ -122,8 +122,8 @@ namespace SparkApp {
 
     // What the Cancel button of a busy work runs (Workbench.BusyBegin).
     class BusyCancel {
-        lambda work
-        construct(lambda work) { this.work = take work }
+        any lambda work
+        construct(any lambda work) { this.work = take work }
         public undefined Run() {
             var w = Handler.Live(this.work)
             if (w != undefined) { w() }
@@ -139,7 +139,7 @@ namespace SparkApp {
         public bool Ended = false
         // the button of a work that can be stopped (shown while it runs) and what it runs
         public UI.Button Cancel
-        lambda cancelWork
+        any lambda cancelWork
 
         construct(string key, bool dark) : base(0, 0, -1, -1, false, 4, 0) {
             this.Key = key
@@ -162,7 +162,7 @@ namespace SparkApp {
         }
 
         // The work can be stopped by the user (undefined: it cannot): the Cancel button shows while it runs.
-        public undefined SetCancel(lambda work) {
+        public undefined SetCancel(any lambda work) {
             var stoppable = work != undefined
             this.cancelWork = take work
             this.Cancel.Visible = stoppable

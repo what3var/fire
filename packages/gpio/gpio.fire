@@ -87,6 +87,49 @@ namespace Gpio {
         }
     }
 
+    /// <summary>Software PWM (docs/devices/gpio.md): an output that switches so fast that only the share of the time it is high matters - `new Gpio.Pin(17).Pwm()`.
+    /// The frequency that counts for a pin is its own (`Pwm(50Hz)`, `pin.Frequency`), else the one of its chip (`SetFrequency`, `port.PwmFrequency`), else
+    /// `Frequency`. Setting one works at once for the running pins that depend on it, from their next period on.</summary>
+    class Pwm {
+        /// <summary>The frequency of every PWM pin that has none of its own and none of its chip: 200 Hz at the start. 1 Hz to 5000 Hz, a line of a chip of Linux
+        /// takes up to 1000 Hz (an ArgumentException); `undefined` sets it back.</summary>
+        public static float:Hz Frequency {
+            get { return FrequencyOf("") }
+            set { Taken(__GpioPwmSetFrequency("", value::unitless)) }
+        }
+
+        /// <summary>The frequency of all lines of a chip (`"gpiochip0"`) without one of their own; `undefined` takes it back.</summary>
+        public static undefined SetFrequency(string chip, float:Hz frequency) {
+            var known = false
+            foreach (c in Gpio.Board.Chips()) { if (c == chip) { known = true } }
+            if (!known) { throw new NotFoundException("There is no GPIO chip '" + chip + "'.") }
+            Taken(__GpioPwmSetFrequency(chip, frequency::unitless))
+        }
+
+        /// <summary>The frequency that counts for the lines of a chip without one of their own.</summary>
+        public static float:Hz FrequencyOf(string chip) {
+            var hz = __GpioPwmFrequency(chip)!float
+            if (hz == undefined) { Gpio.Errors.Throw() }
+            return hz::Hz
+        }
+
+        // What a function that takes a frequency said: -1 - it is outside the range.
+        public static undefined Taken(defined int result) {
+            if (result < 0) { throw new ArgumentException(__GpioLastErrorMessage()) }
+            if (result == 0) { Gpio.Errors.Throw() }
+        }
+
+        // What is given to `Value` as a share: a bool, an int as a step of the range, a float as the share itself; the native cuts it to 0..1.
+        public static defined float Share(any value, defined int range) {
+            if (value is of bool high) { return high ? 1.0 : 0.0 }
+            if (value is in unitless) {
+                if (value is of int step) { return step!float / range }
+                if (value is of float share && share == share) { return share }
+            }
+            throw new ArgumentException("The value of a PWM pin is an int (a step of its range), a float (0.0 to 1.0) or a bool, not " + value + ".")
+        }
+    }
+
     // One line of a chip. Input or Output claims it (a second Pin on the same line then throws BusyException); Close gives it back.
     class Pin {
         defined int handle
@@ -94,7 +137,9 @@ namespace Gpio {
         string chip
         defined int line
         defined int direction
-        public lambda<any, any> OnEdge
+        // the steps of `Value` of a PWM pin (0: the pin has no PWM)
+        defined int steps
+        public undefined lambda<any, any> OnEdge
 
         // The line `line` of the default chip (Board.DefaultChip()).
         construct(defined int line) {
@@ -111,6 +156,7 @@ namespace Gpio {
             this.chip = chip
             this.line = line
             this.direction = -1
+            this.steps = 0
             this.OnEdge = undefined
             this.handle = Gpio.Errors.Handle(__GpioOpen(chip, line))
         }
@@ -133,6 +179,8 @@ namespace Gpio {
             this.Check()
             if (!__GpioConfigure(this.handle, 0, pull, edge, 0)) { Gpio.Errors.Throw() }
             this.direction = 0
+            this.steps = 0
+            if (this.chip == "sim") { Gpio.SimLink.Changed(false) }
             return this
         }
 
@@ -143,14 +191,77 @@ namespace Gpio {
             if (initial) { v = 1 }
             if (!__GpioConfigure(this.handle, 1, 0, 0, v)) { Gpio.Errors.Throw() }
             this.direction = 1
+            this.steps = 0
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
             return this
         }
 
-        // The level: true is high.
+        /// <summary>Sets the line up as an output with software PWM that starts at 0 and returns the pin: `Value` or `Duty` says how much of the time it is high.
+        /// `frequency`: its own (`Pwm(50Hz)`), without it the one of the chip or the program (`Gpio.Pwm.Frequency`); `range`: what an int given to `Value` is a
+        /// step of (0 to 255). `Input`, `Output` and `Close` end it - the line is low first -, and so does the end of the program.</summary>
+        public Gpio.Pin Pwm(float:Hz frequency = undefined, defined int range = 255) {
+            this.Check()
+            if (range < 1) { throw new ArgumentException("The range of a PWM pin is 1 or more, not " + range + ".") }
+            Gpio.Pwm.Taken(__GpioPwmStart(this.handle, frequency::unitless))
+            this.direction = 1
+            this.steps = range
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
+            return this
+        }
+
+        /// <summary>Whether the pin is an output with PWM.</summary>
+        public bool IsPwm { get { return this.steps > 0 } }
+
+        /// <summary>What an int given to `Value` is a step of (`Pwm(range: 100)`; 0: the pin has no PWM).</summary>
+        public defined int Range { get { return this.steps } }
+
+        /// <summary>How much of the time a PWM pin is high, by the type of what is assigned: a `float` is the share (0.0 to 1.0), an `int` a step of the range (0 to
+        /// 255), `true` and `false` are 100 % and 0. So `1.0` is full on and `1` is 1/255. What is outside is cut to the range; anything else is an
+        /// ArgumentException. It counts from the next period on. Reading: `Duty`.</summary>
+        public any Value { set { this.SetShare(Gpio.Pwm.Share(value, this.steps < 1 ? 1 : this.steps)) } }
+
+        /// <summary>How much of the time a PWM pin is high, always as the share: 0 to 1 (`1` is full on here). What is outside is cut.</summary>
+        public defined float Duty {
+            get {
+                this.Check()
+                var share = __GpioPwmDuty(this.handle)!float
+                if (share == undefined) { Gpio.Errors.Throw() }
+                return share
+            }
+            set {
+                if (value != value) { throw new ArgumentException("The duty of a PWM pin is a number from 0 to 1, not NaN.") }
+                this.SetShare(value)
+            }
+        }
+
+        undefined SetShare(defined float share) {
+            this.Check()
+            if (!__GpioPwmSetDuty(this.handle, share)) { Gpio.Errors.Throw() }
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
+        }
+
+        /// <summary>The frequency a PWM pin runs with. Setting it gives the pin its own, from its next period on; `undefined` takes that back - the one of the chip or
+        /// the program counts again. 1 Hz to 1000 Hz on Linux, to 5000 Hz elsewhere (an ArgumentException).</summary>
+        public float:Hz Frequency {
+            get {
+                this.Check()
+                var hz = __GpioPwmPinFrequency(this.handle)!float
+                if (hz == undefined) { Gpio.Errors.Throw() }
+                return hz::Hz
+            }
+            set {
+                this.Check()
+                Gpio.Pwm.Taken(__GpioPwmSetPinFrequency(this.handle, value::unitless))
+            }
+        }
+
+        // The level at this moment: true is high.
         public bool Read() {
             this.Check()
             var v = __GpioRead(this.handle)
             if (v < 0) { Gpio.Errors.Throw() }
+            // (a simulation that runs alongside may have moved the lines)
+            if (this.chip == "sim") { Gpio.SimLink.Changed(false) }
             return v == 1
         }
 
@@ -160,15 +271,18 @@ namespace Gpio {
             return 0
         }
 
+        // Sets an output (a PWM pin: 100 % or 0).
         public undefined Write(bool value) {
             this.Check()
             var v = 0
             if (value) { v = 1 }
             if (!__GpioWrite(this.handle, v)) { Gpio.Errors.Throw() }
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
         }
 
-        // Flips an output; returns the new level.
+        // Flips an output; returns the new level. (Not a PWM pin: its level is another one every moment.)
         public bool Toggle() {
+            if (this.steps > 0) { throw new GpioException("The pin has PWM: it cannot be toggled (set Value or Duty).", 1) }
             var now = !this.Read()
             this.Write(now)
             return now
@@ -229,6 +343,48 @@ namespace Gpio {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __GpioClose(this.handle) }
+            if (this.chip == "sim") { Gpio.SimLink.Changed(true) }
+        }
+    }
+
+    // The simulated chip "sim" of a program that the editor runs (spark, in the VM): the chip lives in the program, the editor has its own - so the program
+    // tells the editor the levels of its lines whenever they changed (DeviceHost.Report, as the port `gpio:sim`): the editor shows them in its device list
+    // at `sim` under GPIO and in its packet trace. A line with PWM is told by its duty when that changes, not by its edges: `#<levels> 17=25% 18=7.5%`. Without
+    // such a host (a native build, a board, the VM alone) nothing happens.
+    class SimLink {
+        // what was reported last: the levels and, while a line has PWM, the duties ("": nothing yet)
+        static string last = ""
+        // > 0: a port sets several lines - the report waits for the last one
+        static defined int held = 0
+
+        /// The identifier the simulated chip has as a device (GpioDriver).
+        public static string Identifier() { return "gpio:sim" }
+
+        /// The levels of all lines of the simulated chip (bit n = line n).
+        public static defined int Levels() {
+            var levels = 0
+            var n = Gpio.Sim.Lines()
+            for (var line = 0; line < n; line = line + 1) {
+                if (__GpioSimLevel(line) == 1) { levels = levels | (1 << line) }
+            }
+            return levels
+        }
+
+        public static undefined Hold() { Gpio.SimLink.held = Gpio.SimLink.held + 1 }
+
+        public static undefined Release(bool sent) {
+            Gpio.SimLink.held = Gpio.SimLink.held - 1
+            Gpio.SimLink.Changed(sent)
+        }
+
+        /// The lines may have changed (`sent`: the program set one; false: something outside did): the host hears the new levels, once.
+        public static undefined Changed(bool sent) {
+            if (Gpio.SimLink.held > 0 || !DeviceHost.TakesReports()) { return }
+            var state = __GpioSimPwmReport()
+            if (state == "") { state = "#" + Gpio.SimLink.Levels() }
+            if (state == Gpio.SimLink.last) { return }
+            Gpio.SimLink.last = state
+            DeviceManager.Host.Report(Gpio.SimLink.Identifier(), sent, state)
         }
     }
 
@@ -240,10 +396,12 @@ namespace Gpio {
         // Connects two lines: what one drives, the other sees.
         public static undefined Wire(defined int a, defined int b) {
             if (!__GpioSimWire(a, b)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         public static undefined Unwire(defined int a, defined int b) {
             if (!__GpioSimUnwire(a, b)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         // Drives a line from outside (a button, a sensor): true high, false low. A pin that is an output fights with it (low wins).
@@ -251,11 +409,13 @@ namespace Gpio {
             var v = 0
             if (level) { v = 1 }
             if (!__GpioSimDrive(line, v)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         // Lets go of a line that was driven from outside.
         public static undefined Release(defined int line) {
             if (!__GpioSimDrive(line, -1)) { Gpio.Errors.Throw() }
+            Gpio.SimLink.Changed(false)
         }
 
         // The level on a line, whoever drives it.
@@ -272,8 +432,28 @@ namespace Gpio {
             return v
         }
 
+        /// <summary>The duty the program set for the PWM pin on this line, also through a wire (0 to 1); undefined: there is no PWM on it.</summary>
+        public static float Duty(defined int line) {
+            var duty = __GpioSimDuty(line)!float
+            if (duty == undefined && __GpioLastError() != 0) { Gpio.Errors.Throw() }
+            return duty
+        }
+
+        /// <summary>The frequency of the PWM pin on this line, also through a wire; undefined: there is no PWM on it.</summary>
+        public static float:Hz Frequency(defined int line) {
+            var hz = __GpioSimFrequency(line)!float
+            if (hz == undefined) {
+                if (__GpioLastError() != 0) { Gpio.Errors.Throw() }
+                return undefined
+            }
+            return hz::Hz
+        }
+
         // Removes all wires and drives (the open pins stay open).
-        public static undefined Reset() { __GpioSimReset() }
+        public static undefined Reset() {
+            __GpioSimReset()
+            Gpio.SimLink.Changed(false)
+        }
     }
 }
 
@@ -284,20 +464,32 @@ namespace Gpio {
     class Port : Device {
         string chip
         defined int width
-        List pins
+        List<any> pins
+        // the levels the host heard last from Read (-1: none)
+        defined int traced = -1
 
         construct(Driver driver, string name, string chip, defined int width) : base(driver, name) {
             this.chip = chip
             this.width = width
-            this.pins = new List()
+            this.pins = new List<any>()
             for (int i = 0; i < width; i++) { this.pins.Add(undefined) }
         }
 
         /// <summary>The chip of the platform ("gpiochip0", "gpio", "sim").</summary>
         public string Chip { get { return this.chip } }
 
+        // true: this is the simulated chip and the editor hears its levels from SimLink (the port then does not trace them a second time)
+        bool Linked() { return this.chip == "sim" && this.name == "sim" && DeviceHost.TakesReports() }
+
         /// <summary>How many lines the port has.</summary>
         public defined int Lines { get { return this.width } }
+
+        /// <summary>The frequency of the PWM pins on this chip that have none of their own (Gpio.Pwm.SetFrequency); `undefined` takes it back - the one of the program
+        /// counts.</summary>
+        public float:Hz PwmFrequency {
+            get { return Gpio.Pwm.FrequencyOf(this.chip) }
+            set { Gpio.Pwm.SetFrequency(this.chip, value) }
+        }
 
         /// <summary>The line `line` as a pin of this port (claimed on first use; the port gives it back on Disconnect).</summary>
         public Gpio.Pin PinAt(defined int line) {
@@ -315,6 +507,9 @@ namespace Gpio {
         /// <summary>The levels of all lines (bit n = line n). Throws NotSupportedException if the port cannot be read as a whole.</summary>
         public override any Read() {
             var value = 0
+            var linked = this.Linked()
+            // (the simulated chip under the editor reports its levels itself when they changed - SimLink: once for the whole port)
+            if (linked) { Gpio.SimLink.Hold() }
             try {
                 for (int line = 0; line < this.width; line++) {
                     var pin = this.PinAt(line)
@@ -323,14 +518,23 @@ namespace Gpio {
                 }
             } catch (GpioException e) {
                 throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be read as a whole: " + e.Message)
+            } finally {
+                if (linked) { Gpio.SimLink.Release(false) }
             }
-            DeviceManager.Host.Trace(this, false, value)
+            // (the host hears the levels when they changed, not with every read of a loop that polls)
+            if (!linked && value != this.traced) {
+                this.traced = value
+                DeviceManager.Host.Trace(this, false, value)
+            }
             return value
         }
 
         /// <summary>Sets all lines (bit n = line n) as outputs. Throws NotSupportedException if the port cannot be written as a whole.</summary>
         public override bool Write(any data) {
             int value = data
+            var linked = this.Linked()
+            // (one report for the whole port, not one per line)
+            if (linked) { Gpio.SimLink.Hold() }
             try {
                 for (int line = 0; line < this.width; line++) {
                     var pin = this.PinAt(line)
@@ -339,8 +543,13 @@ namespace Gpio {
                 }
             } catch (GpioException e) {
                 throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be written as a whole: " + e.Message)
+            } finally {
+                if (linked) { Gpio.SimLink.Release(true) }
             }
-            DeviceManager.Host.Trace(this, true, value)
+            if (!linked) {
+                this.traced = -1
+                DeviceManager.Host.Trace(this, true, value)
+            }
             return true
         }
 
@@ -356,7 +565,7 @@ namespace Gpio {
 }
 
 /// <summary>The GPIO ports of this machine for the device framework: `DeviceManager.AddDriver(new GpioDriver())`. The chips of the platform become the ports `gpioa`,
-/// `gpiob`, ... (in the order of Gpio.Board.Chips()), the simulated chip is `gpiosim`.</summary>
+/// `gpiob`, ... (in the order of Gpio.Board.Chips()), the simulated chip is `sim`.</summary>
 class GpioDriver : Driver {
     defined int width
 
@@ -369,7 +578,7 @@ class GpioDriver : Driver {
         var chips = Gpio.Board.Chips()
         var letter = 0
         foreach (chip in chips) {
-            string name = "gpiosim"
+            string name = "sim"
             int lines = Gpio.Sim.Lines()
             if (chip!string != "sim") {
                 name = "gpio" + "abcdefghijklmnopqrstuvwxyz".Substring(letter, 1)

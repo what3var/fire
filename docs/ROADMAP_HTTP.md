@@ -96,7 +96,7 @@ The net package waits by polling: it sleeps 1 to 10 ms between attempts (`net.fi
 keep-alive or WebSocket connections would wake every task up to a hundred times a second. Before the server: **a poller in the scheduler** -
 epoll (Linux), kqueue (macOS), IOCP or `WSAPoll` (Windows), `select` (lwIP) - a task registers its socket and sleeps until it is ready, its time limit
 ran out or its token is cancelled. **Built** (poll()/WSAPoll, not yet epoll/kqueue/IOCP): `__fd_wait(fd, events, ms)` of the runtime - natively a poller thread
-(fire_rt.h `fire_fd_wait`, the waiting task parks with `blockUntil` and is woken by its address), in the VM poll()/WSAPoll in short slices (fire.Runtime.FdWait);
+(fire_rt.h `fire_fd_wait`, the waiting task parks with `blockUntil` and is woken by its address), in the C# VM of the time poll()/WSAPoll in short slices (fire.Runtime.FdWait; the VM in C calls the runtime's `fire_fd_wait`, `native/vm/vm_threads.c`);
 `Net.Clock.WaitFor` in net.fire uses it, -1 (no poller) falls back to the old pause. For many thousands of sockets epoll/kqueue can replace poll() later.
 
 ## Steps

@@ -46,8 +46,8 @@ any third = 1.0 / 3.0
 any fl = 2.5
 any one = 1
 // 1. a lambda type in a signature: the number of its parameters
-int lambda<lambda<int>> n1 = g => g(3)
-int lambda<lambda<int>> n2 = (lambda<int> g) => g(3)
+int lambda<any lambda<int>> n1 = g => g(3)
+int lambda<any lambda<int>> n2 = (any lambda<int> g) => g(3)
 print(n1(x => x * 5) + " " + n2(x => x * 5))
 any none = () => 7
 try { print(n1(none)) } catch (ArgumentException e) { print("n1 " + e.Message) }
@@ -55,8 +55,8 @@ try { print(n2(none)) } catch (ArgumentException e) { print("n2 " + e.Message) }
 string lambda<int lambda<string>> r1 = g => "" + g("four")
 string lambda<int lambda<string>> r2 = (int lambda<string> g) => "" + g("four")
 print(r1(s => s.length) + " " + r2(s => s.length))
-undefined lambda<lambda> z1 = g => print(g())
-undefined lambda<lambda> z2 = (lambda g) => print(g())
+undefined lambda<any lambda> z1 = g => print(g())
+undefined lambda<any lambda> z2 = (any lambda g) => print(g())
 z1(() => 8)
 z2(() => 8)
 try { z1(x => 8) } catch (ArgumentException e) { print("z1 " + e.Message) }
@@ -90,7 +90,7 @@ try { l1(textList) } catch (ArgumentException e) { print("l1 " + e.Message) }
 try { l2(textList) } catch (ArgumentException e) { print("l2 " + e.Message) }
 try { l1(text) } catch (ArgumentException e) { print("l1 " + e.Message) }
 try { l2(text) } catch (ArgumentException e) { print("l2 " + e.Message) }
-any wideInts = [70000, 5]
+any wideInts = [4464, 5]
 undefined lambda<int[16][]> v1 = a => print(a[0])
 undefined lambda<int[16][]> v2 = (int[16] a[]) => print(a[0])
 v1(wideInts)

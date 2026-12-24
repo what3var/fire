@@ -292,7 +292,7 @@ namespace Circuits {
             return t
         }
 
-        static undefined Interp(Circuits.Element e, defined float f, defined float g, List into) {
+        static undefined Interp(Circuits.Element e, defined float f, defined float g, generic List into) {
             float dx = e.X2 - e.X1
             float dy = e.Y2 - e.Y1
             float len = Math.Sqrt(dx * dx + dy * dy)!float
@@ -458,7 +458,7 @@ namespace Circuits {
                 var axis = new Circuits.Element("Wire", e.X1, e.Y1, end[0], end[1])
                 e.Pins.Add(e.X1)
                 e.Pins.Add(e.Y1)
-                var bottom = new List()
+                var bottom = new List<any>()
                 Circuits.Symbols.Interp(axis, 0.0, g, bottom)
                 Circuits.Symbols.Interp(axis, 1.0, g, bottom)
                 if (e.Flag("reverse")) {
@@ -635,8 +635,8 @@ namespace Circuits {
         }
 
         /// <summary>The second end of an element that lies on the main axis of its drag (x2 for a wider drag, y2 for a taller one).</summary>
-        public static int[] AxisEnd(Circuits.Element e) {
-            var r = new int[2]
+        public static defined int[] AxisEnd(Circuits.Element e) {
+            defined int r[] = new int[2]
             var dx = e.X2 - e.X1
             var dy = e.Y2 - e.Y1
             if (Math.Abs(dx) >= Math.Abs(dy)) {

@@ -1,0 +1,400 @@
+// Files that change under the editor (docs/tools/git.md): what spark remembers of the files it holds, a switch of the branch and a pull in a real
+// repository - the solution, a project and the open documents follow - and "Show Diff" of the question about a file that changed under changes of
+// the editor. Ported from the C# test program (fire.Testing/GitSyncTests.cs: BaselineChecks, BranchSwitchChecks, PullChecks; commit 82101ed8): the
+// German titles of its checks are the messages. The C# spark had the units DiskBaselines and ReloadPlanner; spark in fire has the text a document
+// read or wrote last (Document.DiskText), a watcher per folder of the open documents (DiskWatch) and the plan of forge, made again when the folders
+// change (PlanClient) - the checks look at what the user sees. Headless, against the real forge and the git of the system.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class DiskSyncTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static SparkApp.TextEditor Editor(SparkApp.MainWindow w, string path) {
+        var d = w.OpenOfPath(path)
+        Testing.Assert.IsTrue(d != undefined, "not open: " + path)
+        return d.Editor!SparkApp.TextEditor
+    }
+
+    static bool Dirty(SparkApp.MainWindow w, string path) { return w.OpenOfPath(path).Doc.IsDirty }
+
+    static undefined Type(SparkApp.MainWindow w, string path, string text) {
+        var t = DiskSyncTests.Editor(w, path)
+        t.Code.SetCaret(0)
+        t.Code.InsertText(text)
+        Testing.Assert.IsTrue(DiskSyncTests.Dirty(w, path))
+    }
+
+    [Test "a file changed on the disk under changes of the editor: Show Diff opens what is on the disk (-) and what the editor holds (+), the question stays open"]
+    undefined ShowDiff() {
+        var w = SparkShots.Make("disk-diff")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-disk-diff")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var path = IO.Path.Combine(dir, "notes.txt")
+        IO.File.WriteAllText(path, "one\ntwo\nthree\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        DiskSyncTests.Type(w, path, "mine ")
+        IO.File.WriteAllText(path, "one\nTWO\nthree\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }), "no question")
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.AreEqual("reload", c.Purpose)
+        c.Press("diff")
+        Testing.Assert.IsTrue(w.OpenDialog == c, "the question stays open")
+        var shown = w.ActiveDocument
+        Testing.Assert.IsTrue(shown.Doc.Title.EndsWith(".diff") && shown.Doc.ReadOnly, shown.Doc.Title)
+        Testing.Assert.AreEqual("--- " + I18n.Format("spark", "dialog.reload.onDisk", "file", "notes.txt") + "\n+++ " + I18n.Format("spark", "dialog.reload.inEditor", "file", "notes.txt")
+            + "\n@@ -1,3 +1,3 @@\n-one\n-TWO\n+mine one\n+two\n three\n", shown.Doc.Text())
+        // No keeps the text of the editor
+        c.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("mine one\ntwo\nthree\n", DiskSyncTests.Editor(w, path).Code.Text)
+        Testing.Assert.IsTrue(DiskSyncTests.Dirty(w, path))
+    }
+
+    [Test "what spark remembers of the files it holds: unknown, unchanged, changed with the same length, deleted, kept as missing, back again, forgotten (8 checks)"]
+    undefined Baselines() {
+        var w = SparkShots.Make("disk-base")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-disk-base")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "doc.fire")
+        var other = IO.Path.Combine(dir, "other.fire")
+        IO.File.WriteAllText(file, "print(1)\n")
+        IO.File.WriteAllText(other, "print(0)\n")
+        Testing.Assert.IsFalse(w.Disk.Watches(dir), "DiskBaselines: Unbekanntes ist Unknown")
+        Testing.Assert.IsTrue(w.OpenPath(file))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Disk.Watches((taking dir)) }, 10000), "not watched")
+        // a file nobody holds changes: nothing happens
+        IO.File.WriteAllText(other, "print(9)\n")
+        // written again with the same text: no change
+        IO.File.WriteAllText(file, "print(1)\n")
+        F1.Idle(w, 600)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined && DiskSyncTests.Editor(w, file).Code.Text == "print(1)\n" && !DiskSyncTests.Dirty(w, file) && w.Open.Count == 1, "DiskBaselines: unveraendert")
+        // the same length, maybe the same time stamp: the content counts
+        IO.File.WriteAllText(file, "print(2)\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.Editor(this, (taking file)).Code.Text == "print(2)\n" }), "DiskBaselines: gleiche Laenge, anderer Inhalt ist geaendert")
+        Testing.Assert.IsFalse(DiskSyncTests.Dirty(w, file))
+        IO.File.Delete(file)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.DeletedDialog }, 20000), "DiskBaselines: geloescht")
+        SparkApp.DeletedDialog ask = w.OpenDialog!SparkApp.DeletedDialog
+        ask.Press("keep")
+        var asked = w.DeletedNoticed
+        F1.Idle(w, 800)
+        Testing.Assert.IsTrue(w.DeletedNoticed == asked && w.OpenDialog == undefined && DiskSyncTests.Dirty(w, file), "DiskBaselines: als fehlend gemerkt ist unveraendert")
+        // back again with another text: the document has its own (it is unsaved), so spark asks; Yes takes the file
+        IO.File.WriteAllText(file, "back\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 20000), "DiskBaselines: wieder da ist Created")
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.IsTrue(DiskSyncTests.Editor(w, file).Code.Text == "back\n" && !DiskSyncTests.Dirty(w, file), "DiskBaselines: wieder da ist Created")
+        // closed: its folder is not watched any more
+        w.dock.Documents().Close(w.OpenOfPath(file).Tab)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Disk.Watches((taking dir)) }, 10000), "DiskBaselines: vergessen")
+        IO.File.WriteAllText(file, "later\n")
+        F1.Idle(w, 400)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined && w.OpenOfPath(file) == undefined, "DiskBaselines: vergessen")
+    }
+
+    // Demo.firesln with App (a program: main.fire, helper.fire, notes.fire) and Lib (a library), committed on main; the branch "feature": App is a
+    // library there, main.fire is changed, helper.fire is gone, extra.fire is new. main is checked out.
+    static string Repo(string name) {
+        var home = GitFixture.Home(name)
+        if (IO.Directory.Exists(home)) { IO.Directory.Delete(home, true) }
+        var dir = IO.Path.Combine(home, "repo")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        IO.File.WriteAllText(IO.Path.Combine(home, "gitconfig"), "")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(\"start\")\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "helper.fire"), "class Helper { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "notes.fire"), "// notes\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { }\n")
+        GitFixture.Run(home, ["init", "-q"])
+        GitFixture.Run(home, ["add", "-A"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "start"])
+        GitFixture.Run(home, ["checkout", "-q", "-b", "feature"])
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(\"feature\")\n")
+        IO.File.Delete(IO.Path.Combine(dir, "App", "helper.fire"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "extra.fire"), "class Extra { }\n")
+        GitFixture.Run(home, ["add", "-A"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "feature work"])
+        GitFixture.Run(home, ["checkout", "-q", "main"])
+        return home
+    }
+
+    static string TypeOf(SparkApp.MainWindow w, string project) {
+        var plan = w.Explorer.Plan
+        if (plan == undefined) { return "" }
+        var p = plan.Project(project)
+        return p == undefined ? "" : p.Type
+    }
+
+    // the row of a name in the explorer (its text may carry the mark of git: "main.fire  M")
+    static UI.TreeNode Row(generic List nodes, string name) {
+        foreach (n in nodes) {
+            string text = n.Text
+            if (text == name || text.StartsWith(name + "  ")) { return n }
+            var inner = DiskSyncTests.Row(n.Children, name)
+            if (inner != undefined) { return inner }
+        }
+        return undefined
+    }
+
+    static bool InTree(SparkApp.MainWindow w, string text) { return DiskSyncTests.Row(w.solutionTree.Nodes, text) != undefined }
+
+    // Cycles until no plan is loaded or due and git rests, and a little longer (what the watchers still bring).
+    static undefined Quiet(SparkApp.MainWindow w) {
+        for (var i = 0; i < 3; i = i + 1) {
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Plans.IsBusy && !this.Services.Git.IsBusy }, 60000), "not quiet")
+            F1.Idle(w, 500)
+        }
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Plans.IsBusy && !this.Services.Git.IsBusy }, 60000), "not quiet")
+    }
+
+    [Test "a switch of the branch (git outside of spark, then the Git panel): the changed project is read again, an unchanged document silently, a deleted one is asked about, one with changes of its own is asked about or left; the solution follows (12 checks)"]
+    undefined BranchSwitch() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = DiskSyncTests.Repo("sync-switch")
+        var dir = IO.Path.Combine(home, "repo")
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        var helper = IO.Path.Combine(dir, "App", "helper.fire")
+        var notes = IO.Path.Combine(dir, "App", "notes.fire")
+        var w = GitFixture.Window("sync-switch", home)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(DiskSyncTests.TypeOf(w, "App") == "exe" && w.Explorer.Plan.Projects.Count == 2, "Workspace.Reload: zurueck auf dem ersten Zweig ist App ein Programm")
+        w.OpenPath(main)
+        w.OpenPath(helper)
+        w.OpenPath(notes)
+        DiskSyncTests.Type(w, notes, "// mine\n")
+        DiskSyncTests.Quiet(w)
+        var loads = w.Services.Plans.Loads
+        F1.Idle(w, 800)
+        Testing.Assert.IsTrue(w.Services.Plans.Loads == loads && w.OpenDialog == undefined && !DiskSyncTests.Dirty(w, main), "ReloadPlanner: nichts geaendert, nichts zu tun")
+
+        // the branch is switched outside of spark
+        GitFixture.Run(home, ["checkout", "-q", "feature"])
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.TypeOf(this, "App") == "library" && DiskSyncTests.InTree(this, "extra.fire") && !DiskSyncTests.InTree(this, "helper.fire") }, 60000),
+            "ReloadPlanner: nach dem Wechsel wird nur das geaenderte Projekt neu geladen / Workspace.ReloadProject: das Projekt neu von der Platte, an seiner Stelle, mit den neuen Dateien: App is " + DiskSyncTests.TypeOf(w, "App"))
+        Testing.Assert.IsTrue(DiskSyncTests.TypeOf(w, "Lib") == "library" && w.Explorer.Plan.Projects.Count == 2 && w.Explorer.Plan.Projects[0].Name == "App", "Workspace.ReloadProject: ein fremdes Projekt nicht")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.Editor(this, (taking main)).Code.Text == "print(\"feature\")\n" && OpenDialog is of SparkApp.DeletedDialog }, 30000),
+            "ReloadPlanner: ein unveraendertes Dokument still neu, ein geloeschtes markiert, ein unberuehrtes nicht")
+        SparkApp.DeletedDialog gone = w.OpenDialog!SparkApp.DeletedDialog
+        Testing.Assert.IsTrue(gone.Path == helper && !DiskSyncTests.Dirty(w, main) && DiskSyncTests.Editor(w, notes).Code.Text == "// mine\n// notes\n" && DiskSyncTests.Dirty(w, notes),
+            "ReloadPlanner: ein unveraendertes Dokument still neu, ein geloeschtes markiert, ein unberuehrtes nicht")
+        gone.Press("keep")
+        F1.Idle(w, 500)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "no question about notes.fire: git did not touch it")
+
+        // back, with changes of its own in main.fire: spark asks; helper.fire comes back as the editor still holds it - not unsaved any more
+        DiskSyncTests.Type(w, main, "// local\n")
+        GitFixture.Run(home, ["checkout", "-q", "-f", "main"])
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 30000), "ReloadPlanner: geaendert auf der Platte und im Editor wird gefragt")
+        SparkApp.ConfirmDialog ask = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(ask.Purpose == "reload" && ask.Path == main, "ReloadPlanner: geaendert auf der Platte und im Editor wird gefragt")
+        ask.Press("yes")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !DiskSyncTests.Dirty(this, (taking helper)) && DiskSyncTests.TypeOf(this, "App") == "exe" }, 60000), "ReloadPlanner: ein zurueckgekehrtes Dokument still neu")
+        Testing.Assert.IsTrue(DiskSyncTests.Editor(w, helper).Code.Text == "class Helper { }\n" && DiskSyncTests.Editor(w, main).Code.Text == "print(\"start\")\n" && w.OpenDialog == undefined,
+            "ReloadPlanner: ein zurueckgekehrtes Dokument still neu")
+
+        // the watcher: a new file in a project folder shows in the tree; a changed document with changes of its own is asked about; a changed file nobody holds does nothing
+        SparkShots.Settle(w)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "more.fire"), "class More { }\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.InTree(this, "more.fire") }, 60000), "ReloadPlanner (Watcher): eine neue Datei in einem Projektordner liest die Ordner neu")
+        IO.File.WriteAllText(notes, "// changed outside\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 30000), "ReloadPlanner (Watcher): das geaenderte Dokument mit eigenen Aenderungen wird gefragt")
+        SparkApp.ConfirmDialog mine = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.AreEqual(notes, mine.Path, "ReloadPlanner (Watcher): das geaenderte Dokument mit eigenen Aenderungen wird gefragt")
+        mine.Press("cancel")
+        DiskSyncTests.Quiet(w)
+        loads = w.Services.Plans.Loads
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { int x }\n")
+        F1.Idle(w, 1200)
+        Testing.Assert.IsTrue(w.Services.Plans.Loads == loads && w.OpenDialog == undefined, "ReloadPlanner (Watcher): eine geaenderte Datei, die niemand haelt, tut nichts")
+
+        // the solution file: changed -> the solution is read again (the projects with it)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"Lib\" }\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Startup == "Lib" }, 60000), "ReloadPlanner: eine geaenderte Loesung wird ganz neu geladen (die Projekte damit)")
+        UI.TreeNode lib = DiskSyncTests.Row(w.solutionTree.Nodes, "Lib")
+        Testing.Assert.IsTrue(lib != undefined && lib.Bold && !DiskSyncTests.Row(w.solutionTree.Nodes, "App").Bold, "Workspace.Reload: die neue Startprojekt-Einstellung gilt")
+
+        // the Git panel switches: the documents are saved first (no question), the plan follows the branch
+        w.OpenOfPath(notes).Doc.SetDirty(false)
+        GitFixture.Run(home, ["checkout", "-q", "-f", "main"])
+        GitFixture.Run(home, ["clean", "-q", "-f", "-d"])
+        SparkShots.Settle(w)
+        GitFixture.ShowPanel(w)
+        w.GitWindow.SwitchTo("feature", false)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.TypeOf(this, "App") == "library" && DiskSyncTests.InTree(this, "extra.fire") && !this.Services.Git.IsBusy }, 60000),
+            "the switch of the panel: App is " + DiskSyncTests.TypeOf(w, "App") + " " + w.GitWindow.NoticeText)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.Editor(this, (taking main)).Code.Text == "print(\"feature\")\n" }, 30000), "main.fire after the switch of the panel")
+        DiskSyncTests.Quiet(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.Services.Plans.IsHeld, "the plan is not held after git is through")
+        if (w.OpenDialog is of SparkApp.DeletedDialog) { w.OpenDialog.Press("close") }
+    }
+
+    [Test "a deleted project and a deleted solution: the solution is read again without the project; without its file the explorer says what is wrong (2 checks)"]
+    undefined DeletedProjectAndSolution() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = DiskSyncTests.Repo("sync-deleted")
+        var dir = IO.Path.Combine(home, "repo")
+        var w = GitFixture.Window("sync-deleted", home)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("", w.Explorer.Problem)
+        var loads = w.Services.Plans.Loads
+        IO.File.Delete(IO.Path.Combine(dir, "Lib", "Lib.fireproj"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Plans.Loads > (taking loads) || this.Explorer.Problem != "" }, 60000), "ReloadPlanner: ein geloeschtes Projekt laedt die Loesung neu")
+        SparkShots.Settle(w)
+        var plans = w.Explorer.Plans
+        IO.File.Delete(IO.Path.Combine(dir, "S.firesln"))
+        // (the C# spark closed the solution; spark in fire keeps the tree and says in the explorer that the plan failed - the file can come back)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Problem != "" }, 60000), "ReloadPlanner: eine geloeschte Loesung wird geschlossen")
+    }
+
+    [Test "a pull (the Git panel): the changes of the other copy are there, the changed solution and project are read again, an open document silently (4 checks)"]
+    undefined Pull() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = DiskSyncTests.Repo("sync-pull")
+        var dir = IO.Path.Combine(home, "repo")
+        var server = IO.Path.Combine(home, "server.git")
+        var other = IO.Path.Combine(home, "other")
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "readme.md"), "# App\n")
+        GitFixture.Run(home, ["add", "-A"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "readme"])
+        GitFixture.Run(home, ["init", "-q", "--bare", "-b", "main", server])
+        GitFixture.Run(home, ["remote", "add", "origin", server])
+        GitFixture.Run(home, ["push", "-q", "-u", "origin", "main"])
+        GitFixture.RunIn(home, home, ["clone", "-q", server, other])
+        // the other copy: a new project in the solution, main.fire and readme.md changed, added.fire new
+        IO.Directory.CreateDirectory(IO.Path.Combine(other, "Tools"))
+        IO.File.WriteAllText(IO.Path.Combine(other, "Tools", "Tools.fireproj"), "{ \"format\": 1, \"name\": \"Tools\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(other, "Tools", "t.fire"), "class T { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(other, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\", \"Tools/Tools.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(other, "App", "main.fire"), "print(\"from the other copy\")\n")
+        IO.File.WriteAllText(IO.Path.Combine(other, "App", "readme.md"), "# App\n\nchanged by the other copy\n")
+        IO.File.WriteAllText(IO.Path.Combine(other, "App", "added.fire"), "class Added { }\n")
+        GitFixture.RunIn(home, other, ["add", "-A"])
+        GitFixture.RunIn(home, other, ["commit", "-q", "-m", "other"])
+        GitFixture.RunIn(home, other, ["push", "-q"])
+
+        var w = GitFixture.Window("sync-pull", home)
+        SparkShots.Settle(w)
+        w.OpenPath(main)
+        GitFixture.ShowPanel(w)
+        var head = GitFixture.Run(home, ["rev-parse", "HEAD"])
+        GitFixture.Idle(w)
+        w.GitWindow.Pull()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "pull" && !this.Services.Git.IsBusy }, 60000), w.GitWindow.NoticeText)
+        Testing.Assert.IsTrue(GitFixture.Run(home, ["rev-parse", "HEAD"]) != head && IO.File.Exists(IO.Path.Combine(dir, "App", "added.fire")), "Pull: die Aenderungen der anderen Kopie sind da: " + w.GitWindow.NoticeText)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects.Count == 3 }, 60000), "ReloadPlanner nach Pull: die geaenderte Loesung wird neu geladen")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.Editor(this, (taking main)).Code.Text == "print(\"from the other copy\")\n" }, 30000),
+            "ReloadPlanner nach Pull: main.fire still")
+        Testing.Assert.IsTrue(!DiskSyncTests.Dirty(w, main) && w.OpenDialog == undefined, "ReloadPlanner nach Pull: main.fire still")
+        Testing.Assert.IsTrue(DiskSyncTests.InTree(w, "added.fire") && DiskSyncTests.InTree(w, "Tools") && DiskSyncTests.InTree(w, "t.fire"), "Workspace.Reload nach Pull: die neue Datei und der neue Ordner der Loesung")
+        DiskSyncTests.Quiet(w)
+        var loads = w.Services.Plans.Loads
+        F1.Idle(w, 1500)
+        Testing.Assert.IsTrue(w.Services.Plans.Loads == loads && w.OpenDialog == undefined, "ReloadPlanner: danach ist alles bekannt")
+    }
+
+    [Test "a pull under changes of the editor (git outside of spark): the document with changes of its own is asked about"]
+    undefined PullUnderChanges() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = DiskSyncTests.Repo("sync-pull2")
+        var dir = IO.Path.Combine(home, "repo")
+        var notes = IO.Path.Combine(dir, "App", "notes.fire")
+        var w = GitFixture.Window("sync-pull2", home)
+        SparkShots.Settle(w)
+        w.OpenPath(notes)
+        DiskSyncTests.Type(w, notes, "// mine\n")
+        // (another program brings the file of the other branch: as a pull outside of spark would)
+        IO.File.WriteAllText(notes, "// notes\n\nchanged by the other copy\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog is of SparkApp.ConfirmDialog }, 30000), "ReloadPlanner nach Pull: die geaenderte readme.md mit eigenen Aenderungen wird gefragt")
+        SparkApp.ConfirmDialog ask = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.AreEqual(notes, ask.Path)
+        ask.Press("cancel")
+        Testing.Assert.IsTrue(DiskSyncTests.Dirty(w, notes))
+    }
+
+    [Test "a new folder in the Git panel: Show Files lists its files below the row with their path in the folder, then how many more there are; Hide Files takes them away"]
+    undefined OpenFolder() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = DiskSyncTests.Repo("sync-folder")
+        var dir = IO.Path.Combine(home, "repo")
+        var limit = Spark.Services.GitCli.FolderLimit()
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "gen", "sub"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, ".gitignore"), "*.log\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "gen", "keep.log"), "ignored\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "gen", "sub", "a.txt"), "a\n")
+        for (var i = 0; i < limit + 49; i = i + 1) { IO.File.WriteAllText(IO.Path.Combine(dir, "gen", "f" + (1000 + i) + ".txt"), "x\n") }
+        var w = GitFixture.Window("sync-folder", home)
+        GitFixture.ShowPanel(w)
+        var row = GitFixture.Node(w, "untracked", "gen")
+        Testing.Assert.IsTrue(row != undefined && row.Children.Count == 0, GitFixture.Rows(w))
+        w.GitWindow.Tree.SelectNode(row)
+        // the menu of the row offers it
+        var holder = new UI.MenuItem("")
+        w.GitWindow.MenuFor(row, holder)
+        var offered = false
+        foreach (m in holder.Items) { if (m.Header == I18n.Text("spark", "git.menu.files")) { offered = true } }
+        Testing.Assert.IsTrue(offered, "Show Files in the menu of a new folder")
+        w.GitWindow.ToggleFolder("gen")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Node(this, "untracked", "gen").Children.Count > 0 }, 30000), "the files did not come")
+        row = GitFixture.Node(w, "untracked", "gen")
+        var texts = new List<string>()
+        foreach (c in row.Children) { texts.Add(c.Text) }
+        Testing.Assert.IsTrue(row.Expanded && texts.Count == limit + 1 && texts[0] == "f1000.txt" && !texts.Contains("keep.log") && texts[limit] == I18n.Format("spark", "git.more", "count", "50"),
+            "Ordner oeffnen: die Dateien unter dem Ordner, ihr Pfad im Ordner, dann 'and N more': " + texts.Count + " " + texts[0] + " ... " + texts[texts.Count - 1])
+        // the list stays over a new status; the rows of the files are no changes of their own (Stage takes the folder)
+        w.GitWindow.RefreshNow()
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return GitFixture.Node(this, "untracked", "gen").Children.Count == (taking limit) + 1 }, 30000), "the list after a status")
+        Testing.Assert.AreEqual(1, w.GitWindow.UntrackedCount - (GitFixture.Node(w, "untracked", ".gitignore") != undefined ? 1 : 0))
+        w.GitWindow.ToggleFolder("gen")
+        Testing.Assert.AreEqual(0, GitFixture.Node(w, "untracked", "gen").Children.Count)
+    }
+
+    [Test "20000 files that come in the folder of an open document: only the open document is compared, the window stays quick"]
+    undefined ManyPaths() {
+        var w = SparkShots.Make("disk-many")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-disk-many")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "doc.fire")
+        IO.File.WriteAllText(file, "print(1)\n")
+        Testing.Assert.IsTrue(w.OpenPath(file))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Disk.Watches((taking dir)) }, 10000), "not watched")
+        for (var i = 0; i < 20000; i = i + 1) { IO.File.WriteAllText(IO.Path.Combine(dir, "x" + i + ".txt"), "x\n") }
+        // the cycles that take the burst (until five in a row are short)
+        var t = Spark.Services.Clock.Ticks()
+        defined int calm = 0
+        defined int work = 0
+        while (calm < 5 && Spark.Services.Clock.Ticks() - t < 30000) {
+            var c = Spark.Services.Clock.Ticks()
+            w.Cycle()
+            var took = Spark.Services.Clock.Ticks() - c
+            if (took < 20) { calm = calm + 1 } else {
+                calm = 0
+                work = work + took
+            }
+            Sleep(2)
+        }
+        // (the C# program planned its reload from 20000 paths in under 1 s; here 20000 changes go through the watcher and the handler in the VM: 3 s)
+        Testing.Assert.IsTrue(work < 3000 && w.OpenDialog == undefined && w.Open.Count == 1 && !DiskSyncTests.Dirty(w, file) && DiskSyncTests.Editor(w, file).Code.Text == "print(1)\n",
+            "Watcher: 20000 Pfade - nur gemerkte Dateien werden verglichen, unter 1 s - here 3 s: " + work + " ms")
+        // and the document still follows its file
+        IO.File.WriteAllText(file, "print(2)\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DiskSyncTests.Editor(this, (taking file)).Code.Text == "print(2)\n" }), "the document after the burst")
+        IO.Directory.Delete(dir, true)
+    }
+}

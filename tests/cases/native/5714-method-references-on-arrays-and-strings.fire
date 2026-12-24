@@ -1,0 +1,58 @@
+// SPEC 4.2.2: a method of `class extends T[]`, `class extends string` or an extended interface as a value, named on an array or a string
+class extends T[] {
+ public T Head() { return this[0] }
+ public T At(int i) { return this[i] } }
+class extends string {
+ public int Half() { return this.Length / 2 }
+ public string Twice() { return this + this }
+ public string lambda Own() { return this.Twice } }
+class extends IEnumerable<T> {
+ public R Fold<R>(R start, R lambda<R, T> f) { R r = start
+  foreach (var x in this) { r = f(r, x) }
+  return r } }
+class H {
+ public int lambda OfText(string x) { string t = x + x
+  return t.Half }
+ public string lambda OfArray() { string l[] = ["a" + 1, "b"]
+  return l.Head }
+ public undefined Use(string lambda f) { print(f()) } }
+
+string names[] = ["Ann", "Bob"]
+string lambda head = names.Head
+string lambda<int> at = names.At
+print(head() + " " + at(1))
+names[0] = "Eve"
+print(head())
+string s = "hello"
+int lambda half = s.Half
+s = "x"
+print(half())
+print(s.Own()())
+
+// (the built-in methods of a string too, a generic one of an interface)
+int lambda<string> index = "abc".IndexOf
+print(index("c"))
+int a[] = [3, 4]
+int lambda<int, int lambda<int, int>> fold = a.Fold
+print(fold(10, (int r, int x) => r + x))
+
+// (two of them are equal: the same method on the same array, on the same text)
+string lambda again = names.Head
+print(head == again)
+string lambda other = ["Eve", "Bob"].Head
+print(head == other)
+int lambda h1 = "hello".Half
+print(half == h1)
+Dictionary<int lambda, int> d = new Dictionary<int lambda, int>()
+d[half] = 5
+print(d.ContainsKey(("hel" + "lo").Half))
+
+// (a string lives with the reference, an array does not)
+print(new H().OfText("abc")())
+string lambda dead = new H().OfArray()
+try { print(dead()) } catch (DestroyedException e) { print(e.Message) }
+new H().Use(["q" + 2].Head)
+new H().Use(("a" + 3).Twice)
+string none[]
+try { string lambda x = none.Head
+ print("no") } catch (MissingMemberException e) { print(e.Message) }

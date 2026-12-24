@@ -4,7 +4,7 @@ class Item {
     destruct() { print("destroy " + this.n) }
 }
 class Store {
-    public List items = new List()
+    public List<any> items = new List<any>()
     public undefined Keep(Item i) { this.items.Add(i); try i.TakeTo(this) }
 }
 class Shelf {

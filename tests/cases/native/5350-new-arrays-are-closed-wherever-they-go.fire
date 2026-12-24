@@ -99,7 +99,7 @@ any parts = [new int[2], new float[2]]
 parts[0][0] = 1
 try { parts[0][1] = "s" } catch (e) { print("part: " + e.Message) }
 try { parts[1][0] = "s" } catch (e) { print("part: " + e.Message) }
-var list = new List()
+var list = new List<any>()
 list.Add(new int[2])
 list[0][1] = 8
 try { list[0][0] = "s" } catch (e) { print("list: " + e.Message) }

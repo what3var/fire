@@ -1,0 +1,222 @@
+// The changes of a document since some version (the C# spark's EditLog): a result that was computed for the text of a moment ago - the errors of an
+// analysis that ran while the user typed on - is shown where its text is now, not where it was.
+namespace Spark.Services {
+    /// <summary>One change of a text: at `Offset` (UTF-16 units) `Removed` characters became `Inserted` characters. TextEdit.Of(old, offset, removed,
+    /// inserted) knows the lines too (from 1, columns from 1), so that a place given as line and column is carried without the text.</summary>
+    class TextEdit {
+        public defined int Offset = 0
+        public defined int Removed = 0
+        public defined int Inserted = 0
+        /// Where the change begins (0: the lines are not known - TextEdit(offset, removed, inserted)).
+        public defined int Line = 0
+        public defined int Column = 0
+        /// Where the removed text ended, in the text before.
+        public defined int EndLine = 0
+        public defined int EndColumn = 0
+        /// Where the inserted text ends, in the text after.
+        public defined int NewEndLine = 0
+        public defined int NewEndColumn = 0
+
+        construct(defined int offset = 0, defined int removed = 0, defined int inserted = 0) {
+            this.Offset = offset
+            this.Removed = removed
+            this.Inserted = inserted
+        }
+
+        /// The change of `old`: at `offset` `removed` characters are replaced by `inserted`.
+        public static TextEdit Of(string old, defined int offset, defined int removed, string inserted) {
+            var e = new TextEdit(offset, removed, inserted.Length)
+            // the line and column of the start: the line breaks before it
+            defined int line = 1
+            defined int lineStart = 0
+            var at = old.IndexOf("\n")
+            while (at >= 0 && at < offset) {
+                line = line + 1
+                lineStart = at + 1
+                at = old.IndexOf("\n", at + 1)
+            }
+            e.Line = line
+            e.Column = offset - lineStart + 1
+            // the end of what was removed
+            e.EndLine = line
+            e.EndColumn = e.Column + removed
+            defined int end = offset + removed
+            while (at >= 0 && at < end) {
+                e.EndLine = e.EndLine + 1
+                e.EndColumn = end - at
+                at = old.IndexOf("\n", at + 1)
+            }
+            // the end of what was inserted
+            e.NewEndLine = line
+            e.NewEndColumn = e.Column + inserted.Length
+            var nl = inserted.IndexOf("\n")
+            while (nl >= 0) {
+                e.NewEndLine = e.NewEndLine + 1
+                e.NewEndColumn = inserted.Length - nl
+                nl = inserted.IndexOf("\n", nl + 1)
+            }
+            return e
+        }
+    }
+
+    /// <summary>A line and a column (from 1).</summary>
+    class TextPlace {
+        public defined int Line = 1
+        public defined int Column = 1
+        construct(defined int line = 1, defined int column = 1) {
+            this.Line = line
+            this.Column = column
+        }
+    }
+
+    /// <summary>The changes of a document since some version, to carry places of an older text into the current one:
+    ///
+    ///     var log = new Spark.Services.EditLog()
+    ///     ... at every change: log.Add(Spark.Services.TextEdit.Of(oldText, offset, removed, inserted))
+    ///     ... a result of version v:  if (log.CanMap(v)) { var p = log.MapPlace(line, column, v) }
+    ///
+    /// Version n is the text after n changes. Only the last `Capacity` changes are kept; a place older than that cannot be carried (CanMap). A place
+    /// inside removed text goes to where the removal was; text inserted exactly at the place comes after it.</summary>
+    class EditLog {
+        public static defined int Capacity = 4096
+        private List<TextEdit> edits
+        // the version before edits[0]
+        private defined int first = 0
+
+        construct() { this.edits = new List<TextEdit>(Owns.Values) }
+
+        /// The version of the current text.
+        public defined int Version { get { return this.first + this.edits.Count } }
+
+        public undefined Add(TextEdit edit) {
+            this.edits.Add(take edit)
+            if (this.edits.Count > EditLog.Capacity) {
+                defined int drop = this.edits.Count - EditLog.Capacity / 2
+                for (defined int d = 0; d < drop; d = d + 1) { this.edits.RemoveAt(0) }
+                this.first = this.first + drop
+            }
+        }
+
+        /// A new version without a change of the text (the document got another project).
+        public undefined Touch() { this.Add(new TextEdit(0, 0, 0)) }
+
+        /// Forgets every change (the text was replaced as a whole): older places cannot be carried any more.
+        public undefined Reset() {
+            this.first = this.first + this.edits.Count + 1
+            this.edits.Clear()
+        }
+
+        public bool CanMap(defined int fromVersion) { return fromVersion >= this.first && fromVersion <= this.Version }
+
+        /// An offset in the text of version `fromVersion` -> the same place in the current text.
+        public defined int MapOffset(defined int offset, defined int fromVersion) {
+            defined int v = fromVersion < this.first ? this.first : fromVersion
+            while (v < this.Version) {
+                offset = EditLog.Map(offset, this.edits[v - this.first])
+                v = v + 1
+            }
+            return offset
+        }
+
+        public static defined int Map(defined int offset, TextEdit edit) {
+            if (offset <= edit.Offset) { return offset }
+            if (offset >= edit.Offset + edit.Removed) { return offset - edit.Removed + edit.Inserted }
+            return edit.Offset
+        }
+
+        /// A line and column (from 1) of the text of version `fromVersion` -> the same place in the current text. The changes must know their lines
+        /// (TextEdit.Of); one that does not leaves the place as it is.
+        public TextPlace MapPlace(defined int line, defined int column, defined int fromVersion) {
+            var p = new TextPlace(line, column)
+            defined int v = fromVersion < this.first ? this.first : fromVersion
+            while (v < this.Version) {
+                EditLog.MapInto(p, this.edits[v - this.first])
+                v = v + 1
+            }
+            return p
+        }
+
+        /// One change applied to a place.
+        public static undefined MapInto(TextPlace p, TextEdit e) {
+            if (e.Line <= 0) { return }
+            // before the change, or right at its start
+            if (p.Line < e.Line || (p.Line == e.Line && p.Column <= e.Column)) { return }
+            // after what was removed: it moves with the change
+            if (p.Line > e.EndLine || (p.Line == e.EndLine && p.Column >= e.EndColumn)) {
+                if (p.Line == e.EndLine) { p.Column = p.Column - e.EndColumn + e.NewEndColumn }
+                p.Line = p.Line + e.NewEndLine - e.EndLine
+                return
+            }
+            // inside what was removed
+            p.Line = e.Line
+            p.Column = e.Column
+        }
+
+        /// Ranges of a text (pairs: starts[i], lengths[i]; sorted, not overlapping) after one change, in the lists themselves: a range after the
+        /// change moves with it, one the change touches grows or shrinks with it, one that was removed as a whole goes.
+        public static undefined ShiftInPlace(List<int> starts, List<int> lengths, TextEdit edit) {
+            defined int delta = edit.Inserted - edit.Removed
+            defined int changeEnd = edit.Offset + edit.Removed
+            // the first range that ends after the start of the change
+            defined int lo = 0
+            defined int hi = starts.Count
+            while (lo < hi) {
+                defined int mid = (lo + hi) / 2
+                if (starts[mid] + lengths[mid] <= edit.Offset) { lo = mid + 1 } else { hi = mid }
+            }
+            defined int write = lo
+            for (defined int k = lo; k < starts.Count; k = k + 1) {
+                defined int start = starts[k] ?? 0
+                defined int end = start + lengths[k]
+                if (start >= changeEnd) {
+                    starts[write] = start + delta
+                    lengths[write] = end - start
+                    write = write + 1
+                    continue
+                }
+                defined int newStart = start < edit.Offset ? start : edit.Offset + edit.Inserted
+                defined int newEnd = end >= changeEnd ? end + delta : edit.Offset + edit.Inserted
+                if (newEnd <= newStart) { continue }
+                starts[write] = newStart
+                lengths[write] = newEnd - newStart
+                write = write + 1
+            }
+            while (starts.Count > write) {
+                starts.RemoveAt(starts.Count - 1)
+                lengths.RemoveAt(lengths.Count - 1)
+            }
+        }
+
+        /// The same into new lists (`starts` and `lengths` stay): [the new starts, the new lengths].
+        public static List<List<int>> Shift(List<int> starts, List<int> lengths, TextEdit edit) {
+            defined int delta = edit.Inserted - edit.Removed
+            defined int changeEnd = edit.Offset + edit.Removed
+            var s = new List<int>()
+            var l = new List<int>()
+            for (defined int k = 0; k < starts.Count; k = k + 1) {
+                defined int start = starts[k] ?? 0
+                defined int end = start + lengths[k]
+                if (end <= edit.Offset) {
+                    s.Add(start)
+                    l.Add(end - start)
+                    continue
+                }
+                if (start >= changeEnd) {
+                    s.Add(start + delta)
+                    l.Add(end - start)
+                    continue
+                }
+                defined int newStart = start < edit.Offset ? start : edit.Offset + edit.Inserted
+                defined int newEnd = end >= changeEnd ? end + delta : edit.Offset + edit.Inserted
+                if (newEnd > newStart) {
+                    s.Add(newStart)
+                    l.Add(newEnd - newStart)
+                }
+            }
+            var both = new List<List<int>>(Owns.Values)
+            both.Add(take s)
+            both.Add(take l)
+            return both
+        }
+    }
+}

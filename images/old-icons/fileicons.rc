@@ -1,4 +1,4 @@
-// Source of fileicons.res (the Win32 resources of the C# spark.exe, see <Win32Resource> in src/fire.Editor/fire.Editor.csproj; kept in images/old-icons).
+// Source of fileicons.res (the Win32 resources of the former C# spark.exe - removed 22.12.2026 -, which its project took as <Win32Resource>; kept in images/old-icons).
 // Rebuild on Windows with:   rc /nologo /fo fileicons.res fileicons.rc
 // or anywhere with:          python fileicons.py
 //

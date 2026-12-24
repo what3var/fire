@@ -1,5 +1,11 @@
 # forge in C (`native/forge`)
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Dieses Dokument ist das Protokoll des Ports: es beschreibt forge in C im Vergleich mit dem C#-forge, das es
+> damals noch gab ("das C#-forge", `src/fire.Compiler/...`, `tests/compare-*.sh`, `dotnet`). Diese Vergleiche sind Geschichte; `forge-c` ist heute forge
+> ([forge](../tools/forge.md)), und was hier als "offen" gegenüber dem C#-forge steht, ist nur noch offen, wenn es auch [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) so nennt.
+
 Status: **Phase C, Schritte 1 bis 5** aus [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-c---das-frontend-in-c) (20.11.2026), dazu
 **Phase D Schritt 1**, der Generator Bytecode -> C ([unten](#phase-d-schritt-1-der-generator); mit Reflection, Probes, Debug-Builds, `--stats`, den Modulen für
 linkage static/shared, `FIRE_MODULES=1` und dem Generator eines Plugins), der größte Teil von **Schritt 2**, dem Builder ([unten](#phase-d-schritt-2-der-builder):
@@ -852,7 +858,7 @@ und `fbc` (mit dem Modus `native`) für Projekte.
 * **Zeiten**: `ProjectContent.CopyFile` setzt die Zeit der letzten Änderung in Ticks (100 ns, wie .NET), nicht die Zugriffszeit; Stempel von Publish und Vergleich
   "neuer" in Ticks.
 * **Der Stempel von Publish** hasht forge-c selbst, wo C# seine zwei Assemblies hasht: was der eine forge veröffentlicht hat, baut der andere neu.
-* **Was fehlt, sagt es** (`unported: ...`): `FIRE_VM_ENGINE=dotnet` (ein Programm mit der .NET-Runtime statt `fire`; das C#-forge kennt es seit M1 nicht mehr) und `-f` mit der Engine vm für eine einzelne Datei
+* **Was fehlt, sagt es** (`unported: ...`): `FIRE_VM_ENGINE=dotnet` (ein Programm mit der .NET-Runtime statt `fire`; das C#-forge kennt es seit M1 nicht mehr - seit 22.12.2026 liest forge die Variable gar nicht mehr, die Meldung ist entfernt) und `-f` mit der Engine vm für eine einzelne Datei
   (der Linker einer Datei kennt die Breite der Befehlszeile nicht). Die Meldungen des Deserialisierers geben den Pfad im JSON nur an der Wurzel genau an (`Path: $` bei
   Lesefehlern).
 * **Die Quellen der VM**: das C#-forge trägt sie als Ressourcen, forge-c liest sie aus `native/` (`FIRE_NATIVE_ROOT`, sonst neben den Tabellen) - der Schlüssel ist gleich,
@@ -1244,7 +1250,7 @@ kein Inno Setup, kein Compiler unter Windows. (Wine startet hier nur ohne `TMPDI
 | `PublishTests`, `RegistryTests` (C#-ember), `Scene3DTests`, `AiTests` | entfernt (prüften das C#-forge bzw. den C#-ember) |
 | `ServeTests`, `CompletionTests` | bleiben, über das Protokoll; die Diagnosen gegen das, was der Fall sagen muss (der eigene Prozess zum Vergleichen ist weg) |
 | `ProjectTests`, `StartProjectTests`, `BlockModelTests`, `MeshModelTests`, `CircuitEditorTests`, `ExplorerTests` | bleiben; was in C# übersetzte, packte, installierte, geht über forge (`bytecode`, `build`) und ember (`forge`, `install`, `remove`); die Phasen des C#-Linkers beim Bauen der Natives, `--global-jobs` im Prozess, `ExtractAssemblyInfo`, die Overlays der Natives eines Projekts im C#-Store sind entfallen |
-| spark: `BackgroundCheck`, `Explorer*`, `Git*`, `Notes`, `Preview`, `SetupWizard`, `ForgeReport`, `CVmRun`, `Debugger`, `DriverAgent`, `McpServer`, `AiModels`, `Image` | bleiben (Gruppen in [testing.md](../tools/testing.md#the-test-program-of-spark-srcfiretesting)); die Plugins des Treiber-Agenten (Bytecode-Plugins des C#-forge) sind entfallen |
+| spark: `BackgroundCheck`, `Explorer*`, `Git*`, `Notes`, `Preview`, `SetupWizard`, `ForgeReport`, `CVmRun`, `Debugger`, `DriverAgent`, `McpServer`, `AiModels`, `Image` | bleiben (Gruppen in [testing.md](../tools/testing.md#the-tests-of-spark)); die Plugins des Treiber-Agenten (Bytecode-Plugins des C#-forge) sind entfallen |
 | `TestResume`, `TestTempFolders`, `TestUtils` | bleiben |
 
 ### Die Lücken von `fire.Testing` geschlossen (23.11.2026, nach M3)

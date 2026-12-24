@@ -31,10 +31,13 @@ typedef struct FcValue { FcValueKind kind; int64_t i; double f; bool b; const ch
 /* paramTypes: the TypeRef of each parameter type as written (`lambda<int[], List<int>, lambda<int>>`; NULL: only the names - a selector, a program
  * file); namespaces: where the signature stands, so that its names resolve as every other type there (CurrentNamespaces) */
 typedef struct FcLambdaSignature { const char* returnTypeName; FcList* paramTypeNames; bool isSelector; const char* selectorKind; bool isExpression;
-    FcList* paramTypes; FcList* namespaces; } FcLambdaSignature;
+    FcList* paramTypes; FcList* namespaces; bool returnAnyArgs; /* (`generic List lambda<int>`: the result is a List of any type arguments) */
+    struct FcTypeRef* returnType; /* the result as a whole type where its name does not say it: `List<int> lambda<int>`, `int[] lambda<string>`, a lambda type (NULL: returnTypeName) */ } FcLambdaSignature;
 typedef struct FcTypeRef {
     const char* baseName; int bitWidth; int pointerDepth; FcLambdaSignature* lambdaSignature; FcList* namespaces; const char* unit;
     int arrayRank; int typeArgCount; FcList* typeArgs; bool isUnsigned; bool nonNull;
+    bool mayUndef;  /* `undefined T x`: a value that may be undefined, said explicitly - for a type parameter it takes the `defined` of the type argument away (SPEC 8.10b) */
+    bool anyArgs;   /* `generic List`: an object of the generic class with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7)) - no typeArgs */
 } FcTypeRef;
 
 typedef struct FcLambdaParam { const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* defaultValue; bool byRef; } FcLambdaParam;
@@ -87,8 +90,9 @@ typedef struct { FcExpr h; FcExpr* operand; const char* unitName; } FcIsInExpr;
 typedef struct { FcExpr h; FcExpr* from; FcExpr* to; } FcRangeExpr;
 /* bindName: the pattern `x is of T y` (SPEC 6) - the variable it binds where the test succeeded; the parser declares it before the statement and
  * assigns it in the condition (`x is of T && ((y = x!T) is alive)`), the type checker knows where it is bound */
-typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; const char* bindName; } FcIsOfExpr;
-typedef struct { FcExpr h; FcExpr* operand; FcExpr* ownerExpr; bool transitive; const char* place; } FcIsFromExpr;
+typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; const char* bindName;
+    FcTypeRef* stands; /* `T is of X` in a method of `class extends IFoo<T>`: what the class gives for T (NULL: the operand is what it is) */ } FcIsOfExpr;
+typedef struct { FcExpr h; FcExpr* operand; FcExpr* ownerExpr; bool transitive; const char* place; bool bare; } FcIsFromExpr;   /* bare: `x is local`, `x is global`, `x is temporary` (no `from`) */
 typedef struct { FcExpr h; FcExpr* inner; FcList* limits; } FcUntilExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
 typedef struct { FcExpr h; FcExpr* callee; FcList* args; FcList* typeArgs; FcList* argNames; bool awaited; bool dedicated; } FcCallExpr;
@@ -145,22 +149,34 @@ typedef struct { FcStmt h; const char* varName; FcBlockStmt* body; } FcCatchTerm
 typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const char* varName; FcBlockStmt* body; } FcCatchClause;
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; int column; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
-typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit; } FcFieldDecl;
-typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; } FcTypeConstraint;   /* namespaces: where it stands (`is of IB`) */
+typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit;
+    bool firstNew; /* the initializer is the first value of a `defined K k` without one: `new K()`, put in by the resolver */
+    bool paramFirst; /* a `T v` of a type parameter that starts unset: with a `defined` type argument it has a first value (OpCode.FirstValue) */ } FcFieldDecl;
+/* name: the unit of `is in "m"`, the outer name of the type of `is of T` (`List` of `is of List<int>`; what the run time checks); type: that type as written;
+ * namespaces: where it stands (`is of IB`) */
+typedef struct FcTypeConstraint { FcConstraintKind kind; const char* name; FcList* namespaces; FcTypeRef* type; } FcTypeConstraint;
 typedef struct FcTypeConstraintGroup { FcList* constraints; } FcTypeConstraintGroup;
 /* variance: the declared variance of a type parameter of an interface (TYPING 3.2): 0 none, 1 `out T`, 2 `in T` */
-typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; } FcTypeParam;
+/* stands: what the name stands for in a class that got the method from `class extends IFoo<T>` and implements `IFoo<int>` (FcMethodDecl.receiverWhere; NULL: a
+ * type parameter of the class) */
+typedef struct FcTypeParam { const char* name; FcList* constraintGroups; int variance; struct FcTypeRef* stands; } FcTypeParam;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; FcBlockStmt* body; FcList* typeParams; FcAccess access; bool isStatic;
-    FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit; } FcMethodDecl;
+    FcList* attributes; bool isOverride; FcList* specialization; bool accessExplicit;
+    bool ofInterface;   /* a method of `class extends IFoo<T>` as the classes that implement IFoo have it: checked once, in the class `$IFoo` (FcClassDecl.ofInterface) */
+    FcList* receiverWhere; } FcMethodDecl;   /* receiverWhere: FcTypeParam* - what the method asks of the type parameters of its class, of `class extends T[]`, `class extends List<T>` (NULL: nothing) - checked where it is called */
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
-typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord; } FcClassDecl;
+typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord;
+    bool ofInterface;   /* `$IFoo`: the methods of `class extends IFoo<T>` as they are written - for the checks and for a value of the type IFoo; no class at run time */ } FcClassDecl;
 typedef struct FcInterfaceMethodSig { int line; FcTypeRef* returnType; const char* name; FcList* params; } FcInterfaceMethodSig;
 typedef struct FcInterfacePropertySig { int line; FcTypeRef* type; const char* name; bool hasGet; bool hasSet; } FcInterfacePropertySig;
 typedef struct { FcStmt h; const char* name; FcList* methods; FcList* typeParams; FcList* baseRefs; FcList* properties; } FcInterfaceDecl;
 typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* params; const char* libName; const char* inlineC; int inlineLine; const char* displayName; } FcExternDecl;
 typedef struct { FcStmt h; FcTypeRef* type; const char* name; FcBlockStmt* getter; FcBlockStmt* setter; FcAccess access; bool isStatic; FcList* attributes; bool isOverride; bool accessExplicit; } FcPropertyDecl;
-typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; } FcClassExtensionDecl;
+/* typeParams: the names in `class extends List<T>` (how the block names the class's type parameters; NULL: none written); elementParam: `T` of
+ * `class extends T[]` (targetRef is then "array") */
+typedef struct { FcStmt h; FcTypeRef* targetRef; FcList* members; FcList* typeParams; const char* elementParam;
+    struct FcParser* again; /* the parser at the block's first member with the block's tokens (the block of an interface is read again for every class that implements it) */ } FcClassExtensionDecl;
 typedef struct { FcStmt h; const char* name; FcList* members; } FcNamespaceDecl;
 
 /* a node from the arena: the fields from a compound literal (`FC_NEW(c, FcIfStmt, .h = {SK_IfStmt, src, line}, .condition = ...)`) */

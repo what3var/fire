@@ -54,6 +54,7 @@ works with native programs too (on the ESP32 over the serial port). *Run > Build
 | network (`net`, `http`) | yes | yes | yes | no | yes (lwIP, after WiFi) | yes (lwIP, no IPv6, after WiFi) | with a board package |
 | TLS | SChannel | OpenSSL | OpenSSL | no | mbedTLS | mbedTLS | with a board package |
 | GPIO, I2C, SPI | simulated | the kernel's devices + simulated | simulated | no | the drivers of ESP-IDF + simulated | the drivers of the SDK (I2C in software) + simulated | simulated |
+| software PWM ([GPIO](../devices/gpio.md#software-pwm)) | simulated | a thread, to 1 kHz | simulated | no | a `gptimer`, to 5 kHz | the timer FRC1, to 5 kHz | simulated |
 | USB | yes | yes | yes | no | no | no | no |
 | `process` | yes | yes | yes | no | no | no | no |
 | `Library.Load`, plugins | yes (MinGW) | yes | yes | no | no | no | no |

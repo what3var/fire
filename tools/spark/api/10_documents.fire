@@ -18,7 +18,7 @@ namespace Spark {
     // another version is built again); the interfaces themselves are checked once more by Library.Load (their hashes).
     class Api {
         public static defined int Version() { return 1 }
-        public static defined int Revision() { return 10 }
+        public static defined int Revision() { return 12 }
         // "1.0"
         public static string Text() { return Spark.Api.Version() + "." + Spark.Api.Revision() }
 
@@ -96,7 +96,7 @@ namespace Spark {
         Spark.IUndoStack Undo { get; }
         // A handler for what happens to the document: `handler(what)` with "changed" (the content), "dirty" (the mark), "saved", "path" (renamed,
         // saved as), "disk" (the file changed on the disk - the editor may Reload). The number ends it (Unwatch). Bind it: func (string what) on this => ...
-        defined int Watch(lambda<string> handler)
+        defined int Watch(any lambda<string> handler)
         undefined Unwatch(defined int id)
     }
 

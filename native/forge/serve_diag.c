@@ -1,4 +1,4 @@
-/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
+/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the former src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
  * AnalyzeInProject, Sorted; Remembered is the cache of serve.c) and src/fire.Compiler/ProjectLibraries.cs (Process, TryImport, UnknownHint,
  * NamespaceOf; BuildPlan.LibraryOrder), on the frontend in C (linker.c). The prelude, the other files of the project (each a source of its own,
  * before the document), the libraries the program imports, the preludes of the `#import`s, the document as the last source; parser (the first error),
@@ -24,6 +24,7 @@ typedef struct SvAnalysisIn {
     const uint16_t* text;     /* the document */
     int len;
     const char* base;         /* its folder (#include) */
+    const char* path;         /* its file (NULL: none) - a source of the project like `others` */
     const SvFile* others;     /* the other files of the project (NULL: none) */
     int nothers;
     const SvLib* libs;
@@ -32,6 +33,8 @@ typedef struct SvAnalysisIn {
     bool strict;
     const char* ownImport;    /* the import name of a library project itself, NULL: none */
     const char* projectFile;  /* the project's .fireproj (its C++ natives), NULL: not known */
+    char** defines;           /* the symbols of the project's settings (`#if`), as a build has them */
+    int ndefines;
 } SvAnalysisIn;
 
 typedef struct SvAnalyzer {
@@ -247,14 +250,28 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
 }
 
 /* (in the try of the analysis) the symbols, the directives, the natives of the project, the imports the other files make */
-static void svAnalyzerStart(SvAnalyzer* A, FcList* extraImports) {
+static void svAnalyzerStart(SvAnalyzer* A, FcList* extraImports, bool withOthers) {
     FcCtx* c = A->c;
     FcLinker* L = A->L;
     int i;
     fcSymbolsForHost(c, c->symbols);
+    for (i = 0; i < A->in->ndefines; i++) {   /* (linkplan.c: the defines of the settings on top of the symbols of the machine) */
+        const char* d = A->in->defines[i];
+        while (*d == ' ' || *d == '\t') d++;
+        if (*d) { size_t n = strlen(d); while (n > 0 && (d[n - 1] == ' ' || d[n - 1] == '\t')) n--; fcSymbolsAdd(c, c->symbols, fcStrN(c, d, n)); }
+    }
     c->sharedIncluded = fcListNew(c);
-    c->resourcePaths = NULL;   /* (no ResourceTable, as in LiveDiagnostics: `new Resource("path")` keeps its text) */
-    c->resourceNames = NULL;
+    /* the sources of the project are there already, as in a build (linkplan.c): a file that `#include`s one of them - a test its markup file, which the
+     * project lists too - does not get it a second time ("Class 'XBase' is already defined") */
+    if (withOthers && A->in->nothers > 0) {
+        for (i = 0; i < A->in->nothers; i++) if (!svIsBlank(A->in->others[i].text, A->in->others[i].len)) fcListAdd(c, c->sharedIncluded, (void*)fcFullPath(c, ".", A->in->others[i].path));
+        if (A->in->path && A->in->path[0]) fcListAdd(c, c->sharedIncluded, (void*)fcFullPath(c, ".", A->in->path));
+    }
+    /* the ResourceTable of a build: `new Resource("path")` becomes `new Resource(<id>)` (its parameter is an int) and a path that names no file is the
+     * error of its line, as in a build; the files are not read and no model is converted (resourcesNamedOnly) */
+    c->resourcePaths = fcListNew(c);
+    c->resourceNames = fcListNew(c);
+    c->resourcesNamedOnly = true;
     c->directiveHook = svAnalysisDirective;
     c->directiveState = A;
     svProjectNatives(A);
@@ -315,7 +332,15 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
             if (files) for (f = 0; f < files->count; f += 2) { fcListAdd(c, libraryFiles, files->items[f]); fcListAdd(c, libraryPathList, files->items[f + 1]); }
         }
     }
-    fcInsertPreludes(A->L, processed);
+    {
+        /* a standard library project of an import the compiler knows is that prelude itself (linkplan.c PJ_WANTS): an import of an installed package that
+         * needs it - `#import "ui.code"` in a test of `ui` - does not bring the installed prelude in beside the project's own files */
+        const char* own = in->ownImport ? svLowerAscii(c, in->ownImport) : NULL;
+        bool builtIn = own && (streq0(own, "graphics") || streq0(own, "windows") || streq0(own, "ui") || streq0(own, "linq") || streq0(own, "reflection"));
+        bool had = builtIn && fcDictRemove(&A->L->nativeImports, own);
+        fcInsertPreludes(A->L, processed);
+        if (had) fcSetAdd(&A->L->nativeImports, own);
+    }
     for (i = 0; i < libraryFiles->count; i++) {
         FcProcessed* lp = (FcProcessed*)libraryFiles->items[i];
         fcListInsert(c, processed, 1 + i, lp);
@@ -359,7 +384,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         FcResolveResult* resolved;
         FcList* program;
         const char* volatile cwd = in->base ? in->base : fcFullPath(c, ".", ".");
-        svAnalyzerStart(&A, extraImports);
+        svAnalyzerStart(&A, extraImports, hasOthers);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
         if (hasOthers)
@@ -464,7 +489,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         FcResolveResult* resolved;
         FcList* program;
         const char* cwd = in->base ? in->base : fcFullPath(c, ".", ".");
-        svAnalyzerStart(&A, extraImports);
+        svAnalyzerStart(&A, extraImports, true);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
         for (i = 0; i < in->nothers; i++) {

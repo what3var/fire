@@ -15,7 +15,7 @@ namespace UI {
         // the number on the right of the track, with this many digits after the point (-1: as many as Step has, at most 3)
         public bool ShowValue = false
         public defined int Decimals = -1
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
         // the radius of the thumb
         defined int thumb = 7
@@ -207,13 +207,13 @@ namespace UI {
     // back, without it the arrow at the end is greyed and does nothing.
     [Markup]
     class Stepper : Element {
-        List items
+        generic List items
         // the list the stepper began with: while another list is shown without being owned (`ItemsSource`) it stays - the markup puts it back when a binding has no value
-        List homeItems
+        generic List homeItems
         public string DisplayMember = ""
         public defined int SelectedIndex = -1
         public bool Wrap = true
-        public lambda OnChange
+        public undefined lambda OnChange
         bool changed = false
         // the arrow under the pointer: -1 the left one, 1 the right one, 0 none
         defined int hotArrow = 0
@@ -221,7 +221,7 @@ namespace UI {
         defined int arrowRoom = 22
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.items = new List()
+            this.items = new List<any>()
             this.homeItems = this.items
         }
 
@@ -252,9 +252,9 @@ namespace UI {
 
         // Shows `list`; the first choice is chosen. `own`: it becomes the own list of the stepper and goes with it, the own list that was there goes with the choices it owns and
         // `list` does not hold. Without `own` (`ItemsSource`) the list belongs to somebody else: the own list stays and comes back with `ItemsSource = undefined`.
-        public undefined SetItems(List list, bool own = true) {
-            List prev = this.items
-            List old = undefined
+        public undefined SetItems(generic List list, bool own = true) {
+            generic List prev = this.items
+            generic List old = undefined
             if (own && this.homeItems != list) {
                 old = this.homeItems
                 for (var i = 0; i < list.Count; i = i + 1) {
@@ -272,7 +272,7 @@ namespace UI {
         }
 
         // The list of choices: another list is shown without being owned; `undefined` shows the own list again.
-        public List<any> ItemsSource {
+        public generic List ItemsSource {
             get { return this.items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }

@@ -1,5 +1,5 @@
 class Reg {
-    public static List items = new List()
+    public static List<any> items = new List<any>()
     public static int arr[] = new int[3]
     public static string names[] = new string[2]
 }
@@ -17,10 +17,10 @@ class Holder {
 }
 // an ordinary block: the list, the array and the buffer of the block are destroyed with it, the destructor of the object created after them still reads them
 class Reader {
-    List list
+    generic List list
     int nums[]
     byte bytes[]
-    construct(List list, int nums[], byte bytes[]) { this.list = list; this.nums = nums; this.bytes = bytes }
+    construct(generic List list, int nums[], byte bytes[]) { this.list = list; this.nums = nums; this.bytes = bytes }
     destruct() {
         print("reader " + this.list.Count + " " + this.list[1] + " " + this.nums[2] + " " + this.bytes[0])
     }
@@ -45,7 +45,7 @@ Reg.names[1] = "b"
 class Ref { public any list; public any nums }
 var ref = new Ref()
 {
-    var list = new List()
+    var list = new List<any>()
     list.Add(1)
     list.Add("two")
     int nums[] = new int[3]

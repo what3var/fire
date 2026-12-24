@@ -1,0 +1,4 @@
+// 'class extends List<int>': a type where the name of a type parameter stands
+class extends List<int> { public int Twice() { return this.Count * 2 } }
+print(new List<int>().Twice())
+//# name: types: class extends List<int> is an error

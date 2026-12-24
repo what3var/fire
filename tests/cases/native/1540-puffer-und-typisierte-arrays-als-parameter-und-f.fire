@@ -32,5 +32,5 @@ print(Counter.Kind(undefined))
 print(Counter.Kind([1, 2, 3]))
 try { any text = "text"; print(Counter.Kind(text)) } catch (ArgumentException e) { print("error: " + e.Message) }
 try { print(Counter.CountBytes(undefined)) } catch (Exception e) { print("undefined: " + e.Message) }
-try { print(Counter.SumInts([1, "x"])) } catch (ArgumentException e) { print("ints: " + e.Message) }
+try { any mixed = [1, "x"]; print(Counter.SumInts(mixed)) } catch (ArgumentException e) { print("ints: " + e.Message) }
 //# name: Puffer und typisierte Arrays als Parameter und Feld: Elementzugriffe in Schleifen (schneller Weg), undefined, falsche Werte, Umwandlung eines Arrays

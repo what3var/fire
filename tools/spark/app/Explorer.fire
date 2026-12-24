@@ -30,6 +30,7 @@ namespace SparkApp {
         construct(Workbench bench) {
             this.bench = bench
             this.Keys = new List<string>()
+            this.checkedPaths = new Dictionary<string, List<string>>(Owns.Values)
             this.expanded = new List<string>()
             this.Model = new List<Spark.Services.ExplorerRow>(Owns.Values)
             this.Menu = new ExplorerMenu(bench, this)
@@ -38,6 +39,10 @@ namespace SparkApp {
         public bool IsOpen { get { return this.Workspace != undefined } }
 
         public Spark.Services.SolutionPlan Plan { get { return this.bench.Services.Plans.Current } }
+        // the files with diagnostics of the last check of each project (by its name): what the next check of that project replaces
+        Dictionary<string, List<string>> checkedPaths
+        // how many checks of a project came (the tests)
+        public int ProjectChecks = 0
 
         // The solution or project of a path: the file itself, or the first .firesln (else .fireproj) of a folder.
         static string WorkspaceOf(string path) {
@@ -58,7 +63,8 @@ namespace SparkApp {
                 return false
             }
             Spark.Services.SparkTrace.Mark("Explorer.Open " + file)
-            this.Close()
+            // (the one that is open closes with its documents - unless the user cancels: then nothing is opened either)
+            if (!this.Close(file)) { return false }
             this.Workspace = file
             this.Problem = ""
             this.bench.Debugger.Restore(file)
@@ -90,8 +96,7 @@ namespace SparkApp {
 
         // The user stopped the opening (the Cancel button of the popup): the project is closed again, the window is as before.
         public undefined CancelOpening() {
-            if (!this.Opening) { return }
-            this.Close()
+            if (!this.Opening || !this.Close()) { return }
             this.bench.Status(I18n.Text("spark", "status.openCancelled"))
         }
 
@@ -102,23 +107,56 @@ namespace SparkApp {
             this.bench.BusyEnd(SparkApp.Explorer.BusyKey, ok, text)
         }
 
-        public undefined Close() {
+        // What belongs to the open workspace: its folder and its projects (forge's plan; before it came, what the files on the disk say).
+        Spark.Services.ProjectFiles Belongings() {
+            var plan = this.Plan
+            // (the plan of the workspace that was open before, while this one's is on its way or failed)
+            if (plan != undefined && !SparkApp.Explorer.IsPlanOf(plan, this.Workspace)) { plan = undefined }
+            var mine = plan == undefined ? Spark.Services.ProjectFiles.Of(this.Workspace) : new Spark.Services.ProjectFiles()
+            if (plan == undefined) { return mine }
+            mine.AddFolder(IO.Path.GetDirectoryName(IO.Path.GetFullPath(this.Workspace)))
+            mine.AddFile(this.Workspace)
+            foreach (p in plan.Projects) { mine.AddProject(p) }
+            return mine
+        }
+
+        static bool IsPlanOf(Spark.Services.SolutionPlan plan, string workspace) {
+            if (plan.SolutionPath != undefined && IO.Path.GetFullPath(plan.SolutionPath) == workspace) { return true }
+            foreach (p in plan.Projects) { if (IO.Path.GetFullPath(p.Path) == workspace) { return plan.SolutionPath == undefined } }
+            return false
+        }
+
+        // Closes the solution or project with the documents that belong to it (docs/tools/spark.md "Closing a solution or a project closes its documents"): files in its folder or in one of its projects;
+        // what `next` - the workspace opened in its place - has as well stays, and so does every other document. One with changes asks first; false: the
+        // user cancelled there, and nothing was closed.
+        public bool Close(string next = undefined) {
+            if (this.Workspace == undefined) {
+                this.OpeningEnded(true, "")
+                return true
+            }
+            var closed = this.Belongings()
+            var stays = next == undefined ? new Spark.Services.ProjectFiles() : Spark.Services.ProjectFiles.Of(next)
+            var going = this.bench.DocumentsOf(closed, stays)
+            if (!this.bench.AskToClose(going)) { return false }
             this.OpeningEnded(true, "")
-            if (this.Workspace == undefined) { return }
-            // (the arrangement of its documents and panels is kept for the next time)
+            // (the arrangement of its documents and panels is kept for the next time - before the documents go)
             this.bench.Workspaces.Leave()
+            this.bench.CloseAsked(going, closed, stays)
             var services = this.bench.Services
             services.Plans.Close()
             services.Check.ProjectFile = undefined
+            services.Check.ProjectNames.Clear()
             foreach (k in this.Keys) { services.Serve.DropProject(k) }
             this.Keys.Clear()
             this.bench.ClearDiagnostics("project")
+            this.checkedPaths.Clear()
             this.Workspace = undefined
             if (this.bench.Devices != undefined) { this.bench.Devices.WorkspaceOpened(undefined) }
             this.bench.solutionTree.Clear()
             this.bench.solutionHint.Visible = true
             this.bench.Bar.TargetsNeeded()
             this.bench.UpdateTitle()
+            return true
         }
 
         // A plan came (the first, or after a change in the folder): the projects go to serve, the documents get their context, the tree is made anew.
@@ -139,6 +177,11 @@ namespace SparkApp {
             }
             var check = this.bench.Services.Check
             if (plan.SolutionPath == undefined && plan.Projects.Count > 0) { check.ProjectFile = plan.Projects[0].Path }
+            // every project of a solution is checked in the background (through the solution, by its name), not only the startup project
+            check.ProjectNames.Clear()
+            if (plan.SolutionPath != undefined) {
+                foreach (p in plan.Projects) { if (p.InSolution) { check.ProjectNames.Add(p.Name) } }
+            }
             this.bench.FireLanguage.Recontext()
             this.AddPendingFiles(plan)
             var problems = plan.AllProblems()
@@ -219,43 +262,65 @@ namespace SparkApp {
         }
 
         // The check of the whole project (BackgroundCheck.OnProject): the files that are not open in an editor go to the Error List as "project".
+        // Each project of a solution is checked by itself: its result replaces what its last check said, the findings of the other projects stay.
         public undefined ProjectChecked(Spark.Services.ProjectCheck r) {
             if (!r.Ok) { return }
-            this.bench.ClearDiagnostics("project")
+            this.ProjectChecks = this.ProjectChecks + 1
+            string name = r.Project == undefined ? "" : r.Project
+            if (this.checkedPaths.ContainsKey(name)) {
+                foreach (old in this.checkedPaths[name]) { this.bench.Publish(old, "project", new List<Spark.Diagnostic>(Owns.Values)) }
+            }
+            var paths = new List<string>()
             foreach (f in r.Files) {
                 if (this.bench.IsOpenPath(f.Path)) { continue }
                 var list = new List<Spark.Diagnostic>(Owns.Values)
                 foreach (d in f.Items) { list.Add(SparkApp.FireLanguage.Convert(d.File == undefined ? f.Path : d.File, d, "project")) }
-                if (list.Count > 0) { this.bench.Publish(f.Path, "project", list) }
+                if (list.Count > 0) {
+                    this.bench.Publish(f.Path, "project", list)
+                    paths.Add(f.Path)
+                }
             }
             if (r.Errors.Count > 0) {
+                // the problems of the plan: under the project file (a project of the solution: its own)
+                string file = this.Workspace
+                if (this.Plan != undefined) {
+                    foreach (p in this.Plan.Projects) { if (p.Name == name) { file = p.Path } }
+                }
                 var plan = new List<Spark.Diagnostic>(Owns.Values)
                 foreach (e in r.Errors) {
-                    var d = new Spark.Diagnostic(this.Workspace, 1, 0, e)
+                    var d = new Spark.Diagnostic(file, 1, 0, e)
                     d.Source = "project"
                     plan.Add(d)
                 }
-                this.bench.Publish(this.Workspace, "project", plan)
+                this.bench.Publish(file, "project", plan)
+                paths.Add(file)
             }
+            this.checkedPaths[name] = take paths
         }
 
         // ---- the tree ----
 
         undefined Fill(Spark.Services.SolutionPlan plan) {
             var tree = this.bench.solutionTree
-            this.Remember(tree.Nodes)
+            // (while the filter is on, the tree does not tell which nodes the user had open: it folds back to how it was before the filter)
+            if (!this.treeFiltered) { this.Remember(tree.Nodes) }
             // (the selection and the scroll position stay: the tree is made anew at every plan)
             string chosen = tree.Selected == undefined ? "" : tree.Selected.Value
             var chosenAll = this.SelectedValues
             var offset = tree.Scroller.Offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
-            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"))
-            foreach (row in this.Model) { tree.AddNode(this.NodeOf(row)) }
+            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded || this.ShowAllFiles, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"))
+            if (this.ShowAllFiles) { Spark.Services.ExplorerAllFiles.Add(this.Model, plan) }
+            this.filter = Spark.Services.ExplorerTree.Filter(this.Model, this.FilterText)
+            this.treeFiltered = this.filter != undefined
+            foreach (row in this.Model) { if (this.Shows(row)) { tree.AddNode(this.NodeOf(row)) } }
             if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
             else { this.Reselect(tree, tree.Nodes, chosen) }
             tree.Invalidate()
             tree.Scroller.Set(offset)
+            // (Track Active Document: the file of the active document was no row before this plan)
+            if (this.trackOwed && this.TrackActive) { this.trackOwed = !this.SyncWithActiveDocument(true) }
             // (the new nodes have no marks yet)
             this.marksSeen = ""
             this.Remark()
@@ -268,12 +333,252 @@ namespace SparkApp {
             if (row.IconOpen != "") { node.IconOpen = SparkApp.Icons.Named(row.IconOpen) }
             node.Faded = row.Faded
             node.Bold = row.Strong
-            node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project")
-            foreach (c in row.Children) { node.Add(this.NodeOf(c)) }
+            if (this.filter != undefined) { node.Expanded = this.filter.Opens(row) }
+            else { node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project" || row.Kind == "solutionFolder") }
+            foreach (c in row.Children) { if (this.Shows(c)) { node.Add(this.NodeOf(c)) } }
             return node
         }
 
-        undefined Reselect(UI.TreeView tree, List nodes, string value) {
+        // ---- the tool bar: the filter box, Sync with Active Document, Show All Files (docs/tools/spark.md; the logic: Spark.Services.ExplorerTree) ----
+
+        // the text of the filter box ("": no filter), what it leaves of the model (undefined: everything), whether the tree on the screen is a filtered one
+        public string FilterText = ""
+        Spark.Services.ExplorerFilterResult filter
+        bool treeFiltered = false
+
+        // Whether the row is in the tree: always without a filter, else when the filter shows it.
+        public bool Shows(Spark.Services.ExplorerRow row) { return this.filter == undefined || this.filter.Shows(row) }
+
+        // The rows whose name matches the filter, in the order of the tree (none without a filter).
+        public List<Spark.Services.ExplorerRow> FilterMatches {
+            get {
+                if (this.filter == undefined) { return new List<Spark.Services.ExplorerRow>() }
+                return this.filter.Matches
+            }
+        }
+
+        // The filter box changed: only the rows whose name contains the text stay, with the folders they are in (opened). An empty text folds the tree
+        // back to how it was before the filter, with the selected row in sight.
+        public undefined SetFilter(string text) {
+            if (text == undefined) { text = "" }
+            if (text == this.FilterText) { return }
+            this.FilterText = text
+            var box = this.bench.solutionFilter
+            if (box.Text != text) { box.Text = text }
+            if (this.Plan == undefined) { return }
+            var chosen = this.Selected
+            this.Fill(this.Plan)
+            if (this.filter == undefined && chosen != "") { this.RevealValue(chosen) }
+        }
+
+        // Enter in the filter box: into the tree, on the first match.
+        public undefined FilterEntered() {
+            if (this.filter == undefined || this.filter.Matches.Count == 0) { return }
+            this.RevealValue(this.filter.Matches[0].Value)
+            if (this.bench.UIRoot != undefined) { this.bench.UIRoot.SetFocus(this.bench.solutionTree) }
+        }
+
+        // Selects the row with that value: the rows above it are opened and the tree scrolls to it. false: there is no such row in the tree.
+        public bool RevealValue(string value) {
+            var path = Spark.Services.ExplorerTree.PathToValue(this.Model, value)
+            if (path == undefined) { return false }
+            var tree = this.bench.solutionTree
+            generic List nodes = tree.Nodes
+            UI.TreeNode node = undefined
+            foreach (row in path) {
+                node = undefined
+                foreach (n in nodes) {
+                    string v = n.Value
+                    if (v == row.Value) { node = n!UI.TreeNode }
+                }
+                if (node == undefined) { return false }
+                if (row.Value != value) { node.Expanded = true }
+                nodes = node.Children
+            }
+            tree.SelectNode(node)
+            tree.Flatten()
+            var index = tree.VisibleNodes.IndexOf(node)
+            var h = tree.RowHeight(this.bench.UIRoot)
+            var view = tree.ActualHeight
+            if (index >= 0 && (index * h < tree.Scroller.Offset || (index + 1) * h > tree.Scroller.Offset + view)) { tree.Scroller.Set(Math.Max(0, index * h - view / 2)) }
+            tree.Invalidate()
+            return true
+        }
+
+        // "Sync with Active Document": selects the file of the active document in the tree - its folders open and the tree scrolls to it; a filter that
+        // hides it is cleared. false: no document, or its file is no row of the tree.
+        public bool SyncWithActiveDocument(bool quiet = false) {
+            var d = this.bench.ActiveDocument
+            if (d == undefined || d.Doc.Path == undefined || d.Doc.Path == "") { return false }
+            var path = Spark.Services.ExplorerTree.PathToFile(this.Model, d.Doc.Path)
+            if (path == undefined) {
+                if (!quiet) { this.bench.Status(I18n.Text("spark", "explorer.syncNone")) }
+                return false
+            }
+            var row = path[path.Count - 1]
+            if (!this.Shows(row)) { this.SetFilter("") }
+            return this.RevealValue(row.Value)
+        }
+
+        // "Track Active Document": a switch, kept in the settings - while it is on, the file of the active document is selected whenever another
+        // document becomes active (as Sync with Active Document, without a word in the status bar for a document that is no file of the solution).
+        public bool TrackActive { get { return this.bench.Settings.Get("spark", "explorerTrackActive", false) == true } }
+
+        // the active document changed while its file was no row of the tree (the plan was on its way, a new file): the next tree selects it
+        bool trackOwed = false
+
+        public undefined SetTrackActive(bool track) {
+            this.bench.Settings.Set("spark", "explorerTrackActive", track)
+            this.MarkSwitches()
+            this.trackOwed = false
+            if (track) { this.SyncWithActiveDocument(true) }
+        }
+
+        // Another document became the active one (Workbench.Activate).
+        public undefined ActiveDocumentChanged() {
+            if (!this.TrackActive || !this.IsOpen) { return }
+            this.trackOwed = !this.SyncWithActiveDocument(true)
+        }
+
+        // "Collapse All": every project and folder closes; the solution stays open (a single project without a solution too: its folders close). The
+        // selection goes up to the row that can still be seen.
+        public undefined CollapseAll() {
+            var tree = this.bench.solutionTree
+            var chosen = this.Selected
+            this.CollapseNodes(tree.Nodes)
+            var target = chosen == "" ? "" : Spark.Services.ExplorerTree.SelectedAfterCollapse(this.Model, chosen)
+            if (target != "" && (target != chosen || this.SelectedValues.Count > 1)) { this.Reselect(tree, tree.Nodes, target) }
+            tree.Flatten()
+            tree.Scroller.Set(0)
+            tree.Invalidate()
+        }
+
+        undefined CollapseNodes(List<UI.TreeNode> nodes) {
+            foreach (n in nodes) {
+                string v = n.Value!string
+                var row = this.RowOf(v)
+                n.Expanded = row != undefined && Spark.Services.ExplorerTree.StaysOpen(this.Model, row)
+                this.CollapseNodes(n.Children)
+            }
+        }
+
+        // "Expand All": every row with rows below it opens.
+        public undefined ExpandAll() {
+            var tree = this.bench.solutionTree
+            this.ExpandNodes(tree.Nodes)
+            tree.Flatten()
+            tree.Invalidate()
+        }
+
+        undefined ExpandNodes(List<UI.TreeNode> nodes) {
+            foreach (n in nodes) {
+                if (n.Children.Count > 0) { n.Expanded = true }
+                this.ExpandNodes(n.Children)
+            }
+        }
+
+        // "Properties" of the selected row: the solution (or a folder of it) and a project (or a folder, the references, a reference of it) open the
+        // dialog of the properties - the entry Properties of their menus; a file, or nothing, brings the Properties panel to the front.
+        public undefined Properties() {
+            var v = this.Selected
+            var kind = SparkApp.ExplorerMenu.KindOf(v)
+            if (kind == "solution" || kind == "solutionFolder") {
+                this.Menu.Do("properties", "", v)
+                return
+            }
+            if ((kind == "project" || kind == "folder" || kind == "references" || kind == "reference") && this.Menu.ProjectOfNode(v) != undefined) {
+                this.Menu.Do("properties", "", v)
+                return
+            }
+            this.bench.ShowPanelNamed("properties")
+        }
+
+        // "Show All Files": also what the projects leave out - bin, obj, node_modules, names with a dot, the excluded folders with what is in them - pale.
+        // A switch, kept in the settings.
+        public bool ShowAllFiles { get { return this.bench.Settings.Get("spark", "explorerShowAllFiles", false) == true } }
+
+        // The buttons of the two switches (Show All Files, Track Active Document): shown pressed while they are on.
+        public undefined MarkSwitches() {
+            if (this.Tools == undefined) { return }
+            this.ShowAllTool.IsChecked = this.ShowAllFiles
+            this.TrackTool.IsChecked = this.TrackActive
+            this.Tools.Invalidate()
+        }
+
+        // the tool bar above the tree and its buttons by their id ("newFile", "newFolder", "rename", "delete", "refresh", "sync", "showAll",
+        // "collapseAll", "expandAll", "track", "properties")
+        public UI.Docking.ToolStrip Tools
+        public UI.Docking.ToolStripButton ShowAllTool
+        public UI.Docking.ToolStripButton TrackTool
+        Dictionary<string, UI.Docking.ToolStripButton> toolsById
+
+        public UI.Docking.ToolStripButton Tool(string id) { return this.toolsById.ContainsKey(id) ? this.toolsById[id] : undefined }
+
+        // One button: its symbol, its name (the text of its row in the menu of the buttons that do not fit) and its tooltip (explorer.<id>.tip, else the name).
+        UI.Docking.ToolStripButton AddTool(string id, UI.Geometry icon, undefined lambda action, bool isSwitch = false) {
+            var b = this.Tools.AddButton("")
+            // (the symbol was made for this button: the button keeps it)
+            if (icon != undefined) {
+                icon.TakeTo(b)
+                b.Icon = icon
+            }
+            b.OnClick = take action
+            b.ShowText = b.Icon == undefined
+            b.Checkable = isSwitch
+            this.toolsById[id] = b
+            this.NameTool(id, b)
+            return b
+        }
+
+        undefined NameTool(string id, UI.Docking.ToolStripButton b) {
+            b.Text = I18n.Text("spark", "explorer." + id)
+            b.ToolTip = I18n.Has("spark", "explorer." + id + ".tip") ? I18n.Text("spark", "explorer." + id + ".tip") : b.Text
+        }
+
+        // The language changed (Workbench.UseCulture): the names and tooltips of the buttons follow.
+        public undefined Retranslate() {
+            if (this.Tools == undefined) { return }
+            foreach (pair in this.toolsById) { this.NameTool(pair.Key, pair.Value) }
+            this.Tools.Invalidate()
+        }
+
+        // The tool bar (once): a tool strip as the first child of the panel - what does not fit into a narrow panel is a row of the menu at its end.
+        // The seven buttons that fit at the first width of the panel come first; behind them what the context menu (and F2, Del) has as well.
+        undefined MakeTools() {
+            var bench = this.bench
+            var bar = new UI.Docking.ToolStrip("")
+            bar.ShowGrip = false
+            bar.Dock = UI.Dock.Top
+            this.Tools = bar
+            this.toolsById = new Dictionary<string, UI.Docking.ToolStripButton>()
+            this.AddTool("newFile", SparkApp.Icons.NewFile(), func () on this => { this.NewFile() })
+            this.AddTool("newFolder", SparkApp.Icons.NewFolder(), func () on this => { this.NewFolder() })
+            this.AddTool("collapseAll", SparkApp.Icons.CollapseAll(), func () on this => { this.CollapseAll() })
+            this.AddTool("expandAll", SparkApp.Icons.ExpandAll(), func () on this => { this.ExpandAll() })
+            this.TrackTool = this.AddTool("track", SparkApp.Icons.Track(), func () on this => { this.SetTrackActive(!this.TrackActive) }, true)
+            this.AddTool("properties", SparkApp.Icons.Properties(), func () on this => { this.Properties() })
+            this.ShowAllTool = this.AddTool("showAll", SparkApp.Icons.FolderHidden(), func () on this => { this.SetShowAllFiles(!this.ShowAllFiles) }, true)
+            bar.AddSeparator()
+            this.AddTool("refresh", SparkApp.Icons.Refresh(), func () on this => { this.Refresh() })
+            this.AddTool("sync", SparkApp.Icons.GoTo(), func () on this => { this.SyncWithActiveDocument() })
+            this.AddTool("rename", SparkApp.Icons.Rename(), func () on this => { this.Rename() })
+            this.AddTool("delete", SparkApp.Icons.Delete(), func () on this => { this.Delete() })
+            // (first in the panel: above the filter box)
+            var panel = bench.solutionDock
+            bar.TakeTo(panel)
+            bar.Parent = panel
+            panel.Children.Insert(0, bar)
+            bar.ParentChanged()
+            panel.Invalidate()
+        }
+
+        public undefined SetShowAllFiles(bool show) {
+            this.bench.Settings.Set("spark", "explorerShowAllFiles", show)
+            this.MarkSwitches()
+            if (this.Plan != undefined) { this.Fill(this.Plan) }
+        }
+
+        undefined Reselect(UI.TreeView tree, generic List nodes, string value) {
             if (value == "") { return }
             foreach (n in nodes) {
                 string v = n.Value
@@ -297,7 +602,7 @@ namespace SparkApp {
             tree.SetSelection(found, now)
         }
 
-        undefined CollectByValue(List nodes, List<string> values, List<UI.TreeNode> found) {
+        undefined CollectByValue(generic List nodes, List<string> values, List<UI.TreeNode> found) {
             foreach (n in nodes) {
                 string v = n.Value
                 if (values.IndexOf(v) >= 0) { found.Add(n!UI.TreeNode) }
@@ -345,11 +650,14 @@ namespace SparkApp {
         }
 
         // The nodes follow the rows of the model they were made from (same order, same children).
-        undefined PaintMarks(List nodes, List<Spark.Services.ExplorerRow> rows, Spark.Services.GitMarks marks) {
-            var n = Math.Min(nodes.Count, rows.Count)
-            for (var i = 0; i < n; i = i + 1) {
-                UI.TreeNode node = nodes[i]
-                var row = rows[i]
+        undefined PaintMarks(generic List nodes, List<Spark.Services.ExplorerRow> rows, Spark.Services.GitMarks marks) {
+            // (with a filter the tree has only the rows it shows)
+            var next = 0
+            foreach (row in rows) {
+                if (!this.Shows(row)) { continue }
+                if (next >= nodes.Count) { break }
+                UI.TreeNode node = nodes[next]
+                next = next + 1
                 var letter = ""
                 var folder = false
                 if (marks != undefined) {
@@ -357,6 +665,9 @@ namespace SparkApp {
                     var path = SparkApp.Explorer.PathOf(v)
                     if (v.StartsWith("file:")) { letter = marks.Letter(path) }
                     else if (v.StartsWith("dir:")) {
+                        letter = marks.FolderLetter(path)
+                        folder = true
+                    } else if (v.StartsWith("sdir:")) {
                         letter = marks.FolderLetter(path)
                         folder = true
                     } else if (v.StartsWith("project:") || v.StartsWith("solution:")) {
@@ -389,7 +700,7 @@ namespace SparkApp {
             return undefined
         }
 
-        undefined Remember(List nodes) {
+        undefined Remember(generic List nodes) {
             foreach (n in nodes) {
                 string v = n.Value
                 var i = this.expanded.IndexOf(v)
@@ -398,6 +709,9 @@ namespace SparkApp {
                 this.Remember(n.Children)
             }
         }
+
+        // The row with that value is open when the next tree is made (a row that was just made).
+        public undefined NoteOpen(string value) { if (this.expanded.IndexOf(value) < 0) { this.expanded.Add(value) } }
 
         bool WasOpen(string value, bool fallback) {
             if (this.Plans <= 1) { return fallback }
@@ -483,7 +797,7 @@ namespace SparkApp {
         public string TargetFolder() {
             var v = this.Selected
             var path = SparkApp.Explorer.PathOf(v)
-            if (v.StartsWith("dir:")) { return path }
+            if (v.StartsWith("dir:") || v.StartsWith("sdir:")) { return path }
             if (v.StartsWith("file:") || v.StartsWith("designer:") || v.StartsWith("project:") || v.StartsWith("solution:")) { return IO.Path.GetDirectoryName(path) }
             var s = this.Startup
             if (s != undefined) { return s.Directory }
@@ -527,7 +841,15 @@ namespace SparkApp {
             return ""
         }
 
+        // New Folder: a folder on the disk in the selected folder (the folder of the selected file or project) - on the solution row or on a folder of
+        // the solution a folder of the solution (it is made on the disk and kept in the solution file: `folders`).
         public undefined NewFolder() {
+            var chosen = this.Selected
+            if ((chosen.StartsWith("solution:") || chosen.StartsWith("sdir:")) && this.Plan != undefined && this.Plan.SolutionPath != undefined) {
+                var parent = this.TargetFolder()
+                this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.newFolder"), I18n.Format("spark", "explorer.newSolutionFolderIn", "folder", parent), "", "newSolutionFolder", parent))
+                return
+            }
             var folder = this.TargetFolder()
             this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.newFolder"), I18n.Format("spark", "explorer.newFolderIn", "folder", folder), "", "newFolder", folder))
         }
@@ -537,10 +859,10 @@ namespace SparkApp {
             this.bench.ShowDialog(new TemplateDialog(this.bench, "code", folder, this.ProjectKeyOf(IO.Path.Combine(folder, "x.fire"))))
         }
 
+        // New Solution... / New Project...: the dialog with the templates. It goes to `<home>/spark/<name>` unless the user says otherwise; New Project
+        // with an open solution proposes to add the project to it (a sub-folder of the solution).
         public undefined NewProject(bool solution) {
-            var home = IO.Directory.GetHomeDirectory()
-            var where = this.Workspace != undefined ? IO.Path.GetDirectoryName(this.Workspace) : home
-            this.bench.ShowDialog(new TemplateDialog(this.bench, "project", where, undefined))
+            this.bench.ShowDialog(new TemplateDialog(this.bench, "project", TemplateDialog.DefaultRoot(), undefined, solution))
         }
 
         public undefined Rename() {
@@ -627,6 +949,10 @@ namespace SparkApp {
                 if (purpose.StartsWith("template:")) {
                     // Add class / view / biscuit / Markdown (ExplorerMenu)
                     this.Menu.TemplateNamed(purpose, path, value)
+                    return
+                } else if (purpose == "newSolutionFolder") {
+                    var why = this.Menu.AddSolutionFolder(path, value)
+                    if (why != "") { this.bench.Status(why) }
                     return
                 } else if (purpose == "newFolder") {
                     IO.Directory.CreateDirectory(IO.Path.Combine(path, value))
@@ -1088,6 +1414,8 @@ namespace SparkApp {
 
         // The lambdas of the tree (Workbench: once, on the tree of the markup).
         public undefined Hook(UI.TreeView tree) {
+            this.MakeTools()
+            this.MarkSwitches()
             tree.SelectionMode = UI.SelectionMode.Multiple
             tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
             tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) on this => { return this.DragOfNodes(nodes) }
@@ -1110,14 +1438,20 @@ namespace SparkApp {
         public undefined ForgetTemplates() { this.templates = undefined }
 
         // `forge new`: "" when it worked (the file opens; a new project or solution is opened), else why not.
-        public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {
+        // (`add`: the new project goes into the open solution instead of being opened.)
+        public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution, bool add = false) {
             var t = new Spark.Services.Templates()
             t.ForgePath = this.bench.Services.ForgePath
             var made = t.New(template, folder, name, project, solution)
             if (!made.Ok) { return made.ErrorMessage }
-            if (scope == "project") {
+            if (scope == "project" && add) {
+                if (made.Project == undefined) { return I18n.Text("spark", "dialog.emptyNeedsSolution") }
+                var why = this.Menu.AddProjectToSolution(made.Project)
+                if (why != "") { return why }
+            } else if (scope == "project") {
                 var open = made.Solution != undefined ? made.Solution : made.Project
-                if (open != undefined) { this.Open(open) }
+                // (the user keeps what is open: the new one is on the disk, nothing of it opens)
+                if (open != undefined && !this.Open(open)) { return "" }
             } else {
                 this.Refresh()
             }

@@ -1,0 +1,4 @@
+// `class extends array` is the spelling of before: the extension of arrays names the element type (docs/spec/ARRAY_EXTENSIONS.md 7.1)
+class extends array { public int Twice() { return this.length * 2 } }
+print([1, 2].Twice())
+//# name: types: class extends array is an error that shows class extends T[]

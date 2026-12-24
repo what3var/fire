@@ -1,0 +1,298 @@
+// The logic behind the tool bar of the Solution Explorer without a window (42_explorertree.fire): the filter by name (the matches, their parents
+// opened, what lies below a match), the way to a row (Sync with Active Document) and what Show All Files adds.
+// Ported from the C# test program (fire.Testing/ExplorerTests.cs, commit 82101ed8): every check keeps its German title as the message.
+#import "testing"
+#import "filesystem"
+
+class ExplorerTreeTests {
+    static Spark.Services.ExplorerRow Row(string name, string kind = "file") {
+        return new Spark.Services.ExplorerRow(kind, name, kind + ":" + name)
+    }
+
+    // Solution > App > (src > (ui > Window.fire, helpers.fire), main.fire), Lib > (core > core.fire, util.fire)
+    static List<Spark.Services.ExplorerRow> Tree() {
+        var ui = ExplorerTreeTests.Row("ui", "folder")
+        ui.Children.Add(ExplorerTreeTests.Row("Window.fire"))
+        var src = ExplorerTreeTests.Row("src", "folder")
+        src.Children.Add(take ui)
+        src.Children.Add(ExplorerTreeTests.Row("helpers.fire"))
+        var app = ExplorerTreeTests.Row("App", "project")
+        app.Children.Add(take src)
+        app.Children.Add(ExplorerTreeTests.Row("main.fire"))
+        var core = ExplorerTreeTests.Row("core", "folder")
+        core.Children.Add(ExplorerTreeTests.Row("core.fire"))
+        var lib = ExplorerTreeTests.Row("Lib", "project")
+        lib.Children.Add(take core)
+        lib.Children.Add(ExplorerTreeTests.Row("util.fire"))
+        // (the solution row has a text, but no name for the filter)
+        var solution = new Spark.Services.ExplorerRow("solution", "Solution 'Demo' (2 projects)", "solution:Demo")
+        solution.Children.Add(take app)
+        solution.Children.Add(take lib)
+        var roots = new List<Spark.Services.ExplorerRow>(Owns.Values)
+        roots.Add(take solution)
+        return roots
+    }
+
+    static undefined Collect(Spark.Services.ExplorerRow row, List<Spark.Services.ExplorerRow> all) {
+        all.Add(row)
+        foreach (c in row.Children) { ExplorerTreeTests.Collect(c, all) }
+    }
+
+    static string Sorted(List<string> names) {
+        names.Sort((string a, string b) => a.ToLower().CompareTo(b.ToLower()))
+        return ",".Join(names)
+    }
+
+    /// The names of the rows the filter shows (the solution row as ""), sorted without regard to case.
+    static string Shown(List<Spark.Services.ExplorerRow> roots, Spark.Services.ExplorerFilterResult r) {
+        var all = new List<Spark.Services.ExplorerRow>()
+        ExplorerTreeTests.Collect(roots[0], all)
+        var names = new List<string>()
+        foreach (row in all) { if (r.Shows(row)) { names.Add(Spark.Services.ExplorerTree.NameOf(row)) } }
+        return ExplorerTreeTests.Sorted(names)
+    }
+
+    static string Opened(List<Spark.Services.ExplorerRow> roots, Spark.Services.ExplorerFilterResult r) {
+        var all = new List<Spark.Services.ExplorerRow>()
+        ExplorerTreeTests.Collect(roots[0], all)
+        var names = new List<string>()
+        foreach (row in all) { if (r.Opens(row)) { names.Add(Spark.Services.ExplorerTree.NameOf(row)) } }
+        return ExplorerTreeTests.Sorted(names)
+    }
+
+    static string Names(List<Spark.Services.ExplorerRow> rows, string separator) {
+        var names = new List<string>()
+        foreach (row in rows) { names.Add(Spark.Services.ExplorerTree.NameOf(row)) }
+        return separator.Join(names)
+    }
+
+    [Test "Matches: every word must occur, without regard to case; an empty text matches all (3 checks)"]
+    undefined Matches() {
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.Matches("main.fire", "") && Spark.Services.ExplorerTree.Matches("main.fire", undefined) && Spark.Services.ExplorerTree.Matches("x", "   "),
+            "Matches: ohne Text passt alles")
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.Matches("Window.fire", "WINDOW") && Spark.Services.ExplorerTree.Matches("Window.fire", "dow.F"),
+            "Matches: Gross- und Kleinschreibung zaehlt nicht")
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.Matches("main.fire", "fire main") && !Spark.Services.ExplorerTree.Matches("main.fire", "main lib"),
+            "Matches: jedes Wort muss vorkommen, in beliebiger Reihenfolge")
+    }
+
+    [Test "Filter: the match and its parents stay and are opened, below a matching folder everything stays (11 checks)"]
+    undefined Filter() {
+        var roots = ExplorerTreeTests.Tree()
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.Filter(roots, "") == undefined && Spark.Services.ExplorerTree.Filter(roots, "  ") == undefined
+            && Spark.Services.ExplorerTree.Filter(roots, undefined) == undefined, "Filter: leerer Text filtert nicht (null)")
+
+        var r = Spark.Services.ExplorerTree.Filter(roots, "window")
+        Testing.Assert.AreEqual(",App,src,ui,Window.fire", ExplorerTreeTests.Shown(roots, r), "Filter: der Treffer und seine Eltern bleiben, sonst nichts")
+        Testing.Assert.AreEqual(",App,src,ui", ExplorerTreeTests.Opened(roots, r), "Filter: die Eltern des Treffers werden geoeffnet")
+        Testing.Assert.AreEqual(4, r.ExpandedCount, "Filter: die Eltern des Treffers werden geoeffnet")
+        Testing.Assert.AreEqual("Window.fire", ExplorerTreeTests.Names(r.Matches, ","), "Filter: Matches nennt den Treffer")
+
+        r = Spark.Services.ExplorerTree.Filter(roots, "FIRE")
+        Testing.Assert.AreEqual(",App,core,core.fire,helpers.fire,Lib,main.fire,src,ui,util.fire,Window.fire", ExplorerTreeTests.Shown(roots, r),
+            "Filter: alle Dateien eines Musters, die Ordner ohne Treffer fallen weg")
+        Testing.Assert.AreEqual(5, r.Matches.Count, "Filter: alle Dateien eines Musters, die Ordner ohne Treffer fallen weg")
+        Testing.Assert.AreEqual("Window.fire,helpers.fire,main.fire,core.fire,util.fire", ExplorerTreeTests.Names(r.Matches, ","), "Filter: die Treffer in der Reihenfolge des Baums")
+
+        r = Spark.Services.ExplorerTree.Filter(roots, "core")
+        Testing.Assert.AreEqual(",core,core.fire,Lib", ExplorerTreeTests.Shown(roots, r), "Filter: unter einem passenden Ordner bleibt alles sichtbar")
+        Testing.Assert.AreEqual(",core,Lib", ExplorerTreeTests.Opened(roots, r), "Filter: ein passender Ordner mit einem Treffer darunter wird geoeffnet")
+
+        r = Spark.Services.ExplorerTree.Filter(roots, "src")
+        Testing.Assert.AreEqual(",App", ExplorerTreeTests.Opened(roots, r), "Filter: ein passender Ordner ohne Treffer darunter bleibt zu, sein Inhalt sichtbar")
+        Testing.Assert.AreEqual(",App,helpers.fire,src,ui,Window.fire", ExplorerTreeTests.Shown(roots, r), "Filter: ein passender Ordner ohne Treffer darunter bleibt zu, sein Inhalt sichtbar")
+
+        r = Spark.Services.ExplorerTree.Filter(roots, "nothing")
+        Testing.Assert.IsTrue(r.ShownCount == 0 && r.Matches.Count == 0 && r.ExpandedCount == 0, "Filter: kein Treffer - nichts bleibt")
+        // (every letter of "Solution 'Demo'": the row of the solution is never a match)
+        foreach (query in ["a", "solution", "demo", "o"]) {
+            foreach (m in Spark.Services.ExplorerTree.Filter(roots, query).Matches) {
+                Testing.Assert.AreNotEqual("solution", m.Kind, "Filter: die namenlose Wurzel passt nie von selbst")
+            }
+        }
+        Testing.Assert.AreEqual(0, Spark.Services.ExplorerTree.Filter(roots, "demo").Matches.Count, "Filter: die namenlose Wurzel passt nie von selbst")
+    }
+
+    [Test "PathTo: the rows from the root to the first row that is wanted, depth first (3 checks)"]
+    undefined PathTo() {
+        var roots = ExplorerTreeTests.Tree()
+        var path = Spark.Services.ExplorerTree.PathToValue(roots, "file:Window.fire")
+        Testing.Assert.IsNotUndefined(path, "PathTo: von der Wurzel bis zur Zeile")
+        Testing.Assert.AreEqual("/App/src/ui/Window.fire", ExplorerTreeTests.Names(path, "/"), "PathTo: von der Wurzel bis zur Zeile")
+        var first = Spark.Services.ExplorerTree.PathTo(roots, (Spark.Services.ExplorerRow x) => x.Text.EndsWith(".fire"))
+        Testing.Assert.AreEqual("Window.fire", first[first.Count - 1].Text, "PathTo: die erste Zeile (Tiefe zuerst)")
+        Testing.Assert.IsUndefined(Spark.Services.ExplorerTree.PathTo(roots, (Spark.Services.ExplorerRow x) => x.Text == "missing"), "PathTo: keine passende Zeile - null")
+        Testing.Assert.AreEqual("/Lib/util.fire", ExplorerTreeTests.Names(Spark.Services.ExplorerTree.PathToFile(roots, "util.fire"), "/"))
+    }
+
+    static undefined Write(string root, string rel) {
+        var full = IO.Path.Combine(root, rel)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(full))
+        IO.File.WriteAllText(full, "x")
+    }
+
+    [Test "HiddenEntries: what Show All Files adds - bin, obj, node_modules, dot folders and dot files, not the folder of another project (7 checks)"]
+    undefined Hidden() {
+        var root = FakeServe.Folder()
+        foreach (rel in ["App.fireproj", "main.fire", "src/a.fire", "src/.cache", "bin/Debug/App.fbc", "obj/x.json", ".hidden/notes.txt", ".git/HEAD", ".gitignore",
+            "node_modules/pkg/index.js", "Other/Other.fireproj", "Other/bin/o.fbc"]) { ExplorerTreeTests.Write(root, rel) }
+        var h = Spark.Services.ExplorerHidden.Entries(root)
+        var f = ",".Join(h.Folders)
+        Testing.Assert.AreEqual(".git,.hidden,bin,bin/Debug,node_modules,node_modules/pkg,obj", f,
+            "HiddenEntries: bin, obj, node_modules und Punkt-Ordner sind die versteckten Ordner, mit ihren Unterordnern")
+        var files = new List<string>()
+        foreach (x in h.Files) { files.Add(x) }
+        files.Sort((string a, string b) => a.CompareTo(b))
+        var g = ",".Join(files)
+        Testing.Assert.AreEqual(".gitignore,.hidden/notes.txt,bin/Debug/App.fbc,node_modules/pkg/index.js,obj/x.json,src/.cache", g,
+            "HiddenEntries: ihre Dateien und Punkt-Dateien in den gewoehnlichen Ordnern")
+        Testing.Assert.IsFalse(g.Contains(".git/"), "HiddenEntries: der Inhalt von .git wird nicht aufgezaehlt")
+        Testing.Assert.IsFalse(("," + f + "," + g).Contains(",Other"), "HiddenEntries: der Ordner eines anderen Projekts bleibt draussen")
+        Testing.Assert.IsTrue(!h.Files.Contains("main.fire") && !h.Files.Contains("src/a.fire") && !h.Folders.Contains("src"), "HiddenEntries: nichts, was das Projekt schon zeigt")
+        var limited = Spark.Services.ExplorerHidden.Entries(root, 3)
+        Testing.Assert.AreEqual(3, limited.Count, "HiddenEntries: limit begrenzt die Zahl der Eintraege")
+        var missing = Spark.Services.ExplorerHidden.Entries(IO.Path.Combine(root, "missing"))
+        Testing.Assert.IsTrue(missing.Folders.Count == 0 && missing.Files.Count == 0, "HiddenEntries: ein fehlender Ordner gibt nichts")
+        // "Ordner: Show All Files zeigt die ausgeschlossenen Ordner mit Inhalt" (ExplorerTests.Folders.cs): the folders the project excludes are listed like the hidden ones
+        foreach (rel in ["src/old/legacy.fire", "src/old/deeper/x.fire", "listed/x.txt"]) { ExplorerTreeTests.Write(root, rel) }
+        var excluded = new List<string>()
+        excluded.Add("src/old")
+        excluded.Add("listed")
+        var more = Spark.Services.ExplorerHidden.Entries(root, 2000, excluded)
+        Testing.Assert.IsTrue(more.Folders.Contains("src/old") && more.Folders.Contains("src/old/deeper") && more.Files.Contains("src/old/legacy.fire") && more.Folders.Contains("listed"),
+            "Ordner: Show All Files zeigt die ausgeschlossenen Ordner mit Inhalt: " + ",".Join(more.Folders))
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "Show All Files in the rows of a real plan: node_modules, the excluded folders with their files and dot files are pale rows; the filter finds them"]
+    undefined AllFilesRows() {
+        // the solution of PlanTests plus App/src (code), App/out (excluded by the project file), App/node_modules (hidden) and a dot file
+        var dir = PlanTests.MakeSolution()
+        foreach (rel in ["App/src/deep/more.fire", "App/out/result.txt", "App/node_modules/pkg/i.js", "App/.editorconfig"]) { ExplorerTreeTests.Write(dir, rel) }
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "deep/more.fire"), "var more = 1\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{\n  \"format\": 1,\n  \"name\": \"App\", \"type\": \"exe\",\n  \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ],\n  \"excludedDirectories\": [ \"out\" ]\n}\n")
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        Testing.Assert.IsNotUndefined(plan, client.LastError)
+        var rows = Spark.Services.ExplorerModel.Build(plan, true, "Solution App", "References")
+        var before = rows[0].Dump()
+        Testing.Assert.IsFalse(before.Contains("node_modules") || before.Contains("result.txt") || before.Contains(".editorconfig"), before)
+        var added = Spark.Services.ExplorerAllFiles.Add(rows, plan)
+        var dump = rows[0].Dump()
+        Testing.Assert.IsTrue(added >= 5, added + " rows\n" + dump)
+        var app = IO.Path.Combine(dir, "App").Replace("\\", "/")
+        var modules = rows[0].Find("dir:" + app + "/node_modules")
+        Testing.Assert.IsNotUndefined(modules, dump)
+        Testing.Assert.IsTrue(modules.Faded && modules.Icon == "FolderOff")
+        Testing.Assert.AreEqual("pkg", modules.Children[0].Text)
+        Testing.Assert.AreEqual("i.js", modules.Children[0].Children[0].Text)
+        Testing.Assert.IsTrue(modules.Children[0].Children[0].Faded)
+        // the excluded folder of the plan keeps its row and gets its content
+        var out = rows[0].Find("dir:" + IO.Path.Combine(dir, "App", "out"))
+        Testing.Assert.IsNotUndefined(out, dump)
+        Testing.Assert.AreEqual(1, out.Children.Count, dump)
+        Testing.Assert.AreEqual("result.txt", out.Children[0].Text)
+        Testing.Assert.IsNotUndefined(rows[0].Find("file:" + app + "/.editorconfig"), dump)
+        // a second time adds nothing
+        Testing.Assert.AreEqual(0, Spark.Services.ExplorerAllFiles.Add(rows, plan))
+        // the filter on the rows of a plan: the solution row never matches, the match is shown with its parents
+        var r = Spark.Services.ExplorerTree.Filter(rows, "i.js")
+        Testing.Assert.AreEqual(1, r.Matches.Count)
+        Testing.Assert.IsTrue(r.Shows(modules) && r.Opens(modules) && r.Shows(rows[0]) && !r.Shows(out))
+        Testing.Assert.AreEqual(0, Spark.Services.ExplorerTree.Filter(rows, "solution").Matches.Count)
+        var path = Spark.Services.ExplorerTree.PathToFile(rows, IO.Path.Combine(dir, "App", "src", "deep/more.fire"))
+        Testing.Assert.IsNotUndefined(path)
+        Testing.Assert.AreEqual("Solution App/App/src/deep/more.fire", ExplorerTreeTests.Texts(path))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Collapse All: the solution row stays open, a single project too; the selection goes up to the first row that is closed"]
+    undefined CollapseAll() {
+        var roots = ExplorerTreeTests.Tree()
+        var solution = roots[0]
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.StaysOpen(roots, solution))
+        Testing.Assert.IsFalse(Spark.Services.ExplorerTree.StaysOpen(roots, solution.Children[0]))
+        // a file deep in a project: its project is the row that can still be seen
+        Testing.Assert.AreEqual("project:App", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "file:Window.fire"))
+        Testing.Assert.AreEqual("project:Lib", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "folder:core"))
+        Testing.Assert.AreEqual("project:App", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "project:App"))
+        Testing.Assert.AreEqual("solution:Demo", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "solution:Demo"))
+        Testing.Assert.AreEqual("", Spark.Services.ExplorerTree.SelectedAfterCollapse(roots, "file:nowhere.fire"))
+        // one project without a solution: the project stays open, its folders close
+        var alone = new List<Spark.Services.ExplorerRow>(Owns.Values)
+        var src = ExplorerTreeTests.Row("src", "folder")
+        src.Children.Add(ExplorerTreeTests.Row("a.fire"))
+        var app = ExplorerTreeTests.Row("App", "project")
+        app.Children.Add(take src)
+        app.Children.Add(ExplorerTreeTests.Row("main.fire"))
+        alone.Add(take app)
+        Testing.Assert.IsTrue(Spark.Services.ExplorerTree.StaysOpen(alone, alone[0]))
+        Testing.Assert.AreEqual("folder:src", Spark.Services.ExplorerTree.SelectedAfterCollapse(alone, "file:a.fire"))
+        Testing.Assert.AreEqual("file:main.fire", Spark.Services.ExplorerTree.SelectedAfterCollapse(alone, "file:main.fire"))
+    }
+
+    static Spark.Services.SolutionPlan FolderPlan(string folders) {
+        var json = "{\"format\":1,\"solution\":{\"path\":\"/w/Demo.firesln\",\"name\":\"Demo\",\"folders\":[" + folders + "]},\"startup\":\"App\",\"buildOrder\":[],\"projects\":["
+            + "{\"name\":\"App\",\"path\":\"/w/App/App.fireproj\",\"directory\":\"/w/App\"},"
+            + "{\"name\":\"Lib\",\"path\":\"/w/libs/Lib/Lib.fireproj\",\"directory\":\"/w/libs/Lib\"},"
+            + "{\"name\":\"Deep\",\"path\":\"/w/libs/inner/Deep/Deep.fireproj\",\"directory\":\"/w/libs/inner/Deep\"},"
+            + "{\"name\":\"Far\",\"path\":\"/elsewhere/Far/Far.fireproj\",\"directory\":\"/elsewhere/Far\"}],\"generators\":[]}"
+        return Spark.Services.SolutionPlan.Parse(json)
+    }
+
+    static string Shape(Spark.Services.ExplorerRow row) {
+        var s = row.Kind == "solution" ? "S" : row.Text
+        if (row.Kind == "solutionFolder") { s = s + "/" }
+        if (row.Kind == "project" || row.Kind == "file") { return s }
+        var parts = new List<string>()
+        foreach (c in row.Children) { if (c.Kind == "solutionFolder" || c.Kind == "project") { parts.Add(ExplorerTreeTests.Shape(c)) } }
+        return s + "(" + " ".Join(parts) + ")"
+    }
+
+    [Test "the folders of a solution: rows for the listed ones and for those that hold a project, before the projects; a project lies in the row of its folder"]
+    undefined SolutionFolderRows() {
+        var plan = ExplorerTreeTests.FolderPlan("\"tools\", \"libs/empty\", \"./Beta/\", \"../outside\"")
+        Testing.Assert.AreEqual("/w/Beta,/w/libs,/w/libs/empty,/w/libs/inner,/w/tools", ",".Join(Spark.Services.SolutionFolders.Shown(plan)))
+        var rows = Spark.Services.ExplorerModel.Build(plan, false, "Solution Demo", "References")
+        Testing.Assert.AreEqual(1, rows.Count)
+        // folders first (by name), then the projects in the order of the solution; a project outside the solution folder is a row of the solution
+        Testing.Assert.AreEqual("S(Beta/() libs/(empty/() inner/(Deep) Lib) tools/() App Far)", ExplorerTreeTests.Shape(rows[0]))
+        var libs = rows[0].Find("sdir:/w/libs")
+        Testing.Assert.IsNotUndefined(libs)
+        Testing.Assert.AreEqual("solutionFolder", libs.Kind)
+        Testing.Assert.AreEqual("FolderClosed", libs.Icon)
+        Testing.Assert.AreEqual("Folder", libs.IconOpen)
+        // the way to a project in a folder (Sync with Active Document opens the folder rows on it)
+        Testing.Assert.AreEqual("Solution Demo/libs/inner/Deep", ExplorerTreeTests.Texts(Spark.Services.ExplorerTree.PathToValue(rows, "project:/w/libs/inner/Deep/Deep.fireproj")))
+        // without folders nothing changes: the projects are the rows of the solution
+        var plain = Spark.Services.SolutionPlan.Parse("{\"format\":1,\"solution\":{\"path\":\"/w/Demo.firesln\",\"name\":\"Demo\"},\"projects\":[{\"name\":\"App\",\"path\":\"/w/App/App.fireproj\",\"directory\":\"/w/App\"}]}")
+        Testing.Assert.AreEqual("S(App)", ExplorerTreeTests.Shape(Spark.Services.ExplorerModel.Build(plain, false, "Solution Demo", "References")[0]))
+    }
+
+    [Test "a new folder of the solution: its entry relative to the solution, the name checked, not outside the solution, not twice"]
+    undefined SolutionFolderNew() {
+        var plan = ExplorerTreeTests.FolderPlan("\"tools\"")
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "more"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.CheckNew(plan, "/w/tools", "sub"))
+        Testing.Assert.AreEqual("empty", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "  "))
+        Testing.Assert.AreEqual("bad:/", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "a/b"))
+        Testing.Assert.AreEqual("bad:.", Spark.Services.SolutionFolders.CheckNew(plan, "/w", ".."))
+        Testing.Assert.AreEqual("outside", Spark.Services.SolutionFolders.CheckNew(plan, "/elsewhere", "x"))
+        Testing.Assert.AreEqual("listed", Spark.Services.SolutionFolders.CheckNew(plan, "/w", "tools"))
+        // (a folder that is shown because a project lies in it is there already too)
+        Testing.Assert.AreEqual("listed", Spark.Services.SolutionFolders.CheckNew(plan, "/w/", "libs"))
+        Testing.Assert.AreEqual("tools/sub", Spark.Services.SolutionFolders.Relative(plan.SolutionPath, "/w/tools/sub/"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.Relative(plan.SolutionPath, "/w"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.Relative(plan.SolutionPath, "/elsewhere/x"))
+        Testing.Assert.AreEqual("tools", Spark.Services.SolutionFolders.EntryOf(plan, "/w/tools"))
+        Testing.Assert.IsTrue(Spark.Services.SolutionFolders.EntryOf(plan, "/w/libs") == undefined)
+        Testing.Assert.AreEqual("/w/libs", Spark.Services.SolutionFolders.HolderOf("/w", "/w/libs/Lib"))
+        Testing.Assert.AreEqual("", Spark.Services.SolutionFolders.HolderOf("/w", "/w/App"))
+    }
+
+    static string Texts(List<Spark.Services.ExplorerRow> rows) {
+        var names = new List<string>()
+        foreach (row in rows) { names.Add(row.Text) }
+        return "/".Join(names)
+    }
+}

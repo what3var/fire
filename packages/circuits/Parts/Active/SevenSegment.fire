@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A 7-segment display (Falstad's): it lights segment a..g (and the point with `point`) while its pin is high (above half of `supply`); it
     /// draws no current. Digit tells the digit it shows (-1: none).</summary>
     class SevenSegment : Chip {
-        construct(bool point = false, float supply : any = 5) : base("SevenSegment", Circuits.SevenSegment.DisplayLayout(point), 0, 0, supply) { }
+        construct(bool point = false, defined float supply : any = 5) : base("SevenSegment", Circuits.SevenSegment.DisplayLayout(point), 0, 0, supply) { }
         public static string DisplayLayout(bool point) {
             // as Falstad: a..d down the left side, e..g along the bottom (with the point: e..dp down the right side of a wider box)
             var names = ["a", "b", "c", "d", "e", "f", "g", "dp"]

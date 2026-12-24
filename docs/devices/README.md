@@ -14,12 +14,12 @@ The buses have pages of their own: [GPIO](gpio.md), [I2C](i2c.md), [SPI](spi.md)
 #import "i2c"
 
 DeviceManager.AddDriver(new SerialDriver())     // serial ports + the loopback device "loopback:echo"
-DeviceManager.AddDriver(new GpioDriver())       // GPIO ports: gpio:gpioa, gpio:gpiob, ... and gpio:gpiosim
+DeviceManager.AddDriver(new GpioDriver())       // GPIO ports: gpio:gpioa, gpio:gpiob, ... and gpio:sim
 DeviceManager.AddDriver(new I2cDriver())        // I2C buses: i2c:i2c-1, ..., i2c:sim
 
 foreach (d in DeviceManager.Devices()) { print(d.Identifier()) }
 
-var port = DeviceManager.Get("gpiosim")         // a bare name works when only one driver has it; on a board: "gpioa"
+var port = DeviceManager.Get("gpio:sim")        // on a board: "gpio:gpioa"; a bare name ("gpioa") works when only one driver has it
 port.Write(0b1010)                              // lines 1 and 3 high, the others low (all as outputs)
 print(port.Read())                              // 10
 
@@ -48,7 +48,7 @@ print(sensor.ReadRegister(0))                   // 21
 | Driver | Import | Devices |
 |---|---|---|
 | `SerialDriver` | `devices` | the serial ports of the platform and `loopback:echo` (on DOS: `COM1`..`COM4` - the UART at 115200 baud 8N1, received through its interrupt into a buffer of 2 KB - and the printer ports `LPT1`..`LPT3`, output only). In the editor these are the editor's devices: they stay connected after the run and the editor traces their packets. Without any `AddDriver` the program gets this driver the first time it asks. |
-| `GpioDriver(width = 32)` | `gpio` | a port per GPIO chip: `gpioa`, `gpiob`, ... in the order of `Gpio.Board.Chips()`. `gpiosim` is the simulated chip. `Read()` gives all lines as an `int` (bit n = line n) and `Write(int)` sets them. A port that cannot be read or written as a whole (a missing or busy line) throws `NotSupportedException`. `PinAt(n)` gives one line as a `Gpio.Pin`. |
+| `GpioDriver(width = 32)` | `gpio` | a port per GPIO chip: `gpioa`, `gpiob`, ... in the order of `Gpio.Board.Chips()`. `sim` (`gpio:sim`) is the simulated chip, called as the chip itself (`Gpio.Board.DefaultChip()`). `Read()` gives all lines as an `int` (bit n = line n) and `Write(int)` sets them. A port that cannot be read or written as a whole (a missing or busy line) throws `NotSupportedException`. `PinAt(n)` gives one line as a `Gpio.Pin`. |
 | `I2cDriver(speed = 100000)` | `i2c` | the buses (`i2c-1`, `sim`). A bus has no data of its own, so its `Read`/`Write` are `NotSupported`. `bus.At(0x48)` or `DeviceManager.Get("i2c:i2c-1/0x48")` gives an `I2c.Target`, whose `Read()` reads `ReadSize` bytes and whose `Read(n)` reads n. It also has `Write(bytes)`, `WriteRead(bytes, n)`, `ReadRegister`, `WriteRegister`. |
 | `UsbDriver()` | `usb` | the USB devices of the bus (`usb:sim` - the simulated echo device -, `usb:001:004`) as `Usb.Port`. `Connect()` opens the device and takes the first interface with bulk endpoints; `Write(bytes)` sends to its bulk OUT endpoint, `Read()` returns what came on its bulk IN endpoint (an empty buffer when nothing came, after about a millisecond). `Description()` gives vendor:product and the product name; `Opened` the `Usb.Device` for control and interrupt transfers. See [USB devices](usb.md). |
 | `SpiDriver()` | `spi` | the SPI devices (`spidev0.0`, `sim`) as `SpiDevice`. `Read()`/`Read(n)` read while sending zeros, and there are `Write(bytes)`, `Transfer(bytes)`, `WriteRead(bytes, n)`. `Mode`, `Speed` and `LsbFirst` can be set before the device is opened on first use. |
@@ -94,8 +94,8 @@ is not warned (its program adds the driver), nor a program that gets the package
 The list goes into the package (`drivers` of the import in `package.json`). **spark in fire** loads the drivers of all installed packages when it starts and with
 *Devices > Reload Package Drivers*: it writes a small program (the driver agent of `tools/spark/services/58_packagedrivers.fire`: a project that imports the packages and
 adds each driver), builds it with forge, runs it in the VM and talks to it over standard input and output; a driver that does not compile or cannot be made is left out
-(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). What follows describes the **C# spark**:
-spark loads the drivers of all installed packages when it starts: a fire program of its
+(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). What follows described the **C# spark** (removed on 22.12.2026; spark in fire took its agent and its protocol, the code names are the C# ones):
+spark loaded the drivers of all installed packages when it starts: a fire program of its
 own (the *driver agent*, `fire.Tooling.PackageDriverAgent`, compiled by forge) imports the packages, adds every driver to its `DeviceManager` and answers the device manager of spark,
 whose tree then shows their devices next to the serial ports - connect, disconnect, check availability, packet trace and terminal work as for those. A driver that
 cannot be made (a class that is not there, a constructor that throws) is left out and reported in the status bar; the others go on. After installing or removing a
@@ -129,6 +129,10 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
 - `DefaultIdentifier()`: the default device the editor chose. Without a host (a native build, or the VM without `FIRE_DEVICE_HOST`) it comes from the environment
   variable `FIRE_DEFAULT_DEVICE` (in a native build the define of the same name when the variable is not set).
 - `Trace(device, sent, data)`: the packets of the GPIO, I2C and SPI devices. The editor traces its serial devices itself.
+- `Report(identifier, sent, data)`: tells the editor what happened on a device that lives **in the program** (`Trace` calls it with the identifier of the device): `data`
+  are bytes, a text, or an `int` - the levels of a GPIO port, sent as the text `#` and the number. It does something only when `DeviceHost.TakesReports()` is true - the
+  program runs in the VM under an editor with a device host (spark) - and does not wait for an answer; the editor shows the report in its packet trace and in its
+  device list under that identifier. The simulated GPIO chip reports itself this way (`Gpio.SimLink`, as `gpio:sim`, [GPIO](gpio.md)).
 - `DevicesChanged(list)`: the device list after `AddDriver`/`Refresh`.
 
 `Device.Default` and `DeviceManager.Default` give the device with the default identifier. A program (or a test) may set a host of its own:

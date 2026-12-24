@@ -29,8 +29,8 @@ namespace AI {
             var fn = new JsonObject()
             var ps = new JsonObject()
             var props = new JsonObject()
-            var required = new List()
-            var items = new List()
+            var required = new List<any>()
+            var items = new List<any>()
             any parsed = undefined
             fn.Set("name", this.Name)
             fn.Set("description", this.Description)
@@ -82,7 +82,7 @@ namespace AI {
         int MaxResultLength = 3000
         List<AI.AgentTool> tools = new List<AI.AgentTool>()
         // the conversation: the turns as the model read them, and as messages
-        List turns = new List()
+        List<any> turns = new List<any>()
         List<string> roles = new List<string>()
         List<string> texts = new List<string>()
         int contextTokens
@@ -91,8 +91,8 @@ namespace AI {
         int shown = 0
         int steps = 0
         bool running = false
-        List calls = new List()
-        List callKeys = new List()
+        List<any> calls = new List<any>()
+        List<any> callKeys = new List<any>()
         // the turn of the question that is answered (older turns may go when the context is full, this one and those after it stay)
         int questionTurn = 0
         // the tokens written for the question in the rounds before this one; its thinking was closed by the budget
@@ -392,7 +392,7 @@ namespace AI {
                 // the model asked for tools: run them, give it the answers, let it go on - after MaxSteps rounds it gets no more answers but the request to
                 // answer with what it has (a small model goes on searching otherwise, and the question stays without an answer)
                 this.raw += "</tool_call>"
-                List results = new List()
+                List<any> results = new List<any>()
                 if (this.steps < this.MaxSteps) { results = this.RunTools(this.raw.Substring(call)) }
                 else { results.Add("No more tools now: answer the question with what you found so far.") }
                 this.turns.Add(this.AssistantStart() + this.raw + "<|im_end|>\n")
@@ -450,8 +450,8 @@ namespace AI {
 
         // The calls in `text` (<tool_call><function=name><parameter=p>value</parameter></function></tool_call>, or the JSON of Qwen 2.5:
         // <tool_call>{"name": ..., "arguments": {...}}</tool_call>), each run; their answers.
-        List RunTools(string text) {
-            var results = new List()
+        List<any> RunTools(string text) {
+            var results = new List<any>()
             string rest = text
             int at = rest.IndexOf("<tool_call>")
             while (at >= 0) {
@@ -589,7 +589,7 @@ namespace AI {
             return result
         }
 
-        string ToolTurn(List results) {
+        string ToolTurn(generic List results) {
             string role = "user"
             if (this.Family == "lfm3") { role = "tool" }
             string b = "<|im_start|>" + role + "\n"
@@ -601,7 +601,7 @@ namespace AI {
         }
 
         // The calls of tools of the last question (name, arguments, result).
-        List Calls { get { return this.calls } }
+        generic List Calls { get { return this.calls } }
 
         // Stops the answer (what came so far stays in the conversation).
         public undefined Cancel() {

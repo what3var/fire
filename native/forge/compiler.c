@@ -364,6 +364,7 @@ static int fcTypeParamIndex(FcList* tps, const char* name) {
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
 static const char* MapSpec(FcComp* cm, const char* spec);
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtClass* owner);
 
@@ -375,6 +376,10 @@ static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* 
     if (type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && fcDkOf(type, NULL) == 0) {
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
+    }
+    if (type && type->mayUndef && text != NULL && fcDtTypeParamIndex(CC_, text, NULL) >= 0) {   /* (`undefined T x`: undefined fits, whatever T is) */
+        fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        text = fcDtMayUndefOf(CC_, text);
     }
     return text;
 }
@@ -397,14 +402,25 @@ static FcConst* DefinedZeroOf(FcComp* cm, const FcTypeRef* type) {
 }
 
 static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit);
+/* the mode of a TypeArray (the bits above the rank, feature level 5): a parameter - a fresh argument is nobody else's; a parameter of a method proven
+ * only to read the array - a defined array stays; an array literal typed by its values */
+#define TA_Param (1 << 20)
+#define TA_Keep (2 << 20)
+#define TA_Literal (4 << 20)
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text);
+/* the typing before a store into a field named `name` (the hint by the name; the store itself checks with the field's own declaration and makes
+ * the copy of a defined array for a plain field, owned by the object - vmFieldStore, FieldArrayCheck): nothing is copied here */
+static int FieldStoreWidth(FcComp* cm, const char* name) { int w = fcRpFieldWidth(cm, name); return (w & 0x10000) != 0 && ((w >> 8) & 0xFF) == 1 ? w | TA_Keep : w; }
+static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner);
+static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner);
 
-static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) {
+static void EmitVariableTypingMode(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank, int mode) {
     const char* text = NULL;
     int code;
-    if (arrayElem != NULL && (code = ClassArrayCode(cm, arrayElem, arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code, text);
-    else EmitWidthIfNeeded(cm, width, unit);
+    if (arrayElem != NULL && (code = ClassArrayCode(cm, arrayElem, arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, arrayRank == 1 ? code | mode : code, text);
+    else EmitWidthIfNeeded(cm, (width & 0x10000) != 0 && ((width >> 8) & 0xFF) == 1 ? width | mode : width, unit);
 }
+static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) { EmitVariableTypingMode(cm, width, unit, arrayElem, arrayRank, 0); }
 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
@@ -412,8 +428,18 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     if (type->lambdaSignature) {
         const FcLambdaSignature* sig = type->lambdaSignature;
         if (sig->isSelector) return 0;
-        *text = sig->isExpression ? DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner) : fcDtOfLambda(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0);
+        if (sig->isExpression) *text = DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner);
+        else {   /* (with its types where they are known here: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
+            FcRtClass* at = cm->enclosingClass;
+            const char* types;
+            cm->enclosingClass = owner;
+            types = LambdaTypesTextOf(cm, type, true);
+            cm->enclosingClass = at;
+            *text = fcDtOfLambdaTArg(CC_, fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types));
+        }
     } else if (streq0(type->baseName, "string")) *text = fcDtOfName(CC_, "string");
+    /* (`class cs[]`: an array of objects, arrays and buffers - it carries that, so the run time tells it from an array of `any`) */
+    else if (streq0(type->baseName, "class") && type->unit == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0)) *text = fcDtOfName(CC_, "class");
     else {
         FcEnumType* enumType;
         if ((enumType = EnumOfTypeRef(cm, type)) != NULL)
@@ -422,18 +448,30 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             FcTypeRef* plain = fcTrCopy(CC_, type);
             const char* declared;
             plain->nonNull = false;
+            plain->mayUndef = false;
             declared = DeclaredTypeOf(cm, plain, owner);
-            if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) *text = fcDtWithoutTypeArgs(CC_, declared);
+            /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
+             * parameter in them, `List<T> ls[]`, the class alone: the entry of the array has no object to read `T` from) */
+            if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) {
+                const char* args = strchr(declared, DT_TypeArgsMark);
+                *text = args && !strchr(args, '$') ? declared : fcDtWithoutTypeArgs(CC_, declared);
+            }
         }
     }
+    /* (`any a[]`: the declaration takes an array without an element type and no other - an `int[]` is no `any[]`, as a `List<int>` is no `List<any>`;
+     * of rank 1, the arrays inside an array of arrays are not looked at) */
+    if (*text == NULL && rank == 1 && streq0(type->baseName, "any") && type->unit == NULL && type->lambdaSignature == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0))
+        return 0x10000 | (rank << 8) | AE_Untyped;
     if (*text == NULL) return 0;
     return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0);
 }
 
-typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; } FcResolveCtx;
+typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; FcRtClass* owner; } FcResolveCtx;
 static const char* fcResolveForTypeParam(void* self, const char* n) {
     FcResolveCtx* r = (FcResolveCtx*)self;
-    FcTypeRef* t = fcTrCopy(r->cm->c, r->type);
+    FcTypeRef* t;
+    if (fcTypeParamIndex(r->cm->methodTypeParams, n) >= 0 || (r->owner && r->owner->decl && fcTypeParamIndex(r->owner->decl->typeParams, n) >= 0)) return NULL;   /* (`where K is of T`) */
+    t = fcTrCopy(r->cm->c, r->type);
     t->baseName = n; t->typeArgs = NULL; t->typeArgCount = 0;
     return fcTrResolveBaseName(r->cm->c, t, fcKnownOf(r->cm, fcKnownClassOrInterface));
 }
@@ -445,7 +483,7 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
     FcKnown known;
     if (!type || type->pointerDepth != 0 || type->arrayRank != 0 || type->lambdaSignature != NULL || fcTrIsInferred(type) || cm->sh->knownClassNames == NULL) return NULL;
     known = fcKnownOf(cm, fcKnownClassOrInterface);
-    rctx.cm = cm; rctx.type = type;
+    rctx.cm = cm; rctx.type = type; rctx.owner = owner;
     if ((m = fcTypeParamIndex(cm->methodTypeParams, type->baseName)) >= 0)
         return fcDtOfTypeParam(CC_, (FcTypeParam*)cm->methodTypeParams->items[m], m, "", fcResolveForTypeParam, &rctx);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, type->baseName)) >= 0)
@@ -459,7 +497,14 @@ static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtCla
         bool any = false;
         int i;
         for (i = 0; i < type->typeArgs->count; i++) {
-            const char* t = MapTypeRef(cm, TypeArgText(cm, (const FcTypeRef*)type->typeArgs->items[i], owner, NULL, i));
+            const FcTypeRef* arg = (const FcTypeRef*)type->typeArgs->items[i];
+            const char* t = MapTypeRef(cm, TypeArgText(cm, arg, owner, NULL, i));
+            /* (`any` written as a type argument is one that is known: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); "" is
+             * one that is not known here and is not checked) */
+            if (!t[0] && streq0(arg->baseName, "any") && arg->arrayRank == 0 && arg->pointerDepth == 0 && arg->lambdaSignature == NULL) {
+                t = "any";
+                fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know `any` as a type argument that is checked) */
+            }
             if (t[0]) any = true;
             fcListAdd(CC_, texts, (void*)t);
         }
@@ -477,15 +522,76 @@ static bool fcTpHasIsIn(FcTypeParam* tp) {
     return false;
 }
 
+/* The text of a type argument; `defined int` is "!int", `undefined T` "?$0@Box" (it takes the `!` off what T stands for) - feature level 10 */
+static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index) {
+    const char* text = BareTypeArgText(cm, tr, owner, target, index);
+    bool undef = tr->mayUndef && text[0] == '$';
+    if (!text[0] || (!tr->nonNull && !undef)) return text;
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+    return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
+}
+static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index) {
     int m, k;
     const char* name;
     FcKnown known;
-    if (tr->lambdaSignature != NULL || tr->arrayRank > 0 || tr->pointerDepth > 0 || fcTrIsInferred(tr) || cm->sh->knownClassNames == NULL) return "";
+    if (tr->pointerDepth > 0 || fcTrIsInferred(tr) || cm->sh->knownClassNames == NULL) return "";
+    /* (a type argument that is an array type or a lambda type is known at run time too - DECISIONS Nachtrag 22.12.2026 (2): the type argument of the
+     * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`; the numbers of an array with their width and
+     * their unit since feature level 9, `int[8][]`, `float:m[]` -; a lambda type by the number of its parameters, `lambda/2`, what an array of lambdas
+     * checks (D6). Not known: an array of a type parameter, of `any`.) */
+    if (tr->arrayRank > 0) {
+        FcTypeRef* elem = fcTrCopy(CC_, tr);
+        const char* e;
+        FcBuf b = {0};
+        int i, code;
+        elem->arrayRank = 0;
+        code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
+        if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
+            const char* demand = fcUnitDemandOf(CC_, elem);
+            elem->unit = NULL;
+            e = TypeArgText(cm, elem, owner, NULL, 0);
+            if (demand && (fcStartsWith(e, "int") || fcStartsWith(e, "float"))) {
+                e = fcFmt(CC_, "%s:%s", e, demand[0] == '#' ? demand + 1 : demand);
+                fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
+            }
+        } else {
+            e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
+            if (code != AE_U8 && code != AE_Word && (fcStartsWith(e, "int[") || fcStartsWith(e, "float["))) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
+        }
+        if (!e[0] || strchr(e, '$') || !strcmp(e, "any")) return "";
+        fcBufStr(&b, e);
+        for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
+        fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know an array type as a type argument) */
+        return fcBufDone(CC_, &b);
+    }
+    if (tr->lambdaSignature != NULL) {
+        const FcLambdaSignature* sig = tr->lambdaSignature;
+        if (sig->isSelector || sig->isExpression) return "";
+        fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
+        {   /* (with its types where they are known here: a `List<int lambda<int>>` holds lambdas of that signature - DECISIONS Nachtrag 22.12.2026 (3)) */
+            FcRtClass* at = cm->enclosingClass;
+            const char* types;
+            cm->enclosingClass = owner;
+            types = LambdaTypesTextOf(cm, tr, true);
+            cm->enclosingClass = at;
+            return fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types);
+        }
+    }
     if ((m = fcTypeParamIndex(cm->methodTypeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@", m);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@%s", k, owner->name);
-    if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) return tr->unit == NULL ? tr->baseName : fcFmt(CC_, "%s:%s", tr->baseName, tr->unit);
+    if (streq0(tr->baseName, "int") || streq0(tr->baseName, "float")) {
+        /* (a number with a width, `byte`, `int[8]`, `float[32]`: the text says it since feature level 7 - a `List<byte>` is no `List<int>` at run time
+         * either, and what goes into a `T` of it fits the width. "byte", "int[16]", "float[32]", the unit behind: "int[16]:m") */
+        const char* head = tr->baseName;
+        if (tr->bitWidth != FC_NULL_INT && tr->bitWidth != 64) {   /* (`int[64]`, `float[64]` are the plain kind, as the elements of an array: AE_I64) */
+            head = streq0(tr->baseName, "int") && tr->isUnsigned && tr->bitWidth == 8 ? "byte" : fcFmt(CC_, "%s[%s%d]", tr->baseName, tr->isUnsigned ? "u" : "", tr->bitWidth);
+            fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+        }
+        return tr->unit == NULL ? head : fcFmt(CC_, "%s:%s", head, tr->unit);
+    }
     if (streq0(tr->baseName, "bool") || streq0(tr->baseName, "char") || streq0(tr->baseName, "string")) return tr->baseName;
+    if (streq0(tr->baseName, "word")) { fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays); return "word"; }   /* (a `List<word>` is no `List<any>`: since feature level 9) */
     if (streq0(tr->baseName, "any") || streq0(tr->baseName, "class")) return "";
     { FcEnumType* et = EnumOfTypeRef(cm, tr); if (et) return et->name; }
     known = fcKnownOf(cm, fcKnownClassOrInterface);
@@ -528,7 +634,7 @@ static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
 }
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
-    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && strchr(text, '<')) {
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?')) {
         /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
         FcBuf b = {0};
         const char* s = text;
@@ -547,11 +653,29 @@ static const char* MapTypeRef(FcComp* cm, const char* text) {
     if (i == cm->lambdaTypeRefs->count) fcListAdd(CC_, cm->lambdaTypeRefs, (void*)text);
     return fcFmt(CC_, "$%d@", i);
 }
+/* a type argument text the checker found (a method's `T` from its arguments) that names a width - "byte", "int[16]", "float[32]:m": feature level 7 */
+static bool TArgTextHasWidth(const char* t) {
+    const char* s;
+    for (s = t; *s; s++) {
+        bool start = s == t || s[-1] == '<' || s[-1] == ',' || s[-1] == '!';
+        if (!start) continue;
+        if (!strncmp(s, "byte", 4) && (!s[4] || s[4] == ':' || s[4] == ',' || s[4] == '>')) return true;
+        if ((!strncmp(s, "int[", 4) && (s[4] == 'u' || (s[4] >= '0' && s[4] <= '9'))) || (!strncmp(s, "float[", 6) && s[6] >= '0' && s[6] <= '9')) return true;
+    }
+    return false;
+}
 static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
     FcBuf b = {0};
     int i;
     fcBufStr(&b, "");
-    for (i = 0; i < texts->count; i++) { if (i) fcBufChar(&b, '|'); fcBufStr(&b, MapTypeRef(cm, (const char*)texts->items[i])); }
+    for (i = 0; i < texts->count; i++) {
+        const char* text = (const char*)texts->items[i];
+        if (text[0] == '\x01') text = TypeArgText(cm, (const FcTypeRef*)cm->sh->rr->typeArgRefs->items[atoi(text + 1)], cm->enclosingClass, NULL, 0);
+        if (i) fcBufChar(&b, '|');
+        fcBufStr(&b, MapTypeRef(cm, text));
+        if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+    }
     return fcBufDone(CC_, &b);
 }
 static const char* MapSpec(FcComp* cm, const char* spec) {
@@ -616,7 +740,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -677,7 +801,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         fcChunkOp(c, compiler->chunk, OP_CallProtoWithThis);
         fcChunkU16(c, compiler->chunk, protoIdx);
         fcChunkByte(c, compiler->chunk, 0);
-        EmitWidthIfNeeded(compiler, fcRpFieldWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
+        EmitWidthIfNeeded(compiler, FieldStoreWidth(compiler, si->field), fcRpFieldUnit(compiler, si->field));
         fcChunkOp(c, compiler->chunk, OP_SetStaticFieldOnInit);
         fcChunkU16(c, compiler->chunk, E_str(compiler, si->cls->name));
         fcChunkU16(c, compiler->chunk, E_str(compiler, si->field));
@@ -904,6 +1028,14 @@ static const char* AccessText(int access) { return access == ACC_Private ? "priv
 
 static bool fcKnownEnum(void* self, const char* n) { return EnumTypeNamed((FcComp*)self, n) != NULL; }
 
+static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner);
+/* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
+static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
+    const char* text = JsonTypeText(cm, type, 0, owner);
+    if (!text[0] || (!type->nonNull && !(type->mayUndef && text[0] == '$'))) return text;
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+    return fcFmt(CC_, "%c%s", type->nonNull ? '!' : '?', text);
+}
 /* JsonTypeText */
 static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner) {
     FcCtx* c = CC_;
@@ -941,7 +1073,7 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         FcBuf nb = {0};
         fcBufStr(&nb, fcPlainName(c, name));
         fcBufChar(&nb, '<');
-        for (i = 0; i < type->typeArgs->count; i++) { if (i) fcBufChar(&nb, ','); fcBufStr(&nb, JsonTypeText(cm, (const FcTypeRef*)type->typeArgs->items[i], 0, owner)); }
+        for (i = 0; i < type->typeArgs->count; i++) { if (i) fcBufChar(&nb, ','); fcBufStr(&nb, JsonTypeArgText(cm, (const FcTypeRef*)type->typeArgs->items[i], owner)); }
         fcBufChar(&nb, '>');
         name = fcBufDone(c, &nb);
     }
@@ -1285,7 +1417,7 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         FcClassDecl* cd;
         FcRtClass* rc;
-        if (stmt->kind != SK_ClassDecl) continue;
+        if (stmt->kind != SK_ClassDecl || ((FcClassDecl*)stmt)->ofInterface) continue;
         cd = (FcClassDecl*)stmt;
         rc = fcRtClassNew(c, cd->name, cd);
         fcDictPut(classes, cd->name, rc);
@@ -1408,9 +1540,9 @@ static FcDict* ComputeThisReads(FcComp* cm, FcClassDecl* decl) {
     return result;
 }
 
-static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks);
+static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks, bool paramFirst);
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
-    int accessor, FcTypeRef* returnType, const char* name);
+    int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere);
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access);
 static void fcRelinkClassOwner(FcRtClass* rc);
 
@@ -1454,7 +1586,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 fd->type = fcTrCopy(c, declaredField->type);
                 fd->type->nonNull = true;
             }
-            fieldInit = CompileFieldInitProto(cm, rc, fd->type, fd->initializer, fd->isStatic, fd->h.line, fd->arrayRanks);
+            fieldInit = CompileFieldInitProto(cm, rc, fd->type, fd->initializer, fd->isStatic, fd->h.line, fd->arrayRanks, fd->paramFirst);
             info = (FcFieldInfo*)fcAlloc(c, sizeof *info);
             info->access = fd->access;
             info->requiredUnit = fd->type ? fcUnitDemandOf(c, fd->type) : NULL;
@@ -1467,11 +1599,12 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
             info->requiredArrayType = ClassArrayCode(cm, fd->type, fd->arrayRanks->count, rc, &classArrayText) != 0 ? classArrayText : NULL;
             info->derivedDefined = fd != declaredField;
             if (!fd->isStatic && fd->arrayRanks->count == 1 && fd->type && fd->type->arrayRank == 0 && fd->type->pointerDepth == 0 && fd->type->typeArgs == NULL && fd->type->unit == NULL) {
-                const char* arrayParam = TypeArgText(cm, fd->type, rc, NULL, 0);
+                const char* arrayParam = BareTypeArgText(cm, fd->type, rc, NULL, 0);
                 if (arrayParam[0] == '$' && !fcEndsWith(arrayParam, "@")) info->arrayOfParam = arrayParam;
             }
             info->isStatic = fd->isStatic;
             info->typeText = JsonTypeText(cm, fd->type, fd->arrayRanks->count, rc->decl);
+            if (info->typeText[0] == '$' && fd->type->mayUndef && !fcEndsWith(info->typeText, "[]")) info->typeText = JsonTypeArgText(cm, fd->type, rc->decl);
             info->attributes = AttributeMetas(cm, fd->attributes);
             fcDictPut(rc->ownFieldInfo, fd->name, info);
             if (fd->isStatic) {
@@ -1484,18 +1617,18 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         case SK_MethodDecl: {
             FcMethodDecl* md = (FcMethodDecl*)member;
             FcProto* methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
-                md->returnType, md->name);
+                md->returnType, md->name, md->receiverWhere);
             FcPendingSpec* ps;
             fcRtAddMethod(c, rc, md->name, methodProto);
             if (md->specialization) { ps = (FcPendingSpec*)fcAlloc(c, sizeof *ps); ps->decl = md; ps->proto = methodProto; fcListAdd(c, pendingSpecs, ps); }
             break;
         }
         case SK_ConstructorDecl: fcListAdd(c, ctorDecls, member); break;
-        case SK_DestructorDecl: rc->destructor = CompileMethodProto(cm, rc, fcListNew(c), ((FcDestructorDecl*)member)->body, ACC_Public, false, NULL, NULL, 0, NULL, NULL); break;
+        case SK_DestructorDecl: rc->destructor = CompileMethodProto(cm, rc, fcListNew(c), ((FcDestructorDecl*)member)->body, ACC_Public, false, NULL, NULL, 0, NULL, NULL, NULL); break;
         case SK_PropertyDecl: {
             FcPropertyDecl* pd = (FcPropertyDecl*)member;
             if (pd->getter) {
-                FcProto* getterProto = CompileMethodProto(cm, rc, fcListNew(c), pd->getter, pd->access, pd->isStatic, pd->type ? fcUnitDemandOf(c, pd->type) : NULL, NULL, 1, pd->type, pd->name);
+                FcProto* getterProto = CompileMethodProto(cm, rc, fcListNew(c), pd->getter, pd->access, pd->isStatic, pd->type ? fcUnitDemandOf(c, pd->type) : NULL, NULL, 1, pd->type, pd->name, NULL);
                 if (!pd->isStatic && !(pd->type && fcUnitDemandOf(c, pd->type)) && pd->getter->statements->count == 1) {
                     FcStmt* only = (FcStmt*)pd->getter->statements->items[0];
                     if (only->kind == SK_ReturnStmt && ((FcReturnStmt*)only)->value && ((FcReturnStmt*)only)->value->kind == EK_MemberExpr
@@ -1509,7 +1642,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 FcLambdaParam* v = (FcLambdaParam*)fcAlloc(c, sizeof *v);
                 v->name = "value"; v->type = pd->type; v->arrayRanks = fcListNew(c);
                 fcListAdd(c, setterParams, v);
-                fcRtAddMethod(c, rc, fcFmt(c, "set_%s", pd->name), CompileMethodProto(cm, rc, setterParams, pd->setter, pd->access, pd->isStatic, NULL, NULL, 2, NULL, NULL));
+                fcRtAddMethod(c, rc, fcFmt(c, "set_%s", pd->name), CompileMethodProto(cm, rc, setterParams, pd->setter, pd->access, pd->isStatic, NULL, NULL, 2, NULL, NULL, NULL));
             }
             break;
         }
@@ -1666,11 +1799,24 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e);
 static void CompileExprFor(FcComp* cm, FcExpr* value, int widthCode);
 static void EmitClaimToScope(FcComp* cm, int depth, bool unclaimed, bool hoist);
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type);
+static void EmitLambdaStoreCheck(FcComp* cm, FcExpr* value);
+/* the type checker proved the initializer of a lambda declaration fits it: no run-time check (DECISIONS Nachtrag 21.12.2026 (5)) */
+static bool LambdaProvenInit(FcComp* cm, FcExpr* initializer) { return cm->sh->rr->provenLambdas && fcDictHas(cm->sh->rr->provenLambdas, initializer); }
 static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byteBuffer);
 static bool IsByteBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
 static bool IsWordBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
 
-static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks) {
+/* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "", `new Dog()`; the
+ * run time makes it, it knows the type argument. Not a `T`: undefined. owned: the object belongs to `this`. */
+static void EmitFirstValue(FcComp* cm, const FcTypeRef* type, bool owned) {
+    const char* text = type && !type->mayUndef && !type->nonNull && type->arrayRank == 0 && type->pointerDepth == 0 ? BareTypeArgText(cm, type, cm->enclosingClass, NULL, 0) : "";
+    if (text[0] != '$') { EmitLoadConst(cm, fcMakeUndefined(CC_)); return; }
+    if (owned) E_op(cm, OP_LoadThis);
+    E_op(cm, OP_FirstValue);
+    E_u16(cm, E_str(cm, MapTypeRef(cm, text)));
+    if (owned) E_op(cm, OP_ClaimToObject);
+}
+static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks, bool paramFirst) {
     FcComp* inner = fcCompInner(cm, rc);
     FcConst* fieldZero;
     inner->chunk->ownerClass = rc;
@@ -1684,7 +1830,7 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
             CompileExprFor(inner, initializer, arrayRanks && arrayRanks->count > 0 ? 0 : (type ? fcTrWidthCode(type) : 0));
             if (isStatic) EmitClaimToScope(inner, 0xFFFF, MayBeUnclaimed(cm, initializer), false);
         }
-        if (!(arrayRanks && arrayRanks->count > 0)) EmitCheckLambdaSignatureIfNeeded(inner, type);
+        if (!(arrayRanks && arrayRanks->count > 0) && !LambdaProvenInit(cm, initializer)) EmitCheckLambdaSignatureIfNeeded(inner, type);
     } else if (arrayRanks && arrayRanks->count > 0 && arrayRanks->items[0] != NULL) {
         if (line > 0) fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), line);
         if (!isStatic) E_op(inner, OP_LoadThis);
@@ -1693,6 +1839,7 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
         if (!isStatic) E_op(inner, OP_ClaimToObject);
         else EmitClaimToScope(inner, 0xFFFF, true, false);
     } else if (!(arrayRanks && arrayRanks->count > 0) && (fieldZero = DefinedZeroOf(inner, type)) != NULL) EmitLoadConst(inner, fieldZero);
+    else if (paramFirst) EmitFirstValue(inner, type, !isStatic);
     else EmitLoadConst(inner, fcMakeUndefined(CC_));
     E_op(inner, OP_Return);
     return fcProtoNew(CC_, inner->chunk, 0, ACC_Private, NULL, false);
@@ -1712,7 +1859,63 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
+/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it can be of
+ * any type: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
+ * holds then what the parameter declares, as an array is typed in place. */
+static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
+    FcCtx* c = inner->sh->c;
+    FcResolvedRef local;
+    int kind, code;
+    const char* cls;
+    if (p->type == NULL || p->type->lambdaSignature != NULL) return;
+    if (p->arrayRanks->count > 0) {
+        const char* classText = NULL;
+        int classCode;
+        if (fcUnitDemandOf(c, p->type) != NULL) return;
+        classCode = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &classText);
+        code = fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+        if (code == 0 && classCode == 0) return;
+        E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+        E_op(inner, OP_PtrRead);
+        EmitWidthIfNeeded(inner, (classCode != 0 ? classCode : code) | (p->arrayRanks->count == 1 ? TA_Param | TA_Keep : 0), classCode != 0 ? classText : NULL);
+        E_op(inner, OP_Pop);
+        return;
+    }
+    code = fcTrWidthCode(p->type);
+    kind = fcDkOf(p->type, NULL);
+    if (code != 0 || kind != 0) {
+        E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+        E_op(inner, OP_PtrRead);
+        EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit: EmitLambdaParamChecks; without one the variable keeps its own) */
+        if (kind != 0) {
+            E_op(inner, OP_GuardTop);
+            E_u8(inner, ((kind & 0x7F) - 1) & 0xFF);
+            E_u16(inner, E_str(inner, fcFmt(c, "Parameter '%s'", p->name)));
+        }
+        memset(&local, 0, sizeof local);
+        local.kind = RR_Local; local.slot = i; local.byRef = true;
+        EmitStoreVariable(inner, &local);
+        E_op(inner, OP_Pop);
+        return;
+    }
+    cls = DeclaredTypeOf(inner, p->type, inner->enclosingClass);
+    if (cls == NULL) return;
+    E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+    E_op(inner, OP_PtrRead);
+    E_op(inner, OP_GuardTopType);
+    E_u16(inner, E_str(inner, cls));
+    E_u16(inner, E_str(inner, fcFmt(c, "Parameter '%s'", p->name)));
+    E_op(inner, OP_Pop);
+}
+
+static void EmitRefParamChecks(FcComp* inner, FcList* parms) {
+    int i;
+    for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) EmitRefParamCheck(inner, (FcLambdaParam*)parms->items[i], i);
+}
+
+/* body: the body the parameters belong to (fcArrayParamUse: an array parameter it only reads keeps a defined array, another one gets a copy); NULL: not
+ * known - a copy; keepAll: a wrapper that only passes its arguments on (a method reference) */
+static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcStmt* body, bool keepAll) {
     FcCtx* c = CC_;
     int i;
     (void)cm;
@@ -1730,15 +1933,30 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
         FcLambdaParam* p = (FcLambdaParam*)parms->items[i];
         int arrayCode, paramClassArray;
         const char* paramClassText = NULL;
+        bool copies = false;
         if (p->byRef || p->arrayRanks->count == 0 || (p->type && fcUnitDemandOf(c, p->type) != NULL)) continue;
         arrayCode = p->type ? fcTrArrayWidthCode(p->type, p->arrayRanks->count) : 0;
         paramClassArray = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &paramClassText);
         if (arrayCode != 0 || paramClassArray != 0) {
             E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
-            if (paramClassArray != 0) EmitWidthIfNeeded(inner, paramClassArray, paramClassText);
-            else EmitWidthIfNeeded(inner, arrayCode, NULL);
+            {
+                int mode = p->arrayRanks->count == 1 ? TA_Param | (keepAll || fcArrayParamUse(body, p->name) == 0 ? TA_Keep : 0) : 0;
+                if (paramClassArray != 0) EmitWidthIfNeeded(inner, paramClassArray | mode, paramClassText);
+                else EmitWidthIfNeeded(inner, arrayCode | mode, NULL);
+                copies = mode != 0 && (mode & TA_Keep) == 0;
+            }
             E_op(inner, OP_StoreLocal); E_u16(inner, 0); E_u16(inner, i);
+            if (copies) { E_op(inner, OP_ClaimToScope); E_u16(inner, 0); E_u8(inner, 1); }   /* (the copy of a defined array belongs to the call) */
             E_op(inner, OP_Pop);
+        } else if (p->arrayRanks->count == 1 && p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 0 && p->type->typeArgs == NULL && p->type->unit == NULL && !p->type->nonNull) {
+            /* (`T v[]`: the array is one of the type argument - an `int v[]` types and checks its array too; `f.Total<float>(["Ann"])` through `any`) */
+            const char* paramText = TypeArgText(inner, p->type, inner->enclosingClass, NULL, 0);
+            if (paramText[0] == '$') {
+                E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+                E_op(inner, OP_TypeArrayOfParam);
+                E_u16(inner, E_str(inner, paramText));
+                E_op(inner, OP_Pop);
+            }
         }
     }
     for (i = 0; i < parms->count; i++) {
@@ -1824,9 +2042,15 @@ static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms) {
 static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
     if (widthCode == 0) return;
     if ((widthCode & 0x10000) != 0) {
+        int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
+        if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
+        /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
+         * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */
+        if (rank == 1 && (widthCode & 0x3F) != AE_U8 && (widthCode & 0x3F) != AE_Word && (widthCode & 0x3F) != AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_DefinedArrays);
+        else mode = 0;
         E_u8(target, widthCode & 0xFF);
-        E_u8(target, (widthCode >> 8) & 0xFF);
+        E_u8(target, rank | (mode << 4));
         E_u16(target, unit == NULL ? 0xFFFF : E_str(target, unit));
         return;
     }
@@ -1906,8 +2130,101 @@ static void EmitReturnGuard(FcComp* cm);
 static FcList* OverloadTypesOf(FcComp* cm, FcList* parms, FcRtClass* owner);
 static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body);
 
+/* ---- the conditions of the type parameters at run time (CheckWhere, feature level 8; SPEC 5.8) ----
+ * The text: method \x01 type parameter \x01 its conditions as written \x01 `$k@` / `$k@Class` \x01 the conditions \x01 the places its type shows in.
+ * Conditions: alternatives `|` of `&`, each a letter and its text - W<number>, I<unit>, C, L, A, T<type argument text> (`T$0@` another type parameter,
+ * behind \x02 a place its type shows in). Places, by `;`: V<slot> a value (none where its guard asks all of it), E<slot>,<rank> an array, G<slot>,<k>,<class> an object of a generic type;
+ * small letters (level 9): of a `ref` parameter - what it refers to; no guard asks its value, so the place is always there. */
+static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms);
+static const char* WherePlaces(FcComp* inner, const char* tpName, FcList* parms, bool typesOnly, bool guarded) {
+    FcCtx* c = inner->c;
+    FcBuf b = {0};
+    int i, k;
+    fcBufStr(&b, "");
+    for (i = 0; i < parms->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)parms->items[i];
+        const FcTypeRef* type = p->type;
+        int rank;
+        const char* sep = b.len ? ";" : "";
+        if (type == NULL || type->pointerDepth > 0 || type->lambdaSignature != NULL) continue;
+        rank = p->arrayRanks->count + type->arrayRank;
+        if (streq0(type->baseName, tpName)) {
+            if (rank > 0) { if (typesOnly && (rank > 1 || b.len)) continue; fcBufFmt(&b, "%s%c%d,%d", sep, p->byRef ? 'e' : 'E', i, rank); }
+            else if (!typesOnly && (!guarded || p->byRef)) fcBufFmt(&b, "%s%c%d", sep, p->byRef ? 'v' : 'V', i);
+            else continue;
+            if (p->byRef) fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);
+        } else if (rank == 0 && type->typeArgs)
+            for (k = 0; k < type->typeArgs->count; k++) {
+                const FcTypeRef* a = (const FcTypeRef*)type->typeArgs->items[k];
+                if (!streq0(a->baseName, tpName) || a->arrayRank > 0 || a->pointerDepth > 0 || a->lambdaSignature || (typesOnly && b.len)) continue;
+                if (p->byRef) fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);
+                fcBufFmt(&b, "%s%c%d,%d,%s", b.len ? ";" : "", p->byRef ? 'g' : 'G', i, k, fcResolveNewTarget(c, type, type->typeArgs->count, fcKnownOf(inner, fcKnownClassOrInterface)));
+            }
+    }
+    return fcBufDone(c, &b);
+}
+static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcList* parms) {
+    FcCtx* c = inner->c;
+    const FcTypeRef* ref = tc->type;
+    const char* t;
+    if (tc->kind == TCK_IsIn) return fcFmt(c, "I%s", tc->name);
+    if (ref->pointerDepth > 0) return "Tany";
+    if (ref->arrayRank == 0) {
+        if (streq0(ref->baseName, "class")) return "C";
+        if (streq0(ref->baseName, "word")) return "Tword";
+        if (ref->lambdaSignature ? ref->lambdaSignature->paramTypeNames->count == 0 && ref->lambdaSignature->returnTypeName == NULL : streq0(ref->baseName, "lambda")) return "L";
+    }
+    t = TypeArgText(inner, ref, inner->enclosingClass, NULL, 0);
+    if (!t[0]) return ref->arrayRank > 0 ? "A" : "Tany";
+    if (ref->arrayRank == 0 && ref->lambdaSignature == NULL && ref->unit == NULL && (streq0(ref->baseName, "int") || streq0(ref->baseName, "float"))) return fcFmt(c, "W%s", t);
+    if (t[0] == '$') return fcFmt(c, "T%s\x02%s", t, t[strlen(t) - 1] == '@' ? WherePlaces(inner, ref->baseName, parms, true, false) : "");
+    return fcFmt(c, "T%s", t);
+}
+/* Conditions the guard of a parameter `T x` asks of its value already (fcDtOfTypeParam): a name, `is in`, int, float, byte */
+static bool WhereGuarded(const char* conds) {
+    const char* s;
+    for (s = conds; *s; s++)
+        if (*s == '<' || *s == '$' || *s == '[' || *s == ':' || (*s == 'A' && (s == conds || s[-1] == '|' || s[-1] == '&')) || (*s == '/' && s - conds >= 6 && !strncmp(s - 6, "lambda", 6))) return false;
+    return true;
+}
+static void EmitWhereChecks(FcComp* inner, FcList* tps, FcList* parms, const char* name, bool ofReceiver) {
+    FcCtx* c = inner->c;
+    int i, g, k;
+    for (i = 0; tps && i < tps->count; i++) {
+        const FcTypeParam* tp = (const FcTypeParam*)tps->items[i];
+        FcBuf says = {0}, conds = {0};
+        const char* token;
+        const char* asked;
+        if (tp->constraintGroups->count == 0) continue;
+        for (g = 0; g < tp->constraintGroups->count; g++) {
+            FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+            if (g) { fcBufStr(&says, ", "); fcBufChar(&conds, '|'); }
+            for (k = 0; k < l->count; k++) {
+                const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[k];
+                if (k) { fcBufStr(&says, " : "); fcBufChar(&conds, '&'); }
+                if (tc->kind == TCK_IsIn) fcBufFmt(&says, "is in \"%s\"", tc->name);
+                else { fcBufStr(&says, "is of "); WhereRefText(&says, tc->type); }
+                fcBufStr(&conds, WhereCondText(inner, tc, parms));
+            }
+        }
+        token = TypeArgText(inner, tp->stands ? tp->stands : fcTrNew(c, tp->name), inner->enclosingClass, NULL, 0);
+        if (token[0] != '$') {
+            if (tp->stands == NULL || token[0] == 0) continue;
+            fcChunkUseFeature(inner->chunk, FC_LEVEL_TypeArgArrays);   /* (an older VM reads a `$k@Class` there) */
+        }
+        asked = fcBufDone(c, &conds);
+        E_op(inner, OP_CheckWhere);
+        E_u16(inner, E_str(inner, fcFmt(c, "%s\x01%s\x01%s\x01%s\x01%s\x01%s", name, tp->name, fcBufDone(c, &says), token, asked,
+            ofReceiver ? "" : WherePlaces(inner, tp->name, parms, false, WhereGuarded(asked)))));
+    }
+}
+/* the last statement leaves the method: what stands behind it is not reached */
+static bool EndsHere(const FcBlockStmt* body) {
+    const FcStmt* last = body->statements->count > 0 ? (const FcStmt*)body->statements->items[body->statements->count - 1] : NULL;
+    return last != NULL && (last->kind == SK_ReturnStmt || last->kind == SK_ThrowStmt);
+}
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
-    int accessor, FcTypeRef* returnType, const char* name) {
+    int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
@@ -1931,14 +2248,24 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     }
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
-    EmitLambdaParamChecks(cm, inner, parms);
+    EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
+    EmitWhereChecks(inner, typeParams, parms, name, false);
+    EmitWhereChecks(inner, receiverWhere, parms, name, true);
+    EmitRefParamChecks(inner, parms);
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
+    if (inner->returnSpec == NULL && returnType && !returnType->mayUndef && !EndsHere(body) && (returnSpec = DeclaredTypeOf(inner, returnType, inner->enclosingClass)) != NULL && fcDtTypeParamIndex(c, returnSpec, NULL) >= 0) {
+        /* (a method with the result `T` that ends without a `return`: undefined - an exception when T is a `defined int`) */
+        E_op(inner, OP_GuardTopType);
+        E_u16(inner, E_str(inner, returnSpec));
+        E_u16(inner, E_str(inner, fcFmt(c, "The return value of '%s'", name)));
+    }
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, parms->count, access, CompileParamDefaults(cm, rc, parms), isStatic);
     proto->refMask = RefMaskOf(cm, parms);
     proto->paramTypes = OverloadTypesOf(inner, parms, rc);
+    proto->paramSigs = OverloadSigsOf(inner, parms, rc);
     proto->typeParamCount = typeParams ? typeParams->count : 0;
     proto->paramNames = fcListNew(c);
     for (i = 0; i < parms->count; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)parms->items[i])->name);
@@ -1983,6 +2310,149 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     return fcRpIsTypeParam(cm, t->baseName) ? "g:" : "";
 }
 
+/* ---- the full type of a parameter behind its kind (SPEC 5.4.3, docs/spec/ARRAY_OVERLOADS.md): "<signature>" - what two overloads are told apart by,
+ * the same text for a method and the one that replaces it (fcSigOfParam: no owner in it, a type parameter is `$`) -, then after \x08 the test the run
+ * time ranks a value with (vmScoreFull, OverloadScoreExpr):
+ *   A<type>     an array of exactly this element type, as `x is of <type>` says it of a typed array (`Aint[]`, `Abyte[]`, `AGeo.Dog[][]`)
+ *   G           an array of a type parameter (`T a[]`): every array, behind each typed one
+ *   N           `generic X`: an object of X with whatever type arguments, behind each `X<...>`
+ *   D<spec>     an object whose type arguments fit (the DeclaredType of the parameter); P<spec>: with a type parameter in them, behind each `X<...>`
+ *   L<n>        a lambda type: a lambda of n parameters
+ *   U<demand>   a number with a declared unit (the text of CheckUnit)
+ * "" (no signature): a parameter whose kind says all. An array of `any`, of `class`, of lambdas or of numbers with a unit has a signature and no test:
+ * it takes every array (the first without an element type exactly). */
+typedef struct FcSigSelfC { FcComp* cm; FcRtClass* owner; } FcSigSelfC;
+static const char* fcSigResolveC(void* self, const FcTypeRef* t) {
+    FcComp* cm = ((FcSigSelfC*)self)->cm;
+    FcEnumType* et = EnumOfTypeRef(cm, t);
+    FcKnown known;
+    if (et) return et->name;
+    if (cm->sh->knownClassNames == NULL) return t->baseName;
+    known = fcKnownOf(cm, fcKnownClassOrInterface);
+    return t->typeArgs && t->typeArgs->count > 0 ? fcResolveNewTarget(CC_, t, t->typeArgs->count, known) : fcTrResolveBaseName(CC_, t, known);
+}
+static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
+    FcSigSelfC* x = (FcSigSelfC*)self;
+    FcComp* cm = x->cm;
+    FcKnown known;
+    if (fcTypeParamIndex(cm->methodTypeParams, t->baseName) >= 0) return true;
+    if (x->owner && x->owner->decl && fcTypeParamIndex(x->owner->decl->typeParams, t->baseName) >= 0) return true;
+    if (EnumOfTypeRef(cm, t) != NULL || cm->sh->knownClassNames == NULL) return false;
+    known = fcKnownOf(cm, fcKnownClassOrInterface);
+    return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
+}
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
+static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner) {
+    FcSigSelfC self;
+    FcSigCtx x;
+    const FcTypeRef* t = p->type;
+    const char* key;
+    const char* op = NULL;
+    int rank;
+    if (!fcSigIsFull(p)) return "";
+    self.cm = cm; self.owner = owner;
+    x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
+    key = fcSigOfParam(&x, p, true);
+    rank = p->arrayRanks->count + t->arrayRank;
+    if (rank > 0) {
+        size_t n = strlen(key) - 2 * (size_t)rank;
+        /* (`any a[]`: X, an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1; of rank above 1 every array, no test.
+         * An array of numbers of `: any` unit: no test either - every array) */
+        if (strchr(key, '$')) op = "G";
+        else if (n == 3 && !strncmp(key, "any", 3)) op = rank == 1 ? "X" : NULL;
+        else if (!(t->unit && (streq0(t->baseName, "int") || streq0(t->baseName, "float")))) op = fcFmt(CC_, "A%s", key);
+        else if (!fcStartsWith(t->unit, "any")) {
+            op = fcFmt(CC_, "A%s", key);
+            if (rank > 1) {   /* (the arrays above the innermost ones carry "float:m[]": the unit as they have it) */
+                const char* demand = fcUnitDemandOf(CC_, t);
+                const char* colon = strchr(key, ':');
+                FcBuf b = {0};
+                fcBufFmt(&b, "A%.*s:%s", (int)(colon - key), key, demand[0] == '#' ? demand + 1 : demand);
+                for (n = 0; n < (size_t)rank; n++) fcBufStr(&b, "[]");
+                op = fcBufDone(CC_, &b);
+                fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
+            }
+        }
+    } else if (t->lambdaSignature) {
+        /* (behind the number of parameters `|` and the text of CheckLambdaTypes: a lambda that carries its signature is ranked by it) */
+        if (!t->lambdaSignature->isSelector) {
+            FcRtClass* at = cm->enclosingClass;
+            const char* text;
+            cm->enclosingClass = owner;
+            text = LambdaTypesTextOf(cm, t, true);
+            cm->enclosingClass = at;
+            op = fcFmt(CC_, "L%d%s%s", t->lambdaSignature->paramTypeNames ? t->lambdaSignature->paramTypeNames->count : 0, text && *text ? "|" : "", text ? text : "");
+        }
+    } else if (t->anyArgs) op = "N";
+    else if (t->typeArgs && t->typeArgs->count > 0) {
+        const char* spec = DeclaredTypeOfCore(cm, t, owner);
+        if (spec) op = fcFmt(CC_, "%c%s", fcSigMentionsTypeParam(&x, t, 0) ? 'P' : 'D', spec);
+    } else if (t->unit) {
+        const char* demand = fcUnitDemandOf(CC_, t);
+        if (demand) op = fcFmt(CC_, "U%s", demand);
+    }
+    fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM reads the descriptor as one text: it would not know the kind) */
+    return op ? fcFmt(CC_, "%s\x08%s", key, op) : key;
+}
+static FcList* OverloadSigsOf(FcComp* cm, FcList* parms, FcRtClass* owner) {
+    FcList* r = NULL;
+    int i, k;
+    for (i = 0; i < parms->count; i++) {
+        const char* sig = OverloadSigOf(cm, (FcLambdaParam*)parms->items[i], owner);
+        if (!*sig && !r) continue;
+        if (!r) { r = fcListNew(CC_); for (k = 0; k < i; k++) fcListAdd(CC_, r, (void*)""); }
+        fcListAdd(CC_, r, (void*)sig);
+    }
+    return r;
+}
+
+/* ---- the full signature a lambda value carries (Lam.psigs; DECISIONS Nachtrag 22.12.2026 (3), typing point 1) ----
+ * The full type of one parameter or of the result as the run time compares it (fcSigText, `rt`; a single number without its unit - a value's unit is
+ * checked where it is used); "": the lambda does not say it. */
+static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClass* owner) {
+    FcSigSelfC self;
+    FcSigCtx x;
+    FcBuf b = {0};
+    if (p->byRef || p->type == NULL || fcTrIsInferred(p->type) || p->type->pointerDepth > 0) return "";
+    self.cm = cm; self.owner = owner;
+    x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
+    fcBufStr(&b, "");
+    /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, no unit; a type parameter is `$`) */
+    fcSigText(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1);
+    return fcBufDone(CC_, &b);
+}
+static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner) {
+    FcLambdaParam p;
+    memset(&p, 0, sizeof p);
+    p.type = type;
+    p.arrayRanks = fcListNew(CC_);
+    return LambdaSigOfParam(cm, &p, owner);
+}
+/* The entries of a lambda's proto: paramTypes gets the descriptor of the result behind those of the parameters (`result`: what it gives, NULL: not known
+ * before it is called; "k:undefined": it gives nothing), paramSigs the full types - one entry more than it has parameters says the VM and the generated
+ * code that the lambda carries its full signature. */
+static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTypeRef* result, FcRtClass* owner) {
+    int i;
+    const char* d = "";
+    const char* sig = "";
+    proto->paramSigs = fcListNew(CC_);
+    for (i = 0; i < parms->count; i++) fcListAdd(CC_, proto->paramSigs, (void*)LambdaSigOfParam(cm, (FcLambdaParam*)parms->items[i], owner));
+    /* (a lambda that gives nothing - it ends without a value, it throws: not known, as before) */
+    if (result && streq0(result->baseName, "undefined") && result->arrayRank == 0) { d = ""; sig = ""; }
+    else if (result && result->arrayRank == 0 && result->lambdaSignature == NULL) {
+        FcLambdaParam p;
+        memset(&p, 0, sizeof p);
+        p.type = result;
+        p.arrayRanks = fcListNew(CC_);
+        d = OverloadTypeOf(cm, &p, owner);
+        if (!*d || d[0] == 'g') d = "";
+        else { sig = LambdaSigOfParam(cm, &p, owner); if (strchr(sig, '$')) { d = ""; sig = ""; } }
+    }
+    fcListAdd(CC_, proto->paramTypes, (void*)d);
+    fcListAdd(CC_, proto->paramSigs, (void*)sig);
+    fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM takes a lambda's types only with one entry per parameter) */
+}
+
 static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBoolMask* refs);
 static void EmitCopyArgsPrefix(FcComp* cm, uint64_t mask);
 
@@ -1997,7 +2467,8 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
     if (headerLine > 0) fcChunkMarkLine(c, inner->chunk, CurrentSourceIndex(inner), headerLine);
     if (ctor) {
         for (i = 0; i < ctor->params->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)ctor->params->items[i])->name);
-        EmitLambdaParamChecks(cm, inner, ctor->params);
+        EmitLambdaParamChecks(cm, inner, ctor->params, NULL, false);
+        EmitRefParamChecks(inner, ctor->params);
     }
     if (rc->base != NULL) {
         FcList* baseArgs = ctor ? ctor->baseArgs : NULL;
@@ -2017,7 +2488,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         if (TryGetConstantInitializer(initProto, &constant)) {
             if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
             EmitLoadConst(inner, constant);
-            EmitWidthIfNeeded(inner, fcRpFieldWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
             E_op(inner, OP_SetFieldOnThis);
             E_u16(inner, E_str(inner, fieldName));
             continue;
@@ -2027,7 +2498,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         E_op(inner, OP_CallProtoWithThis);
         E_u16(inner, protoIdx);
         E_u8(inner, 0);
-        EmitWidthIfNeeded(inner, fcRpFieldWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
         E_op(inner, OP_SetFieldOnThis);
         E_u16(inner, E_str(inner, fieldName));
         fieldsMayBeTouched = true;
@@ -2038,6 +2509,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
     proto = fcProtoNew(c, inner->chunk, ctor ? ctor->params->count : 0, access, ctor ? CompileParamDefaults(cm, rc, ctor->params) : fcListNew(c), false);
     proto->refMask = ctor ? RefMaskOf(cm, ctor->params) : 0;
     proto->paramTypes = ctor ? OverloadTypesOf(inner, ctor->params, rc) : NULL;
+    proto->paramSigs = ctor ? OverloadSigsOf(inner, ctor->params, rc) : NULL;
     proto->paramNames = fcListNew(c);
     if (ctor) for (i = 0; i < ctor->params->count; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)ctor->params->items[i])->name);
     return proto;
@@ -2088,9 +2560,10 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             int classArrayCode;
             if (vd->initializer != NULL) {
                 CompileExprFor(cm, vd->initializer, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : 0);
-                if (vd->arrayRanks->count == 0) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
+                if (vd->arrayRanks->count == 0 && !LambdaProvenInit(cm, vd->initializer)) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
             } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(vd->type, vd->arrayRanks->count));
             else if (vd->arrayRanks->count == 0 && (zero = DefinedZeroOf(cm, vd->type)) != NULL) EmitLoadConst(cm, zero);
+            else if (vd->arrayRanks->count == 0) EmitFirstValue(cm, vd->type, false);
             else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitCheckUnitIfNeeded(cm, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);
@@ -2104,7 +2577,8 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 }
                 EmitWidthIfNeeded(cm, widthCode, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             }
-            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
+            /* (a declared array of rank 1: a defined array given to a plain declaration is a copy - it belongs to this scope, like a fresh value) */
+            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) || (vd->arrayRanks->count == 1 && vd->type != NULL && !fcTrIsInferred(vd->type)) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
             fcChunkMarkDeclaredName(c, CH_, E_here(cm), vd->name);
             E_op(cm, OP_DeclareLocal);
             if (vd->initializer != NULL) EmitReleaseTemps(cm, vd->initializer);
@@ -2120,12 +2594,15 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             int keepResidents = 0, r, n;
             if (rs->value != NULL) {
                 CompileExpr(cm, rs->value);
+                EmitLambdaStoreCheck(cm, rs->value);   /* (a lambda from `any` returned as a lambda type: checked as objects are - DECISIONS Nachtrag 21.12.2026 (5)) */
                 if (cm->returnUnit != NULL) EmitCheckUnitIfNeeded(cm, cm->returnUnit);
                 if (cm->returnArray) {
                     const char* returnArrayText = NULL;
                     int returnArrayCode;
-                    if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode, returnArrayText);
-                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank), fcUnitDemandOf(c, cm->returnArray));
+                    /* (TA_Param: an array of the returning call itself is nobody else's - it becomes what the return type says in place, without a copy) */
+                    int returnMode = cm->returnArrayRank == 1 ? TA_Param : 0;
+                    if ((returnArrayCode = ClassArrayCode(cm, cm->returnArray, cm->returnArrayRank, cm->enclosingClass, &returnArrayText)) != 0) EmitWidthIfNeeded(cm, returnArrayCode | returnMode, returnArrayText);
+                    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(cm->returnArray, cm->returnArrayRank) | returnMode, fcUnitDemandOf(c, cm->returnArray));
                 }
             } else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitReturnGuard(cm);
@@ -2203,39 +2680,100 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
     }
 }
 
+static const char* MapTypeRef(FcComp* cm, const char* text);
+/* The text of CheckLambdaTypes for a lambda type (NULL: nothing of it is checked): per parameter (`;`) the descriptors of the lambda parameter types
+ * that take it (`,`) - TYPING phase 4, R4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
+ * argument (DECISIONS Nachtrag 21.12.2026 (5)). Behind the descriptors `\x07<the full type>`, and after the parameters `\x08<what the lambda may
+ * give>\x07<the full type of the result>` (lambdaSigFits; DECISIONS Nachtrag 22.12.2026 (3), typing point 1): nothing for `any`, `undefined` (the
+ * result is discarded), `string` (it holds the text of what goes in, D14), `class`, a type parameter; a number with what widens into it.
+ * `always`: the text also where nothing is checked (the choice of an overload ranks by the full types). */
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always) {
+    FcBuf b = {0};
+    bool any = false;
+    const FcLambdaSignature* ls;
+    int i, n;
+    if (!type || !type->lambdaSignature || type->lambdaSignature->isExpression || type->lambdaSignature->isSelector) return NULL;
+    ls = type->lambdaSignature;
+    n = ls->paramTypes ? ls->paramTypes->count : 0;
+    fcBufStr(&b, "");
+    for (i = 0; i < n; i++) {
+        FcLambdaParam p;
+        const char* d;
+        const char* sig;
+        memset(&p, 0, sizeof p);
+        p.type = (FcTypeRef*)ls->paramTypes->items[i];
+        p.arrayRanks = fcListNew(CC_);
+        d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
+        if (i) fcBufChar(&b, ';');
+        /* (a declared `any` passes every value: only a lambda parameter without a type, `any` or a type parameter takes it - DECISIONS Nachtrag 21.12.2026 (4)) */
+        if (p.type && streq0(p.type->baseName, "any") && p.type->arrayRank == 0 && p.type->pointerDepth == 0 && p.type->lambdaSignature == NULL) { any = true; fcBufChar(&b, 'a'); }
+        else if (d[0] == 'g') {
+            /* (a type parameter: its type argument where the code runs - `Box<string>` passes strings, `Box<any>` every value) */
+            const char* t = MapTypeRef(cm, TypeArgText(cm, p.type, cm->enclosingClass, NULL, 0));
+            if (t[0] == '$') { any = true; fcBufFmt(&b, "t:%s", t); }
+        } else if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
+            any = true;
+            fcBufStr(&b, d);
+            /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
+            if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
+            /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
+            else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
+            else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
+            else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
+        }
+        sig = p.type ? LambdaSigOfParam(cm, &p, cm->enclosingClass) : "any";
+        if (*sig) fcBufFmt(&b, "\x07%s", sig);
+    }
+    {   /* the result */
+        FcLambdaParam p;
+        FcTypeRef named;
+        const char* d = "";
+        const char* sig = "";
+        memset(&p, 0, sizeof p);
+        p.arrayRanks = fcListNew(CC_);
+        if (ls->returnType) p.type = ls->returnType;
+        else if (ls->returnTypeName) {
+            memset(&named, 0, sizeof named);
+            named.baseName = ls->returnTypeName; named.bitWidth = FC_NULL_INT; named.namespaces = ls->namespaces; named.anyArgs = ls->returnAnyArgs;
+            p.type = &named;
+        }
+        if (p.type && !streq0(p.type->baseName, "undefined") && p.type->lambdaSignature == NULL) {
+            d = OverloadTypeOf(cm, &p, cm->enclosingClass);
+            if (!(d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') || streq0(d, "k:string") || streq0(d, "k:class") || streq0(d, "k:lambda") || streq0(d, "c:LambdaExpression")) d = "";
+            sig = LambdaSigOfParam(cm, &p, cm->enclosingClass);
+        } else if (p.type && streq0(p.type->baseName, "undefined")) sig = "undefined";
+        if (*d || *sig) {
+            fcBufChar(&b, '\x08');
+            if (*d) {
+                any = true;
+                fcBufStr(&b, d);
+                if (streq0(d, "k:int")) fcBufStr(&b, ",k:char");
+                else if (streq0(d, "k:float")) fcBufStr(&b, ",k:int,k:word");
+                else if (streq0(d, "k:word")) fcBufStr(&b, ",k:int");
+            }
+            if (*sig) fcBufFmt(&b, "\x07%s", sig);
+            fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM reads the text as parameters only) */
+        }
+    }
+    if (!any && !always) { fcBufDone(CC_, &b); return NULL; }
+    return fcBufDone(CC_, &b);
+}
+static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) { return LambdaTypesTextOf(cm, type, false); }
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) {
+    const char* text;
     if (!type || type->lambdaSignature == NULL) return;
     E_op(cm, OP_CheckLambdaSignature);
     E_u8(cm, type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0);
-    /* (and the types of the parameters by the relation - TYPING phase 4, R4: per parameter the descriptors of the lambda parameter types that take it) */
-    if (type->lambdaSignature->paramTypes && type->lambdaSignature->paramTypes->count > 0 && !type->lambdaSignature->isExpression) {
-        FcBuf b = {0};
-        bool any = false;
-        int i;
-        for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) {
-            FcLambdaParam p;
-            const char* d;
-            memset(&p, 0, sizeof p);
-            p.type = (FcTypeRef*)type->lambdaSignature->paramTypes->items[i];
-            p.arrayRanks = fcListNew(CC_);
-            d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
-            if (i) fcBufChar(&b, ';');
-            if (d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') {
-                any = true;
-                fcBufStr(&b, d);
-                /* (`class` takes an object of every class, an array and a buffer - TYPING 2) */
-                if (d[0] == 'c' || d[0] == 'i' || streq0(d, "k:array")) fcBufStr(&b, ",k:class");
-                /* (and what it widens into, as the type checker lets it: an int into a float or a word, a char into an int, a word into a float - TYPING 4.2) */
-                else if (streq0(d, "k:int")) fcBufStr(&b, ",k:float,k:word");
-                else if (streq0(d, "k:char")) fcBufStr(&b, ",k:int");
-                else if (streq0(d, "k:word")) fcBufStr(&b, ",k:float");
-            }
-        }
-        if (any) {
-            E_op(cm, OP_CheckLambdaTypes);
-            E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
-        } else fcBufDone(CC_, &b);
+    if ((text = LambdaTypesText(cm, type)) != NULL) {
+        E_op(cm, OP_CheckLambdaTypes);
+        E_u16(cm, E_str(cm, text));
     }
+}
+/* `x is of lambda<int, T>` (TYPING phase 4): "lambda\x01<n>\x01<the text of CheckLambdaTypes>" - the test of the cast `x!lambda<int, T>` */
+static const char* LambdaIsOfText(FcComp* cm, const FcTypeRef* type) {
+    const char* text = LambdaTypesText(cm, type);
+    fcChunkUseFeature(CH_, FC_LEVEL_CheckedElements);   /* (an older VM does not know the text: it would say false) */
+    return fcFmt(CC_, "lambda\x01%d\x01%s", type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0, text ? text : "");
 }
 
 static void CompileBlockNewScope(FcComp* cm, FcBlockStmt* block) {
@@ -2476,7 +3014,7 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
         E_u16(cm, E_str(cm, guard->what));
         return;
     }
-    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false); return; }
+    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false); return; }
     unit = fcUnitDemandOf(CC_, guard->type);
     E_op(cm, OP_GuardTop);
     E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);

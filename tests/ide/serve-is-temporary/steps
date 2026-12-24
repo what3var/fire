@@ -1,0 +1,11 @@
+title: forge serve - 'temporary', 'local' and 'global' are words after 'is': the completion offers them there (not at the start of a line), 'x is temporary', 'x is local', 'x is global' are bool without a diagnostic, variables 'temporary' and 'local' stay names
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class D { }\nvar d = new D()\nvar b = d is "}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":41}}' '{"method":"open","params":{"path":"$OUT/b.fire","version":1,"text":"class D { public int n = 1 }\nvar d = new D()\nbool t = new D() is temporary\nbool l = d is local\nbool g = d is global\nint temporary = 3\nint local = 4\nprint(t)\nprint(l)\nprint(g)\nprint(temporary + local)\n"}}' '{"id":3,"method":"diagnose","params":{"path":"$OUT/b.fire"}}' '{"method":"open","params":{"path":"$OUT/c.fire","version":1,"text":"int temporary = 1\ntem"}}' '{"id":4,"method":"completion","params":{"path":"$OUT/c.fire","offset":21}}' '{"id":5,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"text\":\"temporary\",\"kind\":\"keyword\""
+contains "{\"text\":\"local\",\"kind\":\"keyword\""
+contains "{\"text\":\"global\",\"kind\":\"keyword\""
+contains "{\"id\":5,\"result\":null}"
+contains "{\"id\":3,\"result\":{\"version\":1,\"items\":[]}}"
+sh grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"temporary\",\"kind\":\"variable\"" && ! grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"temporary\",\"kind\":\"keyword\""
+sh test ! -s $OUT/serve.err

@@ -891,6 +891,27 @@ static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList*
         }
     }
 }
+/* `check` for a statement whose file reports: a class without the members others gave it (`class extends X`), those with the file they stand in */
+static void EachReported(FcTC* t, FcStmt* stmt, void (*check)(FcTC*, FcStmt*)) {
+    FcClassDecl* cd = (FcClassDecl*)stmt;
+    FcClassDecl* cls = t->cls;
+    FcList* own;
+    int i, source = t->source;
+    if (stmt->kind != SK_ClassDecl) { if (source >= t->reportFrom) check(t, stmt); return; }
+    own = fcListNew(TC_);
+    for (i = 0; i < cd->members->count; i++) {
+        FcStmt* m = (FcStmt*)cd->members->items[i];
+        if (m->kind == SK_MethodDecl && ((FcMethodDecl*)m)->ofInterface) continue;
+        if (!IsForeignMember(m, source)) { fcListAdd(TC_, own, m); continue; }
+        if (m->source < t->reportFrom) continue;
+        t->source = m->source; t->cls = cd;
+        check(t, m);
+        t->source = source; t->cls = cls;
+    }
+    if (source < t->reportFrom) return;
+    if (own->count != cd->members->count) { cd = (FcClassDecl*)fcNodeDup(TC_, cd, sizeof *cd); cd->members = own; }
+    check(t, (FcStmt*)cd);
+}
 static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     int saved = t->source, i;
     FcDict* topLevel = fcDictNew(TC_, FC_KEY_STR);
@@ -900,9 +921,10 @@ static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
     fcCollectPropertyNames(t, program, t->tlProperties);
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
+        if (stmt->kind == SK_ClassDecl) { t->source = stmt->source; EachReported(t, stmt, TakeLocalDecl); continue; }
         if (stmt->source < t->reportFrom) continue;
         t->source = stmt->source;
-        if (stmt->kind == SK_ClassDecl || stmt->kind == SK_NamespaceDecl || stmt->kind == SK_ClassExtensionDecl || stmt->kind == SK_MethodDecl || stmt->kind == SK_ConstructorDecl
+        if (stmt->kind == SK_NamespaceDecl || stmt->kind == SK_ClassExtensionDecl || stmt->kind == SK_MethodDecl || stmt->kind == SK_ConstructorDecl
             || stmt->kind == SK_DestructorDecl || stmt->kind == SK_PropertyDecl || stmt->kind == SK_InterfaceDecl || stmt->kind == SK_EnumDecl)
             TakeLocalDecl(t, stmt);
         else {
@@ -935,6 +957,8 @@ static void CollectInterfaces(FcTC* t, FcList* statements) {
 }
 
 /* TypeChecker.Check: the conflicts found */
+static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt);
+static void CheckTypeArguments(FcTC* t, FcStmt* stmt);
 static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcTC* t = (FcTC*)fcAlloc(c, sizeof *t);
     int i;
@@ -980,6 +1004,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
+    t->pins = fcListNew(c);
+    t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
     fcDictInit(c, &t->otherFieldNames, FC_KEY_STR);
     fcDictInit(c, &t->fieldBad, FC_KEY_PTR);
@@ -992,11 +1018,20 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->overloadExact) resolved->overloadExact = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->receiverTypeArgs) resolved->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->treeLambdas) resolved->treeLambdas = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->treeTypes) resolved->treeTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->treeToCompiled) resolved->treeToCompiled = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->provenMembers) resolved->provenMembers = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaStores) resolved->lambdaStores = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->provenLambdas) resolved->provenLambdas = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->arrayReceivers) resolved->arrayReceivers = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->discardedResults) resolved->discardedResults = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaCasts) resolved->lambdaCasts = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaResults) resolved->lambdaResults = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaElementStores) resolved->lambdaElementStores = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->bitsOf) resolved->bitsOf = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->contextParamTypes) resolved->contextParamTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodRefs) resolved->methodRefs = fcDictNew(c, FC_KEY_PTR);
@@ -1015,13 +1050,258 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
         t->source = stmt->source;
         KillStmt(t, stmt);
         Check(t, stmt);
+        EachReported(t, stmt, CheckLambdaReturnTypes);
+        EachReported(t, stmt, CheckTypeArguments);
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
+    PinFinish(t, NULL, true);
+    LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     TnFlushParserNotes(t);
     if (t->deriveDefined) Derive(t, resolved);
     return t->diagnostics;
+}
+
+/* TC054 (DECISIONS Nachtrag 21.12.2026 (6), the owner: "Pflicht machen"): a lambda type in a declaration - a variable, a field, a property, a parameter,
+ * a return type, a type argument (`List<undefined lambda<int>>`), a parameter type of another lambda type - names its return type, `undefined` when it
+ * gives nothing; an error in lax mode too. Not the cast `x!lambda<int>` and the test `x is of lambda<int>` themselves (the cast takes the return type
+ * from its target), a selector (`lambda member<T>`) and an expression tree (`lambda expression<T>`). */
+typedef struct FcLamRet { FcTC* t; int line; FcDict exempt; } FcLamRet;
+static const char* LamRetText(FcCtx* c, const FcTypeRef* tr) {
+    const FcLambdaSignature* sig = tr->lambdaSignature;
+    FcBuf b = {0};
+    int i;
+    if (!sig || !sig->paramTypes || sig->paramTypes->count == 0) return fcTrString(c, tr);
+    if (sig->returnType) { fcBufStr(&b, sig->returnType->lambdaSignature ? LamRetText(c, sig->returnType) : fcTrString(c, sig->returnType)); fcBufChar(&b, ' '); }
+    else if (sig->returnTypeName) { fcBufStr(&b, sig->returnTypeName); fcBufChar(&b, ' '); }
+    fcBufStr(&b, "lambda<");
+    for (i = 0; i < sig->paramTypes->count; i++) {
+        const FcTypeRef* p = (const FcTypeRef*)sig->paramTypes->items[i];
+        if (i) fcBufStr(&b, ", ");
+        fcBufStr(&b, p && p->lambdaSignature ? LamRetText(c, p) : (const char*)sig->paramTypeNames->items[i]);
+    }
+    fcBufChar(&b, '>');
+    return fcBufDone(c, &b);
+}
+static void LamRetType(FcLamRet* k, const FcTypeRef* tr, bool itself) {
+    const FcLambdaSignature* sig;
+    int i;
+    if (!tr || !(sig = tr->lambdaSignature) || sig->isSelector || sig->isExpression) return;
+    if (itself && sig->returnTypeName == NULL) {
+        const char* l = LamRetText(k->t->c, tr);
+        ReportError(k->t, TC_LambdaReturnCode, TF(k->t, "A lambda type names its return type: write 'undefined %s' if it gives nothing, else what it gives ('bool %s', 'any %s')", l, l, l), k->line);
+    }
+    if (sig->paramTypes)
+        for (i = 0; i < sig->paramTypes->count; i++) {
+            const FcTypeRef* p = (const FcTypeRef*)sig->paramTypes->items[i];
+            int a;
+            LamRetType(k, p, true);
+            if (p && p->typeArgs) for (a = 0; a < p->typeArgs->count; a++) LamRetType(k, (const FcTypeRef*)p->typeArgs->items[a], true);
+        }
+    if (sig->returnType) {   /* (the result as a whole type: a lambda type, or one among its type arguments) */
+        LamRetType(k, sig->returnType, true);
+        if (sig->returnType->typeArgs) for (i = 0; i < sig->returnType->typeArgs->count; i++) LamRetType(k, (const FcTypeRef*)sig->returnType->typeArgs->items[i], true);
+    }
+}
+static void LamRetVisit(void* self, FcNodeTag tag, void* node) {
+    FcLamRet* k = (FcLamRet*)self;
+    if (tag == FN_STMT) {
+        k->line = ((FcStmt*)node)->line;
+        /* (the variable of a pattern `x is of lambda<int> l` has the type of the test) */
+        if (((FcStmt*)node)->kind == SK_VarDeclStmt && ((FcVarDeclStmt*)node)->isPattern && ((FcVarDeclStmt*)node)->type) fcSetAdd(&k->exempt, ((FcVarDeclStmt*)node)->type);
+    }
+    else if (tag == FN_EXPR) {
+        FcExpr* e = (FcExpr*)node;
+        k->line = e->line;
+        if (e->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)e)->targetClass) fcSetAdd(&k->exempt, ((FcTypeCoerceExpr*)e)->targetClass);
+        if (e->kind == EK_IsOfExpr && ((FcIsOfExpr*)e)->typeRef) fcSetAdd(&k->exempt, ((FcIsOfExpr*)e)->typeRef);
+    } else if (tag == FN_TYPEREF) LamRetType(k, (const FcTypeRef*)node, !fcDictHas(&k->exempt, node));
+}
+static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt) {
+    FcLamRet k;
+    memset(&k, 0, sizeof k);
+    k.t = t;
+    k.line = stmt->line;
+    fcDictInit(t->c, &k.exempt, FC_KEY_PTR);
+    fcWalkStmt(stmt, LamRetVisit, &k);
+}
+
+/* TC045/TC046 (DECISIONS Nachtrag 21.12.2026 (6) point 5, the owner: "Wenn Box ein Typargument braucht, sollte das auch zwingend spezifiziert werden
+ * müssen. Bei allen Objekten."; Nachtrag (7): `new` too - "Das sollte allgemein zur Pflicht werden" -, and `generic X`: "Überall erlauben"): a generic
+ * class or interface is named with its type arguments wherever a type stands - a declared type (a variable, a field, a property, a parameter, a return
+ * type, a type argument, a lambda type), `new X<...>()`, a base class or interface, a cast and `is of` -, an error in lax mode too. `generic X` is the
+ * type of an object of X with whatever type arguments. A name that also has a non-generic class (`Box` beside `Box<T>`, SPEC 5.8) means that one. Not
+ * checked: the element class of an array cast, an array test and `new X[n]` (their syntax takes no type arguments), a static access (`List.Of(...)`:
+ * no type). */
+enum { TA_Declared, TA_New, TA_Base, TA_Cast, TA_IsOf, TA_Where, TA_Skip };
+typedef struct FcTypeArgsWalk { FcTC* t; int line; FcDict kinds; FcDict done; } FcTypeArgsWalk;
+static FcList* TaTypeParams(FcTC* t, const char* name) {
+    FcClassDecl* cd = (FcClassDecl*)fcDictGet(t->classes, name);
+    FcInterfaceDecl* id;
+    if (cd != NULL) return cd->typeParams;
+    id = (FcInterfaceDecl*)fcDictGet(&t->interfaces, name);
+    return id ? id->typeParams : NULL;
+}
+static const char* TaWithParams(FcTC* t, const char* plain, FcList* typeParams, const char* example) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, plain);
+    fcBufChar(&b, '<');
+    for (i = 0; i < typeParams->count; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, example ? example : ((FcTypeParam*)typeParams->items[i])->name); }
+    fcBufChar(&b, '>');
+    return fcBufDone(TC_, &b);
+}
+static void TaName(FcTypeArgsWalk* k, const char* written, FcList* namespaces, bool anyArgs, bool hasArgs, int kind, bool lambdaResult) {
+    FcTC* t = k->t;
+    FcTypeRef ref;
+    const char* name;
+    const char* plain;
+    FcList* typeParams;
+    if (written == NULL || hasArgs || TypeParamRef(t, written) != NULL) return;
+    memset(&ref, 0, sizeof ref);
+    ref.baseName = written; ref.bitWidth = FC_NULL_INT; ref.namespaces = namespaces;
+    name = NameOf(t, &ref);
+    if (!tcKnown(t, name)) {
+        if (anyArgs && !streq0(written, "any") && !fcDictHas(&t->enumNames, name))
+            ReportError(t, TC_GenericFormCode, TF(t, "'generic %s': 'generic' stands before the name of a generic class or interface - '%s' is not known as one", written, written), k->line);
+        return;
+    }
+    typeParams = TaTypeParams(t, name);
+    plain = PlainName(t, written);
+    if (typeParams == NULL || typeParams->count == 0) {
+        if (anyArgs)
+            ReportError(t, TC_GenericFormCode, TF(t, "'generic %s': '%s' is not a generic %s - it has no type arguments to leave open, write '%s'", plain, plain,
+                IsInterface(t, name) ? "interface" : "class", plain), k->line);
+        return;
+    }
+    if (anyArgs) {
+        if (kind == TA_New)
+            ReportError(t, TC_GenericFormCode, TF(t, "'new generic %s()': an object is made with its type arguments - write 'new %s()' ('generic %s' is the type of a %s whatever its type arguments are)",
+                plain, TaWithParams(t, plain, typeParams, "int"), plain, plain), k->line);
+        else if (kind == TA_Base)
+            ReportError(t, TC_GenericFormCode, TF(t, "A base class or interface is named with its type arguments, not 'generic %s' - write ': %s' or give it a type ('%s')", plain,
+                TaWithParams(t, plain, typeParams, NULL), TaWithParams(t, plain, typeParams, "int")), k->line);
+        return;
+    }
+    {
+        const char* withInt = TaWithParams(t, plain, typeParams, "int");
+        const char* what = IsInterface(t, name) ? "interface" : "class";
+        switch (kind) {
+            case TA_New:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'new %s()': '%s' is a generic class - an object is made with its type arguments: write 'new %s()' ('new %s()' takes values of every type)",
+                    plain, plain, withInt, TaWithParams(t, plain, typeParams, "any")), k->line);
+                break;
+            case TA_Base:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'%s' is a generic %s - a base is named with its type arguments: write ': %s' (or a type parameter of the class, ': %s')",
+                    plain, what, withInt, TaWithParams(t, plain, typeParams, NULL)), k->line);
+                break;
+            case TA_Cast:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'x!%s': '%s' is a generic %s - write 'x!%s' (the cast checks the type arguments), or 'x!generic %s' for one with whatever type arguments",
+                    plain, plain, what, withInt, plain), k->line);
+                break;
+            case TA_Where:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - a condition is written 'is of generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
+                    plain, plain, what, plain, withInt), k->line);
+                break;
+            case TA_IsOf:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'is of %s': '%s' is a generic %s - write 'is generic %s' for one with whatever type arguments, or 'is of %s' for one with these",
+                    plain, plain, what, plain, withInt), k->line);
+                break;
+            default:
+                ReportError(t, TC_TypeArgsRequiredCode, TF(t, "'%s'%s is a generic %s - it is named with its type arguments: write '%s' (with the type for '%s'), or 'generic %s' for one with whatever type arguments",
+                    plain, lambdaResult ? " (the result of the lambda type)" : "", what, withInt, ((FcTypeParam*)typeParams->items[0])->name, plain), k->line);
+                break;
+        }
+    }
+}
+static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr);
+static void TaType(FcTypeArgsWalk* k, const FcTypeRef* tr) {
+    FcTC* t = k->t;
+    void* v;
+    int i;
+    int kind = fcDictTry(&k->kinds, tr, &v) ? (int)(intptr_t)v - 1 : TA_Declared;
+    if (kind == TA_Skip || tr->pointerDepth > 0 || !fcSetAdd(&k->done, tr)) return;   /* (the type of a pattern is its test's and its cast's: once) */
+    if (tr->lambdaSignature) {
+        const FcLambdaSignature* sig = tr->lambdaSignature;
+        if (!sig->isSelector && sig->returnType) TaTypeDeep(k, sig->returnType);   /* (the result as a whole type: its type arguments as every type's) */
+        else if (!sig->isSelector && sig->returnTypeName) TaName(k, sig->returnTypeName, sig->namespaces ? sig->namespaces : tr->namespaces, sig->returnAnyArgs, false, TA_Declared, true);
+        /* (the walk does not go into a signature: its parameter types here, each with its type arguments) */
+        if (sig->paramTypes) for (i = 0; i < sig->paramTypes->count; i++) TaTypeDeep(k, (const FcTypeRef*)sig->paramTypes->items[i]);
+        return;
+    }
+    /* (a declared type, a cast, a test: `Kennel<string> k` can only ever hold undefined - docs/spec/CONSTRAINTS.md 1; `new` and a base are checked where
+     * they are typed) */
+    if (kind != TA_New && kind != TA_Base && tr->typeArgs && tr->typeArgs->count > 0 && TypeParamRef(t, tr->baseName) == NULL)
+        CheckWhere(t, TaTypeParams(t, NameOf(t, tr)), tr->typeArgs, PlainName(t, tr->baseName), tr, k->line);
+    if ((kind == TA_Cast || kind == TA_IsOf) && tr->arrayRank > 0 && !tr->anyArgs) return;   /* (`x!List[]`, `is of List[] a`: the syntax has no type arguments there) */
+    TaName(k, tr->baseName, tr->namespaces, tr->anyArgs, tr->typeArgs && tr->typeArgs->count > 0, kind, false);
+}
+static void TaTypeDeep(FcTypeArgsWalk* k, const FcTypeRef* tr) {
+    int i;
+    if (!tr) return;
+    TaType(k, tr);
+    if (tr->typeArgs) for (i = 0; i < tr->typeArgs->count; i++) TaTypeDeep(k, (const FcTypeRef*)tr->typeArgs->items[i]);
+}
+static void TaMark(FcTypeArgsWalk* k, const FcTypeRef* tr, int kind) { if (tr && !fcDictHas(&k->kinds, tr)) fcDictPut(&k->kinds, tr, (void*)(intptr_t)(kind + 1)); }
+/* the types of the `where` conditions (the walk does not go there) */
+static void TaWhere(FcTypeArgsWalk* k, const FcTypeParam* tp) {
+    int g, i;
+    if (tp == NULL) return;
+    for (g = 0; g < tp->constraintGroups->count; g++) {
+        FcList* l = ((FcTypeConstraintGroup*)tp->constraintGroups->items[g])->constraints;
+        for (i = 0; i < l->count; i++) {
+            const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[i];
+            if (tc->kind == TCK_IsOf) { TaMark(k, tc->type, TA_Where); TaTypeDeep(k, tc->type); }
+        }
+    }
+}
+static void TaWheres(FcTypeArgsWalk* k, FcList* typeParams) { int i; if (typeParams) for (i = 0; i < typeParams->count; i++) TaWhere(k, (const FcTypeParam*)typeParams->items[i]); }
+static void TypeArgsVisit(void* self, FcNodeTag tag, void* node) {
+    FcTypeArgsWalk* k = (FcTypeArgsWalk*)self;
+    int i;
+    if (tag == FN_STMT) {
+        FcStmt* s = (FcStmt*)node;
+        k->line = s->line;
+        /* (the type parameters of the place, with their conditions: those of the class and of the member) */
+        if (s->kind == SK_ClassDecl) k->t->cls = (FcClassDecl*)s;
+        else if (s->kind == SK_InterfaceDecl) {
+            FcInterfaceDecl* id = (FcInterfaceDecl*)s;
+            k->t->cls = FC_NEW(k->t->c, FcClassDecl, .h = id->h, .name = id->name, .members = fcListNew(k->t->c), .typeParams = id->typeParams);
+        }
+        if (s->kind == SK_MethodDecl) { k->t->bodyTypeParams = ((FcMethodDecl*)s)->typeParams; k->t->bodyReceiverWhere = ((FcMethodDecl*)s)->receiverWhere; }
+        else if (s->kind == SK_FieldDecl || s->kind == SK_ConstructorDecl || s->kind == SK_DestructorDecl || s->kind == SK_PropertyDecl || s->kind == SK_ClassDecl) {
+            k->t->bodyTypeParams = NULL; k->t->bodyReceiverWhere = NULL;
+        }
+        if (s->kind == SK_ClassDecl || s->kind == SK_InterfaceDecl) TaWheres(k, k->t->cls->typeParams);
+        else if (s->kind == SK_MethodDecl) { TaWheres(k, ((FcMethodDecl*)s)->typeParams); TaWheres(k, ((FcMethodDecl*)s)->receiverWhere); }
+        if (s->kind == SK_ClassDecl) { FcList* b = ((FcClassDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
+        if (s->kind == SK_InterfaceDecl) { FcList* b = ((FcInterfaceDecl*)s)->baseRefs; if (b) for (i = 0; i < b->count; i++) TaMark(k, (const FcTypeRef*)b->items[i], TA_Base); }
+        /* (the variable of a pattern has the type of its test, which is checked there) */
+        if (s->kind == SK_VarDeclStmt && ((FcVarDeclStmt*)s)->isPattern) TaMark(k, ((FcVarDeclStmt*)s)->type, TA_Skip);
+    } else if (tag == FN_EXPR) {
+        FcExpr* e = (FcExpr*)node;
+        k->line = e->line;
+        if (e->kind == EK_NewExpr) TaMark(k, ((FcNewExpr*)e)->classRef, TA_New);
+        else if (e->kind == EK_NewArrayExpr) TaMark(k, ((FcNewArrayExpr*)e)->elementType, TA_Skip);
+        else if (e->kind == EK_TypeCoerceExpr) TaMark(k, ((FcTypeCoerceExpr*)e)->targetClass, TA_Cast);
+        else if (e->kind == EK_IsOfExpr) TaMark(k, ((FcIsOfExpr*)e)->typeRef, TA_IsOf);
+    } else if (tag == FN_OTHER || tag == FN_LAMBDA_PARAM || tag == FN_CATCH) {
+        /* (no line of their own) */
+    } else if (tag == FN_TYPEREF) TaType(k, (const FcTypeRef*)node);
+}
+static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
+    FcTypeArgsWalk k;
+    FcClassDecl* cls = t->cls;
+    FcList* bodyTypeParams = t->bodyTypeParams;
+    FcList* bodyReceiverWhere = t->bodyReceiverWhere;
+    memset(&k, 0, sizeof k);
+    k.t = t;
+    k.line = stmt->line;
+    fcDictInit(t->c, &k.kinds, FC_KEY_PTR);
+    fcDictInit(t->c, &k.done, FC_KEY_PTR);
+    fcWalkStmt(stmt, TypeArgsVisit, &k);
+    t->cls = cls; t->bodyTypeParams = bodyTypeParams; t->bodyReceiverWhere = bodyReceiverWhere;
 }
 
 /* TypeChecker.Run: the warnings to the collector, the errors as a TypeCheckException */
@@ -1815,3 +2095,26 @@ static void Derive(FcTC* t, FcResolveResult* resolved) {
 
 /* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) */
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) { if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type); }
+
+/* ---- what a method does with an array parameter (fcArrayParamUse, resolver.c): the body of the method a parameter belongs to ---- */
+static void ParamBodiesVisit(void* self, FcNodeTag tag, void* node) {
+    FcTC* t = (FcTC*)self;
+    int i;
+    if (tag != FN_STMT || ((FcStmt*)node)->kind != SK_MethodDecl) return;
+    {
+        FcMethodDecl* m = (FcMethodDecl*)node;
+        if (m->body == NULL || m->params == NULL) return;
+        for (i = 0; i < m->params->count; i++) fcDictPut(t->paramBodies, m->params->items[i], m->body);
+    }
+}
+/* 0: the method only reads the array, 1: it passes it on or it is not known, 2: it writes into it */
+static int ParamArrayUse(FcTC* t, FcLambdaParam* p) {
+    void* body;
+    int i;
+    if (t->paramBodies == NULL) {
+        t->paramBodies = fcDictNew(TC_, FC_KEY_PTR);
+        for (i = 0; i < t->program->count; i++) fcWalkStmt((FcStmt*)t->program->items[i], ParamBodiesVisit, t);
+    }
+    if (p == NULL || !fcDictTry(t->paramBodies, p, &body)) return 1;
+    return fcArrayParamUse((FcStmt*)body, p->name);
+}

@@ -17,7 +17,7 @@ namespace UI {
         public defined int MinFirst = 40
         public defined int MinSecond = 40
         public bool KeepRatio = false
-        public lambda OnSplitterMoved
+        public undefined lambda OnSplitterMoved
         // a drag in progress: where on the splitter it was grabbed
         bool dragging = false
         defined int grab = 0

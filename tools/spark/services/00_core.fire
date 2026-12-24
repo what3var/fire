@@ -43,7 +43,7 @@ namespace Spark.Services {
 
         /// Hands the fault of `e` in `source` to `sink`; without one (or when the sink itself throws) the text goes to the output of the program - a
         /// fault is never lost.
-        public static undefined Report(lambda<HandlerFault> sink, string source, Exception e) {
+        public static undefined Report(any lambda<HandlerFault> sink, string source, Exception e) {
             var fault = new HandlerFault(source, e)
             if (sink != undefined) {
                 try {
@@ -69,15 +69,15 @@ namespace Spark.Services {
     /// </summary>
     class Dispatcher {
         private List<IPumped> sources
-        private List<lambda> queue
+        private List<any lambda> queue
         /// Gets what a Pump or a posted action threw (undefined: the text goes to the output of the program).
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<HandlerFault> OnFault
         /// How many faults Drain caught.
         public int Faults = 0
 
         construct() {
             this.sources = new List<IPumped>()
-            this.queue = new List<lambda>(Owns.Values)
+            this.queue = new List<any lambda>(Owns.Values)
         }
 
         /// Adds a client that Drain pumps (only referred to: the client belongs to its owner and must be removed before it ends).
@@ -89,7 +89,7 @@ namespace Spark.Services {
         public undefined Remove(IPumped source) { this.sources.Remove(source) }
 
         /// Runs `action` at the next Drain (on the thread that drains). The dispatcher keeps the lambda.
-        public undefined Post(lambda action) { this.queue.Add(take action) }
+        public undefined Post(undefined lambda action) { this.queue.Add(take action) }
 
         /// The number of posted actions that wait.
         int Pending { get { return this.queue.Count } }
@@ -266,7 +266,7 @@ namespace Spark.Services {
                 foreach (k in v.Keys()) { this.Name(k).Value(v.Get(k)) }
                 return this.EndObject()
             }
-            if (v is of IEnumerable) {
+            if (v is generic IEnumerable) {
                 this.BeginArray()
                 foreach (x in v) { this.Value(x) }
                 return this.EndArray()
@@ -323,7 +323,7 @@ namespace Spark.Services {
         /// The array of a member (an empty array when there is none).
         public static any Arr(any o, string key) {
             any v = J.Get(o, key)
-            if (v == undefined || v is of string || v is of JsonObject || !(v is of IEnumerable)) { return [] }
+            if (v == undefined || v is of string || v is of JsonObject || !(v is generic IEnumerable)) { return [] }
             return v
         }
         /// The strings of an array member.
@@ -335,7 +335,7 @@ namespace Spark.Services {
         /// Whether a value is a JsonObject.
         public static bool IsObject(any v) { return v != undefined && v is of JsonObject }
         /// Whether a value is an array.
-        public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is of IEnumerable }
+        public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is generic IEnumerable }
     }
 
     /// <summary>Where spark finds forge and the VM (as the C# spark: fire.Tooling.Forge.Locate): FIRE_FORGE, next to the running program, then PATH;

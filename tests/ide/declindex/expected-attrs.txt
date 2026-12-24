@@ -18,7 +18,7 @@ class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing  [attrs.fire]
   @Names "url", "index"
   @Default true
   lambda public OnNavigate(string, int) -> bool
-  lambda public OnClick() [no <>]
+  lambda public OnClick() -> undefined [no <>]
   lambda public Comparer(any, any) -> int
   @NoMarkup
   field public Glow : Brush
@@ -26,7 +26,7 @@ class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing  [attrs.fire]
   field private hidden : int
   field private other : int
   field public static Count : int
-  ctor public Widget(string text = "", int x = 0, defined int y = -1, lambda<int> cb = undefined)
+  ctor public Widget(string text = "", int x = 0, defined int y = -1, undefined lambda<int> cb = undefined)
   @Content
   method public Add(UI.Element item, bool front = false) : undefined
   method public override StyleKey() : string

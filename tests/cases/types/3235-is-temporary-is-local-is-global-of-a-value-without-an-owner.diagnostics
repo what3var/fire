@@ -1,0 +1,6 @@
+error TC060: 'is temporary' asks who owns a value, but a value of type 'int' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false (line 12)
+error TC060: 'is local' asks who owns a value, but a value of type 'string' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false (line 13)
+error TC060: 'is global' asks who owns a value, but a value of type 'bool' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false (line 14)
+error TC060: 'is temporary' asks who owns a value, but a value of type 'char' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false (line 15)
+error TC060: 'is local' asks who owns a value, but a value of type 'Mode' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false (line 16)
+error TC060: 'is temporary' asks who owns a value, but a value of type 'float' has no owner (only objects, arrays, buffers and lambdas have one) - the test would always be false (line 17)

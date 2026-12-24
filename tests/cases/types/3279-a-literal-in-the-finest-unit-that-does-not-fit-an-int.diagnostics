@@ -1,0 +1,4 @@
+warning TC007: A whole number in 'cm' converted into 'm' may lose its fraction (element 2 of the literal; declare a float or a finer unit) (line 3)
+error TC001: Element 1 of the array literal does not fit an 'int' in 'cm', the finest unit of the elements (it is in 'm'): write floats, or a type with a unit ('int:m a[] = [...]') (line 1)
+error TC001: Element 1 of the array literal does not fit an 'int' in 'cm', the finest unit of the elements (it is in 'm'): write floats, or a type with a unit ('int:m a[] = [...]') (line 2)
+error TC001: Element 1 of the array literal does not fit an 'int' in 'cm', the finest unit of the elements (it is in 'm'): write floats, or a type with a unit ('int:m a[] = [...]') (line 4)

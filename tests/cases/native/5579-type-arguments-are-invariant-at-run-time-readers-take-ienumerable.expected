@@ -3,6 +3,7 @@ ok
 ok
 ArgumentException: Parameter 'b' is of type Box<Animal>, not Box<Dog>.
 ArgumentException: Parameter 'l' is of type List<List<Animal>>, not List<List<Dog>>.
+ArgumentException: Parameter 'l' is of type List<any>, not List<Dog>.
 ok
 ArgumentException: Cannot convert a value of type 'List<Dog>' to 'List<Animal>'.
 ok

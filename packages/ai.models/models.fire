@@ -63,7 +63,7 @@ namespace AI {
 
     // The catalog, the choice and the folder.
     class Models {
-        static List all = undefined
+        static generic List all = undefined
 
         // Where the files come from: Hugging Face, or a mirror with the same paths ("<mirror>/<repo>/resolve/main/<file>") - set here or in the variable
         // FIRE_MODELS_MIRROR (e.g. a server of the company).
@@ -81,10 +81,10 @@ namespace AI {
         }
 
         // The models fire knows, the default first (the list belongs to the package: do not change it).
-        static List Catalog() {
+        static generic List Catalog() {
             if (AI.Models.all != undefined) { return AI.Models.all }
-            AI.Models.all = new List()
-            List all = AI.Models.all
+            AI.Models.all = new List<any>()
+            generic List all = AI.Models.all
             all.Add(new AI.ModelInfo("qwen3.5-0.8b", "Qwen3.5 0.8B", "Small and quick: tips, choices, short answers (the default).",
                 "unsloth/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf", 507154688, "444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c",
                 "Apache 2.0", "https://www.apache.org/licenses/LICENSE-2.0", 2048, 4096))
@@ -159,8 +159,8 @@ namespace AI {
         }
 
         // The models that are there, in the order of the catalog.
-        static List Installed() {
-            var list = new List()
+        static generic List Installed() {
+            var list = new List<any>()
             foreach (x in AI.Models.Catalog()) {
                 AI.ModelInfo m = x!AI.ModelInfo
                 if (m.Installed()) { list.Add(m) }

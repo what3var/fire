@@ -5,11 +5,11 @@ namespace UI.Code {
     // counted here (the editor takes the rows of the hidden lines away: CodeEditor.RowOfLine).
     class Wrapping {
         // the rows of each line (`count` lines)
-        int rows[]
+        defined int rows[]
         public defined int Count = 0
         // the rows of each block and the rows before it (valid for the blocks below `baseValid`)
-        int blockSum[]
-        int blockBase[]
+        defined int blockSum[]
+        defined int blockBase[]
         defined int baseValid = 0
         // the width the rows were measured for (pixels; 0: not built) and what else they depend on (font, tab size)
         public defined int Room = 0
@@ -50,7 +50,7 @@ namespace UI.Code {
         undefined Capacity(defined int lines) {
             if (lines <= this.rows.length) { return }
             var size = UI.M.Max(lines + lines / 2, 64)
-            var nr = new int[size]
+            defined int nr[] = new int[size]
             for (var i = 0; i < this.Count; i = i + 1) { nr[i] = this.rows[i] }
             var old = this.rows
             this.rows = nr
@@ -65,8 +65,8 @@ namespace UI.Code {
             var n = UI.M.Max(1, this.Blocks())
             if (n + 1 > this.blockSum.length) {
                 var size = n * 2 + 2
-                var ns = new int[size]
-                var nb = new int[size]
+                defined int ns[] = new int[size]
+                defined int nb[] = new int[size]
                 for (var i = 0; i < this.blockSum.length; i = i + 1) {
                     ns[i] = this.blockSum[i]
                     nb[i] = this.blockBase[i]

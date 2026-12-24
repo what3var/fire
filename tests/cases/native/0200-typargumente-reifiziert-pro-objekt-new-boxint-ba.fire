@@ -34,7 +34,7 @@ try { ib.Put(s) } catch (ArgumentException e) { print(e.Message) }
 var p = new Pair<int, string>()
 p.second.Put("two")
 try { p.second.Put(n) } catch (ArgumentException e) { print(e.Message) }
-var raw = new Box()
+var raw = new Box<any>()
 raw.Put("anything")
 raw.Put(1)
 print(raw.Get())

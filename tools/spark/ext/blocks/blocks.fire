@@ -8,7 +8,7 @@
 // an animation moves) and their animations. The model in 3D (the tool on the left button, erase on the right one, turned by dragging with the right
 // one), a layer from above, the palette; the size, the parts and the keys of the animations in the Properties panel; the preview of what a build
 // makes of it - the model file from forge, drawn by scene3d in spark's process, its animations playing - and the export (`forge model`).
-// A port of src/fire.Editor/Editors/BlockEditorControl.cs (with ModelEditorParts.cs and the preview of BlockPreview.cs).
+// A port of the former src/fire.Editor/Editors/BlockEditorControl.cs (with ModelEditorParts.cs and the preview of BlockPreview.cs).
 namespace SparkBlocks {
     class Extension : Spark.IExtension {
         construct() { }
@@ -38,7 +38,7 @@ namespace SparkBlocks {
     // (`under`, the width of the editor; the C# editors had it beside the view). The editor takes the height the palette leaves. Its Poll is the tick
     // of the editor.
     class TickPanel : UI.StackPanel {
-        public lambda OnTick
+        public undefined lambda OnTick
         public UI.DockPanel Content
         public UI.StackPanel Under
         construct() : base(0, 0, -1, -1, false, 0, 0) {
@@ -145,7 +145,7 @@ namespace SparkBlocks {
         // the model (its palette, parts and animations)
         public SparkBlocks.ModelData Data() { return undefined }
         // where a new part has its pivot
-        public float[] NewPivot() { return SparkBlocks.ModelData.Three(0.0) }
+        public defined float[] NewPivot() { return SparkBlocks.ModelData.Three(0.0) }
         // a colour of the palette was chosen / a part in the tool
         public undefined ColorChosen() { }
         public undefined PartChosen() { }
@@ -155,7 +155,7 @@ namespace SparkBlocks {
         public undefined ShowPropertiesNow() { }
         public string FileExtension() { return ".fblocks" }
         // the size of the model in meters (the camera of the preview)
-        public float[] Meters() { return SparkBlocks.ModelData.Three(1.0) }
+        public defined float[] Meters() { return SparkBlocks.ModelData.Three(1.0) }
 
         // The text of the document: the model's, or the text as it was while it is no model.
         public string Text() { return this.Broken != "" ? this.keptText : this.ModelText() }
@@ -396,7 +396,7 @@ namespace SparkBlocks {
         // A colour of the palette (-1: a new one) as #RRGGBB.
         public undefined AskColor(defined int index) {
             if (this.ReadOnly || this.Host == undefined) { return }
-            var value = index >= 0 ? SparkBlocks.ModelData.ColorText(this.Data().Palette[index]) : "#808080"
+            var value = index >= 0 ? SparkBlocks.ModelData.ColorText(this.Data().Palette[index] ?? 0) : "#808080"
             this.Host.Input(SparkBlocks.ModelEditor.T(index >= 0 ? "color.edit" : "color.add"), SparkBlocks.ModelEditor.T("color.prompt"), value,
                 func (string text, bool ok) on this => { if (ok) { this.SetColor((taking index), text) } },
                 func (string text) => { return SparkBlocks.ModelData.ColorValid(text) ? "" : SparkBlocks.ModelEditor.T("color.wrong") })
@@ -466,14 +466,14 @@ namespace SparkBlocks {
         static string Three(defined float v[]) { return SparkBlocks.ModelData.N(v[0]) + " " + SparkBlocks.ModelData.N(v[1]) + " " + SparkBlocks.ModelData.N(v[2]) }
 
         // three numbers ("1 2.5 -3"); undefined: not three numbers
-        public static float[] ParseThree(string text) {
+        public static defined float[] ParseThree(string text) {
             var parts = new List<string>()
             foreach (p in text.Replace(",", " ").Split(" ")) {
                 string s = p
                 if (s.Trim() != "") { parts.Add(s.Trim()) }
             }
             if (parts.Count != 3) { return undefined }
-            var r = new float[3]
+            defined float r[] = new float[3]
             for (var i = 0; i < 3; i = i + 1) {
                 string s = parts[i]
                 if (!SparkBlocks.ModelEditor.Number(s)) { return undefined }
@@ -728,15 +728,15 @@ namespace SparkBlocks {
         public override undefined LoadModel(string text) { this.model = SparkBlocks.BlockModel.Parse(text) }
         public override string FileExtension() { return ".fblocks" }
         public override SparkBlocks.ModelData Data() { return this.model }
-        public override float[] NewPivot() {
-            var p = new float[3]
+        public override defined float[] NewPivot() {
+            defined float p[] = new float[3]
             p[0] = this.model.SizeX / 2.0
             p[1] = this.layer + 0.0
             p[2] = this.model.SizeZ / 2.0
             return p
         }
-        public override float[] Meters() {
-            var r = new float[3]
+        public override defined float[] Meters() {
+            defined float r[] = new float[3]
             r[0] = this.model.SizeX * this.model.BlockSize
             r[1] = this.model.SizeY * this.model.BlockSize
             r[2] = this.model.SizeZ * this.model.BlockSize
@@ -781,14 +781,14 @@ namespace SparkBlocks {
         }
 
         // "x y z" (1 .. 256 each); undefined: no size
-        public static int[] ParseSize(string text) {
+        public static defined int[] ParseSize(string text) {
             var parts = new List<string>()
             foreach (p in text.Replace(",", " ").Split(" ")) {
                 string s = p
                 if (s.Trim() != "") { parts.Add(s.Trim()) }
             }
             if (parts.Count != 3) { return undefined }
-            var r = new int[3]
+            defined int r[] = new int[3]
             for (var i = 0; i < 3; i = i + 1) {
                 string s = parts[i]
                 if (!SparkBlocks.BlockEditor.Digits(s)) { return undefined }

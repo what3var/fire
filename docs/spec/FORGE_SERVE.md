@@ -2,7 +2,7 @@
 
 Status: **Phase C Schritt 6** aus [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md#phase-c---das-frontend-in-c) (L4: Werkzeuge sind Prozesse mit Protokoll).
 Umgesetzt in C (`native/forge/serve*.c`, Programm `forge-c serve`) auf dem Frontend in C ([FORGE_C.md](FORGE_C.md#forge-serve)); der Client in
-spark ist `src/fire.Editor/Language/ServeClient.cs`. Die Logik von `ScriptSymbolIndex`, `CompletionEngine`, `BuiltinMembers`,
+spark ist `tools/spark/services/20_serve.fire` (`ServeClient`; im C#-spark, entfernt am 22.12.2026, `src/fire.Editor/Language/ServeClient.cs`). Die Logik von `ScriptSymbolIndex`, `CompletionEngine`, `BuiltinMembers`,
 `NavigationEngine`, `MarkupCompletion` und `LiveDiagnostics` ist von spark nach forge gezogen (Port 1:1, je C-Datei die C#-Datei und ihr
 Commit im Kopf); spark behält die Oberfläche (Liste, Tooltip, Unterstreichung), das Lesen der `///`-Kommentare (`DocComments.Parse`) und das
 Planen seiner Prüfungen (`BackgroundCheck`, `EditLog`, die Pläne der Projekte - `BuildPlan` kennt forge-c erst mit Phase D).
@@ -81,7 +81,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `open` | Mitteilung | `path`, `version`, `text`, `kind?` (`fire`; `fxml`: nur Markup-Vervollständigung, keine Analyse), `project?` (Schlüssel), `base?` (Ordner für `#include`, Standard: der von `path`), `includes?` |
 | `change` | Mitteilung | `path`, `version`, **entweder** `text` (der ganze Text) **oder** `edits`: `[{"offset":o,"removed":n,"text":"..."}]` (der Reihe nach, jeder auf den Text nach dem vorigen); `includes?`, `project?` |
 | `close` | Mitteilung | `path` |
-| `project` | Mitteilung | `key`, `files`, `libraries?`, `typeChecking?` (`lax`/`strict`), `library?` + `projectImport?` (das Projekt ist selbst eine Bibliothek: sein eigener Import), `projectFile?` (die `.fireproj` des Projekts: seine Natives), `packages?` (die Pakete, die das Projekt referenziert - Namen, `name@version` oder die Objekte `{"package","version"}` des Plans; die der `libraries` (`packages` dort) kommen dazu: der Server bindet das Markup auch gegen die `[Markup]`-Klassen der installierten Pakete, die nicht zur ui-Familie gehören) |
+| `project` | Mitteilung | `key`, `files`, `libraries?`, `typeChecking?` (`lax`/`strict`), `library?` + `projectImport?` (das Projekt ist selbst eine Bibliothek: sein eigener Import), `projectFile?` (die `.fireproj` des Projekts: seine Natives), `packages?` (die Pakete, die das Projekt referenziert - Namen, `name@version` oder die Objekte `{"package","version"}` des Plans; die der `libraries` (`packages` dort) kommen dazu: der Server bindet das Markup auch gegen die `[Markup]`-Klassen der installierten Pakete, die nicht zur ui-Familie gehören), `defines?` (die Symbole der Einstellungen des Projekts für `#if`: `settings.defines`, dazu `windowclass_instance` bei `"windowClass": "instance"` - die Analyse sieht dieselben Zeilen wie ein Build) |
 | `dropProject` | Mitteilung | `key` |
 
 * Passt ein Edit nicht in den Text, verwirft der Server ihn und schickt `{"method":"resync","params":{"path":...}}` - der Client schickt den
@@ -98,6 +98,26 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 * **Dateilisten** (`files` eines Projekts und seiner `libraries`, `includes` eines Dokuments): ein Eintrag ist ein Objekt `{"path","text"?}`
   **oder ein bloßer Pfad** (`"lib/a.fire"`, wie `forge plan --json` `libraries[].files` schreibt - docs/spec/PLAN_JSON.md); beide Formen dürfen
   gemischt sein, ein bloßer Pfad liest die Datei vom Datenträger.
+* **Die Dateien eines Projekts sind die des Plans** (`files` und `libraries[].files` von `forge plan --json`, unverändert): der Server liest sie, wie
+  ein Build sie liest. Damit Editor und Build dasselbe melden (I5 der [ROADMAP_IDE.md](../ROADMAP_IDE.md)), gilt für sie:
+  * **Erzeugende Quellen** (`.fxml`, `.biscuit`, `.fdata`, die Quellen der Generatoren der Pakete - was `forge plan --json` unter `sources` mit
+    `generator` führt) stehen in den Listen mit ihrem Pfad. Analysiert wird ihr **erzeugtes Skript** (`generate`), gebunden gegen die Quellen des
+    Projekts und seiner Bibliotheken; der Index kennt ihre Klassen (`definition` auf `ShellBase` führt in die `.fxml`). Gemerkt je Datei nach Text und
+    Kontext; lässt sich das Markup gerade nicht erzeugen (halb getippt), gilt das letzte Skript, das sich erzeugen ließ, sonst ein leeres - eine
+    Markup-Datei ist nie fire-Text (vorher: ihr `<` war ein Syntaxfehler einer "anderen Datei", und das Dokument wurde allein analysiert - jede
+    Klasse der anderen Dateien unbekannt - oder der Fehler der Bibliothek stand statt aller Diagnosen). Die Diagnosen des Markups selbst stehen wie
+    bisher bei der Markup-Datei (`checkProject`, `diagnose` mit `kind`).
+  * **Sie folgen dem Datenträger**: eine Datei, die der Client nur mit ihrem Pfad nannte, liest der Server neu, sobald sie sich geändert hat (Zeit
+    und Größe; geprüft bei einer Nachricht, höchstens alle 400 ms, vor `diagnose`, `checkProject` und `close` immer) - gespeichert und geschlossen,
+    von git oder einem Werkzeug geschrieben, ohne neues `project`. Die offenen Dokumente der betroffenen Projekte werden neu analysiert
+    (`diagnostics`). Ein `close` gibt den Platz des Dokuments der Datei zurück und plant die anderen Dokumente seiner Projekte neu.
+  * **`new Resource("pfad")`** wird wie im Build zur Nummer der Ressource (relativ zum Ordner der Datei); die Datei wird nicht gelesen, eine
+    fehlende ist der Fehler E2006 des Builds.
+  * **`#include` einer Quelle des Projekts** (eine Datei, die auch in `files` steht) zählt einmal, wie im Build.
+  * **Die Symbole** des Projekts (`defines`, oben) gelten für `#if`; `inactive` nimmt sie für ein Dokument des Projekts, wenn die Anfrage selbst
+    weder `defines` noch `symbols` nennt.
+  * Ist das Projekt **selbst die Standardbibliothek** eines Imports, den der Compiler kennt (`ui`, `graphics`, `windows`, `linq`, `reflection`), sind
+    seine Dateien diese Prelude - auch wenn ein Test des Projekts ein installiertes Paket importiert, das sie braucht (`#import "ui.code"`).
 * **Die Natives der Projekte** kennt die Analyse wie `build` (`project/linkplan.c`): aus `projectFile` des Projekts und seiner Bibliotheken liest
   der Server ihren Teil `native` (`ProjectNatives.Resolve`: die `functions`, mit `discover` die Funktionen der C/C++-Dateien) und stellt ihn vor die
   installierten Pakete (`ProjectNativeOverlay`) - die eigenen Natives des Projekts gelten immer, die einer Bibliothek, sobald sie importiert wird.
@@ -130,6 +150,8 @@ Ergebnis kommt noch, mit `"stale":true`, solange kein neueres geschickt wurde - 
   letzte Quelle; gemeldet wird, was im Dokument liegt (`file` `null`), und die Warnungen der Bibliotheken (`file`: ihr Pfad). Kann eine andere
   Datei nicht gelesen werden, wird das Dokument allein geprüft und "unknown class/type 'X'" fällt weg, wenn eine andere Datei X erklärt.
   `column` 0: unbekannt. Sortiert nach Datei, dann Zeile (stabil). `ms`: die Dauer der Analyse (0: gemerkt).
+* Warnungen in den aus Markup erzeugten Skripten (`.fxml`, `.biscuit`) zeigt nur der Build, nicht der Editor. Das ist so entschieden
+  ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026 (6): "Das sollte erstmal im Build reichen.").
 * **`diagnose`** (Anfrage, `path`): dieselbe Analyse sofort, auf dem Hauptfaden, als Ergebnis `{"version","items"}`; eine geplante Analyse
   bleibt geplant. spark benutzt sie aus seinen eigenen Hintergrundprüfungen (dort Entprellen, Tor, Prioritäten wie bisher).
 
@@ -149,7 +171,7 @@ Alle mit `path` (offenes Dokument), wo eine Stelle gemeint ist mit `offset`. `do
 | `symbols` | `[{"name","kind","line","children":[{"name","kind","line","detail"}]}]` - die Gliederung: Namespaces, Klassen mit ihren Mitgliedern, Enums des Dokuments |
 | `folding` | `[{"start","end","kind"}]` - Zeilenbereiche: `{}`-Blöcke über mehrere Zeilen (`block`), Folgen von `//`-Zeilen (`comment`), `#if`...`#endif` (`region`) |
 | `declarations` | `{"items":[{"kind","name","start","commentStart","end","namespaces":[{"name","start","open","close"}]}],"directives":[{"name","start","end"}],"conditional"}` - wo die Typdeklarationen des Dokuments stehen (für spark: *In Klassendateien aufteilen*), gelesen auf den Token (Strings, Kommentare und verschachtelte Klammern stören nicht). `kind`: `class`, `actor`, `record`, `interface`, `enum`, `unit`, `extension` (`class extends X {}`, `name` leer). `start`: das erste Token der Deklaration (Attribute `[Keep]`, `flag`, `prefixed` gehören dazu), `commentStart`: wo die Kommentarzeilen direkt darüber beginnen (keine leere Zeile dazwischen; sonst `start`; auch ein Kommentar in der ersten Zeile der Datei gehört dazu - `commentStart` 0; ein Kopfkommentar, von der Deklaration durch eine leere Zeile getrennt, bleibt), `end`: hinter der schließenden `}` (eine Einheit ohne Rumpf: hinter ihrem Symbol). `namespaces`: die `namespace`-Blöcke darum, der äußerste zuerst (`start` das Schlüsselwort, `open` die `{`, `close` die `}`); Einheiten (`unit`) nur ganz außen. `directives`: die Zeilen `#import`, `#include`, `#using`, `#define`, `#undef` außerhalb jeder Klammer (`start` Zeilenanfang, `end` vor dem Zeilenumbruch). `conditional`: das Dokument hat `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else`/`#endif`-Zeilen. Alle Offsets in UTF-16-Einheiten |
-| `inactive` | `[{"start","end"}]` - die Zeilen (ab 1), die `#if`/`#elif`/`#else` weglassen (die `#define`/`#undef` der Datei darüber zählen; die Direktiven selbst gehören nicht dazu) - ein Editor zeigt sie grau; ein `#if`, das der Präprozessor nicht lesen kann, beendet die Antwort dort. Die Symbole: ohne mehr die eines Laufs in der VM auf dieser Maschine; `target?` (ein natives Ziel wie bei `build -t`: seine Symbole, `native`, `word..`, die Breiten) oder `symbols?` (genau diese); dazu `defines?` (die des Projekts). Ein unbekanntes Ziel, ein Eintrag, der kein Text ist: `params` |
+| `inactive` | `[{"start","end"}]` - die Zeilen (ab 1), die `#if`/`#elif`/`#else` weglassen (die `#define`/`#undef` der Datei darüber zählen; die Direktiven selbst gehören nicht dazu) - ein Editor zeigt sie grau; ein `#if`, das der Präprozessor nicht lesen kann, beendet die Antwort dort. Die Symbole: ohne mehr die eines Laufs in der VM auf dieser Maschine; `target?` (ein natives Ziel wie bei `build -t`: seine Symbole, `native`, `word..`, die Breiten) oder `symbols?` (genau diese); dazu `defines?` (die des Projekts; fehlen `defines` und `symbols`, gelten die `defines` des Projekts des Dokuments aus `project`). Ein unbekanntes Ziel, ein Eintrag, der kein Text ist: `params` |
 | `preludeSource` | `{"title","text"}` für `name` (`standard` oder ein Import) |
 | `markupCompletion` | `{"replaceStart","items":[{"text","kind","caretBack","detail"?,"display"?}]}` für ein Dokument mit `kind` `fxml` (`MarkupCompletion.Suggest`; `kind`: `element`, `attribute`, `value`, `extension`, `namespace`); mit `text` (Fähigkeit `markupModel`) für einen Text, der nicht offen ist - der Designer von spark fragt so, ohne das Dokument zu öffnen Zu einem Projekt (Dokument oder `key`) bietet es die Elemente der gebundenen Namensräume an (`local:Title`; nicht die Basisklasse, die eine Markup-Datei erzeugt, wenn es ihren Code-Behind gibt), die Klassen nach `DataType="local:` und die Attribute eines Tags mit Präfix |
 
@@ -293,10 +315,9 @@ Markup-Vervollständigung (`MarkupEditorControl`, wenn der Server sie kann), die
 
 Seit M3 ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)) gibt es nur noch diesen Weg: der eigene Prozess (`ScriptSymbolIndex`, `CompletionEngine`,
 `NavigationEngine`, `LiveDiagnostics` mit dem C#-Frontend, `FIRE_SPARK_LANG=inproc`) ist mit dem C#-forge entfernt. Startet der Server nicht, gibt es keine
-Vervollständigung und keine Analyse beim Tippen. Gefunden wird forge wie alles, was spark von forge braucht (`fire.Tooling.Forge`: neben spark, `FIRE_FORGE`,
-sonst aus `native/forge` des Repositorys gebaut); die Prelude ist die von forge (`native/tables` neben ihm), nicht mehr ein Ordner, den spark schreibt.
-Die Prüfung eines ganzen Projekts (die Fehler der Dateien, die nicht offen sind) ist im C#-spark noch `diagnose` für jede Datei im Kontext des Plans
-(`LiveDiagnostics.AnalyzeProjectFiles`: die Fehler mit ihrer Datei); `checkProject` (oben) ist der Weg für spark-fire, der Test-Explorer fragt `tests` und lässt laufen mit `forge test --report json`.
+Vervollständigung und keine Analyse beim Tippen. Gefunden wird forge wie alles, was spark von forge braucht (`tools/spark/services/00_core.fire`: `FIRE_FORGE`, neben spark, sonst im `PATH`); die Prelude ist die von forge (`native/tables` neben ihm), nicht mehr ein Ordner, den spark schreibt.
+Die Prüfung eines ganzen Projekts (die Fehler der Dateien, die nicht offen sind) war im C#-spark (entfernt am 22.12.2026) `diagnose` für jede Datei im Kontext des Plans
+(`LiveDiagnostics.AnalyzeProjectFiles`: die Fehler mit ihrer Datei); `checkProject` (oben) ist der Weg von spark, der Test-Explorer fragt `tests` und lässt laufen mit `forge test --report json`.
 
 Die Prüfungen ([FORGE_C.md](FORGE_C.md#forge-serve)): `FIRE_TESTS_ONLY=serve` (ServeTests: Entprellen, latest wins, `stale`, gemerkte
 Ergebnisse, Edits, `resync`, Projekt mit Overlay, Fehler des Protokolls, die Diagnosen von zehn Fällen und von fünf Lagen eines Projekts - seit M3

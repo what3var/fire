@@ -1,0 +1,150 @@
+// The background check in the window (docs/tools/spark.md "Live errors"), ported from the C# test program (BackgroundCheckTests.cs) where the
+// check needs the frame: every project of a solution is checked for the files that are not open, each result replaces only what its own project
+// said, closing a document checks the projects again, and a result that is older than the text is shown where its text is now (EditLog).
+#import "testing"
+#import "filesystem"
+#import "process"
+#import "windows"
+
+class BackgroundCheckAppTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // a library (Core) and a program (App) that imports it: one file of each has an error
+    static string Solution(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-check-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Core"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "All.firesln"), "{ \"format\": 1, \"name\": \"All\", \"projects\": [\"Core/Core.fireproj\", \"App/App.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Core", "Core.fireproj"), "{ \"format\": 1, \"name\": \"Core\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Core", "greeter.fire"), "namespace Core {\n    class Greeter {\n        public static string Hello(string name) { return \"Hello, \" + name }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Core", "extra.fire"), "namespace Core {\n    class Extra {\n        public static int One() { return nobody }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"references\": [ { \"project\": \"../Core/Core.fireproj\" } ] }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "#import \"Core\"\nprint(Core.Greeter.Hello(\"x\"))\nprint(Helper.Twice(2))\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "helper.fire"), "class Helper {\n    public static int Twice(int x) { return x * notThere }\n}\n")
+        return IO.Path.Combine(dir, "All.firesln")
+    }
+
+    static string Rows(SparkApp.MainWindow w) {
+        var out = new List<string>()
+        foreach (d in w.AllDiagnostics()) { out.Add(IO.Path.GetFileName(d.Path) + ":" + d.Line + " " + d.Source + " " + d.Message) }
+        return "; ".Join(out)
+    }
+
+    [Test "project check: every project of a solution is checked for its files that are not open (through the solution, by its name); a result replaces what its project said before; closing a document checks the projects again"]
+    undefined ProjectsOfASolution() {
+        var sln = BackgroundCheckAppTests.Solution("projects")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        var helper = IO.Path.Combine(dir, "App", "helper.fire")
+        var extra = IO.Path.Combine(dir, "Core", "extra.fire")
+        var w = Fixture.Opened("check-projects", sln)
+        Testing.Assert.AreEqual("Core,App", ",".Join(w.Services.Check.ProjectNames), "project check: a member of a solution is checked through the solution, by its name")
+        w.OpenPath(main)
+        // the errors of the two files that are not open: one of the program, one of the library - the startup project alone would not say the second
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking helper), "project").Count > 0 && this.DiagnosticsOf((taking extra), "project").Count > 0 }, 120000),
+                              "project check: checkProject finds the error of a file that is not open, with its file and line - " + BackgroundCheckAppTests.Rows(w))
+        var inHelper = w.DiagnosticsOf(helper, "project")[0]
+        Testing.Assert.IsTrue(inHelper.Line == 2 && inHelper.Message.Contains("notThere"), BackgroundCheckAppTests.Rows(w))
+        var inExtra = w.DiagnosticsOf(extra, "project")[0]
+        Testing.Assert.IsTrue(inExtra.Line == 3 && inExtra.Message.Contains("nobody"), BackgroundCheckAppTests.Rows(w))
+        Testing.Assert.AreEqual(0, w.DiagnosticsOf(main, "project").Count, "project check: ... nothing in the file without errors")
+        // the file of the program is repaired on the disk: the next round takes its error away, the one of the library stays
+        IO.File.WriteAllText(helper, "class Helper {\n    public static int Twice(int x) { return x * 2 }\n}\n")
+        w.Services.Check.ProjectChanged()
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking helper), "project").Count == 0 && !this.Services.Check.IsBusy }, 120000), BackgroundCheckAppTests.Rows(w))
+        Testing.Assert.AreEqual(1, w.DiagnosticsOf(extra, "project").Count, "the findings of the other project stay - " + BackgroundCheckAppTests.Rows(w))
+        // the file of the library open: its error is the editor's now; closed again: the check of the projects says it again, without a change anywhere
+        w.OpenPath(extra)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking extra), "serve").Count > 0 && this.DiagnosticsOf((taking extra), "project").Count == 0 && !this.Services.Check.IsBusy }, 120000),
+                              BackgroundCheckAppTests.Rows(w))
+        w.CloseDocument(undefined)
+        Testing.Assert.AreEqual(0, w.DiagnosticsOf(extra, "serve").Count)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking extra), "project").Count > 0 }, 120000), "closing a document checks its project again - " + BackgroundCheckAppTests.Rows(w))
+        SparkShots.Settle(w)
+    }
+
+    [Test "shape: typing in the body of a function checks no project again; a changed signature does (the file that is not open and uses it gets its error); a file written by another program is read again"]
+    undefined ShapeDecides() {
+        var sln = BackgroundCheckAppTests.Solution("shape")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        var helper = IO.Path.Combine(dir, "App", "helper.fire")
+        var extra = IO.Path.Combine(dir, "Core", "extra.fire")
+        IO.File.WriteAllText(helper, "class Helper {\n    public static int Twice(int x) { return x * 2 }\n}\n")
+        var w = Fixture.Opened("check-shape", sln)
+        w.OpenPath(helper)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.ProjectChecks >= 2 && !this.Services.Check.IsBusy }, 120000), "the first round: both projects")
+        Testing.Assert.AreEqual(1, w.DiagnosticsOf(extra, "project").Count, BackgroundCheckAppTests.Rows(w))
+        Testing.Assert.AreEqual(0, w.DiagnosticsOf(main, "project").Count, BackgroundCheckAppTests.Rows(w))
+        // in the body: the document is analysed, the projects are not
+        var rounds = w.Explorer.ProjectChecks
+        var analyses = w.Services.Check.Analyses
+        t.Code.SetText("class Helper {\n    public static int Twice(int x) { return x * 3 + 1 }   // faster\n}\n")
+        t.Edited()
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Services.Check.Analyses > (taking analyses) && !this.Services.Check.IsBusy }, 60000), "the document is analysed")
+        Testing.Assert.IsFalse(w.Services.RunUntil(func () on w => { return this.Explorer.ProjectChecks > (taking rounds) }, 2500), "shape: a change in the body of a function leaves the shape")
+        // the signature: main.fire, which is not open, calls a function that is gone
+        t.Code.SetText("class Helper {\n    public static int Double(int x) { return x * 3 + 1 }\n}\n")
+        t.Edited()
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking main), "project").Count > 0 }, 120000), "shape: a new parameter changes it - " + BackgroundCheckAppTests.Rows(w))
+        Testing.Assert.IsTrue(w.DiagnosticsOf(main, "project")[0].Message.Contains("Twice"), BackgroundCheckAppTests.Rows(w))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Services.Check.IsBusy }, 120000))
+        // another program writes the file of the library (it is not open): its error goes without a key in spark
+        IO.File.WriteAllText(extra, "namespace Core {\n    class Extra {\n        public static int One() { return 1 }\n    }\n}\n")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking extra), "project").Count == 0 }, 120000), "file texts: a changed file is read again - " + BackgroundCheckAppTests.Rows(w))
+        SparkShots.Settle(w)
+    }
+
+    static Spark.Services.DocumentDiagnostics Result(string path, int version, int line, int column) {
+        var d = new Spark.Services.DocumentDiagnostics()
+        d.Path = path
+        d.Version = version
+        d.Stale = true
+        d.Items.Add(new Spark.Services.Diagnostic(line, "of the text of a moment ago", "error", "E1", undefined, column))
+        return d
+    }
+
+    [Test "edit log: a result of an older text (the user typed on while it was analysed) shows where its text is now; after the server came again it is dropped"]
+    undefined StaleResultMoves() {
+        var sln = Fixture.Solution("check-stale")
+        var main = Fixture.Main(sln)
+        var w = Fixture.Opened("check-stale", sln)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Services.Check.Analyses > 0 && !this.Services.Check.IsBusy }, 60000))
+        var serve = w.Services.Serve
+        var version = serve.VersionOf(main)
+        // the user types a line above and two characters in the line of the finding, before it
+        t.Code.SetCaret(0)
+        t.Code.InsertText("// note\n")
+        t.Edited()
+        t.Code.SetCaret(t.Code.Text.IndexOf("print"))
+        t.Code.InsertText("  ")
+        t.Edited()
+        Testing.Assert.AreEqual(version + 2, serve.VersionOf(main), "two changes went to the server")
+        Testing.Assert.AreEqual("// note\nvar g = new Greeter(\"fire\")\n  print(g.Text())\n", serve.TextOf(main))
+        // the analysis of the text before these changes comes now: `g` of line 2 (column 7) is in line 3, two columns further
+        w.FireLanguage.Delivered(BackgroundCheckAppTests.Result(main, version, 2, 7))
+        var shown = w.DiagnosticsOf(main, "serve")
+        Testing.Assert.AreEqual(1, shown.Count)
+        Testing.Assert.AreEqual("3:9", shown[0].Line + ":" + shown[0].Column, "edit log: a place after the changes moves with them")
+        // one of the first line (line 1, column 5) only moves a line down; a finding without a column keeps none
+        w.FireLanguage.Delivered(BackgroundCheckAppTests.Result(main, version, 1, 5))
+        shown = w.DiagnosticsOf(main, "serve")
+        Testing.Assert.AreEqual("2:5", shown[0].Line + ":" + shown[0].Column)
+        w.FireLanguage.Delivered(BackgroundCheckAppTests.Result(main, version + 1, 2, 0))
+        shown = w.DiagnosticsOf(main, "serve")
+        Testing.Assert.AreEqual("2:0", shown[0].Line + ":" + shown[0].Column, "(of the text after the first change: its line stays)")
+        // the server came again (every document was sent anew): a result of a text before that cannot be carried - what is shown stays
+        w.FireLanguage.Restarted()
+        w.FireLanguage.Delivered(BackgroundCheckAppTests.Result(main, version, 1, 1))
+        shown = w.DiagnosticsOf(main, "serve")
+        Testing.Assert.AreEqual("2:0", shown[0].Line + ":" + shown[0].Column, "edit log: after the text was replaced older places cannot be carried")
+        // the check of the text as it is now follows by itself: the stale finding goes
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.DiagnosticsOf((taking main), "serve").Count == 0 }, 60000), BackgroundCheckAppTests.Rows(w))
+        SparkShots.Settle(w)
+    }
+}

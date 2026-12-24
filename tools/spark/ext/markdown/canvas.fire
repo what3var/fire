@@ -11,7 +11,7 @@
 // `.xmd` or has a `[container]`, `[sketch]` or `[line]`. The format, its parser and the line-wise changes live in Spark.Services (46_overview.fire,
 // 47_overview_source.fire, headless and tested); this file is the surface on top of them: every change of the surface is a change of the lines concerned in the text of
 // the document - one undo step - and the text is parsed again. The Markdown editor (markdown.fire) holds a CanvasPart and calls it in a few places.
-// A port of the overview of the C# spark (src/fire.Editor/Notes/OverviewView.cs). The text of the overview and of the containers - and the file of a container
+// A port of the overview of the C# spark (the former src/fire.Editor/Notes/OverviewView.cs). The text of the overview and of the containers - and the file of a container
 // with `src=` - is shown by Markdown.MarkdownView (CanvasPages: one view per text, sized by the zoom), not by a layout of its own.
 namespace SparkMarkdown {
     /// A container as it lies on the surface: where (absolute, in pixels at 100 %, from the top left of the overview) and how high - what its content makes of it.
@@ -147,11 +147,11 @@ namespace SparkMarkdown {
         // select, container, rect, ellipse, arrow, pen, text, connect
         public string Tool = "select"
         // what changed the text: (the text before, the text after) - one step to undo
-        public lambda<string, string> OnEdit
+        public undefined lambda<string, string> OnEdit
         // a double click on an element: the line (0-based) of its definition, and its src (undefined: none)
-        public lambda<int, string> OnOpen
+        public undefined lambda<int, string> OnOpen
         // the tool or the selection changed
-        public lambda OnState
+        public undefined lambda OnState
         CanvasBrushes brushes
         // the pictures of the containers that show one (by file)
         Dictionary<string, any> Pictures
@@ -182,7 +182,7 @@ namespace SparkMarkdown {
         public defined int FieldLine = -1
         string fieldOld = ""
         // the field opened or closed (the editor gives its format tools to the field): the field, or undefined
-        public lambda<SparkMarkdown.FormatCode> OnField
+        public undefined lambda<SparkMarkdown.FormatCode> OnField
         // the colour of what is drawn next (#rrggbb; "": none written, the default) and the filling of the next rect or ellipse
         public string Ink = ""
         public string FillColor = ""
@@ -202,6 +202,15 @@ namespace SparkMarkdown {
         Dictionary<string, SparkMarkdown.CanvasSurface> nested
         // the tasks of a text can be ticked off (the document can be written) - also in the view Preview, where the surface is read only otherwise
         public bool Tickable = false
+        // the tasks of a Markdown file a container shows (`src=`) are ticked off in that file: who writes it (the full path, the new text; "" when it
+        // was written, else why not - the host of the editor, IEditorHost.WriteFile). undefined: such tasks are only shown.
+        public string lambda<string, string> OnWriteFile
+        // ... and it was: the file, the line (from 0), the line as it was and as it is now - a step to undo (CanvasPart)
+        public undefined lambda<string, int, string, string> OnFileTicked
+        // a sentence for the status bar (a file that could not be written, or changed meanwhile)
+        public undefined lambda<string> OnNotice
+        // how often a task of a file was ticked off (the tests)
+        public defined int FileTicks = 0
 
         construct() : base(0, 0, -1, -1) {
             this.Visited = new List<string>()
@@ -488,11 +497,11 @@ namespace SparkMarkdown {
                     nums.Add(n == undefined ? 0.0 : n)
                 }
                 i = i + need
-                if (up == "H") { cx = rel ? cx + nums[0] : nums[0] }
-                else if (up == "V") { cy = rel ? cy + nums[0] : nums[0] }
+                if (up == "H") { cx = rel ? cx + nums[0] : nums[0] ?? 0.0 }
+                else if (up == "V") { cy = rel ? cy + nums[0] : nums[0] ?? 0.0 }
                 else {
-                    var ex = nums[need - 2]
-                    var ey = nums[need - 1]
+                    var ex = nums[need - 2] ?? 0.0
+                    var ey = nums[need - 1] ?? 0.0
                     cx = rel ? cx + ex : ex
                     cy = rel ? cy + ey : ey
                 }
@@ -841,7 +850,7 @@ namespace SparkMarkdown {
             foreach (line in this.Doc.Lines) {
                 var e = this.LineEnds(line)
                 if (e == undefined) { continue }
-                if (CanvasSurface.SegmentDistance(cx, cy, e[0], e[1], e[2], e[3]) <= reach) { found = line }
+                if (CanvasSurface.SegmentDistance(cx, cy, e[0] ?? 0.0, e[1] ?? 0.0, e[2] ?? 0.0, e[3] ?? 0.0) <= reach) { found = line }
             }
             return found
         }
@@ -852,10 +861,10 @@ namespace SparkMarkdown {
             var selected = this.SelKind == "line" && this.SelLine == line.Line
             var rgb = selected ? this.AccentRgb(root) : CanvasSurface.Rgb(line.Attributes.Get("stroke"), this.FaintRgb(root))
             var pw = UI.M.Max(1, (CanvasSurface.LineWidth(line) * this.Zoom)!int) + (selected ? 2 : 0)
-            var x0 = this.SX(e[0])
-            var y0 = this.SY(e[1])
-            var x1 = this.SX(e[2])
-            var y1 = this.SY(e[3])
+            var x0 = this.SX(e[0] ?? 0.0)
+            var y0 = this.SY(e[1] ?? 0.0)
+            var x1 = this.SX(e[2] ?? 0.0)
+            var y1 = this.SY(e[3] ?? 0.0)
             root.Renderer.DrawLine(x0!int, y0!int, x1!int, y1!int, this.brushes.PenOf(rgb, pw))
             var arrow = line.Arrow()
             if (arrow == "end" || arrow == "both") { this.Head(root, x0, y0, x1, y1, rgb, pw) }
@@ -901,7 +910,7 @@ namespace SparkMarkdown {
                 root.Renderer.DrawLine(x0, y0, x1, y1, accent)
             } else if (this.Tool == "pen") {
                 for (var i = 2; i + 1 < this.stroke.Count; i = i + 2) {
-                    root.Renderer.DrawLine(this.stroke[i - 2]!int, this.stroke[i - 1]!int, this.stroke[i]!int, this.stroke[i + 1]!int, accent)
+                    root.Renderer.DrawLine((this.stroke[i - 2] ?? 0.0)!int, (this.stroke[i - 1] ?? 0.0)!int, (this.stroke[i] ?? 0.0)!int, (this.stroke[i + 1] ?? 0.0)!int, accent)
                 }
             }
         }
@@ -1062,6 +1071,13 @@ namespace SparkMarkdown {
                     return
                 }
             }
+            // ... or in the Markdown file a container shows: that file is written (also when this document is read only - it is another file)
+            if (button == 1 && root.ClickCount < 2 && this.Tool == "select" && !this.Nested && this.OnWriteFile != undefined) {
+                if (this.TickFileAt(root, px, py)) {
+                    this.drag = ""
+                    return
+                }
+            }
             if (button != 1 || this.ReadOnly) {
                 // (View: a double click still opens)
                 if (button == 1 && root.ClickCount == 2) { this.OpenAt(root, px, py) }
@@ -1174,6 +1190,86 @@ namespace SparkMarkdown {
             return true
         }
 
+        /// The line (from 0) of the task whose box is at a point of the screen, in the Markdown file a container shows with `src=`; -1: none there.
+        public defined int FileTaskLineAt(UI.Root root, defined int px, defined int py) {
+            if (!this.layoutValid) { this.Layout(root) }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            if (box == undefined || box.C.Src() == undefined || box.Kind != "page") { return -1 }
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            // (the view DrawSource draws, where DrawPage puts it)
+            var view = this.Pages.ViewFor(root, box.Text, ((box.W - 16.0) * this.Zoom)!int, size, this.BasePath, this.PaperRgb(root), this.InkRgb(root))
+            if (view == undefined) { return -1 }
+            view.Ax = this.SX(box.X + 8.0)!int - 1
+            view.Ay = this.SY(box.Y + 18.0)!int - 1
+            var line = view.TaskAt(root, px, py)
+            if (line < 0) { return -1 }
+            var rows = Spark.Services.OverviewSource.LinesOf(box.Text)
+            if (line >= rows.Count || Spark.Services.OverviewSource.TaskMarkOf(rows[line]) == undefined) { return -1 }
+            return line
+        }
+
+        // A click on the box of a task of a todo list (any Markdown file) that a container shows with `src=`: the task moves on in that file - open, in
+        // progress, done, open again, as in the Todo window and in the text of a container. The file is read now (it may have changed since it was
+        // shown): only when the line is still the one that is shown, its mark changes and the file is written through OnWriteFile - the host, which
+        // lets an open document of the file follow and refuses while that document has unsaved changes. This document does not change; Undo
+        // takes the mark back in that file (OnFileTicked, SetFileRow). False: the click is on no such box.
+        bool TickFileAt(UI.Root root, defined int px, defined int py) {
+            var line = this.FileTaskLineAt(root, px, py)
+            if (line < 0) { return false }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            var name = IO.Path.GetFileName(box.Full)
+            var shown = Spark.Services.OverviewSource.LinesOf(box.Text)[line]
+            this.Select(box.C.Line, "container")
+            string text = undefined
+            try { text = IO.File.ReadAllText(box.Full) } catch (Exception e) { text = undefined }
+            var changed = text == undefined ? undefined : Spark.Services.OverviewSource.TickTask(text, line, shown)
+            var why = ""
+            if (changed == undefined) { why = I18n.Format("spark.markdown", "canvas.task.changed", "file", name) }
+            else {
+                var write = this.OnWriteFile
+                if (write == undefined) { return false }
+                why = write(box.Full, changed)
+                if (why == "") {
+                    this.FileTicks = this.FileTicks + 1
+                    var ticked = this.OnFileTicked
+                    if (ticked != undefined) { ticked(box.Full, line, shown, Spark.Services.OverviewSource.LinesOf(changed)[line]) }
+                }
+            }
+            if (why != "") {
+                var say = this.OnNotice
+                if (say != undefined) { say(why) }
+            }
+            // (the file is read again: the new mark, or what it holds now)
+            this.layoutValid = false
+            this.Invalidate()
+            return true
+        }
+
+        /// Undo and Redo of a tick in another file: the task whose line is `from` gets the line `to` - only when it is still recognisable in the file as it
+        /// is now (OverviewSource.ReplaceTask); everything else in the file stays. "" when it was written, "gone" when the task is not as it was left,
+        /// "refused" when the host did not write (a document of the file with unsaved changes, a fault of the disk). The status bar says the last two.
+        public string SetFileRow(string path, defined int line, string from, string to) {
+            var result = ""
+            var why = ""
+            string text = undefined
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) { text = undefined }
+            var changed = text == undefined ? undefined : Spark.Services.OverviewSource.ReplaceTask(text, line, from, to)
+            var write = this.OnWriteFile
+            if (changed == undefined) {
+                why = I18n.Format("spark.markdown", "canvas.task.gone", "file", IO.Path.GetFileName(path))
+                result = "gone"
+            } else if (write == undefined) { return "refused" }
+            else {
+                why = write(path, changed)
+                if (why != "") { result = "refused" }
+            }
+            var say = this.OnNotice
+            if (why != "" && say != undefined) { say(why) }
+            this.layoutValid = false
+            this.Invalidate()
+            return result
+        }
+
         // The numbers of the selection at the start of a drag.
         undefined RememberSelection() {
             var c = this.SelectedContainer()
@@ -1189,10 +1285,10 @@ namespace SparkMarkdown {
             var s = this.SelectedShape()
             if (s != undefined) {
                 var box = CanvasSurface.ShapeBox(s)
-                this.startX = box[0]
-                this.startY = box[1]
-                this.startW = box[2]
-                this.startH = box[3]
+                this.startX = box[0] ?? 0.0
+                this.startY = box[1] ?? 0.0
+                this.startW = box[2] ?? 0.0
+                this.startH = box[3] ?? 0.0
             }
         }
 
@@ -1798,6 +1894,17 @@ namespace SparkMarkdown {
         }
     }
 
+    /// A step of the surface: the text of the canvas to go back to, or a task ticked off in another file (`Path` not ""): its line there, as it was and as it
+    /// became.
+    class CanvasStep {
+        public string Text = ""
+        public string Path = ""
+        public defined int Line = 0
+        public string Before = ""
+        public string After = ""
+        construct(string text) { this.Text = text }
+    }
+
     /// What the Markdown editor has of the canvas: the surface (the view Surface, and beside the text in Split of a canvas), the tools of its tool bar, the steps of
     /// the surface to undo, and the question that makes a Markdown document a canvas (the first tool). The editor (markdown.fire) calls it in a few places.
     class CanvasPart {
@@ -1805,14 +1912,14 @@ namespace SparkMarkdown {
         public SparkMarkdown.CanvasSurface Surface
         // a document that was never saved and was made a canvas: it has no file to rename
         public bool Forced = false
-        public List<string> UndoStack
-        public List<string> RedoStack
+        public List<CanvasStep> UndoStack
+        public List<CanvasStep> RedoStack
         Spark.Toolbar bar
 
         construct(SparkMarkdown.MarkdownEditor editor, string text) {
             this.Editor = editor
-            this.UndoStack = new List<string>()
-            this.RedoStack = new List<string>()
+            this.UndoStack = new List<CanvasStep>(Owns.Values)
+            this.RedoStack = new List<CanvasStep>(Owns.Values)
             this.Surface = new SparkMarkdown.CanvasSurface()
             this.Surface.Visible = false
             this.Surface.ReadOnly = editor.Document.ReadOnly
@@ -1822,6 +1929,9 @@ namespace SparkMarkdown {
             this.Surface.Load(text)
             this.Surface.OnEdit = func (string before, string after) on this => { this.SurfaceEdited(before, after) }
             this.Surface.OnOpen = func (int line, string src) on this => { this.OpenAt(line, src) }
+            this.Surface.OnWriteFile = func (string path, string text) on this => { return this.Editor.Host.WriteFile(path, text) }
+            this.Surface.OnFileTicked = func (string path, int line, string before, string after) on this => { this.FileTicked(path, line, before, after) }
+            this.Surface.OnNotice = func (string text) on this => { this.Editor.Host.Status(text) }
             this.Surface.OnState = func () on this => { this.Sync() }
             this.Surface.OnField = func (SparkMarkdown.FormatCode field) on this => { this.FieldChanged(field) }
             this.Surface.FormatKey = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Editor.Format.Key(key, mod) }
@@ -1871,15 +1981,60 @@ namespace SparkMarkdown {
         }
 
         /// The tools of the canvas in the tool bar of the editor (after what the editor has).
+        // The symbols of the tools (path data in a box of 16; closed figures are filled, open ones drawn), in the order of ToolNames.
+        public static List<string> ToolIcons() {
+            return new List<string>([
+                "M 3 1 L 3 13 L 6 10 L 9 15 L 11 14 L 8 9 L 12 9 Z",
+                "M 1 2 L 15 2 L 15 14 L 1 14 L 1 2 M 1 6 L 15 6",
+                "M 2 3 L 14 3 L 14 13 L 2 13 L 2 3",
+                "M 8 2 L 12 3 L 15 6 L 15 10 L 12 13 L 8 14 L 4 13 L 1 10 L 1 6 L 4 3 L 8 2",
+                "M 2 14 L 13 3 M 7 3 L 13 3 L 13 9",
+                "M 1 12 L 4 5 L 7 11 L 10 4 L 13 10 L 15 7",
+                "M 3 3 L 13 3 M 8 3 L 8 14 M 6 14 L 10 14",
+                "M 1 2 L 6 2 L 6 7 L 1 7 L 1 2 M 10 9 L 15 9 L 15 14 L 10 14 L 10 9 M 6 5 L 12 5 L 12 9"])
+        }
+
+        // The symbol of Color: the outline of a rectangle (drawn in the chosen colour); of Fill: a filled rectangle (in the chosen filling).
+        public static string ColorIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 L 2 3 M 3 4 L 13 4 L 13 12 L 3 12 L 3 4" }
+        public static string FillIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 Z" }
+
+        // "#rrggbb" as a number; -1 for "" (the default: the symbol in the colour of the text)
+        public static defined int Rgb(string color) {
+            if (color == undefined || color.Length != 7 || !color.StartsWith("#")) { return -1 }
+            var value = 0
+            for (var i = 1; i < 7; i = i + 1) {
+                var d = "0123456789ABCDEF".IndexOf(color.Substring(i, 1).ToUpper())
+                if (d < 0) { return -1 }
+                value = value * 16 + d
+            }
+            return value
+        }
+
         public undefined AddTools(Spark.Toolbar bar) {
             this.bar = bar
             bar.AddSeparator()
-            bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.text") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            // (spark.api 1.12) the tools as a row of symbols; in the small mode they stay in the title bar, at the right
+            var tool = bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.text") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            foreach (icon in SparkMarkdown.CanvasPart.ToolIcons()) { tool.ChoiceIcons.Add(icon) }
             bar.AddCommand("canvas.embed", SparkMarkdown.CanvasPart.T("canvas.embed"), "File", SparkMarkdown.CanvasPart.T("canvas.embed.tip"), func () on this => { this.ChooseTool("embed") })
-            bar.AddSelector("canvas.color", SparkMarkdown.CanvasPart.T("canvas.color.tip"), SparkMarkdown.CanvasPart.ColorList("color"), 0, func (int i) on this => { this.Surface.SetInk(SparkMarkdown.CanvasPart.Colors()[i]) })
-            bar.AddSelector("canvas.fill", SparkMarkdown.CanvasPart.T("canvas.fill.tip"), SparkMarkdown.CanvasPart.ColorList("fill"), 0, func (int i) on this => { this.Surface.SetFillColor(SparkMarkdown.CanvasPart.Colors()[i]) })
-            bar.AddCommand("canvas.delete", SparkMarkdown.CanvasPart.T("canvas.delete"), "Delete", SparkMarkdown.CanvasPart.T("canvas.delete.tip"), func () on this => { this.Surface.DeleteSelection() })
             bar.AddCommand("canvas.fit", SparkMarkdown.CanvasPart.T("canvas.fit"), "Fit", SparkMarkdown.CanvasPart.T("canvas.fit.tip"), func () on this => { this.Surface.Fit() })
+            // what one edits with - the colour, the filling, Delete - is in the strip of the editor in the small mode (with the format tools)
+            var sep = bar.Items.Count
+            bar.AddSeparator()
+            var color = bar.AddSelector("canvas.color", SparkMarkdown.CanvasPart.T("canvas.color.tip"), SparkMarkdown.CanvasPart.ColorList("color"), 0, func (int i) on this => {
+                this.Surface.SetInk(SparkMarkdown.CanvasPart.Colors()[i])
+                this.Sync()
+            })
+            var fill = bar.AddSelector("canvas.fill", SparkMarkdown.CanvasPart.T("canvas.fill.tip"), SparkMarkdown.CanvasPart.ColorList("fill"), 0, func (int i) on this => {
+                this.Surface.SetFillColor(SparkMarkdown.CanvasPart.Colors()[i])
+                this.Sync()
+            })
+            color.Icon = SparkMarkdown.CanvasPart.ColorIcon()
+            color.IconOnly = true
+            fill.Icon = SparkMarkdown.CanvasPart.FillIcon()
+            fill.IconOnly = true
+            bar.AddCommand("canvas.delete", SparkMarkdown.CanvasPart.T("canvas.delete"), "Delete", SparkMarkdown.CanvasPart.T("canvas.delete.tip"), func () on this => { this.Surface.DeleteSelection() })
+            for (var i = sep; i < bar.Items.Count; i = i + 1) { bar.Items[i].Place = "editor" }
         }
 
         /// The view `mode` of the editor (0 text, 1 text and preview, 2 preview, 3 surface): which of the surface and the preview shows. For a canvas the surface
@@ -1917,6 +2072,11 @@ namespace SparkMarkdown {
             tool.Enabled = editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)
             this.bar.SetEnabled("canvas.delete", editable && this.Surface.HasSelection())
             this.bar.SetEnabled("canvas.fit", this.Surface.Visible)
+            // the symbols of Color and Fill show the colours that are chosen
+            var color = this.bar.Find("canvas.color")
+            var fill = this.bar.Find("canvas.fill")
+            color.IconColor = color.Selected < 0 ? -1 : SparkMarkdown.CanvasPart.Rgb(SparkMarkdown.CanvasPart.Colors()[color.Selected])
+            fill.IconColor = fill.Selected < 0 ? -1 : SparkMarkdown.CanvasPart.Rgb(SparkMarkdown.CanvasPart.Colors()[fill.Selected])
             var at = SparkMarkdown.CanvasPart.ToolNames().IndexOf(this.Surface.Tool)
             if (at >= 0 && tool.Selected != at) { tool.Selected = at }
             this.bar.Changed()
@@ -1989,17 +2149,49 @@ namespace SparkMarkdown {
 
         /// The text changed (typed in the code editor, read from the disk): the surface reads it again, its own steps start anew.
         public undefined TextChanged(string text) {
-            this.UndoStack = new List<string>()
-            this.RedoStack = new List<string>()
+            this.UndoStack.Clear()
+            this.RedoStack.Clear()
             this.Surface.Load(text)
             this.Sync()
         }
 
         // The surface changed the text: one step.
         undefined SurfaceEdited(string before, string after) {
-            this.UndoStack.Add(before)
-            this.RedoStack = new List<string>()
+            this.UndoStack.Add(new CanvasStep(before))
+            this.RedoStack.Clear()
             this.SetText(after)
+            this.Editor.Document.MarkChanged()
+            this.Sync()
+        }
+
+        // A task of another file was ticked off: one step, too - the text of the canvas stays, so the document has no change to save.
+        undefined FileTicked(string path, defined int line, string before, string after) {
+            var step = new CanvasStep("")
+            step.Path = path
+            step.Line = line
+            step.Before = before
+            step.After = after
+            this.UndoStack.Add(take step)
+            this.RedoStack.Clear()
+            this.Sync()
+        }
+
+        // The last step of `from` goes to `to`, turned round. A tick in another file whose task is not as it was left can never be taken back: its step is
+        // dropped; one the host refuses (unsaved changes in a document of the file) stays for the next try.
+        undefined Move(List<CanvasStep> from, List<CanvasStep> to, bool undo) {
+            if (from.Count == 0) { return }
+            var step = from[from.Count - 1]
+            if (step.Path != "") {
+                var r = this.Surface.SetFileRow(step.Path, step.Line, undo ? step.After : step.Before, undo ? step.Before : step.After)
+                if (r == "") { to.Add(from.TakeAt(from.Count - 1)) }
+                else if (r == "gone") { from.RemoveAt(from.Count - 1) }
+                this.Sync()
+                return
+            }
+            var text = step.Text
+            from.RemoveAt(from.Count - 1)
+            to.Add(new CanvasStep(this.Editor.Code.Text))
+            this.SetText(text)
             this.Editor.Document.MarkChanged()
             this.Sync()
         }
@@ -2029,24 +2221,8 @@ namespace SparkMarkdown {
         public bool CanUndo { get { return this.UndoStack.Count > 0 } }
         public bool CanRedo { get { return this.RedoStack.Count > 0 } }
 
-        public undefined Undo() {
-            if (this.UndoStack.Count == 0) { return }
-            this.RedoStack.Add(this.Editor.Code.Text)
-            var text = this.UndoStack[this.UndoStack.Count - 1]
-            this.UndoStack.RemoveAt(this.UndoStack.Count - 1)
-            this.SetText(text)
-            this.Editor.Document.MarkChanged()
-            this.Sync()
-        }
+        public undefined Undo() { this.Move(this.UndoStack, this.RedoStack, true) }
 
-        public undefined Redo() {
-            if (this.RedoStack.Count == 0) { return }
-            this.UndoStack.Add(this.Editor.Code.Text)
-            var text = this.RedoStack[this.RedoStack.Count - 1]
-            this.RedoStack.RemoveAt(this.RedoStack.Count - 1)
-            this.SetText(text)
-            this.Editor.Document.MarkChanged()
-            this.Sync()
-        }
+        public undefined Redo() { this.Move(this.RedoStack, this.UndoStack, false) }
     }
 }

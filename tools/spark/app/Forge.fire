@@ -48,7 +48,7 @@ namespace SparkApp {
             return this.calls[this.calls.Count - 1]
         }
 
-        public defined int Serve(string method, string paramsJson, lambda<string, string> reply) {
+        public defined int Serve(string method, string paramsJson, undefined lambda<string, string> reply) {
             var services = this.bench.Services
             services.EnsureServe()
             var c = this.Call(reply)
@@ -59,7 +59,7 @@ namespace SparkApp {
             return id
         }
 
-        public defined int Generate(string path, string text, lambda<string, string> reply) {
+        public defined int Generate(string path, string text, undefined lambda<string, string> reply) {
             var w = new Spark.Services.JsonWriter()
             w.BeginObject().Name("path").String(path)
             if (text != undefined) { w.Name("text").String(text) }
@@ -67,7 +67,7 @@ namespace SparkApp {
             return this.Serve("generate", w.ToString(), reply)
         }
 
-        public defined int Run(string arguments[], lambda<string> line, lambda<int> done) {
+        public defined int Run(string arguments[], any lambda<string> line, undefined lambda<int> done) {
             var id = this.next
             this.next = this.next + 1
             var list = new List<string>()
@@ -81,7 +81,7 @@ namespace SparkApp {
             return id
         }
 
-        public defined int RunWith(string arguments[], Dictionary<string, string> variables, lambda<string> line, lambda<int> done) {
+        public defined int RunWith(string arguments[], Dictionary<string, string> variables, any lambda<string> line, undefined lambda<int> done) {
             var id = this.next
             this.next = this.next + 1
             var list = new List<string>()
@@ -96,7 +96,7 @@ namespace SparkApp {
             return id
         }
 
-        public defined int Plan(string path, lambda<string, string> reply) {
+        public defined int Plan(string path, undefined lambda<string, string> reply) {
             var id = this.next
             this.next = this.next + 1
             var forge = this.bench.Services.ForgePath

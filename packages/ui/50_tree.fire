@@ -100,14 +100,14 @@ namespace UI {
         // Single (the default: `selected` is the one selected node) or Multiple (see above)
         public UI.SelectionMode SelectionMode = UI.SelectionMode.Single
         // The selection changed: another set of nodes or another current node (OnSelect: only another current node, as always)
-        public lambda OnSelectionChanged
+        public undefined lambda OnSelectionChanged
         // OnNodeDragStart(nodes): a drag starts on a node - `nodes` are the selected nodes when the pressed one is among them, else only it; gives the
         // UI.DragData (undefined: no drag). OnNodeDragOver(node, data) says what a drop on the node (undefined: next to the rows) would do (UI.DropEffect;
         // undefined: Copy), OnNodeDrop(node, data) takes the drop. While the pointer is over a node that a drop would take, its row is framed (`dropNode`).
         // Ctrl during the drag: `UI.Keyboard.Shortcut(root.modifiers)`. The generic OnDragStart/OnDragOver/OnDrop of Element work too (with NodeAt).
-        public lambda<List<UI.TreeNode>> OnNodeDragStart
-        public lambda<UI.TreeNode, UI.DragData> OnNodeDragOver
-        public lambda<UI.TreeNode, UI.DragData> OnNodeDrop
+        public any lambda<List<UI.TreeNode>> OnNodeDragStart
+        public any lambda<UI.TreeNode, UI.DragData> OnNodeDragOver
+        public any lambda<UI.TreeNode, UI.DragData> OnNodeDrop
         [NoMarkup]
         public TreeNode DropNode
         // While a drag is over the tree: DragAutoScroll scrolls it when the pointer is near the top or bottom edge (faster the closer to the edge, also while
@@ -130,11 +130,11 @@ namespace UI {
         defined int rowHeight = -1
         [NoMarkup]
         public Scroller Scroller
-        public lambda OnSelect
-        public lambda OnActivate
+        public undefined lambda OnSelect
+        public undefined lambda OnActivate
         // OnContextMenu(node, holder): a right click on a row (or next to the rows: node undefined) - the node is selected first, the program adds the
         // rows of the menu to `holder` (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the tree has no menu of its own.
-        public lambda<UI.TreeNode, UI.MenuItem> OnContextMenu
+        public undefined lambda<UI.TreeNode, UI.MenuItem> OnContextMenu
         bool changed = false
         bool activated = false
         // the node of the last click on a row: a double click on the same one (Root.clickCount) activates it

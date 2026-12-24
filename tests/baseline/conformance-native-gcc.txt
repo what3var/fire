@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - typing phase 4 (run-time gaps R1, R4, R6, element stores, lambda signatures), Dec 21: native/0, 1, 2, 3, 50-56 re-run with a fresh dist (582 cases); native/4 not re-run under the load of the machine - its lines are those of the run before (typing phase 3)
-# command: forge conformance native/<prefix> --engine native --toolchain gcc --list -j 3
+# run: conformance, native, gcc: the group native as native programs (release) - the rest of the typing work (inferred array and lambda type arguments, references on arrays and strings), Dec 24
+# command: forge conformance native --engine native --toolchain gcc --list -j 2 (in two parts: native/42-49 native/5, native/0-3 native/40 native/41)
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 745 right, 3 skip
+# counts: 814 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -750,3 +750,72 @@ native/5622-a-lambda-from-any-must-take-the-parameter-types [native] right
 native/5623-the-call-checks-the-result-of-a-lambda [native] right
 native/5624-json-into-a-typed-target-is-checked [native] right
 native/5625-class-takes-an-array-in-overloading [native] right
+native/5640-a-typed-lambda-from-any-into-lambda-any-throws [native] right
+native/5641-a-unit-cast-across-dimensions-from-any-converts [native] right
+native/5642-an-assignment-of-a-lambda-from-any-checks-it [native] right
+native/5643-lambda-t-checks-the-type-argument [native] right
+native/5644-a-lambda-cast-test-and-return-check-the-signature [native] right
+native/5645-a-lambda-cast-with-its-return-type [native] right
+native/5646-a-lambda-into-a-type-parameter-or-base-is-checked [native] right
+native/5647-a-lambda-that-gives-a-value-fits-an-undefined-lambda-the-value-is-discarded [native] right
+native/5648-generic-x-an-object-of-a-generic-class-with-whatever-type-arguments [native] right
+native/5649-class-extends-list-t-the-extension-names-the-type-parameters [native] right
+native/5650-class-extends-t-binds-the-element-type-at-run-time [native] right
+native/5651-linq-the-methods-of-arrays-know-the-element-type [native] right
+native/5652-arrays-of-arrays-carry-their-element-type-at-run-time [native] right
+native/5653-class-extends-t-on-a-grid-t-is-the-type-of-the-inner-arrays [native] right
+native/5654-list-any-takes-only-a-list-any-at-run-time [native] right
+native/5655-lambda-types-whose-result-is-a-whole-type [native] right
+native/5656-linq-ordering-as-in-c-sharp-thenby-deferred-ordered-type [native] right
+native/5657-overloads-by-the-element-type-of-an-array-and-buffers [native] right
+native/5658-overloads-by-type-arguments-generic-and-type-parameters [native] right
+native/5659-overloads-by-the-signature-of-a-lambda-type [native] right
+native/5660-overloads-by-the-unit-of-a-parameter [native] right
+native/5661-an-array-without-an-element-type-fits-only-an-any-array-overload [native] right
+native/5662-constructors-operators-extensions-and-derived-classes-overload-by-the-full-type [native] right
+native/5663-overloads-by-the-full-type-in-strict-mode [native] right
+native/5670-linq-a-query-keeps-the-temporaries-it-was-handed [native] right
+native/5671-a-method-reference-chooses-the-overload-whose-lambda-type-it-fits [native] right
+native/5672-a-lambda-carries-its-parameter-and-result-types-at-run-time [native] right
+native/5673-constructors-overloaded-by-the-signature-of-a-lambda-type [native] right
+native/5674-arrays-of-units-lambda-types-generic-objects-and-class-choose-an-overload [native] right
+native/5675-an-array-of-any-is-an-array-without-an-element-type-and-no-other [native] right
+native/5676-a-sink-of-any-goes-where-a-sink-of-int-is-declared-by-the-declared-variance [native] right
+native/5677-generic-list-as-a-type-argument-is-compared-at-every-depth [native] right
+native/5678-a-literal-for-an-array-of-string-holds-strings-the-copy-cast-converts [native] right
+native/5679-a-var-literal-is-a-defined-array-of-the-type-its-values-give [native] right
+native/5680-a-defined-array-and-a-plain-declaration-nothing-changes-for-who-holds-it [native] right
+native/5681-is-temporary-is-local-is-global-and-try-taketo-takes-a-temporary [native] right
+native/5682-the-width-of-a-number-in-a-type-argument-is-known-at-run-time [native] right
+native/5683-where-conditions-are-whole-types [native] right
+native/5684-the-arrays-of-a-generic-type-argument-made-in-a-generic-class [native] right
+native/5685-sum-of-narrow-integers-computes-in-int-and-is-an-int [native] right
+native/5686-sum-and-average-of-numbers-with-a-unit-have-the-unit [native] right
+native/5687-a-condition-that-names-a-type-parameter-not-known-at-the-call [native] right
+native/5688-a-condition-generic-ienumerable-takes-arrays-buffers-and-strings [native] right
+native/5689-a-method-asks-something-of-the-type-parameter-of-its-class [native] right
+native/5690-the-conditions-of-a-type-parameter-are-checked-at-the-call [native] right
+native/5691-a-call-through-any-names-fewer-type-arguments [native] right
+native/5692-the-width-and-the-unit-of-an-array-inside-a-type-argument [native] right
+native/5693-what-goes-into-an-array-or-a-ref-parameter-of-a-type-parameter [native] right
+native/5694-class-extends-ienumerable [native] right
+native/5695-class-extends-an-interface-of-the-program [native] right
+native/5696-conditions-of-an-extension-of-an-interface [native] right
+native/5697-linq-on-every-sequence [native] right
+native/5698-sum-and-average-ask-for-numbers [native] right
+native/5699-the-type-arguments-a-call-infers-enums-and-generic-classes [native] right
+native/5700-data-the-key-of-a-group-has-its-type [native] right
+native/5701-a-static-method-through-any [native] right
+native/5702-an-untyped-array-into-a-narrower-element-type [native] right
+native/5703-a-ref-parameter-through-any-is-checked [native] right
+native/5704-a-method-reference-on-an-interface-with-an-array [native] right
+native/5705-a-list-of-defined-int [native] right
+native/5706-defined-type-arguments-composed [native] right
+native/5707-json-with-defined-type-arguments [native] right
+native/5708-what-comes-out-of-a-defined-list [native] right
+native/5709-a-place-outside-a-defined-list-into-defined [native] right
+native/5710-undefined-in-front-of-a-type-parameter [native] right
+native/5711-the-examples-of-defined-type-arguments [native] right
+native/5712-defined-type-arguments-in-the-collections [native] right
+native/5713-an-inferred-type-argument-that-is-an-array-or-a-lambda-type [native] right
+native/5714-method-references-on-arrays-and-strings [native] right

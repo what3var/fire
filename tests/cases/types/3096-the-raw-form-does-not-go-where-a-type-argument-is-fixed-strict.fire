@@ -3,7 +3,7 @@
 class H {
     public static int Count(List<int> l) { return l.Count }
 }
-List<int> a = new List()
-print(H.Count(new List()))
+List<int> a = new List<any>()
+print(H.Count(new List<any>()))
 //# types: strict
 //# name: types: the raw form does not go where a type argument is fixed (strict) - the same errors as in lax mode

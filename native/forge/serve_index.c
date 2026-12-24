@@ -1,4 +1,4 @@
-/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): src/fire.Editor/Language/ScriptSymbolIndex.cs and
+/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/ScriptSymbolIndex.cs and
  * ScriptSymbolIndex.Types.cs (commit 1c549476), method for method (L3). Token based on the real lexer, not the parser (which fails exactly where the user
  * types); the type derivation of expressions for the completion. Differences to the C#: the caches of the preludes, the imports and the other files of
  * the project hang on SvLang (the server), not on statics; a class that another index shares and that this index completes (a `class extends X`
@@ -32,6 +32,7 @@ typedef struct SvMember {
     const char* owner;
     SvIndex* source;
     int bodyStart, bodyEnd;
+    bool extension;            /* a member of a `class extends` (one of `class extends IFoo<T>`: a class that implements IFoo has it, it does not implement it) */
 } SvMember;
 
 typedef struct SvRange { int start, end; } SvRange;
@@ -468,6 +469,8 @@ static int svHarvestClassExtension(SvIndex* x, int i) {
     target = SVT(x, i)->lexeme;
     i++;
     while (i + 1 < x->ntok && SVTY(x, i) == TT_Dot && SVTY(x, i + 1) == TT_Identifier) { target = fcFmt(x->c, "%s.%s", target, SVT(x, i + 1)->lexeme); i += 2; }
+    if (i + 2 < x->ntok && SVTY(x, i) == TT_LBracket && SVTY(x, i + 1) == TT_RBracket) { target = "$array"; i += 2; }   /* (`class extends T[]`) */
+    else if (i < x->ntok && SVTY(x, i) == TT_Lt) i = svSkipAngleBrackets(x, i);                                         /* (`class extends List<T>`, `IEnumerable<T>`) */
     if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
     p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = target; p->context = svCurrentContext(x); p->bodyStart = i;
     fcListAdd(x->c, x->pending, p);
@@ -529,6 +532,8 @@ static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName,
     const char* baseName;
     *typeName = NULL;
     *isArray = false;
+    if (j + 2 < end && SVTY(x, j) == TT_Undefined && !SVT(x, j + 1)->newlineBefore && !(SVTY(x, j + 1) == TT_Identifier && svLex(x, j + 1, "lambda")))
+        return svReadTypeThenName(x, j + 1, end, typeName, isArray);   /* (`undefined T TryReceive()`; `undefined Name(...)` has no type: -1) */
     if (j + 1 < end && SVTY(x, j) == TT_Identifier && svLex(x, j, "defined") && (svIsTypeKeyword(SVTY(x, j + 1)) || SVTY(x, j + 1) == TT_Identifier) && !SVT(x, j + 1)->newlineBefore) j++;
     if (j >= end) return -1;
     if (svIsTypeKeyword(SVTY(x, j))) {
@@ -800,10 +805,17 @@ static void svHarvest(SvIndex* x) {
         SvPending* e = (SvPending*)x->pending->items[p];
         const char* key = svResolveClassKey(x, e->target, e->context, true);
         SvClass* info;
+        int first;
+        bool wasInterface;
         if (!key) key = e->target;
         info = svClassGet(x, key);
         if (!info) { info = svClassNew(x, key, 0); fcDictPut(&x->classes, key, info); }
+        first = info->members->count;
+        wasInterface = info->isInterface;
+        info->isInterface = false;   /* (a method without a modifier is private there, as in a class) */
         svHarvestMembersBody(x, e->bodyStart, info);
+        info->isInterface = wasInterface;
+        for (; first < info->members->count; first++) ((SvMember*)info->members->items[first])->extension = true;
     }
     x->pending->count = 0;
 }
@@ -952,6 +964,11 @@ static void svForgetImports(SvLang* S) {
 
 static void svCloneClassIfShared(SvIndex* x, SvClass** slot);
 
+static bool svHasMember(const SvClass* k, const void* m) {
+    int i;
+    for (i = 0; i < k->members->count; i++) if (k->members->items[i] == m) return true;
+    return false;
+}
 static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
     FC_DICT_EACH(&prelude->classes, e) {
         SvClass* pc = (SvClass*)e->value;
@@ -961,13 +978,20 @@ static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
         if (slot) {
             SvClass* existing = (SvClass*)*slot;
             int i;
-            if (existing->declLine != 0) continue;
+            if (existing == pc || (existing->declLine != 0 && pc->declLine != 0)) continue;
+            if (pc->declLine == 0) {   /* (the other index only extends the class - linq `class extends IEnumerable<T>`: its methods join the ones here) */
+                for (i = 0; i < pc->members->count && svHasMember(existing, pc->members->items[i]); i++) { }
+                if (i == pc->members->count) continue;
+            }
             svCloneClassIfShared(x, (SvClass**)slot);
             existing = (SvClass*)*slot;
-            existing->declLine = pc->declLine;
-            existing->preludeName = pc->preludeName;
-            if (existing->baseNames->count == 0 && pc->baseNames->count > 0) fcListAdd(x->c, existing->baseNames, pc->baseNames->items[0]);
-            for (i = 0; i < pc->members->count; i++) fcListAdd(x->c, existing->members, pc->members->items[i]);
+            if (pc->declLine != 0) {
+                existing->declLine = pc->declLine;
+                existing->preludeName = pc->preludeName;
+                existing->isInterface = pc->isInterface;
+                if (existing->baseNames->count == 0) for (i = 0; i < pc->baseNames->count; i++) fcListAdd(x->c, existing->baseNames, pc->baseNames->items[i]);
+            }
+            for (i = 0; i < pc->members->count; i++) if (!svHasMember(existing, pc->members->items[i])) fcListAdd(x->c, existing->members, pc->members->items[i]);
         } else fcDictPut(&x->classes, e->key, pc);
     }
     FC_DICT_EACH(&prelude->namespaces, e) fcSetAdd(&x->namespaces, e->key);

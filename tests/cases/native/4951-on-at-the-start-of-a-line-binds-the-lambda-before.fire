@@ -18,7 +18,7 @@ f()
 var k = (() => Name + "?")
     on dog
 print(k())
-class Runner { public static undefined Call(lambda l) { l() } }
+class Runner { public static undefined Call(any lambda l) { l() } }
 Runner.Call(func () => { print("in " + Name) }
     on cat)
 var bound = f on cat

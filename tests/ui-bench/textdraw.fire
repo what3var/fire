@@ -19,7 +19,7 @@ class TextBench {
         var fb = new Framebuffer(900, 900)
         var r = new Renderer(fb)
         var ink = new SolidBrush(0xFF202020)
-        var lines = new List()
+        var lines = new List<any>()
         for (var i = 0; i < 50; i++) { lines.Add(TextBench.Line(i)) }
         var lh = r.TextHeight(font, 13)
         // warm the caches

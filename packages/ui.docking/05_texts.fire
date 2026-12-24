@@ -26,7 +26,7 @@ namespace UI.Docking {
         }
 
         // A row of a menu whose header follows the culture (I18n.Bind).
-        public static UI.MenuItem Row(string key, any onClick) {
+        public static UI.MenuItem Row(string key, undefined lambda onClick) {
             UI.Docking.Texts.Ensure()
             var row = new UI.MenuItem("", take onClick)
             I18n.Bind(row, "Header", "ui.docking", key)

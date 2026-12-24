@@ -7,10 +7,10 @@ class K {
     public static any Ints(int n) { return new int[n] }
     public static any Wide(int n) { int[8] a[n]; return a }
     public static undefined Take(int[8] a[]) { print("took " + a.length) }
-    public static undefined Try(lambda f) { try { f(); print("ok") } catch (ArgumentException e) { print(e.Message) } }
+    public static undefined Try(any lambda f) { try { f(); print("ok") } catch (ArgumentException e) { print(e.Message) } }
 }
 // a literal is typed by the declaration that takes it
-int[8] small[] = [300, 2]
+int[8] small[] = [300$int[8], 2]
 float:m lens[] = [1m, 2m]
 float wide[] = [1, 2.5]
 print(small[0] + " " + lens[0] + " " + wide[0])

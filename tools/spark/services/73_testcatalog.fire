@@ -179,7 +179,7 @@ namespace Spark.Services {
         ServeClient serve
         public TestCatalog Catalog
         /// Called when the last answer of a Discover or DiscoverFile came.
-        public lambda OnChanged
+        public undefined lambda OnChanged
         /// The text of an open, unsaved document (undefined: read the file).
         public string lambda<string> TextOf
         defined int generation = 0

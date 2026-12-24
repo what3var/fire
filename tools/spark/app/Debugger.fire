@@ -513,11 +513,12 @@ namespace SparkApp {
                 if (old.Count == lines.Count) {
                     for (var i = 0; i < lines.Count; i = i + 1) {
                         var b = old[i].Copy()
-                        b.Line = lines[i]
+                        b.Line = lines[i] ?? 0
                         kept.Add(take b)
                     }
                 } else {
                     foreach (l in lines) {
+                        if (l == undefined) continue
                         Spark.Services.DebugBreakpoint found = undefined
                         foreach (o in old) { if (o.Line == l) { found = o } }
                         kept.Add(found != undefined ? found.Copy() : new Spark.Services.DebugBreakpoint(l))
@@ -945,7 +946,7 @@ namespace SparkApp {
         // A row of the Threads panel: the panels show that thread.
         public undefined ThreadChosen(defined int index) {
             if (index < 0 || index >= this.ThreadIds.Count) { return }
-            defined int id = this.ThreadIds[index]
+            defined int id = this.ThreadIds[index] ?? 0
             this.Current = id
             this.Frame = 0
             var t = this.Run.Client.Thread(id)
@@ -984,9 +985,9 @@ namespace SparkApp {
             this.bench.callStack.Refresh()
             if (index == 0) {
                 this.ClearFrameMark()
-                if (this.StackFiles[0] != "") { this.bench.OpenPath(this.StackFiles[0], this.StackLines[0], 1) }
+                if (this.StackFiles[0] != "") { this.bench.OpenPath(this.StackFiles[0], this.StackLines[0] ?? 0, 1) }
             } else {
-                this.MarkFrame(this.StackFiles[index], this.StackLines[index])
+                this.MarkFrame(this.StackFiles[index], this.StackLines[index] ?? 0)
             }
             this.RefreshScope()
         }
@@ -1053,7 +1054,7 @@ namespace SparkApp {
             this.PollTree(this.bench.watchTree.Nodes, false)
         }
 
-        undefined PollTree(List nodes, bool remember) {
+        undefined PollTree(generic List nodes, bool remember) {
             foreach (x in nodes) {
                 UI.TreeNode n = x!UI.TreeNode
                 var key = SparkApp.Debugger.KeyOf(n)

@@ -1,4 +1,4 @@
-/* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): src/fire.Project/ProjectFiles.cs (PatternToRegex,
+/* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): the former src/fire.Project/ProjectFiles.cs (PatternToRegex,
  * Walk, Resolve, Folders, ContentFiles, Expand, Relative - not HiddenEntries, which only the explorer of spark shows), ProjectFolders.cs (ProjectFolderMap
  * with StateOf, Normalize, Matching, Scan; GitIgnore - not GitignoreSync and ProjectFolderEdits, which change files) and Notes.cs (ProjectNotes.Folder).
  * The regular expressions that a pattern becomes (`*` -> [^/]*, `**` -> .*, `**` / -> (?:.* /)?, `?` -> [^/], `{a,b}` -> (?:a|b), the sets of a .gitignore)

@@ -39,6 +39,8 @@ class SparkShots {
         w.AskFirstStart = false
         // (the user's console programs write into the Output panel: no console window or terminal pops up in the tests, on any system)
         w.Runner.ConsoleWindows = false
+        // (a test does other things between two cycles: the warning about a window that did not run belongs in no picture of the Output panel)
+        Spark.Services.SparkTrace.BlockedWarning = 1000000000
         var root = w.UIRoot
         root.Theme.Font = ""
         root.Theme.FontSize = 14
@@ -65,17 +67,21 @@ class SparkShots {
 
     public static undefined Check(SparkApp.MainWindow w, string name) {
         SparkShots.Settle(w)
-        var root = w.UIRoot
+        SparkShots.CheckPicture(w.UIRoot.Framebuffer, name)
+    }
+
+    // The same for any picture (the window of a dialog).
+    public static undefined CheckPicture(Framebuffer picture, string name) {
         var folder = SparkShots.Folder()
         var path = IO.Path.Combine(folder, name + ".png")
         if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
-            IO.File.WriteAllBytes(path, root.Framebuffer.ToPng())
+            IO.File.WriteAllBytes(path, picture.ToPng())
             print("wrote " + path)
             return
         }
         var want = Framebuffer.FromFile(path)
-        var fb = root.Framebuffer
+        var fb = picture
         Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
         Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
         var a = new Renderer(want)
@@ -761,11 +767,13 @@ class SparkTitleBarTests {
         Testing.Assert.IsFalse(wd.WindowHost.Window.CustomTitleBar)
         Testing.Assert.IsFalse(wd.WindowHost.Window.Frameless)
         Testing.Assert.AreEqual("Welcome", wd.WindowHost.Window.Title)
-        Testing.Assert.AreEqual(720, wd.WindowHost.Root.Width)
-        Testing.Assert.AreEqual(580, wd.WindowHost.Root.Height)
-        // the main window lies on Mica, the window of a dialog keeps acrylic
+        Testing.Assert.AreEqual(900, wd.WindowHost.Root.Width)
+        Testing.Assert.AreEqual(602, wd.WindowHost.Root.Height)
+        // the main window lies on Mica, the welcome dialog too (its band shows it; opaque without a material)
         Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
-        Testing.Assert.AreEqual(Backdrop.Acrylic, wd.WindowHost.Root.WindowBackdrop)
+        Testing.Assert.AreEqual(Backdrop.Mica, wd.WindowHost.Root.WindowBackdrop)
+        wd.Tick()
+        Testing.Assert.AreEqual(wd.WindowHost.Root.BackdropShown(), wd.Band.Background == undefined)
         // (the band's colour taken right - 0xRRGGBB - for a dialog that keeps the bar)
         Testing.Assert.AreEqual(UI.Theme.FromRgb(0x332D39), UI.Theme.ColorOf(wd.TitleBar.Background, 0))
         // Escape in its window cancels it, the window closes and goes with the next cycle

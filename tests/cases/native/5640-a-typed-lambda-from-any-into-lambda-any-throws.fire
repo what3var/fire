@@ -1,0 +1,22 @@
+// DECISIONS Nachtrag 21.12.2026 (4), TYPING phase 4 R4: at run time a lambda going into 'lambda<any>' (from 'any', where the compiler cannot see it)
+// must take every value: a typed parameter is the ArgumentException; one without a type or 'any' passes. VM and native alike.
+class Animal { }
+class Tools {
+    public static any Run(any lambda<any> f, any v) { return f(v) }
+}
+any typed = (int x) => x * 2
+any loose = x => x
+any open = (any x) => x
+any animal = (Animal a) => "fed"
+any two = (string s, int n) => s
+try { any lambda<any> f = typed; print("no") } catch (ArgumentException e) { print(e.Message) }
+try { Tools.Run(animal, 1); print("no") } catch (ArgumentException e) { print(e.Message) }
+try { any lambda<string, any> t = two; print("no") } catch (ArgumentException e) { print(e.Message) }
+any lambda<any> g = loose
+print(g(3))
+any lambda<any> h = open
+print(h("o"))
+print(Tools.Run(loose, 7))
+int lambda<int> k = typed
+print(k(5))
+//# name: native: a typed lambda from any into 'lambda<any>' throws (DECISIONS 21.12.2026 (4))

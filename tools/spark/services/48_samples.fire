@@ -3,7 +3,7 @@
 
 // The sample projects that ship with fire (Help > Samples) without a user interface: where they are (`Samples/` next to forge or the program - `forge package-dist`
 // puts it there -, FIRE_SAMPLES, or samples/ of a checkout), what each is (title, description, category, the files to open: `sample.json`) and
-// how one becomes a copy in a folder of the user's choice. A port of SampleCatalog of the C# spark (src/fire.Project/SampleCatalog.cs); the folder is the same.
+// how one becomes a copy in a folder of the user's choice. A port of SampleCatalog of the C# spark (the former src/fire.Project/SampleCatalog.cs); the folder is the same.
 namespace Spark.Services {
     /// <summary>One sample project (a folder under `Samples/`): its title and description from `sample.json`, the project file, the files to open afterwards.</summary>
     class SampleInfo {

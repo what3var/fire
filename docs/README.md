@@ -110,8 +110,8 @@ What is planned, and what has been decided. Several pages are written in German.
 | [ROADMAP.md](ROADMAP.md) | the main roadmap: fire in fire, the language and the libraries |
 | [language/roadmap.md](language/roadmap.md) | what is planned for the language and its tools |
 | [DECISIONS.md](DECISIONS.md) | open and settled questions about the language and the runtime |
-| [ROADMAP_IDE.md](ROADMAP_IDE.md) | spark from C# to fire: phases, state and the open points |
-| [ROADMAP_C_PORT.md](ROADMAP_C_PORT.md) | the VM and the compiler from .NET to C |
+| [ROADMAP_IDE.md](ROADMAP_IDE.md) | spark from C# to fire: phases, state and the open points (done: the C# spark is removed) |
+| [ROADMAP_C_PORT.md](ROADMAP_C_PORT.md) | the VM and the compiler from .NET to C (done: nothing of .NET is left) |
 | [ROADMAP_FXML.md](ROADMAP_FXML.md) | the markup `.fxml` and its designer |
 | [ROADMAP_TASKS.md](ROADMAP_TASKS.md) | tasks, `await` and multicore |
 | [ROADMAP_DATA.md](ROADMAP_DATA.md) | databases and the ORM |

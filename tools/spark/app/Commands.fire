@@ -9,7 +9,8 @@ namespace SparkApp {
     // says so in the status bar (NotYet).
     class MainWindow : Workbench {
         
-        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex"
+        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex;*.firesln;*.fireproj"
+        private string filtersWorkspace = "Projects and solutions (*.firesln;*.fireproj)|*.firesln;*.fireproj"
         
         private string filtersCode = "fire (*.fire;*.fi;*.fxml)|*.fire;*.fi;*.fxml|fire Code (*.fire;*.fi)|*.fire;*.fi|fire UI Markup (*.fxml)|*.fxml"
         private string filtersMarkdown = "Markdown / Canvas (*.md;*.xmd)|*.md;*.xmd"
@@ -24,6 +25,7 @@ namespace SparkApp {
         private string allFileFilters {
             get {
                 return filtersAll + "|" +
+                        filtersWorkspace + "|" +
                         filtersCode + "|" +
                         filtersBiscuit + "|" +
                         filtersMarkdown + "|" +
@@ -56,7 +58,7 @@ namespace SparkApp {
         public override undefined OpenFile(any sender) {
             var paths = new List<string>()
             if (this.Answer is of string) { paths.Add(this.Answer) }
-            else if (this.Answer is of List) { foreach (p in this.Answer) { paths.Add(p) } }
+            else if (this.Answer is generic List) { foreach (p in this.Answer) { paths.Add(p) } }
             else {
                 var d = new Dialogs.OpenFileDialog()
                 d.MultiSelect = true
@@ -64,11 +66,23 @@ namespace SparkApp {
                 if (d.ShowDialog() == Dialogs.DialogResult.OK) { paths = copy d.FileNames }   // (the list of the dialog goes with the dialog: a copy of the caller's own)
             }
             var opened = 0
+            var projects = new List<string>()
             foreach (p in paths) {
                 string path = p
+                // (the small mode has no "Open Project or Solution": its Open takes a project or a solution, too - the full mode comes with it, as with
+                // File > Open Project or Solution; the full mode asks: the project, or the file as text - OpenProjectDialog)
+                if (this.Small && Workbench.IsWorkspaceFile(path)) {
+                    this.Explorer.Open(path)
+                    return
+                }
+                if (Workbench.IsWorkspaceFile(path) && IO.File.Exists(path)) {
+                    projects.Add(path)
+                    continue
+                }
                 if (this.OpenPath(path)) { opened = opened + 1 }
             }
             if (opened > 1) { this.Status(I18n.Format("spark", "status.openedMany", "count", opened)) }
+            if (projects.Count > 0) { this.AskOpenProject(projects) }
         }
 
         // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)
@@ -130,12 +144,20 @@ namespace SparkApp {
         }
         public override undefined ReloadProject(any sender) { this.Explorer.Refresh() }
 
-        // ---- the solution explorer ----
-        public override undefined ExplorerNewFile(any sender) { this.Explorer.NewFile() }
-        public override undefined ExplorerNewFolder(any sender) { this.Explorer.NewFolder() }
-        public override undefined ExplorerRename(any sender) { this.Explorer.Rename() }
-        public override undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
-        public override undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
+        // ---- the solution explorer (its tool bar is made by the code: Explorer.MakeTools) ----
+        public undefined ExplorerNewFile(any sender) { this.Explorer.NewFile() }
+        public undefined ExplorerNewFolder(any sender) { this.Explorer.NewFolder() }
+        public undefined ExplorerRename(any sender) { this.Explorer.Rename() }
+        public undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
+        public undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
+        public undefined ExplorerSync(any sender) { this.Explorer.SyncWithActiveDocument() }
+        public undefined ExplorerShowAll(any sender) { this.Explorer.SetShowAllFiles(!this.Explorer.ShowAllFiles) }
+        public undefined ExplorerCollapseAll(any sender) { this.Explorer.CollapseAll() }
+        public undefined ExplorerExpandAll(any sender) { this.Explorer.ExpandAll() }
+        public undefined ExplorerTrack(any sender) { this.Explorer.SetTrackActive(!this.Explorer.TrackActive) }
+        public undefined ExplorerProperties(any sender) { this.Explorer.Properties() }
+        public override undefined ExplorerFilterChanged(any sender) { this.Explorer.SetFilter(this.solutionFilter.Text) }
+        public override undefined ExplorerFilterEntered(any sender) { this.Explorer.FilterEntered() }
         public override undefined SolutionActivated(any sender) { this.Explorer.Activated() }
         public override undefined OutlineActivated(any sender) { this.OutlineChosen() }
         public override undefined Save(any sender) { this.SaveDocument(this.Active, false) }
@@ -173,9 +195,7 @@ namespace SparkApp {
         // spark started ends (docs/tools/spark.md "Process ownership"): what the user started with everything it started, and spark's own background
         // processes (forge serve, the plan, git, ...) without a question.
         public override undefined CloseRequested(any sender) {
-            foreach (d in this.Open) {
-                if (!this.MayClose(d)) { return }
-            }
+            if (!this.AskToClose(this.Open)) { return }
             if (!this.MayStopRunning()) { return }
             this.SaveLayoutIfChanged()
             this.Workspaces.Save(false)

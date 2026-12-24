@@ -1,0 +1,5 @@
+// 'List<int> b = new List()': TC045 names the missing type arguments - not TC001 for the raw form beside it
+List<int> b = new List()
+Dictionary<string, int> d = new Dictionary()
+print(b.Count)
+//# name: types: new without type arguments into a typed declaration is reported once (TC045)

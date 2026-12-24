@@ -3,7 +3,7 @@ An array of Dog cannot be stored where an array of Animal is declared.
 2
 An array of int is declared here, not String.
 An element of an array of int must be an int (or undefined), not Float.
-1
+An element of an array of string must be a string (or undefined), not Int - element 0 of the array; 'copy!string[] x' converts the elements to their text.
 1
 2
 0.01m

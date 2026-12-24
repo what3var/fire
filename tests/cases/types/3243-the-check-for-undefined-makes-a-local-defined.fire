@@ -1,0 +1,27 @@
+#strict
+// SPEC 8.10b: the check for undefined counts - 'if (n != undefined)', the early exit, '&&', '||', '?:', the value given in its place (strict: no TC022)
+class P { public int v; public P next }
+class A {
+  public static undefined D(defined int d) { print(d) }
+  public static undefined Obj(defined P p) { print("p") }
+  public static int F(int a[], int k) {
+    int n = a[k]
+    if (n == undefined) return -1
+    defined int d = n
+    var g = () => { A.D(taking n) }
+    g()
+    return d
+  }
+  public static undefined Loop(int a[]) {
+    foreach (var x in a) { if (x == undefined) continue; A.D(x) }
+    var m = a[0]
+    if (m == undefined) { m = 0 }
+    A.D(m)
+    for (var i = 0; i < a.length; i++) { var y = a[i]; if (y != undefined && y > 0) { y = y + 1; A.D(y); y++; A.D(y) } A.D(y != undefined ? y : 0) }
+    var z = a[0]
+    if (!(z == undefined || z == 0)) A.D(z)
+  }
+}
+A.F([1, undefined], 0)
+print(A.F([1, undefined], 1))
+A.Loop([1, 2, undefined])

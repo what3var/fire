@@ -48,9 +48,9 @@ namespace UI {
 
         /// <summary>Called with the view when the schematic was changed by the user (to save it), when the selection changes, and when an element should be
         /// edited (a double click; without OnEdit the view shows its own editor).</summary>
-        public lambda<UI.CircuitView> OnChange
-        public lambda<UI.CircuitView> OnSelect
-        public lambda<Circuits.Element> OnEdit
+        public undefined lambda<UI.CircuitView> OnChange
+        public undefined lambda<UI.CircuitView> OnSelect
+        public undefined lambda<Circuits.Element> OnEdit
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
         public string Status = ""
 
@@ -93,10 +93,10 @@ namespace UI {
         string gridKey = ""
         // the current through the wires (worked out per cycle) and the phases of the dots per element
         List<float> phases
-        List wireCurrents
+        List<any> wireCurrents
         defined int graphVersion = -1
-        List junctions
-        List openPins
+        List<any> junctions
+        List<any> openPins
         // the frame of the element being drawn: its first point (pixels) and the unit vectors along it and to its right (pixels per unit)
         defined float fx = 0.0
         defined float fy = 0.0
@@ -113,9 +113,9 @@ namespace UI {
             this.undo = new List<string>()
             this.redo = new List<string>()
             this.phases = new List<float>()
-            this.wireCurrents = new List()
-            this.junctions = new List()
-            this.openPins = new List()
+            this.wireCurrents = new List<any>()
+            this.junctions = new List<any>()
+            this.openPins = new List<any>()
             this.ghost = undefined
             this.pressedElement = undefined
             this.lastClickElement = undefined
@@ -501,7 +501,7 @@ namespace UI {
             if (this.ReadOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
-            var copies = new List()
+            var copies = new List<any>()
             foreach (e in this.selection) {
                 var props = ""
                 for (int i = 0; i < e.Keys.Count; i++) {
@@ -591,7 +591,7 @@ namespace UI {
         /// Each line: "index|kind|name|value|range", kind slider / switch / button / choice / logic; the value of a slider is the position 0..1.</summary>
         public List<string> Positions() {
             var lines = new List<string>()
-            var groups = new List()
+            var groups = new List<any>()
             var els = this.Schematic.Elements()
             for (int i = 0; i < els.Count; i++) {
                 Circuits.Element e = els[i]
@@ -1164,7 +1164,7 @@ namespace UI {
         }
 
         // what a scope measured: over time (and XY) the statistics, as a spectrum the strongest line as well
-        undefined ScopeInfo(Circuits.Element e, List lines) {
+        undefined ScopeInfo(Circuits.Element e, generic List lines) {
             var quantity = e.Get("quantity")
             var unit = "V"
             var label = "V(" + e.Get("probe") + ")"
@@ -1219,7 +1219,7 @@ namespace UI {
         }
 
         // the lines of Scope.Stats: [count, min, max, average, rms, frequency, duration]
-        undefined StatLines(float stats[], string unit, List lines) {
+        undefined StatLines(defined float stats[], string unit, generic List lines) {
             if (stats[0] < 1.0) { return }
             lines.Add("max = " + UI.CircuitView.Show(stats[2], unit) + "   min = " + UI.CircuitView.Show(stats[1], unit))
             lines.Add("p-p = " + UI.CircuitView.Show(stats[2] - stats[1], unit))
@@ -1303,8 +1303,8 @@ namespace UI {
                 if (d.Slot < 0) { continue }
                 var e = s.Find(d.Element)
                 if (e == undefined || d.Slot * 2 + 1 >= e.Pins.Count) { continue }
-                var px = this.SX(e.Pins[d.Slot * 2])
-                var py = this.SY(e.Pins[d.Slot * 2 + 1])
+                var px = this.SX(e.Pins[d.Slot * 2] ?? 0.0)
+                var py = this.SY(e.Pins[d.Slot * 2 + 1] ?? 0.0)
                 var r = UI.M.Max(3, this.Dp(Math.Round(this.Scale * 0.45)!int))
                 // (a color belongs to what it is given to: one for each)
                 this.brush.Color = UI.CircuitView.HexColor(d.Color)
@@ -1370,10 +1370,10 @@ namespace UI {
             var x1 = this.SX(UI.M.Max(e.X1, e.X2)) + this.Dp(4)
             var y1 = this.SY(UI.M.Max(e.Y1, e.Y2)) + this.Dp(4)
             for (int i = 0; i < e.Pins.Count / 2; i++) {
-                x0 = UI.M.Min(x0, this.SX(e.Pins[i * 2]) - this.Dp(4))
-                y0 = UI.M.Min(y0, this.SY(e.Pins[i * 2 + 1]) - this.Dp(4))
-                x1 = UI.M.Max(x1, this.SX(e.Pins[i * 2]) + this.Dp(4))
-                y1 = UI.M.Max(y1, this.SY(e.Pins[i * 2 + 1]) + this.Dp(4))
+                x0 = UI.M.Min(x0, this.SX(e.Pins[i * 2] ?? 0.0) - this.Dp(4))
+                y0 = UI.M.Min(y0, this.SY(e.Pins[i * 2 + 1] ?? 0.0) - this.Dp(4))
+                x1 = UI.M.Max(x1, this.SX(e.Pins[i * 2] ?? 0.0) + this.Dp(4))
+                y1 = UI.M.Max(y1, this.SY(e.Pins[i * 2 + 1] ?? 0.0) + this.Dp(4))
             }
             // and what was drawn of it (the body of a part is wider than its leads)
             var k = -1
@@ -1413,7 +1413,7 @@ namespace UI {
             } else if (t == "Resistor") {
                 this.Seg(root, 0.0, 0.0, m - 1.5, 0.0, c0)
                 this.Seg(root, m + 1.5, 0.0, L, 0.0, c1)
-                var pts = new float[16]
+                defined float pts[] = new float[16]
                 for (int i = 0; i < 8; i++) {
                     pts[i * 2] = m - 1.5 + i * 3.0 / 7
                     var z = 0.0
@@ -1871,8 +1871,8 @@ namespace UI {
         }
 
         // a point of the grid in the current frame: (s, t)
-        float[] Local(defined int gx, defined int gy) {
-            var r = new float[2]
+        defined float[] Local(defined int gx, defined int gy) {
+            defined float r[] = new float[2]
             float x = (this.Ax + this.OffsetX + gx * this.Scale) * this.dev - this.fx
             float y = (this.Ay + this.offsetY + gy * this.Scale) * this.dev - this.fy
             var k = this.Scale * this.Scale * this.dev * this.dev
@@ -1954,7 +1954,7 @@ namespace UI {
         // an OTA: a triangle with the inputs, the bias and Iabc pins and the output
         undefined DrawOta(Root root, Circuits.Element e) {
             var white = UI.Color.Rgb(220, 220, 220)
-            var ps = new float[10]
+            defined float ps[] = new float[10]
             for (int i = 0; i < 5; i++) {
                 var l = this.Local(e.PinX(i), e.PinY(i))
                 ps[i * 2] = l[0]
@@ -2841,9 +2841,9 @@ namespace UI {
             this.graphVersion = s.Version
             this.junctions.Clear()
             this.openPins.Clear()
-            var xs = new List()
-            var ys = new List()
-            var counts = new List()
+            var xs = new List<any>()
+            var ys = new List<any>()
+            var counts = new List<int>()
             foreach (e in s.Elements()) {
                 for (int i = 0; i < e.Pins.Count / 2; i++) {
                     any x = e.Pins[i * 2]
@@ -2954,16 +2954,16 @@ namespace UI {
         defined int wcPoints = 0
         List<int> wcPinStart = undefined
         List<int> wcPinPoint = undefined
-        List wcWa = undefined
-        List wcWb = undefined
-        List wcWi = undefined
+        generic List wcWa = undefined
+        generic List wcWb = undefined
+        generic List wcWi = undefined
 
-        undefined WireTopology(List els) {
+        undefined WireTopology(generic List els) {
             defined int sig = 0
             foreach (e in els) { sig = (sig * 31 + e.X1 * 7 + e.Y1 * 13 + e.X2 * 17 + e.Y2 * 19 + e.Pins.Count) % 1000000007 }
             if (sig == this.wcSignature && els.Count == this.wcCount && this.wcPinPoint != undefined) { return }
-            var xs = new List()
-            var ys = new List()
+            var xs = new List<any>()
+            var ys = new List<any>()
             this.wcPinStart = new List<int>()
             this.wcPinPoint = new List<int>()
             foreach (e in els) {
@@ -2971,9 +2971,9 @@ namespace UI {
                 for (int i = 0; i < e.Pins.Count / 2; i++) { this.wcPinPoint.Add(this.PointIndex(xs, ys, e.Pins[i * 2], e.Pins[i * 2 + 1])) }
             }
             this.wcPoints = xs.Count
-            this.wcWa = new List()
-            this.wcWb = new List()
-            this.wcWi = new List()
+            this.wcWa = new List<any>()
+            this.wcWb = new List<any>()
+            this.wcWi = new List<any>()
             var idx = 0
             foreach (e in els) {
                 if (e.Type == "Wire" && e.Pins.Count == 4) {
@@ -2988,9 +2988,9 @@ namespace UI {
             this.wcCount = els.Count
         }
 
-        List WireCurrents(List els) {
+        generic List WireCurrents(generic List els) {
             this.WireTopology(els)
-            var result = new List()
+            var result = new List<float>()
             // how much current the parts take out of each point (known), or whether a part with unknown currents is there
             var need = new float[this.wcPoints]
             var known = new bool[this.wcPoints]
@@ -3056,7 +3056,7 @@ namespace UI {
             return result
         }
 
-        defined int PointIndex(List xs, List ys, defined int x, defined int y) {
+        defined int PointIndex(generic List xs, generic List ys, defined int x, defined int y) {
             for (int k = 0; k < xs.Count; k++) {
                 if (xs[k] == x && ys[k] == y) { return k }
             }
@@ -3197,8 +3197,8 @@ namespace UI {
             foreach (e in this.Schematic.Elements()) {
                 for (int i = 0; i < e.Pins.Count / 2; i++) {
                     if (Math.Abs(ux - e.Pins[i * 2]) <= r && Math.Abs(uy - e.Pins[i * 2 + 1]) <= r) {
-                        this.downGX = e.Pins[i * 2]
-                        this.downGY = e.Pins[i * 2 + 1]
+                        this.downGX = e.Pins[i * 2] ?? 0
+                        this.downGY = e.Pins[i * 2 + 1] ?? 0
                         return true
                     }
                 }
@@ -3723,12 +3723,12 @@ namespace UI {
             var probe = e.Name
             if (pin >= 0) { probe = e.Name + "." + (pin + 1) }
             var x = UI.M.Min(e.X1, e.X2)
-            for (int i = 0; i < e.Pins.Count / 2; i++) { x = UI.M.Min(x, e.Pins[i * 2]) }
+            for (int i = 0; i < e.Pins.Count / 2; i++) { x = UI.M.Min(x, e.Pins[i * 2] ?? 0) }
             var bottom = UI.M.Max(e.Y1, e.Y2)
             foreach (o in s.Elements()) {
                 if (o.Type == "Scope") { continue }
                 bottom = UI.M.Max(bottom, UI.M.Max(o.Y1, o.Y2))
-                for (int i = 0; i < o.Pins.Count / 2; i++) { bottom = UI.M.Max(bottom, o.Pins[i * 2 + 1]) }
+                for (int i = 0; i < o.Pins.Count / 2; i++) { bottom = UI.M.Max(bottom, o.Pins[i * 2 + 1] ?? 0) }
             }
             x = this.Snap(x)
             var y = this.Snap(bottom + 4)
@@ -3782,15 +3782,15 @@ namespace UI {
     class CircuitElementEditor : Border {
         UI.CircuitView view
         Circuits.Element element
-        List keys
-        List fields
+        List<any> keys
+        List<any> fields
         UI.TextBox nameBox
 
         construct(UI.CircuitView view, Circuits.Element element) : base() {
             this.view = view
             this.element = element
-            this.keys = new List()
-            this.fields = new List()
+            this.keys = new List<any>()
+            this.fields = new List<any>()
             this.Padding = new UI.Thickness(8)
             this.Background = new SolidBrush(UI.Color.Rgb(45, 45, 52))
             this.GrabsKeys = false
@@ -3818,7 +3818,7 @@ namespace UI {
                         field = check
                     } else if (kind.StartsWith("choice:") || kind.StartsWith("model:")) {
                         var combo = new UI.ComboBox(0, 0, 200, 24)
-                        var options = new List()
+                        var options = new List<any>()
                         if (kind.StartsWith("choice:")) {
                             foreach (o in kind.Substring(7).Split("/")) { options.Add(o) }
                         } else {

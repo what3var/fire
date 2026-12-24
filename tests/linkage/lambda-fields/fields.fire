@@ -4,7 +4,7 @@ class Reply {
     construct(int n) { this.N = n }
 }
 class Pending {
-    public lambda<Reply> Done
+    public undefined lambda<Reply> Done
     construct() { }
 }
 class Saver {

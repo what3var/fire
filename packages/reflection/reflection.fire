@@ -3,7 +3,7 @@ class ReflectionException : Exception {
 }
 
 // An attribute before a method (`[Test "Title", 3]`, SPEC 5.12): its name, the values of its arguments (undefined for one that is no
-// constant - `new List()`, a call -, see ArgTexts) and the arguments as written
+// constant - `new List<any>()`, a call -, see ArgTexts) and the arguments as written
 class Attribute {
     public string Name
     public class Args
@@ -19,7 +19,7 @@ class Attribute {
 
     // The flags that the attributes of a flag enum in `attributes` set (`[Test a]`, `[Test b]`: together a | b); `ofEnum` is a value of the enum (`Test.a`) - the
     // result is a value of that enum - or its name ("Test" - the result is a number)
-    public static any FlagsIn(List attributes, any ofEnum) {
+    public static any FlagsIn(generic List attributes, any ofEnum) {
         bool byName = ofEnum is of string
         string name = byName ? ofEnum : __refl_enum_name(ofEnum)
         int value = 0
@@ -61,7 +61,7 @@ class Member {
         this.DeclaredIn = d[9]
         this.ParamNames = flat d[10]   // (copies that belong to the member: the arrays of the native call die with the scope that made them)
         this.ParamTypes = flat d[11]
-        this.Attributes = new List()
+        this.Attributes = new List<any>()
         any raw = d[12]
         for (var i = 0; i < raw.length; i = i + 1) { var attribute = new Attribute(raw[i]); attribute.TakeTo(this); this.Attributes.Add(attribute) }
     }
@@ -109,7 +109,7 @@ class Type {
         this.IsActor = info[2]
         this.Interfaces = flat info[3]
         this.DeclaredInterfaces = flat info[5]
-        this.Attributes = new List()   // (the attributes before the class)
+        this.Attributes = new List<any>()   // (the attributes before the class)
         any rawAttributes = info[4]
         for (var k = 0; k < rawAttributes.length; k = k + 1) { var attribute = new Attribute(rawAttributes[k]); attribute.TakeTo(this); this.Attributes.Add(attribute) }
         this.All = new List<Member>()   // (assigned directly: the list belongs to the type)

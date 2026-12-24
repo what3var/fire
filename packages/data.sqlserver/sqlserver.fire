@@ -1574,7 +1574,7 @@ namespace Data {
         bool identity
         any args
         any current
-        List names
+        generic List names
         defined int token
         defined int sid
         bool done
@@ -1585,7 +1585,7 @@ namespace Data {
             this.token = 0
             this.done = true
             this.ran = false
-            this.names = new List()
+            this.names = new List<any>()
             // the "?" become @p0, @p1, ... (not inside texts, quoted names or comments)
             var out = new IO.MemoryStream()
             byte s[] = IO.Utf8.GetBytes(sql)
@@ -1789,7 +1789,7 @@ namespace Data {
                 int t = cn.Byte()
                 if (t == 0x81) {
                     cn.Metadata()
-                    this.names = new List()
+                    this.names = new List<any>()
                     for (var i = 0; i < cn.Columns.Count; i++) {
                         Data.TdsColumn c = cn.Columns[i]
                         string name = c.Name

@@ -1,0 +1,10 @@
+// a number literal without a target is an int or a float: an array of them picks `int a[]`/`float a[]`, also next to a narrower one (DECISIONS 23.12.2026)
+class K {
+  public static string A(float[32] v[]) { return "float[32][] " } public static string A(float v[]) { return "float[] " }
+  public static string B(byte v[]) { return "byte[] " } public static string B(int[8] v[]) { return "int[8][] " } public static string B(int v[]) { return "int[] " }
+}
+var f = [1.5, 2.5]; var m = [1, 2.5]; var i = [200, 100]
+int[8] n[] = [1]; float[32] s[] = [1.5]
+print(K.A(f) + K.A(m) + K.A([1.5]) + K.A(s))
+print(K.B(i) + K.B([200, 100]) + K.B(n))
+i[0] = 100000; print(i[0])

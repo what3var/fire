@@ -67,26 +67,26 @@ namespace UI.Code {
 
         // callbacks: OnChange() after every edit; OnCaret() when a caret moved; OnCompletion(offset) - the program answers with ShowCompletion;
         // OnHover(offset, line, column) - ShowHover; OnMarker(line, kind, on) after a click in the gutter toggled a marker; OnFold(line, collapsed)
-        public lambda OnChange
-        public lambda OnCaret
+        public undefined lambda OnChange
+        public undefined lambda OnCaret
         [Names "offset"]
-        public lambda<int> OnCompletion
+        public undefined lambda<int> OnCompletion
         [Names "offset", "line", "column"]
-        public lambda<int, int, int> OnHover
-        public lambda<int, UI.Code.MarkerKind, bool> OnMarker
+        public undefined lambda<int, int, int> OnHover
+        public undefined lambda<int, UI.Code.MarkerKind, bool> OnMarker
         // OnGutterMenu(line, holder): a right click in the gutter - the program adds the rows of the menu for the line to `holder` (none: no menu)
-        public lambda<int, UI.MenuItem> OnGutterMenu
+        public undefined lambda<int, UI.MenuItem> OnGutterMenu
         // OnEditMenu(holder): the right click in the text - the program adds its rows to `holder` (after the built-in ones: Undo ... Select all, a separator before them)
-        public lambda<UI.MenuItem> OnEditMenu
-        lambda<int, bool> OnFold
+        public undefined lambda<UI.MenuItem> OnEditMenu
+        undefined lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
         [Names "offset"]
-        public lambda<int> OnSignatureHelp
+        public undefined lambda<int> OnSignatureHelp
         // OnCtrlClick(offset): a click with Ctrl (Cmd on macOS) - the caret goes there first; a program goes to the definition of the name there.
         // Without a handler Ctrl+click is an ordinary click.
         [Names "offset"]
-        public lambda<int> OnCtrlClick
+        public undefined lambda<int> OnCtrlClick
 
         // what changes with every key and every move of the pointer (in an object of its own: a field of the element that changes repaints all of it)
         UI.Code.EditorState st
@@ -266,8 +266,8 @@ namespace UI.Code {
             this.WrapLinesChanged(first, removed, added)
             if (removed != added) {
                 for (var i = this.inactiveStarts.Count - 1; i >= 0; i = i - 1) {
-                    var s = UI.Code.Lines.Shift(this.inactiveStarts[i], first, removed, added)
-                    var e = UI.Code.Lines.Shift(this.inactiveEnds[i], first, removed, added)
+                    var s = UI.Code.Lines.Shift(trust this.inactiveStarts[i], first, removed, added)
+                    var e = UI.Code.Lines.Shift(trust this.inactiveEnds[i], first, removed, added)
                     if (e < s) {
                         this.inactiveStarts.RemoveAt(i)
                         this.inactiveEnds.RemoveAt(i)
@@ -478,13 +478,13 @@ namespace UI.Code {
         public defined int SubStart(defined int line, defined int sub) {
             if (sub <= 0 || this.RowsOfLine(line) < 2) { return this.Buffer.LineStart(line) }
             var bs = this.Breaks(line)
-            if (sub - 1 < bs.Count) { return bs[sub - 1] }
+            if (sub - 1 < bs.Count) { return trust bs[sub - 1] }
             return this.Buffer.LineEnd(line)
         }
         public defined int SubEnd(defined int line, defined int sub) {
             if (this.RowsOfLine(line) < 2) { return this.Buffer.LineEnd(line) }
             var bs = this.Breaks(line)
-            if (sub < bs.Count) { return bs[sub] }
+            if (sub < bs.Count) { return trust bs[sub] }
             return this.Buffer.LineEnd(line)
         }
         // The x position of an offset from the start of its row.
@@ -525,17 +525,17 @@ namespace UI.Code {
         // ---- selections ----
 
         [NoMarkup]
-        public defined int Caret { get { return this.Carets[this.primary] } }
+        public defined int Caret { get { return trust this.Carets[this.primary] } }
         [NoMarkup]
         public defined int CaretCount { get { return this.Carets.Count } }
-        public defined int CaretAt(defined int i) { return this.Carets[i] }
-        defined int AnchorAt(defined int i) { return this.Anchors[i] }
+        public defined int CaretAt(defined int i) { return trust this.Carets[i] }
+        defined int AnchorAt(defined int i) { return trust this.Anchors[i] }
         [NoMarkup]
         public defined int CaretLine { get { return this.Buffer.LineOf(this.Caret) } }
         [NoMarkup]
         public defined int CaretColumn { get { return this.ColumnOf(this.Caret) } }
         [NoMarkup]
-        public defined int SelectionStart { get { return UI.M.Min(this.Anchors[this.primary], this.Carets[this.primary]) } }
+        public defined int SelectionStart { get { return UI.M.Min(trust this.Anchors[this.primary], trust this.Carets[this.primary]) } }
         [NoMarkup]
         public defined int SelectionLength { get { return UI.M.Abs(this.Carets[this.primary] - this.Anchors[this.primary]) } }
         [NoMarkup]
@@ -545,8 +545,8 @@ namespace UI.Code {
                 var order = this.Order()
                 for (var k = 0; k < order.Count; k = k + 1) {
                     var i = order[k]
-                    var s = UI.M.Min(this.Anchors[i], this.Carets[i])
-                    var e = UI.M.Max(this.Anchors[i], this.Carets[i])
+                    var s = UI.M.Min(trust this.Anchors[i], trust this.Carets[i])
+                    var e = UI.M.Max(trust this.Anchors[i], trust this.Carets[i])
                     if (k > 0) { parts = parts + "\n" }
                     parts = parts + this.Buffer.Sub(s, e - s)
                 }
@@ -589,17 +589,17 @@ namespace UI.Code {
         }
 
         // The selections as pairs [anchor, caret, ...] (for the history) and back.
-        int[] SelectionArray() {
+        defined int[] SelectionArray() {
             var n = this.Carets.Count
-            var a = new int[2 * n + 1]
+            defined int a[] = new int[2 * n + 1]
             for (var i = 0; i < n; i = i + 1) {
-                a[2 * i] = this.Anchors[i]
-                a[2 * i + 1] = this.Carets[i]
+                a[2 * i] = trust this.Anchors[i]
+                a[2 * i + 1] = trust this.Carets[i]
             }
             a[2 * n] = this.primary
             return a
         }
-        undefined RestoreSelections(int a[]) {
+        undefined RestoreSelections(defined int a[]) {
             if (a == undefined || a.length < 3) { return }
             this.Anchors.Clear()
             this.Carets.Clear()
@@ -620,7 +620,7 @@ namespace UI.Code {
             for (var i = 0; i < this.Carets.Count; i = i + 1) { order.Add(i) }
             if (order.Count > 1) {
                 order.Sort(func (int x, int y) on this => {
-                    return UI.M.Min(this.Anchors[x], this.Carets[x]) - UI.M.Min(this.Anchors[y], this.Carets[y])
+                    return UI.M.Min(trust this.Anchors[x], trust this.Carets[x]) - UI.M.Min(trust this.Anchors[y], trust this.Carets[y])
                 })
             }
             return order
@@ -635,14 +635,14 @@ namespace UI.Code {
             var np = 0
             for (var k = 0; k < order.Count; k = k + 1) {
                 var i = order[k]
-                var a = this.Anchors[i]
-                var c = this.Carets[i]
+                var a = trust this.Anchors[i]
+                var c = trust this.Carets[i]
                 var s = UI.M.Min(a, c)
                 var e = UI.M.Max(a, c)
                 var last = na.Count - 1
                 if (last >= 0) {
-                    var ls = UI.M.Min(na[last], nc[last])
-                    var le = UI.M.Max(na[last], nc[last])
+                    var ls = UI.M.Min(trust na[last], trust nc[last])
+                    var le = UI.M.Max(trust na[last], trust nc[last])
                     if (s < le || (s == le && (s == e || ls == le))) {
                         // joined: the union, in the direction of the later one
                         var us = UI.M.Min(ls, s)
@@ -673,8 +673,8 @@ namespace UI.Code {
 
         // Only the primary caret stays (Escape).
         undefined SingleCaret() {
-            var c = this.Carets[this.primary]
-            var a = this.Anchors[this.primary]
+            var c = trust this.Carets[this.primary]
+            var a = trust this.Anchors[this.primary]
             this.SetCaret(c, a)
         }
 
@@ -748,8 +748,8 @@ namespace UI.Code {
             var end = start + count
             var delta = value.Length - count
             for (var k = 0; k < this.Carets.Count; k = k + 1) {
-                this.Anchors[k] = UI.Code.CodeEditor.Moved(this.Anchors[k], start, end, delta, value.Length)
-                this.Carets[k] = UI.Code.CodeEditor.Moved(this.Carets[k], start, end, delta, value.Length)
+                this.Anchors[k] = UI.Code.CodeEditor.Moved(trust this.Anchors[k], start, end, delta, value.Length)
+                this.Carets[k] = UI.Code.CodeEditor.Moved(trust this.Carets[k], start, end, delta, value.Length)
             }
             if (this.st.CurrentMatch >= 0) { this.st.CurrentMatch = -1 }
             // what is repainted: an edit within one line only that line - unless the colours of the lines behind it change (a comment opened) -,
@@ -785,8 +785,8 @@ namespace UI.Code {
             var from = b.LineCount
             var to = -1
             for (var i = 0; i < this.Carets.Count; i = i + 1) {
-                var la = b.LineOf(this.Anchors[i])
-                var lc = b.LineOf(this.Carets[i])
+                var la = b.LineOf(trust this.Anchors[i])
+                var lc = b.LineOf(trust this.Carets[i])
                 from = UI.M.Min(from, UI.M.Min(la, lc))
                 to = UI.M.Max(to, UI.M.Max(la, lc))
             }
@@ -866,8 +866,8 @@ namespace UI.Code {
             // from the last to the first: the edits before it do not move the places that are still to come
             for (var k = order.Count - 1; k >= 0; k = k - 1) {
                 var i = order[k]
-                var s = UI.M.Min(this.Anchors[i], this.Carets[i])
-                var e = UI.M.Max(this.Anchors[i], this.Carets[i])
+                var s = UI.M.Min(trust this.Anchors[i], trust this.Carets[i])
+                var e = UI.M.Max(trust this.Anchors[i], trust this.Carets[i])
                 if (e == s && value == "") { continue }
                 this.Replace(s, e - s, value, kind)
                 this.Anchors[i] = s + value.Length
@@ -892,8 +892,8 @@ namespace UI.Code {
                 var order = this.Order()
                 for (var k = order.Count - 1; k >= 0; k = k - 1) {
                     var i = order[k]
-                    var s = UI.M.Min(this.Anchors[i], this.Carets[i])
-                    var e = UI.M.Max(this.Anchors[i], this.Carets[i])
+                    var s = UI.M.Min(trust this.Anchors[i], trust this.Carets[i])
+                    var e = UI.M.Max(trust this.Anchors[i], trust this.Carets[i])
                     this.Replace(s, e - s, lines[k], 0)
                     this.Anchors[i] = s + lines[k].Length
                     this.Carets[i] = s + lines[k].Length
@@ -914,8 +914,8 @@ namespace UI.Code {
             var order = this.Order()
             for (var k = order.Count - 1; k >= 0; k = k - 1) {
                 var i = order[k]
-                var s = UI.M.Min(this.Anchors[i], this.Carets[i])
-                var e = UI.M.Max(this.Anchors[i], this.Carets[i])
+                var s = UI.M.Min(trust this.Anchors[i], trust this.Carets[i])
+                var e = UI.M.Max(trust this.Anchors[i], trust this.Carets[i])
                 var kind = 0
                 if (s == e) {
                     kind = 2
@@ -986,7 +986,7 @@ namespace UI.Code {
             var before = s - 1
             while (before >= this.Buffer.LineStart(line) && (this.Buffer.CodeAt(before) == 32 || this.Buffer.CodeAt(before) == 9)) { before = before - 1 }
             var opens = before >= this.Buffer.LineStart(line) && this.Buffer.CodeAt(before) == 123
-            var e = UI.M.Max(caret, this.Anchors[this.primary])
+            var e = UI.M.Max(caret, trust this.Anchors[this.primary])
             var closes = opens && e < this.Buffer.Length && this.Buffer.CodeAt(e) == 125
             if (!opens) {
                 this.InsertText("\n" + indent, 0)
@@ -1010,7 +1010,7 @@ namespace UI.Code {
             if (this.ReadOnly) { return }
             var multi = false
             for (var i = 0; i < this.Carets.Count; i = i + 1) {
-                if (this.Buffer.LineOf(this.Anchors[i]) != this.Buffer.LineOf(this.Carets[i])) { multi = true }
+                if (this.Buffer.LineOf(trust this.Anchors[i]) != this.Buffer.LineOf(trust this.Carets[i])) { multi = true }
             }
             if (!back && !multi) {
                 if (!this.InsertSpaces) {
@@ -1022,8 +1022,8 @@ namespace UI.Code {
                 var order = this.Order()
                 for (var k = order.Count - 1; k >= 0; k = k - 1) {
                     var j = order[k]
-                    var s = UI.M.Min(this.Anchors[j], this.Carets[j])
-                    var e = UI.M.Max(this.Anchors[j], this.Carets[j])
+                    var s = UI.M.Min(trust this.Anchors[j], trust this.Carets[j])
+                    var e = UI.M.Max(trust this.Anchors[j], trust this.Carets[j])
                     var col = this.VisualColumn(s)
                     var spaces = "".PadRight(this.TabSize - col % this.TabSize)
                     this.Replace(s, e - s, spaces, 0)
@@ -1037,8 +1037,8 @@ namespace UI.Code {
             // the lines of all selections (a selection that ends at the start of a line leaves that line out)
             var lines = new HashSet<int>()
             for (var i2 = 0; i2 < this.Carets.Count; i2 = i2 + 1) {
-                var a = UI.M.Min(this.Anchors[i2], this.Carets[i2])
-                var z = UI.M.Max(this.Anchors[i2], this.Carets[i2])
+                var a = UI.M.Min(trust this.Anchors[i2], trust this.Carets[i2])
+                var z = UI.M.Max(trust this.Anchors[i2], trust this.Carets[i2])
                 var first = this.Buffer.LineOf(a)
                 var last = this.Buffer.LineOf(z)
                 if (last > first && z == this.Buffer.LineStart(last)) { last = last - 1 }
@@ -1050,7 +1050,7 @@ namespace UI.Code {
             this.BeginGroup()
             var unit = this.IndentUnit()
             for (var q = list.Count - 1; q >= 0; q = q - 1) {
-                var line = list[q]
+                var line = trust list[q]
                 var start = this.Buffer.LineStart(line)
                 if (!back) {
                     if (this.Buffer.LineEnd(line) > start) { this.Replace(start, 0, unit, 0) }
@@ -1132,8 +1132,8 @@ namespace UI.Code {
         undefined MoveCarets(defined int how, bool extend, bool byWord) {
             var root = this.Host
             for (var i = 0; i < this.Carets.Count; i = i + 1) {
-                var c = this.Carets[i]
-                var a = this.Anchors[i]
+                var c = trust this.Carets[i]
+                var a = trust this.Anchors[i]
                 var target = c
                 if ((how == 1 || how == 2) && !extend && a != c && !byWord) {
                     // a selection collapses to its side
@@ -1231,7 +1231,7 @@ namespace UI.Code {
         // Ctrl+Alt+Up/Down: a new caret on the row above/below the primary one, at its x position.
         undefined AddCaretVertical(defined int rows) {
             var root = this.Host
-            var c = this.Carets[this.primary]
+            var c = trust this.Carets[this.primary]
             var row = this.RowOf(c) + rows
             if (row < 0 || row >= this.RowCount()) { return }
             var x = this.XInRow(root, c)
@@ -1285,15 +1285,15 @@ namespace UI.Code {
         undefined ExtendColumn(defined int how) {
             var root = this.Host
             if (!this.st.ColumnSelect) {
-                var c = this.Carets[this.primary]
+                var c = trust this.Carets[this.primary]
                 this.st.ColumnSelect = true
-                this.st.ColumnRow = this.RowOf(this.Anchors[this.primary])
-                this.st.ColumnX = this.XInRow(root, this.Anchors[this.primary])
+                this.st.ColumnRow = this.RowOf(trust this.Anchors[this.primary])
+                this.st.ColumnX = this.XInRow(root, trust this.Anchors[this.primary])
                 this.st.ColumnEndRow = this.RowOf(c)
                 this.st.GoalX = this.XInRow(root, c)
             }
             var row = this.st.ColumnEndRow
-            if (this.st.GoalX < 0) { this.st.GoalX = this.XInRow(root, this.Carets[this.primary]) }
+            if (this.st.GoalX < 0) { this.st.GoalX = this.XInRow(root, trust this.Carets[this.primary]) }
             var x = this.st.GoalX
             if (how == 1) { x = UI.M.Max(0, x - this.CellW) }
             else if (how == 2) { x = x + this.CellW }
@@ -1352,7 +1352,7 @@ namespace UI.Code {
         // A caret in a hidden line goes to the end of the line its region starts on.
         undefined CaretsOutOfFolds() {
             for (var i = 0; i < this.Carets.Count; i = i + 1) {
-                var line = this.Buffer.LineOf(this.Carets[i])
+                var line = this.Buffer.LineOf(trust this.Carets[i])
                 if (this.Folding.IsHidden(line)) {
                     var shown = this.Folding.LineOfRow(this.Folding.RowOfLine(line))
                     var at = this.Buffer.LineEnd(shown)
@@ -1606,7 +1606,7 @@ namespace UI.Code {
                 lengths.Add(this.search.Length(i))
             }
             this.BeginGroup()
-            for (var k = n - 1; k >= 0; k = k - 1) { this.Replace(starts[k], lengths[k], values[k], 0) }
+            for (var k = n - 1; k >= 0; k = k - 1) { this.Replace(trust starts[k], trust lengths[k], values[k], 0) }
             this.EndGroup()
             this.st.CurrentMatch = -1
             this.RunSearch()
@@ -1884,7 +1884,7 @@ namespace UI.Code {
             if (this.ReadOnly) { return }
             this.st.Composition = text
             this.st.CompositionCursor = UI.M.Clamp(cursor, 0, text.Length)
-            var line = this.Buffer.LineOf(this.Carets[this.primary])
+            var line = this.Buffer.LineOf(trust this.Carets[this.primary])
             this.DirtyLines(line, line)
         }
         [NoMarkup]
@@ -2096,7 +2096,7 @@ namespace UI.Code {
         // Scrolls so that the primary caret (or the line of the debugger, after SetDebugLine) can be seen.
         undefined ScrollToCaret(UI.Root root) {
             var pad = this.padding
-            var c = this.Carets[this.primary]
+            var c = trust this.Carets[this.primary]
             var line = this.Buffer.LineOf(c)
             if (this.st.RevealLine >= 0) {
                 line = this.st.RevealLine
@@ -2133,7 +2133,7 @@ namespace UI.Code {
             this.Highlighter.Ensure(lastLine)
             this.RunSearch()
             var left = ax + 1 + this.gutterW + pad - this.Hbar.Offset
-            var caretLine = this.Buffer.LineOf(this.Carets[this.primary])
+            var caretLine = this.Buffer.LineOf(trust this.Carets[this.primary])
             var bracketA = -1
             var bracketB = -1
             if (this.MatchBrackets && this.Focused) {
@@ -2163,7 +2163,7 @@ namespace UI.Code {
             // the carets
             if (this.Focused) {
                 for (var i = 0; i < this.Carets.Count; i = i + 1) {
-                    var c = this.Carets[i]
+                    var c = trust this.Carets[i]
                     var cl = this.Buffer.LineOf(c)
                     if (this.Folding.IsHidden(cl)) { continue }
                     var cy = this.RowY(this.RowOf(c))
@@ -2233,7 +2233,7 @@ namespace UI.Code {
             var clipW = this.viewW - this.gutterW
             // the composition of an input method makes room for itself at the primary caret
             this.st.ShiftCol = -1
-            var pc = this.Carets[this.primary]
+            var pc = trust this.Carets[this.primary]
             if (this.st.Composition != "" && this.Focused && b.LineOf(pc) == line) {
                 this.st.ShiftCol = pc - ls
                 this.st.ShiftW = this.TextWidth(root, this.st.Composition)
@@ -2261,7 +2261,7 @@ namespace UI.Code {
             // the places of the symbol
             var marks = this.symbolMarks
             for (var m = 0; m + 1 < marks.Count; m = m + 2) {
-                var ms = UI.M.Max(marks[m], ls + from)
+                var ms = UI.M.Max(trust marks[m], ls + from)
                 var me = UI.M.Min(marks[m] + marks[m + 1], ls + to)
                 if (me <= ms) { continue }
                 var mx0 = left + this.XIn(root, text, ms - ls)
@@ -2271,8 +2271,8 @@ namespace UI.Code {
             // selections
             var sel = pal.Selection
             for (var k = 0; k < this.Carets.Count; k = k + 1) {
-                var a = UI.M.Min(this.Anchors[k], this.Carets[k])
-                var z = UI.M.Max(this.Anchors[k], this.Carets[k])
+                var a = UI.M.Min(trust this.Anchors[k], trust this.Carets[k])
+                var z = UI.M.Max(trust this.Anchors[k], trust this.Carets[k])
                 if (a == z || z < ls + from || a > ls + to) { continue }
                 var sa = UI.M.Max(a, ls + from)
                 var sz = UI.M.Min(z, ls + to)
@@ -2483,7 +2483,7 @@ namespace UI.Code {
 
         // A bracket at the caret (the one after it, else the one before it); -1: none.
         defined int BracketAtCaret() {
-            var c = this.Carets[this.primary]
+            var c = trust this.Carets[this.primary]
             if (this.IsBracket(this.Buffer.CodeAt(c)) && c < this.Buffer.Length) { return c }
             if (c > 0 && this.IsBracket(this.Buffer.CodeAt(c - 1))) { return c - 1 }
             return -1
@@ -2582,7 +2582,7 @@ namespace UI.Code {
             var position = this.OffsetAt(root, px, py)
             if (UI.Keyboard.Alt(mod) && UI.Keyboard.Shift(mod)) {
                 // Alt+Shift+click: a rectangle from the caret to here
-                var c = this.Carets[this.primary]
+                var c = trust this.Carets[this.primary]
                 this.st.ColumnSelect = true
                 this.st.ColumnRow = this.RowOf(c)
                 this.st.ColumnX = this.XInRow(root, c)
@@ -2629,7 +2629,7 @@ namespace UI.Code {
             }
             this.st.SelectMode = 1
             if (UI.Keyboard.Shift(mod)) {
-                this.SetCaret(position, this.Anchors[this.primary])
+                this.SetCaret(position, trust this.Anchors[this.primary])
                 return
             }
             this.SetCaret(position)
@@ -2655,7 +2655,7 @@ namespace UI.Code {
                 return
             }
             var position = this.OffsetAt(root, px, py)
-            var anchor = this.Anchors[this.primary]
+            var anchor = trust this.Anchors[this.primary]
             if (this.st.SelectMode == 2) {
                 if (position < this.st.WordStart) {
                     anchor = this.st.WordEnd

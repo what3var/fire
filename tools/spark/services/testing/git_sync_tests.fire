@@ -1,0 +1,303 @@
+// The lists of the Git panel from the state of a real repository, and a repository with very many new files (docs/tools/git.md, "Very many changed
+// files"). Ported from the C# test program (fire.Testing/GitSyncTests.cs, OverviewChecks and ManyFilesChecks, commit 82101ed8): every check keeps its
+// German title as the message. The C# spark read the repository with libgit2 and collapsed new folders itself; spark in fire asks `git status`
+// (GitCli), which always lists a new folder as one row - so the checks of the list "every file on its own" have no counterpart here.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class GitSyncTests {
+    static bool HasGit() { return Setup.Tools.Find("git") != undefined }
+
+    // git as the tests use it: its own configuration, an identity, the branch main
+    static Spark.Services.GitCli Cli(string home) {
+        var g = new Spark.Services.GitCli()
+        var config = IO.Path.Combine(home, "gitconfig")
+        if (!IO.File.Exists(config)) { IO.File.WriteAllText(config, "") }
+        g.Variables["GIT_CONFIG_GLOBAL"] = config
+        g.Variables["GIT_CONFIG_NOSYSTEM"] = "1"
+        g.Variables["GIT_AUTHOR_NAME"] = "Tester"
+        g.Variables["GIT_AUTHOR_EMAIL"] = "tester@example.com"
+        g.Variables["GIT_COMMITTER_NAME"] = "Tester"
+        g.Variables["GIT_COMMITTER_EMAIL"] = "tester@example.com"
+        g.Variables["GIT_CONFIG_COUNT"] = "1"
+        g.Variables["GIT_CONFIG_KEY_0"] = "init.defaultBranch"
+        g.Variables["GIT_CONFIG_VALUE_0"] = "main"
+        return g
+    }
+
+    static Spark.Services.GitResult Wait(Spark.Services.GitCli g) {
+        Testing.Assert.IsTrue(g.Wait(300000), "git did not end: " + ", ".Join(g.Commands))
+        return g.Last
+    }
+
+    static Spark.Services.GitStatus Status(Spark.Services.GitCli g) {
+        g.Refresh()
+        var r = GitSyncTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok && r.Status != undefined, "status: " + r.Error + r.Detail)
+        return r.Status
+    }
+
+    static undefined Write(string folder, string name, string text) {
+        var p = IO.Path.Combine(folder, name)
+        var dir = IO.Path.GetDirectoryName(p)
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        IO.File.WriteAllText(p, text)
+    }
+
+    static string Paths(List<Spark.Services.GitChange> list) {
+        var names = new List<string>()
+        foreach (c in list) { names.Add(c.Path) }
+        return ",".Join(names)
+    }
+
+    static List<string> One(string path) {
+        var l = new List<string>()
+        l.Add(path)
+        return l
+    }
+
+    static string Pad(defined int n, defined int width) {
+        var s = "" + n
+        while (s.Length < width) { s = "0" + s }
+        return s
+    }
+
+    [Test "the lists of the panel from a real repository: staged, changed and new files, a new folder as one row, unstage, the index is not written (10 checks)"]
+    undefined Overview() {
+        if (!GitSyncTests.HasGit()) { return }
+        var home = FakeServe.Folder()
+        var work = IO.Path.Combine(home, "overview")
+        IO.Directory.CreateDirectory(work)
+        var g = GitSyncTests.Cli(home)
+        g.Init(work)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok)
+        g.Open(work)
+        GitSyncTests.Wait(g)
+        GitSyncTests.Write(work, "src/a.fire", "a\n")
+        GitSyncTests.Write(work, "src/b.fire", "b\n")
+        GitSyncTests.Write(work, "c.fire", "c\n")
+        g.Stage(GitSyncTests.One("src/a.fire"))
+        GitSyncTests.Wait(g)
+        var first = GitSyncTests.Status(g)
+        // (the new repository has its .gitignore: .gitignore, c.fire and src/b.fire are new)
+        Testing.Assert.IsTrue(first.Staged().Count == 1 && first.Staged()[0].Path == "src/a.fire" && first.Staged()[0].Letter(true) == "A" && first.Untracked().Count == 3
+            && first.Unstaged().Count == 0 && !first.HasUpstream, "Overview: ohne Commit - vorgemerkt und unversioniert: " + GitSyncTests.Paths(first.Changes))
+        g.Unstage(GitSyncTests.One("src/a.fire"))
+        GitSyncTests.Wait(g)
+        var un = GitSyncTests.Status(g)
+        Testing.Assert.IsTrue(un.Staged().Count == 0 && un.Find("src") != undefined && un.Find("src").IsUntracked && un.Find("src").IsDirectory,
+            "Unstage: ohne Commit wird die Datei wieder unversioniert: " + GitSyncTests.Paths(un.Changes))
+        g.Commit("first", true)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok)
+        var a = IO.Path.Combine(work, "src", "a.fire")
+        IO.File.WriteAllText(a, "a2\n")
+        g.Stage(GitSyncTests.One("src/a.fire"))
+        GitSyncTests.Wait(g)
+        IO.File.WriteAllText(a, "a3\n")
+        IO.File.Delete(IO.Path.Combine(work, "src", "b.fire"))
+        GitSyncTests.Write(work, "src/new/d.fire", "d\n")
+        var o = GitSyncTests.Status(g)
+        var both = o.Find("src/a.fire")
+        Testing.Assert.IsTrue(o.Staged().Count == 1 && o.Staged()[0].Path == "src/a.fire" && both.IsStaged && both.IsChanged && both.Letter(false) == "M",
+            "Overview: vorgemerkt und danach wieder geaendert steht in beiden Listen")
+        Testing.Assert.IsTrue(o.Find("src/b.fire").Letter(false) == "D" && o.Untracked().Count == 1 && o.Untracked()[0].Path == "src/new" && o.Untracked()[0].IsDirectory
+            && o.Untracked()[0].Letter(false) == "U" && o.Staged().Count + o.Unstaged().Count + o.Untracked().Count == 4,
+            "Overview: geloescht (D) und ein neuer Ordner als eine Zeile (U): " + GitSyncTests.Paths(o.Changes))
+        Testing.Assert.IsTrue(o.Untracked()[0].Name == "new" && o.Untracked()[0].Folder == "src" && o.Find("src/b.fire").Name == "b.fire" && o.Root == work, "Overview: Name und Ordner einer Zeile")
+        Testing.Assert.IsTrue(o.Branch == "main" && !o.Merging && o.Operation == "", "Overview: der Zweig")
+        // (UnstageAll of the C# panel: the heading "Staged Changes" unstages its whole list)
+        g.Stage(new List<string>(["src/b.fire", "src/new/d.fire"]))
+        GitSyncTests.Wait(g)
+        var staged = new List<string>()
+        foreach (c in GitSyncTests.Status(g).Staged()) { staged.Add(c.Path) }
+        Testing.Assert.AreEqual(3, staged.Count)
+        g.Unstage(staged)
+        GitSyncTests.Wait(g)
+        var after = GitSyncTests.Status(g)
+        Testing.Assert.IsTrue(after.Staged().Count == 0 && IO.File.ReadAllText(a) == "a3\n" && after.Unstaged().Count == 2 && after.Untracked().Count == 1,
+            "UnstageAll: nichts mehr vorgemerkt, die Dateien bleiben wie sie sind: " + GitSyncTests.Paths(after.Changes))
+        // reading the state must not write the index (a watcher of .git/index would read the state again and again)
+        var index = IO.Path.Combine(work, ".git", "index")
+        var stamp = IO.File.GetLastWriteTimeUtc(index).ToString() + "/" + IO.File.Size(index)
+        var bytes = IO.File.ReadAllBytes(index)
+        Sleep(1100)
+        for (var i = 0; i < 3; i = i + 1) { GitSyncTests.Status(g) }
+        Testing.Assert.AreEqual(stamp, IO.File.GetLastWriteTimeUtc(index).ToString() + "/" + IO.File.Size(index), "Status: liest den Index, schreibt ihn nicht")
+        Testing.Assert.AreSequenceEqual(bytes, IO.File.ReadAllBytes(index), "Status: liest den Index, schreibt ihn nicht")
+        // a conflict is one row of the changes, with "!"
+        var conflict = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\nu UU N... 100644 100644 100644 100644 1 2 3 x.fire\n", "/r")
+        Testing.Assert.IsTrue(conflict.Unstaged().Count == 1 && conflict.Unstaged()[0].Letter(false) == "!" && conflict.Staged().Count == 0 && conflict.Find("x.fire").IsConflict,
+            "Overview: ein Konflikt steht einmal unter Changes, mit !")
+        // (GitOverview.AheadBehindText of the C# panel: the numbers are the status's; the line of the branch with them is checked in the app's
+        // git_panel_tests, "a server that is a folder")
+        var ab = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n", "/r")
+        var even = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n", "/r")
+        var none = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\n", "/r")
+        Testing.Assert.IsTrue(ab.Ahead == 2 && ab.Behind == 1 && ab.HasUpstream && even.Ahead == 0 && even.Behind == 0 && even.HasUpstream && !none.HasUpstream, "Overview: ahead/behind als Text")
+        IO.Directory.Delete(home, true)
+    }
+
+    [Test "very many new files: 20000 in two new folders are two rows, quickly; the diff of a new folder lists it; ignore, stage, unstage and discard in one call each (13 checks)"]
+    undefined ManyFiles() {
+        if (!GitSyncTests.HasGit()) { return }
+        var home = FakeServe.Folder()
+        var work = IO.Path.Combine(home, "many")
+        IO.Directory.CreateDirectory(work)
+        var g = GitSyncTests.Cli(home)
+        g.Init(work)
+        GitSyncTests.Wait(g)
+        g.Open(work)
+        GitSyncTests.Wait(g)
+        IO.File.WriteAllText(IO.Path.Combine(work, ".gitignore"), IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")) + "*.log\n")
+        for (var i = 0; i < 20; i = i + 1) { GitSyncTests.Write(work, "Lib/c" + i + ".fire", "class C" + i + " { }\n") }
+        g.Commit("start", true)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok)
+        for (var i = 0; i < 3; i = i + 1) { IO.File.WriteAllText(IO.Path.Combine(work, "Lib", "c" + i + ".fire"), "class C" + i + " { int x }\n") }
+        g.Stage(GitSyncTests.One("Lib/c0.fire"))
+        GitSyncTests.Wait(g)
+        IO.File.Delete(IO.Path.Combine(work, "Lib", "c3.fire"))
+        var setup = Spark.Services.Clock.Ticks()
+        for (var i = 0; i < 15000; i = i + 1) {
+            var dir = IO.Path.Combine(work, "out", "d" + GitSyncTests.Pad(i / 100, 3))
+            if (i % 100 == 0) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(IO.Path.Combine(dir, "f" + GitSyncTests.Pad(i, 5) + ".txt"), "x\n")
+        }
+        for (var i = 0; i < 5000; i = i + 1) {
+            var dir = IO.Path.Combine(work, "App", "gen/d" + GitSyncTests.Pad(i / 100, 3))
+            if (i % 100 == 0) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(IO.Path.Combine(dir, "f" + GitSyncTests.Pad(i, 5) + ".txt"), "x\n")
+        }
+        GitSyncTests.Write(work, "App/gen/keep.log", "ignored\n")
+        for (var i = 0; i < 300; i = i + 1) { GitSyncTests.Write(work, "Lib/loose_" + GitSyncTests.Pad(i, 3) + ".txt", "y\n") }
+        setup = Spark.Services.Clock.Ticks() - setup
+
+        var t = Spark.Services.Clock.Ticks()
+        var collapsed = GitSyncTests.Status(g)
+        var tStatus = Spark.Services.Clock.Ticks() - t
+        defined int folders = 0
+        foreach (c in collapsed.Changes) { if (c.IsDirectory) { folders = folders + 1 } }
+        // (c0 staged and c1, c2 changed, c3 deleted; out and App; 300 loose files)
+        Testing.Assert.IsTrue(collapsed.Changes.Count == 4 + 2 + 300 && folders == 2 && collapsed.Find("out").IsDirectory && collapsed.Find("App").IsDirectory,
+            "Viele Dateien: der zusammengefasste Status hat die neuen Ordner als je eine Zeile: " + collapsed.Changes.Count + " rows, " + folders + " folders")
+        Testing.Assert.IsTrue(tStatus < 2000, "Viele Dateien: zusammengefasster Status unter 2 s: " + tStatus + " ms")
+        var collapsedCount = collapsed.Changes.Count
+        t = Spark.Services.Clock.Ticks()
+        var marks = Spark.Services.GitMarks.From(collapsed)
+        var rows = collapsed.Staged().Count + collapsed.Unstaged().Count + collapsed.Untracked().Count
+        var tRows = Spark.Services.Clock.Ticks() - t
+        Testing.Assert.IsTrue(tRows < 500 && rows == 306, "Viele Dateien: Uebersicht und Zeilen unter 0,5 s: " + tRows + " ms, " + rows + " rows")
+
+        // the "diff" of a new folder: the list of its files (what is ignored is not in it)
+        g.Diff("App/gen", "worktree")
+        var listing = GitSyncTests.Wait(g)
+        Testing.Assert.IsTrue(listing.Kind == "diff" && listing.Text.StartsWith("new folder App/gen/ with 5000 untracked files") && listing.Text.Contains("(and 4500 more)") && !listing.Text.Contains("keep.log"),
+            "Diff eines neuen Ordners: die Liste seiner Dateien: " + listing.Text.Substring(0, Math.Min(200, listing.Text.Length)))
+
+        // the new files of a folder for the panel: at most FolderLimit of them, the number of all, nothing that is ignored
+        g.FolderFiles("App")
+        var inFolder = GitSyncTests.Wait(g)
+        var keepLog = false
+        foreach (n in inFolder.Names) { if (n.EndsWith(".log")) { keepLog = true } }
+        Testing.Assert.IsTrue(inFolder.Kind == "folderFiles" && inFolder.Names.Count == Spark.Services.GitCli.FolderLimit() && inFolder.Count == 5000 && !keepLog && inFolder.Names[0] == "App/gen/d000/f00000.txt",
+            "Ordner oeffnen: hoechstens FolderLimit Dateien, die Zahl aller, Ignoriertes nicht: " + inFolder.Names.Count + " of " + inFolder.Count)
+
+        // the explorer marks a file in a new folder as new; a tracked one that did not change has no mark
+        Testing.Assert.IsTrue(marks.Letter(IO.Path.Combine(work, "out", "d005/f00500.txt")) == "U" && marks.Letter(IO.Path.Combine(work, "Lib", "c10.fire")) == ""
+            && marks.Letter(IO.Path.Combine(work, "Lib", "c1.fire")) == "M", "StateIn: eine Datei in einem neuen Ordner ist U, eine unveraenderte keine")
+
+        // Add to .gitignore (the panel gives a folder with "/")
+        g.Ignore("out/")
+        GitSyncTests.Wait(g)
+        g.Ignore("out/")
+        GitSyncTests.Wait(g)
+        defined int lines = 0
+        foreach (l in IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Split("\n")) { if (l == "/out" || l == "/out/") { lines = lines + 1 } }
+        g.Ignore("Lib/loose_007.txt")
+        GitSyncTests.Wait(g)
+        var afterIgnore = GitSyncTests.Status(g)
+        Testing.Assert.IsTrue(lines == 1 && afterIgnore.Find("out") == undefined, "Add to .gitignore: ein Ordner mit /, einmal, danach nicht mehr im Status")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Contains("\n/out/\n"), "Add to .gitignore: ein Ordner mit /")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")).Contains("/Lib/loose_007.txt\n") && afterIgnore.Find("Lib/loose_007.txt") == undefined
+            && afterIgnore.Find(".gitignore") != undefined, "Add to .gitignore: eine Datei")
+
+        var ignoreText = IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore"))
+        g.Ignore("../elsewhere")
+        var outside = GitSyncTests.Wait(g).ErrorKind
+        g.Ignore(IO.Path.GetTempPath())
+        var absolute = GitSyncTests.Wait(g).ErrorKind
+        Testing.Assert.IsTrue(outside == "outside" && absolute == "outside" && IO.File.ReadAllText(IO.Path.Combine(work, ".gitignore")) == ignoreText,
+            "Add to .gitignore: ausserhalb des Repositorys ist ein Fehler")
+
+        // stage a new folder and many single files at once, then unstage them
+        var some = new List<string>()
+        for (var i = 0; i < 300; i = i + 1) { if (i != 7) { some.Add("Lib/loose_" + GitSyncTests.Pad(i, 3) + ".txt") } }
+        some.Add("App")
+        some.Add("Lib/c3.fire")
+        t = Spark.Services.Clock.Ticks()
+        g.Stage(some)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok, g.Last.Error + g.Last.Detail)
+        var tStage = Spark.Services.Clock.Ticks() - t
+        var stagedNow = GitSyncTests.Status(g)
+        defined int added = 0
+        var logs = false
+        var unstage = new List<string>()
+        foreach (c in stagedNow.Staged()) {
+            if (c.Index == "A") { added = added + 1 }
+            if (c.Path.EndsWith(".log")) { logs = true }
+            if (c.Path != "Lib/c0.fire") { unstage.Add(c.Path) }
+        }
+        Testing.Assert.IsTrue(added == 5299 && !logs && stagedNow.Find("Lib/c3.fire").Index == "D" && tStage < 10000,
+            "Stage: ein neuer Ordner (5000 Dateien, ohne Ignoriertes) und 300 Dateien in einem Aufruf: " + added + " added, " + tStage + " ms")
+        t = Spark.Services.Clock.Ticks()
+        g.Unstage(unstage)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok, g.Last.Error + g.Last.Detail)
+        var tUnstage = Spark.Services.Clock.Ticks() - t
+        Testing.Assert.IsTrue(GitSyncTests.Status(g).Staged().Count == 1 && tUnstage < 10000, "Unstage: 5300 Dateien in einem Aufruf: " + tUnstage + " ms")
+
+        // discard a new folder (one call for all of it): its new files go, ignored ones stay; and many single files at once
+        var now = GitSyncTests.Status(g)
+        t = Spark.Services.Clock.Ticks()
+        // (the rows are copied: the status belongs to the answer of git, and the next answer replaces it)
+        var folder = new List<Spark.Services.GitChange>(Owns.Values)
+        folder.Add(new Spark.Services.GitChange("App", "?", "?"))
+        Testing.Assert.IsTrue(now.Find("App").IsUntracked)
+        var files = new List<Spark.Services.GitChange>(Owns.Values)
+        foreach (c in now.Changes) { if (c.Path.StartsWith("Lib/loose_") || c.Path == "Lib/c1.fire" || c.Path == "Lib/c3.fire") { files.Add(new Spark.Services.GitChange(c.Path, c.Index, c.Work)) } }
+        g.Discard(folder)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok, g.Last.Error + g.Last.Detail)
+        var tFolder = Spark.Services.Clock.Ticks() - t
+        var gen = IO.Path.Combine(work, "App", "gen")
+        Testing.Assert.IsTrue(!IO.File.Exists(IO.Path.Combine(gen, "d000/f00000.txt")) && !IO.Directory.Exists(IO.Path.Combine(gen, "d000")) && IO.File.Exists(IO.Path.Combine(gen, "keep.log")),
+            "Discard: ein neuer Ordner - seine Dateien weg, Ignoriertes bleibt (" + tFolder + " ms)")
+        Testing.Assert.AreEqual(301, files.Count)
+        t = Spark.Services.Clock.Ticks()
+        g.Discard(files)
+        Testing.Assert.IsTrue(GitSyncTests.Wait(g).Ok, g.Last.Error + g.Last.Detail)
+        var tFiles = Spark.Services.Clock.Ticks() - t
+        var gone = true
+        for (var i = 0; i < 300; i = i + 1) { if (i != 7 && IO.File.Exists(IO.Path.Combine(work, "Lib", "loose_" + GitSyncTests.Pad(i, 3) + ".txt"))) { gone = false } }
+        Testing.Assert.IsTrue(gone && IO.File.ReadAllText(IO.Path.Combine(work, "Lib", "c1.fire")) == "class C1 { }\n" && IO.File.Exists(IO.Path.Combine(work, "Lib", "c3.fire")) && tFiles < 3000,
+            "Discard: 299 neue und 2 geaenderte Dateien in einem Aufruf: " + tFiles + " ms")
+        print("(GitSync many files: setup " + setup + " ms; status " + tStatus + " ms (" + collapsedCount + " rows); marks " + tRows + " ms; stage 5300 " + tStage + " ms, unstage " + tUnstage
+            + " ms; discard folder " + tFolder + " ms, 301 files " + tFiles + " ms)")
+        IO.Directory.Delete(home, true)
+    }
+
+    [Test "a status of 20000 rows (changed files, not folders) is read and marked in the explorer quickly"]
+    undefined ManyRows() {
+        // (Viele Dateien: 20000 Zeilen unter 1 s - the C# panel built its rows from 20000 entries; here: the status text of 20000 changed files is parsed
+        // and the marks of the Explorer are made from it. The VM is slower than the C# program: the bound is 5 s.)
+        var sb = new StringBuilder()
+        sb.Append("# branch.oid abc\n# branch.head main\n")
+        for (var i = 0; i < 20000; i = i + 1) { sb.Append("1 .M N... 100644 100644 100644 1 2 out/d" + GitSyncTests.Pad(i / 100, 3) + "/f" + GitSyncTests.Pad(i, 5) + ".txt\n") }
+        var t = Spark.Services.Clock.Ticks()
+        var s = Spark.Services.GitStatus.Parse(sb.ToString(), "/r")
+        var marks = Spark.Services.GitMarks.From(s)
+        var took = Spark.Services.Clock.Ticks() - t
+        Testing.Assert.AreEqual(20000, s.Unstaged().Count)
+        Testing.Assert.AreEqual("M", marks.Letter("/r/out/d042/f04200.txt"))
+        Testing.Assert.AreEqual("M", marks.FolderLetter("/r/out/d042"))
+        Testing.Assert.IsTrue(took < 5000, "Viele Dateien: 20000 Zeilen (und gefiltert) unter 1 s - here 5 s: " + took + " ms")
+    }
+}

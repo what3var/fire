@@ -18,7 +18,7 @@ DeviceManager.AddDriver(new ThermometerDriver())
 DeviceManager.AddDriver(new GpioDriver())
 foreach (d in DeviceManager.Devices()) { print(d.Identifier()) }
 print(DeviceManager.Drivers().Count)
-any port = DeviceManager.Get("gpiosim")
+any port = DeviceManager.Get("gpio:sim")
 print("port " + port.Identifier() + " " + port.Lines)
 Gpio.Sim.Wire(0, 8)
 port.PinAt(8).Input()

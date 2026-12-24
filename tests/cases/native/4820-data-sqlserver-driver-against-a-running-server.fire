@@ -87,7 +87,7 @@ class Customer {
     Level level
     [Json] Address address
     [Ignore] string shown
-    List tags
+    generic List tags
     construct(string name, int age, string email) {
         this.name = name
         this.age = age

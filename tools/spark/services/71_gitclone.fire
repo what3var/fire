@@ -15,10 +15,10 @@ namespace Spark.Services {
         /// The program git (undefined: found like Setup does).
         public string Program = undefined
         /// A line git wrote (its progress), for the status bar.
-        public lambda<string> OnProgress
+        public undefined lambda<string> OnProgress
         /// The end: "" when it worked, else what git said - and the folder of the clone.
-        public lambda<string, string> OnEnd
-        public lambda<HandlerFault> OnFault
+        public undefined lambda<string, string> OnEnd
+        public undefined lambda<HandlerFault> OnFault
         public Dictionary<string, string> Variables
 
         private Job job = undefined

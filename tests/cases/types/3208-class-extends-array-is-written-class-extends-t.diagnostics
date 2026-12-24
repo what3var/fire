@@ -1,0 +1,1 @@
+3208-class-extends-array-is-written-class-extends-t.fire(2): error E3194: 'class extends array' is written 'class extends T[]': it extends every array, and 'T' names the element type inside the block ('bool lambda<T> pred', 'T First()')

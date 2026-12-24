@@ -7,7 +7,7 @@ namespace Spark.Services {
         public int First = 0
         public int Count = 0
         public List<string> Lines
-        public int Line = 0
+        public defined int Line = 0
         construct(int first = 0, int count = 0) {
             this.First = first
             this.Count = count
@@ -457,6 +457,54 @@ namespace Spark.Services {
             var at = OverviewSource.TaskMarkAt(line)
             if (at < 0 || mark.Length != 1) { return line }
             return line.Substring(0, at) + mark + line.Substring(at + 1)
+        }
+
+        /// The text of a Markdown file with the task of its line `line` (from 0) moved on - open, in progress, done, open again; a blocked one becomes
+        /// open (ProjectNotes.Next), as a click on its box in the Todo window does. Only the character between the brackets changes: the line endings
+        /// and everything else stay as they are. `shown`: the line as the caller saw it (undefined: not compared). undefined: the text has no such line,
+        /// the line is no task, or it is not the line the caller saw (the file changed meanwhile).
+        public static string TickTask(string text, int line, string shown = undefined) {
+            if (text == undefined || line < 0) { return undefined }
+            var start = 0
+            for (var i = 0; i < line; i = i + 1) {
+                var nl = text.IndexOf("\n", start)
+                if (nl < 0) { return undefined }
+                start = nl + 1
+            }
+            var end = text.IndexOf("\n", start)
+            if (end < 0) { end = text.Length }
+            if (end > start && text.Substring(end - 1, 1) == "\r") { end = end - 1 }
+            var row = text.Substring(start, end - start)
+            if (shown != undefined && shown != row) { return undefined }
+            var mark = OverviewSource.TaskMarkOf(row)
+            if (mark == undefined) { return undefined }
+            var next = ProjectNotes.Mark(ProjectNotes.Next(ProjectNotes.StateOf(mark)))
+            return text.Substring(0, start) + OverviewSource.SetTaskMark(row, next) + text.Substring(end)
+        }
+
+        /// The text with the task line `from` made `to` again (undo and redo of a tick): the line at `line` (from 0) when it still is `from`, else the only one of
+        /// the text that is (lines came or went above it). Nothing else changes. undefined: no such line, or several that could be meant.
+        public static string ReplaceTask(string text, int line, string from, string to) {
+            if (text == undefined || from == undefined || to == undefined) { return undefined }
+            var start = 0
+            var found = -1
+            var count = 0
+            for (var row = 0; start <= text.Length; row = row + 1) {
+                var end = text.IndexOf("\n", start)
+                if (end < 0) { end = text.Length }
+                var stop = end > start && text.Substring(end - 1, 1) == "\r" ? end - 1 : end
+                if (text.Substring(start, stop - start) == from) {
+                    count = count + 1
+                    found = start
+                    if (row == line) {
+                        count = 1
+                        break
+                    }
+                }
+                start = end + 1
+            }
+            if (count != 1) { return undefined }
+            return text.Substring(0, found) + to + text.Substring(found + from.Length)
         }
 
         // Where the mark of a task stands in a line (the character after "["), -1: the line is no task: the quote marks, the indentation, a bullet (- * +) or

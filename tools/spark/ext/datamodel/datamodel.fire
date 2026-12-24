@@ -9,7 +9,7 @@
 // with their relations, their properties in the Properties panel (a Spark.PropertySet), the problems a build would report and the preview (the fire
 // code forge makes, or the DDL of a database) from forge itself (serve's `generate`, `forge run` of a script), and the database through the command
 // line of forge as the C# designer did (`forge data import|diff`, a script that makes the tables). The file stays the JSON the designer writes
-// (SparkData.DataModel); the Text view shows and edits it. A port of src/fire.Editor/Editors/DataModelEditorControl.cs and fire.Tooling/DataModelTools.
+// (SparkData.DataModel); the Text view shows and edits it. A port of the former src/fire.Editor/Editors/DataModelEditorControl.cs and fire.Tooling/DataModelTools.
 namespace SparkData {
     class Extension : Spark.IExtension {
         construct() { }
@@ -85,7 +85,7 @@ namespace SparkData {
 
     // The view of the editor; its Poll is the tick of the editor.
     class DataPanel : UI.DockPanel {
-        public lambda OnTick
+        public undefined lambda OnTick
         construct() : base(0, 0, -1, -1) { }
         public override undefined Poll(UI.Root root) {
             var f = this.OnTick
@@ -404,7 +404,7 @@ namespace SparkData {
             for (var i = 0; i + 2 < words.Count; i = i + 3) {
                 this.Notes.Add(I18n.Format("spark.datamodel", "sql." + words[i], "name", words[i + 1], "entity", words[i + 2]))
             }
-            var shown = new List()
+            var shown = new List<any>()
             foreach (p in this.Problems) { shown.Add(p) }
             foreach (n in this.Notes) { shown.Add(n) }
             if (shown.Count == 0) { shown.Add(SparkData.DataModelEditor.T("problem.none")) }
@@ -443,7 +443,7 @@ namespace SparkData {
         }
 
         // Runs a fire script with `forge run` (a file in the temporary folder): reply(output, error - "" when it ended well).
-        undefined RunScript(string script, lambda<string, string> reply, string password = "") {
+        undefined RunScript(string script, undefined lambda<string, string> reply, string password = "") {
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-datamodel")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             var file = IO.Path.Combine(dir, "script-" + this.stamp + "-" + SparkData.DataModelEditor.Now() % 100000 + ".fire")
@@ -456,7 +456,7 @@ namespace SparkData {
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
         // The password of a database goes to forge in its environment (FIRE_DATA_PASSWORD), never on its command line.
-        undefined RunForge(string args[], lambda<string, string> reply, string remove = "", string password = "") {
+        undefined RunForge(string args[], undefined lambda<string, string> reply, string remove = "", string password = "") {
             var line = ""
             foreach (a in args) { line = line == "" ? a : line + " " + a }
             this.LastArguments = line
@@ -879,7 +879,7 @@ namespace SparkData {
             }
             for (var i = 0; i < this.Model.Relations.Count; i = i + 1) {
                 var line = this.LineOf(boxes, this.Model.Relations[i])
-                if (line.Count == 4 && SparkData.DataModelEditor.Distance(x, y, line[0], line[1], line[2], line[3]) < 36.0) { return "rel:" + i }
+                if (line.Count == 4 && SparkData.DataModelEditor.Distance(x, y, line[0] ?? 0, line[1] ?? 0, line[2] ?? 0, line[3] ?? 0) < 36.0) { return "rel:" + i }
             }
             return ""
         }
@@ -1196,9 +1196,9 @@ namespace SparkData {
             var p = this.FreePlace()
             this.Before()
             var name = ""
-            if (kind == "entity") { name = this.Model.AddEntity(p[0], p[1], this.Diagram) }
-            else if (kind == "enum") { name = this.Model.AddEnum(p[0], p[1], this.Diagram) }
-            else { name = this.Model.AddType(p[0], p[1], this.Diagram) }
+            if (kind == "entity") { name = this.Model.AddEntity(p[0] ?? 0, p[1] ?? 0, this.Diagram) }
+            else if (kind == "enum") { name = this.Model.AddEnum(p[0] ?? 0, p[1] ?? 0, this.Diagram) }
+            else { name = this.Model.AddType(p[0] ?? 0, p[1] ?? 0, this.Diagram) }
             this.Selected = "box:" + name
             if (this.Mode != 0) { this.SetMode(0) }
             this.After()
@@ -1338,7 +1338,7 @@ namespace SparkData {
             if (p != undefined) { this.Model.Diagrams[this.Diagram].Put(name, p.X, p.Y) }
             else {
                 var free = this.FreePlace()
-                this.Model.Diagrams[this.Diagram].Put(name, free[0], free[1])
+                this.Model.Diagrams[this.Diagram].Put(name, free[0] ?? 0, free[1] ?? 0)
             }
             this.Selected = "box:" + name
             this.After()
@@ -1485,7 +1485,7 @@ namespace SparkData {
         public bool PasteText(string text) {
             var p = this.FreePlace()
             var before = this.Model.ToJson()
-            var added = this.Model.Paste(text, p[0], p[1], this.Diagram)
+            var added = this.Model.Paste(text, p[0] ?? 0, p[1] ?? 0, this.Diagram)
             if (added.Count == 0) { return false }
             this.UndoStack.Add(before)
             this.RedoStack.Clear()
@@ -1517,7 +1517,7 @@ namespace SparkData {
     // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.
     class Job {
         public List<string> Lines
-        public lambda<string, string> Reply
+        public undefined lambda<string, string> Reply
         public string Remove = ""
         public defined int Id = 0
         construct() { this.Lines = new List<string>() }

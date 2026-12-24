@@ -19,7 +19,7 @@ class Cat : Animal {
     public override string Sound() { return "Meow" }
 }
 
-var animals = new List()
+var animals = new List<any>()
 animals.Add(new Dog("Rex"))
 animals.Add(new Cat("Tom"))
 for (var i = 0; i < animals.Count; i++) {

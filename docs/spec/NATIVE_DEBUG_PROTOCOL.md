@@ -1,5 +1,10 @@
 # Debug-Protokoll nativer Programme
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Die Seite des Debuggers ist heute in spark `tools/spark/services/55_debug.fire`; die hier genannten C#-Namen
+> (`VM.StepLine`, `NativeDebugTransport.cs`, ...) sind die des entfernten C#-Codes.
+
 Ein nativer Debug-Build (Modus `debug`, siehe [Natives Backend (AOT): fire -> C](NATIVE_BACKEND.md) "Debug-Builds") enthält einen Debug-Agenten (`fire_debug.h`, Teil der Runtime). Ist beim Start
 die Umgebungsvariable `FIRE_DEBUG` gesetzt (auf einem ESP32: immer, über die Konsolen-UART, siehe "Transport"), verbindet sich das Programm mit dem Debugger (spark) und lässt sich von dort genauso steuern wie die VM
 (`VM.StepLine`/`StepInto`/`StepOut`/`RunUntilBreakpoint`, `DebugScopeChain`, `DebugGlobals`, `DebugThisValue`, `PauseOnUnhandled`/`TryResumeUnhandled`). Dieses Dokument beschreibt

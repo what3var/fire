@@ -1,5 +1,5 @@
-/* native/forge/serve_complete.c - the completion of `forge serve`: src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
- * (L3). The rules (the C# tests: src/fire.Testing/CompletionTests.cs, now over the protocol):
+/* native/forge/serve_complete.c - the completion of `forge serve`: the former src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
+ * (L3). The rules (the C# tests: the former src/fire.Testing/CompletionTests.cs, now over the protocol):
  *   - after `x.`: the type of `x` is derived (serve_types.c) and only its members offered - inherited ones too, without what the code at the cursor may
  *     not use (`private`: only in the declaring class, `protected`: also in its derived classes), at a class only the static members, at an object only
  *     the instance members (at `this.` both); an unknown type: the accessible instance members of the program's own classes (those of the libraries
@@ -28,16 +28,16 @@ static const char* const svKeywords[] = {
     "public", "private", "protected",
     "namespace",
     "with", "extends", "switch", "case", "default", "break", "continue",
-    "fire", "await", "dedicated", "until", "taking", "handover", "sync", "flat", "copy", "take", "replace", "leave", "terminate", "actor", "process", "operator", "defined", "trust",
+    "fire", "await", "dedicated", "until", "taking", "handover", "sync", "flat", "copy", "take", "replace", "leave", "terminate", "actor", "process", "operator", "defined", "generic", "trust",
     "true", "false", "undefined", "and", "or",
     "unit", "prefixed", "unprefixed", "coerce",
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "where" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
- * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
+ * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
  * or method (`>` or `)`). */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
@@ -56,7 +56,9 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         r = true;
         for (i = 0; i < sizeof svKeywords / sizeof svKeywords[0]; i++)
             if (streq0(before, svKeywords[i]) && !streq0(before, "this") && !streq0(before, "true") && !streq0(before, "false") && !streq0(before, "undefined")) r = false;
-        for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++) if (streq0(before, svContextualKeywords[i])) r = false;
+        /* (nor one of the words of a test - but a variable may well be called `temporary`, `local` or `global`) */
+        for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
+            if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
@@ -281,7 +283,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
             break;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
-            int n;
+            int n, at;
             const SvBuiltin* b = svBuiltinsFor(receiver, &n);
             const char* ext;
             for (i = 0; i < n; i++) {
@@ -292,11 +294,13 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 detail = b[i].isProperty ? fcFmt(q->t, "Property : %s", type) : fcFmt(q->t, "(%s)%s%s", b[i].signature, type[0] ? " \xE2\x86\x92 " : "", type);
                 svAdd(q, b[i].name, b[i].isProperty ? CK_PROPERTY : CK_METHOD, svCompareKeywords(prefix, b[i].name, 0.3f), detail, NULL);
             }
-            if ((ext = svExtensionClassOf(receiver)) != NULL && fcDictHas(&x->classes, ext)) {
-                FcList* all = svMembersOfWithDepth(x, ext);
+            for (at = 0; (ext = svExtensionClassAt(receiver, at)) != NULL || at == 0; at++) {
+                FcList* all;
+                if (ext == NULL || !fcDictHas(&x->classes, ext)) continue;
+                all = svMembersOfWithDepth(x, ext);
                 for (i = 0; i < all->count; i++) {
                     SvMember* m = ((SvMemberAt*)all->items[i])->m;
-                    if (m->kind == SM_METHOD && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
+                    if (m->kind == SM_METHOD && (at == 0 || m->extension) && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
                 }
             }
             break;

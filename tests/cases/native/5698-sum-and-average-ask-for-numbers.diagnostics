@@ -1,0 +1,5 @@
+warning TC002: 'Sum' is a method 'where T is of int, is of float, is of word', and 'T' is 'any' here - cast the elements, 'x!int', or declare their type (line 8)
+warning TC002: 'Average' is a method 'where T is of int, is of float, is of word', and 'T' is 'any' here - cast the elements, 'x!int', or declare their type (line 8)
+warning TC002: 'Sum' is a method 'where T is of int, is of float, is of word', and 'T' is 'any' here - cast the elements, 'x!int', or declare their type (line 10)
+warning TC002: 'Average' is a method 'where T is of int, is of float, is of word', and 'T' is 'any' here - cast the elements, 'x!int', or declare their type (line 12)
+warning TC002: 'Sum' is a method 'where T is of int, is of float, is of word', and 'T' is 'any' here - cast the elements, 'x!int', or declare their type (line 15)

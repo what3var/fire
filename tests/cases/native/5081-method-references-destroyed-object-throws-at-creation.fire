@@ -11,10 +11,10 @@ class Holder {
     public Window window
 }
 var gone = new Window("gone")
-lambda<string> early = gone.OnClick
+any lambda<string> early = gone.OnClick
 delete gone
 try {
-    lambda<string> h = gone.OnClick
+    any lambda<string> h = gone.OnClick
     print("not reached")
 } catch (DestroyedException e) {
     print("reference: " + e.Message)
@@ -31,12 +31,12 @@ var holder = new Holder()
 holder.window = new Window("inner")
 delete holder.window
 try {
-    lambda<string> h = holder.window.OnClick
+    any lambda<string> h = holder.window.OnClick
     print("not reached")
 } catch (DestroyedException e) {
     print("field:     " + e.Message)
 }
 holder.window = new Window("new")
-lambda<string> ok = holder.window.OnClick
+any lambda<string> ok = holder.window.OnClick
 ok("now")
 //# name: method references: a reference on a destroyed object throws where it is made

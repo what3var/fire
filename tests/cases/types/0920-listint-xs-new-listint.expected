@@ -1,4 +1,4 @@
 Parameter 'value' is of type T (int), not String.
-Variable 'xs' is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>: write 'new List<int>()').
+Variable 'xs' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
 Parameter 'item' is of type T (int), not String.
 1

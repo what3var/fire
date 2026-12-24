@@ -77,7 +77,7 @@ namespace Spark.Services {
         /// The namespace of new code files (settings.defaultNamespace, else the project name made into one; "" for a standard library): forge says it.
         public string DefaultNamespace = ""
         bool Standard = false
-        bool InSolution = false
+        public bool InSolution = false
         string Entry = undefined
         /// "syncGitignore" of the project file: false when it says false, else true (not written: the .gitignore is synchronised).
         public bool SyncGitignore = true
@@ -133,6 +133,19 @@ namespace Spark.Services {
             }
         }
 
+        /// The symbols of its settings a build defines for `#if`: settings.defines, and windowclass_instance for "windowClass": "instance".
+        public List<string> Defines {
+            get {
+                var list = new List<string>()
+                try {
+                    any settings = Json.Parse(this.SettingsJson)
+                    foreach (d in J.Strings(settings, "defines")) { if (d.Trim() != "") { list.Add(d.Trim()) } }
+                    if (J.Str(settings, "windowClass", "").ToLower() == "instance") { list.Add("windowclass_instance") }
+                } catch (Exception e) { }
+                return list
+            }
+        }
+
         public bool IsLibrary { get { return this.Type == "library" } }
         public bool IsProgram { get { return this.Type == "exe" } }
 
@@ -155,6 +168,13 @@ namespace Spark.Services {
                 w.EndArray()
             }
             if (this.TypeChecking != undefined) { w.Name("typeChecking").String(this.TypeChecking) }
+            // the symbols `#if` sees in a build of it (settings.defines; "windowClass": "instance"): the analysis sees the same lines
+            var defines = this.Defines
+            if (defines.Count > 0) {
+                w.Name("defines").BeginArray()
+                foreach (d in defines) { w.String(d) }
+                w.EndArray()
+            }
             if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
             w.Name("projectFile").String(this.Path)
             w.EndObject()
@@ -241,7 +261,7 @@ namespace Spark.Services {
         public string SolutionPath = undefined
         public string SolutionName = undefined
         /// The folders of the solution as written.
-        List<string> SolutionFolders
+        public List<string> SolutionFolders
         /// The startup project (undefined: none).
         public string Startup = undefined
         /// The projects of the solution, the referenced ones before those that need them.
@@ -334,17 +354,32 @@ namespace Spark.Services {
         /// Whether Open watches the folder (FileWatcher).
         bool Watch = true
         /// A new plan (the first and every refreshed one); it belongs to the client (Current) - keep what is needed.
-        public lambda<SolutionPlan> OnPlan
+        public undefined lambda<SolutionPlan> OnPlan
         /// The plan could not be made (forge failed, its output is no plan).
-        public lambda<string> OnError
+        public undefined lambda<string> OnError
+        /// A file of the watched folders was written (its full path) without a change of the plan: a source that was saved by another program.
+        public undefined lambda<string> OnSource
+        /// A burst of changes that does not stop: the plan is loaded again at the latest this long after its first change (ms).
+        public int MaxDelay = 3000
+        /// A burst of LargeBurst changes or more (a checkout, a build that writes sources), and every change of a big solution (Slow): the calm
+        /// time is SlowDelay - the files are still coming.
+        public int SlowDelay = 2000
+        public int LargeBurst = 500
+        /// Whether the solution is a big one (set with every plan: BigSolution files or more).
+        public bool Slow = false
+        public int BigSolution = 5000
         /// The clock of the refresh (tests: a FakeClock).
-        Clock Time
+        public Clock Time
 
         private string path = undefined
         private SolutionPlan current = undefined
         private Job job = undefined
         private bool again = false
         private int due = 0
+        // when the burst that is due began (0: none), how often Hold was called without Release
+        private int burst = 0
+        private int seen = 0
+        private int holds = 0
         private int loads = 0
         private List<IO.FileWatcher> watchers
         private string watchKey = ""
@@ -428,8 +463,35 @@ namespace Spark.Services {
             }
             this.path = undefined
             this.due = 0
+            this.burst = 0
             this.again = false
         }
+
+        /// A change that can change the plan was seen (the watchers tell it; a caller that changed the folder itself may): a load after the calm time
+        /// RefreshDelay - a change during it starts the calm time anew, but a burst that does not stop is answered MaxDelay after its first change.
+        public undefined Changed() {
+            var now = this.Time.Now()
+            if (this.due == 0 || this.burst == 0) {
+                this.burst = now
+                this.seen = 0
+            }
+            this.seen = this.seen + 1
+            var calm = this.Slow || this.seen >= this.LargeBurst ? Math.Max(this.SlowDelay, this.RefreshDelay) : this.RefreshDelay
+            this.due = Math.Min(now + calm, this.burst + Math.Max(this.MaxDelay, calm))
+        }
+
+        /// Forgets the changes that were seen (no load comes for them).
+        public undefined Forget() {
+            this.due = 0
+            this.burst = 0
+        }
+
+        /// While it is held (a git command of spark changes the working tree) no load starts for the changes seen; Release lets the due one go.
+        public undefined Hold() { this.holds = this.holds + 1 }
+        public undefined Release() { if (this.holds > 0) { this.holds = this.holds - 1 } }
+        public bool IsHeld { get { return this.holds > 0 } }
+        /// Whether a load is due for changes that were seen.
+        public bool IsDue { get { return this.due > 0 } }
 
         /// Loads the plan again (now, or after the running load).
         public undefined Refresh() {
@@ -444,6 +506,9 @@ namespace Spark.Services {
                 this.Failed("forge was not found (FIRE_FORGE, next to the program, PATH).")
                 return
             }
+            // (the load that starts now reads the folder as it is: the changes seen before it need no load of their own)
+            this.due = 0
+            this.burst = 0
             this.job = new Job(forge, ["plan", "--json", this.path])
             if (!this.job.Start()) {
                 var why = this.job.StartError
@@ -495,16 +560,25 @@ namespace Spark.Services {
 
         // a change in the folder: a load after the calm time when it can change the plan
         private undefined Noticed(IO.FileSystemEvent e) {
-            if (!PlanClient.Matters(e)) { return }
-            this.due = this.Time.Now() + this.RefreshDelay
+            if (!PlanClient.Matters(e)) {
+                if (e.Change == IO.WatcherChange.Changed && this.OnSource != undefined && !PlanClient.IsBuildOutput(e.Name)) { this.OnSource(e.FullPath) }
+                return
+            }
+            this.Changed()
+        }
+
+        /// Whether a path below a watched folder is what builds and tools write (bin/, obj/, .git/) or an editor's backup.
+        public static bool IsBuildOutput(string relative) {
+            var name = relative.Replace("\\", "/")
+            if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return true }
+            return name == "bin" || name == "obj" || name == ".git" || name.EndsWith("/bin") || name.EndsWith("/obj") || name.EndsWith("/.git") || name.EndsWith("~") || name.EndsWith(".swp")
         }
 
         /// Whether a change of the folder can change the plan: a project or solution file that changed, any file or folder that came, went or was
         /// renamed - not below bin/, obj/, .git/ (what builds write) and not an editor's backup.
         public static bool Matters(IO.FileSystemEvent e) {
+            if (PlanClient.IsBuildOutput(e.Name)) { return false }
             var name = e.Name.Replace("\\", "/")
-            if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return false }
-            if (name == "bin" || name == "obj" || name == ".git" || name.EndsWith("/bin") || name.EndsWith("/obj") || name.EndsWith("/.git") || name.EndsWith("~") || name.EndsWith(".swp")) { return false }
             // (a .gitignore decides which folders are excluded)
             if (name.EndsWith(".fireproj") || name.EndsWith(".firesln") || name.EndsWith(".gitignore")) { return true }
             return e.Change != IO.WatcherChange.Changed
@@ -527,6 +601,9 @@ namespace Spark.Services {
                         this.WatchFor(undefined)
                         if (this.OnError != undefined) { this.OnError(this.lastError) }
                     } else {
+                        defined int files = 0
+                        foreach (p in plan.Projects) { files = files + p.Files.Count }
+                        this.Slow = files >= this.BigSolution
                         this.current = take plan
                         this.loads = this.loads + 1
                         this.WatchFor(this.current)
@@ -539,8 +616,9 @@ namespace Spark.Services {
                     busy = true
                 }
             }
-            if (this.due > 0 && this.Time.Now() >= this.due) {
+            if (this.due > 0 && this.holds == 0 && this.Time.Now() >= this.due) {
                 this.due = 0
+                this.burst = 0
                 this.Refresh()
                 busy = true
             }

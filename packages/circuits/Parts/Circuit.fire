@@ -4,7 +4,7 @@ namespace Circuits {
     [DesignAllow "device", "audio"]
     class Circuit : Part {
         List<Part> parts
-        List instruments
+        List<any> instruments
         /// <summary>The ground (0 V) of the circuit; nested circuits share the ground of the outermost one.</summary>
         public Port Ground
         public defined float Dt = 0.00001
@@ -16,7 +16,7 @@ namespace Circuits {
         List<Part> external
         List<Part> stepParts
         List<Part> commitParts
-        List recordInstruments
+        List<any> recordInstruments
         bool pruneParts = false
         bool fireSteps = false
         // in a step in fire, and whether the circuit is compiled again after it (Part.InvalidateSoon)
@@ -38,21 +38,21 @@ namespace Circuits {
         // the parameters of the circuit (names and values in SI units) and the bindings that set the parts from them
         public List<string> ParamNames
         public List<float> ParamValues
-        List bindings
+        List<any> bindings
         // the drawing the circuit is made from (undefined: a circuit built in code)
         Circuits.Schematic schematic
 
         construct(string name = "circuit") : base(name) {
             this.parts = new List<Part>()
-            this.instruments = new List()
+            this.instruments = new List<any>()
             this.external = new List<Part>()
             this.stepParts = new List<Part>()
             this.commitParts = new List<Part>()
-            this.recordInstruments = new List()
+            this.recordInstruments = new List<any>()
             this.streams = new List<Circuits.StreamBinding>()
             this.ParamNames = new List<string>()
             this.ParamValues = new List<float>()
-            this.bindings = new List()
+            this.bindings = new List<any>()
             var g = new Port("gnd", this)
             g.TakeTo(this)
             this.Ground = g
@@ -148,7 +148,7 @@ namespace Circuits {
         /// <summary>An expression of the parameters ("2*R + 1k", with the functions of Formula): its value.</summary>
         public defined float Value(string expression) {
             var text = ""
-            var seen = new List()
+            var seen = new List<any>()
             Circuits.Circuit c = this
             while (c != undefined) {
                 for (int i = 0; i < c.ParamNames.Count; i++) {

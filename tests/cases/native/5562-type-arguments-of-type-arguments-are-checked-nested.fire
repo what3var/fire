@@ -22,7 +22,7 @@ any mf = new Dictionary<string, List<float>>()
 try { print(H.Map(mf)) } catch (ArgumentException e) { print("dictionary: " + e.Message) }
 var box = new Box<List<int>>()
 box.Put(new List<int>())
-any rawList = new List()
+any rawList = new List<any>()
 try { box.Put(rawList) } catch (ArgumentException e) { print("T: " + e.Message) }
 print("box " + box.items.Count)
 List<int> a = Json.Deserialize<List<int>>("[1, 2]")

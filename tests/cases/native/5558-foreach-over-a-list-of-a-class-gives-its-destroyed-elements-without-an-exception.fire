@@ -50,7 +50,7 @@ dogs.Add(a); dogs.Add(b); dogs.Add(c)
 delete b
 print(H.Walk(dogs))
 print(H.Declare(dogs))
-List raw = new List()
+List<any> raw = new List<any>()
 Cat tom = new Cat("tom")
 Cat kit = new Cat("kit")
 raw.Add(a); raw.Add(tom); raw.Add(kit)

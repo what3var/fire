@@ -119,9 +119,11 @@ static SvText* svTextRef(SvText* t) { if (t) t->refs++; return t; }
 static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = strlen(s); r = (char*)malloc(n + 1); if (!r) fbOutOfMemory(); memcpy(r, s, n + 1); return r; }
 
 /* ---- documents and projects ---- */
-typedef struct SvPFile { char* path; SvText* text; } SvPFile;
+typedef struct SvPFile { char* path; SvText* text; bool generated; /* a generator's source whose `text` is the script made of it already (the plan of `checkProject`) */
+    bool fromDisk; int64_t stamp; /* the text was read from the file (no `text` in the list): it follows the file (svRefreshProjects), `stamp` its time and size then */ } SvPFile;
 typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
-typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */ } SvProject;
+typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */
+    char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */ } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -173,6 +175,8 @@ typedef struct SvServer {
     struct SvCheck* cHead; struct SvCheck* cTail; struct SvCheck* cRunning;
     int checksBusy;      /* queued or running */
     bool forgetW, forgetC;   /* `invalidate`: the imports each thread forgets before its next analysis */
+    int64_t refreshed;   /* when the files of the projects were last compared with the disk (svRefreshProjects) */
+    struct SvGen* gens;  /* the scripts made of the generators' sources of the projects (svJobGenerate; under the lock) */
     FILE* log;
     int analyses, remembered;
 } SvServer;
@@ -328,6 +332,13 @@ static void svReplyError(SvServer* S, int64_t id, const char* code, const char* 
     fcBufFree(&b);
 }
 
+/* the time and size of a file as one number (-1: there is none) */
+static int64_t svFileStamp(const char* path) {
+    struct stat st;
+    if (!pjFileTime(path, &st)) return -1;
+    return pjMtimeTicks(&st) * 31 + (int64_t)st.st_size;
+}
+
 /* ---- the analysis thread ---- */
 static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
     int i;
@@ -342,6 +353,8 @@ static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
         const char* text = f && f->kind == FJ_STR ? NULL : fcJsonStr(f, "text");
         if (!path) continue;
         (*out)[*n].path = svDup(path);
+        (*out)[*n].fromDisk = !text;
+        (*out)[*n].stamp = text ? 0 : svFileStamp(path);
         (*out)[*n].text = text ? svTextFromFc8(text) : svTextFromFile(path);
         (*n)++;
     }
@@ -373,6 +386,12 @@ typedef struct SvJob {
     char* base;
     SvText* text;
     SvText** others; char** otherPaths; int nothers;
+    bool* otherScript;           /* the text is fire already, whatever the path says (SvPFile.generated) */
+    bool* libScript;             /* the same for `libTexts` */
+    char** libPaths;
+    char** packages; int npackages;   /* (the markup of the project is bound against their classes) */
+    char** defines; int ndefines;
+    bool generated;              /* svJobGenerate ran */
     SvProject* project;          /* (only the scalar settings are read) */
     bool strict; char* ownImport; char* projectFile;
     int nlibs;
@@ -400,10 +419,16 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         j->projectFile = svDup(p->projectFile);
         j->others = (SvText**)calloc((size_t)p->nfiles + 1, sizeof(SvText*));
         j->otherPaths = (char**)calloc((size_t)p->nfiles + 1, sizeof(char*));
+        j->otherScript = (bool*)calloc((size_t)p->nfiles + 1, sizeof(bool));
+        j->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
+        for (i = 0; i < p->npackages; i++) j->packages[j->npackages++] = svDup(p->packages[i]);
+        j->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
+        for (i = 0; i < p->ndefines; i++) { j->defines[j->ndefines++] = svDup(p->defines[i]); key = (key * 1099511628211ULL) ^ svHash((const uint16_t*)p->defines[i], (int)(strlen(p->defines[i]) / 2)) ^ (uint64_t)strlen(p->defines[i]); }
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
             if (svSamePath(p->files[i].path, d->path)) continue;
             t = svOverlayIn(S, snap, &p->files[i]);
+            j->otherScript[j->nothers] = p->files[i].generated && t == p->files[i].text;
             j->others[j->nothers] = svTextRef(t);
             j->otherPaths[j->nothers] = svDup(p->files[i].path);
             j->nothers++;
@@ -413,6 +438,8 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         j->libs = (SvLib*)fcAlloc(j->c, sizeof(SvLib) * (size_t)(p->nlibs + 1));
         for (i = 0; i < p->nlibs; i++) nt += p->libs[i].nfiles;
         j->libTexts = (SvText**)calloc((size_t)nt + 1, sizeof(SvText*));
+        j->libScript = (bool*)calloc((size_t)nt + 1, sizeof(bool));
+        j->libPaths = (char**)calloc((size_t)nt + 1, sizeof(char*));
         for (i = 0; i < p->nlibs; i++) {
             SvPLib* pl = &p->libs[i];
             SvLib* l = &j->libs[i];
@@ -428,6 +455,8 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
             l->files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(pl->nfiles + 1));
             for (k = 0; k < pl->nfiles; k++) {
                 SvText* t = svTextRef(svOverlayIn(S, snap, &pl->files[k]));
+                j->libScript[j->nlibTexts] = pl->files[k].generated && t == pl->files[k].text;
+                j->libPaths[j->nlibTexts] = svDup(pl->files[k].path);
                 j->libTexts[j->nlibTexts++] = t;
                 l->files[k].path = fcStr(j->c, pl->files[k].path);
                 l->files[k].text = t->p;
@@ -446,8 +475,11 @@ static void svFreeJob(SvJob* j) {
     int i;
     svTextUnref(j->text);
     for (i = 0; i < j->nothers; i++) { svTextUnref(j->others[i]); free(j->otherPaths[i]); }
-    for (i = 0; i < j->nlibTexts; i++) svTextUnref(j->libTexts[i]);
-    free(j->others); free(j->otherPaths); free(j->libTexts);
+    for (i = 0; i < j->nlibTexts; i++) { svTextUnref(j->libTexts[i]); free(j->libPaths[i]); }
+    for (i = 0; i < j->npackages; i++) free(j->packages[i]);
+    for (i = 0; i < j->ndefines; i++) free(j->defines[i]);
+    free(j->defines);
+    free(j->others); free(j->otherPaths); free(j->libTexts); free(j->otherScript); free(j->libScript); free(j->libPaths); free(j->packages);
     free(j->path); free(j->base); free(j->ownImport); free(j->projectFile);
     svFreeCtx(j->c);
     free(j);
@@ -472,6 +504,7 @@ static void svDiagItems(FcBuf* b, FcList* diags) {
 }
 
 /* runs the analysis of a job; returns the `items` (malloc'd) */
+static void svJobGenerate(SvServer* S, SvJob* j);
 static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     SvAnalysisIn in;
     SvFile* others = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(j->nothers + 1));
@@ -480,11 +513,15 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     FcCtx* saved;
     char* r;
     int i;
+    svJobGenerate(S, j);   /* (a `.fxml` among the files is the script its generator makes of it, as in a build) */
     for (i = 0; i < j->nothers; i++) { others[i].path = fcStr(j->c, j->otherPaths[i]); others[i].text = j->others[i]->p; others[i].len = j->others[i]->len; }
     memset(&in, 0, sizeof in);
     in.text = j->text->p;
     in.len = j->text->len;
     in.base = j->base;
+    in.path = j->path;
+    in.defines = j->defines;
+    in.ndefines = j->ndefines;
     in.others = others;
     in.nothers = j->nothers;
     in.libs = j->libs;
@@ -626,9 +663,22 @@ SV_THREAD_FN(svReaderThread) {
 }
 
 /* ---- the index of a document (main thread) ---- */
+static SvText* svGenLast(SvServer* S, const char* path);
+static bool pjIsMarkupFile(const char* path);
+/* the text of a file of a project for the index: a generator's source (`.fxml`) is the script made of it last (svJobGenerate; `*held`: a reference to give
+ * back under the lock), NULL before the first analysis made it - the index then does without the file, it never reads markup as fire */
+static SvText* svIndexText(SvServer* S, const SvPFile* f, SvText** held) {
+    *held = NULL;
+    if (!pjIsMarkupFile(f->path)) return svOverlay(S, f);
+    if (f->generated && !svFindDoc(S, f->path)) return f->text;
+    *held = svGenLast(S, f->path);
+    return *held;
+}
 static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
     SvProject* p = svFindProject(S, d->project);
     SvFile* files;
+    SvText** held = NULL;
+    int nheld = 0;
     int n = 0, cap, i, k;
     uint64_t key;
     FcList* imports;
@@ -638,14 +688,18 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
     cap = (p ? p->nfiles : 0) + d->nincludes + 1;
     if (p) for (i = 0; i < p->nlibs; i++) cap += p->libs[i].nfiles;
     files = (SvFile*)fcAlloc(S->lang.tmp, sizeof(SvFile) * (size_t)cap);
+    held = (SvText**)fcAlloc(S->lang.tmp, sizeof(SvText*) * (size_t)cap);
     if (p) {
         /* ProjectFilesFor: the other files, then the files of the libraries the program imports */
         imports = fcListNew(S->lang.tmp);
         svTextImports(d->text, S->lang.tmp, imports);
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
+            SvText* h;
             if (svSamePath(p->files[i].path, d->path)) continue;
-            t = svOverlay(S, &p->files[i]);
+            t = svIndexText(S, &p->files[i], &h);
+            if (h) held[nheld++] = h;
+            if (!t) continue;
             files[n].path = fcStr(S->lang.tmp, p->files[i].path); files[n].text = t->p; files[n].len = t->len;
             n++;
             svTextImports(t, S->lang.tmp, imports);
@@ -656,7 +710,10 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
             for (k = 0; k < imports->count; k++) if (svEqIC((const char*)imports->items[k], p->libs[i].import)) imported = true;
             if (!imported) continue;
             for (k = 0; k < p->libs[i].nfiles; k++) {
-                SvText* t = svOverlay(S, &p->libs[i].files[k]);
+                SvText* h;
+                SvText* t = svIndexText(S, &p->libs[i].files[k], &h);
+                if (h) held[nheld++] = h;
+                if (!t) continue;
                 files[n].path = fcStr(S->lang.tmp, p->libs[i].files[k].path); files[n].text = t->p; files[n].len = t->len;
                 n++;
                 key = (key * 1099511628211ULL) ^ t->hash;
@@ -669,10 +726,16 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
         key = (key * 1099511628211ULL) ^ d->includes[i].text->hash;
     }
     key ^= (uint64_t)S->epoch * 0x9E3779B97F4A7C15ULL;
-    if (d->index && d->indexKey == key) return d->index;
-    if (d->index) svIndexFree(&S->lang, d->index);
-    d->index = svBuild(&S->lang, d->text->p, d->text->len, NULL, files, n);
-    d->indexKey = key;
+    if (!(d->index && d->indexKey == key)) {
+        if (d->index) svIndexFree(&S->lang, d->index);
+        d->index = svBuild(&S->lang, d->text->p, d->text->len, NULL, files, n);   /* (it copies the texts of the files it indexes: svIndexOfProjectFile) */
+        d->indexKey = key;
+    }
+    if (nheld > 0) {
+        svLock(&S->mu);
+        for (i = 0; i < nheld; i++) svTextUnref(held[i]);
+        svUnlock(&S->mu);
+    }
     return d->index;
 }
 
@@ -698,6 +761,8 @@ static void svProjectFree(SvProject* p) {
     }
     for (i = 0; i < p->npackages; i++) free(p->packages[i]);
     free(p->packages);
+    for (i = 0; i < p->ndefines; i++) free(p->defines[i]);
+    free(p->defines);
     free(p->libs); free(p->key); free(p->ownImport); free(p->projectFile);
     free(p);
 }
@@ -758,6 +823,37 @@ static void svRescheduleDependents(SvServer* S, SvDoc* changed) {
         }
     }
     svCondSignal(&S->workCond);
+}
+
+/* The files of the projects follow the disk (docs/spec/FORGE_SERVE.md "Dokumente und Kontext"): a file the client named by its path only was read when the
+ * `project` message came; one that changed since - saved and closed in the editor, written by git, a tool, a generator - is read again, as a build reads
+ * it, and the open documents of its projects are checked again. Compared by time and size, at most every SV_REFRESH_MS (`force`: now - a document was
+ * closed, a check was asked for). On the main thread (the projects change only there), under the lock. */
+#define SV_REFRESH_MS 400
+static void svRefreshProjects(SvServer* S, bool force) {
+    int64_t now = svNowMs();
+    int i, k, f;
+    if (!force && S->refreshed && now - S->refreshed < SV_REFRESH_MS) return;
+    S->refreshed = now;
+    for (i = 0; i < S->nprojects; i++) {
+        SvProject* p = S->projects[i];
+        bool changed = false;
+        for (k = -1; k < p->nlibs; k++) {
+            SvPFile* files = k < 0 ? p->files : p->libs[k].files;
+            int n = k < 0 ? p->nfiles : p->libs[k].nfiles;
+            for (f = 0; f < n; f++) {
+                int64_t stamp;
+                if (!files[f].fromDisk) continue;
+                stamp = svFileStamp(files[f].path);
+                if (stamp == files[f].stamp) continue;
+                files[f].stamp = stamp;
+                svTextUnref(files[f].text);
+                files[f].text = svTextFromFile(files[f].path);
+                changed = true;
+            }
+        }
+        if (changed) { p->stamp = (int)++S->clock; svRescheduleProject(S, p->key); }
+    }
 }
 
 /* applies `edits` to a text; false when they do not fit */
@@ -964,6 +1060,18 @@ static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const 
             src->path = fcStr(t, files[k].path);
             src->text = x->p;
             src->len = x->len;
+            if (files[k].generated && x == files[k].text) {
+                /* (the plan of `checkProject` holds the script made of a markup file: the binder reads the markup itself, as in a build - else a class
+                 * the file declares has no root, and `<Style Target="local:Toolbar">` no property of it) */
+                FcU16 raw = {0};
+                uint16_t* copy;
+                if (!fcReadText(files[k].path, &raw)) continue;
+                copy = (uint16_t*)fcAlloc(t, sizeof(uint16_t) * (size_t)(raw.len + 1));
+                if (raw.len) memcpy(copy, raw.p, sizeof(uint16_t) * (size_t)raw.len);
+                src->text = copy;
+                src->len = raw.len;
+                fcU16Free(&raw);
+            }
             if (own && ownPath && svSamePath(files[k].path, ownPath)) { src->text = own; src->len = ownLen; }
             fcListAdd(t, list, src);
         }
@@ -1047,7 +1155,144 @@ static void svGenerateIn(FcCtx* t, FcList* sources, const char* path, const uint
     gxGenerateAny(t, path, bytes, n, r);
 }
 
+static char** svInactiveDefines;   /* (main thread) the symbols of the project of the document asked about: they count when the request names no `defines` */
+static int svInactiveDefineCount;
 /* one message; false: exit */
+
+/* ---- the generators' sources among the files of a project (docs/spec/FORGE_SERVE.md "Dokumente und Kontext") ----
+ * A project names its sources as `forge plan --json` does: fire files and the files a generator makes fire of (`.fxml`, `.biscuit`, `.fdata`, those of the
+ * generators of packages). The build compiles the script of such a file (workspace.c pjTryReadSource), so the analysis does: before a job runs, the text of
+ * every such file among `others` and the libraries' files is replaced by its script - made by the same generator, the markup bound against the sources of
+ * the job (the open documents count, as for `markupModel`). Remembered per path under the text it was made of (a markup file: and of the texts it is bound
+ * against); a file its generator fails on (half typed) keeps the last script that could be made, else it is left out (blank) - the document is still
+ * analysed with the other files, not alone. Runs on the thread of the job, without the server's lock. */
+typedef struct SvGen { struct SvGen* next; char* path; uint64_t key; bool ok; SvText* script; /* the last one that could be made; NULL: none yet */ } SvGen;
+static SvGen* svGenFind(SvServer* S, const char* path) {
+    SvGen* g;
+    for (g = S->gens; g; g = g->next) if (strcmp(g->path, path) == 0) return g;
+    return NULL;
+}
+/* (main thread) the script of a generator's source as it was made last, with a reference of its own (svTextUnref under the lock); NULL: not made yet */
+static SvText* svGenLast(SvServer* S, const char* path) {
+    SvGen* g;
+    SvText* t;
+    svLock(&S->mu);
+    g = svGenFind(S, path);
+    t = g ? svTextRef(g->script) : NULL;
+    svUnlock(&S->mu);
+    return t;
+}
+#ifdef SV_HAVE_MARKUP
+static int svCmpSourcePath(const void* a, const void* b) { return strcmp((*(const FmdSource* const*)a)->path, (*(const FmdSource* const*)b)->path); }
+#endif
+static void svJobGenerate(SvServer* S, SvJob* j) {
+    static const uint16_t none[1] = { 0 };
+    FcCtx t;
+    FcList* sources = NULL;
+    uint64_t context = 1469598103934665603ULL;
+    int n = j->nothers + j->nlibTexts, i;
+    bool any = false;
+    if (j->generated) return;
+    j->generated = true;
+    for (i = 0; i < n && !any; i++) {
+        const char* path = i < j->nothers ? j->otherPaths[i] : j->libPaths[i - j->nothers];
+        bool script = i < j->nothers ? j->otherScript[i] : j->libScript[i - j->nothers];
+        any = !script && pjIsMarkupFile(path);
+    }
+    if (!any) return;
+    fcCtxInit(&t);
+#ifdef SV_HAVE_MARKUP
+    /* (what the markup is bound against: the declarations of the job's files - svMarkupSources for a job) */
+    sources = fcListNew(&t);
+    for (i = -1; i < n; i++) {
+        const char* path = i < 0 ? j->path : i < j->nothers ? j->otherPaths[i] : j->libPaths[i - j->nothers];
+        const SvText* x = i < 0 ? j->text : i < j->nothers ? j->others[i] : j->libTexts[i - j->nothers];
+        FmdSource* src;
+        if (!path || !path[0] || !pjDeclarationFile(path)) continue;
+        src = (FmdSource*)fcAlloc(&t, sizeof *src);
+        src->path = fcStr(&t, path);
+        src->text = x->p;
+        src->len = x->len;
+        fcListAdd(&t, sources, src);
+        context += (x->hash ^ svHash((const uint16_t*)path, (int)(strlen(path) / 2))) * 0x9E3779B97F4A7C15ULL;   /* (whatever the order: the document of one job is another file of the next) */
+    }
+    /* (by path: the schema of the project is remembered under its sources in their order - markupderive.c fmdProjectState -, and the document of one job is
+     * another file of the next) */
+    if (sources->count > 1) qsort(sources->items, (size_t)sources->count, sizeof(void*), svCmpSourcePath);
+    if (j->npackages > 0) {
+        FcList* specs = fcListNew(&t);
+        for (i = 0; i < j->npackages; i++) { fcListAdd(&t, specs, j->packages[i]); context += svHash((const uint16_t*)j->packages[i], (int)(strlen(j->packages[i]) / 2)); }
+        FC_TRY(&t) {
+            pjPackageSources(&t, sources, specs, pjStoreRoot);
+        } FC_CATCH(&t) {
+        } FC_END_TRY;
+    }
+#endif
+    for (i = 0; i < n; i++) {
+        const char* path = i < j->nothers ? j->otherPaths[i] : j->libPaths[i - j->nothers];
+        SvText** slot = i < j->nothers ? &j->others[i] : &j->libTexts[i - j->nothers];
+        bool script = i < j->nothers ? j->otherScript[i] : j->libScript[i - j->nothers];
+        uint64_t key;
+        SvGen* g;
+        SvText* made = NULL;
+        bool known = false, ok = false;
+        if (script || !pjIsMarkupFile(path)) continue;
+        key = (*slot)->hash ^ ((uint64_t)S->epoch * 0x9E3779B97F4A7C15ULL);
+        if (fmIsUiMarkup(path)) key = (key * 1099511628211ULL) ^ context;
+        svLock(&S->mu);
+        g = svGenFind(S, path);
+        if (g && g->key == key) { known = true; made = svTextRef(g->script); }
+        svUnlock(&S->mu);
+        if (!known) {
+            FcCtx gc;
+            int64_t started = svNowMs();
+            fcCtxInit(&gc);
+            FC_TRY(&gc) {
+                GxResult r;
+                FcBuf b = {0};
+                fcBufStr(&b, "");
+                fcOut8(&b, fc8FromU16(&gc, (*slot)->p, (*slot)->len));
+                svGenerateIn(&gc, sources, path, (const uint8_t*)b.p, b.len, &r);
+                fcBufFree(&b);
+                if (r.ok && r.data && !r.resource) {
+                    FcU16 u = {0};
+                    fcDecodeText(r.data, r.n, &u);
+                    made = svTextNew(u.p, u.len);
+                    fcU16Free(&u);
+                    ok = true;
+                }
+            } FC_CATCH(&gc) {
+            } FC_END_TRY;
+            fcCtxFree(&gc);
+            svLock(&S->mu);
+            g = svGenFind(S, path);
+            if (!g) {
+                g = (SvGen*)calloc(1, sizeof *g);
+                g->path = svDup(path);
+                g->next = S->gens;
+                S->gens = g;
+            }
+            g->key = key;
+            g->ok = ok;
+            if (ok) { svTextUnref(g->script); g->script = svTextRef(made); }
+            else made = svTextRef(g->script);   /* (the last one that could be made) */
+            svUnlock(&S->mu);
+            svLog(S, "generated %s: %s, %d ms", path, ok ? "ok" : made ? "failed (the last script is kept)" : "failed", (int)(svNowMs() - started));
+        }
+        if (!made) made = svTextNew(none, 0);
+        svLock(&S->mu);
+        svTextUnref(*slot);
+        *slot = made;
+        svUnlock(&S->mu);
+    }
+    /* (the libraries of the job point into their texts) */
+    {
+        int at = 0, k, q;
+        for (k = 0; k < j->nlibs; k++)
+            for (q = 0; q < j->libs[k].nfiles; q++, at++) { j->libs[k].files[q].text = j->libTexts[at]->p; j->libs[k].files[q].len = j->libTexts[at]->len; }
+    }
+    fcCtxFree(&t);
+}
 /* the bytes of a file as the server has it: the text of the open document (UTF-8), else the file; NULL: neither */
 static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_t* n) {
     SvDoc* d;
@@ -1145,8 +1390,11 @@ static SvProject* svProjectCopy(const SvProject* p) {
     r->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
     for (i = 0; i < p->npackages; i++) r->packages[i] = svDup(p->packages[i]);
     r->npackages = p->npackages;
+    r->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
+    for (i = 0; i < p->ndefines; i++) r->defines[i] = svDup(p->defines[i]);
+    r->ndefines = p->ndefines;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
-    for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); }
+    for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); r->files[i].generated = p->files[i].generated; r->files[i].fromDisk = p->files[i].fromDisk; r->files[i].stamp = p->files[i].stamp; }
     r->nfiles = p->nfiles;
     r->libs = (SvPLib*)calloc((size_t)p->nlibs + 1, sizeof(SvPLib));
     for (i = 0; i < p->nlibs; i++) {
@@ -1160,7 +1408,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
         for (k = 0; k < l->nrequires; k++) m->requires[k] = svDup(l->requires[k]);
         m->nrequires = l->nrequires;
         m->files = (SvPFile*)calloc((size_t)l->nfiles + 1, sizeof(SvPFile));
-        for (k = 0; k < l->nfiles; k++) { m->files[k].path = svDup(l->files[k].path); m->files[k].text = svTextRef(l->files[k].text); }
+        for (k = 0; k < l->nfiles; k++) { m->files[k].path = svDup(l->files[k].path); m->files[k].text = svTextRef(l->files[k].text); m->files[k].generated = l->files[k].generated; m->files[k].fromDisk = l->files[k].fromDisk; m->files[k].stamp = l->files[k].stamp; }
         m->nfiles = l->nfiles;
     }
     r->nlibs = p->nlibs;
@@ -1254,12 +1502,16 @@ static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, F
     svLock(&S->mu);
     j = svTakeJobIn(S, &d, p, &chk->snap);
     svUnlock(&S->mu);
+    svJobGenerate(S, j);
     files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(j->nothers + 1));
     for (i = 0; i < j->nothers; i++) { files[i].path = fcStr(j->c, j->otherPaths[i]); files[i].text = j->others[i]->p; files[i].len = j->others[i]->len; }
     memset(&in, 0, sizeof in);
     in.text = j->text->p;
     in.len = 0;
     in.base = j->base;
+    in.path = j->path;
+    in.defines = j->defines;
+    in.ndefines = j->ndefines;
     in.others = files;
     in.nothers = j->nothers;
     in.libs = j->libs;
@@ -1357,11 +1609,16 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             np->strict = plan->settings->typeChecking && svEqIC(plan->settings->typeChecking, "strict");
             np->ownImport = l->project->type == PJ_LIBRARY ? svDup(pjImportName(c, l->project)) : NULL;
             np->projectFile = svDup(l->project->filePath);
+            /* (the symbols of a build of it: linkplan.c) */
+            np->defines = (char**)calloc((size_t)(plan->settings->defines ? plan->settings->defines->count : 0) + 2, sizeof(char*));
+            for (i = 0; plan->settings->defines && i < plan->settings->defines->count; i++) np->defines[np->ndefines++] = svDup((const char*)plan->settings->defines->items[i]);
+            if (plan->settings->windowClass && svEqIC(plan->settings->windowClass, "instance")) np->defines[np->ndefines++] = svDup("windowclass_instance");
             np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
                 np->files[np->nfiles].path = svDup(s->path);
                 np->files[np->nfiles].text = svTextFromFc8(s->text);
+                np->files[np->nfiles].generated = pjIsMarkupFile(s->path);   /* (the plan made the script) */
                 np->nfiles++;
             }
             for (i = 0; i < named->sources->count; i++) {   /* (in the order of the project, the failed ones among them) */
@@ -1389,6 +1646,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
                     pl->files[pl->nfiles].path = svDup(s->path);
                     pl->files[pl->nfiles].text = svTextFromFc8(s->text);
+                    pl->files[pl->nfiles].generated = pjIsMarkupFile(s->path);
                     pl->nfiles++;
                 }
             }
@@ -1602,6 +1860,10 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     if (m->cancelled && id >= 0) { svReplyError(S, id, "cancelled", "cancelled"); fcCtxFree(&mc); return true; }
     if (S->shutdown && strcmp(method, "exit") != 0) { if (id >= 0) svReplyError(S, id, "method", "shut down"); fcCtxFree(&mc); return true; }
     S->lang.tmp = svNewCtx();
+    /* (before anything is answered: what was saved meanwhile counts) */
+    svLock(&S->mu);
+    svRefreshProjects(S, strcmp(method, "diagnose") == 0 || strcmp(method, "checkProject") == 0 || strcmp(method, "close") == 0);
+    svUnlock(&S->mu);
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
@@ -1704,6 +1966,8 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 if (svSamePath(S->docs[i]->path, path ? path : "")) {
                     SvDoc* d = S->docs[i];
                     S->docs[i] = S->docs[--S->ndocs];
+                    d->touched = ++S->clock;
+                    svRescheduleDependents(S, d);   /* (its text is the file's again: the other documents of its projects see that) */
                     svDocFree(S, d);
                     break;
                 }
@@ -1724,6 +1988,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->strict = tc && svEqIC(tc, "strict");
                 p->ownImport = svJBool(params, "library") ? svDup(svJStr(params, "projectImport")) : NULL;
                 p->projectFile = svDup(svJStr(params, "projectFile"));
+                p->defines = svStrArray(fcJsonGet(params, "defines"), &p->ndefines);
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
                 svAddPackages(p, fcJsonGet(params, "packages"));
@@ -1821,6 +2086,11 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                     fine = svInactiveSymbols(&probe, params, probe.symbols);
                     fcCtxFree(&probe);
                     if (!fine) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+                }
+                {
+                    SvProject* dp = svFindProject(S, d->project);
+                    svInactiveDefines = dp ? dp->defines : NULL;   /* (`inactive` without `defines`: those of the document's project) */
+                    svInactiveDefineCount = dp ? dp->ndefines : 0;
                 }
                 svNavRequest(S, d, method, offset, params, &b);
             }

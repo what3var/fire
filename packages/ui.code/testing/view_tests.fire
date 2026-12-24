@@ -306,13 +306,13 @@ class MouseTests {
         }
         ui.MouseX = e.Ax + 4
         ui.MouseY = e.RowY(2) + lh / 2
-        List rows = e.BuiltInMenu(ui)
+        generic List rows = e.BuiltInMenu(ui)
         Testing.Assert.IsTrue(rows != undefined && rows.Count == 1, "the row of line 2")
         ui.MouseY = e.RowY(3) + lh / 2
         Testing.Assert.IsTrue(e.BuiltInMenu(ui) == undefined, "no rows: no menu")
         Testing.Assert.AreEqual("2,3", ",".Join(lines))
         ui.MouseX = e.TextLeft() + 20
-        List edit = e.BuiltInMenu(ui)
+        generic List edit = e.BuiltInMenu(ui)
         Testing.Assert.IsTrue(edit != undefined && edit.Count > 1, "the edit menu in the text")
         Testing.Assert.AreEqual(2, lines.Count)
     }

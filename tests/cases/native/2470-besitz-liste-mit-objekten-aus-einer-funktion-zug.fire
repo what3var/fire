@@ -2,7 +2,7 @@ class Item { public int n
   construct(int n) { this.n = n }
   destruct() { print("~Item" + this.n) } }
 class F { public static Make() {
-    var l = new List()
+    var l = new List<any>()
     l.Add(new Item(1))
     l.Add(new Item(2))
     return l

@@ -1,0 +1,15 @@
+class NoDef { public int v; construct(int x) { this.v = x } }
+class Box<T> { public T v }
+class S<T> { public T v; construct(T x) { this.v = x } }
+Box<defined NoDef> b = new Box<defined NoDef>()
+S<defined NoDef> s = new S<defined NoDef>(new NoDef(3))
+class Node { public defined Node next }
+class A1 { public defined B1 b } class B1 { public defined A1 a }
+class C1 { public Box<defined C1> b; public defined Box<defined C1> c }
+class D1 { public defined NoDef n }
+class Ok { public defined Dog d; public static defined Dog sd; public defined Dog pd { get; set } }
+class Dog { }
+interface I { }
+class Im { public defined I i }
+class V { public defined any x }
+//# name: a defined object without a first value: no constructor without parameters, an interface, a class that contains itself

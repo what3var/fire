@@ -1,0 +1,15 @@
+#strict
+Channel<int> c = new Channel<int>(2)
+c.Send(1)
+defined int n = c.Receive()
+Dictionary<string, int> d = new Dictionary<string, int>()
+defined int m = d.Get("x")
+undefined int k = 3
+defined int o = k
+class A { public undefined int M() { return 1 }
+ public undefined string S() { return "" } 
+ public int P() { return 1 } }
+defined int q = new A().M()
+defined string r = new A().S()
+defined int s = new A().P()
+//# name: undefined in front of a type: the value may be undefined (TC022)

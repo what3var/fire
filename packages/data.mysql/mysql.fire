@@ -747,7 +747,7 @@ namespace Data {
     class MysqlParked {
         public int Token
         public List<Data.MysqlIn> Rows
-        construct(int token, List rows) {
+        construct(int token, List<Data.MysqlIn> rows) {
             this.Token = token
             this.Rows = take rows
         }
@@ -765,7 +765,7 @@ namespace Data {
         bool ran
         bool open
 
-        construct(Data.MysqlConnection connection, defined int id, defined int params, List columns) {
+        construct(Data.MysqlConnection connection, defined int id, defined int params, List<Data.MysqlColumn> columns) {
             this.connection = connection
             this.id = id
             this.params = params

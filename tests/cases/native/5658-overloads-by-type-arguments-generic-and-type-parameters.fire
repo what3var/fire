@@ -1,0 +1,65 @@
+// SPEC 5.4.3: the type arguments of a generic class or interface are part of the signature, also nested. Behind the exact type: `generic X`,
+// an interface (by its variance), a type parameter.
+class Animal { }
+class Dog : Animal { }
+class Box<T> { public T v }
+class S {
+    public static string G(List<int> l) { return "List<int>" }
+    public static string G(List<string> l) { return "List<string>" }
+    public static string G(generic List l) { return "generic List" }
+    public static string N(List<List<int>> l) { return "List<List<int>>" }
+    public static string N(List<List<string>> l) { return "List<List<string>>" }
+    public static string N(List<int[]> l) { return "List<int[]>" }
+    public static string D(Dictionary<string, int> d) { return "Dictionary<string, int>" }
+    public static string D(Dictionary<string, string> d) { return "Dictionary<string, string>" }
+    public static string D(Dictionary<int, string> d) { return "Dictionary<int, string>" }
+    public static string B(Box<Dog> b) { return "Box<Dog>" }
+    public static string B(Box<Animal> b) { return "Box<Animal>" }
+    // an interface ranks behind the exact class
+    public static string E(IEnumerable<int> e) { return "IEnumerable<int>" }
+    public static string E(List<int> l) { return "List<int>" }
+    // out T: a List<Dog> is an IEnumerable<Animal>
+    public static string V(IEnumerable<Animal> e) { return "IEnumerable<Animal>" }
+    public static string V(List<Animal> l) { return "List<Animal>" }
+    public static string V(IEnumerable<string> e) { return "IEnumerable<string>" }
+    // a type parameter ranks behind the exact type
+    public static string P<T>(List<T> l) { return "List<T>" }
+    public static string P(List<int> l) { return "List<int>" }
+    public static string T<T>(T a[]) { return "T[]" }
+    public static string T(int a[]) { return "int[]" }
+    // class and any come last
+    public static string C(List<int> l) { return "List<int>" }
+    public static string C(class o) { return "class" }
+    public static string C(any o) { return "any" }
+}
+var li = new List<int>(); var ls = new List<string>(); var lf = new List<float>()
+print("G: " + S.G(li) + " " + S.G(ls) + " " + S.G(lf))
+var lli = new List<List<int>>(); var lls = new List<List<string>>(); var lia = new List<int[]>()
+print("N: " + S.N(lli) + " " + S.N(lls) + " " + S.N(lia))
+var d1 = new Dictionary<string, int>(); var d2 = new Dictionary<string, string>(); var d3 = new Dictionary<int, string>()
+print("D: " + S.D(d1) + " " + S.D(d2) + " " + S.D(d3))
+var bd = new Box<Dog>(); var ba = new Box<Animal>()
+print("B: " + S.B(bd) + " " + S.B(ba))
+int xs[] = [1]; string ss[] = ["a"]
+print("E: " + S.E(li) + " " + S.E(xs))
+var dogs = new List<Dog>(); var animals = new List<Animal>()
+print("V: " + S.V(dogs) + " " + S.V(animals) + " " + S.V(ls))
+print("P: " + S.P(li) + " " + S.P(ls))
+print("T: " + S.T(xs) + " " + S.T(ss))
+print("C: " + S.C(li) + " " + S.C(ls) + " " + S.C(1))
+// through any
+any a = li; print("any G: " + S.G(a))
+a = ls; print("any G: " + S.G(a))
+a = lf; print("any G: " + S.G(a))
+a = lli; print("any N: " + S.N(a)); a = lls; print("any N: " + S.N(a)); a = lia; print("any N: " + S.N(a))
+a = d1; print("any D: " + S.D(a)); a = d2; print("any D: " + S.D(a)); a = d3; print("any D: " + S.D(a))
+a = bd; print("any B: " + S.B(a)); a = ba; print("any B: " + S.B(a))
+a = li; print("any E: " + S.E(a)); a = xs; print("any E: " + S.E(a))
+a = dogs; print("any V: " + S.V(a)); a = animals; print("any V: " + S.V(a)); a = ls; print("any V: " + S.V(a))
+a = li; print("any P: " + S.P(a)); a = ls; print("any P: " + S.P(a))
+a = xs; print("any T: " + S.T(a)); a = ss; print("any T: " + S.T(a))
+a = li; print("any C: " + S.C(a)); a = ls; print("any C: " + S.C(a)); a = "s"; print("any C: " + S.C(a))
+// a type argument no overload takes: through any it is an ArgumentException
+a = new List<bool>()
+try { print(S.N(a)) } catch (ArgumentException e) { print("no overload: ArgumentException") }
+//# name: overloads by type arguments: nested, generic X, variance interfaces and type parameters behind the exact type

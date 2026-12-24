@@ -1,7 +1,11 @@
 # Git in the editor
 
-The editor (spark) has git built in: the state of the files, commit, history, differences, branches, pull and push. It uses **LibGit2Sharp** (MIT) - libgit2 comes with the editor for Windows, Linux
-and macOS (x64 and arm64), so **nothing has to be installed**: git itself is not needed. The logic is in `src/fire.Git` (no user interface, `GitRepository`), the interface in the editor.
+The editor (spark) has git built in: the state of the files, commit, history, differences, branches, pull and push. spark runs the **`git` program of the system**
+(`tools/spark/services/72_git.fire`, `71_gitclone.fire`; the windows in `tools/spark/app/Git.fire`, `GitRepository.fire`, `Clone.fire`), so git has to be installed.
+
+**History.** The sections up to [Not (yet) there](#not-yet-there) were written for the C# spark (removed on 22.12.2026), which used LibGit2Sharp instead of the git
+program (https only, its own password dialog, a commit dialog with check boxes). They still describe what the panel, the Repository view and the menu are for; where spark
+differs from them - credentials, the layout of the panel, ssh - [spark in fire](#spark-in-fire) says how it is today.
 
 ## What you see
 
@@ -25,7 +29,7 @@ A tab beside the Solution Explorer (View > Git, or Git > Show Git Panel; it come
   *Staged Changes* (what the next commit has; **−** unstages), *Changes* (changed, not staged; **+** stages, **↶** throws the changes away) and *Untracked* (new files; **+** stages, **↶**
   deletes the file). The header of a list does the same for all of its files. Throwing away asks first. A file that is staged and then changed again is in both lists.
 * **A click** on a file shows its changes (staged ones for a row under *Staged Changes*), **a double click** opens it.
-* **A new folder** (everything in it untracked) is one row `name/`, as `git status` shows it; a click opens it and lists its files (the first 2000, then "and N more"). + stages all of its
+* **A new folder** (everything in it untracked) is one row `name/`, as `git status` shows it; *Show Files* in its menu lists its files below the row (the first 200, then "and N more"; *Hide Files* takes them away). + stages all of its
   files, ↶ deletes them (ignored files in it stay).
 * **The filter** above the lists shows only the files whose path contains the text; the buttons of a list's header act on what is shown.
 * **The context menu** of a row: Open, Show Changes, Stage / Unstage, Discard, and for a new file or folder **Add to .gitignore** (a line `/path` or `/path/` in the `.gitignore` at the top of
@@ -124,14 +128,15 @@ and compares everything after each of its own git commands:
 | an open document with unsaved changes | you decide: **Keep Mine** (the next save overwrites the file), **Take Theirs** (your changes are lost), **Show Diff** (the differences of the file on disk and the editor, then the question again) |
 | the file of an open document was deleted | the tab says `(deleted)`; saving makes the file again, and when it comes back (a switch back) it is read again |
 
-What a build writes (`bin/`, `obj/`) and the inside of `.git` (but its index and HEAD, for the Git panel) are not watched. The logic is in `src/fire.Editor/Git/WorkingTreeSync.cs` (no user interface;
-tested by `GitSyncTests`, alone with `FIRE_TESTS_ONLY=git`). Every operation of the Repository view and of the status bar is followed by the same comparison and a refresh of the git state.
+What a build writes (`bin/`, `obj/`) and the inside of `.git` (but its index and HEAD, for the Git panel) are not watched. (In the C# spark this was `WorkingTreeSync`, tested by `GitSyncTests`.) Every operation of the Repository view and of the status bar is followed by the same comparison and a refresh of the git state.
 
 ## The code and its tests
 
-`src/fire.Git`: `GitRepository` (status, commit, diff, branches, servers), `GitRepository.History.cs` (references, the log in pages with its filter, the details of a commit),
+Today: `tools/spark/services/72_git.fire` (the repository through the git program: `IGit`, `GitCli`) and `71_gitclone.fire`, the windows in `tools/spark/app/Git.fire`,
+`GitRepository.fire` and `Clone.fire`; the tests are `tools/spark/services/testing/git_tests.fire`, `git_clone_tests.fire` and `tools/spark/app/testing/git_panel_tests.fire`,
+`git_repo_tests.fire`, `git_extras_tests.fire` ([testing](testing.md)). What follows names the code of the C# spark (history): the former `src/fire.Git`: `GitRepository` (status, commit, diff, branches, servers), `GitRepository.History.cs` (references, the log in pages with its filter, the details of a commit),
 `GitRepository.Operations.cs` (checkout, branches and tags, merge, rebase, cherry-pick, revert, reset, stash), `GitGraph.cs` (the lanes of the graph, page by page). The editor:
-`src/fire.Editor/Git/GitRepositoryView.cs` (the view), `MainWindow.GitRepository.cs` (the questions, the operations, the popup of the status bar). `FIRE_TESTS_ONLY=git` runs `GitTests`,
+the former `src/fire.Editor/Git/GitRepositoryView.cs` (the view), `MainWindow.GitRepository.cs` (the questions, the operations, the popup of the status bar). `FIRE_TESTS_ONLY=git` ran `GitTests`,
 `GitSyncTests` and `GitRepositoryViewTests` (the lanes of merges, branch tips and pages; rebase without and with a conflict - continue, skip, abort, onto a commit; reset soft, mixed and hard
 with its preview; cherry-pick, revert and merge with and without conflicts; the checkout of a server's branch that makes a local branch following it; stash, tags, deleting branches; the log
 with its filters and pages), in temporary repositories with a folder as the server.
@@ -157,7 +162,7 @@ branch or a discard changes is loaded again (see *Files that change on disk*).
 
 ## The server
 
-Only **https** addresses are supported (LibGit2Sharp has no ssh): `https://github.com/you/project.git`. When the server asks, a dialog asks for a user name and a password - for GitHub, GitLab and most
+(C# spark, history:) Only **https** addresses were supported (LibGit2Sharp has no ssh): `https://github.com/you/project.git`. When the server asks, a dialog asks for a user name and a password - for GitHub, GitLab and most
 servers a **personal access token**, not your account password. It is kept until the editor is closed (not on disk), and asked for again when the server did not accept it. Public repositories can be cloned
 without credentials.
 
@@ -193,8 +198,9 @@ and nothing is stored by spark.
 * **Repository view** (*Git > Repository*, the status bar): a window of its own, modal for spark (Escape or *Close*). Left: the **head**, the **branches** (`*` the current one, how far each is from its
   server), the **servers'** branches, the **tags** and the **stashes**; a click on one chooses its commit, a double click on a branch switches to it. Middle: the **commits of all branches** (also
   those of the servers and the tags), newest first, as a **graph**: a lane for every line that is open, a ring for a merge, the commit you are on circled; names as chips at their commits (blue the
-  branches, `*` the current one, orange the servers', yellow the tags); id, date and author at the right. They are read in pages of 300 (the last row reads the next page). Above: **Fetch**, **Pull**,
-  **Push**, **Stash...**, **Refresh**, and three filters - the text of the message, the author, a path - applied with Enter (or after you stopped typing; the lines of the graph are left out while a
+  branches, `*` the current one, orange the servers', yellow the tags); id, date and author at the right. They are read in pages of 300 (the last row reads the next page). Above, in a **tool strip of symbols**: **Fetch**, **Pull**,
+  **Push**, **Stash...**, **Refresh** (the text stands beside the symbol only at *Fetch* - its arrow would be taken for Pull - and at *Stash...*, which is used rarely; every one
+  has a tooltip with its name and what it does), and three filters - the text of the message, the author, a path - applied with Enter (or after you stopped typing; the lines of the graph are left out while a
   filter is on). Right: the header of the commit (`git show --format=fuller`), the **files** it changed (`A` / `M` / `D` / `R`; against the first parent for a merge, a root commit against nothing)
   and the **changes** of the file you pick.
   * The **context menu of a commit** (right click): *Check out* (a detached head), *New branch here...*, *New tag here...*, *Cherry-pick onto main...*, *Revert...*, *Merge into main...*, *Rebase main

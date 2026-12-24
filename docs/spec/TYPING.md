@@ -1,6 +1,6 @@
 # Typing: principles, the type relation, special cases
 
-**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions), 4 (run-time gaps) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026; still open: R5 (units, a question for the owner), the width of a `byte` type argument at run time, arrays in overload ranking and constraints by name (see the phase 4 note)** ([DECISIONS](../DECISIONS.md), the owner's answers of
+**Status: decided in its main lines by the owner on 20 December 2026; phases 1 (the syntax), 2 (one relation, invariance and variance), 3 (widths and conversions), 4 (run-time gaps) and 5 (docs and editor) of section 8 built, with `Count` and `is of class` of 21.12.2026, R5 (a unit cast across dimensions: allowed, the warning `TC053`) and R4 strict for `lambda<any>` (21.12.2026); still open: the width of a `byte` type argument at run time, arrays in overload ranking and constraints by name (see the phase 4 note)** ([DECISIONS](../DECISIONS.md), the owner's answers of
 20.12.2026 below "Nachtrag 19.12.2026 (3)"; the points still open are in section 7). This file is the rule every check follows - type checker, VM
 and native alike; [SPEC](SPEC.md), [TYPES](TYPES.md) and [errors](../tools/errors.md) are brought in line with it when it is built. What is built
 today, with every hole and every check that is too strict, is in the [inventory](TYPING_INVENTORY.md) (its numbers S1, T1, R1, X1 ... are used
@@ -27,8 +27,8 @@ it is an error without a cast or an `is of` test (owner, Q10).
 in both.
 
 **P5 - Explicit, not silent.** A conversion happens only where section 4 names it; everything else either fits unchanged or is an error. Narrowing
-is always written (`x!byte`, `copy!List<byte> l`). `any` is written where every type is really meant; the raw form of a generic class is `<any>`
-(19.12.2026 (2)).
+is always written (`x!byte`, `copy!List<byte> l`). `any` is written where every type is really meant: a generic class is named with its type arguments everywhere (`List<any>`,
+`TC045`; `generic List` for a list with whatever type arguments - 21.12.2026 (7), SPEC 5.8).
 
 **P6 - Every boundary is listed.** Section 5 lists every place where static knowledge is lost; a language feature or package API that adds one adds
 it there, with its run-time check and its test case.
@@ -57,8 +57,12 @@ run time (P3).
 ## 3. Type arguments: invariant, variance declared
 
 3.1 **Invariant by default** (owner, Q1). A type argument fits only the same type: `List<Dog>` fits `List<Dog>`, not `List<Animal>` and not
-`List<Wolf>`; `Box<int>` is no `Box<float>`; nested the same (`List<List<Dog>>` fits only itself). `any` declared takes every type argument
-(`List<any>`); `any` had (the raw form) fits only `any`. A class never declares variance - a field of type `T` is read and written.
+`List<Wolf>`; `Box<int>` is no `Box<float>`; nested the same (`List<List<Dog>>` fits only itself). `any` is a type argument like every other (since 22.12.2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026 (4) - before that a declared `List<any>` took every list, an exception from
+the invariance): a `List<any>` fits only a `List<any>`, statically and at run time (casts and `is of` included). `generic List` is the list with whatever type arguments; a reader takes
+`IEnumerable<any>`/`IReadOnlyList<any>`, which a `List<int>` fits by `out T` (3.2) - `any` wanted in an `out` place takes every type, `any` had fits only `any`; in an `in` place the other way. Out of a `generic List` into a `List<int>` a cast is wanted, like for `any`. A class never declares variance - a field of type `T` is read and written.
+
+`List<defined int>` and `List<int>` are two types as well (since 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)); in an `out` place `defined int`
+fits `int`, not the other way.
 
 3.2 **Declaration-site variance** for interfaces. A type parameter of an interface may be declared `out T` (covariant: `T` appears only where a
 value comes out - a return value, a read-only property, a type argument that is itself `out`) or `in T` (contravariant: `T` only where a value goes
@@ -78,7 +82,8 @@ arrays, buffers and strings have a `Count` (the same value as `Length`, which st
 Interface, richtig? Dann gebe ihnen Count"): an `int[]` is an `IReadOnlyList<int>`, a buffer an `IReadOnlyList<byte>`, a string an
 `IReadOnlyList<char>`, and `r.Count`, `r[i]` and `foreach` read them through the interface - also when the static type is lost (`any`: checked at
 run time) and with `is of IReadOnlyList<int>`. The element type is compared as for `IEnumerable<T>` (4.8): exactly that type for numbers, the width
-ignored (an `int[8] a[]` is an `IReadOnlyList<int>` - no type argument can name a width).
+ignored where the plain kind is wanted (an `int[8] a[]` is an `IReadOnlyList<int>`); an `IReadOnlyList<int[8]>` takes only an array of that
+width (23.12.2026).
 
 3.5 **Direct types** are not affected: `Animal a = dog` fits, `dog!Wolf` and `dog!Animal` are casts the compiler proves (no instruction),
 `animal!Wolf` is checked at run time (owner, Q1).
@@ -106,8 +111,10 @@ and `copy ! x` are errors. A prefix `$"…"` stays the format string.
 4.3 **`word`** holds bits: `word` ↔ `int` only by cast; `word` → `float` and `word` → `byte` as today by cast (SPEC 8.11).
 
 4.4 **Units** ride on `int`, `float`, `undefined` (SPEC 3): a declaration with a unit converts into it, another dimension is the
-`UnitMismatchException` (`TC006`, a warning in lax mode); a local takes the unit of its value. A conversion of a value from `any` checks the dimension
-too (today R5).
+`UnitMismatchException` (`TC006`, a warning in lax mode); a local takes the unit of its value - also a value from `any` is checked there. A cast
+`:` (`x:cm`, `x!int:cm`, `x:`) is a conversion: into another dimension it takes the number in the base unit (`5kg:cm` is `5000cm`), also for a
+value from `any` - allowed, with the warning `TC053` where the compiler knows both units (owner, 21.12.2026: "Wir sollten das erlauben, da es ja
+auch ein cast ist. Allerdings sollte es eine Warnung geben, wenn die Dimension eine andere ist (und das einfache : genutzt wird)"; R5 closed).
 
 4.5 **`bool`, `char`** take only their kind. `char` ↔ `int`: `char` → `int` widens, `int` → `char` is a cast (owner, Q9).
 
@@ -139,7 +146,7 @@ Each is checked at run time by sections 2-4 (P3):
 | Boundary | Today (inventory) |
 |---|---|
 | a value of type `any` or `class` into a typed variable, field, parameter, return value, element (also through `any`: `l.Add(x)`, `a[i] = x`) | checked, except `char` (R1), `IEnumerable<T>` of arrays/strings/buffers (R2), lambdas by signature (R4) |
-| a cast `x!T` (with type arguments, an array cast, a width) | checked; R3/X3, R5, X1 to fix |
+| a cast `x!T` (with type arguments, an array cast, a width) | checked; R3/X3, X1 to fix; a unit cast across dimensions converts (R5, allowed: 4.4) |
 | `is of T`, now also `is of List<int> l` and `is of int[] a` (owner, Q7): the rule of the cast as a test | by the class only today |
 | a typed copy `copy!T` / `flat!T` | new |
 | a type parameter `T` (fields and parameters of a generic class, a generic method) | checked; X3 |
@@ -148,7 +155,7 @@ Each is checked at run time by sections 2-4 (P3):
 | deserialization (`Json.Deserialize<T>`, `$type`) | checked, except R6 |
 | reflection (`Reflect.Set`, `Member.Set`, `Reflect.Call`, `Reflect.New`) | checked |
 | a native or package member without a declared type (127 `any` returns, 36 `any` fields in `packages/`, the prelude, every native) | checked where the value goes; the surface shrinks with the typing of the packages |
-| the raw form of a generic class (`new List()`) | `List<any>`; D10 |
+| a generic class without type arguments (`new List()`, `List xs`) | the error `TC045` since 21.12.2026 (7): `List<any>`, or `generic List` for whatever type arguments |
 
 (A write into a container through a covariant view is no boundary any more: type arguments are invariant, 3.1.)
 
@@ -229,7 +236,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    no `IReadOnlyList<T>` (they had no `Count`) - **decided and built 21.12.2026** (DECISIONS, Nachtrag 21.12.2026, point 1): they have `Count`
    and are an `IReadOnlyList<T>` of their element type in the type checker, the VM and native (3.4; cases `types/3141`-`3142`,
    `native/5583`-`5584`); the overload ranking (`StaticScore`) and the
-   constraints of generic type parameters still compare by names, not by the relation; value kinds inside a container still convert where they
+   constraints of generic type parameters still compare by names, not by the relation (since 23.12.2026 by the relation, SPEC 5.8); value kinds inside a container still convert where they
    did (`byte b[] = intArray`, `TN04` - phase 3); `any` into a byte buffer with an untyped array: the cast `x!byte[]` the warning proposes refuses
    an array without an element type that the implicit check converts (phase 3, with the widths); `is of class` was true only for an
    object while a declaration `class` takes arrays and buffers - **decided and built 21.12.2026** (point 2): `is of class` is true for an object,
@@ -237,7 +244,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    that meant "an object" by it (the ownership of `List`/`Dictionary`/`HashSet` with `Owns.Values`/`Owns.Keys`, the typed copy `__CopyArray`,
    `Math`'s `Numbers`, `NativeHandle.Arg`, `http.rpc`'s `IsArray` and `FromItems`) ask the run time `__EnvCall(16, x)` (an object) instead;
    dictionary keys keep `is of class` (a living array or buffer is no `IEquatable` and is hashed by its reference as before); a cast between
-   type arguments that never meet (`TC013`) stays a warning in lax and an error in strict, like every cast that can never succeed (point 3, decided 21.12.2026); a `byte` type argument is an `int` at run time (the type texts carry no width), so through `any` a buffer
+   type arguments that never meet (`TC013`) stays a warning in lax and an error in strict, like every cast that can never succeed (point 3, decided 21.12.2026); read as an enumeration a buffer or a narrow array is also one of the plain kind (a `byte` type argument was an `int` at run time until 23.12.2026; a `List<byte>` is no `List<int>` since then), so through `any` a buffer
    passes for an `IEnumerable<int>` that the type checker refuses; units of array elements are not compared at run time (R5, phase 4).
 3. **Widths and conversions** (breaks): narrowing needs `!` or `$`; `!` throws where it cut; no conversion inside containers; `byte b[] =
    intArray` → `copy!`. Migration: mostly `platform/`, `packages/devices`, samples for microcontrollers.
@@ -271,7 +278,7 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    fixtures of `compression`, `graphics`, `ui` and spark, the suites `linkage`, `retro`, `ide`, and about 45 test cases - `!` where the value must
    fit, `$` where cutting is meant. A behaviour change: `Hash.Md5.Of([1, 300])` and `Spi.Sim.Reply([999])` throw where they cut.
    Open from this phase: a store through an array whose type is not known here (`any a = buf; a[0] =
-   300`) and a value of a type parameter into a width still cut at run time (the element store `ArraySet` converts nothing); `-1!word` is
+   300`) and a value of a type parameter into a width still cut at run time (checked like `!` since phase 4, below); `-1!word` is
    `-(1!word)` (the cast binds tighter than the sign): write `(-1)!word`; the float limits of `!float[16]`/`!float[8]` are those of IEEE
    half and of the 8-bit format of the run time (65504, 448).
 4. **Run-time gaps** R1 (`char`), R4 (lambda signature), R5 (units), R6 (JSON), the VM/native differences of the inventory - each with a case that
@@ -283,7 +290,24 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    from the context) by the relation - the same type, a widening the type checker allows (`int` → `float`/`word`, `char` → `int`, `word` →
    `float`), a base class of a declared class, `class` for a class or an array; a parameter without a type, `any`, a type parameter or one of an
    interface passes (the lambda checks its argument when it is called) - `The lambda takes 'Dog' as parameter 1, its declaration passes 'Animal' -
-   a lambda must take every value its declaration passes.` What a lambda gives is not known before it is called (a lambda from `any`, one typed by
+   a lambda must take every value its declaration passes.` A declaration parameter `any` passes every value: only a lambda parameter without a type,
+   `any` or a type parameter takes it - `any lambda<any> f = (int x) => …` is an error in the type checker (`TC002`, `TC038` for a method, `TC001` for a
+   lambda value of known type; lax and strict, a known false relation) and the `ArgumentException` at run time (owner, 21.12.2026: "Das sollten wir
+   streng handhaben"; cases `types/3192`-`3193`, `native/5640`). The values of a probe are no declared `any`: a typed handler takes them. *Since
+   21.12.2026* (DECISIONS Nachtrag (5)) the check runs at every place a lambda goes into a lambda declaration: also an assignment to an existing
+   variable, field, property, static field or element of an array or a `List` (`f = raw`, `this.q = rd`, `obj.h = raw`, `list[0] = raw`), a `with`
+   and a `return` - and nowhere the type checker proved the value fits (a lambda literal, a lambda of a fitting declared type, `undefined`): there no
+   check is emitted, in declarations too ("Da wo es bewiesen ist, sparen wir uns natürlich die prüfungen"). A lambda from `any` behaves as an
+   object from `any`: into a lambda declaration it wants a cast (`TC001`/`TC002`/`TC003`, a warning in lax mode, an error in strict mode: "write
+   'raw!lambda'", the short cast that takes the type from the declaration); the cast `x!lambda<int, Dog>` and the test `x is of lambda<int> l` keep the parameter types and check them as a declaration
+   does. *Since 21.12.2026* (DECISIONS Nachtrag (6)) the cast names the return type in parentheses, `x!(int lambda<string>)` (the test `x is of (int
+   lambda<string>) l`); `x!lambda` takes the whole type of the lambda declaration it goes to, `x!lambda<int>` its return type, and without one there
+   both are the error `TC055`; a lambda type in a declaration must name its return type (`undefined lambda<int>`; `TC054`, lax and strict). A parameter of a type parameter (`lambda<T>`) is checked against the type argument of `T`
+   where the code runs - of the object (`Box<string>` takes no `(int x)` lambda; a `generic Box` and `Box<any>` pass every value, so only an untyped,
+   `any` or type-parameter parameter goes), of a base class (`IntBox : Box<int>`), of the call (`Apply<string>`; since Nachtrag (6) also a
+   type argument the type checker found from the other arguments, checked at the call - `any` from a value of type `any`; only a call through a
+   receiver of type `any` stays unchecked); a lambda passed to a parameter typed by a type parameter bound to a lambda type (`List<undefined
+   lambda<string>>.Add(raw)`) and to `: base(...)` or `base.M(...)` is checked at the call as well (their arguments get `TC002` like every call); a lambda typed with a type parameter of its own (`(T x) => x`) passes (cases `types/3194`-`3195`, `native/5642`-`5644`). What a lambda gives is not known before it is called (a lambda from `any`, one typed by
    its context that returns `any`): **the result is checked at the call** - every call of a lambda value whose type names a result (`int`,
    `float`, `bool`, `char`, `string`, a class, an enum) checks it (`The result of the lambda 'g' is an int, not String.`; `string` takes every value
    as its text, D14). Widths of parameters and results are not compared (a `byte` parameter is an `int` there; the lambda's own parameter check
@@ -294,11 +318,25 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    parameter takes an array and a buffer in the overload ranking too (static and both run times). *VM/native*: the differences of the inventory
    (section 5) are gone. Cases `native/5620`-`5625`. Feature level 3 (`CheckedElements`, `native/tables/features.def`) for the opcodes
    `CheckElementWidth` and `CheckLambdaTypes`: a VM of level 2 refuses such a program instead of storing or passing silently; the `char` guard and
-   the result check use the existing `GuardTop`/`GuardTopType` of level 2 (an older VM throws there as well). Open: *R5* is not changed -
-   `x:unit` and a unit cast of a value from `any` convert across dimensions (`5kg` → `5000cm`) exactly as the compiler does for `5kg:cm`, which
-   SPEC 3.1 and the units chapter document (`:` never fails); whether `:` should throw for another dimension is a question for the owner. A
-   `byte` type argument is still an `int` at run time (the type texts carry no width); the overload ranking still ranks arrays by `k:array`, not by
-   their element type, and constraints of type parameters still compare by names.
+   the result check use the existing `GuardTop`/`GuardTopType` of level 2 (an older VM throws there as well). *R5* is closed as allowed (owner,
+   21.12.2026): `x:unit` and a unit cast of a value from `any` convert across dimensions (`5kg` → `5000cm`) exactly as the compiler does for
+   `5kg:cm` (SPEC 3.1: `:` never fails); where the compiler knows both units and they are of different dimensions, plain `:` is the warning `TC053`
+   in lax and strict mode (`::` relabels, a value without a unit, the target `unitless` and a value from `any` are not warned; cases
+   `types/3190`-`3191`, `native/5641`). A `byte` type argument was an `int` at run time then (the type texts carried no width; they do since 23.12.2026, SPEC 5.4.3); the overload ranking ranks by the full type of each parameter
+   since 22.12.2026 ([ARRAY_OVERLOADS](ARRAY_OVERLOADS.md), SPEC 5.4.3: arrays by their element type, type arguments, lambda signatures, units; feature
+   level 4 `FullTypeOverloads`; cases `native/5657`-`5663`, `types/3221`-`3224`), and constraints of type parameters still compared by names (until 23.12.2026).
+   *Since 22.12.2026* (DECISIONS Nachtrag 22.12.2026 (5), (3), (2), (6)) *R4 is whole*: a lambda carries the types of its parameters and of
+   its result, so `is of (int lambda<int>)`, the cast, a store, a type argument (`List<int lambda<int>>`) and the overload ranking test the
+   signature of a lambda from `any` (SPEC 4.3 "A lambda at run time", TYPES; a lambda without types fits every lambda type of its parameter
+   count); methods and constructors are overloaded by lambda types, a method reference chooses the overload its method fits; arrays of rank 1
+   carry the unit, the type arguments, the lambda type of their elements and `class`, and are overloads by them; an array without an element
+   type fits only `any[]` (no exception), `any[]` and `int[]` are strict both ways, `generic X` inside another type is compared at every
+   depth, and an `in T` takes the `any` of a fresh object; a literal for a `string[]` holds only strings; `return` with a value in a method
+   declared `undefined` is `TC003` (cases `native/5671`-`5678`, `types/3225`-`3230`). Built on 23.12.2026: the width and the unit of a number that
+   is a type argument at run time (`List<byte>` is no `List<int>`, a store into its `T` through `any` checks the width; SPEC 5.4.3, feature
+   level 7, case `native/5682`). And the constraints of type parameters, by the relation instead of by name (SPEC 5.8, 5.5.1;
+   cases `types/3239`-`3242`; what small rest is open: [CONSTRAINTS](CONSTRAINTS.md)). Also on 23.12.2026: the width and the unit of the numbers
+   of an array inside a type argument and the unit inside an array of arrays as an overload (feature level 9, case `native/5692`).
 5. **Docs**: SPEC (1, 3.1, 5.1, 5.8, 8.2, 8.4, 8.5), TYPES, errors.md (new codes), the editor (highlighting of `$`, completion after `!`/`$`),
    then TYPING.md loses its "not built yet".
    **Done** (21.12.2026): the docs - SPEC 3.1 (feature level 2 of the checking casts), 5.1 (an `out T` reader takes arrays too, the typed copy),
@@ -311,8 +349,9 @@ cases) in the same step, runs all tests (conformance VM and native, the package 
    the colour of a type (a prefix `!x`, `!=`, `copy !x` and `$"..."` stay what they were), and `out` of a variance as a word (test
    `LexerTests.CastsAreTypes`); `forge serve` completes after a cast and a typed copy with types only - after `!` the type words, the widths,
    the array forms, the classes, interfaces and enums, after `$` what can be cut (`svIsCastAt`/`svAddCastTypes` in `serve_complete.c`;
-   `tests/ide/serve-cast-completion`, `ServeTests.CastCompletion` of spark's services). Phase 4 (R1, R4, R5, R6) is still open; the guide says
-   so where it matters (a lambda through `any`: only the number of parameters is checked).
+   `tests/ide/serve-cast-completion`, `ServeTests.CastCompletion` of spark's services). Phase 4 (R1, R4, R5, R6) was still open then; since
+   it is built (21.12.2026) the guide says that a lambda through `any` is checked by the types of its parameters (12) and that `:` across dimensions
+   warns (`TC053`, 05).
 
 Phases 1 and 4 do not depend on the others; 2 before 3 (both touch the relation). One agent per phase, one after the other where they touch the
 same files (the type checker), so no merge has to join two versions of it.

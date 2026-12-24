@@ -1,0 +1,29 @@
+// DECISIONS Nachtrag 21.12.2026 (6), the owner: "x!(int lambda<string>) passt." - the cast names the return type in parentheses and keeps the whole
+// lambda type; 'x is of (int lambda<string>) l' is its test. 'x!lambda' takes the whole type of the declaration it goes to (the number and the types of
+// the parameters are checked as there), 'x!lambda<int>' its return type. The result is checked at each call, as for every lambda type with a result.
+// VM and native alike.
+class Box {
+    public int lambda<int> f
+    construct(int lambda<int> g) { this.f = g }
+}
+any twice = (int x) => x * 2
+any upper = (string s) => s.ToUpper()
+any wrong = (int x) => "text"
+int lambda<int> a = twice!(int lambda<int>)
+print(a(21))
+var b = upper!(string lambda<string>)
+print(b("abc"))
+try { var c = upper!(int lambda<int>); print("no") } catch (ArgumentException e) { print("cast: " + e.Message) }
+if (twice is of (int lambda<int>) t) { print(t(4)) }
+print(upper is of (int lambda<int>))
+int lambda<int> d = twice!lambda
+print(d(5))
+try { int lambda<int> e = upper!lambda; print("no") } catch (ArgumentException e) { print("bare: " + e.Message) }
+try { int lambda<int, int> e2 = twice!lambda; print("no") } catch (ArgumentException e) { print("count: " + e.Message) }
+int lambda<int> g = twice!lambda<int>
+print(g(6))
+var box = new Box(twice!lambda)
+print(box.f(7))
+// (since 22.12.2026 a lambda carries its result: the cast refuses a lambda that gives a string - before, the call of `w` did)
+try { int lambda<int> w = wrong!lambda; print(w(1)) } catch (Exception e) { print("result: " + e.Message) }
+//# name: native: a lambda cast with its return type, and x!lambda from its target (DECISIONS 21.12.2026 (6))

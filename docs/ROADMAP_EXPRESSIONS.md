@@ -1,5 +1,10 @@
 # Roadmap: expression trees (`lambda expression<T>`)
 
+> **State 22.12.2026:** the C# implementation is removed from the repository (`src/`, `fire.sln`: the C# VM at M1, the C# forge with `fire.Native` and the C#
+> ember at M3, last the C# spark with `fire.Testing` and `fire.Benchmarks`). forge is C (`native/forge`), the VM is C (`native/vm`), spark and ember are fire
+> (`tools/spark`, `tools/ember`). `Parser.cs`, `Compiler.Trees.cs` below are the C# files of the time; today `native/forge/parser.c`,
+> `native/forge/compilertrees.c`.
+
 Status: steps 1-7 built (see "Status" at the end); prepared in parallel to [ROADMAP_DATA.md](ROADMAP_DATA.md) (the query builder of `Data` is its first user; LINQ, the UI
 bindings and RPC filters can use it as well).
 

@@ -1,4 +1,4 @@
-/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): src/fire.Editor/Language/NavigationEngine.cs
+/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/NavigationEngine.cs
  * (commit 1c549476: TryResolveSymbol, FindOpenCall, TryResolveCall, ResolvedSymbol.Header, PickOverload) for `hover`, `definition` and `signature`;
  * new on the same index: `references` (every identifier of the document whose resolution is the same declaration), `symbols` (the outline of the
  * document's own classes, enums and namespaces), `folding` (blocks, comment runs, `#if`), `preludeSource`. The `///` comments go out raw (the client
@@ -63,8 +63,12 @@ static SvResolved* svResolveMemberOfType(SvIndex* x, SvType type, const char* id
             return NULL;
         }
         case TK_PRIMITIVE: case TK_ARRAY: {
-            const char* key = svExtensionClassOf(type);
-            if (key && fcDictHas(&x->classes, key)) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
+            int at;
+            for (at = 0; at < 2; at++) {
+                const char* key = svExtensionClassAt(type, at);
+                SvMember* m = key && fcDictHas(&x->classes, key) ? svNavFindMember(x, key, identifier) : NULL;
+                if (m && (at == 0 || m->extension)) return svMemberTarget(t, m);
+            }
             return NULL;
         }
         default: return NULL;
@@ -646,6 +650,7 @@ static bool svDeclaresLike(SvClass* k, const SvMember* like) {
     if (!k) return false;
     for (i = 0; i < k->members->count; i++) {
         const SvMember* m = (const SvMember*)k->members->items[i];
+        if (k->isInterface && m->extension) continue;   /* (`class extends IFoo<T>`: a method of the name in a class is its own) */
         if (m->kind == like->kind && m->paramCount == like->paramCount && strcmp(m->name, like->name) == 0) return true;
     }
     return false;
@@ -1091,6 +1096,8 @@ static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols) {
             if (v->kind != FJ_STR) return false;
             if (v->s[0]) fcSymbolsAdd(t, symbols, v->s);
         }
+    else if (!(list && list->kind == FJ_ARR))
+        for (i = 0; i < svInactiveDefineCount; i++) if (svInactiveDefines[i][0]) fcSymbolsAdd(t, symbols, svInactiveDefines[i]);
     return true;
 }
 static void svInactiveEmit(FcBuf* b, int* n, int from, int to) {

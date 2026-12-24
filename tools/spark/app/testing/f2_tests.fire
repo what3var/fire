@@ -6,7 +6,7 @@
 
 class F2 {
     // the texts of the rows of a tree (open nodes with their children, indented by two spaces)
-    public static string Tree(List nodes, string indent = "") {
+    public static string Tree(generic List nodes, string indent = "") {
         var t = ""
         foreach (x in nodes) {
             UI.TreeNode n = x
@@ -16,7 +16,7 @@ class F2 {
         return t
     }
 
-    public static UI.TreeNode Node(List nodes, string start) {
+    public static UI.TreeNode Node(generic List nodes, string start) {
         foreach (x in nodes) {
             UI.TreeNode n = x
             if (n.Text.StartsWith(start)) { return n }

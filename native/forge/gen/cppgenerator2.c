@@ -30,7 +30,7 @@ static const char* Nested(FgGen* g, const char* statement);
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text);
 static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const char* addrOfSlot, const char* obj);
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name);
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i));
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name);
 static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
@@ -584,7 +584,7 @@ static const char* Run(FgGen* g) {
     /* the arrays of a class, a string or an enum (ROADMAP 19): what their elements must be */
     if (fcDictCount(g->arrClasses) > 0) {
         fcBufStr(&sb, ArrClassTable(g));
-        fcBufFmt(&g->initCode, "    g_arrClasses = %skArrClasses;\n", Px);
+        fcBufFmt(&g->initCode, "    g_arrClasses = %skArrClasses;\n    g_arrClassCount = %d;\n", Px, fcDictCount(g->arrClasses));
     }
     if (DebugBuild) fcBufStr(&sb, DebugProgramTables(g));
     fcBufStr(&sb, SharedLibraryChecks(g));
@@ -879,14 +879,12 @@ static void RegisterTargets(FgGen* g) {
             for (k = 0; k < classes->count; k++) {
                 FgClassInfo* cls = (FgClassInfo*)classes->items[k];
                 FcList* methods = MethodsFor(g, cls->rc, d->name, d->argc);
-                bool overloaded = false;
                 int m;
                 const char* args;
-                if (methods->count > 1) for (m = 0; m < methods->count; m++) if (!((FcProto*)methods->items[m])->isStatic) overloaded = true;
                 for (m = 0; m < methods->count; m++) {
                     FcProto* method = (FcProto*)methods->items[m];
                     if (!method->isStatic) { GetFunc(g, method, FK_Method, 0); DefaultArgsPre(g, method, d->argc, "self", "list", &args); }
-                    else if (overloaded) { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
+                    else { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
                 }
             }
             extensions = ExtensionMethods(g, d->name, d->argc);
@@ -1098,7 +1096,7 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyWriting = true;
             } else {
                 FcProto* m = FG_FIND(cls->rc, name, argc).proto;
-                if (m && !m->isStatic) { if (m->readsOnly) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
+                if (m) { if (m->readsOnly || m->isStatic) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
             }
         }
         if (reading->count == 0) notReading = "";
@@ -1213,6 +1211,7 @@ static const char* fgDispCallImpl(FgDispatchCtx* d, const char* target, FcProto*
     const char* defaults;
     const char* pre = DefaultArgsPre(g, proto, d->argc, "self", "list", &defaults);
     const char* access = fgDispAccessCheck(d, proto, sample, extension, declaringOverload);
+    if (!extension && proto->isStatic) return *access ? fcFmt(g->c, "{ %s%s }", access, fgDispStaticImpl(d, proto)) : fgDispStaticImpl(d, proto);
     return !*pre ? fcFmt(g->c, "{ %sreturn %s(self%s); }", access, target, fgDispArgsFor(d, proto))
         : fcFmt(g->c, "{ %s%sreturn %s(self%s%s); }", access, pre, target, fgDispArgsFor(d, proto), defaults);
 }
@@ -1236,13 +1235,9 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
         FgCands* set;
-        bool anyInstance = false;
-        if (FG_OVERLOADED(cls->rc, name, argc)) {
-            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
-            for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyInstance = true;
-        }
-        if (anyInstance) {
+        if (FG_OVERLOADED(cls->rc, name, argc)) {   /* (a static method is reached through an object too, as in the VM: `o.Of(1)`) */
             FgDispGroup* group = NULL;
+            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
             for (k = 0; k < overloaded->count; k++) {
                 FgDispGroup* o = (FgDispGroup*)overloaded->items[k];
                 int m;
@@ -1254,7 +1249,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             fcListAdd(g->c, group->classes, cls);
         } else {
             FcProto* method = FG_FIND(cls->rc, name, argc).proto;
-            if (method && !method->isStatic) {
+            if (method) {
                 FgFunc* f = (FgFunc*)fcDictGet(g->funcByProto, method);
                 FcList* ids = (FcList*)fcDictGet(byFunc, f);
                 if (!ids) { ids = fcListNew(g->c); fcDictPut(byFunc, f, ids); }
@@ -1280,7 +1275,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
             fcBufFmt(&sb, "        case %s: {\n", x->cpp);
             d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg));
+            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name));
             fcBufStr(&sb, "        }\n");
         }
         else fcBufFmt(&sb, "        case %s: %s\n", x->cpp, fgDispCallImpl(&d, ((FgFunc*)fcDictGet(g->funcByProto, x->proto))->name, x->proto, x->rc, true, NULL));
@@ -1323,7 +1318,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "                case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
                 fcBufStr(&sb, "                {\n");
                 d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg));
+                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name));
                 fcBufStr(&sb, "                }\n");
             }
             fcBufStr(&sb, "                default: break;\n");
@@ -1615,6 +1610,12 @@ static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* na
     int arr = fgFieldRequiredArray(rc, name);
     const char* cls;
     int k;
+    if (arr != 0 && (arr >> 8) > 1)
+        return fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr),
+            TypeArrayOuter(g, "x", arr & 0xFF, arr >> 8, fgFieldArrayUnit(rc, name)));
+    /* (rank 1: the copy of a defined array for a plain field belongs to the object - `obj`; NULL: a static field, the caller names the list) */
+    if (arr != 0 && fgAeTypeOf(arr) != AE_Untyped)
+        return fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, %s, NULL);", fgAeTypeOf(arr), TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr), obj ? fcFmt(g->c, "objOwned(%s)", obj) : "FIELD_LIST_");
     if (arr != 0) return fcFmt(g->c, "typeArray(x, %d, %d, %s, 1);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr));
     if (obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(x, fta_); }", TArgOfExpr(g, cls, k, obj));
     return "";

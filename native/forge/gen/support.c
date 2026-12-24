@@ -174,6 +174,8 @@ static FgCode fgDecode(FcCtx* c, const FcChunk* chunk) {
             else ins->a[i] = chunk->code[ip] | (chunk->code[ip + 1] << 8);
             ip += sizes[i] - '0';
         }
+        /* (TypeArray: the bits above the rank are the mode of the site, feature level 5 - a[4]; a[1] is the rank) */
+        if (op == OP_TypeArray) { ins->a[4] = ins->a[1] >> 4; ins->a[1] &= 0xF; }
         ins->next = ip;
     }
     r.n = n;
@@ -210,7 +212,7 @@ static double fgConstF(const FcConst* c) { return c->f; }
 static const FcConst* fgConst(const FcChunk* chunk, int k) { return (const FcConst*)chunk->constants->items[k]; }
 
 /* ---- DeclaredType ---- */
-typedef struct FgCond { bool isUnit; const char* name; const FcU* unit; } FgCond;
+typedef struct FgCond { bool isUnit; const char* name; const FcU* unit; bool isByte; } FgCond;
 typedef struct FgAlt { FgCond** conds; int count; } FgAlt;
 typedef struct FgSpec {
     const char* display;
@@ -218,20 +220,59 @@ typedef struct FgSpec {
     int typeParamIndex;
     const char* typeParamClass;
     bool nonNull;
+    bool mayUndef;   /* (`undefined T x`: undefined fits, whatever T stands for) */
     FcList* typeArgs;   /* NULL: none */
 } FgSpec;
 
 /* NumberDemand: kind "int"/"float" and the demand; false: no number type argument */
-static bool fgNumberDemand(FcCtx* c, const char* typeArg, const char** kind, const char** demand) {
-    const char* k = fcStartsWith(typeArg, "int") ? "int" : fcStartsWith(typeArg, "float") ? "float" : "";
-    size_t kl = strlen(k);
-    const char* unit;
-    if (kl == 0 || (strlen(typeArg) > kl && typeArg[kl] != ':')) return false;
-    unit = strlen(typeArg) > kl ? typeArg + kl + 1 : "unitless";
-    if (kind) *kind = k;
-    if (demand) *demand = streq0(k, "float") ? fcFmt(c, "#%s", unit) : unit;
+/* (the text may carry a width since feature level 7 - "byte", "int[16]", "float[32]:m": targNumParse of the runtime reads it, fgNumberWidth gives it) */
+typedef struct FgTNum { bool isFloat, isUnsigned; int bits; const char* demand; } FgTNum;
+/* (the same reading as targNumParse of fire_rt.h, which the forge does not include here) */
+static bool fgTNumParse(const char* t, size_t len, FgTNum* n) {
+    size_t k;
+    n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL;
+    if (len > 2 && t[len - 1] == ']' && t[len - 2] == '[') return false;   /* (an array type: "int[8][]", "float:m[]") */
+    if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
+    else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
+    else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
+    else return false;
+    if (k < len && t[k] == '[' && n->bits == 0) {
+        size_t j = k + 1;
+        int b = 0;
+        if (j < len && t[j] == 'u') { n->isUnsigned = true; j++; }
+        if (j >= len || t[j] < '0' || t[j] > '9') return false;
+        while (j < len && t[j] >= '0' && t[j] <= '9' && b < 1000) b = b * 10 + (t[j++] - '0');
+        if (j >= len || t[j] != ']') return false;
+        n->bits = b;
+        k = j + 1;
+    }
+    if (k < len && t[k] != ':') return false;
+    if (k < len) n->demand = t + k + 1;
     return true;
 }
+/* a type argument without its `defined` ("!int": "int") */
+static const char* fgPlainTArgText(const char* t) { return t[0] == '!' ? t + 1 : t; }
+static bool fgNumberWidth(const char* typeArg, int* bits, bool* isUnsigned, bool* isFloat) {
+    FgTNum n;
+    if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
+    if (bits) *bits = n.bits;
+    if (isUnsigned) *isUnsigned = n.isUnsigned;
+    if (isFloat) *isFloat = n.isFloat;
+    return true;
+}
+static bool fgNumberDemand(FcCtx* c, const char* typeArg, const char** kind, const char** demand) {
+    FgTNum n;
+    const char* k;
+    const char* unit;
+    if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
+    k = n.isFloat ? "float" : "int";
+    unit = n.demand ? n.demand : "unitless";
+    if (kind) *kind = k;
+    if (demand) *demand = n.isFloat ? fcFmt(c, "#%s", unit) : unit;
+    return true;
+}
+/* the text up to the unit: "int[16]" of "int[16]:m" */
+static const char* fgNumberHead(FcCtx* c, const char* typeArg) { const char* colon = strchr(typeArg, ':'); return colon ? fcStrN(c, typeArg, (size_t)(colon - typeArg)) : typeArg; }
 static const FcU* fgDemandUnitParse(FcCtx* c, const char* text);
 static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     FgCond* cond = (FgCond*)fcDictGet(cache, text);
@@ -242,7 +283,7 @@ static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     text = fcStr(c, text);
     cond = (FgCond*)fcAlloc(c, sizeof *cond);
     if (fcStartsWith(text, "in:")) { cond->isUnit = true; cond->name = text + 3; cond->unit = fgDemandUnitParse(c, text + 3); }
-    else if (fgNumberDemand(c, text, &kind, NULL)) cond->name = kind;
+    else if (fgNumberDemand(c, text, &kind, NULL)) { cond->name = kind; cond->isByte = streq0(text, "byte"); }
     else cond->name = text;
     fcDictPut(cache, text, cond);
     fcScratchResume(c, was);
@@ -262,6 +303,8 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
     spec->typeParamIndex = -1;
     spec->nonNull = t[0] == DT_NonNullMark;
     if (spec->nonNull) t++;
+    spec->mayUndef = t[0] == DT_MayUndefMark;
+    if (spec->mayUndef) t++;
     if ((marks = strchr(t, DT_TypeArgsMark)) != NULL) {
         spec->typeArgs = fgSplitStr(c, marks + 1, DT_TypeArgSep);
         t = fcStrN(c, t, (size_t)(marks - t));
@@ -300,7 +343,8 @@ static const char* fgSpecSingleName(const FgSpec* s) { return s->altCount == 1 &
 static const char* fgDisplayOf(FcCtx* c, const char* typeArg) {
     const char* kind;
     if (fcStartsWith(typeArg, "in:")) return fcFmt(c, "in %s", typeArg + 3);
-    if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", kind, typeArg + strlen(kind) + 1);
+    if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", fgNumberHead(c, typeArg), strchr(typeArg, ':') + 1);
+    if (fcStartsWith(typeArg, "int") || fcStartsWith(typeArg, "float")) { const char* colon = strchr(typeArg, ':'); if (colon && !strchr(typeArg, '<')) return typeArg; }   /* ("float:kg.m[]": the dot is the unit's) */
     return fcPlainName(c, typeArg);
 }
 static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") ? atoi(name + 7) : -1; }
@@ -384,7 +428,10 @@ static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     for (i = 0; i < derived->paramCount; i++) {
         const char* a = fcOverloadTypeAt(derived, i);
         const char* b = fcOverloadTypeAt(baseProto, i);
-        if (strcmp(a, b) == 0 || fgIsLoose(a) || fgIsLoose(b)) continue;
+        if (fgIsLoose(a) || fgIsLoose(b)) continue;
+        /* (the same full type: the kind and the signature behind it; `List<T>` of the base class is replaced by `List<int>`, as before) */
+        if (fcSameOverloadType(derived, baseProto, i)) continue;
+        if (strcmp(a, b) == 0 && (fcSigKeyOfParam(fcOverloadSigAt(derived, i)) || fcSigKeyOfParam(fcOverloadSigAt(baseProto, i)))) continue;
         return false;
     }
     return true;
@@ -539,6 +586,10 @@ static FcList* fgReflectedInterfaces(FcCtx* c, const FcRtClass* rc, bool declare
 /* ---- ArrayElem ---- */
 static int fgAeTypeOf(int code) { return code & 0x3F; }
 static bool fgAeIsDefined(int code) { return (code & 0x40) != 0; }
+/* (the key of an entry of g_arrClasses for arrays of arrays: `[<ArrayElem code>]<text>`, see TypeArrayOuter) */
+static bool fgArrKeyIsArray(const char* text) { return text && text[0] == '['; }
+static int fgArrKeyCode(const char* text) { return atoi(text + 1); }
+static const char* fgArrKeyRest(const char* text) { const char* close = strchr(text, ']'); return close && close[1] ? close + 1 : NULL; }
 static const char* fgAeClassText(FcCtx* c, const char* unit) { const char* at = strchr(unit, '\x02'); return at ? fcStrN(c, unit, (size_t)(at - unit)) : unit; }
 static const char* fgAeName0(int type) {
     switch (type) {

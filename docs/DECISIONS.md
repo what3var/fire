@@ -14,6 +14,1128 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 24.12.2026: Neues Willkommen-Fenster von spark
+
+**Wunsch des Besitzers, 24.12.2026** (wörtlich, zu einer Skizze): **"Können wir das Willkommen (Neu-/Öffnen)-Fenster so umbauen? Die Icons sind nur hingekritzelt. Das ist
+mehr ein Sketch als eine pixelperfekte vorlage. oben der graue bereich ist das hintergrund design von windows. Die letzten 3 icons links sind Neue md, neuer canvas und
+samples. Der Titel oben soll je nach tageszeit zufällig aus einem pool gewählt werden: Tagsüber: - Womit soll es losgehen? - Let's a go! - Woingenau!? - Was suchst du? -
+Schlürf...ffffrrrp. - Es ist viel zu früh! - Schon wach? Nachts: - Noch wach? - Hey, Nachteule! - Bald wird's wieder hell :) - Noch Kaffee da? - Rote oder blaue Pille? -
+\* \*Augen reib\* \* - \* \*schnaaaarrrch\* \*"** Dazu: **"Das soll dann natürlich den bisherigen Willkommen-Dialog ersetzen"** und **"Der bisherigen Dialog kann die letzten
+items nicht scrollen. Pack sie hier bitte in eine ScrollView"**
+
+Stand: umgesetzt (`tools/spark/app/Welcome.fire`, `WelcomeTests`), der bisherige Dialog ist entfernt. Selbst gewählt: der Tag geht von 6 bis 22 Uhr, dieselbe Zeile kommt nicht
+zweimal hintereinander, die Zeilen sind in alle sechs Sprachen übertragen, die Liste zeigt alle gemerkten Projektmappen und Dateien statt fünf. Das Material von Windows
+hinter dem Band ist nur im Code geprüft, nicht auf einem Windows gesehen.
+
+### Nachtrag 24.12.2026: SoftPWM im Paket `gpio`
+
+**Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Kannst du ein konzept erstellen, wie wir da pwm rein bekommen? Es wäre schön, wenn man eine SoftPWM
+hätte. Hardware ist meistens zu eingeschränkt. Der Gedanke ist, dass man dem Eingang einfach einen Wert (int oder float) zuweist, und der in ein Verhältnis
+übersetzt wird. Die PWM-Frequenz müsste für das gpio device oder globaler anpassbar sein."**
+
+Stand: das Konzept ist [GPIO_PWM](spec/GPIO_PWM.md), nichts gebaut. **Fragen:** (1) Der Bereich eines `int`: 0 bis 255 (Empfehlung) oder 0 bis 100?
+(2) Entscheidet bei `Value` der Typ, obwohl `1` dann 1/255 und `1.0` voll an ist? Empfehlung: ja, daneben `Duty` nur als Anteil. (3) Werte außerhalb des
+Bereichs begrenzen (Empfehlung) oder werfen? (4) 200 Hz als Anfangswert der Frequenz (Empfehlung)?
+
+**Antwort des Besitzers, 24.12.2026** (wörtlich): **"Mache das gerne, wie du empfiehlst. Ich habe tatsächlich schon ein fire-programm mit gpio auf einem
+esp8266 laufen lassen. Das funktionierte auf anhieb :)"** Dazu: **"Es ist bis jetzt nur der Output getestet, aber das lässt immerhin vermuten, dass der rest ähnlich gut
+funktioniert."**
+
+Stand bei der Entscheidung: nicht gebaut.
+
+**Umgesetzt** (24.12.2026; Bedienung in [GPIO](devices/gpio.md#software-pwm), Aufbau und Tests in [GPIO_PWM](spec/GPIO_PWM.md)): `new Gpio.Pin(17).Pwm()`, `Value`
+(der Typ entscheidet), `Duty`, die Frequenz von Pin, Chip und Programm, der simulierte Chip mit gerechneten Flanken; ein Thread unter Linux, FRC1 auf dem ESP8266,
+ein `gptimer` auf dem ESP32; der Anteil im Devices-Panel von spark. **Auf Hardware ist davon noch nichts gelaufen**, die Teile für die ESP-Chips sind nur gegen
+Header der SDKs (und Ersatz für fehlende) übersetzt. Abweichungen vom Konzept: `Hz` wird nicht mit Vorsätzen im Paket erklärt (das Paket `circuits` tut es schon,
+zweimal ist E3000) - man schreibt `1000Hz`; der Thread wartet mit `pselect` auf einen `eventfd` statt mit `clock_nanosleep`, damit ein neuer Wert und ein Signal ihn
+wecken; auch bei Strg+C und `kill` (nicht `kill -9`) gehen die Leitungen auf 0.
+
+### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
+
+**Fragen** (Stand der [Liste der Gleichheit](tools/spark-parity.md): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
+bereitstellen, die Repository-Ansicht als eigenes Fenster statt Tab - und Markdown-Canvas - eine Todo-Liste abhaken, die ein Container mit
+`src=*.md` zeigt): (1) Streicht der Besitzer diese Restpunkte, oder werden sie vorher gebaut? (2) Baut er unter Windows schon mit `build.bat`
+oder noch über `fire.sln`? (3) Soll das C#-spark samt `src/`, `fire.sln`, `publish.cmd` und `setup-sharp.iss` entfernt werden?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Die build.bat benutze ich schon länger erfolgreich. die ist soweit auf jedenfall
+funktionstüchtig.
+
+Zeilen bereitstellen brauchen wir erstmal nicht. Die Repo-Ansicht finde ich im Fenster besser, darf also auch so bleiben. Soll allerdings eine
+Toolbar mit Icons bekommen statt buttons. Beschriftung kann da wo nicht eindeutig oder selten genutzt gerne vorhanden sein.
+Die Todo-Liste aus md müssen wir noch bauen.
+In dem Fall könnten wir auch noch 2 Bugs beheben: Wenn ich gpio code lokal laufen lassen, hol es sich über Gpio.Board.DefaultChip() den
+standard-gpio. auf dem echten board funktioniert es, in der simulation nicht. Auffällig ist, dass der DefaultChip "sim" heißt, aber das gerät
+in der geräteliste "gpiosim". Oder fehlt da nur ein refresh der daten in der liste? in der paketverfolgung sehe ich auch nichts.
+Außerdem sind die Kästchen unterschiedlich breit. Wenn wir durch 4 oder 8 teilbare breiten nehmen, sollten sie auch skaliert stabil sein. 8px
+klingt für mich eigentlich nicht schlecht. Vielleicht nehmen wir auch abwechselnd heller und dunkler grau gefärbte rechtecke, die wenn der
+wert 1 ist, weinrot aufleuchten. das rot sollte sich dann auch abwechseln, damit man die bits gut unterscheiden kann
+
+Das C#-spark können wir in dem zug dann entfernen."**
+
+**Umgesetzt** (22.12.2026; Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md) "Stand F5: Restpunkte des Besitzers", Bedienung in [spark.md](tools/spark.md)):
+*Zeilen bereitstellen* ist in der [Liste der Gleichheit](tools/spark-parity.md) als gestrichen vermerkt, die Repository-Ansicht bleibt ein Fenster und hat
+statt der Knöpfe eine **Werkzeugleiste aus Symbolen** (Text nur bei *Fetch* - der Pfeil allein wäre mit Pull zu verwechseln - und beim selten benutzten
+*Stash...*; ein Tooltip an jedem). Die **Todo-Liste aus md**: ein Klick auf ein Kästchen einer Liste, die ein Container des Canvas mit `src=*.md` zeigt, schreibt
+diese Datei (nur die Marke der Zeile); ein offenes Dokument der Datei folgt, eines mit ungespeicherten Änderungen steht im Weg und die Statuszeile sagt es; der
+Canvas selbst bekommt dafür keinen Rückgängig-Schritt, weil sich nur die andere Datei ändert. **GPIO in der Simulation**: die Ursache war weder der Name noch ein
+fehlendes Refresh - der simulierte Chip `sim` lebt im Prozess des Programms, `gpiosim` in der Geräteliste ist der Port eines **anderen** Chips `sim` im
+Treiber-Agenten von spark, und zwischen beiden gab es keine Verbindung (dazu war `DeviceHost.Trace` in der VM leer). Jetzt meldet das Programm die Pegel seines
+Chips über den Geräte-Host an spark: sie stehen bei `gpio:gpiosim` in der Geräteliste (als Stellvertreter, wenn spark kein solches Gerät hat) und jede Änderung in
+der Paketverfolgung; an Sprache und ABI ist nichts geändert. Die **Kästchen** sind je 8 breit, ohne Lücke, abwechselnd heller und dunkler grau und bei 1 weinrot in
+zwei abwechselnden Tönen (geprüft bei 100, 125, 150, 175 und 200 %: alle gleich breit). **Offen, Frage an den Besitzer:** (a) die Namen bleiben `sim` (Chip) und
+`gpiosim` (Gerät) - soll einer umbenannt werden (das änderte `Gpio.Board.DefaultChip()` bzw. die Bezeichner der Geräte)? (b) Nativ gebaute Programme haben keinen
+Geräte-Host, ihr simulierter Chip wird nicht gezeigt; und die Gegenrichtung (einen Eingang aus der Geräteliste treiben) gibt es nicht - bauen? (c) Die Meldung reist
+als `dev_write` mit dem reservierten Handle -2 statt über ein neues Feld von `fire_host` (keine ABI-Änderung) - so lassen oder ein eigenes Feld einführen?
+
+**Umgesetzt (Entfernen des C#-spark, 22.12.2026):** `src/` ist ganz entfernt (`fire.Editor`, `fire.Tooling`, `fire.Project`, `fire.UI.Markup`, `fire.Git`,
+`fire.Imaging`, `fire.Device.Manager`, `fire.Testing`, `fire.Benchmarks`, `forge-c`, `ember` und die drei `.props`/`.targets`), dazu `fire.sln`,
+`Directory.Build.props`, `publish.cmd`, `setup-sharp.iss` und `tests/tools/merge-master.sh`. Im Repository steckt kein .NET mehr; gebaut wird mit
+`build.bat` (Windows), `make` (Linux, macOS) oder `native/forge/package-dist.sh` (nur forge und die VM), der Installer ist `setup-fire.iss`
+([BUILDING.md](BUILDING.md)). Keines davon benutzte etwas unter `src/`; was dort keine C#-Quelle war (die Beispielschaltungen, die Lizenz der Symbole,
+*First Steps*), gibt es in `tools/spark` und `docs/tools/first-steps.md` schon. Die Prüfungen von spark sind die fire-Tests (`tools/spark/*/testing`,
+`packages/*/testing`) und die Suiten `ide` und `spark` von `forge conformance`; die Prüfungen von `fire.Testing` ohne Gegenstück in fire sind nicht
+nachgezogen worden (Liste im Bericht zum Entfernen - der Besitzer entscheidet). `build.bat` und `setup-fire.iss` sind hier nicht gelaufen (kein Windows),
+macOS auch nicht. Stand: [ROADMAP_IDE.md](ROADMAP_IDE.md#phase-f6---ablösung-f-m6-kein-net-mehr), Phase F6.
+
+Prüfungen von `fire.Testing` ohne Gegenstück oder mit deutlich dünnerem Gegenstück in fire (abgeglichen nach Titeln und Stichwörtern, nicht
+Prüfung für Prüfung; die C#-Quellen stehen zuletzt im Commit `82101ed8` unter `src/fire.Testing`): (1) `ImageTests` (26): PNG/BMP hin und
+zurück, die Pixel-Leinwand (Linie, Rahmen, Füllen, Undo, Palette, Größe); (2) `ExplorerTests` (25): Filter des Explorers, `PathTo`,
+`HiddenEntries`; (3) `BackgroundCheckTests` (66): `CheckGate`, `EditLog`, `DeclarationShape`, gemerkte Ergebnisse; (4) `GitSyncTests` (76):
+`DiskBaselines`, `ChangeBatcher`/`WatchFilter`, `ReloadPlanner` nach Zweigwechsel oder Pull, `TextDiff`; (5) `DebuggerTests.Plugin` (23): ein
+echtes Plugin und eine statische Bibliothek debuggen; (6) `CompletionTests` (64): Sichtbarkeit und Reihenfolge der Vorschläge im Einzelnen;
+(7) `StartProjectTests`: "Start aus Datei X" und die Sicherheitsregeln von Clean; (8) `BlockModelTests`/`MeshModelTests`: die einzelnen
+Geometrieprüfungen; (9) `ForgeReportTests`: ein abstürzendes forge und die Eskalation beim Abbrechen. `fire.Benchmarks` maß die neun Programme
+von `tests/bench` in den VM-Modi debug/release/performance mit `--check`; `tests/bench/compare/run.sh` misst nur release und nativ. Ob etwas
+davon nach fire portiert wird, entscheidet der Besitzer.
+
+### Nachtrag 23.12.2026: `List<defined int>`, der Anfangswert eines `defined`-Werts
+
+**Frage:** Es gibt keine Schreibweise für eine Liste, deren Elemente nie `undefined` sind. **Besitzer, 23.12.2026** (wörtlich): **"Zur schreibweise der
+liste: so wie List<defined int>?"** Dazu die Rückfrage: Was liefert eine generische Klasse mit `T` = `defined int`, wenn sie noch kein `T` hat (ein Feld `T v`
+ohne Zuweisung, `TryReceive()` auf einem leeren Kanal)?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Das würde man doch so initialisieren, wie jeden anderen defined wert. Also standard 0, false oder new().
+Das impliziert natürlich, dass man keine defined-felder oder -properties anlegen kann, die keinen initialisierer haben, und deren Typ weder Werttyp hat, noch
+standardkonstruktor bietet"**
+
+**Frage:** `List<defined int>` mit diesen Regeln bauen, sobald der Rest der Typisierung fertig ist? Dazu als Folgerung: setzt der Konstruktor das Feld selbst,
+entsteht kein Objekt vorher; eine Klasse, die sich selbst enthält (`class Node { defined Node next }`), ist ein Compilerfehler; `Box<defined N>` ist einer, wenn
+`Box` ein Feld `T v` ohne Anfangswert hat und `N` keinen Konstruktor ohne Parameter; Methoden, die mit `undefined` "nichts da" melden (`TryReceive()`), dürfen
+das weiter, ihr Ergebnis zählt als "kann undefined sein". **Antwort des Besitzers, 23.12.2026** (wörtlich): **"Ja, so bauen"**
+
+**Vorschlag des Besitzers zu `TryReceive()`, 23.12.2026** (wörtlich): **"Zu der sache mit TryReceive folgender vorschlag: Man kann wiederum "undefined T"
+schreiben, um explizit zu definieren, dass der typ immer undefined sein kann."** Gemessen: die Schreibweise ist frei (`undefined int x` und `undefined T Try()` sind heute
+Syntaxfehler); nur `undefined lambda<int>` ist vergeben (ein Lambda ohne Rückgabewert) und bleibt es.
+
+Stand vor dem Bau, gemessen: Zahlen, `bool`, `char`, Enums und Strings begannen schon so (`0`, `False`, `""`, erster Wert); ein `defined K k` ohne
+Initialisierer war auch dann `E4000`, wenn `K` einen Konstruktor ohne Parameter hat.
+
+**Umgesetzt** (24.12.2026, [DEFINED_TYPE_ARGUMENTS](spec/DEFINED_TYPE_ARGUMENTS.md); SPEC 5.8, 8.5, 8.10b; Feature-Stufe 10): `defined` in jedem Typargument, VM
+und nativ, auch in `is of`, `copy!`, JSON und über die Grenzen von Modulen; `new K()` als Anfangswert von Feldern, Auto-Properties, statischen Feldern und
+eines `T v`; `undefined T`. Dabei festgelegt, was die Regeln oben offenließen: `undefined T` heißen `Receive`/`TryReceive` der Kanäle, `Dictionary.Get(key)`,
+`Handler.Live`, `Data`: `FirstOrDefault()`, `QueryOne<T>`, `Find<T>`; aus gewöhnlichen Werten gefundene Typargumente sind ohne `defined`; `T[]` bleibt ein
+gewöhnliches Array, `List<defined int[]>` ist ein Compilerfehler, ein Lambda-Typ kennt kein `defined`; eine lokale Variable `defined Dog d` braucht weiter ihren
+Wert (die Regel des Besitzers spricht von Feldern und Properties); eine Methode, deren Ergebnis `undefined` sein kann, ersetzt keine, deren Ergebnis es nie
+ist (`TC041`). Die Warnungen `TC022` im Repository: vorher 133; keine davon kam aus dem Element einer Liste, sie gingen durch `defined` an Konstanten
+und Feldern weg (vor allem `regex` und spark) - nachher 40.
+
+### Nachtrag 23.12.2026 (spark 4): Rest der Typisierung, acht Fragen zu Sprache und spark, Tabs beim Schließen
+
+**Fragen**, mit Empfehlung: (1) `Sum()` und `Average()` von linq nur für Zahlen (`["a", "b"].Sum()` gibt heute `"0ab"`)? Empfehlung: ja, beim
+Umbau von linq. (2) `Data.Group.Key` typisieren (`Group<K, T>`, heute `any`)? Empfehlung: ja. (3) `undefined lambda<int> f = (int x) => { return x }`
+ist ein Fehler, `(int x) => x` erlaubt? Empfehlung: so lassen. (4) Der simulierte GPIO-Chip heißt `sim`, das Gerät in der Liste `gpiosim`?
+Empfehlung: beide `sim`. (5) Simuliertes GPIO nativ gebauter Programme in spark zeigen und Eingänge aus spark setzen? Empfehlung: beides bauen, aber
+später. (6) "Durchsuchen"-Knopf beim Speicherort in "Neues Projekt"? Empfehlung: einbauen. (7) Abhaken einer Aufgabe im Canvas rückgängig machen?
+Empfehlung: ergänzen. (8) Eine Projektdatei über "Datei öffnen" im Vollmodus: heute als Text? Empfehlung: nachfragen, ob das Projekt geöffnet werden soll.
+Dazu der Rest der Typisierung: die Breite in Arrays als Typargument (`List<int[8][]>` gilt zur Laufzeit als `List<int[]>`), die Einheit in Arrays
+von Arrays (`float:m m[][]`), die Erweiterungen für Interfaces; unveränderliche Typen als eigenes Thema.
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Dann lass uns den Rest der Typisierung einreihen. Unveränderliche Typen bleiben vorerst offen.
+Ja, mache es bitte genau wie empfohlen. Halte Punkt 5 als offen fest. Zu spark habe ich noch etwas: Wenn ein Projekt oder eine Solution geschlossen
+wird, sollten sich auch alle Dokument-Tabs, die dazu gehören, schließen."**
+
+Stand bei der Entscheidung: nicht gebaut. Eingereiht: der Rest der Typisierung, (1), (2), (4), (6), (7), (8) und die Tabs. (3) bleibt wie es ist. **Offen, für später:** (5)
+und unveränderliche Typen.
+
+**Zu (4), Besitzer, 23.12.2026** (wörtlich): **"Gespeicherte Einstellungen mit dem alten Namen "gpiosim" müssen nicht übernommen werden."**
+
+**Umgesetzt** (23.12.2026: (4), (6), (7), (8) und die Tabs; Bedienung in [spark.md](tools/spark.md)): **Tabs:** mit einer Solution oder einem Projekt
+schließen alle Dokumente, deren Datei in ihrem Ordner, im Ordner eines ihrer Projekte oder in dessen Dateiliste liegt (jede Gruppe, auch angepinnte; dazu die
+Änderungsansichten, die Ausgabe von Generatoren und die Dateibetrachter solcher Dateien). Beim Öffnen einer anderen Solution bleibt offen, was auch zu ihr gehört; *Remove from
+Solution* schließt die Dokumente des Projekts, außer ein anderes Projekt der Solution verweist darauf. Bei verschachtelten Projekten zählt der innerste
+Ordner. Nach ungespeicherten Änderungen wird zuerst gefragt; *Abbrechen* bricht das Ganze ab, bevor etwas geschlossen ist. Die Liste der offenen
+Dokumente wird vorher gespeichert und kommt beim nächsten Öffnen wieder - auch wenn die Solution im kleinen Modus verlassen wurde (dort ging sie bisher
+verloren). *Remove Folder from Solution* und der Wechsel zwischen kleinem und Vollmodus schließen nichts. **(4):** Das Gerät heißt `gpio:sim`, ohne Alias und
+ohne Übernahme: ein gespeichertes `gpio:gpiosim` ist ein Gerät, das es nicht mehr gibt. Der bloße Name `sim` ist in
+`DeviceManager.Get` mehrdeutig, sobald ein Programm auch die Treiber für I2C oder SPI hat (`i2c:sim`, `spi:sim`): dann `gpio:sim` schreiben. **(6):** *Durchsuchen...* neben
+dem Speicherort; der gewählte Ordner ist der, in dem der neue entsteht, der Name folgt weiter. **(7):** Rückgängig und Wiederholen im Canvas ändern in der anderen Datei nur
+die Zeile der Aufgabe, auch wenn sie verschoben ist; ist sie nicht mehr so, wie der Canvas sie hinterlassen hat, geschieht nichts, und die Statuszeile sagt es. Hat ein offenes Dokument
+der Datei ungespeicherte Änderungen, geschieht wie beim Abhaken selbst auch nichts, der Schritt bleibt aber für später. **(8):** *Datei öffnen* fragt im Vollmodus bei `.fireproj` und
+`.firesln`: Projekt öffnen, als Text öffnen, Abbrechen. Der kleine Modus und der Explorer sind unverändert.
+
+**Umgesetzt** (23.12.2026: der Rest der Typisierung): **Breite und Einheit in Arrays als Typargument:** `List<int[8][]>` ist zur Laufzeit kein
+`List<int[]>` mehr, `List<float:m[]>` kein `List<float[]>` und kein `List<float:s[]>` - bei `is of`, Cast, Parameter und als Überladung; dabei behoben: ein
+`List<int[8][]>` nahm bis dahin kein `int[8] a[]` an, ein Feld `T a[]` eines `Box<int[8]>` auch nicht, und `new T[n]` machte dort ein `int[]`. Der Typprüfer
+vergleicht die Breite dort jetzt auch. **Einheit in Arrays von Arrays:** `float:m a[][]` neben `float:s a[][]` sind Überladungen; geprüft wurde die Einheit
+schon vorher. `E4000` bleibt für die Breite einer einzelnen Zahl (`int n` neben `int[8] n`). Funktionsstufe 9 (`TypeArgArrays`).
+
+**Umgesetzt** (23.12.2026): **Bedingungen, die noch fehlten:** `ref T x`, `T v[]` und ein Array durch `any` mit geschriebenem Typargument
+(`f.Total<float>(["Ann"])`) werden zur Laufzeit geprüft. Ein `any[]`, `List<any>` oder `Dictionary<..., any>` an einen Parameter, dessen `T` eine Bedingung
+hat, verlangt wie ein `any` den Cast (`TC002`); im Repository betraf das keine Stelle.
+
+**Umgesetzt** (23.12.2026: Interfaces erweiterbar, Entscheidung vom 22.12.2026; SPEC 5.5.2): `class extends IFoo<T>` gibt jeder Klasse, die das Interface
+implementiert, die Methoden des Blocks, dazu Werten vom Typ des Interfaces, bei `IEnumerable<T>` und `IReadOnlyList<T>` auch Arrays und Strings. Eine
+Methode der Klasse selbst geht vor. linq hat statt der zwei Weiterleitungen für `List<T>` und `T[]` nur noch einen Block `class extends IEnumerable<T>`;
+damit haben auch Dictionary, HashSet, Strings und eigene Klassen `Where`, `Select` und die übrigen. Dabei behoben: eine linq-Abfrage über Elemente, die erst beim
+Durchlaufen entstehen (die Paare eines Dictionary), griff auf zerstörte Objekte zu; statisch gelinkte Programme mit einer Erweiterung einer Klasse aus einer
+Library ließen sich nicht binden, wenn die Klasse ein privates `ToString` hat; `Scene.Raycast` von scene3d.physics las ein Feld, das es nicht gibt (`o.h`
+statt `o.H`) - gefunden, weil Methoden von `class extends` jetzt geprüft werden.
+
+**Umgesetzt** (23.12.2026: (1), SPEC 5.5.1): `Sum()` und `Average()` ohne Lambda haben die Bedingung `where T is of int, is of float, is of word` (jede Breite
+und Einheit): `["a", "b"].Sum()` ist ein Fehler (`E4013`). Eine Methode mit Bedingung an einer `List<any>`, einem `Query<any>` oder einem `any[]` verlangt den
+Cast wie ein `any` als Argument (`TC002`); ein `Query<any>` (auch von `SelectField`) wirft dort zur Laufzeit, `Sum(x => x!float)` geht. `word` ist als
+Typargument jetzt zur Laufzeit bekannt (`List<word>` galt als `List<any>`). **Offen:** ein Literal mit zwei Einheiten (`[1m, 50cm]`), siehe die Frage dazu.
+
+**Umgesetzt** (23.12.2026: (2)): `GroupBy` gibt `Data.Grouping<K, T>`, die Gruppen sind `Data.Group<K, T>` mit `K Key`; `K` kommt aus dem Lambda. Im Repository
+betraf es eine Stelle (ein Test). Dafür sind abgeleitete Typargumente zur Laufzeit jetzt auch bei Enums und Klassen mit eigenen Typargumenten bekannt.
+
+**Frage** (23.12.2026): Was ist ein Literal ohne Ziel mit zwei Einheiten einer Dimension, `[1m, 50cm]`? Heute behält jedes Element seine Einheit, und
+`[1m, 50cm].Sum()` wirft. Die Einheit des ersten Elements geht für `float` ohne Verlust (`float:m a[] = [1m, 50cm]` gibt `1m 0.5m`), für `int` nicht:
+`int:m a[] = [1m, 50cm]` gibt heute ohne Warnung `1m 0m`. Möglich: (a) so lassen; (b) die feinste Einheit der Elemente (`100cm 50cm`, wie
+`Math.Sum([1m, 50cm])` = `150cm`); (c) die Einheit des ersten Elements, bei ganzen Zahlen, die nicht aufgehen, als `float`.
+Empfehlung: (b), und eine Warnung, wo ein ganzzahliges Ziel mit Einheit einen Wert verliert (`int:m a[] = [1m, 50cm]`).
+
+**Antwort des Besitzers, 24.12.2026** (wörtlich): **"Beides so umsetzen"**
+
+**Umgesetzt** (24.12.2026): ein Literal ohne Ziel mit eigener Einheit steht in der feinsten Einheit seiner Elemente, auch geschachtelt und als `float`
+([DEFINED_LITERALS](spec/DEFINED_LITERALS.md#8-the-unit-of-a-literal) Abschnitt 8); eine Konstante, die darin nicht in einen `int` passt, ist `TC001`. `TC007` meldet
+jetzt auch die Elemente eines Literals (`int:m a[] = [1m, 50cm]`), und nicht mehr eine Konstante, die aufgeht (`int:m x = 200cm`). Verschiedene
+Dimensionen, eine Zahl ohne Einheit oder eine erst zur Laufzeit bekannte Einheit im Literal: jedes Element behält seine Einheit, wie bisher. Im
+Repository warnt keine Stelle.
+
+**Rest der Typisierung** (24.12.2026): `new List<int:m>([1m, 50cm])` meldet `TC007` wie das Array. `.Select((int x) => x!int[16])` gibt ein `Query<int[16]>`
+(vorher `Query<int>`: `List<int> l = ….ToList()` ist dort jetzt `TC001`). Abgeleitete Typargumente sind zur Laufzeit auch bei Arrays und Lambda-Typen bekannt.
+`names.Head` und `text.Half` sind Methodenreferenzen (SPEC 4.2.2). **Offen:** eine Überschreibung mit anderem Rückgabetyp (`string F()` über `int F()`) wird nicht
+gemeldet, ebenso wenig eine eigene Methode, die eine Erweiterungsmethode des Interfaces mit anderem Rückgabetyp ersetzt; nur ein verlorenes `defined` ist
+`TC041`. Bei der Implementierung eines Interfaces ist der falsche Rückgabetyp `TC041`.
+
+**Frage:** Soll eine Überschreibung mit unpassendem Rückgabetyp ein Fehler werden, nach derselben Regel wie beim Interface, auch bei einer eigenen Methode, die
+eine Erweiterungsmethode ersetzt? Empfehlung: ja; der Versuch traf keine Stelle im Repository. **Antwort des Besitzers, 24.12.2026** (wörtlich):
+**"Als Fehler melden"**
+
+Stand bei der Entscheidung: nicht gebaut.
+
+**Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
+stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Zu frage 1: Wird der haken dann direkt in der datei gespeichert? Dann können wir das verhalten
+gerne vorerst so lassen. 2: Ja genau so. Beim schließen des projekts sollten wir dann einen sammeldialog für alle ungespeicherten änderungen anzeigen."**
+
+Stand: (1) bleibt vorerst: der Haken wird sofort in die Datei geschrieben (`Workbench.WriteFileFor`). (2) bleibt. **Umgesetzt** (23.12.2026): ein Dialog für alle
+Dokumente mit ungespeicherten Änderungen, die zusammen schließen (`UnsavedDialog`, `Workbench.AskToClose`), mit einem Häkchen je Dokument: Speichern sichert die
+angehakten, Nicht speichern keins, Abbrechen schließt nichts. Bei einem einzigen Dokument bleibt die bisherige Frage; beim Beenden von spark gilt dasselbe für
+alle offenen Dokumente. Test: `CloseProjectTests.OneDialogForAll`.
+
+### Nachtrag 23.12.2026: Bedingungen von Typparametern (`where`), die offenen Punkte
+
+**Fragen** (Vorschlag `docs/spec/CONSTRAINTS.md`), mit Empfehlung: (1) Deklarierte Typen prüfen (`Kennel<string> k`)? Empfehlung: ja, als Fehler.
+(2) Arrays und Strings bei `where T is of IEnumerable` überall annehmen, und dort wie sonst `generic IEnumerable` verlangen? Empfehlung: beides.
+(3) `where` auf das `T` der Klasse in einer Methode einer gewöhnlichen generischen Klasse? Empfehlung: erlauben. (4) Erfüllt `int` die Bedingung
+`is of float`? Empfehlung: nein, wie bisher. (5) Prüfung zur Laufzeit bei `any`? Empfehlung: den Elementtyp des Arrays prüfen, den Rest weglassen.
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"1: Ja natürlich. Das sollte als fehler gemeldet werden. 2: ich würde dort wie empfohlen
+"generic IEnumerable" als vergleichstyp einführen 3: Das wäre gut, geht ja gut mit 2 zusammen. 4: Das sollte auf jeden Fall so bleiben 5: Was ist
+mit "den Rest weglassen" gemeint?"**
+
+**Nachfrage zu (5), Besitzer, 23.12.2026** (wörtlich): **"Warte mal.. hatten wir nicht definiert, dass any gecastet werden muss?"**
+
+**Frage:** Soll `any` bei Methoden mit `where` einen Cast verlangen und die Laufzeit den Rest vollständig prüfen? (Gemessen: `M.G(a)` mit `any a`
+und `G<T>(T x) where T is of Animal` meldet nichts, auch strikt nicht; ein `int`-Parameter meldet `TC002`.)
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Cast verlangen"**
+
+Stand: (1) bis (3) und (5) nicht gebaut, eingereiht; (4) bleibt. Zu (5): ein `any` an einen Parameter, dessen `T` eine Bedingung hat, ist lax eine
+Warnung, strikt ein Fehler (`M.G(a!Animal)`); was der Compiler nicht beweisen konnte (lax, Aufruf auf einem `any` wie `f.Total()`), prüft die Laufzeit
+beim Aufruf, für jede Form der Bedingung. Methodenaufrufe auf `any` bleiben ohne Cast erlaubt.
+
+**Umgesetzt** (23.12.2026, SPEC 5.8 und 5.5.1): (1) deklarierte Typen prüft `E4013` überall, wo ein Typ mit Typargumenten steht (`types/3248`).
+(2) `is of generic IEnumerable` und `is of generic IReadOnlyList` nehmen auch Arrays, Puffer und Strings; ohne `generic` ist es `TC045` (`native/5688`,
+`types/3249`). (3) `where` auf das `T` der Klasse in Methoden gewöhnlicher generischer Klassen und von `class extends List<T>` (`native/5689`,
+`types/3250`). (4) unverändert. (5) `any` an einen Parameter mit Bedingung verlangt den Cast (`TC002`, `types/3251`, `3252`; im Repository war nichts
+anzupassen); die Laufzeit prüft beim Aufruf jede Form der Bedingung (`native/5690`, neuer Befehl `CheckWhere`, Feature-Stufe 8). Gemessen je bewiesenem
+Aufruf in einer engen Schleife: nativ etwa 1 ns, in der VM etwa 5 bis 20 ns. Dazu gefunden: die VM las die Typargumente eines Aufrufs über das Ende der
+Liste hinaus, wenn das letzte nicht bekannt war (Absturz, `native/5687`), oder wenn ein Aufruf über `any` weniger nennt, als die Methode hat
+(`native/5691`, auch nativ); ein Index hinter dem Ende gilt jetzt als "nicht bekannt". Was klein übrig bleibt: [CONSTRAINTS](spec/CONSTRAINTS.md).
+
+### Nachtrag 23.12.2026: Elemente von Listen, Prüfung auf `undefined`, `Sum()`
+
+**Fragen** (aus der Umsetzung der Array-Elemente und der Breite von Typargumenten), mit Empfehlung: (1) `defined int d = list[0]`, `dict["a"]` und
+`foreach` über eine Liste bleiben still, werfen bei `undefined` aber genauso: wie bei Arrays melden (346 weitere Warnungen im Repository)?
+Empfehlung: ja. (2) `if (n != undefined) { defined int d = n }` meldet trotz der Prüfung `TC022`: die Prüfung bei lokalen Variablen anerkennen?
+Empfehlung: ja. (3) `Sum()` auf `byte[]`, `int[8]`, `int[16]` wirft, wenn die Summe nicht in die Breite passt (`[200, 100]` als `byte[]`): in
+`int` rechnen? Empfehlung: ja. (4) `Sum()` auf Zahlen mit Einheit wirft: soll die Summe von Metern Meter ergeben? Empfehlung: ja.
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Setze die 4 Punkte bitte um. Vielleicht ist es besser, wenn wir zahlenliterale nur nach int
+oder float auflösen."**
+
+Stand bei der Antwort: (1) bis (4) nicht gebaut, eingereiht nach den Constraints. Zu den Zahlenliteralen gemessen: ohne Ziel ist ein Literal schon heute immer
+`int` oder `float` (`var a = [200, 100]` ist ein `int[]`, `Sum()` gibt 300). Zu `byte` wird es nur, wo das Ziel es sagt (`byte b[] = [200, 100]`,
+ein `byte`-Parameter).
+
+**Umgesetzt** (23.12.2026):
+*(1) Elemente von Listen und Dictionaries* (SPEC 8.10b): `list[i]`, `dict["a"]`, `KeyValuePair.Value` und die Variable eines `foreach` über `List`,
+`IReadOnlyList`, `Dictionary` und Ableitungen können `undefined` sein; wo ein definierter Wert verlangt ist, meldet das `TC022`. Ein eigener
+`operator[]` ohne `defined` im Ergebnis zählt wie ein Methodenergebnis. Die 346 Stellen im Repository sind umgestellt (`?? 0`, `continue` bei
+`undefined`, `trust` nur in `packages/ui.code`). Noch still: `foreach` über eine `Query` oder ein `IEnumerable`. Fall `types/3245`.
+*(2) Prüfung auf `undefined`*: `if (n != undefined)`, `if (n == undefined) return` und die Bedingung einer Schleife machen eine lokale
+Variable oder einen Parameter bis zur nächsten Zuweisung definiert (nicht, wenn ein Lambda oder `ref` sie ändern kann). Fälle `types/3243`, `3244`.
+*(3) `Sum()`* von `byte`, `int[8]`, `int[16]` - Arrays, Puffer, Listen, Abfragen, auch `Sum(fn)` - rechnet in `int` und gibt ein `int`; `int[32]`
+ebenso, wo `int` 64 Bit hat. `int[64]` bleibt `int[64]`; `float[32]` rechnet in `float` und rundet das Ergebnis einmal auf `float[32]`. Fall
+`native/5685`.
+*(4) `Sum()` und `Average()` mit Einheit*: `[1m, 2m].Sum()` ist `3m`, `Average()` `1.5m`, auch für die Typprüfung. Die Summe einer leeren Folge ist
+0 in der Einheit des Typs, wo er bekannt ist; `Average()` einer leeren Folge wirft weiter `LinqEmptyException`. Ein Literal mit zwei Einheiten
+(`[1m, 50cm]`) hat weiter den Elementtyp `int` ohne Einheit, und jede Methode von linq lehnt es ab: das Array deklarieren
+(`int a[] : m = [1m, 50cm]`). Fall `native/5686`, statische Typen `types/3246`. Details: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) 6.
+*Zahlenliterale:* bleiben ohne Ziel `int` oder `float`. Eine Stelle wich ab und ist behoben: `var i = [1]` wählte neben `F(int v[])` die schmalere
+Überladung `F(int[8] v[])` (ebenso `float[32]` neben `float`), wenn sie zuerst stand, und warf dann. Fall `types/3247`.
+
+### Nachtrag 23.12.2026 (spark 3): Explorer-Knöpfe, doppelte Fehler
+
+**Fragen:** (1) Die Fehlerliste (und `get_diagnostics` über MCP) zeigt denselben Fehler zweimal, wenn `forge serve` und ein Build ihn beide
+melden (einmal mit vollem, einmal mit relativem Pfad): zusammenfassen? (2) `docs/tools/spark.md` nannte Explorer-Knöpfe, die es in der
+Fire-Fassung nicht gibt (Collapse All, Expand All, Track Active Document als Schalter, Properties, das Überlaufmenü "…" in einem schmalen
+Panel): bauen?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Bau die Knöpfe gerne ein. Doppelte Fehler fasse auch gerne zusammen."**
+
+**Umgesetzt** (23.12.2026; Bedienung in [spark.md](tools/spark.md), "The tool bar of the solution explorer" und "Error List"):
+*Explorer-Knöpfe:* Die Leiste des Solution Explorers ist jetzt ein ToolStrip (im Code gebaut, `Explorer.MakeTools` - das Markup erlaubt einen
+ToolStrip nur im DockManager). Zu den sieben bisherigen Knöpfen kommen **Collapse All**, **Expand All** (wie im C#-spark: die Projektmappe bleibt
+offen, ein einzelnes Projekt ohne Mappe auch; die Auswahl wandert zur noch sichtbaren Zeile), **Track Active Document** als Schalter (Einstellung
+`explorerTrackActive`, wie *Show All Files* gemerkt; *Sync with Active Document* bleibt) und **Properties** (Projekt, Ordner, Verweise: der
+Eigenschaften-Dialog des Projekts; Mappe: was *Properties* im Menü der Mappe öffnet; Datei oder nichts: das Properties-Panel nach vorn) - mit vier
+neuen Symbolen in `spark-icons.ttf`. Das **Überlaufmenü** ist das des ToolStrips (der kleine Pfeil am Ende statt "…"): es gab es schon, es ging
+aber bei keiner Leiste auf - `RowWidth` der Einträge war privat, das Menü fragt jeden Eintrag danach, der Fehler kam aus `Root.Update`. Behoben in
+`packages/ui.docking` mit Pakettest (`OverflowMenuTests`). Bei der ersten Panelbreite (240) passen die sieben alten Knöpfe, die vier neuen stehen
+im Menü, bis das Panel breiter gezogen wird. **New Folder auf der Mappe oder einem Mappenordner** legt einen Mappenordner an (auf der Platte und
+in `folders` der `.firesln`); Mappenordner sind Zeilen vor den Projekten, ein Projekt liegt in der Zeile des Ordners über seinem eigenen (auch
+ohne Eintrag in `folders`, wie im C#-spark); ihr Menü: Add, Add folder, Open Folder, Remove Folder from Solution. Abweichungen vom C#-spark:
+die Reihenfolge der Knöpfe (die alten zuerst), *New Project* auf einem Mappenordner schlägt den Ordner nicht als Ort vor, und *Properties* der
+Mappe ist der Dialog des Startprojekts (so macht es das Menü der Mappe in der Fire-Fassung). Logik in `spark.services` (`SolutionFolders`,
+`ExplorerTree.StaysOpen`/`SelectedAfterCollapse`), Tests `ExplorerTreeTests`, `ExplorerToolbarTests` (Bilder `explorer-toolbar-wide.png`,
+`explorer-toolbar-narrow.png`).
+*Doppelte Fehler:* Die Fehlerliste und `get_diagnostics` zeigen einen Fund einmal (`Spark.Services.DiagnosticMerge`): gleiche Datei (ein
+relativer Pfad ist die Datei eines vollen Pfads, der mit ihm endet), Zeile, Code und Meldung, gleiche Spalte, wo beide eine haben (0 passt auf
+jede). Gezeigt wird der reichere Eintrag (Spalte und voller Pfad). Die Quellen behalten ihre Einträge - meldet die Analyse des Editors den Fund
+nicht mehr, bleibt die Zeile des letzten Builds bis zum nächsten Build, wie bisher. `McpTests.EndToEnd` prüft wieder streng: der Fund steht in
+der ersten Zeile und genau einmal; die wörtliche alte Erwartung (`Error E3000 main.fire:` als erste Zeile) gilt nicht mehr immer, weil der
+zusammengefasste Eintrag den vollen Pfad trägt, sobald `forge serve` ihn gemeldet hat. Tests: `DiagnosticMergeTests`, `F1Tests.OneRowPerFinding`.
+
+**Nachfrage:** Bei der Standardbreite liegen die vier neuen Knöpfe im Überlaufmenü: nach vorn holen?
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Neue Knöpfe nach vorn"**
+
+**Umgesetzt** (23.12.2026): Reihenfolge jetzt New file, New folder, Collapse All, Expand All, Track Active Document, Properties, Show All Files;
+dahinter (bei Standardbreite im Überlaufmenü) Read the solution again, Sync with Active Document, Rename, Delete.
+
+### Nachtrag 22.12.2026 (7): Reste nach dem Aufräumen, Symbole für Farbe und Füllung
+
+**Fragen** (aus dem Aufräumen nach dem C#-Ausbau): (1) Rund 750 Kommentare in 270 Dateien nennen noch ihre C#-Herkunft ("port of
+src/fire.Compiler/Parser.cs"): umformulieren? (2) Die großen Entwurfsdokumente (`FORGE_C.md`, `NATIVE_BACKEND.md`, `STACKTRACE.md`, `VM_C.md`)
+haben nur einen Statusvermerk: ganz umschreiben? (3) forge schreibt "Generated by fire.Native" / "Generated by fire.Compiler" in generierte
+Dateien und erkennt seine eigenen alten Dateien an diesem Text (`native/forge/build/builder.c`, `tests/linkage/esp8266-project/old-*`):
+umbenennen geht nur, wenn beide Texte erkannt werden.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Der Statusvermerk reicht vorerst, die Kommentare können später umformuliert werden. 3 sollten
+wir vielleicht noch ändern. Halte die Punkte einfach fest. Angehen können wir sie später.
+Zu den neuen spark-wünschen noch etwas: Es wäre schön wenn farbe und füllung als farbiges icon daherkämen (zb farbige rechteck-outline und
+farbig gefülltes rechteck)"**
+
+Stand: (1) bis (3) festgehalten, nicht gebaut, für später. Die Symbole für Farbe und Füllung: gebaut, siehe Nachtrag (spark 2).
+
+### Nachtrag 22.12.2026 (spark 2): schmaler Modus, Neues Projekt, Einstellungen
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich, ohne vorherige Frage): **"Ich habe noch dinge zu spark, die ich gerne einschieben würde:
+
+Im schmalen Modus:
+- Öffnen soll auch solutions und projekte erkennen. ich weiß nicht, ob das aktuell der fall ist.
+- Neu soll ein Submenü werden, das alle relevanten Items inkl. Projekt/Solution enthält.
+- Hilfe wird als Submenü zum Menü hinzugefügt
+- Markdown-Editor:
+  - Doch wieder eine Toolbar im Editor, mit den Editing Tools. Auch Füllung und co. Nur die Ansicht (Text & Vorschau und co) ist oben in der
+    Titelleiste. Außerdem bleiben die Werkzeuge oben. Diese allerdings rechts als Symbole, wo aktuell die Toolbar mit den Formatierungsoptionen
+    sitzt.
+
+Allgemein:
+- Neues Projekt verbessern: Das Design allgemein ist nicht gut. Eine kleine Beschreibung zu den Elementen wäre schön (Also praktisch jedes
+  Element 2-Zeilig: Titel & Beschreibung).
+- Neues Projekt/Solution soll standardmäßig in $home$\spark\$SolutionName$ gehen. Untergeordnete Projekte dann jeweils in Unterordnern. So
+  lange der User den Pfad nicht anfasst, soll der Solutionpfad automatisch angepasst werden.
+- Kannst du für die Bereichswahl in den Einstellungen zwei verschachtelte ItemsViews nehmen? Sodass wir fixe Überschriften mit den
+  Übergeordneten Kategorien haben, und darunter wählbar und leicht abgesetzt die Bereiche. Wenn du eine bessere Idee hast, natürlich gerne so.
+  Es geht nur drum, dass du meinen gedanken vom design her verstehst"**
+
+**Umgesetzt (22.12.2026):** Menü des schmalen Modus: *Neu* und *Hilfe* sind Untermenüs; *Öffnen* erkennt `.firesln`/`.fireproj` (vorher: als
+Text geöffnet, Modus blieb schmal). Markdown-Editor schmal: Ansicht in der Pille, Canvas-Werkzeuge rechts als Symbole, Bearbeitungswerkzeuge
+samt Farbe/Füllung/Löschen in einer Leiste im Editor (`spark.api` 1.12: `ToolItem.Place`, `ChoiceIcons`, `IconOnly`); Farbe = Rechteck-Umriss,
+Füllung = gefülltes Rechteck, jeweils in der gewählten Farbe (Nachtrag (7)). Neues Projekt: zweizeilige Zeilen, Speicherort
+`<home>/spark/<Name>` folgt dem Namen bis zur eigenen Eingabe, Projekte in Unterordnern, *Zur Solution hinzufügen* bei offener Solution.
+Einstellungen: feste Kategorie-Überschriften, darunter eingerückt die Bereiche; *Allgemein* geteilt in *Allgemein*, *Editor*, *Boards*. Tests
+`SmallMenuTests` (3), `DialogDesignTests` (3). Einzelheiten in [ROADMAP_IDE](ROADMAP_IDE.md), "Stand F5: schmaler Modus, Neues Projekt,
+Einstellungen". Nicht geprüft: Windows, macOS. Offen (Lesart von "Werkzeuge", Aufteilung von *Allgemein*, kein Durchsuchen-Knopf): siehe dort.
+
+### Nachtrag 22.12.2026 (6): offene Fragen (Konstruktoren, linq, Warnungen, Aufräumen)
+
+**Fragen:** (1) Überladungen: ein Lambda über `any` wirft und verlangt einen Cast; Konstruktoren, die sich nur in der Lambda-Signatur
+unterscheiden, bleiben ein Fehler; `generic X` rangiert direkt hinter dem exakten Typ. (2) Welche der offenen Ausnahmeregeln
+(`docs/spec/TYPE_RELATION_EXCEPTIONS.md`) strenger werden. (3) linq: eine Variable vom Typ `IOrderedEnumerable<T>` erreicht nur `ThenBy` und
+`foreach`. (4) Warnungen aus generierten Markup-Skripten zeigt nur der Build: im Editor zeigen oder aus dem Build nehmen? (5) Nach dem
+C#-Ausbau: `images/old-icons/`, den dotnet-Rückfall in ember und den Hinweis in `cvm.c` entfernen? Dokumente umschreiben? Ersatz für
+`fire.Benchmarks`? Dazu der Merkposten tcc.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Zu den Fragen:
+
+* Überladungen: Die Sache mit den Konstruktoren müssten wir noch angehen, wenn es noch nicht geht. Die soll man mit verschiedenen Lambdas
+überladen können. Der Rest passt.
+* Ich hatte mir die Regeln angeschaut. Das meiste ist so in ordnung.
+* IOrderedEnumerable sollte eigentlich auch IEnumerable implementieren. können wir schon interfaces von interfaces und mehrere abstammungen?
+* Das sollte erstmal im Build reichen. Halte das vielleicht irgendwo fest.
+* old-icons sollen bleiben. der rest kann weg. Die Dokumente müssen wir entsprechend umschreiben. benchmarks müssten unter /tools/bench
+existieren
+
+Zu den älteren posten:
+
+* tcc musste nur noch getestet werden, oder?"**
+
+Stand und gemessen dazu: `interface IOrderedEnumerable<out T> : IEnumerable<T>` gibt es schon; Interfaces von Interfaces und mehrere
+Abstammungen (`interface IC : IA, IB`, `class Y : Base, IA, IB`) gehen. Die Lücke liegt woanders: an einer Variablen vom Typ `IEnumerable<T>`
+(und damit auch `IOrderedEnumerable<T>`) ist keine linq-Methode erreichbar (`TC008`), weil die Methoden an `Query<T>`, `List<T>` und `T[]`
+hängen und `class extends IEnumerable<T>` nicht geht (`E3001`). Die Benchmarks liegen unter `tests/bench` (nicht `tools/bench`), beschrieben
+in `docs/BENCHMARKS.md`. Die Warnungen generierter Markup-Skripte: festgehalten in `docs/spec/FORGE_SERVE.md`.
+
+**Frage dazu:** Sollen Erweiterungen auch für Interfaces gehen (`class extends IEnumerable<T>`), damit linq dort hängt?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Interfaces erweiterbar"**
+
+**Umgesetzt** (23.12.2026, SPEC 5.5.2): siehe "Nachtrag 23.12.2026 (spark 4)", "Interfaces erweiterbar".
+
+**Umgesetzt (Aufräumen nach dem C#-Ausbau, 22.12.2026):** `images/old-icons/` bleibt. Entfernt sind die letzten Rückfälle auf .NET im Code: ember
+sucht kein `forge.dll` mehr, um es über `dotnet` zu starten (`tools/ember/standard.fire`); forge bietet `FIRE_VM_ENGINE=dotnet` nicht mehr an
+und lehnt es nicht mehr ab - die Variable wird nicht mehr gelesen (`native/forge/build/cvm.c`, vorher der Hinweis "or set FIRE_VM_ENGINE=dotnet"
+und die Meldung `unported: FIRE_VM_ENGINE=dotnet`); der Hilfetext von forge nennt `forge` statt `fire.Compiler` (`native/forge/tools/usage.inc`);
+die Kommentare in `native/vm/vm_devhost.c` und `native/vm/tests/run.sh` nennen, was es heute gibt. Sonst ist am Verhalten nichts geändert.
+**Nicht angefasst:** die Kommentare, die an einer C- oder fire-Stelle ihre C#-Herkunft nennen ("port of src/fire.Compiler/Parser.cs", "as the C#
+spark") - rund 750 Zeilen in 270 Dateien unter `native/`, `packages/`, `tools/`, `tests/`; die erzeugten Kopfzeilen "Generated by fire.Native" /
+"Generated by fire.Compiler" (an ihnen erkennt forge seine eigenen Dateien wieder, `tests/linkage/esp8266-project`); `tests/bench/compare` misst
+C# weiter als eine der Vergleichssprachen (`dotnet build`, nur wenn installiert); `.gitignore` ist noch die Vorlage von Visual Studio.
+**Dokumente:** was für Benutzer geschrieben ist, beschreibt den heutigen Stand (`docs/tools/projects.md`, `git.md`, `notes.md`, `templates.md`,
+`spark-mcp.md`, `forge.md`, `docs/packages/README.md`, `docs/ai/assistant.md`, `docs/devices/README.md`); die Entwurfs- und Protokolldokumente
+(`docs/spec/NATIVE_BACKEND.md`, `STACKTRACE.md`, `FORGE_C.md`, `VM_C.md`, `VM_SPIKE.md`, `UI_PLATFORM.md`, `NATIVE_SPLIT.md`, `PLUGINS.md`,
+`THREADING_DESIGN.md`, `NATIVE_DEBUG_PROTOCOL.md`, `EMBED.md`, `BYTECODE.md`, `ROADMAP.md`, `ROADMAP_TASKS.md`, `ROADMAP_EXPRESSIONS.md`) haben
+oben einen Vermerk "Stand 22.12.2026", der sagt, dass die genannten C#-Dateien Geschichte sind und wo der Code heute steht; ihr Text ist nicht
+Zeile für Zeile umgeschrieben (er ist das Protokoll des Wegs). Verweise auf `fire.Benchmarks` zeigen auf `tests/bench` und
+`tests/bench/compare/run.sh`.
+
+### Nachtrag 22.12.2026 (5): Überladungen, Nacharbeit
+
+**Fragen** (fünf Entscheidungen, die die Umsetzung der Überladungen selbst getroffen hat): (1) Ein Lambda über `any` an Überladungen, die
+sich nur in der Lambda-Signatur unterscheiden, wirft und verlangt einen Cast. (2) Ausnahme zu "Cast verlangen": deklarieren die Überladungen
+an einer Stelle nur einen Array-Typ, geht ein untypisiertes Array weiter dorthin (sonst brach `new ToolPath(entry[0], entry[1], entry[2])`
+im Grafik-Paket). (3) `generic X` rangiert direkt hinter dem exakten Typ, vor den Interfaces. (4) Arrays von `any`, `class`, Lambdas oder
+Zahlen mit Einheit haben eine Signatur, aber keinen Laufzeittest, und rangieren wie `any[]`. (5) Eine Methodenreferenz direkt in einen
+lambda-überladenen Aufruf (`S.L(S.Twice)`) bleibt `TC038`. Dazu: `S.A([true])` bei `A(int a[])` und `A(string a[])` geht an `string[]`,
+weil auch `string s[] = [true]` zu Text umwandelt; soll ein überladener Aufruf strenger sein?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Zu den Überladungen:
+
+Zu 2: Untypisiert zu typisiert sollte doch generell nicht ohne cast gehen. Sind die stellen im grafikpaket so komplex?
+4: Die sollten definitiv zur Laufzeit getestet werden, wenn sie nicht zur compilezeit bewiesen wurden.
+5: Hatten wir nicht definiert, dass wir automatisch lambdas aus methodenreferenzen machen?
+
+Die Sache mit dem bool[] in int[] oder string[] wirft folgende frage auf: wie ist das mit der varianz? darf das überhaupt? Sonst müsste das ja
+zur compilezeit oder spätestens laufzeit knallen, wenn es nicht gecastet wurde."**
+
+Stand: nicht gebaut. Gemessen dazu: die Stelle im Grafik-Paket ist eine Zeile (ein Cast `entry[2]!float[]` genügt). Eine Methodenreferenz
+geht an eine einzelne Methode (`S.One(S.Twice)`), nicht an eine überladene (`TC038`). Ein `bool[]` in einer Variablen geht weder in `int[]`
+noch in `string[]` (`TC001`, Arrays sind invariant); nur ein Literal wird von seinem Ziel typisiert, und ein `string`-Ziel wandelt dabei jedes
+Element in Text um (`string s[] = [true]`, `string s[] = [1, 2]`, ohne Warnung; ein einzelner Wert `string one = true` warnt `TC034`).
+
+**Vorschläge dazu:** (2) die Ausnahme fällt weg, die Zeile im Grafik-Paket bekommt den Cast; (4) Laufzeittest für diese Arrays, zusammen mit
+der vollen Lambda-Signatur zur Laufzeit; (5) eine Methodenreferenz wählt die Überladung, auf deren Lambda-Typ ihre Signatur passt (mehrdeutig:
+`TC056`); Literale: in einem überladenen Aufruf wird ein Literal immer zuerst nach seinen Werten typisiert (`S.A([true])` ist `TC002`), und
+ein Literal mit `string[]`-Ziel nimmt entweder nur Strings (streng) oder wandelt weiter um und warnt `TC034`.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Zu 2: Machen wir so.
+4: Alles klar, einverstanden.
+5: Sehe ich auch so, danke!
+
+Ah verstehe. Ich bin da auch für die strenge Variante. Das fremde Literal ließe sich ja per copy-cast wandeln, wenn der user das möchte."**
+
+Stand: nicht gebaut, in Arbeit.
+
+**Umgesetzt** (22.12.2026; SPEC 5.4.3, 1 und 2.4, [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) Abschnitt 7, BYTECODE.md Stufe 4):
+(2) Die Ausnahme ist weg: ein Array ohne Elementtyp passt nur auf eine `any[]`-Überladung, immer. Die Zeile im Grafik-Paket hat den Cast
+(`new ToolPath(entry[0], entry[1], entry[2]!float[])`); sonst brauchte kein Projekt eine Änderung. Das gecastete Array wird am Aufruf als
+der Parameter typisiert, auch wenn die übrigen Argumente `any` sind. (4) Arrays vom Rang 1 tragen die Einheit ihrer Zahlen, die Typargumente
+ihrer Objekte, den Lambda-Typ ihrer Lambdas und `class` (`new class[n]` bleibt ein Array ohne Elementtyp, die Pakete `linq` und `json`
+benutzen es als Ablage für jeden Wert; erst die Deklaration `class cs[]` typisiert); die Laufzeit prüft danach, wo die Typprüfung es nicht bewiesen hat (Wahl der
+Überladung, Speichern, Cast, `is of`). `float:m a[]` neben `float:s a[]`, `List<int> a[]` neben `List<string> a[]` und
+`int lambda<int> a[]` neben `string lambda<string> a[]` sind damit Überladungen und nicht mehr `E4000`. `E4000` bleibt: die Breite einer
+einzelnen Zahl oder einer Zahl in einem Typargument, die Einheit in einem Array von Arrays (`float:m a[][]`). Die volle Lambda-Signatur zur
+Laufzeit steht unter Nachtrag (3). (5) Eine Methodenreferenz wählt die Überladung, auf deren Lambda-Typ ihre Methode passt (`S.L(S.Twice)`),
+bei einer überladenen Methode das Paar, das passt; passen mehrere: `TC056`, keine: `TC038`. Literale: in einem überladenen Aufruf wird ein
+Literal mit Werten zuerst nach seinen Werten typisiert (`S.A([true])`, `S.A([1.5])` bei `A(int a[])` und `A(string a[])`: `TC002`); ein
+Literal mit `string[]`-Ziel nimmt nur Strings (`string s[] = [true]`, `string s[] = [1, 2]`: `TC001`, als Argument `TC002`, Lax und Strict;
+die Meldung nennt `copy!string[] [...]`). Die Laufzeit hält dasselbe: ein Array ohne Elementtyp mit anderen Werten wird nicht als `string[]`
+typisiert. Der Copy-Cast wandelt um: `copy!string[] [1, true]` ist `["1", "True"]` (vorher warf der typisierte Copy bei einem Wert, der kein
+String ist). `float g[] = [1, 2]` bleibt, ein einzelnes Element (`s[0] = 5`) wird weiter umgewandelt. In den Projekten des Repos gab es keine
+solche Stelle; drei Testfälle wurden angepasst. Fälle: `native/5661`, `5671`, `5674`, `5678`, `types/3222`, `3225`-`3227`.
+
+**Umgesetzt (Konstruktoren, zu Nachtrag 22.12.2026 (6))** (22.12.2026): `construct(int lambda<int> f)` neben
+`construct(string lambda<string> f)` sind Überladungen (vorher `E4000`). Die Typprüfung wählt nach den Typen des Lambdas, der
+Lambda-Variablen oder der Methodenreferenz, und das `new` trägt die Wahl als bindenden Hinweis; über `any` wählt die Signatur, die das Lambda
+trägt. Ein Lambda ohne Typen über `any` (`any u = x => x`) kann nicht wählen: der Aufruf wirft und verlangt den Cast. VM und nativer Code
+gleich; auch `: base(f)` einer abgeleiteten Klasse wählt nach dem Lambda. Fall: `native/5673`.
+
+### Nachtrag 22.12.2026 (4): `is temporary`, Verfeinerungen
+
+**Fragen** ([IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 4): (1) Zählt ein frisches Argument (`f(new X())`) auch als temporär? (2) Werte
+ohne Besitzer (Zahlen, Strings): Compilerfehler, wo der Typ bekannt ist, und `false` hinter `any`, oder immer `false`? (3) Soll stattdessen
+`try x.TakeTo(obj)` auch Temporäre des Aufrufers nehmen (Vorschlag: nein)?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Verfeinerungen zu is temporary:
+1: frische argumente sollten eigentlich im lokalen scope landen und werden schon von try take genommen. "is temporary" wäre da false. Haben
+wir schon "is local" (wäre da true) und "is global"? (wieder false)
+
+2: So würde ich es machen. Compile error wo der typ bekannt ist, hinter einem any ergibt die prüfung false.
+
+3: Das würde ich schon durchaus so bauen. also dass try take auch temporaries mitnimmt."**
+
+`is local` und `is global` gibt es heute nicht (die Besitz-Tests sind `is from`, `is under`, `is alive`, SPEC 6).
+
+**Nachfrage:** Sollen `is local` (wahr, wenn ein Scope des laufenden Aufrufs den Wert besitzt: eine lokale Variable, ein frisches Argument)
+und `is global` (wahr, wenn der globale Scope ihn besitzt) zusammen mit `is temporary` gebaut werden?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Beide mitbauen"**
+
+**Umgesetzt (23.12.2026, `is temporary`, `is local`, `is global`, `try` nimmt Temporäre):** `x is temporary` ist wahr genau für einen Wert,
+der den Anweisungs-Temporären eines Scopes gehört - des laufenden oder eines Aufrufers (ein frischer Empfänger `[3, 1, 2].Keep()`, das
+Ergebnis eines Aufrufs als Empfänger). Ein frisches Argument ist nicht temporär (es gehört dem Aufruf: `x is local`). `x is local` und
+`x is global` fragen dasselbe wie `x is from local` und `x is from global`. Werte ohne Besitzer (Zahl, `bool`, `char`, Text, Enum-Wert): der
+Fehler `TC060`, wo der Typ bekannt ist; hinter `any` ist der Test `false`. (`is from local`/`is from global` melden wie bisher nichts.)
+`try x.TakeTo(obj)`, die anderen `try x.Take...` und `try take x` nehmen außer dem, was dem laufenden Aufruf gehört, auch einen
+Anweisungs-Temporären und geben `true`. VM und nativ (gcc, tcc) antworten gleich; Bytecode `IsFrom 5`, Feature-Stufe 6 (`OwnerTests`).
+Fälle: native/5681, types/3235. Beschreibung: [SPEC](spec/SPEC.md) 2.2 und 6, [IS_TEMPORARY](spec/IS_TEMPORARY.md) Abschnitt 6,
+[Ownership](language/13-ownership.md#testing-the-owner).
+
+### Nachtrag 22.12.2026 (3): `is temporary`, `Linq.Repeat`, offene Punkte der Typisierung, Prüfungen von spark, Typen in Solutions
+
+**Fragen:** Zu linq: ein frischer Empfänger (`[3, 1, 2].OrderBy(...)`) gehört den Temporären der Anweisung beim Aufrufer; das `Query` hält ihn
+in einem Feld, und beim `return` wandert er mit (SPEC 2.1, die Regel steht seit 13.11.2026 in der SPEC); `try x.TakeTo` erkennt ihn nicht.
+`Linq.Repeat` ist nicht `public`. Zur Typisierung: (1) Soll die Laufzeit die volle Signatur eines Lambdas kennen (heute nur die Zahl der
+Parameter)? (2) Breite und Einheit im Typargument (`List<byte>` ist zur Laufzeit `List<int>`). (3) Constraints werden per Name verglichen;
+dazu Constraints auf Methodenebene für `T[]`-Erweiterungen. (4) TC019 meldet `return f()` in einer `undefined`-Methode nicht; richtig so?
+(5) Die übrigen Ausnahmeregeln der Typrelation. Zu spark: welche der neun Testbereiche von `fire.Testing` ohne Gegenstück portiert werden
+(1 Bilder, 2 Explorer, 3 Hintergrundprüfung, 4 Git-Abgleich, 5 Plugin debuggen, 6 Vervollständigung, 7 Startprojekt, 8 Block- und
+Mesh-Modell, 9 forge-Bericht).
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Gab es die spec vorher schon? dann ist das von mir aus erstmal okay. Dann sollten wir aber
+is temporary einbauen, um andere fälle abfangen zu können.
+
+Linq-Repeat sollte dann auch public werden.
+Fragen zur typisierung:
+1: Ja, das ist nötig.
+2: Das müssen wir noch angehen.
+3: ja, lass uns das bitte angehen.
+4: einen wert sollte man nicht returnen können, wenn die methode undefined ist.
+5: Kannst du mir den rest zusammenstellen?
+
+Die spark-Punkte 1,2,4,5,6,7,8 und 9 müssen wir auch angehen. Was sind die Hintergrundprüfungen genau?
+
+Außerdem habe ich noch das Problem, dass spätestens in Solutions mit mehreren Projekten in spark nicht mehr alle Typen erkannt werden. Der
+code-editor bemängelt dann einiges, was beim build kein problem ist. das problem könnten auch scripts in unterordnern oder sowas sein. ich
+habe das nicht im detail getestet.
+Wenn man die spark-solution lädt, findet man solche stellen, meine ich."**
+
+Stand: `Linq.Repeat` ist `public` (22.12.2026). Vorschlag zu `is temporary`: [IS_TEMPORARY](spec/IS_TEMPORARY.md) (gebaut am 23.12.2026, siehe
+Nachtrag (4)). Die Zusammenstellung zu Punkt 5: [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md). Die Punkte 1 bis 4
+der Typisierung sind eingereiht (nach den Überladungen), die Prüfungen von spark und die Typen in Solutions sind in Arbeit.
+
+**Umgesetzt (23.12.2026), Punkt 2 der Typisierung** ("Das müssen wir noch angehen"): Eine Zahl als Typargument behält zur Laufzeit Breite und
+Einheit. Der Text des Typarguments trägt sie (`byte`, `int[16]`, `float[32]:m`; Feature-Stufe 7, BYTECODE): `List<byte>` ist kein `List<int>`
+mehr - für `is of`, den Cast, einen Parameter und die Wahl der Überladung (`F(List<int>)` neben `F(List<byte>)` ist kein E4000 mehr). Was über
+`any` in ein `T` eines solchen Objekts kommt, muss in die Breite passen (die `ArgumentException` der geprüften Wandlung; ein `float` wird auf
+`float[32]` gerundet; die Einheit wird vorher angepasst). VM und nativer Code stimmen überein (Fall `native/5682`). Geblieben: Ein schmales
+Array oder ein Puffer ist als Aufzählung weiterhin auch eine der einfachen Art (`byte[]` ist `IEnumerable<byte>` und `IEnumerable<int>`; `T`
+ist `out`) - ein `List<byte>` dagegen ist kein `IEnumerable<int>`; `new T[n]` in der Klasse bleibt ein Array der einfachen Art; die Breite der
+Zahlen eines Arrays in einem Typargument (`List<int[8][]>`) kennt die Laufzeit weiter nicht (bleibt E4000).
+Dazu gehört: Der Typprüfer vergleicht die Breite jetzt auch (`List<int> l = new List<int[16]>()` ist `TC001`, vorher ging es durch); `int[64]` und
+`float[64]` sind die einfache Art. Das `T` von `class extends T[]`, eines `T a[]` und eines `IEnumerable<T>` ist der Elementtyp des Arrays mit
+Breite und Einheit (Puffer: `byte`, nicht mehr `int`; `float:m a[]`: `float:m`, vorher unbekannt): `bytes.ToList()` ist zur Laufzeit ein
+`List<byte>`, `ints.ToList()` über eine generische Methode ein `List<int>` (vorher `List<int : any>`). `T is of int` fragt nach der Art und bleibt
+für jede Breite wahr. Folge für `linq`: `T Sum()` ist an die Breite gebunden - `[200, 100]` als `byte[]` wirft bei `Sum()` ("300 does not fit
+'byte'"), `Sum(b => b!int)` summiert breit. `x is of List<float:km/h>` (zusammengesetzte Einheit im Typargument) wird jetzt gelesen. Fälle
+`native/5682`, `types/3236`.
+
+**Umgesetzt (23.12.2026), Punkt 3 der Typisierung** ("ja, lass uns das bitte angehen"): Bedingungen an Typparametern vergleicht der Typprüfer mit
+der Typrelation statt nach Namen. In der Bedingung steht ein ganzer Typ (`is of IEnumerable<int>`, `is of int[]`, `is of List<int>`, ein anderer
+Typparameter: `where B is of A`), und das Argument zählt ganz: `B<float[]>` erfüllt `where T is of float` nicht mehr. Ein Typparameter als Argument
+erfüllt, was seine eigenen Bedingungen sagen: `new B<U>()` in `class W<U> where U is of float` geht jetzt. Geprüft wird bei `new` (wie bisher), neu bei
+Basisklassen und -interfaces (`class X : D<string>`) und beim Aufruf einer generischen Methode, mit geschriebenen Typargumenten
+(`M.Pick<string>("x")`) und mit gefundenen (`M.Pick("x")`, vorher erst zur Laufzeit); hinter `any` prüft weiter die Laufzeit. Constraints auf
+Methodenebene für `T[]`-Erweiterungen: `public float Total() where T is of float` in `class extends T[]`; der Aufruf auf einem `string[]` ist ein
+Übersetzungsfehler. Alles ist `E4013`, in Lax und Strict; die Meldung nennt jetzt die Bedingungen. Geblieben: `int` erfüllt `is of float` nicht, eine
+Klasse ohne Typargumente (`is of List`) nimmt jede. Die Laufzeit prüft nichts Neues; Bedingungen, die sie nicht ausdrücken kann (Arrays, Lambda-Typen,
+ein anderer Typparameter), prüft nur der Typprüfer. Offen und als Vorschlag beschrieben: [CONSTRAINTS](spec/CONSTRAINTS.md). Fälle
+`types/3239`-`3242`, `native/5683`. Dabei gefunden und behoben (nicht durch die Constraints entstanden): nativ warf `new List<Group<T>>()` in einer
+generischen Klasse beim ersten `Add` ("An element of an array of Group<any> must be of type Group<any>"); das Array in der Liste hat jetzt wie in der
+VM den Elementtyp des Objekts (`Group<P>`), Fall `native/5684`.
+
+**Nachtrag des Besitzers zu den Prüfungen von spark, 22.12.2026** (wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features
+nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht, sollten wir es evtl nochmal absprechen."**
+
+**Nachfrage:** Soll auch die Hintergrundprüfung (Punkt 3, `BackgroundCheckTests`: Entprellen und Abbrechen, `CheckGate`, `EditLog`,
+`DeclarationShape`, gemerkte Ergebnisse) portiert werden?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Punkt 3 auch portieren, nach dem Typen-Problem. Entprellen muss natürlich nicht 2x
+getestet werden."**
+
+Stand: eingereiht nach dem Auftrag "Typen in Solutions".
+
+**Umgesetzt (Typisierung, Punkte 1 und 4, 22.12.2026):** (1) Ein Lambda trägt zur Laufzeit die Typen seiner Parameter und seines
+Ergebnisses: die, die es deklariert oder von seinem Ziel bekommen hat, bei einer Methodenreferenz die der Methode; das Ergebnis eines
+Lambda-Literals ist, was die Typprüfung für seinen Rumpf weiß (Zahl, `bool`, `char`, `string`, Klasse, Enum). `a is of (int lambda<int>)`,
+der Cast `x!(R lambda<P>)`, das Speichern in eine Lambda-Deklaration, Typargumente (`List<int lambda<int>>` ist kein
+`List<string lambda<string>>`) und die Wahl der Überladung über `any` prüfen damit die Signatur: jeder Parameter muss nehmen, was die
+Deklaration übergibt, und das Ergebnis muss sein, was die Deklaration nennt (ein `int` für `float`, eine abgeleitete Klasse, alles für `any`
+und `undefined`). Ein Lambda ohne Typen passt weiter auf jeden Lambda-Typ seiner Parameterzahl (Entscheidungen vom 21.12.2026 (5) bis (7));
+ein Ergebnis, das das Lambda nicht kennt (ein Array, ein Wert vom Typ `any`, ein Block ohne Wert), wird wie bisher beim Aufruf geprüft.
+Neu sichtbar: ein Lambda mit bekanntem falschem Ergebnis wirft schon beim Speichern oder Casten ("The lambda gives 'string', its declaration
+'int' ..."), nicht erst beim Aufruf. SPEC 4.3 "A lambda at run time", TYPES, BYTECODE.md; Fälle `native/5672`, `5673`. (4) `return` mit
+einem Wert in einer Methode, die `undefined` deklariert ist, ist der Fehler `TC003`, in Lax und Strict, auch wenn der Ausdruck nichts
+liefert (`return 5`, `return f()`). Dasselbe gilt für die `return`-Anweisung eines Block-Lambdas, das für ein `undefined lambda<...>`
+geschrieben ist; ein Ausdrucks-Lambda (`x => x * 2`) und ein Lambda-Wert anderen Typs passen weiter in ein `undefined lambda`
+(Entscheidung vom 21.12.2026 (7)). Angepasst: eine Zeile im Paket `linq` (`ForEach`), drei Testfälle; für die Lambda-Signatur fünf Testfälle (Meldung und Ort des Fehlers). Fälle: `types/3229`, `3230`.
+Offen bleiben die Punkte 2 (Breite und Einheit im Typargument) und 3 (Constraints).
+
+**Umgesetzt (Typen in Solutions, 22.12.2026):** Gemessen mit einem Treiber, der eine Solution öffnet wie spark (Plan, `project` je Projekt, `diagnose`
+je Quelle, `checkProject` je Projekt) und mit `forge build --check` vergleicht. Die Solution von spark (8 Projekte, 193 Quellen): vorher stand in jedem
+Dokument der App nur der Syntaxfehler einer Markup-Datei einer Bibliothek (`ext/circuit/samples/*.biscuit` als fire-Text gelesen - die 169 Warnungen
+des Builds fehlten), ohne diese Datei 2545 Fehler, die der Build nicht hat (`Unknown identifier 'SparkApp'`, `'base(...)' is only valid in a class with
+a base class`: die `.fxml` des Projekts als fire-Text, das Dokument darauf allein analysiert), dazu 35 `TC002` an `new Resource("...")`; nachher 0.
+`packages/Packages.firesln` (62 Projekte, 306 Quellen): 269 (`diagnose`) und 236 (`checkProject`) vorher, 0 nachher. Die Ursachen, alle in
+`forge serve` ([FORGE_SERVE.md](spec/FORGE_SERVE.md), "Die Dateien eines Projekts sind die des Plans"): (1) erzeugende Quellen (`.fxml`, `.biscuit`)
+in den Dateilisten wurden nicht erzeugt; (2) keine Ressourcentabelle; (3) die Symbole des Projekts (`settings.defines`) fehlten für `#if` - spark
+schickt sie jetzt (`defines`); (4) `#include` einer Quelle des Projekts zählte doppelt (Skripte in Unterordnern); (5) ein Projekt, das selbst eine
+Standardbibliothek ist, bekam sie über ein installiertes Paket ein zweites Mal; (6) `checkProject` band Markup gegen erzeugte Skripte statt gegen das
+Markup; (7) die Dateien eines Projekts wurden einmal gelesen und nie wieder (gespeichert und geschlossen: die anderen Dokumente sahen den alten Text) -
+sie folgen jetzt dem Datenträger, und spark nimmt die Diagnosen an, die der Server danach von selbst schickt. Geprüft von
+tests/ide/serve-project-generated, -resource, -defines, -include, -disk und tests/ide/serve-check-own-prelude. Offen: der Build nennt bei Warnungen
+keine Datei, und die Warnungen in erzeugten Skripten (47 in `fire-ui`) zeigt nur der Build.
+
+**Umgesetzt (Prüfungen von spark, 22.12.2026):** Die Bereiche 1, 2, 4, 5, 6, 7, 8 und 9 von `fire.Testing` (Stand `82101ed8`) sind als
+fire-Tests portiert; jede Prüfung trägt ihren deutschen Titel als Meldung ihrer Zusicherung. Zum Vorgehen die Vorgabe des Besitzers
+(wörtlich): **"Wichtig ist, dass wir bei den Tests die fehlenden Features nachliefern, statt sie zu entfernen. Nur wenn es keinen sinn macht,
+sollten wir es evtl nochmal absprechen."** Was dem fire-spark hinter einer Prüfung fehlte, ist deshalb gebaut, und Abweichungen, die Fehler
+waren, sind behoben. Je Bereich (C#-Prüfungen → fire-Tests; gebaut; gefundene Fehler):
+
+* **6 Vervollständigung** (64 → `CompletionTests`, 8 Tests der Services gegen `forge serve`, und `ContextWordTests`, 2 Tests von `ui.code`):
+  gebaut die Färbung der Kontextwörter (`is`, `of`, `from`, `under`, `alive`, `where` nur dort, wo sie Wörter sind); Fehler: die Felder von
+  `ServeFile` waren nicht `public` (die Includes eines Dokuments warfen).
+* **2 Explorer** (24 zu Filter, `PathTo` und verborgenen Einträgen → `ExplorerTreeTests`, 5 Tests, und `ExplorerToolbarTests`, 3 Tests):
+  gebaut das Filterfeld, *Sync with Active Document* und *Show All Files* samt `ExplorerTree` in den Services. Die übrigen Prüfungen der Datei
+  (Ordner der Projekte) gehören zum Plan von forge und haben dort ihre Tests.
+* **4 Git-Abgleich** (75 → `GitSyncTests` 3, `PlanRefreshTests` 3, `TextDiffTests` 2 Tests der Services, `DiskSyncTests` 8 Tests der
+  Fenster): gebaut `TextDiff` und *Show Diff* in der Rückfrage nach einer Änderung auf der Platte, die Dateien eines neuen Ordners (*Show
+  Files* im Git-Fenster), die Ablehnung von *Ignore* außerhalb des Repositorys, im `PlanClient` die Obergrenze des Wartens (`MaxDelay`), das
+  Anhalten, solange git arbeitet (`Hold`), und der langsame Takt großer Solutions. Fehler: ein Dokument blieb als geändert markiert, wenn
+  seine Datei unverändert zurückkam; nach einem Pull wurde der Plan zweimal geladen; `Generators.Poll` durchsuchte in jedem Zyklus bis zu
+  sechs Ordner (200 ms je Zyklus bei 20000 Dateien). Zwei Prüfungen haben kein Gegenstück (die Option von libgit2, neue Ordner nicht
+  zusammenzufassen: `git status` fasst immer zusammen).
+* **7 Startprojekt** (30 → `StartCleanTests`, 4 Tests der Services, und `StartProjectTests`, 3 Tests der Fenster): gebaut `StartTarget`
+  und `ProjectClean`. Fehler: mit offener Solution startete auch ein loses Skript das Startprojekt (anders als dokumentiert); *Remove from
+  Solution* ließ `startup` stehen; *Clean* löschte `bin/` und `obj/` ohne Blick hinein, und `IO.Directory.Delete` leerte über einen
+  Link das Ziel des Links (jetzt geht nur der Link; Datenverlust).
+* **1 Bilder** (25 → `PixelCanvasTests`, 3 Tests der Fenster): gebaut die Leinwand von `spark.pixel`
+  (`PixelImage`, `ImageCodec`, `PixelCanvas`) mit Linie, Rechteck, gefülltem Rechteck, neuer Größe, Palette oder Echtfarbe, je ein
+  Undo-Schritt. Fehler: der Editor vertauschte Rot und Blau, schrieb PNG-Bytes in eine `.bmp` und verlor die Palette eines Bildes.
+* **8 Block- und Mesh-Modell** (38 und 44 → `F4BlocksModelTests`, 5 Tests, und `F4MeshModelTests`, 6 Tests; die Modelldatei über
+  forge, glTF über `forge model`): gebaut im Mesh-Modell die Operationen auf Ecken und Kanten (`Edges`, `SplitEdge`, `SplitFace`,
+  `DeleteVertices`, `DeleteEdges`, `Weld`, `Merge`, `FaceFromVertices`, `RemoveColor`, `RemovePart`, Spiegeln ohne Kopie, die Entfernung
+  eines Strahls), im Block-Modell `VisibleFaceCount`. Fehler: die Pose eines Teils ohne Schlüssel enthielt undefinierte Zahlen, und
+  `PoseMatrices` verlor seine Matrizen. Offen: der CAD-Editor hat noch keinen Ecken- und Kantenmodus, der diese Operationen anbietet.
+* **9 forge-Bericht** (33 → `ForgeReportTests`, 4 Tests der Services, und `ForgeOverlayTests`, 1 Test der Fenster): gebaut
+  `BuildResult.Ended` und `Projects`, `CancelGrace`, SIGTERM zusätzlich zur Zeile `cancel`; `Process.KillTree` beendet unter Linux auch die
+  Kinder, die `/proc` nennt. Fehler: ein Build, dessen forge nicht startet, endete nie; ein nach der Frist getötetes Skript ließ seine
+  Werkzeuge zurück, die die Pipes offen hielten (der Build endete nie); Felder von `ForgeEvent` und `Diagnostic.Project` waren nicht
+  `public`. Die Prüfung des Schreibers (`LogBlock`) gehört zu forge (`native/forge/tools/report.c`).
+* **5 Plugin debuggen** (23, davon zehn nur für den Fall, dass ein Build oder eine Sitzung scheitert → `DebugModulesTests`, 3 Tests der Services; Linux mit gcc): ein echtes Plugin nativ und in der VM, eine
+  statische Bibliothek, Profil und Pause; nichts fehlte.
+
+Zum Absprechen bleiben: die Kopien für `--overlay` werden vor dem nächsten Build und beim Schließen gelöscht (im C#-spark gleich nach dem
+Build); eine gelöschte Solution bleibt mit ihrer Meldung im Explorer stehen (im C#-spark wurde sie geschlossen); `KillTree` über `/proc`
+gibt es nur unter Linux.
+
+**Umgesetzt (Hintergrundprüfung von spark, Bereich 3, 23.12.2026):** `BackgroundCheckTests` (66 Prüfungen; das Entprellen, 4 davon, prüft
+`FakeServeTests.Debounce` bereits und ist nicht ein zweites Mal getestet) ist portiert: `BackgroundCheckTests` (6 Tests gegen den
+nachgestellten Server), `EditLogTests` (3), `DeclarationShapeTests` (2), `CheckServeTests` (4 gegen `forge serve`) in den Services und
+`BackgroundCheckAppTests` (3) im Fenster. Gebaut, weil es dem fire-spark fehlte:
+
+* **Reihenfolge der Analysen** (`CheckGate`): die Prüfung der Projekte wartet, solange eine Analyse eines Dokuments fällig oder unterwegs ist
+  (vorher lief sie daneben); `Waiting` zählt, was wartet.
+* **Jedes Projekt einer Solution** wird im Hintergrund geprüft, über die Solution und mit seinem Namen (`ProjectNames`); vorher nur das
+  Startprojekt, die Fehler nicht geöffneter Dateien der anderen Projekte standen nicht in der Fehlerliste. Das Ergebnis eines Projekts ersetzt
+  nur, was dieses Projekt vorher meldete; Probleme des Plans stehen bei der Projektdatei des Projekts.
+* **Schließen eines Dokuments** startet die Prüfung der Projekte neu (vorher verschwanden die Fehler der geschlossenen Datei bis zur nächsten
+  Änderung).
+* **`EditLog`**: ein Ergebnis für den Text von eben wird dort gezeigt, wo sein Text jetzt steht (Zeilen und Spalten durch die Änderungen
+  getragen); nach einem Neustart des Servers wird es verworfen.
+* **`DeclarationShape`**: die Projekte werden nur neu geprüft, wenn sich geändert hat, was die anderen Dateien von einem Dokument sehen
+  (Deklaration, Signatur, Feld, `#import`) - Tippen in einem Funktionsrumpf prüft kein Projekt mehr (vorher nach jeder Pause das
+  Startprojekt). Eine Datei, die ein anderes Programm schreibt und die nicht offen ist, startet die Prüfung der Projekte ebenfalls
+  (`PlanClient.OnSource`).
+* `OnFailed` (eine gescheiterte Analyse wird gemeldet, nicht als Ergebnis geliefert) und `DeliverSuperseded`.
+
+Offen, weil es `native/forge` betrifft: die Anfrage `diagnose`, mit der spark seine Analysen holt, fragt die gemerkten Ergebnisse des Servers
+nicht ab (nur die vom Server selbst geschickten Diagnosen tun es); die anderen offenen Dokumente analysiert der Server nach jeder Änderung
+selbst neu, auch nach einer in einem Funktionsrumpf - dieselbe Regel wie `DeclarationShape` könnte ihm das sparen. Nicht portiert: die beiden Prüfungen von `FileTexts` (das Lesen der Dateien liegt beim Server) und die Prüfung
+gegen sparks eigene `#if`-Regel (es gibt sie nicht mehr: der Server entscheidet für jede Konfiguration).
+
+### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
+
+**Fragen** (aus der Liste der Sonderfälle, die die Umsetzung von Punkt 4 des Nachtrags 22.12.2026 gefunden und nicht geändert hat): (1) `any[]`
+und `int[]` passen statisch in beide Richtungen; soll das wie bei `List<any>` streng werden? (2) `List<generic List>` und `List<List<int>>`
+passen in beide Richtungen, weil fehlende innere Typargumente nicht verglichen werden. (3) `ISink<int> s = new Sink<any>()` wird abgelehnt,
+obwohl die Varianz (`in T`) es erlaubt.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Das soll wie bei List<any> streng werden
+2: generic List in List<int> soll einen cast brauchen
+3: Das sollte korrigiert werden."**
+
+Stand: noch nicht gebaut; eingereiht nach den Überladungen (dieselben Dateien der Typprüfung).
+
+**Umgesetzt** (22.12.2026; SPEC 5.1, [TYPE_RELATION_EXCEPTIONS](spec/TYPE_RELATION_EXCEPTIONS.md) Regeln 1, 3, 12): (1) `any[]` und `int[]`
+passen in keine Richtung: in der Typprüfung (`TC001`/`TC002`/`TC003`, Lax und Strict), beim Cast (`ints!any[]` wirft), bei `is of`
+(`ints is of any[]` ist falsch) und zur Laufzeit beim Speichern und bei der Wahl der Überladung ("An array of int cannot be stored where an
+array of any is declared: ..."). Ein `any[]` ist ein Array ohne Elementtyp; ein Literal wird für sein Ziel gemacht (`any xs[] = [1, 2]`),
+`copy!any[] ints` macht aus einem typisierten Array eines ohne Elementtyp, `xs!int[]` typisiert eines. Angepasst: 11 Zeilen in den Paketen
+`circuits` (10) und `machine` (1), an denen ein Native ein Array ohne Elementtyp liefert und die Methode `float[]` oder `int[]` zurückgibt
+(Cast `!float[]`, `!int[]`), und sechs Testfälle. Ein Literal ohne gemeinsamen Elementtyp (`int a[] = [1, x]` mit `any x`) ist kein
+`any[]`-Wert: es wird weiter für sein Ziel gemacht, die Laufzeit prüft die Elemente. Grenze: bei einem Array von Arrays (`any g[][]`) prüft die Laufzeit nur das äußere Array. Eine Schreibweise für
+"ein Array mit beliebigem Elementtyp" gibt es nicht; ein solcher Parameter ist `any`, `class`, `IEnumerable<T>` oder `T a[]`. (2)
+`List<generic List>` und `List<List<int>>` passen in keine Richtung; fehlende innere Typargumente werden auf jeder Tiefe verglichen (ein
+Fehler in Lax und Strict, der Cast prüft zur Laufzeit). Auf oberster Ebene bleibt `generic List` in `List<int>` wie bisher: ohne Cast eine
+Warnung in Lax mit Laufzeitprüfung, ein Fehler in Strict. (3) `ISink<int> s = new Sink<any>()` ist erlaubt, wo die deklarierte Varianz
+(`in T`) es erlaubt; `ISource<int> s = new Src<any>()` (`out T`) und invariante Stellen bleiben Fehler. Fälle: `native/5675`-`5677`,
+`types/3228`.
+
+### Nachtrag 22.12.2026: Überladungen nach Elementtyp, Arrays von Arrays, Ergebnis eines `undefined lambda`, `List<any>`, Typargumente im Lambda-Rückgabetyp
+
+**Fragen** (aus der Umsetzung von Nachtrag 21.12.2026 (7) und ARRAY_EXTENSIONS): (1) Die Überladungswahl nach dem Elementtyp eines Arrays ist
+nicht gebaut (`F(int[])` neben `F(string[])` ist ein Fehler); einen Vorschlag schreiben? (2) Ein Array von Arrays (`int[][]`) trägt zur Laufzeit
+keinen Elementtyp, `T` von `class extends T[]` ist dort `any`; sollen solche Arrays ihren Elementtyp tragen? (3) Das Ergebnis eines `undefined
+lambda` zu benutzen warnt nur bei `var r = f()` (TC019), nicht bei `print(f())`/`return f()`; dort auch warnen? (4) Ein deklariertes `List<any>`
+nimmt weiterhin eine `List<int>` (bestehende Regel, Ausnahme von der Invarianz); so lassen? (5) `List<int> lambda<int>` ist ein Syntaxfehler
+(Typargumente im Rückgabetyp eines Lambdas); soll die Syntax das können?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Schreib bitte einen Vorschlag dazu. Wenn es beide Methodenköpfe gibt, müssen natürlich auch
+beide arrays akzeptiert werden.
+2: Ja, bitte. Das grid sollten wir korrigiert bekommen.
+3: Ja, da sollten wir warnen. Der wert ist dann undefined.
+4: Das sollten wir jetzt auch in angriff nehmen. Ich möchte möglichst wenig bis keine ausnahmeregeln
+5: Ja, bitte."**
+
+**Umgesetzt** (22.12.2026; Punkte 2 bis 5 - Punkt 1 ist ein eigener Vorschlag): (2) Arrays von Arrays, von Lambdas und von generischen Objekten
+tragen zur Laufzeit ihren ganzen Elementtyp, in der VM und nativ: der Elementtyp eines solchen Arrays ist ein Eintrag der Tabelle der
+Elementklassen (`g_arrClasses`), für ein Array von Arrays ein eigener (`int[]`, `Dog[][]`, `byte[]`), für eine generische Klasse mit ihren
+Typargumenten (`List<int>`), für einen Lambda-Typ nach der Zahl seiner Parameter. `TypeArray` typisiert nach den inneren jetzt auch die äußeren
+Ebenen; Opcodes und Format der Programmdatei sind unverändert (die Texte der Typargumente kennen neu `int[]`, `lambda/1` und `any`). Ein Speichern,
+ein Cast (`x!int[][]`) und `is of int[][]` prüfen danach; ein inneres Array ohne Typ wird beim Speichern typisiert, wenn jedes Element passt (wie
+ein Literal an einer Deklaration), ein falsch typisiertes ist die `ArgumentException` der Stelle. `T` von `class extends T[]` ist damit `int[]`
+für ein `int[][]`, `List<int>` für ein `List<int>[]` und der Lambda-Typ für ein Array von Lambdas, für den Typprüfer und zur Laufzeit
+(`grid.Where((int row[]) => ...)`, `int first[] = grid.First()`); der Rückfall auf `any` ist entfernt. Ebenso prüft ein Typargument, das ein
+Array oder ein Lambda-Typ ist (`List<int[]>`, `Box<int lambda<int>>`), jetzt zur Laufzeit, was hineingeht. Nicht gebaut: Breite und Einheit der
+Zahlen sind kein Teil von `T` (`int[8] g[][]` gibt `int[]`; TYPING 4.1 nennt kein Typargument mit Breite). (3) Das Ergebnis eines Aufrufs, der
+nichts gibt, zu benutzen ist `TC019` an jeder Stelle, an der ein Wert steht (Argument, Operand, Initialisierer, Bedingung, Interpolation,
+Element, Zuweisung, `return f()` einer Methode mit Ergebnis) - für ein `undefined lambda<...>` und für eine als `undefined` deklarierte Methode;
+Warnung in Lax, Fehler in Strict wie bisher bei `var r = f()`, der Wert ist zur Laufzeit `undefined`. Nicht gemeldet: der Aufruf als Anweisung
+und `return f()` einer Methode oder eines Lambdas, die selbst nichts geben. (4) `any` ist ein Typargument wie jedes andere: ein deklariertes
+`List<any>` nimmt nur ein `List<any>` - im Typprüfer (TC001/TC002/TC003 mit dem Hinweis auf `generic List` und `IEnumerable<any>`), im Cast, in
+`is of List<any>` und in jeder Prüfung zur Laufzeit, VM und nativ gleich. "Irgendeine Liste" ist `generic List`; lesend nimmt `IEnumerable<any>`
+oder `IReadOnlyList<any>` jede Liste über die deklarierte Varianz (`out T`), ohne Sonderfall. Umgestellt: 13 Zeilen in 7 Dateien der Pakete (ui:
+`ItemsSource`, `Items`, `Source`, `Rows()` sind `generic List`; data: `RelationMap.Items`; ai.agent, data.memory: Rückgaben, die wirklich
+`List<any>` bauen) und die Fälle, die die Ausnahme benutzten. Die übrigen Sonderfälle der Typrelation sind im Bericht der Umsetzung aufgelistet
+und nicht geändert. (5) Der Rückgabetyp eines Lambda-Typs ist ein ganzer Typ: mit Typargumenten (`List<int> lambda<int>`, `Dictionary<string,
+int> lambda`), als Array (`int[] lambda<string>`), `generic List lambda<int>` und wieder als Lambda-Typ (`int lambda<int> lambda<string>`), in
+Deklarationen, Typargumenten, im Cast `x!(List<int> lambda<int>)` und in `is of (...)`. Der Typprüfer prüft ihn wie geschrieben; zur Laufzeit
+wird ein Lambda weiter nach der Zahl seiner Parameter erkannt, und die Prüfung des Ergebnisses beim Aufruf deckt nur Ergebnisse ab, die ein Name
+allein sind. Dazu: `List<int> b = new List()` meldet nur noch `TC045`; `class extends List<Dog>` und `class extends List<int>` sind der Fehler
+`E3198`; die Syntaxfehler um `generic X` und `class extends` haben eigene Codes (`E3187`-`E3198`); verschachtelte Typen drucken `List<generic
+List>`; Attribut-Argumente drucken Typargumente ohne Leerzeichen. Fälle: `native/5652`-`5655`, `types/3213`-`3220`.
+
+Vorschlag zu Punkt 1: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) (22.12.2026; gebaut am 22.12.2026, siehe **Umgesetzt (Punkt 1)** unten).
+
+**Nachfragen** (ARRAY_OVERLOADS Abschnitt 6): (1) Umfang: Typargumente und Lambda-Signaturen gleich mit in die Signatur, oder zuerst nur
+Arrays? (2) Mehrdeutiges Literal (`S.F([])`, `S.F([1, 2])` bei `int[]` und `float[]`): Compilerfehler oder die zuerst deklarierte Überladung?
+(3) Ein untypisiertes Array über `any` in eine typisierte Überladung: annehmen, wenn jedes Element passt, oder nur in eine `any[]`-Überladung?
+(4) Eine neue Feature-Stufe für die Deskriptoren (eine ältere VM lehnt neue Programme ab): in Ordnung?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Definitiv alles zusammen.
+2: Bei leerem Literal sollten wir einen cast oder eine typisierte variable verlangen. Bei literalen mit werten würde ich folgendes vorschlagen:
+Der tc leitet her ob die werte int oder float sind. (float: mit nachkommastelle, auch "1.0") Wenn das literal einen float wert enthält, ist es
+ein float-array. sonst ein int-array. außerdem sollten wir überlegen, ob es ein defined array wird, wenn kein undefined enthalten ist.
+3: Kannst du mir ein genaues beispiel geben? Ich bin mir unsicher, ob wir einen cast brauchen
+4: Ja, das ist ok."**
+
+**Umgesetzt (Punkt 1)** (22.12.2026; [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md) Abschnitt 7, SPEC 5.4.3 "The full type"): Die Signatur einer
+Überladung ist der volle Typ jedes Parameters - Array mit Elementtyp in jeder Tiefe und Breite, Puffer, Typargumente (auch verschachtelt),
+Lambda-Signatur, Einheit; `defined` gehört nicht dazu. `E4000` nur noch bei gleichem vollem Typ. Die Wahl nimmt die bestehende Typrelation;
+hinter dem exakten Typ kommen `any[]`/`generic X`, dann ein Typparameter (`T a[]`, `List<T>`), dann Schnittstellen (mit Varianz), `class`,
+`any`. Literale: mit Werten nach ihren Werten typisiert; `[]`, ein Literal, das den Elementtyp zweier Parameter annehmen könnte, und ein Lambda
+ohne Parametertypen sind bei zwei gleich gut passenden Überladungen der neue Compilerfehler `TC056` (auch lax). Ein Array ohne Elementtyp über
+`any` passt nur auf eine `any[]`-Überladung, sonst wirft der Aufruf und verlangt den Cast (`x!int[]`). Programmdatei: Feature-Stufe 4
+(`FullTypeOverloads`; Deskriptor `Art\x07Signatur[\x08Probe]`, [BYTECODE](spec/BYTECODE.md)), sie deckt auch die Typargument-Texte und das
+mehrstufige `TypeArray` des Baus von Punkt 2 ab; weil der Prelude solche Parameter hat, ist praktisch jedes Programm Stufe 4 (wie bei
+den Stufen 2 und 3). VM und nativer Code werten gleich. Fälle `native/5657`-`5663`, `types/3221`-`3224`.
+Im Bau entschieden, **vom Besitzer zu bestätigen**: (a) Was die Laufzeit nicht unterscheiden kann, bleibt `E4000` mit Begründung: die Breite
+einer einzelnen Zahl und einer Zahl in einem Typargument (`List<byte>` neben `List<int>`), Einheit, Typargumente und Lambda-Signatur der
+*Elemente* eines Arrays (`float:m a[]` neben `float:s a[]`). (b) Lambda-Signaturen: Methoden dürfen sich darin unterscheiden; die Typprüfung
+wählt und der Aufruf trägt die Wahl bindend. Ein Lambda aus `any` kennt die Laufzeit nur an der Parameterzahl - unterscheiden sich die besten
+Überladungen nur in den Typen des Lambda-Typs, wirft der Aufruf und verlangt den Cast (`f!(int lambda<int>)`). Konstruktoren, die sich nur so
+unterscheiden, bleiben `E4000` (ein Konstruktoraufruf kann die Wahl nicht tragen). (c) Deklarieren die Überladungen an einer Stelle nur *einen*
+Array-Typ (`ToolPath(int, bool, float[])` neben `ToolPath(PathKind, bool, float[])`), geht ein Array ohne Elementtyp weiter dorthin (es gibt
+nichts zu wählen; sonst wären bestehende Aufrufe gebrochen). (d) `generic X` rangiert direkt hinter dem exakten Typ, vor den Schnittstellen
+(nicht dahinter, wie Abschnitt 3 des Vorschlags sagte): so behalten bestehende Programme ihre Bedeutung.
+
+Gemessen zu Punkt 2: die Typprüfung typisiert ein Literal mit Werten schon heute so (`[1, 2]` ist `int[]`, `[1, 2.5]` ist `float[]`).
+Zur Überlegung "defined array": Vorschlag [DEFINED_LITERALS](spec/DEFINED_LITERALS.md) (22.12.2026, noch nicht gebaut; die offenen Punkte in
+Abschnitt 6 entscheidet der Besitzer). Ein defined-Array gibt es schon (`defined int a[]`, SPEC 8.4.2); der Vorschlag betrifft nur, wann ein
+Literal eines ist.
+
+**Nachfragen** (DEFINED_LITERALS Abschnitt 6): (1) Literal mit typisiertem Ziel: entscheidet das Ziel, oder ist jedes Literal ohne `undefined`
+ein defined-Array? (2) Für alle Elementtypen oder nur Werttypen? (3) `[x, y]` defined, wenn die Typprüfung beide als definiert kennt, oder
+zählen nur Literale? (4) Bestehende Regel: `defined int d[] = b` verändert das Array `b` an Ort und Stelle; so lassen oder `copy!` verlangen?
+(5) "Überladungen unterscheiden sich nicht allein durch `defined`" beibehalten?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Entweder entscheidet das ziel, oder wir kopieren konvertierend ins ziel. Ich bin dafür dass
+das ziel entscheidet. letzteres sollten wir für ausnahmefälle über var ("var x = [1,2]; int[] y = x") können, aber warnen.
+2: Ja, bitte für alle. sowohl bei arrays, als auch einzelnen membern
+3: Ja, wir versuchen möglichst immer defined anzunehmen.
+4: Das ist eine Katastrophe. B muss natürlich bleiben wie es ist. Wenn die kopie nichts verändert, kopieren wir implizit, sonst verlangen wir
+explizit (defined array kopiert implizit in undefined array - umgekehrt nicht)
+Klingt das stimmig? das ist ja ein ähnliches problem wie mit der varianz bei vererbten klassen
+5: Das soll bleiben. Das wird sonst sehr undurchsichtig, da man die signatur kaum noch anhand des aufrufs herleiten kann. Einzelne werte
+werden natürlich von defined nach undefined kopiert, wenn das nötig ist. siehe 4."**
+
+Stand: noch nicht gebaut. Zu Punkt 4 ist die Rückfrage des Besitzers ("Klingt das stimmig?") beantwortet worden; offen ist, ob die implizite
+Kopie auch bei der Übergabe an einen Parameter gilt (eine Methode, die ihr Array verändert, träfe dann die Kopie).
+
+**Nachfrage des Besitzers** zu Punkt 2 (einzelne Werte): ob `var x = 5` nach einem `x = undefined` weiter als defined gilt. Gemessen (VM,
+strict): geradeaus kippt die Annahme ab der Zuweisung (`TC022` danach); in einer Schleife meldet die Typprüfung nichts, die Laufzeit wirft
+beim Eintritt in das `defined`-Ziel.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Rein theoretisch ist das verhalten der schleife im laxen modus ok, aber im strikten nicht.
+Ich hätte folgendes erwartet, und das dann auch für beide modi umgesetzt:
+
+Wird var x jemals = undefined gesetzt oder auf einen wert, von dem wir nicht sicher wissen, dass er defined ist, wird es automatisch undefined
+typisiert, nicht defined. Das heißt, dass ab dem var statement klar ist, ob x defined oder undefined werte enthalten kann. Da soll nichts
+kippen."**
+
+Stand: noch nicht gebaut; wird zusammen mit DEFINED_LITERALS eingereiht.
+
+**Nachfragen:** (1) Dieselbe Regel für `var a = [1, 2]`: wird im Gültigkeitsbereich `a[i] = undefined` (oder ein nicht sicher definierter
+Wert) geschrieben, ist `a` ab dem `var` ein normales `int[]`, sonst ein defined-Array? (2) Ein defined-Array bei der Übergabe an einen
+`int[]`-Parameter teilen (sonst sortiert `Sort(int p[])` nur eine Kopie) oder auch dort kopieren?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"1: Ja definitiv.
+2: Gibt es kein p.Sort()? Ich habe mit der überhabe bauchschmerzen"**
+
+**Vorschlag zu Punkt 2:** (1) Regel: ein defined-Array wird in einen `int[]`-Parameter immer kopiert, wie in eine `int[]`-Variable. (2) Die
+Kopie entfällt, wo bewiesen ist, dass die Methode nie in das Array schreibt und es nicht weitergibt. (3) Wo die Methode schreibt, warnt der
+Aufruf. (4) Verändernde Methoden gehören auf den Empfänger (`class extends T[]`) oder deklarieren `defined int p[]`.
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Punkt 1-3 finde ich so gut. Können wir die linq-funktionen so wie in c# bauen? Sodass sort
+nicht das original verändert, sondern ein ISortedEnumerable<T> zurückgibt?"**
+
+Stand: Punkt 1-3 entschieden, nicht gebaut. Zur linq-Frage gemessen: `OrderBy`/`OrderByDescending`/`Reverse` gibt es im linq-Paket auf
+Arrays und Listen schon, sie verändern das Original nicht und liefern ein `Query<T>`; es fehlen ein eigener sortierter Typ, `ThenBy` und
+die verzögerte Ausführung.
+
+**Umgesetzt (Defined-Literale, `var`-Regel, Kopierregeln)** (23.12.2026, [DEFINED_LITERALS](spec/DEFINED_LITERALS.md) Abschnitt 7 "As built",
+SPEC 8.4.2; Fälle native/5679, 5680, types/3231 bis 3234):
+
+- **Literale** (Punkte 1 bis 3): das Literal eines `var` wird nach seinen Werten typisiert und ist ein defined-Array, wenn jedes Element sicher
+  definiert ist - für alle Elementtypen (Zahlen, `bool`, `char`, `string`, Enums, Klassen). Hat das Literal ein typisiertes Ziel, entscheidet das
+  Ziel (`int b[] = [1, 2]` bleibt ein normales Array). `var x = [1, 2]; int y[] = x` kopiert und warnt (`TC058`).
+- **`var` wird einmal typisiert** (Arrays und einzelne Werte, beide Modi): wird im Gültigkeitsbereich irgendwo `undefined` oder ein nicht sicher
+  definierter Wert zugewiesen (`x = undefined`, `a[i] = v`, `a = anderes`, `&x`, ein `ref`-Argument), gilt das ab dem `var`-Statement: `TC022` an
+  jeder Verwendung, die einen definierten Wert braucht, auch an denen davor und in Schleifen; das Array ist dann von Anfang an ein normales.
+- **Punkt 4:** nichts wird mehr an Ort und Stelle umgewandelt, was jemand hält. Ein defined-Array in eine Deklaration ohne `defined` (Variable,
+  Feld, statisches Feld, Rückgabetyp) wird stillschweigend kopiert; ein normales Array in eine `defined`-Deklaration ist ein Fehler (`TC057`, hinter
+  `any` die `ArgumentException`), `copy b` ist der Weg. Ein Array, das niemand hält (Literal, `new int[n]`, Ergebnis eines Aufrufs, frisches
+  Argument, ein Array des zurückkehrenden Aufrufs), ändert sich ohne Kopie.
+- **Parameter** (Vorschlag Punkte 1 bis 3): ein defined-Array wird in einen `int[]`-Parameter kopiert; die Kopie entfällt, wo die Methode
+  nachweislich nur liest (Elementzugriffe, `Length`/`Count`/`length`, `foreach`); wo die Methode in den Parameter schreibt, warnt der Aufruf
+  (`TC059`).
+- **Zusatz (Literal passt nicht zum Ziel):** `int a[] = ['a']`, `int bad[] = [1, "z"]`, `Dog d[] = [new Dog(), "rex"]` sind jetzt Fehler der
+  Typprüfung (`TC001`/`TC002`/`TC003`), wie `string s[] = [true]`.
+- **Neu dazu, weil sonst nicht benutzbar:** `defined int[]` als Rückgabetyp einer Methode oder Typ einer Property (`defined float[] Normal()`).
+  Ohne ihn kann keine Methode ein defined-Array an einen Aufrufer geben, den die Typprüfung verfolgen kann.
+
+Abweichungen und offene Fragen an den Besitzer:
+
+1. **Literal hinter `any`** (`any x = [1, 2]`): DEFINED_LITERALS Abschnitt 3 nennt `any` neben `var`. Gebaut ist nur `var`; hinter `any` bleibt das
+   Literal das Array ohne Elementtyp. Mit Typisierung nach Werten änderten 19 bestehende Fälle ihre Ausgabe: ein solches Array wandelt sich nicht
+   mehr in eine `byte[]`- oder `int[16][]`-Deklaration, wählt die Überladung `int[]` statt `any[]` (ARRAY_OVERLOADS Abschnitt 7 und die Fälle 5661,
+   5663, 5674 sagen das Gegenteil), und JSON schreibt `3.0` für die `3` in `[0.1, 3]`. Es ist eine Bedingung im Compiler (`FcLitArray.ofVar`).
+2. **`var` mit unbekanntem Startwert** (`var n = buffer.length`, Ergebnis einer nativen Funktion, ein Wert aus `any`): bleibt so unbekannt wie
+   bisher, ohne Meldung. Wörtlich nach der Regel ("von dem wir nicht sicher wissen, dass er defined ist") wären das 306 neue `TC022` im Repository,
+   fast alle für Werte, die nie `undefined` sind. Deklarierte Variablen (`int n = 0`) behalten die bisherige Regel.
+3. **Migration:** die spark-Erweiterungen `blocks` und `mesh` gaben an 35 Stellen normale Arrays an `defined float[]`-Parameter (bisher an Ort und
+   Stelle umgewandelt); ihre Vektor-Hilfsmethoden liefern jetzt `defined float[]`. 14 neue `TC022`-Warnungen durch die `var`-Regel (Pakete `ui`,
+   `usb`, spark `services`, `ext/markdown`, `ext/markup`).
+
+Grenzen: Arrays ab Rang 2 und `T a[]` eines Typparameters behalten die alte Regel (innere Arrays werden an Ort und Stelle defined);
+`copy!defined int[] b` ergibt weiterhin kein defined-Array.
+
+**Antwort des Besitzers zu den drei Punkten, 23.12.2026** (wörtlich): **"1: genau so hätte ich es auch erwartet, das geht so.
+2: was heißt bisherige Regel in dem Fall genau?
+3: wenn sich die Warnungen lösen lassen, mach das bitte"**
+
+Stand: (1) bleibt wie gebaut. (3) die 14 Warnungen sind behoben (23.12.2026). (2) beantwortet, Entscheidung offen. Gemessen: ein Startwert, der
+als "kann undefined sein" deklariert ist (Feld `int length`, Methode `int F()`), macht das `var` schon heute zu "kann undefined sein" (`TC022`).
+Ist der Typ des Startwerts unbekannt (`any`), ist das `var` ein `any` und wird gemeldet (`TC019`, strikt ein Fehler). Still bleibt das Element
+eines normalen Arrays (`var n = x[0]` mit `int x[]`, ebenso `int n = x[0]`): in ein `defined int` ohne Meldung, die Laufzeit wirft bei
+`undefined`.
+
+**Nachfrage:** Soll ein Element eines normalen Arrays (`var n = x[0]`) als "kann undefined sein" gelten und warnen? (Empfehlung war: still lassen.)
+
+**Antwort des Besitzers, 23.12.2026** (wörtlich): **"Undefined an defined sollte werfen, wenn ich mich nicht irre. Also sollten wir zumindest
+warnen, wenn nicht sogar einen Fehler melden"**
+
+**Umgesetzt (23.12.2026):** ein Element eines normalen Arrays (`x[0]`, die Variable eines `foreach` darüber) gilt als "kann undefined sein", wie ein
+Feld `int length` oder eine Methode `int F()`: `TC022`, wo ein definierter Wert gebraucht wird, lax eine Warnung, strikt ein Fehler - direkt gelesen,
+durch ein `var` oder durch eine deklarierte normale Variable (`int f = x[1]`). Für Zahlen, `bool`, `char` und Enums; für Strings und Objekte wird
+nichts gemeldet, wie bei Feldern. Elemente eines `defined T[]`, eines `var`-Literals, das defined bleibt, und von Byte- und Word-Puffern bleiben
+definiert. Wege hinaus: `defined int x[]`, `x[0] ?? 0`, nach einer Prüfung `trust x[0]`. Eine Prüfung allein (`if (n != undefined)`) genügt der
+Typprüfung nicht, das war auch bei Feldern so.
+
+- **Gemessen:** 136 neue `TC022` in den 233 Projekten des Repositorys, alle in laxen Projekten, in strikten keine. Alle behoben: Felder, lokale
+  Arrays und Rückgabetypen, deren Elemente immer gesetzt sind, sind jetzt `defined` (`ui`, `ui.code`, `ui.docking`, `windows`, `circuits`,
+  `circuits.ui`, `assistant`, spark `services`, `blocks`, `mesh`, `pixel`, das Beispiel AudioFuzz). In Paketen liefern damit `Window.Size()`,
+  `Position()`, `WorkArea()`, `PointerWorkArea()`, `Circuits.Symbols.AxisEnd` und die Messmethoden von `Circuits.Scope` ein `defined int[]` bzw.
+  `defined float[]`. In `SetRegions` (`ui.code`) steht eine Prüfung mit `trust`.
+- **Nicht gebaut, Frage an den Besitzer:** Elemente einer `List<int>` und Werte eines `Dictionary<string, int>` (`l[0]`, `d["a"]`, `foreach`) sind
+  weiter still, obwohl sie `undefined` halten können und die Laufzeit dann genauso wirft. Dieselbe Regel dort gäbe 346 weitere Warnungen.
+
+**Nachfrage:** linq um `IOrderedEnumerable<T>`, `ThenBy`/`ThenByDescending`, `Order()`/`OrderDescending()` und verzögertes Sortieren wie in C#
+erweitern?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Dann brauchen wir Sort ja garnicht. die erweiterung fände ich allerdings gut. Das einzelne
+Order ist auch okay, ich habe da allerdings eine frage: OrderBy(i => i) würde funktionieren, oder?"**
+
+Stand: nicht gebaut, eingereiht nach dem laufenden Umbau der Array-Typen. Kein veränderndes `Sort` für Arrays. Gemessen: `a.OrderBy(i => i)`
+funktioniert heute schon (Array und Liste, das Original bleibt unverändert).
+
+**Umgesetzt** (22.12.2026, nur das Paket `linq`, kein Eingriff in Compiler oder Laufzeit): `OrderBy`/`OrderByDescending` und neu `Order()`/
+`OrderDescending()` (nach dem Element selbst) liefern auf `Query<T>`, `List<T>` und `T[]` ein `OrderedQuery<T>`: eine Unterklasse von `Query<T>`
+(alle Operatoren bleiben, `Query<T> q = a.OrderBy(k)` gilt weiter), die die Schnittstelle `IOrderedEnumerable<out T> : IEnumerable<T>` erfüllt.
+Nur dieser Typ hat `ThenBy(key)`/`ThenByDescending(key)`: beliebig viele weitere Schlüssel, jeder mit eigener Richtung; `ThenBy` liefert eine neue
+sortierte Abfrage, die vorherige bleibt, wie sie war. Die Sortierung ist stabil (Merge-Sort über alle Schlüssel, `Linq.SortBy`) und verzögert:
+`OrderBy`/`ThenBy` merken sich nur die Schlüssel, sortiert wird beim Aufzählen, jede Aufzählung liest die Quelle neu, jeder Schlüssel läuft einmal
+je Element und Aufzählung. Das Original wird nie verändert, ein veränderndes `Sort` für Arrays gibt es nicht. `a.OrderBy(i => i)` gilt weiter.
+Geändert für bestehenden Code: weil nicht mehr beim Aufruf sortiert wird, muss die Quelle beim Aufzählen noch leben, wie bei `Where`/`Select`
+schon immer (`var s = [3, 1, 2].OrderBy(i => i)` hält eine Abfrage über ein Array, das mit der Anweisung gestorben ist; in derselben Anweisung
+aufgezählt - `.ToList()`, `.First()` - gilt es weiter). Eine Variable vom Typ der Schnittstelle erreicht nur `ThenBy`/`ThenByDescending` und
+`foreach` (die Operatoren sind Methoden von `Query<T>`, keine Erweiterungen der Schnittstelle).
+([Arrays und Listen](language/07-arrays-and-lists.md#ordering); Fälle native 5656, vm-lq 0190, die Tests des Pakets `packages/linq/testing`)
+
+**Frage des Besitzers, 22.12.2026** (wörtlich, zur gestorbenen Quelle von `var s = [3, 1, 2].OrderBy(i => i)`): **"Liegt der besitz des arrays
+dann in dem lokalen scope des orderby, oder wo ist der, wenn er temporär ist? ansonsten sollten wir uns eine möglichkeit schaffen, herauszufinden
+ob ein wert statement-temporär ist, um es "in sicherheit zu bringen". So könnte OrderBy den Besitz an das Query heften. (zb "if (this is
+temporary)" oder "if (value is temporary)")"**
+
+Antwort und **umgesetzt** (22.12.2026, nur das Paket `linq`, kein Eingriff in Compiler oder Laufzeit): Den Test gibt es schon - `try
+x.TakeTo(obj)` verschiebt `x` nur, wenn es dem laufenden Aufruf gehört (ein frisches Argument, ein Lokal), und gibt `true`/`false` (SPEC 2.2);
+`Linq.From` und `Concat`/`Zip` nehmen so ein frisches Argument. Gemessen: der frische **Empfänger** eines Aufrufs (`[3, 1, 2].OrderBy(k)`,
+`Make().Where(p)`) gehört nicht dem Aufruf, sondern den Anweisungs-Temporären des Aufrufers (SPEC 2.1) - dort gibt `try this.TakeTo(q)`
+`false`, in einer Methode wie in einer Erweiterung. Für ihn gilt die andere bestehende Regel: ein Temporäres, auf das ein Objekt in einem
+**Feld** zeigt, geht mit dem Objekt, wenn dieses beansprucht oder zurückgegeben wird. `Query<T>` hält deshalb in zwei Feldern (`from`, `second`),
+woraus es liest - die Sammlung oder die Abfrage, auf der der Operator aufgerufen wurde, und die zweite Folge von `Concat`/`Zip` (vorher nur im
+Lambda der Abfrage gebunden, das nichts mitnimmt). Eine Regel für alle verzögerten Operatoren: **eine Abfrage besitzt, was ihr als Temporäres
+übergeben wurde, an jedem Glied einer Kette** - `[3, 1, 2].OrderBy(k)`, `Make().Where(p).OrderBy(k).ThenBy(k2)`, `[..].Where(p).Take(2)`,
+`Linq.From([..]).OrderBy(k)`, `a.Concat(Make())` in einer Variable gehalten und später aufgezählt; alles stirbt mit der Abfrage (`delete q`, Ende
+des Scopes). Was dem Aufrufer gehört (Variable, Feld), wird nie genommen: die Felder verweisen nur. `ThenBy` auf einer in einer Variable
+gehaltenen Abfrage lässt diese, wo sie ist; auf einer temporären behält es sie. Eine Funktion kann eine Abfrage über ihr eigenes Lokal
+zurückgeben (`return mine.Where(p)`): das Lokal geht nach der Regel von `return` mit. Kosten, gemessen in der VM: ein Operator-Aufruf kostet
+rund 0,7 µs mehr (das Feld und der Gang von `return` darüber), unabhängig von der Größe der Quelle. Ein eigenes `is temporary` ist nicht gebaut.
+(Fall native 5670, VM und nativ, nativ auch mit AddressSanitizer/LeakSanitizer; die Tests des Pakets)
+
+**Frage:** In den Blöcken `class extends List<T>` und `class extends T[]` von linq fehlt bei `Select`, `Join`, `ToList`, `ToArray`, `Concat`,
+`Zip`, `ForEach` und `SelectMany` das `public` (direkt auf einem Array oder einer Liste aufgerufen sind sie "private", `TC012`); ergänzen?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Public ergänzen"**
+
+**Umgesetzt** (22.12.2026, nur das Paket `linq`): jede Weiterleitung der beiden Blöcke, die einen öffentlichen Operator von `Query<T>`
+spiegelt, ist `public` - neu 18: auf `List<T>` `Select`, `SelectProperty`, `SelectMember`, `SelectMany`, `Concat`, `Zip`, `ToArray`,
+`ForEach`, `Join`, `ToList`, auf `T[]` `Select`, `SelectMany`, `Concat`, `Zip`, `ToArray`, `ForEach`, `Join`, `ToList`. Beide Blöcke haben
+damit keine nicht-öffentliche Methode mehr; `nums.Select(f).Join(",")` geht direkt auf Array und Liste. Nicht angefasst: `Linq.Repeat` (in
+den Dokumenten genannt, im Paket ohne `public`) - nicht Teil der Frage. (Tests des Pakets: jede Methode direkt auf einem Array und auf einer
+Liste; Fall native 5670)
+
+**Nachfrage zu Punkt 3** (Beispiel: `any x = S.Lit()` mit `any Lit() { return [1, 2, 3]; }`, dann `S.F(x)` bei `F(int a[])` neben
+`F(string a[])`): (A) die Laufzeit prüft die Elemente und wählt danach, oder (B) ein Array ohne Elementtyp passt nur auf eine
+`any[]`-Überladung, sonst wirft der Aufruf und verlangt `S.F(x!int[])`?
+
+**Antwort des Besitzers, 22.12.2026** (wörtlich): **"Cast verlangen"**
+
+### Nachtrag 21.12.2026 (7): Typargumente bei `new`, `is generic`, Ergebnis eines `undefined lambda`
+
+**Fragen** (aus der Messung zu Punkt 5 von Nachtrag (6): 326 deklarierte Typen ohne Typargument, 348 `new X()` ohne, 6 mit voll typisiertem
+Ziel, 53 `is of List`/`!List`/statischer Zugriff, 19 rohe Basisklassen): (1) Darf `List<int> x = new List()` das Typargument vom Ziel nehmen, oder
+muss es `new List<int>()` heißen? (2) `is of List` und `x!List` ohne Typargument: Vorschlag, die rohe Form nur dort zu erlauben, als "irgendeine
+List". (3) `undefined lambda f = () => 5`: ein Lambda, das einen Wert liefert, bei `undefined lambda` erlauben und den Wert verwerfen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Das sollte allgemein zur Pflicht werden.
+2: Wie wäre zusätzlich "x is generic List"? Das würde uns die unterscheidung zwischen nicht generischem typ und irgendeinem generischen ermöglichen
+3: Ja, wie bei aufrufen in methoden."**
+
+**Nachfrage** zu `is generic List`: (a) Soll `generic List` auch als deklarierter Typ (Parameter, Feld, Variable) und im Cast (`x!generic List`)
+erlaubt sein, oder nur bei `is`? (b) Vorschlag für einen Wert vom Typ `generic List` (auch die Variable aus `if (x is generic List l)`): Lesen
+liefert `any` (`l[0]`, `foreach`), Schreiben (`l.Add(v)`) wird zur Laufzeit gegen das echte Typargument geprüft - wie die rohe Form heute. Überall
+erlauben mit dem Verhalten aus (b), oder nur bei `is`?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Überall erlauben"**
+
+**Umgesetzt** (22.12.2026): (1) Eine generische Klasse oder Schnittstelle ohne Typargumente ist der Fehler `TC045`, in Lax und Strict: im
+deklarierten Typ (Variable, Feld, Parameter, Rückgabe, Lambda-Typ, Typargument), bei `new X()`, in der Basisliste, im Cast und bei `is of X`. Die
+Meldung nennt die Form (`new List<int>()`, `generic List`, `is generic List`). Frei bleiben der statische Zugriff (`List.Of(...)`) und eine nicht
+generische Klasse gleichen Namens neben der generischen. `class extends List` heißt `class extends List<T>` (die Namen gehören der Erweiterung, die
+Anzahl muss stimmen). (2) `generic X` ist ein Typ überall, wo ein Typ steht, dazu `x is generic X [name]` und `x!generic X`: jedes `X<…>` passt ohne
+Cast hinein, heraus in ein `X<int>` nur mit Cast (wie aus `any`: Lax Warnung, Strict Fehler); Lesen liefert `any`, Schreiben prüft die Laufzeit
+gegen das echte Typargument. `generic` ist nur vor einem Klassennamen ein Wort; `generic Dog` einer nicht generischen Klasse ist `TC046`,
+`new generic List()` ein Fehler. (3) Ein Lambda, das einen Wert liefert, passt in ein `undefined lambda<…>`; der Aufruf liefert nichts (`TC019`,
+wenn das Ergebnis benutzt wird). Dazu: der Hinweis von `TC001`/`TC002` für ein Lambda aus `any` nennt `raw!lambda`. Das ganze Repo ist umgestellt
+(Prelude, Pakete, spark, Beispiele, Vorlagen, Testfälle, Doku, der Markup-Generator): echtes Typargument, wo es klar war, `generic X`, wo irgendeine
+Instanz gemeint ist, `X<any>` für gemischte Werte. Editor: `UI.Code.FireLexer` färbt `generic` vor einem Klassennamen, die Vervollständigung bietet
+es an. Offen geblieben: `new X[n]`, `x!X[]` und `is of X[]` einer generischen Klasse verlangen keine Typargumente; ein Lambda-Typ kann als
+Rückgabetyp nur `generic X` nennen (`List<int> lambda<int>` kennt der Parser nicht). ([SPEC](spec/SPEC.md) 5.5, 5.8, [TYPES](spec/TYPES.md),
+[TYPING](spec/TYPING.md); Fälle types 3200-3207, native 5647-5649.)
+
+### Nachtrag 21.12.2026 (6): Rückgabetyp im Lambda-Cast, Lücken der Lambda-Prüfung, Typargumente sind Pflicht
+
+**Fragen** (aus der Umsetzung von Nachtrag (5)): (1) Wie schreibt man einen Rückgabetyp im Lambda-Cast (`x!lambda<int>` nennt nur Parameter)?
+(2) `x!lambda` prüft die Anzahl der Parameter nicht, wenn das Ziel keine hat. (3) Ein Argument eines generischen Parameters `T`, das an einen
+Lambda-Typ gebunden ist (`list.Add(raw)`), wird zur Laufzeit nicht geprüft. (4) Speichern über einen Empfänger vom Typ `any` (`anyObj.h = raw`)
+lässt sich nicht vorab prüfen. (5) `Box` ohne Typargumente gilt als `Box<any>`. (6) Ist das Typargument einer generischen Methode zur Laufzeit
+unbekannt, werden ihre `lambda<T>`-Parameter nicht geprüft. (7) `any` über `: base(text, onClick)` bekam kein `TC002`.
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: x!(int lambda<string>) passt.
+2: wie wird ein lambda ohne rückgabetyp deklariert? nur "lambda" oder "undefined lambda"? Würden wir auf letzteres setzen, könnten wir die kurze
+form "lambda" in casts für implizite herleitung nutzen
+3 und 6 sollten geschlossen werden. 7 genauso.
+4: Fraglich ist, ob wir einen cast vorab erzwingen sollten, aber vorerst ist das so ok.
+5: Wenn Box ein Typargument braucht, sollte das auch zwingend spezifiziert werden müssen. Bei allen Objekten."**
+
+**Nachfrage 2**: Heute gibt es beide Formen: `lambda<int> f` (Rückgabetyp weggelassen, gilt als `any`; 669 Stellen im Repo) und `undefined lambda<int> f`
+(gibt ausdrücklich nichts zurück). Soll der Rückgabetyp in Deklarationen Pflicht werden, damit `x!lambda` im Cast die Signatur aus dem Ziel herleitet?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Pflicht machen"**
+
+**Nachfrage**: Soll `x!lambda<int>` im Cast (Parameter ohne Rückgabetyp) den Rückgabetyp ebenso aus dem Ziel herleiten wie der nackte Cast `x!lambda`?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Den offenen Punkt würde ich aus dem Bauchgefühl heraus genauso umsetzen"**
+
+**Umgesetzt (21.12.2026):** (1) Der Cast nennt den Rückgabetyp in Klammern: `x!(int lambda<string>)` hat diesen ganzen Typ und prüft zur
+Laufzeit Anzahl und Typen der Parameter, das Ergebnis bei jedem Aufruf; der Test ist `x is of (int lambda<string>) l`. `x!lambda` nimmt den ganzen
+Typ aus der Lambda-Deklaration, in die der Wert geht (`int lambda<int> d = raw!lambda` prüft wie `int lambda<int>`, auch an einem Argument), `x!lambda<int>`
+dort den Rückgabetyp; ohne eine solche Deklaration (`var`, `any`, ein `any`-Parameter, ein Operand) ist beides `TC055`, ein Fehler auch in Lax.
+**Rückgabetyp ist Pflicht:** ein Lambda-Typ in einer Deklaration (Variable, Feld, Property, Parameter, Rückgabetyp, Typargument, Parametertyp eines
+anderen Lambda-Typs) ohne Rückgabetyp ist `TC054`, ein Fehler in Lax und Strict; ausgenommen der Cast und der Test selbst (`x!lambda<int>`,
+`x is of lambda<int> l`), Selektoren (`lambda member<T>`) und Ausdrucksbäume (`lambda expression<T>`). Das Repo ist umgestellt (570 Stellen in
+`.fire`-Quellen: tools/spark 232, tests/cases 142, packages 188 - ui 65, windows 31, linq 17, http 14, ui.docking 13, ui.code 11, filesystem 7, data 7,
+http.pages 5, process 4, testing 3, i18n 3, circuits.ui 3, ui.host 2, wifi 1, markdown 1, gpio 1 -, Prelude 4, tests/ide 3, tests/linkage 1 und 4 in
+ihren `.script`-Dateien; Doku 28 Stellen und das Beispiel in SPEC 4.3): `undefined` für Handler, die nichts geben (`On...`, `...callback`, `action`,
+`done`, `reply`, ...), `bool` für Prädikate, sonst `any`. Der Markup-Generator nimmt `undefined lambda OnClick` als Ereignis ohne Rückgabe
+(`markupderive.c`). (3) Ein Argument an einen Parameter, dessen Typ einen Typparameter nennt, der an einen Lambda-Typ gebunden ist
+(`List<undefined lambda<string>>.Add(raw)`, `T item` eines `Holder<int lambda<int>>`), braucht aus `any` einen Cast (`TC002`) und wird beim Aufruf
+geprüft wie eine Deklaration. (6) Das Typargument einer generischen Methode, das der Typprüfer aus den anderen Argumenten herleitet, geht in die Prüfung
+an der Aufrufstelle ein (gegen den eingesetzten Parametertyp; aus einem `any`-Wert ist `T` `any`, das Lambda muss dann jeden Wert nehmen); ein Aufruf
+über einen Empfänger vom Typ `any` kennt kein Typargument und bleibt ungeprüft (wie Punkt 4: vorerst so). (7) Die Argumente von `: base(...)` werden
+geprüft wie die jedes Aufrufs (`TC002` aus `any`, die Wahl des Konstruktors nach Überladung, die Lambda-Prüfung zur Laufzeit); dieselbe Lücke hatte
+`base.M(...)` (der Empfänger `base` galt als `any`: weder Argumente noch Ergebnis waren typisiert) - jetzt ist er die Basisklasse mit ihren
+Typargumenten, ein bekannter Typfehler dort ist ein Fehler auch in Lax; `this(...)` gibt es in Fire nicht. Wo der Typprüfer bewiesen hat, dass der Wert passt, wird nichts geprüft. ([SPEC](spec/SPEC.md)
+4.3 und 5.1, [TYPING](spec/TYPING.md) Phase 4, [errors](tools/errors.md) `TC054`/`TC055`; Fälle types 3196-3199, native 5645-5646.)
+
+### Nachtrag 21.12.2026 (5): Lambda-Zuweisung ohne Prüfung, `OnError` typisiert, Arrays und `lambda<any>`
+
+**Frage 2** (aus der Umsetzung von Nachtrag (4)): Zur Laufzeit prüfen nur Deklarationen, Parameter und Feld-Initialwerte die Signatur eines Lambdas
+aus `any`. Eine einfache Zuweisung (`f = raw`) an eine vorhandene Variable oder ein Feld prüft weder Anzahl noch Typen der Parameter (auch für den
+alten Fall `lambda<Animal>`/`Dog`). Schließen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Ja definitiv sollten wir das schließen. Da wo es bewiesen ist, sparen wir uns natürlich die
+prüfungen."**
+
+**Frage 3a**: Die Linq-Erweiterung für Arrays (`class extends array`) deklariert `lambda<any>`, also ist `int[] a; a.Where((int x) => ...)` jetzt ein
+Fehler (ebenso `Sort((string a, string b) => ...)` auf einem rohen `List`). Sollen Arrays typisierte Überladungen bekommen?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die einzige saubere Variante die mir einfällt wäre, alle Arrays generisch zu machen"**
+
+**Frage 3b**: `Http.Server.OnError` und `Http.Pages.OnError` sind `lambda<any>`; Aufrufer schreiben `(any e)`. Zu `lambda<Exception>` /
+`lambda<Http.PageError>` ändern?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Ja, bitte."**
+
+**Frage 1** (Beispiel): `class Box<T> { public any lambda<T> f; construct(any lambda<T> g) { this.f = g } }`, `any raw = (int x) => x * 2`,
+`new Box<any>(raw)` geht durch, erst `b.f("a")` wirft im Lambda; `any lambda<any> g = raw` wirft sofort. Auch `new Box<string>(raw)` geht durch, in Lax
+und Strict ohne Meldung. Soll ein Lambda-Typ mit Typparameter (`lambda<T>` mit `T` = `any`) ebenso streng sein?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Wenn wir das gleiche verhalten wie bei objekten annehmen, müsste die zeile mit dem konstruktor
+vor allem schon werfen, weil "any" nicht zu any lambda<T> gecastet wurde. Der nächste Punkt ist wie du erkennst, dass int nicht zu any passt. Das
+müsste auch schon bei der übergabe an den konstruktor werfen. Das sollte auf jeden Fall strenger werden."**
+
+**Nachfrage 3a**: Arrays haben ihren Elementtyp schon (`int[]`); es fehlt eine Erweiterung, die ihn sieht: `class extends T[]`, deren Methoden
+`lambda<T>` nehmen, statt `class extends array` mit `lambda<any>`. So gemeint?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"Die Erweiterung, wie du sie beschreibst, wäre schön."**
+
+Vorschlag dazu: [ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) (21.12.2026; gebaut am 22.12.2026, siehe unten).
+
+**Fragen** (ARRAY_EXTENSIONS Abschnitt 7): (1) `class extends array` behalten (als `any[]`) oder Fehler? (2) Konkrete Elementtypen (`class extends
+int[]`)? (3) Gilt `class extends T[]` auch für Puffer (`T` = `byte`/`word`)? (4) Constraints an Methoden der Erweiterung (`T Sum() where T is of
+float`) später, zusammen mit "Constraints nach Namen"? (5) Reihenfolge mit Punkt 5 von Nachtrag (6) (Typargumente sind Pflicht)?
+
+**Antwort des Besitzers, 21.12.2026** (wörtlich): **"1: Sollte ein Fehler werden
+2: Vorerst können wir uns das sparen
+3: Ja, bitte
+4: Das ist ein plan. die reihen wir zusammen ein.
+punkt 5 würde ich dann auch zusammen damit bauen"**
+
+**Umgesetzt** (22.12.2026): `class extends T[]` erweitert jedes Array und jeden Puffer; `T` ist der Elementtyp des Arrays, auf dem die Methode läuft
+(Puffer: `byte`, zur Laufzeit `int`, bzw. `word`). `class extends array` ist ein Fehler, der die neue Form nennt, `class extends int[]` (und
+`class extends Dog[]` eines Typs derselben Datei) ebenso; Constraints an den Methoden gibt es noch nicht. Der Typprüfer bindet `T` beim Aufruf an den
+Elementtyp, zur Laufzeit kommt `T` aus dem Elementtyp, den das Array trägt (VM und nativ gleich); ein Aufruf auf einem Array mit statisch bekanntem
+Elementtyp typisiert den Empfänger vorher wie ein Parameter `int a[]`, damit auch ein noch untypisiertes Literal (`var a = [1, 2]`) dasselbe `T`
+bindet. linq nutzt die Form (`Where(bool lambda<T> pred)`, `Query<T>`, `T First()`); `nums.Where((int n) => ...)` geht wieder. **Anders als im
+Vorschlag:** Für ein Array von Arrays oder von Lambdas (`int[][]`) trägt die Laufzeit keinen Elementtyp, dort ist `T` auch für den Typprüfer `any`
+(Abschnitt 3 wollte `int[]`); über `any` auf einem Array ohne Elementtyp wird ein `lambda<T>` beim Aufruf nicht geprüft (Abschnitt 4 wollte die
+`ArgumentException`). **Nicht gebaut:** Abschnitt 5, die Überladungsauswahl nach dem Elementtyp (`F(int[])` neben `F(string[])` bleibt eine doppelte
+Definition; seither gebaut: [ARRAY_OVERLOADS](spec/ARRAY_OVERLOADS.md), Nachtrag 22.12.2026 "Umgesetzt (Punkt 1)"). ([ARRAY_EXTENSIONS](spec/ARRAY_EXTENSIONS.md) "As built", [SPEC](spec/SPEC.md) 5.5.1; Fälle types 3208-3212, native 5650-5651.)
+
+**Umgesetzt** (21.12.2026; Fragen 1, 2 und 3b - 3a ist offen): (2) Jede Stelle, an der ein Lambda in eine Lambda-Deklaration geht, prüft Anzahl und
+Typen seiner Parameter wie eine Deklaration (`CheckLambdaSignature`, `CheckLambdaTypes`): auch die Zuweisung an eine vorhandene Variable, ein Feld (auch
+über `this` und ein anderes Objekt), eine Property, ein statisches Feld, ein Element eines Arrays oder einer `List`, ein `with` und ein `return` - VM und
+nativ, auch der alte Fall `lambda<Animal>`/`Dog`. Wo der Typprüfer bewiesen hat, dass der Wert passt (ein Lambda-Literal, ein Wert eines passenden
+Lambda-Typs, `undefined`), wird nichts geprüft, jetzt auch bei Deklarationen und Feld-Initialwerten (`lambdaStores`/`provenLambdas`). (1) Ein Lambda aus
+`any` verhält sich wie ein Objekt aus `any`: in eine Lambda-Deklaration (Variable, Parameter auch `lambda<T>`, Feld, Zuweisung, Rückgabe) nur mit Cast -
+`TC001`/`TC002`/`TC003`, in Lax eine Warnung, in Strict ein Fehler, mit dem Hinweis `raw!lambda<int>`. `x!lambda<int, Dog>` und `x is of lambda<int> l`
+behalten die Parametertypen und prüfen sie zur Laufzeit (der Test ohne Ausnahme); einen Rückgabetyp nennt der Cast nicht (die Syntax hat keine Form
+dafür - offen). `lambda<T>` prüft gegen das Typargument von `T` dort, wo der Code läuft (Objekt, Basisklasse, Aufruf): `new Box<string>(raw)` mit einem
+`(int x)`-Lambda wirft schon im Konstruktor, `Box<any>` (und die Rohform) wie `lambda<any>`; ein Lambda mit einem Typparameter der eigenen Klasse
+(`(T x) => x`) geht weiter. (3b) `Http.Server.OnError` nimmt `lambda<Exception>`, `Http.Pages.OnError` `lambda<Http.PageError>`; die Aufrufer und
+`networking/http.md` schreiben den Typ. Angepasst: `ui`/`ui.docking` (`lambda onClick` an `MenuItem`, `AddButton`, `AddItem`, `AddSplitButton`, `Texts.Row` und den Konstruktoren), spark `Workbench` (`!lambda`) und die `Row` von `TextEditor` und `markup` (`lambda action`); `build --check` aller Projekte
+zeigt sonst keinen neuen Fall. ([SPEC](spec/SPEC.md) 5.1, [TYPING](spec/TYPING.md) Phase 4; Fälle types 3194-3195, native 5642-5644.)
+
 ### Nachtrag 21.12.2026 (4): Einheiten-Casts über Dimensionen (R5), typisierte Lambdas in `lambda<any>`
 
 **Frage 1** (R5, TYPING Phase 4): `x:cm` und der Cast `x!int:cm` rechnen einen Wert einer anderen Dimension um (`5kg:cm` ist `5000cm`), auch
@@ -27,6 +1149,14 @@ Lambda. Streng nach der Regel (Parameter sind `in`) passt ein Lambda, das nur `i
 Lassen oder streng?
 
 **Antwort des Besitzers, 21.12.2026** (wörtlich): **"Das sollten wir streng handhaben."**
+
+**Umgesetzt** (21.12.2026): (1) `:` in eine Einheit einer anderen Dimension bleibt erlaubt und rechnet wie bisher (die Zahl in der Basiseinheit), auch
+für einen Wert aus `any`; wo der Typprüfer beide Einheiten kennt, warnt das einfache `:` mit `TC053` (in Lax und Strict) - für `x:cm`, `x!int:cm`,
+`x!float:cm`, die Anker-Form `x:` und `x:` zu einer Deklaration; nicht für `::`, einen Wert ohne Einheit und das Ziel `unitless`. R5 ist damit als
+"erlaubt" geschlossen. (2) Ein Parameter `any` einer Lambda-Deklaration nimmt nur ein Lambda, dessen Parameter keinen Typ hat, `any` ist oder ein
+Typparameter: `lambda<any> f = (int x) => ...` ist ein Fehler (`TC002`, für eine Methode `TC038`, in Lax und Strict) und über `any` zur Laufzeit die
+`ArgumentException` (`CheckLambdaTypes`, VM und nativ). Angepasst: `Http.RouteEntry` und die Enumeratoren von `linq` halten ihr Lambda als `any`,
+spark `Knowledge.Load` eine `List<string>`. ([TYPING](spec/TYPING.md) 4.4 und Phase 4; Fälle types 3190-3193, native 5640-5641.)
 
 ### Nachtrag 21.12.2026 (3): Feature-Stufe 3 (`CheckedElements`), jedes Programm ist Stufe 3
 

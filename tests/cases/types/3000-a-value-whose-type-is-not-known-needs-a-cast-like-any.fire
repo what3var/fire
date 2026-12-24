@@ -7,7 +7,7 @@ class K {
     public static any Make() { return new Circle() }
     public static T Same<T>(T v) { return v }
 }
-List raw = new List()
+generic List raw = new List<any>()
 raw.Add("text")
 raw.Add(new Circle())
 raw.Add(7)
@@ -29,7 +29,7 @@ string w2[] = texts!string[]
 int g2[][] = numbers!int[][]
 if (raw[2] is of int n) { print("n " + n) }
 // not reported: a lambda, 'any', a type parameter's value, the result of a call that is no 'any'
-lambda f = raw[3]
+any lambda f = raw[3]
 any keep = raw[0]
 string same = K.Same<string>("same")
 // results the checker knows: Math of one number type, TryToInt, Name of an enum, text + a value, Length

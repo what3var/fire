@@ -160,6 +160,20 @@ class GitRepoTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 30000))
         Testing.Assert.AreEqual(5, d.Log.Commits.Count)
         Testing.Assert.IsTrue(d.Log.ShowGraph)
+        // the toolbar: a tool strip with symbols; the text stands only next to Fetch and Stash, every tool has a tooltip that starts with its name
+        Testing.Assert.IsTrue(d.Strip.Children.Contains(d.FilterText) && d.Strip.Children.Contains(d.Info), "the filter and the count are in the strip")
+        var tools = [d.FetchTool, d.PullTool, d.PushTool, d.StashTool, d.RefreshTool]
+        var shown = new List<string>()
+        foreach (t in tools) {
+            Testing.Assert.IsTrue(t.Icon != undefined, t.Text + " has a symbol")
+            Testing.Assert.IsTrue(t.ToolTip.StartsWith(t.Text.Replace("...", "") + ": "), t.ToolTip)
+            if (t.ShowText) { shown.Add(t.Text) }
+        }
+        Testing.Assert.AreEqual("Fetch,Stash...", ",".Join(shown))
+        // (a click on a tool runs its command: Refresh reads the repository again)
+        reads = d.Reads
+        d.RefreshTool.Click()
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.Reads > reads }, 30000))
         // the filter boxes and the buttons have hints
         Testing.Assert.IsTrue(d.FilterText.ToolTip != "" && d.FilterAuthor.ToolTip != "" && d.FilterPath.ToolTip != "")
         Testing.Assert.IsTrue(d.ContinueButton.ToolTip != "" && d.SkipButton.ToolTip != "" && d.AbortButton.ToolTip != "")

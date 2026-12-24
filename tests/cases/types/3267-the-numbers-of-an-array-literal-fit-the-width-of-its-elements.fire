@@ -1,0 +1,13 @@
+// SPEC 8.4.2, 3.4.2: the numbers of an array literal are checked like single values: a literal out of range or a number not proven to fit is an error
+int n = 4; int[8] s = 3
+int[8] a[] = [1, 400]
+int[8] b[] = [n]
+int[8] c[] = [s, 1, -128, undefined]
+int[16] d[][] = [[1, 70000]]
+float[32] e[] = [0.1, 1, n]
+int[64] f[] = [n]
+int[8] g[] = [n!int[8], 300$int[8]]
+int[32] h[] = [n]
+float g2 = 1.5
+float[32] i[] = [g2]
+//# name: the numbers of an array literal fit the width of its elements

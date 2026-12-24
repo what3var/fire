@@ -1,4 +1,4 @@
-title: spark (headless in the VM): F2 renames a class in the whole project - the open file in its editor, the other one on the disk after the question -, and a file another program changes is read again
+title: spark (headless in the VM): F2 renames a class in the whole project - the open file in its editor, the other one on the disk after the preview -, and a file another program changes is read again
 # spark --play: tools/spark/app/Play.fire; forge serve, forge plan and the VM are those of the run (FIRE_FORGE, FIRE_VM); the solution of tests/spark/solution
 env FIRE_DISPLAY=headless
 env FIRE_SYSTEM_THEME=off
@@ -12,8 +12,8 @@ cd $OUT/S
 # (`spark`: the bytecode in the VM - with `conformance --spark <program>` a native spark instead)
 spark $OUT/spark.fbc --play $CASE/play.txt
 contains "spark: planned"
-contains "spark: answered Hello"
-contains "spark: pressed yes in ConfirmDialog"
+contains "spark: answered Hello: 2 files"
+contains "spark: pressed apply in RefactorDialog"
 contains "spark: text with 'class Hello {'"
 contains "spark: file main.fire: var g = new Hello(\"e2e\")"
 contains "spark: text with 'new Hello(\"e2e\")'"

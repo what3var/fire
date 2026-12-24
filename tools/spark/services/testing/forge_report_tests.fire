@@ -1,0 +1,265 @@
+// spark builds through forge (docs/tools/forge.md, "The report for tools"): the report of `forge build|publish --report json` read (every type of
+// event, escaping, unknown types and fields), and spark's side of it (BuildClient) against a fake forge - a shell script: the events and the
+// outcome, the arguments it gets (`--report json`, the overlays), a forge that crashes, one that is not there, and Cancel (the line "cancel" on its
+// input, SIGTERM, after the grace the whole process tree killed). And the real forge: its report line by line, an error in an overlay with its
+// code and line, a library checked, the text for people. Ported from the C# test program (fire.Testing/ForgeReportTests.cs, commit 82101ed8):
+// every check keeps its German title as the message. The writer of the report is forge's (native/forge/tools/report.c): the lines here are
+// written as forge writes them, and the real forge is read.
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class ForgeReportTests {
+    static Spark.Services.ForgeEvent E(string line) { return Spark.Services.ForgeEvent.Parse(line) }
+
+    [Test "the report of forge read: start, progress, background, log, diagnostic, output, project, end; what is no event, unknown types and fields, the phases (13 checks)"]
+    undefined Format() {
+        var start = ForgeReportTests.E("{\"type\":\"start\",\"version\":1,\"command\":\"build\",\"text\":\"App.firesln\",\"pid\":8867}")
+        Testing.Assert.IsTrue(start.Type == "start" && start.Command == "build" && start.Version == 1 && start.Text == "App.firesln" && start.Pid == 8867, "Format: start mit Version, Befehl und pid")
+        var progress = ForgeReportTests.E("{\"type\":\"progress\",\"phase\":\"compile-c\",\"text\":\"Compiling 3 modules\",\"done\":2,\"total\":3}")
+        Testing.Assert.IsTrue(progress.IsProgress && progress.Phase == "compile-c" && progress.Done == 2 && progress.Total == 3 && progress.Text == "Compiling 3 modules", "Format: progress mit Phase, Text, Zaehler")
+        var background = ForgeReportTests.E("{\"type\":\"background\",\"text\":\"Installing the package fire-io (5/53)\",\"done\":4,\"total\":53}")
+        var over = ForgeReportTests.E("{\"type\":\"background\"}")
+        Testing.Assert.IsTrue(background.Type == "background" && background.Text == "Installing the package fire-io (5/53)" && background.Done == 4 && background.Total == 53 && over.Type == "background" && over.Text == undefined,
+            "Format: background mit Text und Zaehler, ohne Text = vorbei")
+        var log = ForgeReportTests.E("{\"type\":\"log\",\"text\":\"gcc -O2 \\\"a b.c\\\" -o x\\twith a tab and \\u00fcn\\u00efcode\"}")
+        Testing.Assert.AreEqual("gcc -O2 \"a b.c\" -o x\twith a tab and ünïcode", log.Text, "Format: log mit Anfuehrungszeichen, Tab und Umlauten")
+        Testing.Assert.AreEqual("ünïcode", ForgeReportTests.E("{\"type\":\"log\",\"text\":\"ünïcode\"}").Text, "Format: log mit Anfuehrungszeichen, Tab und Umlauten")
+        var error = ForgeReportTests.E("{\"type\":\"diagnostic\",\"severity\":\"error\",\"code\":\"E4022\",\"file\":\"/src/App/main.fire\",\"line\":12,\"column\":5,\"message\":\"Unknown identifier 'y'\",\"project\":\"App\"}")
+        var d = error.Diagnostic
+        Testing.Assert.IsTrue(d != undefined && d.Line == 12 && d.Column == 5 && d.Message == "Unknown identifier 'y'" && d.IsError && d.Code == "E4022" && d.File == "/src/App/main.fire" && d.Project == "App" && error.Project == "App",
+            "Format: diagnostic (Datei, Zeile, Spalte, Code, Schwere, Text, Projekt)")
+        var warning = ForgeReportTests.E("{\"type\":\"diagnostic\",\"severity\":\"warning\",\"code\":\"W204\",\"file\":null,\"line\":3,\"column\":0,\"message\":\"obsolete\"}").Diagnostic
+        Testing.Assert.IsTrue(warning.Severity == "warning" && !warning.IsError && warning.File == undefined && warning.Code == "W204" && warning.Line == 3, "Format: Warnung ohne Datei")
+        var output = ForgeReportTests.E("{\"type\":\"output\",\"kind\":\"program\",\"path\":\"/src/App/bin/linux-rel/App\",\"project\":\"App\"}")
+        Testing.Assert.IsTrue(output.Type == "output" && output.Kind == "program" && output.Path == "/src/App/bin/linux-rel/App" && output.Project == "App", "Format: output mit Art, Pfad, Projekt")
+        var project = ForgeReportTests.E("{\"type\":\"project\",\"name\":\"App\",\"ok\":false,\"skipped\":false,\"upToDate\":false,\"error\":\"it does not compile\"}")
+        Testing.Assert.IsTrue(project.Type == "project" && project.Project == "App" && !project.Ok && !project.Skipped && project.Error == "it does not compile", "Format: project")
+        var end = ForgeReportTests.E("{\"type\":\"end\",\"ok\":false,\"exitCode\":1,\"cancelled\":false,\"summary\":\"Projects: 0 succeeded, 1 failed, 0 skipped.\",\"error\":\"App: it does not compile\"}")
+        Testing.Assert.IsTrue(end.Type == "end" && !end.Ok && end.ExitCode == 1 && !end.Cancelled && end.Summary == "Projects: 0 succeeded, 1 failed, 0 skipped." && end.Error == "App: it does not compile",
+            "Format: end mit ok, exitCode, cancelled, summary, error")
+
+        // (a line that is no event is a line of the log: Type "text")
+        Testing.Assert.IsTrue(ForgeReportTests.E("gcc: error: x.c: No such file").Type == "text" && ForgeReportTests.E("{ kaputt").Type == "text" && ForgeReportTests.E("{\"no\":\"type\"}").Type == "text" && ForgeReportTests.E("").Type == "text"
+            && ForgeReportTests.E("{ kaputt").Text == "{ kaputt", "Lesen: keine JSON-Zeile ist kein Ereignis")
+        var later = ForgeReportTests.E("{\"type\":\"later\",\"x\":[1,2],\"text\":\"t\"}")
+        var deep = ForgeReportTests.E("{\"type\":\"log\",\"text\":\"a\",\"new\":{\"deep\":true}}")
+        Testing.Assert.IsTrue(later.Type == "later" && later.Text == "t" && deep.Type == "log" && deep.Text == "a", "Lesen: unbekannte Arten und Felder stoeren nicht")
+        var known = true
+        foreach (p in Spark.Services.ForgeEvent.Phases()) { if (!ForgeReportTests.E("{\"type\":\"progress\",\"phase\":\"" + p + "\",\"text\":\"x\"}").IsProgress) { known = false } }
+        Testing.Assert.IsTrue(known && Spark.Services.ForgeEvent.Phases().Count == 7 && !Spark.Services.ForgeEvent.Phases().Contains("unknown"), "Lesen: Phasen hin und zurueck")
+        var warp = ForgeReportTests.E("{\"type\":\"progress\",\"phase\":\"warp\",\"text\":\"x\"}")
+        Testing.Assert.IsTrue(warp.Type == "progress" && !warp.IsProgress, "Lesen: progress einer unbekannten Phase ist kein Fortschritt")
+    }
+
+    // ---- spark's side against a fake forge ----
+
+    static string Script(string root, string name, string body) {
+        var path = IO.Path.Combine(root, name)
+        IO.File.WriteAllText(path, "#!/bin/sh\n" + body)
+        Process.Run("chmod", ["+x", path])
+        return path
+    }
+
+    static bool Alive(int pid) {
+        try {
+            var stat = IO.File.ReadAllText("/proc/" + pid + "/stat")
+            return !stat.Contains(") Z ")
+        } catch (Exception e) { return false }
+    }
+
+    // pumps the build until `what` came as an event, or the build ended
+    static bool Began(Spark.Services.BuildClient b, Got got, string what) {
+        var end = Spark.Services.Clock.Ticks() + 20000
+        while (Spark.Services.Clock.Ticks() < end) {
+            if (got.Log.Contains(what)) { return true }
+            if (!b.IsRunning) { return false }
+            if (!b.Pump()) { Sleep(2) }
+        }
+        return false
+    }
+
+    [Test "the build client against a fake forge: the arguments with --report json, the outcome, diagnostics, outputs, projects, progress, background, the log; a forge that crashes, no forge (8 checks)"]
+    undefined Runner() {
+        if (Environment.Platform == "windows") { return }
+        var root = FakeServe.Folder()
+        var argsFile = IO.Path.Combine(root, "args.txt")
+        var ok = ForgeReportTests.Script(root, "forge-ok.sh", "for a in \"$@\"; do echo \"$a\"; done > '" + argsFile + "'\n"
+            + "echo '{\"type\":\"start\",\"version\":1,\"command\":\"build\",\"pid\":1}'\n"
+            + "echo '{\"type\":\"background\",\"text\":\"Installing the package fire-io (5/53)\",\"done\":4,\"total\":53}'\n"
+            + "echo '{\"type\":\"background\"}'\n"
+            + "echo '{\"type\":\"progress\",\"phase\":\"compile-fire\",\"text\":\"Compiling fire\",\"done\":1,\"total\":4}'\n"
+            + "echo 'a line that is no JSON'\n"
+            + "echo 'on the error output' >&2\n"
+            + "echo '{\"type\":\"log\",\"text\":\"gcc -c x.c\"}'\n"
+            + "echo '{\"type\":\"diagnostic\",\"severity\":\"warning\",\"code\":\"W1\",\"file\":\"/p/a.fire\",\"line\":3,\"column\":2,\"message\":\"careful\"}'\n"
+            + "echo '{\"type\":\"diagnostic\",\"severity\":\"error\",\"code\":\"E4022\",\"file\":null,\"line\":7,\"column\":0,\"message\":\"Unknown identifier\"}'\n"
+            + "echo '{\"type\":\"output\",\"kind\":\"program\",\"path\":\"/p/bin/linux-rel/App\",\"project\":\"App\"}'\n"
+            + "echo '{\"type\":\"project\",\"name\":\"App\",\"ok\":true,\"skipped\":false,\"upToDate\":false}'\n"
+            + "echo '{\"type\":\"end\",\"ok\":true,\"exitCode\":0,\"cancelled\":false,\"summary\":\"done\"}'\n"
+            + "exit 0\n")
+        var b = new Spark.Services.BuildClient()
+        b.ForgePath = ok
+        b.WorkingDirectory = root
+        var events = new Got()
+        var seen = new Got()
+        b.OnEvent = func (Spark.Services.ForgeEvent e) on events => {
+            if (e.Type == "progress") { Log.Add("progress " + e.Phase + " " + e.Done + "/" + e.Total + (e.IsProgress ? " known" : " unknown")) }
+            if (e.Type == "background") { Log.Add("background " + (e.Text == undefined ? "over" : e.Text + " " + e.Total)) }
+        }
+        b.OnDiagnostic = func (Spark.Services.Diagnostic d) on seen => { Log.Add(d.ToString()) }
+        Testing.Assert.IsTrue(b.Start("build", ["/p/App.firesln", "-p", "App", "--overlay", "/p/a.fire=/tmp/x"]))
+        Testing.Assert.IsTrue(b.Wait(30000), "the fake forge did not end")
+        var r = b.Result
+        var args = IO.File.Exists(argsFile) ? IO.File.ReadAllText(argsFile).Trim().Replace("\n", " | ") : ""
+        Testing.Assert.AreEqual("build | /p/App.firesln | -p | App | --overlay | /p/a.fire=/tmp/x | --report | json", args, "Laeufer: die Argumente, --report json angehaengt")
+        Testing.Assert.IsTrue(r.Succeeded && r.Ok && r.Ended && !r.WasCancelled && r.ExitCode == 0 && r.Summary == "done", "Laeufer: ok, Ende gelesen, Zusammenfassung: " + r.Succeeded + " " + r.Ended + " " + r.ExitCode + " " + r.Error)
+        Testing.Assert.IsTrue(r.Diagnostics.Count == 2 && seen.Log.Count == 2 && r.Diagnostics[0].ToString() == "/p/a.fire:3:2: warning W1: careful" && r.Diagnostics[1].IsError && r.Diagnostics[1].File == undefined
+            && r.Diagnostics[1].Line == 7 && r.Diagnostics[1].Code == "E4022", "Laeufer: Fehler und Warnungen mit Ort")
+        Testing.Assert.IsTrue(r.Output("program") == "/p/bin/linux-rel/App" && r.Outputs.Count == 1 && r.Projects.Count == 1 && r.Projects[0] == "App ok", "Laeufer: Ausgabe und Projekt: " + "|".Join(r.Projects))
+        Testing.Assert.AreEqual("background Installing the package fire-io (5/53) 53 | background over | progress compile-fire 1/4 known", " | ".Join(events.Log), "Laeufer: Fortschritt und Hintergrundarbeit")
+        Testing.Assert.IsTrue(r.Log.Contains("gcc -c x.c") && r.Log.Contains("a line that is no JSON") && r.Log.Contains("on the error output"), "Laeufer: Log mit den Zeilen ohne JSON und der Fehlerausgabe: " + " | ".Join(r.Log))
+
+        // a forge that crashes: no end of the report
+        var crash = ForgeReportTests.Script(root, "forge-crash.sh", "echo '{\"type\":\"start\",\"version\":1,\"command\":\"build\",\"pid\":1}'\necho 'Unhandled exception. System.NullReferenceException' >&2\nexit 134\n")
+        b.ForgePath = crash
+        Testing.Assert.IsTrue(b.Start("build", ["x.fire"]))
+        Testing.Assert.IsTrue(b.Wait(30000), "the crashing forge did not end")
+        var crashed = b.Result
+        Testing.Assert.IsTrue(!crashed.Succeeded && !crashed.Ok && !crashed.Ended && !crashed.WasCancelled && crashed.ExitCode == 134 && crashed.Error != undefined && "\n".Join(crashed.Log).Contains("NullReferenceException"),
+            "Laeufer: ein abgestuerztes forge (kein end): " + crashed.Error)
+        // no forge there: the build does not start, its end comes once at the next Pump - it does not run for ever
+        var ends = new Got()
+        b.OnEnd = func (Spark.Services.BuildResult result) on ends => { Count = Count + 1 }
+        b.ForgePath = IO.Path.Combine(root, "no-forge")
+        var started = b.Start("build", [])
+        var running = b.IsRunning
+        b.Wait(5000)
+        b.Pump()
+        var missing = b.Result
+        Testing.Assert.IsTrue(!started && !running && ends.Count == 1 && !missing.Succeeded && !missing.Ok && !missing.Ended && missing.ExitCode == -1 && missing.Error != undefined && missing.Error.Contains("did not start"),
+            "Laeufer: kein forge da: " + started + " " + running + " " + ends.Count + " " + missing.Error)
+        IO.Directory.Delete(root, true)
+    }
+
+    [Test "Cancel of a build: the line cancel on forge's input, SIGTERM for a forge that does not read it, and after the grace the process tree is killed (3 checks)"]
+    undefined Cancel() {
+        if (Environment.Platform == "windows") { return }
+        var root = FakeServe.Folder()
+        // the polite way: forge reads "cancel" on its input, ends its tools, reports the end as cancelled
+        var marker = IO.Path.Combine(root, "cancelled.txt")
+        var polite = ForgeReportTests.Script(root, "forge-cancel.sh", "trap '' TERM\n"
+            + "echo '{\"type\":\"start\",\"version\":1,\"command\":\"build\",\"pid\":1}'\n"
+            + "echo '{\"type\":\"progress\",\"phase\":\"compile-c\",\"text\":\"Compiling\",\"done\":0,\"total\":1}'\n"
+            + "while read line; do\n  if [ \"$line\" = \"cancel\" ]; then\n    echo got-cancel > '" + marker + "'\n"
+            + "    echo '{\"type\":\"log\",\"text\":\"Build cancelled.\"}'\n"
+            + "    echo '{\"type\":\"end\",\"ok\":false,\"exitCode\":3,\"cancelled\":true,\"summary\":\"Build cancelled.\"}'\n    exit 3\n  fi\ndone\nexit 1\n")
+        var b = new Spark.Services.BuildClient()
+        b.WorkingDirectory = root
+        var got = new Got()
+        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { Log.Add(e.Type) }
+        b.ForgePath = polite
+        var from = Spark.Services.Clock.Ticks()
+        Testing.Assert.IsTrue(b.Start("build", ["x.fire"]))
+        var began = ForgeReportTests.Began(b, got, "progress")
+        b.Cancel()
+        var ended = b.Wait(30000)
+        var r = b.Result
+        var took = Spark.Services.Clock.Ticks() - from
+        Testing.Assert.IsTrue(began && ended && r.WasCancelled && !r.Succeeded && r.Ended && r.ExitCode == 3 && IO.File.Exists(marker) && took < 9000,
+            "Abbrechen: \"cancel\" auf der Eingabe, forge meldet abgebrochen: " + began + " " + r.WasCancelled + " " + r.ExitCode + " " + IO.File.Exists(marker) + " " + took)
+
+        // by SIGTERM (what a forge that does not read its input gets): the trap ends it
+        var termMarker = IO.Path.Combine(root, "term.txt")
+        var term = ForgeReportTests.Script(root, "forge-term.sh", "on_term() {\n  echo term > '" + termMarker + "'\n  echo '{\"type\":\"end\",\"ok\":false,\"exitCode\":3,\"cancelled\":true}'\n  exit 3\n}\n"
+            + "trap on_term TERM\n"
+            + "echo '{\"type\":\"progress\",\"phase\":\"compile-c\",\"text\":\"Compiling\",\"done\":0,\"total\":1}'\n"
+            + "while true; do sleep 0.1; done\n")
+        got.Log.Clear()
+        b.ForgePath = term
+        from = Spark.Services.Clock.Ticks()
+        Testing.Assert.IsTrue(b.Start("build", ["x.fire"]))
+        began = ForgeReportTests.Began(b, got, "progress")
+        b.Cancel()
+        ended = b.Wait(30000)
+        r = b.Result
+        took = Spark.Services.Clock.Ticks() - from
+        // (well before the grace of ten seconds: the signal ended it, with its report)
+        Testing.Assert.IsTrue(began && ended && r.WasCancelled && r.Ended && IO.File.Exists(termMarker) && took < 9000, "Abbrechen: SIGTERM an forge: " + began + " " + r.WasCancelled + " " + IO.File.Exists(termMarker) + " " + took)
+
+        // the hard way: a forge that ignores both is killed after the grace - with the tools it started (the process tree)
+        var childPid = IO.Path.Combine(root, "child.pid")
+        var stubborn = ForgeReportTests.Script(root, "forge-stubborn.sh", "trap '' TERM\nsleep 1000 &\necho $! > '" + childPid + "'\n"
+            + "echo '{\"type\":\"progress\",\"phase\":\"compile-c\",\"text\":\"Compiling\",\"done\":0,\"total\":1}'\n"
+            + "while true; do sleep 0.1; done\n")
+        got.Log.Clear()
+        b.ForgePath = stubborn
+        b.CancelGrace = 1000
+        Testing.Assert.IsTrue(b.Start("build", ["x.fire"]))
+        began = ForgeReportTests.Began(b, got, "progress")
+        b.Cancel()
+        ended = b.Wait(30000)
+        r = b.Result
+        var childGone = true
+        var hadChild = IO.File.Exists(childPid)
+        if (hadChild) {
+            int pid = IO.File.ReadAllText(childPid).Trim().ToInt()
+            for (var i = 0; i < 40 && ForgeReportTests.Alive(pid); i = i + 1) { Sleep(50) }
+            childGone = !ForgeReportTests.Alive(pid)
+            // (a child that outlived the check is ended here: nothing of this test stays behind)
+            if (!childGone) { Process.Run("kill", ["-KILL", "" + pid]) }
+        }
+        Testing.Assert.IsTrue(began && ended && r.WasCancelled && !r.Ended && hadChild && childGone, "Abbrechen: nach der Frist getoetet, mit dem Prozessbaum: " + began + " " + ended + " " + r.WasCancelled + " " + r.Ended + " " + childGone)
+        IO.Directory.Delete(root, true)
+    }
+
+    // ---- the real forge ----
+
+    [Test "the real forge: its report line by line (start first, end last, nothing after), a library checked, the error of an overlay with code and line, the file untouched, the text for people (5 checks)"]
+    undefined RealForge() {
+        var forge = Spark.Services.Tools.Forge()
+        Testing.Assert.IsNotUndefined(forge, "no forge beside the tests")
+        var dir = FakeServe.Folder()
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        var proj = IO.Path.Combine(dir, "Lib", "Lib.fireproj")
+        IO.File.WriteAllText(proj, "{ \"name\": \"Lib\", \"type\": \"library\" }")
+        var libSource = IO.Path.Combine(dir, "Lib", "lib.fire")
+        IO.File.WriteAllText(libSource, "class Greeter\n{\n    static string Hello() { return \"hi\" }\n}\n")
+        var b = new Spark.Services.BuildClient()
+        b.WorkingDirectory = dir
+        var got = new Got()
+        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { if (e.Type != "background") { Log.Add(e.Type) } }
+        Testing.Assert.IsTrue(b.Start("build", [proj, "--check"]))
+        Testing.Assert.IsTrue(b.Wait(300000))
+        var ok = b.Result
+        Testing.Assert.IsTrue(ok.Succeeded && ok.Ended && "\n".Join(ok.Log).Contains("Lib: compiled"), "Echtes forge: eine Bibliothek gepruft (--check): " + ok.Error + "\n" + "\n".Join(ok.Log))
+        // (the writer of the report: an object a line - no line that is none -, start first, end last)
+        Testing.Assert.IsTrue(got.Log.Count >= 2 && got.Log[0] == "start" && got.Log[got.Log.Count - 1] == "end" && !got.Log.Contains("text"), "Format: ein Objekt je Zeile, jede Zeile lesbar, nichts nach end: " + " ".Join(got.Log))
+
+        // the editor's text (an overlay) has an error that the file on the disk has not
+        var twin = IO.Path.Combine(dir, "overlay-lib.fire")
+        IO.File.WriteAllText(twin, "class Greeter\n{\n    static string Hello() { return missing }\n}\n")
+        Testing.Assert.IsTrue(b.Start("build", [proj, "--check", "--overlay", libSource + "=" + twin]))
+        Testing.Assert.IsTrue(b.Wait(300000))
+        var bad = b.Result
+        Spark.Services.Diagnostic error = undefined
+        foreach (d in bad.Diagnostics) { if (d.IsError && error == undefined) { error = d } }
+        Testing.Assert.IsTrue(!bad.Succeeded && bad.Ended && bad.ExitCode == 1 && error != undefined && error.Line == 3 && error.Code.StartsWith("E"),
+            "Echtes forge: der Fehler im Overlay mit Code und Zeile: " + bad.ExitCode + " " + (error == undefined ? "" : error.ToString()) + "\n" + "\n".Join(bad.Log))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(libSource).Contains("return \"hi\""), "Echtes forge: die Datei auf der Platte unveraendert")
+
+        // the text for people (forge build without --report): the log on stdout, the errors on stderr
+        IO.File.WriteAllText(libSource, "class Greeter\n{\n    static string Hello() { return missing }\n}\n")
+        var args = new List<string>()
+        args.Add("build")
+        args.Add(proj)
+        args.Add("--check")
+        var job = new Spark.Services.Job(forge, args)
+        job.WorkingDirectory = dir
+        Testing.Assert.IsTrue(job.Start(), job.StartError)
+        Testing.Assert.IsTrue(job.Wait(300000))
+        Testing.Assert.IsTrue(job.ExitCode == 1 && job.Error.Contains("error E4022: Unknown identifier 'missing'") && !job.Output.Contains("error E4022") && !job.Output.Contains("{\"type\""),
+            "Text: Log auf stdout, Fehler auf stderr: " + job.ExitCode + "\nstdout: " + job.Output + "\nstderr: " + job.Error)
+        IO.Directory.Delete(dir, true)
+    }
+}

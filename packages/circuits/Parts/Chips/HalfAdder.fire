@@ -1,7 +1,7 @@
 namespace Circuits {
     /// <summary>A half adder: S = A xor B, C = A and B.</summary>
     class HalfAdder : Chip {
-        construct(float supply : any = 5) : base("HalfAdder", Circuits.Chip.Layout("HalfAdder", 0, 0), 0, 0, supply) { }
+        construct(defined float supply : any = 5) : base("HalfAdder", Circuits.Chip.Layout("HalfAdder", 0, 0), 0, 0, supply) { }
         public Port Sum { get { return this.ports[0] } }
         public Port Carry { get { return this.ports[1] } }
         public Port A { get { return this.ports[2] } }

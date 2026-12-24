@@ -1,0 +1,3 @@
+warning TC007: A whole number in 'in' converted into 'ft' may lose its fraction (element 3 of the literal; declare a float or a finer unit) (line 19)
+warning TC007: A whole number in 'ft' converted into 'cm' may lose its fraction (element 1 of the literal; declare a float or a finer unit) (line 12)
+warning TC007: A whole number in 'ft' converted into 'cm' may lose its fraction (element 1 of the literal; declare a float or a finer unit) (line 13)

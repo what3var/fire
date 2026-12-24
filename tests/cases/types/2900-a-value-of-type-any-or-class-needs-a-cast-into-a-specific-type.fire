@@ -29,7 +29,7 @@ print(a.name)
 Circle d = a!Circle
 if (a is of Circle) { Circle e = a; print("narrowed " + e.radius) }
 if (a is of Circle g) { print("bound " + g.radius) }
-List raw = new List()
+generic List raw = new List<any>()
 raw.Add(new Circle())
 Circle r = raw[0]
 string s = a

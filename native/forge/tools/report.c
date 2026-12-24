@@ -428,7 +428,6 @@ static void frPackVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* pre
     FcList* libraries;
     FcBuf log = {0};
     const char* error = NULL;
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     linked = tcLinkVm(c, o, plan, prelude, storeRoot, &store, &registry);
     fcBufStr(&log, "");

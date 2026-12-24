@@ -181,7 +181,12 @@ static void pfProtoRef(FcPfWriter* w, FcProto* proto) {
     pfUInt(w, proto->captureCopyMask);
     pfUInt(w, proto->captureMovedMask);
     pfOptStrList(w, proto->selectorPath);
-    pfOptStrList(w, proto->paramTypes);
+    if (proto->paramTypes && proto->paramSigs) {
+        int k;
+        pfCount(w, proto->paramTypes->count + 1);
+        for (k = 0; k < proto->paramTypes->count; k++)
+            pfStr(w, fcOverloadJoined(w->c, (const char*)proto->paramTypes->items[k], k < proto->paramSigs->count ? (const char*)proto->paramSigs->items[k] : NULL));
+    } else pfOptStrList(w, proto->paramTypes);
     pfStr(w, proto->fieldGetterOf);
     pfOptStrList(w, proto->paramNames);
     pfInt(w, proto->typeParamCount);
@@ -326,7 +331,7 @@ static void pfType(FcPfWriter* w, const FcTypeRef* t) {
     pfInt(w, t->typeArgCount);
     if (!t->typeArgs) pfUInt(w, 0);
     else { pfCount(w, t->typeArgs->count + 1); for (i = 0; i < t->typeArgs->count; i++) pfType(w, (const FcTypeRef*)t->typeArgs->items[i]); }
-    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0));
+    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0) | (t->mayUndef ? 4 : 0));
 }
 static void pfExtern(FcPfWriter* w, const FcExternSig* sig) {
     int i;

@@ -61,6 +61,8 @@
     "white": "Blanco",
     "save.hint": "Esto es un lienzo: se guarda como .xmd, un archivo Markdown que spark abre como lienzo.",
     "embed.done": "{file} incrustado.",
+    "task.changed": "{file} cambió entretanto: se leyó de nuevo.",
+    "task.gone": "La tarea de {file} ya no está como la dejó este lienzo: no se ha cambiado nada.",
     "delete": "Eliminar",
     "delete.tip": "Eliminar la selección (Supr)",
     "fit": "Ajustar",

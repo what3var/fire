@@ -1,4 +1,4 @@
-// Picture of docs/graphics/effects.md (left Software, right Fast; the two PNGs are put side by side): FIRE_TESTS_ONLY=scene3d FIRE_SCENE_FILE=scene3d-effects.fire fire.Testing
+// Picture of docs/graphics/effects.md (left Software, right Fast; the two PNGs are put side by side): it was rendered by the C# test program (FIRE_TESTS_ONLY=scene3d FIRE_SCENE_FILE=scene3d-effects.fire fire.Testing), which is removed
 #import "graphics"
 #import "scene3d"
 #import "scene3d.effects"

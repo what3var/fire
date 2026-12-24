@@ -69,7 +69,7 @@ namespace SparkBlocks {
         }
 
         // A point of the grid (cells) in the view: x, y on the screen (relative to the view), depth (larger: nearer).
-        public float[] Project(defined float x, defined float y, defined float z) {
+        public defined float[] Project(defined float x, defined float y, defined float z) {
             var m = this.Target.Model
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
@@ -81,7 +81,7 @@ namespace SparkBlocks {
             defined float y2 = qy * Math.Cos(pitch) - z1 * Math.Sin(pitch)
             defined float z2 = qy * Math.Sin(pitch) + z1 * Math.Cos(pitch)
             var s = this.Scale()
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = this.ActualWidth / 2.0 + x1 * s
             r[1] = this.ActualHeight / 2.0 - y2 * s
             r[2] = z2
@@ -89,13 +89,13 @@ namespace SparkBlocks {
         }
 
         // A point of the view (x, y view-space, z2 depth) back in the grid; `vector`: a direction (no middle added).
-        float[] Unproject(defined float x1, defined float y2, defined float z2, bool vector) {
+        defined float[] Unproject(defined float x1, defined float y2, defined float z2, bool vector) {
             var m = this.Target.Model
             defined float yaw = this.Yaw * Math.PI / 180.0
             defined float pitch = this.Pitch * Math.PI / 180.0
             defined float y = y2 * Math.Cos(pitch) + z2 * Math.Sin(pitch)
             defined float z1 = -y2 * Math.Sin(pitch) + z2 * Math.Cos(pitch)
-            var r = new float[3]
+            defined float r[] = new float[3]
             r[0] = x1 * Math.Cos(yaw) + z1 * Math.Sin(yaw)
             r[1] = y
             r[2] = -x1 * Math.Sin(yaw) + z1 * Math.Cos(yaw)
@@ -162,11 +162,11 @@ namespace SparkBlocks {
             }
             // (an insertion sort by depth: the faces of a model are a few thousand at most)
             var n = order.Count
-            var keys = new float[n]
-            var idx = new int[n]
+            defined float keys[] = new float[n]
+            defined int idx[] = new int[n]
             for (var i = 0; i < n; i = i + 1) {
-                keys[i] = depth[i]
-                idx[i] = order[i]
+                keys[i] = depth[i] ?? 0.0
+                idx[i] = order[i] ?? 0
             }
             SparkBlocks.BlockView.SortBy(keys, idx)
             this.Drawn = 0
@@ -178,7 +178,7 @@ namespace SparkBlocks {
                     pts[k * 2] = ax + p[0]
                     pts[k * 2 + 1] = ay + p[1]
                 }
-                defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] : 0xFF00FF
+                defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] ?? 0 : 0xFF00FF
                 root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(q.Dir))))
                 this.Drawn = this.Drawn + 1
             }
@@ -328,10 +328,10 @@ namespace SparkBlocks {
                 for (var x = 0; x < m.SizeX; x = x + 1) {
                     var color = m.ColorAt(x, layer, z)
                     if (color >= 0) {
-                        root.Box(x0 + x * c, y0 + z * c, c, c, this.brushes.Of(m.Palette[color]), undefined)
+                        root.Box(x0 + x * c, y0 + z * c, c, c, this.brushes.Of(m.Palette[color] ?? 0), undefined)
                     } else if (layer > 0) {
                         var below = m.ColorAt(x, layer - 1, z)
-                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Brushes.Shade(m.Palette[below], 0.4)), undefined) }
+                        if (below >= 0) { root.Box(x0 + x * c + c / 4, y0 + z * c + c / 4, c / 2, c / 2, this.brushes.Of(SparkBlocks.Brushes.Shade(m.Palette[below] ?? 0, 0.4)), undefined) }
                     }
                 }
             }
@@ -342,8 +342,8 @@ namespace SparkBlocks {
         }
 
         // the cell under a point of the window (x, z; -1 outside)
-        public int[] CellAt(defined int px, defined int py) {
-            var r = new int[2]
+        public defined int[] CellAt(defined int px, defined int py) {
+            defined int r[] = new int[2]
             var c = this.Cell()
             var lx = px - this.Ax - this.Left()
             var lz = py - this.Ay - this.Top()
@@ -399,8 +399,8 @@ namespace SparkBlocks {
         public defined int Chosen = 0
         // the colours shown (set when the palette changes: a field that changes measures the view again)
         public defined int Colors = 0
-        public lambda<int> OnChoose
-        public lambda<int> OnEdit
+        public undefined lambda<int> OnChoose
+        public undefined lambda<int> OnEdit
         SparkBlocks.Brushes brushes
         Pen framePen
         defined int size = 22
@@ -427,7 +427,7 @@ namespace SparkBlocks {
             for (var i = 0; i < pal.Count; i = i + 1) {
                 var x = ax + 4 + (i % per) * (this.size + 4)
                 var y = ay + 4 + (i / per) * (this.size + 4)
-                root.Box(x, y, this.size, this.size, this.brushes.Of(pal[i]), undefined)
+                root.Box(x, y, this.size, this.size, this.brushes.Of(pal[i] ?? 0), undefined)
                 if (i == this.Chosen) { root.Renderer.DrawRect(x - 1, y - 1, this.size + 2, this.size + 2, this.framePen) }
             }
         }

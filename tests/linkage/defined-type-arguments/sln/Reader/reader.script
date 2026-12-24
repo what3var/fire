@@ -1,0 +1,21 @@
+#strict
+namespace Reader {
+    class Dog { public string name = "rex" }
+    class Box<T> {
+        public T v
+        public undefined T maybe
+        public T Get() { return this.v }
+        public undefined T Try() { return this.maybe }
+        public undefined Put(T x) { this.v = x }
+    }
+    class Lists {
+        public static List<defined int> Make() { return new List<defined int>() }
+        public static defined int Sum(IEnumerable<int> l) { defined int s = 0
+            foreach (x in l) { s = s + (x ?? 0) }
+            return s }
+        public static bool IsDef(any l) { return l is of List<defined int> }
+        public static List<T> Of<T>(T a) { var l = new List<T>()
+            l.Add(a)
+            return l }
+    }
+}

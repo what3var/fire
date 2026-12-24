@@ -1,4 +1,4 @@
-/* native/forge/fireuigenerator.c - port of src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
+/* native/forge/fireuigenerator.c - port of the former src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
  * interface (docs/ui/markup.md) - ONE class, the base class of the code-behind, with the elements, the handlers, the data bindings (probes, with the
  * undefined that a broken path passes on) and Run()/Attach(). GeneratePreview's flag ([ThreadStatic] s_preview) travels in FmGen (L6). Also the
  * number formats of .NET the markup port needs (int.TryParse, double.TryParse, the custom format "0.0###..."). */
@@ -924,7 +924,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLineF(g, "        any h = this.fxHandles%d[i]", x);
         fmLine(g, "        silence h");
         fmLine(g, "    }");
-        fmLineF(g, "    this.fxHandles%d = new List()", x);
+        fmLineF(g, "    this.fxHandles%d = new List<any>()", x);
         fmLine(g, "}");
         fmLine(g, "");
 
@@ -1242,7 +1242,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "public UI.Root UIRoot");
         if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel View");   /* (the panel the view's elements go into: `this.View` below) */
     }
-    if (preview) fmLine(g, "List fxAll");
+    if (preview) fmLine(g, "List<any> fxAll");
     if (preview) fmLine(g, "public static string Current = \"\"");   /* (the class of the project made last: the design view says which class failed) */
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
@@ -1263,7 +1263,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             fmLineF(g, "%s %s", fmClassOf(g, info->def), info->handlerField);
         }
         for (i = 0; i < g->infoValues->count; i++) if (((FmInfo*)g->infoValues->items[i])->inTemplate) anyInTemplate = true;
-        if (!preview && anyInTemplate) fmLine(g, "List fxTemplateEls");
+        if (!preview && anyInTemplate) fmLine(g, "List<any> fxTemplateEls");
     }
     for (i = 0; i < document->styles->count; i++) { FmStyle* st = (FmStyle*)document->styles->items[i]; if (st->key) fmLineF(g, "UI.Style fxStyle_%s", st->key); }
     for (i = 0; i < document->templates->count; i++) fmLineF(g, "UI.ControlTemplate fxTemplate_%s", ((FmTemplate*)document->templates->items[i])->key);
@@ -1277,7 +1277,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         }
         for (i = 0; i < bindings->count; i++) {
             FmBinding* b = (FmBinding*)bindings->items[i];
-            fmLineF(g, "List fxHandles%d", b->index);
+            fmLineF(g, "List<any> fxHandles%d", b->index);
             fmLineF(g, "bool fxBusy%d = false", b->index);
             /* the value the property had before the binding first wrote it (the default of the control): it comes back when the path is broken */
             if (b->property->kind != PK_Text) {
@@ -1320,10 +1320,10 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLineF(g, "this.View = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
         fmLine(g, "this.UIRoot.Add(this.View)");
     }
-    if (preview) fmLine(g, "this.fxAll = new List()");
-    if (!preview && anyInTemplate) fmLine(g, "this.fxTemplateEls = new List()");
+    if (preview) fmLine(g, "this.fxAll = new List<any>()");
+    if (!preview && anyInTemplate) fmLine(g, "this.fxTemplateEls = new List<any>()");
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "this.fxConv_%s = new %s()", (const char*)conv.keys->items[i], (const char*)conv.types->items[i]);
-    for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List()", ((FmBinding*)bindings->items[i])->index);
+    for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List<any>()", ((FmBinding*)bindings->items[i])->index);
 
     container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.View";
     fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.View.Resources()");

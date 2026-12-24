@@ -1,0 +1,11 @@
+False True True False
+An array of int cannot be stored where an array of any is declared: an array of 'any' is one without an element type - 'copy!any[] x' makes one of it.
+An array of int cannot be stored where an array of any is declared: an array of 'any' is one without an element type - 'copy!any[] x' makes one of it.
+An array of int cannot be stored where an array of any is declared: an array of 'any' is one without an element type - 'copy!any[] x' makes one of it.
+Cannot convert an array of int to 'any[]'.
+stored 2
+cast
+True
+True 2 2
+3
+int[] any[] any[] any

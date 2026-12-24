@@ -40,7 +40,7 @@ forge build tools/ember/ember.fireproj -o ember                    a VM program 
 forge build tools/ember/ember.fireproj --engine native -o ember    a native one
 ```
 
-Put the program next to forge - the build and the publish of spark do it (`src/ForgeDist.targets`, with the forge of `package-dist`). The files of `tools/ember/`:
+Put the program next to forge - the build of spark does it (`build.bat`, the `Makefile`, with the forge of `package-dist`). The files of `tools/ember/`:
 
 | File | |
 | --- | --- |

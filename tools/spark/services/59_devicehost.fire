@@ -1,4 +1,4 @@
-// The devices of spark for the programs it runs in `fire` (docs/spec/VM_C.md "Das geteilte Gerät"; a port of src/fire.Device.Manager DeviceHostServer):
+// The devices of spark for the programs it runs in `fire` (docs/spec/VM_C.md "Das geteilte Gerät"; a port of the former src/fire.Device.Manager DeviceHostServer):
 // spark starts a program with FIRE_DEVICE_HOST=tcp:127.0.0.1:PORT;token=T (EnvironmentValue), the VM connects (native/vm/vm_devhost.c), and the `dev_*` of
 // its host - what the library of devices asks for a device of the host - are answered with the DeviceService of spark: its drivers, its sharing, its packet
 // trace. The protocol is the one of the C# spark, unchanged (little-endian; one request, then its answer):
@@ -8,6 +8,10 @@
 //   5 default, 6 manager_shared, 7 shared(a), 8 availability(a), 9 test_availability(a), 10 connected(a), 11 port_name(a; text), 12 connect(a),
 //   13 disconnect(a), 14 write(a, payload: the bytes), 15 send_command(a, payload: the text), 16 poll(a, payload: i32 room; the result the length of the
 //   next packet or -1, the packet in the payload when it fits - else it is kept for the next poll)
+// A write to the handle -2 is a report (DeviceHost.Report of the package devices; the VM does not wait for its answer): a device of the program's own
+// drivers - the simulated GPIO chip, which lives in the program - says what happened on it (payload: the identifier, a 0 byte, 1 sent / 0 received, the
+// data; the levels of a GPIO port as the text `#levels`). DeviceService.Report shows it in the device list and the packet trace; when the connection
+// ends, EndReports.
 // The program gets the devices it would have without the host (DeviceService.ProgramDriver: the serial ports and the loopback device - the devices of the
 // package drivers and of other drivers of spark stay spark's), and the default device of spark - also one that is no device of the service (handle 0).
 // What a device receives waits in a queue per device and connection until the program polls it; when the connection ends, its queues go. The server is
@@ -31,6 +35,8 @@ namespace Spark.Services {
         public Net.TcpClient Conn
         public bool Greeted = false
         public bool Closed = false
+        /// the program closed the connection: nothing more comes (what is in the inbox is still served)
+        public bool Ended = false
         byte inbox[]
         public defined int Have = 0
         public List<HostQueue> Queues
@@ -39,6 +45,8 @@ namespace Spark.Services {
         public DeviceService Service
         /// the requests answered (the tests)
         public defined int Requests = 0
+        /// the program reported about a device of its own (DeviceService.Report)
+        public bool Reported = false
 
         construct(Net.TcpClient conn) {
             this.Conn = take conn
@@ -182,6 +190,7 @@ namespace Spark.Services {
                 if (this.Serve(conn)) { busy = true }
                 if (conn.Closed) {
                     this.devices.Unsubscribe(conn.Subscription)
+                    if (conn.Reported) { this.devices.EndReports() }
                     this.connections.RemoveAt(i)
                     busy = true
                 } else { i = i + 1 }
@@ -193,17 +202,21 @@ namespace Spark.Services {
         bool Serve(HostConnection conn) {
             var busy = false
             for (var rounds = 0; rounds < 1000; rounds = rounds + 1) {
-                if (!conn.Read()) {
-                    conn.Closed = true
-                    return true
+                // (the program ended: what it sent before - its last reports, which it did not wait for - is still served, then the connection goes)
+                if (!conn.Ended && !conn.Read()) { conn.Ended = true }
+                if (conn.Have < 4) {
+                    if (conn.Ended) { conn.Closed = true }
+                    return busy || conn.Ended
                 }
-                if (conn.Have < 4) { return busy }
                 var n = conn.U32(0)
                 if (n < 5 || n > 67108864) {
                     conn.Closed = true
                     return true
                 }
-                if (conn.Have < 4 + n) { return busy }
+                if (conn.Have < 4 + n) {
+                    if (conn.Ended) { conn.Closed = true }
+                    return busy || conn.Ended
+                }
                 var op = conn.ByteAt(4)
                 var a = conn.I32(5)
                 var payload = conn.Slice(9, n - 5)
@@ -230,10 +243,8 @@ namespace Spark.Services {
                     var empty = new byte[0]
                     this.reply = take empty
                 }
-                try { conn.Answer(result, this.reply) } catch (Exception e) {
-                    conn.Closed = true
-                    return true
-                }
+                // (an answer that cannot be sent: the program is gone - what it still sent is served all the same)
+                try { conn.Answer(result, this.reply) } catch (Exception e) { conn.Ended = true }
             }
             return busy
         }
@@ -257,8 +268,9 @@ namespace Spark.Services {
                 var mine = d.ProgramSlots()
                 return a >= 0 && a < mine.Count ? mine[a].Handle : -1
             }
+            if (op == 14 && a == DeviceHostServer.ReportHandle()) { return this.Report(conn, payload) ? 1 : 0 }
             var s = d.ByHandle(a)
-            // (handle 0 is no device's: the default device that is not one of the service - a device of the program's own drivers, `gpio:gpiosim`)
+            // (handle 0 is no device's: the default device that is not one of the service - a device of the program's own drivers, `gpio:sim`)
             if (op == 4) {
                 if (a == 0 && s == undefined) { return d.DefaultIdentifier == "" ? -1 : this.Text(d.DefaultIdentifier) }
                 return s == undefined ? -1 : this.Text(s.Identifier)
@@ -303,9 +315,33 @@ namespace Spark.Services {
             return 0
         }
 
+        /// The handle a program writes its reports to (no device has it).
+        public static defined int ReportHandle() { return -2 }
+
+        // A report of a program: the identifier, a 0 byte, 1 sent / 0 received, the data.
+        bool Report(HostConnection conn, any payload) {
+            var zero = -1
+            for (var i = 0; i < payload.length && zero < 0; i = i + 1) {
+                if (payload[i] == 0) { zero = i }
+            }
+            if (zero <= 0 || zero + 1 >= payload.length) { return false }
+            var identifier = IO.Utf8.GetString(payload!byte[], 0, zero)
+            var sent = payload[zero + 1] == 1
+            var data = new byte[payload.length - zero - 2]
+            for (var i = 0; i < data.length; i = i + 1) { data[i] = payload[zero + 2 + i] }
+            conn.Reported = true
+            this.devices.Report(identifier, sent, data)
+            return true
+        }
+
         /// Ends the server: the programs lose their connection (their devices calls fail from then on).
         public undefined Close() {
-            foreach (c in this.connections) { this.devices.Unsubscribe(c.Subscription) }
+            var reported = false
+            foreach (c in this.connections) {
+                this.devices.Unsubscribe(c.Subscription)
+                if (c.Reported) { reported = true }
+            }
+            if (reported) { this.devices.EndReports() }
             this.connections.Clear()
             if (this.listener != undefined) {
                 try { this.listener.Close() } catch (Exception e) { }

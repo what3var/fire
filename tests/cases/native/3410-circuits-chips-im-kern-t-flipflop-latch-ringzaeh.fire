@@ -31,7 +31,7 @@ print("tff flips " + flips + " of 8, with T low it stays: " + (t.State == last) 
 // latch 4 bit: D = 1010 (10), load edge
 var c2 = new Circuits.Circuit()
 var la = c2.Add(new Circuits.Latch(4))
-var ins = new List()
+var ins = new List<any>()
 for (int i = 0; i < 4; i++) { ins.Add(H.In(c2, la.D(i), i % 2 == 1)) }
 var ld = H.In(c2, la.Load, false)
 c2.Run(0.1ms)
@@ -143,7 +143,7 @@ print("adc 3.3 V -> " + ad.Value + ", dac back " + H.R(da.Out.Raw()) + " V")
 var c8 = new Circuits.Circuit()
 var dec = c8.Add(new Circuits.SevenSegmentDecoder())
 var disp = c8.Add(new Circuits.SevenSegment())
-var bitIn = new List()
+var bitIn = new List<any>()
 for (int i = 0; i < 4; i++) { bitIn.Add(H.In(c8, dec.In(i), false)) }
 for (int i = 0; i < 7; i++) { dec.Segment(i).Connect(disp.Ports()[i]) }
 var shown = ""

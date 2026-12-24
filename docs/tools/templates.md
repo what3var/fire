@@ -46,7 +46,7 @@ forge new fire-fsm:"State Machine" . --name door   the template of a package (`<
 
 `--root <folder>` reads that folder instead of the one of fire (`FIRE_TEMPLATES` does the same), `--no-user` leaves out `~/spark/templates`, `--no-packages` the
 installed packages. A file that exists is never overwritten (`'...' exists already.`, nothing written), as in spark. The code: `native/forge/tools/templates.c`, a
-port of `TemplateCatalog`, `TemplateDescription`, `TemplateValues` and `TemplateInstaller` of `src/fire.Project` - spark's dialogs take their list from `forge templates --json` and make files, projects and solutions with `forge new --json` (`fire.Tooling.ForgeTemplates`; its own folder `Templates/` is given to forge as `FIRE_TEMPLATES`), and fall back to `src/fire.Project` on the same folder when forge cannot be run.
+port of `TemplateCatalog`, `TemplateDescription`, `TemplateValues` and `TemplateInstaller` of the former `src/fire.Project` - spark's dialogs take their list from `forge templates --json` and make files, projects and solutions with `forge new` (`tools/spark/services/45_templates.fire`). There is no second implementation: without forge spark has no templates.
 
 ## A template folder
 
@@ -147,6 +147,9 @@ mathkit/
 * `ember install` unpacks the package, and its templates are in the lists of the editor from then on, marked `From mathkit 1.0.0`. They are removed with the package.
 
 ## Editing templates
+
+spark's *New Project* and *New File* dialogs show every template with its title and, in a second line, its `description`; a new solution or project goes to
+`~/spark/<Name>` unless another folder is written ([spark](spark.md), *New Project / New Solution*).
 
 *File > Templates* in the editor:
 

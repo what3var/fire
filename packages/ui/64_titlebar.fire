@@ -43,7 +43,7 @@ namespace UI {
         // pixels at the edges of the window that resize it (given to the root, Root.ResizeBorder; 0: none)
         public defined int ResizeBorder = 5
         // the close button: undefined closes the window (Window.Close) or the floating element the bar is in; a handler decides itself (asks whether to save)
-        public lambda OnClose
+        public undefined lambda OnClose
         // the button under the pointer (0 minimize, 1 maximize, 2 close; -1: none) and the one pressed
         defined int hotButton = -1
         defined int pressedButton = -1
@@ -163,7 +163,7 @@ namespace UI {
             var kinds = this.Shown(root)
             var x0 = this.Ax + this.ActualWidth - kinds.Count * this.ButtonWidth
             for (var i = 0; i < kinds.Count; i = i + 1) {
-                defined int kind = kinds[i]
+                defined int kind = kinds[i] ?? 0
                 this.AddArea(list, this.ButtonOn(root, kind) ? 2 + kind : 0, x0 + i * this.ButtonWidth, this.Ay, this.ButtonWidth, this.ActualHeight)
             }
             int out[] = new int[list.Count]
@@ -178,7 +178,7 @@ namespace UI {
             return text
         }
 
-        undefined AddArea(List list, defined int kind, defined int x, defined int y, defined int w, defined int h) {
+        undefined AddArea(generic List list, defined int kind, defined int x, defined int y, defined int w, defined int h) {
             var r = this.Host == undefined ? undefined : this.Host.Renderer
             list.Add(kind)
             if (r == undefined) {
@@ -195,7 +195,7 @@ namespace UI {
         }
 
         // The elements in the bar that take the mouse themselves: holes in the drag area (the program's).
-        undefined AddHoles(List list, UI.Element e) {
+        undefined AddHoles(generic List list, UI.Element e) {
             if (!e.Visible) { return }
             if (!this.Passive(e)) {
                 this.AddArea(list, 0, e.Ax, e.Ay, e.ActualWidth, e.ActualHeight)
@@ -224,7 +224,7 @@ namespace UI {
             if (px < x0) { return -1 }
             var slot = (px - x0) / this.ButtonWidth
             if (slot < 0 || slot >= n) { return -1 }
-            return kinds[slot]
+            return kinds[slot] ?? 0
         }
 
         // Children that do not take the mouse themselves are part of the drag area: a press on the file name moves the window as well.
@@ -358,7 +358,7 @@ namespace UI {
             var pen = new Pen(UI.Theme.ColorOf(text, 0), 1)
             var off = new Pen(UI.Theme.ColorOf(theme.TextDisabled, 0x808080), 1)
             for (var i = 0; i < kinds.Count; i = i + 1) {
-                defined int kind = kinds[i]
+                defined int kind = kinds[i] ?? 0
                 var bx = x + i * this.ButtonWidth
                 var enabled = this.ButtonOn(root, kind)
                 var hot = enabled && (kind == this.hotButton || kind == this.pressedButton)

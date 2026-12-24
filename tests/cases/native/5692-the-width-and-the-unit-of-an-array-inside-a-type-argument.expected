@@ -1,0 +1,22 @@
+Element 1 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+Element 1 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+Element 1 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+An element of an array of int[8][] must be an int[8][] (or undefined), not an array with other elements.
+l8ll16
+l8ll16
+ms-ms-
+mms-
+mms-
+kmhkmhm
+ok
+Parameter 'value' is of type T (float:m[]), not Array.
+1m
+Parameter 'value' is of type T (float:km[]), not Array.
+2TrueTrue
+4
+Parameter 'value' is of type T (int[8][]), not Array.
+Cannot convert a value of type 'IEnumerable<int[8][]>' to 'IEnumerable<int[]>'.
+good
+Cannot convert a value of type 'IEnumerable<int[8][]>' to 'IEnumerable<int[]>'.
+Cannot convert a value of type 'IEnumerable<float:m[]>' to 'IEnumerable<float[]>'.
+good

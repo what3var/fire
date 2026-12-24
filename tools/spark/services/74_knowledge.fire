@@ -1,7 +1,7 @@
 #import "filesystem"
 
 // The documentation and the samples of fire for the tools of spark's MCP server (docs/tools/spark-mcp.md: search_docs, read_doc, list_samples,
-// list_sample_files, read_sample_file) - a port of KnowledgeTools and DocIndex of the C# spark (src/fire.Project/Mcp/KnowledgeTools.cs). The Markdown
+// list_sample_files, read_sample_file) - a port of KnowledgeTools and DocIndex of the C# spark (the former src/fire.Project/Mcp/KnowledgeTools.cs). The Markdown
 // pages are cut at their headings into sections and found by the words of a question (BM25: a rare word counts more, a long section a little less, the
 // words of the heading twice). Each answer is small (a few hits, one section, one file): a small model has a small context.
 namespace Spark.Services {
@@ -92,7 +92,7 @@ namespace Spark.Services {
             if (this.loaded) { return }
             this.loaded = true
             if (this.Root == "" || !IO.Directory.Exists(this.Root)) { return }
-            List files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
+            List<string> files = IO.Directory.GetFiles(this.Root, "*.md", IO.SearchOption.AllDirectories)
             files.Sort((string a, string b) => a.ToLower().CompareTo(b.ToLower()))
             defined float total = 0.0
             foreach (f in files) {
@@ -101,7 +101,7 @@ namespace Spark.Services {
                 string heading = IO.Path.GetFileNameWithoutExtension(file)
                 string text = ""
                 bool code = false
-                List lines = undefined
+                generic List lines = undefined
                 try { lines = IO.File.ReadAllLines(file) } catch (Exception e) { continue }
                 foreach (l in lines) {
                     string line = l
@@ -174,7 +174,7 @@ namespace Spark.Services {
                 dfs.Add(df)
             }
             var best = new List<int>()
-            var scores = new List()
+            var scores = new List<any>()
             for (int i = 0; i < n; i++) {
                 var s = this.sections[i]
                 defined float score = 0.0
@@ -182,7 +182,7 @@ namespace Spark.Services {
                     string w = words[j]
                     defined int tf = DocIndex.Occurrences(s.Lower, w) + 2 * DocIndex.Occurrences(s.Head, w)
                     if (tf == 0) { continue }
-                    defined int df = dfs[j]
+                    defined int df = dfs[j] ?? 0
                     defined float idf = Math.Log(1.0 + (n - df + 0.5) / (df + 0.5))
                     score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * s.Length / this.average))
                 }

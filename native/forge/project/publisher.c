@@ -369,7 +369,6 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 const char* volatile vmError = NULL;
                 volatile bool broken = false;
                 bumped = pjAutoVersion(c, plan);
-                nvRefuseDotnet(c);
                 nvStoreRoot = storeRoot;
                 pjLog(fcFmt(c, "%s: building a program with the virtual machine (%s)", project->project->name, modeName));
                 nbMkdirs(c, fcDirectoryName(c, pjFull(c, output, ".")));

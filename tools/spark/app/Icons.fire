@@ -7,7 +7,7 @@ namespace SparkApp {
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
     class Icons {
         // the names of the glyphs in the order of the font: U+E000 + index (make-icons.py, ICONS)
-        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package,Solution,ProjectProgram,ProjectLibrary,FolderClosed,FileXml,Biscuit,Markdown,FileJson,FileConfig,FileImage,FileData,FileText,Startup,References,View,FolderHidden,FolderOff,Rabbit,Bold,Italic,Strikethrough,Heading,Bullets,Numbers,Tasks,Quote,Indent,Outdent,CodeBlock,Link,Rule,Notes,Todo,Overview,Statistics"
+        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package,Solution,ProjectProgram,ProjectLibrary,FolderClosed,FileXml,Biscuit,Markdown,FileJson,FileConfig,FileImage,FileData,FileText,Startup,References,View,FolderHidden,FolderOff,Rabbit,Bold,Italic,Strikethrough,Heading,Bullets,Numbers,Tasks,Quote,Indent,Outdent,CodeBlock,Link,Rule,Notes,Todo,Overview,Statistics,CollapseAll,ExpandAll,Track,Properties"
         static bool fontTried = false
         static bool fontThere = false
 
@@ -150,6 +150,11 @@ namespace SparkApp {
         public static UI.Geometry NewProject() { return SparkApp.Icons.Glyph("NewProject") }
         public static UI.Geometry NewScript() { return SparkApp.Icons.Glyph("NewScript") }
         public static UI.Geometry GoTo() { return SparkApp.Icons.Glyph("GoTo") }
+        // the tool bar of the Solution Explorer
+        public static UI.Geometry CollapseAll() { return SparkApp.Icons.Material("CollapseAll", "M 2 5 L 2 14 L 11 14 M 5 2 L 14 2 L 14 11 L 5 11 Z M 7 6.5 L 12 6.5") }
+        public static UI.Geometry ExpandAll() { return SparkApp.Icons.Material("ExpandAll", "M 2 5 L 2 14 L 11 14 M 5 2 L 14 2 L 14 11 L 5 11 Z M 7 6.5 L 12 6.5 M 9.5 4 L 9.5 9") }
+        public static UI.Geometry Track() { return SparkApp.Icons.Material("Track", "M 8 3 L 11 4 L 13 8 L 11 12 L 8 13 L 5 12 L 3 8 L 5 4 Z M 8 1 L 8 3 M 8 13 L 8 15 M 1 8 L 3 8 M 13 8 L 15 8") }
+        public static UI.Geometry Properties() { return SparkApp.Icons.Material("Properties", "M 3 1 L 10 1 L 13 4 L 13 15 L 3 15 Z M 5 6 L 11 6 M 5 9 L 11 9 M 5 12 L 9 12") }
         public static UI.Geometry Code() { return SparkApp.Icons.Glyph("Code") }
         public static UI.Geometry Import() { return SparkApp.Icons.Glyph("Import") }
         public static UI.Geometry Pause() { return SparkApp.Icons.Material("Pause", "M 3 2 L 6 2 L 6 14 L 3 14 Z M 10 2 L 13 2 L 13 14 L 10 14 Z") }

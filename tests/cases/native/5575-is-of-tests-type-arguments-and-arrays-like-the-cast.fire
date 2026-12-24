@@ -6,7 +6,7 @@ class Dog : Wolf { }
 any l = new List<int>()
 print(l is of List<int>)
 print(l is of List<string>)
-print(l is of List)
+print(l is generic List)
 print(l is of IEnumerable<int>)
 print(l is of IEnumerable<string>)
 print(l is of IReadOnlyList<int>)

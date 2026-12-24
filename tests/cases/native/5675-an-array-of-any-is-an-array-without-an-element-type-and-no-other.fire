@@ -1,0 +1,31 @@
+// TYPING, TYPE_RELATION_EXCEPTIONS (DECISIONS Nachtrag 22.12.2026 (2), rule 1): `any a[]` is an array without an element type - an `int[]` is no
+// `any[]`, nor the other way, as a `List<int>` is no `List<any>`. The copy-cast makes one of the other.
+class S {
+    public static int Len(any a[]) { return a.Length }
+    public any f[]
+}
+int is[] = [1, 2]
+any xs[] = [1, "a"]
+any a = is
+any u = xs
+print((a is of any[]) + " " + (u is of any[]) + " " + (a is of int[]) + " " + (u is of int[]))
+try { any ys[] = a; print("stored") } catch (Exception e) { print(e.Message) }
+try { print(S.Len(a)) } catch (Exception e) { print(e.Message) }
+try { var s = new S(); s.f = a; print("field") } catch (Exception e) { print(e.Message) }
+try { var c = a!any[]; print("cast") } catch (Exception e) { print(e.Message) }
+try { any ys[] = u; print("stored " + S.Len(u)) } catch (Exception e) { print(e.Message) }
+try { var c = u!any[]; print("cast") } catch (Exception e) { print(e.Message) }
+any grid[][] = [[1], ["a"]]
+any g = grid
+print(g is of any[][])
+any copied[] = copy!any[] is
+any c2 = copied
+print((c2 is of any[]) + " " + S.Len(c2) + " " + copied.Length)
+int back[] = copy!int[] [1, 2, 3]
+print(back.Length)
+class O {
+    public static string A(any a[]) { return "any[]" }
+    public static string A(int a[]) { return "int[]" }
+    public static string A(any a) { return "any" }
+}
+print(O.A(a) + " " + O.A(u) + " " + O.A(c2) + " " + O.A(5))

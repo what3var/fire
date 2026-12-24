@@ -1,14 +1,20 @@
-// A method reference whose target type fits more than one overload is a compile error (TC038, SPEC 4.2.2): `lambda<any>` takes Show(int) and
-// Show(string) alike, an int goes to Put(float) and to Put(string) (a string takes every value). An exact match of the parameter types decides.
+// A method reference whose target type fits more than one overload is a compile error (TC038, SPEC 4.2.2): `lambda<Dog>` takes Show(Animal) and
+// Show(any) alike, an int goes to Put(float) and to Put(string) (a string takes every value). An exact match of the parameter types decides.
+// `lambda<any>` passes every value: Show(int) and Show(string) take only their own, so neither fits (DECISIONS Nachtrag 21.12.2026 (4)).
+class Animal { }
+class Dog : Animal { }
 class Printer {
-    public string Show(int x) { return "int" }
-    public string Show(string s) { return "string" }
+    public string Show(Animal x) { return "animal" }
+    public string Show(any s) { return "any" }
     public string Put(float x) { return "float" }
     public string Put(string s) { return "string" }
+    public string Of(int x) { return "int" }
+    public string Of(string s) { return "string" }
 }
 var p = new Printer()
-string lambda<any> a = p.Show
+string lambda<Dog> a = p.Show
 string lambda<int> b = p.Put
-string lambda<int> exact = p.Show
+string lambda<int> exact = p.Of
+string lambda<any> none = p.Of
 //# modes: Release
 //# name: types: a method reference that fits several overloads is an error (TC038)

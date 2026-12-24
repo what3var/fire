@@ -103,14 +103,14 @@ namespace UI.Docking {
         public string EmptyText = ""
         public bool Shortcuts = true
         public bool AllowPin = true
-        public lambda OnSelect
+        public undefined lambda OnSelect
         [Names "tab"]
         public bool lambda<UI.TabItem> OnClosing
         [Names "tab"]
-        public lambda<UI.TabItem> OnClosed
-        lambda<int, int> OnReorder
+        public undefined lambda<UI.TabItem> OnClosed
+        undefined lambda<int, int> OnReorder
         [Names "tab"]
-        public lambda<UI.TabItem> OnPin
+        public undefined lambda<UI.TabItem> OnPin
         // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
         List<UI.TabItem> mru
         bool walking = false

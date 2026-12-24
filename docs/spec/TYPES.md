@@ -5,7 +5,7 @@ Goal: a leaner and faster native backend (and VM) by proving types where the pro
 
 ## Starting point (measured before step 1; the steps below changed it)
 
-* The parser already keeps `TypeRef` for declarations, parameters, return types, fields, `catch` and `is of` (`src/fire/Ast/TypeRef.cs`), and `var` exists.
+* The parser already keeps `TypeRef` for declarations, parameters, return types, fields, `catch` and `is of` (then `src/fire/Ast/TypeRef.cs`; today `native/forge/typeref.c`), and `var` exists.
 * **Annotations are not enforced.** `int x = 3; x = "hello"` and `int y = "text"` run and print the string; a parameter `int a` accepts `"s"`. Types are documentation only.
 * The native backend therefore treats every value as a tagged `Value`; every method call goes through `call_<name>_<argc>` (a switch over all registered classes), every field
   access through `gf_/sf_/fp_<name>` (a switch over class ids). In the 3D sample that is about a quarter of the generated lines; the C++ compiler already drops the unused ones.
@@ -28,7 +28,7 @@ Each step is independently shippable and tested VM == native.
 
 ## Status
 
-Step 1 is in: `src/fire.Compiler/TypeChecker.cs` runs after the resolver on the code of the user (not the preludes and libraries). It reports conflicts between two known types as `TC001`
+Step 1 is in: the type checker (then `src/fire.Compiler/TypeChecker.cs`; today `native/forge/typechecker*.c`) runs after the resolver on the code of the user (not the preludes and libraries). It reports conflicts between two known types as `TC001`
 (assignment, initializer, field), `TC002` (argument of a method or constructor with exactly one candidate; with several, a call whose arguments all have a known type that no overload takes - typechecker3.c NoOverloadFits, SPEC 5.4.3; the operators of a class and the single method of a base-type extension the same way, SPEC 5.11, an argument of type `any` to the single one of them as to a single method; the built-in operators between built-in types where both types are known - a string only in `+` and the order of two strings, a bool only as `b!int`, a char as its code, SPEC 1.1; an operand of `&&`/`||` that is no bool, an operand of type `any` there as to a single method) and `TC043` (`==`/`!=` of two kinds that are never equal - `undefined` at run time; always a warning, SPEC 1.1) and `TC044` (an `undefined { }` branch of an `if` whose condition is a `defined bool` - it never runs; always a warning, SPEC 5.10.1; `!`/`&&`/`||` of `defined bool`s are a `defined bool`, with an operand that may be undefined the result may be) and `TC003` (return value, reserved); in lax mode as warnings, in strict mode as errors (since 13 December 2026 a conflict between two *known* types is an error in both modes, see Decisions).
 Select the mode with `--types lax|strict` (compiler switch, wins), the project setting `typeChecking`, and `#lax` / `#strict` in a file (wins for that file). The editor shows the same diagnostics while
 typing. `var x` without an initializer is the error `E4058` (fields declared `var name` in a class stay allowed: the libraries use them as untyped fields). Step 2 (the language and the standard library): `any`, `class` for objects only, no `var` fields/properties (`E4059`/`E4060`), untyped parameters reported (`TC004`), the unit `: any`. Step 2b: return types - a method without one is reported (`TC005`; constructors, destructors and operators are exempt), `undefined` is the type of "nothing", a bare `return` is `return undefined`, and a method that returns a value or nothing declares the value's type (`undefined` fits every type); calls of static methods (`Class.Method()`) are looked at too, and operators may carry a return type (`bool operator==(any o)`). The generated code of the `.fxml` markup is typed. All preludes and the UI
@@ -40,7 +40,7 @@ lambdas (parameter and result types from the target or from the lambda's own dec
 variables), `class extends`, interface signatures (`TC004`/`TC005`) and calls of lambdas in fields and variables are checked.
 
 Step 3b: generics - type arguments in declarations (`List<int>`, nested, on base classes and interfaces), substitution of the type parameters in fields, properties,
-methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), the raw form (`new List()`: every type argument `any` - a `List<any>`, which does not go where a type argument is fixed);
+methods, constructors and indexers, `foreach` over an `IEnumerable<T>` (or via `GetEnumerator()`/`GetCurrent()`), a `List<any>` (every type argument `any`), which does not go where a type argument is fixed; type arguments are required (`TC045`) and `generic X` is the type of an `X` with whatever type arguments (below);
 interfaces are types; `List<T>`, `IEnumerable<T>`, `IEnumerator<T>` in the prelude (at runtime nothing changes: no specialisation - except the loop variable of
 `foreach`, checked like a local `T v = element`, see "Local variables" below).
 
@@ -65,7 +65,7 @@ unit in its body: the run time checks such a parameter for no unit either (`Decl
 
 Step 3e: generic methods (`R Select<R>(R lambda<T> fn)`, `static Box<U> Of<U>(U value)`) take their type parameters from the arguments, one after the other
 (`IEnumerable<T>` from a `List<int>` or an `int[]`, `R` from the result of a lambda argument; what is not found is `any`). Linq is typed: `Linq.From(xs)` is a `Query<T>`,
-`Where`/`OrderBy`/`Take`/... keep `T`, `Select<R>`/`Zip<U, R>`/`Aggregate<A>`/`Sum<R>` take their result types from the lambdas, `First`/`Last`/`Min`/`Max` return `T`,
+`Where`/`Take`/... keep `T`, `OrderBy`/`OrderByDescending`/`Order`/`OrderDescending` give an `OrderedQuery<T>` (a `Query<T>` that is an `IOrderedEnumerable<T>`; only it has `ThenBy`/`ThenByDescending`), `Select<R>`/`Zip<U, R>`/`Aggregate<A>`/`Sum<R>` take their result types from the lambdas, `First`/`Last`/`Min`/`Max` return `T`,
 `ToList()` a `List<T>`; the operators of a `List<T>` are the same, those of an array take `any` (at run time nothing changes). A member that a fully known class does
 not have (`e.Mesage` on an `Exception`) is `TC008`, a call with a number of arguments no overload takes is `TC002`. If the static type of a receiver is not `any`, only its known members can be used: on a receiver whose class or interface is fully known these are errors in lax mode too (since December 2026) - reading or assigning a field or property the class does not have (`TC008`, also `with { .x = ... }`), calling a method it does not have (`TC008`), a call whose method name exists but no overload takes that number of arguments (`TC002`; arguments with a default value may be left out; also `M(...)` without `this.` in the class), a member an interface type does not declare itself or over the interfaces it extends (`TC008`/`TC002`: `(s!IShape).Radius` is an error, `(s!Circle).Radius` is fine, `(s!any).Radius` is checked at run time only), `resume` on a value whose type is known and is no `Exception` (`TC008`, SPEC 7.5) and `new C(...)` with a number of arguments that no constructor of `C` takes (`TC002`; a class without a constructor takes none). Through `any` all of them stay dynamic (the run-time `MissingMemberException`/`ArgumentException`); a call inside an expression tree stays a warning in lax mode (a provider may translate it), reading an unknown member there and in a selector (`lambda field<C>`) is the error. A class with a base that is not known is not checked. The same rule for the other types that are not `any` (since December 2026, errors in lax mode too): a string, a char, an int, a float, a bool, a word, an enum value, an array (a buffer: `byte[]`, `word[]`, `any[]`) and a lambda have only their built-in members (BuiltinMembers: `Length`, `ToString()`, `ToBytes()`, `HasFlag`, the buffer methods, `Bits`), the methods of the base-type extensions (the classes `$string`, `$char`, `$int` - also for an enum value -, `$float`, `$bool`, `$array` of the prelude, the program and its packages) and the ownership methods: another member is `TC008`, a known method with a number of arguments it does not take `TC002` (typechecker3.c IsKnownValueType/ValueHasMember/ReportMissingValueMethod). A call of a lambda value whose type is known with a number of arguments the type does not take is `TC002`, an error in lax mode too; a lambda literal with default values (paramCount -1) keeps the number it needs at least (`FcST.required`) and is checked against that range. `throw x` of a known type that is no `Exception` (nor `IException` or an interface derived from it) is `TC039` (an error; CheckThrown); a `catch` of such a type is `TC040` (CatchVariableType) and a class that implements IException without deriving from Exception `TC049` (CheckExceptionInterfaceImplementation); the variable of an untyped `catch (e)` and `catch threads(e)` is an `Exception` (SPEC 7.1, 7.3). A value of an enum has no member of the enum type (`m.Off`: TC008 "A value of enum 'Mode' has no ..."). Assignments to fields and properties without
 `this.` (also inherited ones) are checked like those with it. A `private`/`protected` member that the code may not use is `TC012` (an error in lax mode too, with the
@@ -120,7 +120,7 @@ container: an `int[]` into a `byte[]`, `float[]` or `IEnumerable<float>` is `TC0
 
 Known gaps: `SelectMany` and the selector projections (`SelectMember`, ...) are `Query` of `any`.
 
-Step 3 (backend use), first part: the native generator (`src/fire.Native/CppGenerator.cs`) proves types from the bytecode itself, with the same fixpoint as
+Step 3 (backend use), first part: the native generator (then `src/fire.Native/CppGenerator.cs`; today `native/forge/gen/`) proves types from the bytecode itself, with the same fixpoint as
 the ownership analysis (`VarRef`): every stack slot carries a static type (an `int`, `float` or `bool` without a bit width, and the static unit of a number),
 joined where paths meet; every variable (local, global, parameter) joins the types of everything stored into it, and a variable written through a pointer,
 a parameter or a value of unknown type is unknown. Instructions that are not taught about types forget the types of the slots they write, so an
@@ -163,17 +163,39 @@ object head to an interned list of `TArg`s; `new Box<int>()` costs one pointer, 
 `RuntimeClass.BaseTypeArgs`, `new Box<T>()` inside generic code takes them from the running code), and a call of a generic method gets those the
 type checker found (`SetTypeArgs` before the call, `TakeCallTypeArgs` in the method: `Scope.TypeArgs`, natively `ctargs`). A `T` whose type argument
 is known is checked exactly (`Box<int>`: only an int - a whole number for a `float` is converted; `Cage<Dog>` with `where T is of Animal`: only a
-`Dog`); without one (`new Box()`, the raw form) by its `where` alone, and `T` without `where` not at all. `any` and `class` stay unchecked.
-**A declaration with type arguments (D10) takes only an object with them - and the raw form is `any` for each** (since 19 December 2026, DECISIONS "the raw
-form is `List<any>`", option 1): a `new List()` (no type arguments: `targs` is null) or a `new List<any>()` is no `List<int>`, for every generic class (`Dictionary`,
-`HashSet`, a class of the program; a class derived from the raw form, `class Bag : List`, too). The check of the type arguments treats "none" and `any` against a fixed
+`Dog`); with `any` for it (`new Box<any>()`) by its `where` alone, and `T` without `where` not at all. `any` and `class` stay unchecked.
+**A declaration with type arguments (D10) takes only an object with them - and an object without known ones has `any` for each** (since 19 December 2026, DECISIONS "the raw
+form is `List<any>`", option 1): a `new List<any>()` (`targs` is null or holds `any`) is no `List<int>`, for every generic class (`Dictionary`,
+`HashSet`, a class of the program; a class derived from one, `class Bag : List<any>`, too). The check of the type arguments treats "none" and `any` against a fixed
 argument as a conflict (VM `vmTypeArgsFit`: `vmTypeArgOfAt` tells "no type argument" from "not reached"; native `ClassGuard`: a null `th_` fails unless the
 declaration's own is `any`, `targIsAny`), with the message of the
-check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (the raw form 'new List()' is a List<any>:
-write 'new List<int>()')."). A declaration `List`/`List<any>` takes every list. The type checker reports what it knows - a `new` or a class that fixes its base's
+check and what to write instead (`guardTypeArgsFailed`, `vmTypeArgsFailed`: "... is of type List<int>, not List<any> (an object keeps the type arguments it was made with:
+write 'new List<int>()')."). A declaration `generic List` takes every list; **a declaration `List<any>` takes only a `List<any>`** (since 22 December 2026, DECISIONS
+Nachtrag 22.12.2026 (4) - the exception that a declared `any` took every type argument is gone): the compiler writes a type argument `any` of a declaration as `any` into its
+DeclaredType text (`DeclaredTypeOfCore`; an empty one stays "not known here - not checked": a type parameter without a type argument, an array of a type parameter), the VM compares
+it like every other (`vmTextSame`: `any` wanted is the same only as `any` had; `vmTypeArgsFit` skips only the empty one), the native check gets `FIRE_TARG_ANY` for it (`ClassGuard`;
+`targSameAt`), and by the variance an `out T` still takes everything for `any` (`targFitsAt`/`vmTextFits`: `IEnumerable<any>` reads a `List<int>`) while an `in T` turns it around
+(`vmTArgFitsAt`/`targFitsVar`: an `ISink<int>` is no `ISink<any>`). The type checker: `SameTypeArg` (an invariant place: `any` only with `any`; a type parameter or a value of an
+error already reported stays open), `TypeFitsAt` in an `out`/`in` place, `CheckGenericAnyAssignable` (a `generic List` into a `List<any>` wants the cast `x!List<any>`). The type checker reports what it knows - a `new` or a class that fixes its base's
 type arguments (`CheckRawFormAssignable`, an error in both modes, the code of the place: TC001/TC002/TC003) - and puts a guard on a local or a return value
-whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `List` or `List<any>` into a `List<int>`), which it did not before: a static
-`List` counted as proven. **Interfaces and nested type arguments** (since 19 December 2026, DECISIONS Nachtrag 19.12.2026 (3)): the compiler gives every
+whose static type leaves a fixed type argument open (`fcTypeArgsUnproven`: a `generic List` into a `List<int>`).
+**Arrays of arrays, of lambdas and of generic objects carry their whole element type** (since 22 December 2026, DECISIONS Nachtrag 22.12.2026 (2)): the element type of a typed
+array of objects is an entry of `g_arrClasses` (`ArrTyped.unit`, `TU_CLASS`) - for a class its DeclaredType text, now with the type arguments of a generic class (`List<int> ls[]`:
+display `List<int>`, the check `objFitsTArgs`/`vmObjFitsTText` beside the class), for a lambda type `lambda/N`, and for an array of arrays an entry of its own keyed
+`[<element code>]<text of the inner entry>` (display `int[]`, `Dog[][]`, `byte[]`; the check `arrOfFits`: an inner array that is typed has exactly that element type - arrays are
+invariant -, one without a type becomes one when every element fits, as a declaration types a literal; `arrBufFits` for buffers). `TypeArray` with a rank above 1 types the inner
+arrays as before and then each level outwards (`vmTypeArrayCode`, the generator's `TypeArrayOuter`); no opcode and no file format changed. The width and the unit of the innermost numbers are part of the entry
+(`int[8][]`, `float:m[]`: `ArrClass.display`), a unit `: any` as written; `defined` is checked on the innermost arrays and is no part of the outer entries. The type argument an element is (`T` of `class extends T[]`, of `T items[]`, of
+an `IEnumerable<T>`) is the text the compiler writes for the same type as a type argument (`TypeArgText`: `int[]`, `Dog[][]`, `List<int>`, `lambda/1`; the VM `g_vmArrTArg`, the
+generator `ArrKeyTArgText`), so a `List<int[]>`, a `Box<int lambda<int>>` and a `Dictionary<string, int[]>` check what goes in (`vmHoldsArrayText`, `HoldsExpr`) - before, a type
+argument that was an array or a lambda type was not known at run time. The table of the VM holds 256 entries (64 before).
+**Type arguments are required, and `generic X`** (since 21 December 2026, DECISIONS Nachtrag (7); SPEC 5.8): a generic class or interface named without
+type arguments is `TC045` in both modes - a declared type, `new`, a base, a cast, `is of` (`CheckTypeArguments`, a walk over the type references of the
+program's own sources; not the element class of `new X[n]`, `x!X[]` and `is of X[]`). `generic X` (`FcTypeRef.anyArgs`) is the static type "an X with
+whatever type arguments" - the class without type arguments (`args == NULL`), shown as `generic X` in messages: every `X<...>` fits it, out of it into an
+`X<int>` a cast is wanted like for `any` (`CheckGenericAnyAssignable`: TC001/TC002/TC003, a warning in lax mode, an error in strict mode; the run time
+checks), a read through it gives a value whose type is not known, a write is left to the run time. `generic` before a class that is not generic is
+`TC046`. In the program file and at run time `generic List` is the declaration `List`: no check of type arguments. **Interfaces and nested type arguments** (since 19 December 2026, DECISIONS Nachtrag 19.12.2026 (3)): the compiler gives every
 class the type arguments of the interfaces it implements, in terms of its own type parameters (`RuntimeClass.interfaceTypeArgs`: `List` `IEnumerable` `$0`,
 `Dictionary` `IEnumerable` `KeyValuePair<$0,$1>`, closed over the interfaces an interface extends; in the program file the interface name carries them,
 `IEnumerable\x05$0`). What an object has as a class or an interface (`vmTypeArgFrom` in the VM, `ViewToken` of the generator and the `targOf_<Class>_<k>`
@@ -220,9 +242,8 @@ goes in as into `T v = element` (since 19 December 2026, DECISIONS "Option (a)";
 (`LocalGuards`, GuardForeachVariable in typechecker2.c: the declaration ContextParamType makes of `T`, so a class keeps its type arguments and a type
 parameter of the place is `$k@Class`), the compiler emits it after `GetCurrent` (EmitForeachGuard) - `GuardTop` for a number with the unit demand of
 the type argument (`int`/`float`: none, like a parameter `int x` and like `T w = x` in a `Box<int>`; `int : cm` converts), `GuardTopType` for a class, an
-interface, an enum or a type parameter, the conversion of a `string`. `undefined` passes when `T` holds it, as into `T v` (a type argument is never
-`defined`, so over a `List<T>` it always does - `RemoveAt`/`Add(undefined)` leave it in a list; only a `defined` element type of an enumerator of its own would
-refuse it, whose `GetCurrent` already checks its return), and so does a destroyed object (the class guard carries the mark `\x08` in front of its spec,
+interface, an enum or a type parameter, the conversion of a `string`. `undefined` passes when `T` holds it, as into `T v` (over a
+`List<defined int>` it does not - DEFINED_TYPE_ARGUMENTS), and so does a destroyed object (the class guard carries the mark `\x08` in front of its spec,
 FC_PASS_DEAD_MARK: enumerating gives the dead elements of a container without an exception, SPEC 2.5 - where `Dog d = x` would be the
 `DestroyedException`; the class of a dead object cannot be told any more); an assignment to the loop variable in the body is checked as for `int v` (DeclareLocalType). A raw
 `List`, `any`, an array or a string are not checked (an array's elements are typed by the array), nor are elements typed as an array or a lambda. The
@@ -244,6 +265,30 @@ depends on more than the static types: a dynamic argument where an overload is t
 with `where` conditions, or (on an object) a class derived from the receiver's that adds an overload of its own. The native backend does the same:
 a hinted call tests the assumptions and calls the method directly. `FIRE_NO_OVERLOAD_HINTS=1` switches the hints off (to compare or to find a
 wrong one).
+
+**The full type of a parameter** (22.12.2026, SPEC 5.4.3, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). Overloads differ by the full type of each
+parameter. The checker's choice (`StaticScore`) compares the argument's static type with it through the relation (`TypeFits`); the overload
+descriptor of a method keeps its kind (`k:array`, `c:List`, ...) and carries, behind it, the signature (`int[]`, `List<string>`,
+`(int lambda<int>)`, `float:m`) and the test the run time makes for it (BYTECODE "Überladungs-Deskriptoren"). Three things follow from the
+choice at compile time: an array passed to the typed array parameter of the chosen overload is typed as that parameter at the call
+(`TypeArray`), so a literal or an array without an element type reaches it; a call the checker chose by the *types* of a lambda among lambda
+types of one parameter count carries a binding hint (a `new` too: constructors are overloaded by lambda types, DECISIONS Nachtrag 22.12.2026
+(6); a lambda without types says nothing at run time); and an argument without a type
+of its own that fits two overloads alike is `TC056`. Where the values decide, VM and native code rank with the same scores
+(`native/runtime/fire_rt.h`, `ovArrayScoreU`, `ovLambdaSigScore` and their neighbours). A method reference in an overloaded call is tried
+against the lambda type of every candidate (`InferOverloadMethodRef`): one fits - that overload; several - `TC056`; none - `TC038`.
+
+**A lambda at run time** (22.12.2026, SPEC 4.3; DECISIONS Nachtrag 22.12.2026 (3), point 1). A lambda value (`Lam` in `fire_rt.h`) carries,
+besides the number of its parameters, one type descriptor per parameter and one for its result (`ptypes`: `k:int`, `c:Dog,Animal`, `a`
+for `any`, empty for "not known") and the type texts next to them (`psigs`: `int[]`, `List<int>`, `(int lambda<int>)` - what says more than
+the kind). The compiler writes both into the lambda's prototype (`LambdaFullSignature`): the declared parameter types, the result the checker
+found for the body (`lambdaResults`: a number, `bool`, `char`, `string`, a class, an enum; a block that gives nothing or an array is "not
+known"), for a method reference the method's. A lambda declaration checks a value against a text of the same shape (`CheckLambdaTypes`, the
+`L<n>|<types>` test of an overload descriptor, the type argument `lambda/<n>/<types>`): `lambdaSigFits` lets a parameter take what the
+declaration passes (its alternatives, the type text for arrays and classes with type arguments), wants the lambda's result among those the
+declaration names, and passes whatever is not known. Typed arrays carry the same texts for their elements: the entry of an array of lambdas
+is its lambda type (`(int lambda<int>)`), of generic objects the class with its type arguments, of numbers the unit, `class` for a `class
+a[]`; `any a[]` is element code 14, "no element type", which types nothing and refuses a typed array.
 
 Field access on something that is not an object (`undefined.x`, `5.x = 1`) is an `ArgumentException` in the native code as in the VM.
 A scope that owns nothing (nothing in it creates an object or a temporary string) keeps no bookkeeping: hoisting a value out of it is

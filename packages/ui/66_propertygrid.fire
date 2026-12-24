@@ -16,7 +16,7 @@ namespace UI {
         public List<any> Targets
         public string Member = ""
         public any lambda Getter
-        public lambda<any> Setter
+        public any lambda<any> Setter
         // the values of an Enum (a List; SetChoices takes an array such as `UI.HAlign.Values()` as well); shown as their text
         public any Choices
         public bool ReadOnly = false
@@ -24,7 +24,7 @@ namespace UI {
         public defined int Decimals = -1
         // the editor of a Custom property: the element for this item (it belongs to the row); undefined: the grid's EditorFor, else a text field
         public UI.Element lambda<UI.PropertyItem> Editor
-        public lambda<UI.PropertyItem> OnChanged
+        public undefined lambda<UI.PropertyItem> OnChanged
         // a value of the program
         public any Tag
 
@@ -153,9 +153,9 @@ namespace UI {
         public undefined SetChoices(any choices) {
             // (the new list is made first - `choices` may be the old list -, then it takes the place of the old one, which goes: a new list in the field with `=` would keep the
             // old one until the item goes)
-            var next = new List()
+            var next = new List<any>()
             if (choices != undefined) {
-                if (choices is of List) { for (var i = 0; i < choices.Count; i = i + 1) { next.Add(choices[i]) } }
+                if (choices is generic List) { for (var i = 0; i < choices.Count; i = i + 1) { next.Add(choices[i]) } }
                 else { for (var i = 0; i < choices.length; i = i + 1) { next.Add(choices[i]) } }
             }
             replace this.Choices = take next
@@ -183,7 +183,7 @@ namespace UI {
 
         // Flags: the value of the choices `set` (those of the flag enum combined with |; texts: their names joined with ", ", "" for none). `choices` gives the
         // empty value of the enum when nothing is set.
-        public static any CombineFlags(List set, List choices) {
+        public static any CombineFlags(generic List set, generic List choices) {
             any none = undefined
             for (var i = 0; i < choices.Count; i = i + 1) {
                 if (!(choices[i] is of string)) { none = choices[i] # choices[i] }
@@ -203,7 +203,7 @@ namespace UI {
             var list = new List<any>()
             any c = this.Choices
             if (c == undefined) { return list }
-            if (c is of List) {
+            if (c is generic List) {
                 for (var i = 0; i < c.Count; i = i + 1) { list.Add(c[i]) }
                 return list
             }
@@ -231,13 +231,13 @@ namespace UI {
     class FlagsEditor : StackPanel {
         public UI.PropertyItem Item
         List<UI.CheckBox> boxes
-        List flags
+        generic List flags
 
         construct(UI.PropertyItem item) : base(0, 0, -1, -1, true, 6, 0) {
             this.Item = item
             this.Filled = false
             this.boxes = new List<UI.CheckBox>()
-            this.flags = new List()
+            this.flags = new List<any>()
             var choices = item.ChoiceList()
             for (var i = 0; i < choices.Count; i = i + 1) {
                 if (UI.PropertyItem.IsNoFlag(choices[i])) { continue }
@@ -280,7 +280,7 @@ namespace UI {
 
         // What is checked as the value of the item.
         public any Value() {
-            var set = new List()
+            var set = new List<any>()
             for (var i = 0; i < this.boxes.Count; i = i + 1) {
                 if (this.boxes[i].IsChecked) { set.Add(this.flags[i]) }
             }
@@ -564,7 +564,7 @@ namespace UI {
         public defined int NameWidth = 120
         public bool Categorized = true
         [Names "item"]
-        public lambda<UI.PropertyItem> OnChanged
+        public undefined lambda<UI.PropertyItem> OnChanged
         [NoMarkup]
         public UI.Element lambda<UI.PropertyItem> EditorFor
         bool stale = true
@@ -654,13 +654,13 @@ namespace UI {
 
         // The properties of an object (see the class).
         public undefined SetObject(any target) {
-            var list = new List()
+            var list = new List<any>()
             if (target != undefined) { list.Add(target) }
             this.SetObjects(list)
         }
 
         // The properties the objects have in common (by the first); an edit sets them in all.
-        public undefined SetObjects(List targets) {
+        public undefined SetObjects(generic List targets) {
             this.Clear()
             if (targets.Count == 0) { return }
             var type = Type.Of(targets[0])
@@ -798,7 +798,7 @@ namespace UI {
                 }
                 return
             }
-            var sorted = new List()
+            var sorted = new List<any>()
             for (var i = 0; i < this.Items.Count; i = i + 1) { sorted.Add(this.Items[i]) }
             for (var i = 1; i < sorted.Count; i = i + 1) {
                 var k = i

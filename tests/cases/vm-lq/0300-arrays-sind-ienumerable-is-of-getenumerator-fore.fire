@@ -1,13 +1,13 @@
 #import "linq"
 class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
-class Bag : IEnumerable { public GetEnumerator() { var items = [1, 2]; var e = new ListEnumerator(items, 2); items.TakeTo(e); return e } }
+class Bag : IEnumerable<any> { public GetEnumerator() { var items = [1, 2]; var e = new ListEnumerator(items, 2); items.TakeTo(e); return e } }
 class T {
     static Count(any src) { var n = 0; foreach (x in src) { n = n + 1 } return n }
     public static Run() {
         var arr = [5, 3, 8, 1]
-        print(arr is of IEnumerable)
-        print(new Bag() is of IEnumerable)
-        print(5 is of IEnumerable)
+        print(arr is generic IEnumerable)
+        print(new Bag() is generic IEnumerable)
+        print(5 is generic IEnumerable)
         var e = arr.GetEnumerator()
         e.MoveNext()
         print(e.GetCurrent() + " " + T.Count(arr))

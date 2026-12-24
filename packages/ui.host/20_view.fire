@@ -55,9 +55,9 @@ namespace UI.Host {
         public bool Owned = false
         public bool AutoStart = true
         [Names "line"]
-        public lambda<string> OnMessage
+        public undefined lambda<string> OnMessage
         [Names "code"]
-        public lambda<int> OnExited
+        public undefined lambda<int> OnExited
         UI.Host.HostState st
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {

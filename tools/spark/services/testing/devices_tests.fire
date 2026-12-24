@@ -15,7 +15,7 @@ class DevGot {
 // A simulated GPIO port with a gap in its pins (0..3, 8, 9, 17): Read gives the levels.
 class GappedPort : Device, Spark.Services.IPinDevice {
     public defined int Levels = 0
-    construct(Driver driver) : base(driver, "gpiosim") { }
+    construct(Driver driver) : base(driver, "sim") { }
     public List<int> Pins() { return new List<int>([0, 1, 2, 3, 8, 9, 17]) }
     public override any Read() { return this.Levels }
     public override bool Write(any data) {
@@ -27,7 +27,7 @@ class GappedPort : Device, Spark.Services.IPinDevice {
 class GappedDriver : Driver {
     construct() : base("gpio") { }
     public override undefined Refresh(bool fastScan = true) {
-        if (this.Find("gpiosim") == undefined) { this.Add(new GappedPort(this)) }
+        if (this.Find("sim") == undefined) { this.Add(new GappedPort(this)) }
     }
 }
 
@@ -195,9 +195,94 @@ class DevRun {
         s.Add("    dev.Disconnect()")
         s.Add("    print(\"disconnected \" + dev.IsConnected)")
         s.Add("}")
-        s.Add("var port = DeviceManager.Get(\"gpio:gpiosim\")")
+        s.Add("var port = DeviceManager.Get(\"gpio:sim\")")
         s.Add("port.Write(5)")
         s.Add("print(\"gpio \" + port.Read())")
+        return "\n".Join(s) + "\n"
+    }
+}
+
+// What the packet trace and the device list of a service saw of one device while a program ran: the packets (">#8" sent, "<#8" received) and the levels the
+// device list had at each of them.
+class SimSeen {
+    public Spark.Services.DeviceService Service
+    public string Identifier = "gpio:sim"
+    public List<string> Packets
+    public List<string> Levels
+    construct(Spark.Services.DeviceService service) {
+        this.Service = service
+        this.Packets = new List<string>()
+        this.Levels = new List<string>()
+    }
+    // `count` entries from `from` on, with commas.
+    public static string Part(List<string> list, defined int from, defined int count) {
+        var part = new List<string>()
+        for (var i = from; i < from + count && i < list.Count; i = i + 1) { part.Add(list[i]) }
+        return ",".Join(part)
+    }
+    public undefined Packet(Spark.Services.PacketRecord p) {
+        if (p.Device != this.Identifier) { return }
+        this.Packets.Add((p.Sent ? ">" : "<") + IO.Utf8.GetString(p.Data, 0, p.Data.length))
+        var s = this.Service.Find(this.Identifier)
+        this.Levels.Add(s == undefined ? "none" : (s.Simulated && s.Gpio && s.ShowsState ? "" + s.Levels : "hidden"))
+    }
+}
+
+// A program with a line of the default chip (the simulated one on a machine without GPIO hardware: Gpio.Board.DefaultChip() is "sim"), as a program for a
+// board is written: an LED on line 3, another on line 0.
+class SimProgram {
+    public static string Pins() {
+        var s = new List<string>()
+        s.Add("#import \"gpio\"")
+        s.Add("var chip = Gpio.Board.DefaultChip()")
+        s.Add("print(\"chip \" + chip)")
+        // (a machine with GPIO hardware has a real default chip: the test is about the simulated one)
+        s.Add("Gpio.Pin led = undefined")
+        s.Add("if (chip == \"sim\") { led = new Gpio.Pin(3) } else { led = new Gpio.Pin(\"sim\", 3) }")
+        s.Add("led.Output(true)")
+        s.Add("var other = new Gpio.Pin(\"sim\", 0).Output(true)")
+        s.Add("led.Write(false)")
+        s.Add("led.Write(false)")
+        s.Add("for (var i = 0; i < 200; i = i + 1) { led.Toggle() }")
+        s.Add("print(\"levels \" + other.ReadInt() + led.ReadInt())")
+        s.Add("Sleep(150)")
+        s.Add("led.Close()")
+        s.Add("other.Close()")
+        s.Add("print(\"done\")")
+        return "\n".Join(s) + "\n"
+    }
+
+    // Software PWM: an LED that fades in steps and an input that is wired to it, beside a plain output.
+    public static string Pwm() {
+        var s = new List<string>()
+        s.Add("#import \"gpio\"")
+        s.Add("var plain = new Gpio.Pin(\"sim\", 0).Output(true)")
+        s.Add("var led = new Gpio.Pin(\"sim\", 17).Pwm(1000Hz)")
+        s.Add("led.Value = 0.25")
+        s.Add("Sleep(50)")
+        s.Add("led.Value = 0.25")
+        s.Add("led.Duty = 0.075")
+        s.Add("Gpio.Sim.Wire(17, 4)")
+        s.Add("led.Value = 255")
+        s.Add("led.Value = 0")
+        s.Add("led.Close()")
+        s.Add("Sleep(150)")
+        s.Add("print(\"done\")")
+        return "\n".Join(s) + "\n"
+    }
+
+    // The port of the device framework instead of single pins: one packet per Write of the port.
+    public static string Port() {
+        var s = new List<string>()
+        s.Add("#import \"devices\"")
+        s.Add("#import \"gpio\"")
+        s.Add("DeviceManager.AddDriver(new GpioDriver())")
+        s.Add("var port = DeviceManager.Get(\"gpio:sim\")")
+        s.Add("port.Write(0b100000001000000101)")
+        s.Add("print(\"port \" + port.Read())")
+        s.Add("port.Write(1)")
+        s.Add("print(\"port \" + port.Read())")
+        s.Add("Sleep(150)")
         return "\n".Join(s) + "\n"
     }
 }
@@ -289,7 +374,7 @@ class DevicesServiceTests {
         var d = new Spark.Services.DeviceService()
         d.AddDriver(new GappedDriver())
         d.Refresh(true)
-        var s = d.Find("gpio:gpiosim")
+        var s = d.Find("gpio:sim")
         Testing.Assert.IsTrue(s.Simulated && s.Gpio)
         Testing.Assert.AreEqual("0,1,2,3,8,9,17", ",".Join(s.Pins()))
         any port = s.Device
@@ -519,6 +604,102 @@ class DevicesServiceTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "software PWM in the simulation: the program tells the duty of a line when it changes, not its edges; the device list has the levels and the duties, also those of a line that is wired to it"]
+    undefined SimulatedPwmOfAProgram() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devpwm-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "pwm.fire")
+        IO.File.WriteAllText(file, SimProgram.Pwm())
+        var d = new Spark.Services.DeviceService()
+        var host = new Spark.Services.DeviceHostServer(d)
+        var seen = new SimSeen(d)
+        var id = d.Subscribe(func (Spark.Services.PacketRecord p) on seen => { this.Packet(p) })
+        var vars = new Dictionary<string, string>()
+        vars["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        var a = DevRun.Vm(d, host, file, vars)
+        Testing.Assert.IsTrue(a.Contains("done"), a)
+        var until = Spark.Services.Clock.Ticks() + 5000
+        while (host.Connected > 0 && Spark.Services.Clock.Ticks() < until) { if (!host.Pump()) { Sleep(1) } }
+        // (131073: the lines 0 and 17; 16: the line 4 at the other end of the wire)
+        Testing.Assert.AreEqual(">#1,>#1 17=0%,>#131073 17=25%,>#131073 17=7.5%,<#131089 4=7.5% 17=7.5%,>#131089 4=100% 17=100%,>#1 4=0% 17=0%,>#1,>#0", ",".Join(seen.Packets))
+        Testing.Assert.AreEqual("1,1,131073,131073,131089,131089,1,1,0", ",".Join(seen.Levels))
+        // the service alone: the duties of a line, and that they go
+        d.Report("gpio:sim", true, IO.Utf8.GetBytes("#131073 7=100% 17=7.5%"))
+        var s = d.Find("gpio:sim")
+        Testing.Assert.AreEqual(131073, s.Levels)
+        Testing.Assert.AreEqual("7.5%|100%||", Spark.Services.DeviceSlot.DutyOf(s.Duties, 17) + "|" + Spark.Services.DeviceSlot.DutyOf(s.Duties, 7) + "|" + Spark.Services.DeviceSlot.DutyOf(s.Duties, 1) + "|" + Spark.Services.DeviceSlot.DutyOf("", 7))
+        d.Report("gpio:sim", true, IO.Utf8.GetBytes("#1"))
+        Testing.Assert.AreEqual("", s.Duties)
+        Testing.Assert.AreEqual(-1, Spark.Services.DeviceService.LevelsOf(IO.Utf8.GetBytes("# 17=25%")))
+        Testing.Assert.AreEqual(-1, Spark.Services.DeviceService.LevelsOf(IO.Utf8.GetBytes("#123456789012345678901")))
+        d.EndReports()
+        d.Unsubscribe(id)
+        host.Close()
+        d.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "GPIO in the simulation: a program with a pin of the default chip (the simulated one) run with the device host - the levels show at gpio:sim of the device list, every change is a packet of the packet trace; the device stands in while the program runs when spark has none, spark's own is not read meanwhile and is read again after"]
+    undefined SimulatedGpioOfAProgram() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devsim-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "pins.fire")
+        IO.File.WriteAllText(file, SimProgram.Pins())
+        // spark without a GPIO driver (the package drivers are not loaded): a device stands in for the program's chip
+        var d = new Spark.Services.DeviceService()
+        var host = new Spark.Services.DeviceHostServer(d)
+        var seen = new SimSeen(d)
+        var id = d.Subscribe(func (Spark.Services.PacketRecord p) on seen => { this.Packet(p) })
+        var vars = new Dictionary<string, string>()
+        vars["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        var a = DevRun.Vm(d, host, file, vars)
+        Testing.Assert.IsTrue(a.Contains("levels 10|done"), a)
+        var until = Spark.Services.Clock.Ticks() + 5000
+        while (host.Connected > 0 && Spark.Services.Clock.Ticks() < until) { if (!host.Pump()) { Sleep(1) } }
+        // line 3 high (8), line 0 too (9), line 3 low (1; the second Write changes nothing: no packet), 200 toggles, and line 0 given back (line 3 was low)
+        Testing.Assert.AreEqual(3 + 200 + 1, seen.Packets.Count, ",".Join(seen.Packets))
+        Testing.Assert.AreEqual(">#8,>#9,>#1,>#9,>#1", SimSeen.Part(seen.Packets, 0, 5))
+        Testing.Assert.AreEqual(">#9,>#1,>#0", SimSeen.Part(seen.Packets, 201, 3))
+        Testing.Assert.AreEqual("8,9,1,9,1", SimSeen.Part(seen.Levels, 0, 5), "the device list had the levels of the program")
+        Testing.Assert.AreEqual(204, d.Captured)
+        Testing.Assert.IsTrue(d.Find("gpio:sim") == undefined, "the device that stood in went with the program")
+        Testing.Assert.AreEqual("", ",".Join(d.DriverNames()))
+        // spark with a GPIO port of that name (as the package drivers give it): the program's levels show there, spark's own are back after the run
+        d.AddDriver(new GappedDriver())
+        d.Refresh(true)
+        Testing.Assert.AreEqual("", d.Connect("gpio:sim"))
+        any own = d.Find("gpio:sim").Device
+        own.Levels = 2
+        d.Pump()
+        Testing.Assert.AreEqual(2, d.Find("gpio:sim").Levels)
+        seen.Packets.Clear()
+        seen.Levels.Clear()
+        IO.File.WriteAllText(file, SimProgram.Port())
+        var b = DevRun.Vm(d, host, file, vars)
+        Testing.Assert.IsTrue(b.Contains("port 131589|port 1"), b)
+        until = Spark.Services.Clock.Ticks() + 5000
+        while (host.Connected > 0 && Spark.Services.Clock.Ticks() < until) { if (!host.Pump()) { Sleep(1) } }
+        Testing.Assert.AreEqual(">#131589,>#1", SimSeen.Part(seen.Packets, 0, 2), ",".Join(seen.Packets))
+        Testing.Assert.AreEqual("131589,1", SimSeen.Part(seen.Levels, 0, 2))
+        Testing.Assert.IsFalse(d.Find("gpio:sim").Reported, "the program ended")
+        Testing.Assert.AreEqual("gpio", ",".Join(d.DriverNames()), "spark's own driver stays")
+        Sleep(120)
+        d.Pump()
+        Testing.Assert.AreEqual(2, d.Find("gpio:sim").Levels, "spark's own port is read again")
+        // the service alone: a report for a device nobody has, levels, an end
+        d.Report("i2c:sim", true, IO.Utf8.GetBytes("hi"))
+        Testing.Assert.AreEqual("gpio,i2c", ",".Join(d.DriverNames()))
+        Testing.Assert.IsTrue(d.Find("i2c:sim").Simulated && d.Find("i2c:sim").HasMessage && !d.Find("i2c:sim").Gpio)
+        Testing.Assert.AreEqual(-1, Spark.Services.DeviceService.LevelsOf(IO.Utf8.GetBytes("#1x")))
+        Testing.Assert.AreEqual(131333, Spark.Services.DeviceService.LevelsOf(IO.Utf8.GetBytes("#131333")))
+        d.EndReports()
+        Testing.Assert.AreEqual("gpio", ",".Join(d.DriverNames()))
+        d.Unsubscribe(id)
+        host.Close()
+        d.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "a program finds the same devices and default device with the device host and without it - in the VM and as a native program (FIRE_DEVICES, FIRE_DEFAULT_DEVICE): Search, Default, Connect, Write, Read; the default may be a device of the program's own drivers"]
     undefined SameWithoutHost() {
         var d = Spark.Services.DeviceService.Default()
@@ -539,17 +720,17 @@ class DevicesServiceTests {
         without["FIRE_DEFAULT_DEVICE"] = d.DefaultIdentifier
         var a = DevRun.Vm(d, host, file, withHost)
         Testing.Assert.IsTrue(a.Contains("default loopback:echo True|found loopback:echo|available 2|connected True True|write True|echo True|command True|echo2 True|disconnected False|gpio 5"), a)
-        Testing.Assert.IsTrue(a.Contains("loopback:echo,gpio:gpiosim"), a)
-        Testing.Assert.IsFalse(a.Contains("gpio:gpiosim,gpio:gpiosim"), "spark's own GPIO driver is not passed on: " + a)
+        Testing.Assert.IsTrue(a.Contains("loopback:echo,gpio:sim"), a)
+        Testing.Assert.IsFalse(a.Contains("gpio:sim,gpio:sim"), "spark's own GPIO driver is not passed on: " + a)
         Testing.Assert.AreEqual(1, host.ConnectionsSoFar)
         var b = DevRun.Vm(d, undefined, file, without)
         Testing.Assert.AreEqual(a, b, "the VM without the host")
         // the default device is one of the program's own drivers (not one of spark's): the same with the host (handle 0) and without
-        d.DefaultIdentifier = "gpio:gpiosim"
+        d.DefaultIdentifier = "gpio:sim"
         d.RemoveDriver("gpio")
         without["FIRE_DEFAULT_DEVICE"] = d.DefaultIdentifier
         var c = DevRun.Vm(d, host, file, withHost)
-        Testing.Assert.IsTrue(c.Contains("default gpio:gpiosim True|found gpio:gpiosim|gpio 5"), c)
+        Testing.Assert.IsTrue(c.Contains("default gpio:sim True|found gpio:sim|gpio 5"), c)
         Testing.Assert.AreEqual(c, DevRun.Vm(d, undefined, file, without), "the VM without the host, a default of the program's own drivers")
         // native: the program built by forge, run without the host and with FIRE_DEVICE_HOST (a native program has no host: the same)
         d.DefaultIdentifier = "loopback:echo"

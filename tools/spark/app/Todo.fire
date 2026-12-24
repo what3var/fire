@@ -10,14 +10,14 @@ namespace SparkApp {
         // "group" or "task"
         public string Kind = "task"
         // the line of the task in todo.md (-1: a heading)
-        public int Line = -1
+        public defined int Line = -1
         public string Text = ""
         public Spark.Services.TodoState State = Spark.Services.TodoState.Open
-        public int Depth = 0
+        public defined int Depth = 0
         // a heading: "done/all"
         public string Count = ""
 
-        construct(string kind = "task", int line = -1, string text = "", Spark.Services.TodoState state = Spark.Services.TodoState.Open, int depth = 0) {
+        construct(string kind = "task", defined int line = -1, string text = "", Spark.Services.TodoState state = Spark.Services.TodoState.Open, defined int depth = 0) {
             this.Kind = kind
             this.Line = line
             this.Text = text
@@ -33,17 +33,17 @@ namespace SparkApp {
     class TodoView : UI.ListBox {
         public List<TodoRow> Entries
         // a click on the box of a task: its line
-        public lambda<int> OnMark
+        public undefined lambda<int> OnMark
         // the keys of the chosen task: F2 edits it, Space moves it on, Delete deletes it
-        public lambda OnEditKey
-        public lambda OnNextKey
-        public lambda OnDeleteKey
+        public undefined lambda OnEditKey
+        public undefined lambda OnNextKey
+        public undefined lambda OnDeleteKey
         // the text field of the task that is edited in place (undefined: none), the line of the task and its text when the edit began (the file may change meanwhile)
         public UI.TextBox Editor
         public defined int EditLine = -1
         public string EditOld = ""
         // the edit ends with Enter or with the focus leaving the field (`line`, the text it had, the new text, `entered`: it was Enter); Escape ends it without a call
-        public lambda<int, string, string, bool> OnEdited
+        public undefined lambda<int, string, string, bool> OnEdited
 
         construct() : base(0, 0, -1, -1) {
             this.Entries = new List<TodoRow>(Owns.Values)
@@ -59,7 +59,7 @@ namespace SparkApp {
 
         // The rows: `rows` belong to the list from now on; the texts of the ListBox are their texts.
         public undefined SetEntries(List<TodoRow> rows) {
-            var texts = new List()
+            var texts = new List<any>()
             foreach (r in rows) { texts.Add(r.Text) }
             this.Entries = new List<TodoRow>(Owns.Values)
             foreach (r in rows) { this.Entries.Add(take r) }
@@ -766,7 +766,7 @@ namespace SparkApp {
         }
 
         // The box of a task was clicked: the task is chosen and moves on.
-        public undefined MarkClicked(int line) {
+        public undefined MarkClicked(defined int line) {
             var item = this.List.ItemAt(line)
             if (item == undefined) { return }
             this.SelectedLine = line
@@ -821,7 +821,7 @@ namespace SparkApp {
         // The field over a task ended: the new text replaces the one of that line (the task is found by its line and its old text: when the file changed
         // meanwhile, the change is refused and the list read anew). An empty text or the same one changes nothing. Enter in the last task of its group goes on
         // to the box for a new one.
-        undefined Edited(int line, string old, string text, bool entered) {
+        undefined Edited(defined int line, string old, string text, bool entered) {
             var changed = text.Trim()
             if (changed != "" && changed != old) {
                 this.SelectedLine = line

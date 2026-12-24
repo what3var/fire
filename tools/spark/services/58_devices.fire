@@ -1,5 +1,5 @@
-// The devices of spark (ROADMAP_IDE "Stand F5: Geräte"; docs/tools/spark.md "Devices"): a port of src/fire.Device.Manager (DeviceManager, the loopback
-// device, PacketRecord/PacketLog, TerminalLog) and of src/fire.Editor/Debugging/EditorDeviceService.cs. The devices are those of the package devices
+// The devices of spark (ROADMAP_IDE "Stand F5: Geräte"; docs/tools/spark.md "Devices"): a port of the former src/fire.Device.Manager (DeviceManager, the loopback
+// device, PacketRecord/PacketLog, TerminalLog) and of the former src/fire.Editor/Debugging/EditorDeviceService.cs. The devices are those of the package devices
 // (`Device`, `Driver`: the serial ports of this machine through `SerialDriver`, the simulated echo device `loopback:echo` of LoopbackDriver, any other
 // driver added with AddDriver); DeviceService is the device manager of spark - shared by spark and the programs it runs (DeviceHostServer), its packet
 // trace sees all traffic, whoever sends. Everything runs on the thread that pumps it (the window's): received data is read in Pump.
@@ -40,7 +40,7 @@ namespace Spark.Services {
         construct() { this.Packets = new List<PacketRecord>(Owns.Values) }
     }
 
-    /// The file format of the packet logs (`.fplog`, src/fire.Device.Manager PacketLog): a text file, `# fire-packetlog 1`, then one line per packet with
+    /// The file format of the packet logs (`.fplog`, the former src/fire.Device.Manager PacketLog): a text file, `# fire-packetlog 1`, then one line per packet with
     /// tabs - the time (ISO 8601, UTC), the direction (`H2D`/`D2H`), the device, the bytes in hex ("48 65 6C"). Lines with `#` and empty lines are skipped.
     class PacketLog {
         public static string Header() { return "# fire-packetlog 1" }
@@ -162,7 +162,7 @@ namespace Spark.Services {
         }
     }
 
-    /// What a device terminal shows (src/fire.Device.Manager TerminalLog): the bytes from and to the device in blocks of one direction, as text (ASCII) or
+    /// What a device terminal shows (the former src/fire.Device.Manager TerminalLog): the bytes from and to the device in blocks of one direction, as text (ASCII) or
     /// as a hex dump (16 bytes per line, then the characters). Keeps at most Limit bytes (the oldest blocks go).
     class TerminalLog {
         public List<TerminalBlock> Blocks
@@ -321,7 +321,7 @@ namespace Spark.Services {
         }
     }
 
-    /// The simulated device `loopback:echo` (src/fire.Device.Manager LoopbackDevice): what is written comes back, 5 ms later and in order - as with real
+    /// The simulated device `loopback:echo` (the former src/fire.Device.Manager LoopbackDevice): what is written comes back, 5 ms later and in order - as with real
     /// hardware, not in the call that wrote it. Writing needs a connection.
     class LoopbackDevice : Device {
         bool connected = false
@@ -367,6 +367,27 @@ namespace Spark.Services {
         }
     }
 
+    /// A device of a program spark runs that spark has no device for (DeviceService.Report): it stands in the device list while the program reports - what
+    /// happens on it shows there and in the packet trace. It cannot be connected: it lives in the program.
+    class ReportedDevice : Device {
+        construct(Driver driver, string name) : base(driver, name) { }
+        public override bool Connected() { return false }
+        public override bool Shared() { return true }
+        public override defined int Availability() { return 2 }
+        public override defined int TestAvailability() { return 2 }
+        public override string Description() { return "" }
+        public override bool Connect() { return false }
+        public override undefined Disconnect() { }
+        public override any Read() { return undefined }
+        public override bool Write(any data) { return false }
+    }
+
+    /// The driver of the ReportedDevices of one driver name of a program (`gpio`), while spark has no driver of that name itself.
+    class ReportedDriver : Driver {
+        construct(string name) : base(name) { }
+        public override undefined Refresh(bool fastScan = true) { }
+    }
+
     /// A device whose pins are not 0..n-1 (a GPIO port with gaps): the device list shows the levels of these pins (bit n of Read() = pin n).
     interface IPinDevice {
         List<int> Pins()
@@ -379,12 +400,14 @@ namespace Spark.Services {
         public string DriverName = ""
         /// the device (it belongs to its driver)
         public Device Device
-        /// a simulated device (the loopback device, `gpiosim`, `usb:sim`, ...): the device list gives it a second line with its state
+        /// a simulated device (the loopback device, `gpio:sim`, `usb:sim`, ...): the device list gives it a second line with its state
         public bool Simulated = false
         /// a GPIO port: Read() gives the levels as an int
         public bool Gpio = false
         /// the levels last read of a GPIO port (-1: not read yet)
         public defined int Levels = -1
+        /// the duties of the lines of a GPIO port that have software PWM, as the program reported them: ` 17=25% 18=7.5%` ("" - there is none; DutyOf)
+        public string Duties = ""
         /// the last message (sent or received; HasMessage false: none yet)
         public bool HasMessage = false
         public bool LastSent = false
@@ -395,6 +418,9 @@ namespace Spark.Services {
         public defined int ReadAt = 0
         /// spark connected it (the panel, the terminal, a program through the device host): a real device is read only then
         public bool Opened = false
+        /// a program spark runs reports what happens on its own device of this identifier (DeviceService.Report: the simulated GPIO chip of the program at
+        /// `gpio:sim`): the state is the program's until it ends - spark does not read its own device of that name meanwhile
+        public bool Reported = false
 
         construct(defined int handle, string identifier, string driver, Device device) {
             this.Handle = handle
@@ -421,7 +447,16 @@ namespace Spark.Services {
         }
 
         /// Whether Pump reads it: a simulated device, a real one only while spark has it connected (no polling of hardware that is not connected).
-        public bool Polled { get { return this.Simulated || this.Opened } }
+        public bool Polled { get { return (this.Simulated || this.Opened) && !this.Reported } }
+
+        /// The duty of the pin `pin` in the text `duties` (Duties): "25%", "" when the pin has no PWM.
+        public static string DutyOf(string duties, defined int pin) {
+            if (duties == "") { return "" }
+            foreach (part in duties.Split(" ")) {
+                if (part.StartsWith(pin + "=")) { return part.Substring(("" + pin).Length + 1) }
+            }
+            return ""
+        }
 
         /// The pins of a GPIO port: IPinDevice.Pins(), else 0..Lines-1 (Gpio.Port), else 0..31.
         public List<int> Pins() {
@@ -473,7 +508,7 @@ namespace Spark.Services {
         }
     }
 
-    /// The device manager of spark (src/fire.Editor EditorDeviceService + src/fire.Device.Manager DeviceManager): the drivers (the serial ports of the
+    /// The device manager of spark (the former src/fire.Editor EditorDeviceService + the former src/fire.Device.Manager DeviceManager): the drivers (the serial ports of the
     /// machine, the loopback device when it is shown, any other added with AddDriver), their devices with handles, the default device, the packet trace.
     /// It is SHARED: spark and every program it runs use the same devices (an open connection stays open after a run), and its packet trace sees the
     /// traffic of all of them. Pump reads what the connected devices received.
@@ -497,13 +532,15 @@ namespace Spark.Services {
         // the device drivers of the installed packages (Reload Package Drivers): the agent and the names of its drivers in this service
         PackageDriverAgent agent = undefined
         List<string> agentDrivers
+        // the drivers that stand in for a program's own (ReportedDriver), by name
+        List<string> reportedDrivers
         List<int> subscriberIds
-        List<lambda<PacketRecord>> subscribers
+        List<any lambda<PacketRecord>> subscribers
         defined int nextSubscriber = 1
         /// grows with every change the device list shows (devices, states, the default, a message): the panel redraws when it changed
         public defined int Version = 0
         /// the settings changed (the default device, the loopback device): the owner saves them (`default`, `loopback`)
-        public lambda OnSettings
+        public undefined lambda OnSettings
         /// how often the GPIO ports are read at most (ms)
         public defined int GpioEvery = 100
         /// the packets captured so far (the tests)
@@ -513,16 +550,17 @@ namespace Spark.Services {
         /// why the package drivers did not load ("" none)
         public string PackageDriverProblem = ""
         /// the package drivers are loaded (or failed, or there are none): PackageDriverState says which
-        public lambda OnPackageDrivers
+        public undefined lambda OnPackageDrivers
         /// a line of the driver agent that is not part of its protocol (a print of a driver)
-        public lambda<string> OnDriverMessage
+        public undefined lambda<string> OnDriverMessage
 
         construct() {
             this.drivers = new List<Driver>(Owns.Values)
             this.slots = new List<DeviceSlot>(Owns.Values)
             this.subscriberIds = new List<int>()
-            this.subscribers = new List<lambda<PacketRecord>>(Owns.Values)
+            this.subscribers = new List<any lambda<PacketRecord>>(Owns.Values)
             this.agentDrivers = new List<string>()
+            this.reportedDrivers = new List<string>()
         }
 
         /// A service with the serial ports of this machine (SerialDriver of the package devices).
@@ -803,7 +841,7 @@ namespace Spark.Services {
         // ---- the packet trace ----
 
         /// `handler` gets every packet from now on (sent and received, of every device); the id ends it (Unsubscribe).
-        public defined int Subscribe(lambda<PacketRecord> handler) {
+        public defined int Subscribe(any lambda<PacketRecord> handler) {
             var id = this.nextSubscriber
             this.nextSubscriber = this.nextSubscriber + 1
             this.subscriberIds.Add(id)
@@ -819,8 +857,12 @@ namespace Spark.Services {
         }
 
         undefined Capture(DeviceSlot s, bool sent, any data) {
-            var p = new PacketRecord(s.Identifier, sent, data)
             s.Remember(sent, data)
+            this.Tell(new PacketRecord(s.Identifier, sent, data))
+        }
+
+        // A packet for the packet trace and the subscribers.
+        undefined Tell(PacketRecord p) {
             this.Captured = this.Captured + 1
             this.Changed()
             var n = this.subscribers.Count
@@ -830,9 +872,86 @@ namespace Spark.Services {
             }
         }
 
+        // ---- the devices of a program's own drivers (the device host: DeviceHost.Report of the package devices) ----
+
+        /// The levels of a GPIO port as a packet says them (`#5`; with software PWM the duties of its lines follow: `#5 2=25%`): -1 when the data is not that.
+        public static defined int LevelsOf(any data) {
+            if (data == undefined || data.length < 2 || (data[0] & 255) != 35) { return -1 }
+            var v = 0
+            for (var i = 1; i < data.length; i = i + 1) {
+                var c = data[i] & 255
+                if (c == 32 && i > 1) { return v }
+                if (i > 19) { return -1 }
+                if (c < 48 || c > 57) { return -1 }
+                v = v * 10 + (c - 48)
+            }
+            return v
+        }
+
+        /// A program spark runs says what happened on a device of its own drivers (`gpio:sim`: the simulated GPIO chip lives in the program, not in
+        /// spark): the packet trace gets it, and the device list shows it at the device of that identifier - spark's own (the port `sim` of the
+        /// package drivers; it is not read while the program reports) or, when spark has none, one that stands in for the program's until it ends.
+        /// The levels of a GPIO port come as the text `#levels` (bit n = line n), after them the duties of the lines with PWM.
+        public undefined Report(string identifier, bool sent, any data) {
+            if (identifier == undefined || identifier == "" || data == undefined) { return }
+            var s = this.Find(identifier)
+            if (s == undefined) { s = this.StandIn(identifier) }
+            if (s == undefined) {
+                this.Tell(new PacketRecord(identifier, sent, data))
+                return
+            }
+            s.Reported = true
+            var levels = DeviceService.LevelsOf(data)
+            if (levels >= 0 && (s.Gpio || s.DriverName == "gpio")) {
+                s.Gpio = true
+                s.Levels = levels
+                var text = IO.Utf8.GetString(data)
+                var blank = text.IndexOf(" ")
+                s.Duties = blank < 0 ? "" : text.Substring(blank)
+            }
+            this.Capture(s, sent, data)
+        }
+
+        // A device that stands in for the program's `identifier` (undefined: spark has a driver of that name itself, which does not know the device).
+        DeviceSlot StandIn(string identifier) {
+            var colon = identifier.IndexOf(":")
+            if (colon <= 0 || colon == identifier.Length - 1) { return undefined }
+            var driverName = identifier.Substring(0, colon)
+            var name = identifier.Substring(colon + 1)
+            if (!this.reportedDrivers.Contains(driverName)) {
+                if (!this.AddDriver(new ReportedDriver(driverName))) { return undefined }
+                this.reportedDrivers.Add(driverName)
+            }
+            foreach (driver in this.drivers) {
+                if (driver.Name() != driverName) { continue }
+                driver.Add(new ReportedDevice(driver, name))
+                Device dev = driver.Find(name)
+                this.slots.Add(new DeviceSlot(this.counter, identifier, driverName, dev))
+                this.counter = this.counter + 1
+                return this.slots[this.slots.Count - 1]
+            }
+            return undefined
+        }
+
+        /// The program that reported ended: the devices that stood in for its own go, spark's own are read again (their state is theirs again).
+        public undefined EndReports() {
+            foreach (s in this.slots) {
+                if (!s.Reported) { continue }
+                s.Reported = false
+                s.ReadAt = 0
+                if (s.Gpio) {
+                    s.Levels = -1
+                    s.Duties = ""
+                }
+            }
+            foreach (name in this.reportedDrivers) { this.RemoveDriver(name) }
+            this.reportedDrivers.Clear()
+            this.Changed()
+        }
+
         /// Reads what the device received (the packet trace and the subscribers get it). true when something came.
         public bool Collect(DeviceSlot s) {
-            if (s == undefined || s.NoRead) { return false }
+            if (s == undefined || s.NoRead || s.Reported) { return false }
             var busy = false
             try {
                 if (!s.Device.Connected()) { return false }
@@ -920,6 +1039,11 @@ namespace Spark.Services {
                 return
             }
             foreach (name in a.DriverNames()) {
+                // (a driver that stood in for a program's own makes room for the real one)
+                if (this.reportedDrivers.Contains(name)) {
+                    this.RemoveDriver(name)
+                    this.reportedDrivers.Remove(name)
+                }
                 if (this.AddDriver(new AgentDriver(a, name))) { this.agentDrivers.Add(name) }
             }
             this.PackageDriverState = "ready"

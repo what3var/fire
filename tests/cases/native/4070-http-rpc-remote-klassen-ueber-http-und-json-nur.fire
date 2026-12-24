@@ -20,10 +20,10 @@ class Calc {
 [Remote]
 [Lifetime "session"]
 class Cart {
-    List items
-    construct() { this.items = new List() }
+    generic List items
+    construct() { this.items = new List<any>() }
     [Remote] public int Put(string name) { this.items.Add(name); return this.items.Count }
-    [Remote] public List Items() { return this.items }
+    [Remote] public generic List Items() { return this.items }
 }
 [Remote]
 [Lifetime "single"]
@@ -44,7 +44,7 @@ namespace Admin {
     class Basket { [Remote] public string Who() { return "admin" } }
 }
 var clock = new Clock()
-var services = new List()
+var services = new List<any>()
 services.Add(clock)
 var server = new Http.AppServer("127.0.0.1", 0)
 server.PushTo(new Http.Sessions()).PushTo(new Http.Rpc("/rpc", take services))

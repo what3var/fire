@@ -1,0 +1,195 @@
+#import "testing"
+#import "ui"
+#import "io"
+
+// The New Project dialog and the areas of the settings (the owner, 22.12.2026): rows with a title and a description, the folder `<home>/spark/<name>`
+// that follows the name, the categories of the settings as fixed headings over their areas.
+class DialogDesignTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Slashes(string path) { return path.Replace("\\", "/") }
+
+    [Test "New Project: every template and every kind has two lines (title and description); the folder is <home>/spark/<name> and follows the name until the user writes one; a solution gets its folder with the project in a sub-folder; with an open solution New Project adds the project to it in a sub-folder; a project alone is made in its own folder"]
+    undefined NewProject() {
+        var w = SparkShots.Make("design-new")
+        SparkShots.BeginFull(w)
+        var home = IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark")
+        Testing.Assert.AreEqual(home, SparkApp.TemplateDialog.DefaultRoot())
+        SparkApp.TemplateDialog.RootOverride = "/home/me/spark"
+        w.Explorer.NewProject(true)
+        SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
+        Testing.Assert.IsTrue(d.Ids.Count >= 4)
+        Testing.Assert.AreEqual(d.Ids.Count, d.List.Titles.Count)
+        for (var i = 0; i < d.List.Titles.Count; i = i + 1) {
+            Testing.Assert.IsTrue(d.List.Titles[i] != "" && d.List.Descriptions[i] != "", "" + i + " " + d.List.Titles[i])
+        }
+        Testing.Assert.AreEqual("solution,alone", ",".Join(d.Kinds))
+        Testing.Assert.AreEqual("New solution|Project without a solution", "|".Join(d.KindList.Titles))
+        foreach (text in d.KindList.Descriptions) { Testing.Assert.IsTrue(text != "") }
+        Testing.Assert.AreEqual("solution", d.Kind)
+        // the folder follows the name
+        d.List.SelectedIndex = d.Ids.IndexOf("Project/Terminal")
+        d.Chosen()
+        var name = d.NameBox.Text
+        Testing.Assert.IsTrue(name != "")
+        Testing.Assert.AreEqual("/home/me/spark/" + name, DialogDesignTests.Slashes(d.Folder.Text))
+        d.NameBox.Text = "Rocket"
+        d.Follow()
+        Testing.Assert.AreEqual("/home/me/spark/Rocket", DialogDesignTests.Slashes(d.Folder.Text))
+        Testing.Assert.IsTrue(DialogDesignTests.Slashes(d.Creates.Text).Contains("/home/me/spark/Rocket/Rocket.firesln"), d.Creates.Text)
+        Testing.Assert.IsTrue(DialogDesignTests.Slashes(d.Creates.Text).Contains("/home/me/spark/Rocket/Rocket/Rocket.fireproj"), d.Creates.Text)
+        Testing.Assert.IsFalse(d.FolderTouched)
+        // (the whole description of the chosen template is below the list; a project template shows no empty extension)
+        Testing.Assert.AreEqual("Terminal", d.List.Titles[d.Ids.IndexOf("Project/Terminal")])
+        Testing.Assert.AreEqual(d.List.Descriptions[d.Ids.IndexOf("Project/Terminal")], d.About.Text)
+        SparkShots.Check(w, "new-project")
+        // Browse...: the folder the new one is made in - the name is added and still followed; a folder that has the name already is the location itself
+        w.Answer = "/home/me/other"
+        d.BrowseButton.OnClick()
+        Testing.Assert.AreEqual("/home/me/other/Rocket", DialogDesignTests.Slashes(d.Folder.Text))
+        d.NameBox.Text = "Rocket2"
+        d.Follow()
+        Testing.Assert.AreEqual("/home/me/other/Rocket2", DialogDesignTests.Slashes(d.Folder.Text))
+        w.Answer = "/home/me/made/Rocket2"
+        d.BrowseButton.OnClick()
+        Testing.Assert.AreEqual("/home/me/made/Rocket2", DialogDesignTests.Slashes(d.Folder.Text))
+        Testing.Assert.IsTrue(d.FolderTouched)
+        w.Answer = "/home/me/spark"
+        d.BrowseButton.OnClick()
+        w.Answer = undefined
+        Testing.Assert.IsFalse(d.FolderTouched)
+        d.NameBox.Text = "Rocket"
+        d.Follow()
+        // a project alone: its own folder, nothing above it
+        d.SetKind("alone")
+        Testing.Assert.AreEqual("/home/me/spark/Rocket", DialogDesignTests.Slashes(d.Folder.Text))
+        Testing.Assert.IsFalse(d.Creates.Text.Contains(".firesln"))
+        Testing.Assert.IsTrue(DialogDesignTests.Slashes(d.Creates.Text).Contains("/home/me/spark/Rocket/Rocket.fireproj"), d.Creates.Text)
+        d.SetKind("solution")
+        // the user writes a folder: it stays when the name changes
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-design-new")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        d.Folder.Text = IO.Path.Combine(dir, "work")
+        d.FolderEdited()
+        Testing.Assert.IsTrue(d.FolderTouched)
+        d.NameBox.Text = "Lander"
+        d.Follow()
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "work"), d.Folder.Text)
+        // (an emptied folder follows the name again)
+        d.Folder.Text = ""
+        d.FolderEdited()
+        Testing.Assert.AreEqual("/home/me/spark/Lander", DialogDesignTests.Slashes(d.Folder.Text))
+        d.Folder.Text = IO.Path.Combine(dir, "work")
+        d.FolderEdited()
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.Problem.Text)
+        var sln = IO.Path.Combine(dir, "work", "Lander.firesln")
+        Testing.Assert.IsTrue(IO.File.Exists(sln), sln)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "work", "Lander", "Lander.fireproj")))
+        Testing.Assert.AreEqual(DialogDesignTests.Slashes(sln), DialogDesignTests.Slashes(w.Explorer.Workspace))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.SolutionPath != undefined && !this.Services.Plans.IsBusy }, 60000), "the plan")
+        // New Project with the solution open: it is added to the solution, in a sub-folder of it
+        w.Explorer.NewProject(false)
+        SparkApp.TemplateDialog e = w.OpenDialog!SparkApp.TemplateDialog
+        Testing.Assert.AreEqual("solution,add,alone", ",".Join(e.Kinds))
+        Testing.Assert.AreEqual("Add to the solution Lander", e.KindList.Titles[1])
+        Testing.Assert.AreEqual("add", e.Kind)
+        e.List.SelectedIndex = e.Ids.IndexOf("Project/Library")
+        e.Chosen()
+        e.NameBox.Text = "Engine"
+        e.Follow()
+        Testing.Assert.AreEqual(DialogDesignTests.Slashes(IO.Path.Combine(dir, "work")), DialogDesignTests.Slashes(e.Folder.Text))
+        Testing.Assert.IsTrue(e.Folder.ReadOnly)
+        Testing.Assert.IsFalse(e.BrowseButton.Enabled, "the place is fixed")
+        e.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, e.Problem.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "work", "Engine", "Engine.fireproj")))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(sln).Contains("Engine/Engine.fireproj"), IO.File.ReadAllText(sln))
+        Testing.Assert.AreEqual(DialogDesignTests.Slashes(sln), DialogDesignTests.Slashes(w.Explorer.Workspace))
+        // New Solution with a solution open proposes a new one; alone: the project in the folder with its name
+        w.Explorer.NewProject(true)
+        SparkApp.TemplateDialog f = w.OpenDialog!SparkApp.TemplateDialog
+        Testing.Assert.AreEqual("solution", f.Kind)
+        f.SetKind("alone")
+        Testing.Assert.IsFalse(f.Folder.ReadOnly)
+        Testing.Assert.IsTrue(f.BrowseButton.Enabled)
+        f.List.SelectedIndex = f.Ids.IndexOf("Project/Terminal")
+        f.Chosen()
+        f.NameBox.Text = "Solo"
+        f.Follow()
+        Testing.Assert.AreEqual("/home/me/spark/Solo", DialogDesignTests.Slashes(f.Folder.Text))
+        f.Folder.Text = IO.Path.Combine(dir, "Solo")
+        f.FolderEdited()
+        f.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, f.Problem.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Solo", "Solo.fireproj")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "Solo.firesln")))
+        SparkApp.TemplateDialog.RootOverride = undefined
+        w.Services.Shutdown()
+    }
+
+    [Test "New File: the templates have two lines, too"]
+    undefined NewFile() {
+        var sln = Fixture.Solution("design-file")
+        var w = Fixture.Opened("design-file", sln)
+        w.Explorer.NewFile()
+        SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
+        Testing.Assert.IsTrue(d.Folder == undefined && d.KindList == undefined)
+        var at = d.Ids.IndexOf("Code/Script")
+        Testing.Assert.AreEqual("Script  (.fire)", d.List.Titles[at])
+        Testing.Assert.AreEqual("An empty script file (.fire).", d.List.Descriptions[at])
+        SparkShots.Check(w, "new-file")
+        d.Press("cancel")
+        w.Services.Shutdown()
+    }
+
+    [Test "the settings: the categories are headings that cannot be chosen, below each its areas, set in; one area of all is chosen and shows its page; a page of an extension named Category/Area stands under that category, another one under Extensions"]
+    undefined SettingsAreas() {
+        var w = SparkShots.Make("design-settings")
+        SparkShots.BeginFull(w)
+        w.Options(w)
+        SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
+        var areas = d.Areas
+        Testing.Assert.AreEqual(d.PageCount, areas.Count)
+        Testing.Assert.IsTrue(areas.Categories.Count >= 2)
+        Testing.Assert.AreEqual("Application", areas.Categories[0])
+        Testing.Assert.AreEqual("Tools", areas.Categories[1])
+        Testing.Assert.AreEqual("General,Editor,Boards,AI Tools", areas.Titles[0] + "," + areas.Titles[1] + "," + areas.Titles[2] + "," + areas.Titles[3])
+        Testing.Assert.AreEqual("Application,Application,Tools,Tools", areas.CategoryOf(0) + "," + areas.CategoryOf(1) + "," + areas.CategoryOf(2) + "," + areas.CategoryOf(3))
+        // a heading is a caption: nothing to click or to reach with the keys; the areas are set in below it
+        Testing.Assert.AreEqual(areas.Categories.Count, areas.Headings.Count)
+        Testing.Assert.AreEqual("APPLICATION", areas.Headings[0].Text)
+        foreach (h in areas.Headings) { Testing.Assert.IsFalse(h.Focusable()) }
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(areas.Lists[0].Ax > areas.Headings[0].Ax, "set in")
+        // the first area is chosen; choosing one of another category takes the choice from the first list
+        Testing.Assert.AreEqual(0, areas.SelectedIndex)
+        Testing.Assert.AreEqual(0, areas.Lists[0].SelectedIndex)
+        Testing.Assert.AreEqual(-1, areas.Lists[1].SelectedIndex)
+        Testing.Assert.IsTrue(d.Pages[0].View.Visible)
+        var list = areas.Lists[1]
+        w.UIRoot.MouseDown(1, list.Ax + 30, list.Ay + SparkApp.SectionList.RowHeight() + 8)
+        w.UIRoot.MouseUp(1, list.Ax + 30, list.Ay + SparkApp.SectionList.RowHeight() + 8)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(3, areas.SelectedIndex)
+        Testing.Assert.AreEqual(-1, areas.Lists[0].SelectedIndex)
+        Testing.Assert.AreEqual(1, areas.Lists[1].SelectedIndex)
+        Testing.Assert.IsTrue(d.Pages[3].View.Visible)
+        Testing.Assert.IsFalse(d.Pages[0].View.Visible)
+        Testing.Assert.AreEqual(3, d.PageNamed("AI Tools"))
+        // a click on a heading chooses nothing
+        var h0 = areas.Headings[1]
+        w.UIRoot.MouseDown(1, h0.Ax + 10, h0.Ay + 4)
+        w.UIRoot.MouseUp(1, h0.Ax + 10, h0.Ay + 4)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(3, areas.SelectedIndex)
+        // the font size is on the page Editor
+        d.ShowPage(1)
+        Testing.Assert.AreEqual(1, areas.Lists[0].SelectedIndex)
+        Testing.Assert.AreEqual(-1, areas.Lists[1].SelectedIndex)
+        SparkShots.Check(w, "settings-areas")
+        d.Press("cancel")
+        w.Services.Shutdown()
+    }
+}

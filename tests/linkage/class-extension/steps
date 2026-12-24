@@ -1,0 +1,11 @@
+title: Linkage static and shared with `class extends IEnumerable<T>` of a library (linq) in the classes of the program and of another library (Data.Reader), and `class extends Data.Reader` of the program - a private ToString of a library class in the table of the program
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+forge build seq.fire --engine native --toolchain gcc --quick --linkage static -o $OUT/seq
+lacks "undefined reference"
+run $OUT/seq
+expect seq.expected
+sh mkdir -p $OUT/shared
+forge build seq.fire --engine native --toolchain gcc --quick --linkage shared -o $OUT/shared/seq
+run $OUT/shared/seq
+expect seq.expected

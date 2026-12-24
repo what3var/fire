@@ -333,7 +333,7 @@ namespace Data {
         }
 
         // (the values of a list as an array - the parameters of a statement; bytes are copied: the field keeps its own)
-        public static any ArrayOf(List values) {
+        public static any ArrayOf(generic List values) {
             any a = new any[values.Count]
             for (var i = 0; i < values.Count; i++) {
                 any v = values[i]
@@ -443,7 +443,7 @@ namespace Data {
             this.Fill(all, Type.Of<T>().Name, sql, args)
             return all
         }
-        public T QueryOne<T>(string sql, any args = undefined) { return this.QueryOne(Type.Of<T>().Name, sql, args) }
+        public undefined T QueryOne<T>(string sql, any args = undefined) { return this.QueryOne(Type.Of<T>().Name, sql, args) }
 
         // The first row as an object of `typeName` (undefined: no row).
         public any QueryOne(string typeName, string sql, any args = undefined) {
@@ -479,7 +479,7 @@ namespace Data {
             this.Check()
             var map = this.Map(typeName)
             var d = this.driver.Dialect()
-            List have = new List()
+            List<any> have = new List<any>()
             foreach (row in this.Rows(d.ColumnsQuery(), [map.Table])) { have.Add(("" + row.Get(0)).ToLower()) }
             if (map.View != undefined) {
                 // (a view: made when it is not there - its query names the tables, which Ensure made before)
@@ -545,7 +545,7 @@ namespace Data {
             var d = this.driver.Dialect()
             var names = ""
             var marks = ""
-            var args = new List()
+            var args = new List<any>()
             for (var i = 0; i < map.Columns.Count; i++) {
                 Data.ColumnMap c = map.Columns[i]
                 any v = Reflect.Get(obj, c.Field)
@@ -574,7 +574,7 @@ namespace Data {
             map.NeedKey()
             var d = this.driver.Dialect()
             var sets = ""
-            var args = new List()
+            var args = new List<any>()
             for (var i = 0; i < map.Columns.Count; i++) {
                 Data.ColumnMap c = map.Columns[i]
                 if (c.Key) { continue }
@@ -641,7 +641,7 @@ namespace Data {
 
         // A unit of work on this connection (docs/data/README.md "Sessions"): what it loads or gets it keeps (one object per row), Save writes the changes.
         public Data.Session Session() { return new Data.Session(this) }
-        public T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
+        public undefined T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
         public List<T> All<T>() {
             var all = new List<T>()
             string typeName = Type.Of<T>().Name
@@ -701,7 +701,7 @@ namespace Data {
 
         // Runs `work` in a transaction: Commit at its end, Rollback when it throws (the exception goes on). `work` gets the connection:
         // `db.Transaction(t => { t.Execute(...) })`.
-        public undefined Transaction(lambda<Data.Connection> work) {
+        public undefined Transaction(any lambda<Data.Connection> work) {
             this.Begin()
             try {
                 work(this)
@@ -726,7 +726,7 @@ namespace Data {
     actor PoolHome {
         List<Data.Connection> idle            // Data.Connection
         List<Completion> waiters         // Completion
-        List waiterIds       // the number of each waiter (its Take finds its own)
+        List<any> waiterIds       // the number of each waiter (its Take finds its own)
         int open             // connections out there and idle
         int max
         public bool Stopped
@@ -734,7 +734,7 @@ namespace Data {
         construct(int max) {
             this.idle = new List<Data.Connection>()
             this.waiters = new List<Completion>()
-            this.waiterIds = new List()
+            this.waiterIds = new List<any>()
             this.lastWaiter = 0
             this.open = 0
             this.max = max
@@ -772,7 +772,7 @@ namespace Data {
             return false
         }
 
-        static undefined Unregister(List waiters, List ids, int id) {
+        static undefined Unregister(generic List waiters, generic List ids, int id) {
             int at = ids.IndexOf(id)
             if (at < 0) { return }
             waiters.RemoveAt(at)
@@ -801,7 +801,7 @@ namespace Data {
         }
 
         // (every waiter looks again - one that gave up meanwhile is not woken in vain for the others)
-        static undefined Wake(List waiters) {
+        static undefined Wake(generic List waiters) {
             for (var i = 0; i < waiters.Count; i++) {
                 Completion w = waiters[i]!Completion
                 w.Set(true)
@@ -893,7 +893,7 @@ namespace Data {
         }
 
         // Takes a connection, runs `work` with it and gives it back - also when work throws (the exception goes on). What work returns.
-        public any Use(lambda<Data.Connection> work, float:any limit = 10s) {
+        public any Use(any lambda<Data.Connection> work, float:any limit = 10s) {
             var c = this.Take(limit)
             any result = undefined
             try { result = work(c) }
@@ -1050,8 +1050,8 @@ namespace Data {
                     if (list == undefined) { continue }
                     any owner = Reflect.Get(e.Obj, map.Key.Field)
                     var tmap = this.db.Map(r.Target)
-                    var now = new List()
-                    var nowValues = new List()
+                    var now = new List<any>()
+                    var nowValues = new List<any>()
                     for (var c = 0; c < list.Count; c++) {
                         any item = list[c]
                         any key = Reflect.Get(item, tmap.Key.Field)
@@ -1060,7 +1060,7 @@ namespace Data {
                         now.Add(text)
                         nowValues.Add(key)
                     }
-                    var before = new List()
+                    var before = new List<any>()
                     var snap = this.LinksOf(e, r.Field)
                     if (snap != undefined) { foreach (t in snap.Keys) { before.Add(t) } }
                     else if (e.State == 0) {
@@ -1126,18 +1126,18 @@ namespace Data {
             if (obj == undefined) { return undefined }
             return this.Track(take obj, typeName)
         }
-        public T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
+        public undefined T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
 
         // Loads a navigation field of objects of the session (`s.Load(p, "orders")`, also a list of them) - like Include of a query.
         public undefined Load(any objects, string field) {
             if (objects == undefined) { return }
-            if (objects is of List) {
-                List l = objects
+            if (objects is generic List) {
+                generic List l = objects
                 if (l.Count == 0) { return }
                 Data.Loader.Include(this.db, l, Type.Of(l[0]).Name, field, this)
                 return
             }
-            var one = new List()
+            var one = new List<any>()
             one.Add(objects)
             Data.Loader.Include(this.db, one, Type.Of(objects).Name, field, this)
         }
@@ -1257,7 +1257,7 @@ namespace Data {
                     }
                     any value = Reflect.Get(e.Obj, r.Field)
                     if (value == undefined) { continue }
-                    List list = Data.RelationMap.Items(r, value)
+                    generic List list = Data.RelationMap.Items(r, value)
                     for (var c = 0; c < list.Count; c++) {
                         any child = list[c]
                         if (child == undefined || this.EntryOf(child) != undefined) { continue }
@@ -1288,7 +1288,7 @@ namespace Data {
         }
 
         // (inserts an added entry: first what it points to and the parent whose list it is in - they give its foreign keys)
-        int InsertEntry(Data.SessionEntry e, List done, List inserted) {
+        int InsertEntry(Data.SessionEntry e, generic List done, generic List inserted) {
             if (done.IndexOf(e) >= 0) { return 0 }
             done.Add(e)
             int written = 0
@@ -1312,7 +1312,7 @@ namespace Data {
                     if (!r.Many || r.Target != e.TypeName) { continue }
                     any value = Reflect.Get(pe.Obj, r.Field)
                     if (value == undefined) { continue }
-                    List list = Data.RelationMap.Items(r, value)
+                    generic List list = Data.RelationMap.Items(r, value)
                     if (list.IndexOf(e.Obj) < 0) { continue }
                     if (pe.State == 1) { written = written + this.InsertEntry(pe, done, inserted) }
                     Reflect.Set(e.Obj, r.Foreign, Reflect.Get(pe.Obj, pmap.Key.Field))
@@ -1344,7 +1344,7 @@ namespace Data {
                     if (r.Many) {
                         if (map.Key == undefined) { continue }
                         any key = Reflect.Get(e.Obj, map.Key.Field)
-                        List children = Data.RelationMap.Items(r, value)
+                        generic List children = Data.RelationMap.Items(r, value)
                         for (var c = 0; c < children.Count; c++) {
                             any child = children[c]
                             if (child != undefined && Reflect.Get(child, r.Foreign) != key) { Reflect.Set(child, r.Foreign, key) }
@@ -1360,7 +1360,7 @@ namespace Data {
         }
 
         // (the positions of the columns whose values differ from the snapshot)
-        List ChangedColumns(Data.SessionEntry e) {
+        generic List ChangedColumns(Data.SessionEntry e) {
             var map = this.db.Map(e.TypeName)
             any now = Data.Session.Snapshot(e.Obj, map)
             var changed = new List<int>()
@@ -1378,7 +1378,7 @@ namespace Data {
             this.Discover()
             this.db.Begin()
             try {
-                var done = new List()
+                var done = new List<any>()
                 for (var i = 0; i < this.entries.Count; i++) {
                     Data.SessionEntry e = this.entries[i]
                     if (e.State != 1) { continue }
@@ -1394,7 +1394,7 @@ namespace Data {
                     var map = this.db.Map(e.TypeName)
                     map.NeedKey()
                     var sets = ""
-                    var args = new List()
+                    var args = new List<any>()
                     for (var k = 0; k < changed.Count; k++) {
                         int at = changed[k]
                         Data.ColumnMap c = map.Columns[at]
@@ -1434,7 +1434,7 @@ namespace Data {
                         if (jr.Join) { this.db.Execute("DELETE FROM " + d.Quote(jr.JoinTable) + " WHERE " + d.Quote(jr.ThisColumn) + " = ?", [Reflect.Get(e.Obj, map.Key.Field)]) }
                     }
                     var sql = "DELETE FROM " + d.Quote(map.Table) + " WHERE " + d.Quote(map.Key.Column) + " = ?"
-                    var args = new List()
+                    var args = new List<any>()
                     args.Add(Data.EntityMap.ToDb(Reflect.Get(e.Obj, map.Key.Field), map.Key))
                     if (map.Version != undefined) {
                         any version = Reflect.Get(e.Obj, map.Version.Field)
@@ -1488,7 +1488,7 @@ namespace Data {
         // (keys in groups: an IN with fewer parameters than every database allows)
         static int Chunk() { return 400 }
 
-        // (the empty list of a navigation field: a List<Target> as the field declares it - the raw form `new List()` would not go into a `List<Order>`;
+        // (the empty list of a navigation field: a List<Target> as the field declares it - a `new List<any>()` would not go into a `List<Order>`;
         // the class is known by its name only, so JSON makes the list)
         static any ListOf(string target) { return Json.Deserialize("[]", "List<" + target + ">") }
 
@@ -1507,7 +1507,7 @@ namespace Data {
             var target = db.Map(r.Target)
             target.NeedKey()
             var d = db.Dialect
-            var keys = new List()
+            var keys = new List<any>()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
                 if (Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, Data.Loader.ListOf(r.Target)) }
@@ -1515,10 +1515,10 @@ namespace Data {
                 if (k != undefined && keys.IndexOf(k) < 0) { keys.Add(k) }
             }
             var pairThis = new List<string>()
-            var pairOther = new List()
+            var pairOther = new List<any>()
             for (var start = 0; start < keys.Count; start = start + Data.Loader.Chunk()) {
                 var marks = ""
-                var args = new List()
+                var args = new List<any>()
                 for (var i = start; i < keys.Count && i < start + Data.Loader.Chunk(); i++) {
                     if (args.Count > 0) { marks = marks + ", " }
                     marks = marks + "?"
@@ -1529,19 +1529,19 @@ namespace Data {
                     pairOther.Add(row.Get(1))
                 }
             }
-            var others = new List()
+            var others = new List<any>()
             for (var i = 0; i < pairOther.Count; i++) { if (others.IndexOf(pairOther[i]) < 0) { others.Add(pairOther[i]) } }
-            var found = new List()
-            var foundTexts = new List()
+            var found = new List<any>()
+            var foundTexts = new List<any>()
             for (var start = 0; start < others.Count; start = start + Data.Loader.Chunk()) {
                 var marks = ""
-                var args = new List()
+                var args = new List<any>()
                 for (var i = start; i < others.Count && i < start + Data.Loader.Chunk(); i++) {
                     if (args.Count > 0) { marks = marks + ", " }
                     marks = marks + "?"
                     args.Add(others[i])
                 }
-                var loaded = new List()
+                var loaded = new List<any>()
                 db.Fill(loaded, r.Target, "SELECT * FROM " + d.Quote(target.Table) + " WHERE " + d.Quote(target.Key.Column) + " IN (" + marks + ")", Data.Connection.ArrayOf(args))
                 for (var i = 0; i < loaded.Count; i++) {
                     any t = loaded[i]
@@ -1552,7 +1552,7 @@ namespace Data {
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
                 string mine = Json.Serialize(Reflect.Get(o, map.Key.Field))
-                List list = Reflect.Get(o, r.Field)!List
+                generic List list = Reflect.Get(o, r.Field)!generic List
                 for (var p = 0; p < pairThis.Count; p++) {
                     if (pairThis[p] != mine) { continue }
                     int at = foundTexts.IndexOf(Json.Serialize(pairOther[p]))
@@ -1571,8 +1571,8 @@ namespace Data {
             var child = db.Map(r.Target)
             var fk = child.Column(r.Foreign)
             if (fk == undefined) { throw new ArgumentException("Data: " + r.Target + " has no column '" + r.Foreign + "' (the foreign key of " + map.TypeName + "." + r.Field + ").") }
-            var keys = new List()
-            var keyTexts = new List()
+            var keys = new List<any>()
+            var keyTexts = new List<any>()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
                 if (!r.Single && Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, Data.Loader.ListOf(r.Target)) }   // (the object owns its list)
@@ -1586,7 +1586,7 @@ namespace Data {
             var d = db.Dialect
             for (var start = 0; start < keys.Count; start = start + Data.Loader.Chunk()) {
                 var marks = ""
-                var args = new List()
+                var args = new List<any>()
                 for (var i = start; i < keys.Count && i < start + Data.Loader.Chunk(); i++) {
                     if (args.Count > 0) { marks = marks + ", " }
                     marks = marks + "?"
@@ -1594,7 +1594,7 @@ namespace Data {
                 }
                 var order = ""
                 if (child.Key != undefined) { order = " ORDER BY " + d.Quote(child.Key.Column) }
-                var loaded = new List()
+                var loaded = new List<any>()
                 db.Fill(loaded, r.Target, "SELECT * FROM " + d.Quote(child.Table) + " WHERE " + d.Quote(fk.Column) + " IN (" + marks + ")" + order, Data.Connection.ArrayOf(args))
                 for (var i = 0; i < loaded.Count; i++) {
                     any c = loaded[i]
@@ -1609,7 +1609,7 @@ namespace Data {
                             }
                             break
                         }
-                        List list = Reflect.Get(o, r.Field)!List
+                        generic List list = Reflect.Get(o, r.Field)!generic List
                         if (session != undefined) {
                             any tracked = session.Track(take c, r.Target)
                             if (list.IndexOf(tracked) < 0) { list.Add(tracked) }
@@ -1626,8 +1626,8 @@ namespace Data {
         static undefined One(Data.Connection db, any objects, Data.EntityMap map, Data.RelationMap r, Data.Session session) {
             var target = db.Map(r.Target)
             target.NeedKey()
-            var keys = new List()
-            var keyTexts = new List()
+            var keys = new List<any>()
+            var keyTexts = new List<any>()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
                 any k = Reflect.Get(o, r.Foreign)
@@ -1638,17 +1638,17 @@ namespace Data {
                 keys.Add(k)
             }
             var d = db.Dialect
-            var found = new List()          // the loaded (or the session's) objects
-            var foundTexts = new List()
+            var found = new List<any>()          // the loaded (or the session's) objects
+            var foundTexts = new List<any>()
             for (var start = 0; start < keys.Count; start = start + Data.Loader.Chunk()) {
                 var marks = ""
-                var args = new List()
+                var args = new List<any>()
                 for (var i = start; i < keys.Count && i < start + Data.Loader.Chunk(); i++) {
                     if (args.Count > 0) { marks = marks + ", " }
                     marks = marks + "?"
                     args.Add(Data.EntityMap.ToDb(keys[i], target.Key))
                 }
-                var loaded = new List()
+                var loaded = new List<any>()
                 db.Fill(loaded, r.Target, "SELECT * FROM " + d.Quote(target.Table) + " WHERE " + d.Quote(target.Key.Column) + " IN (" + marks + ")", Data.Connection.ArrayOf(args))
                 for (var i = 0; i < loaded.Count; i++) {
                     any t = loaded[i]
@@ -1748,7 +1748,7 @@ namespace Data {
                 this.LoadIncludes(all)
                 return all
             }
-            var loaded = new List()
+            var loaded = new List<any>()
             this.Db.Fill(loaded, this.TypeName, q.Text, q.Parameters())
             for (var i = 0; i < loaded.Count; i++) {
                 any o = loaded[i]
@@ -1764,11 +1764,11 @@ namespace Data {
         }
         // The first object (Data.DataException when there is none) / undefined when there is none.
         public T First() {
-            T one = this.FirstOrDefault()
+            undefined T one = this.FirstOrDefault()
             if (one == undefined) { throw new Data.DataException("The query has no rows (" + this.TypeName + ").") }
             return one
         }
-        public T FirstOrDefault() {
+        public undefined T FirstOrDefault() {
             int before = this.Limited
             this.Limited = 1
             var q = this.Sql("SELECT *", true)
@@ -1777,12 +1777,12 @@ namespace Data {
             if (one == undefined) { return one }
             if (this.Session != undefined) {
                 any tracked = this.Session.Track(take one, this.TypeName)
-                var single = new List()
+                var single = new List<any>()
                 single.Add(tracked)
                 this.LoadIncludes(single)
                 return tracked
             }
-            var only = new List()
+            var only = new List<any>()
             only.Add(one)
             this.LoadIncludes(only)
             return one
@@ -1811,7 +1811,7 @@ namespace Data {
         public List<R> Select<R>(R lambda expression<T> projection) {
             LambdaExpression e = projection
             var out = new List<R>()
-            List rows = undefined
+            generic List rows = undefined
             try { rows = this.SelectInDb(e) } catch (Data.NotTranslatableException x) { rows = undefined }
             if (rows != undefined) {
                 for (var i = 0; i < rows.Count; i++) { out.Add(rows[i]) }
@@ -1822,7 +1822,7 @@ namespace Data {
             return out
         }
         // (the projection in the SELECT; undefined: none - a NotTranslatableException when a part cannot run there)
-        List SelectInDb(LambdaExpression e) {
+        generic List SelectInDb(LambdaExpression e) {
             var map = this.Db.Map(this.TypeName)
             var pw = new Data.SqlWriter(map, this.Db.Dialect)
             pw.Db = this.Db
@@ -1840,7 +1840,7 @@ namespace Data {
 
         // Groups of the objects by a key (`o => o.customerId`, `o => o.status`): Select on the groups (`g => new Total(g.Key, g.Count(), g.Sum(o => o.total))`)
         // runs as GROUP BY in the database; Having and OrderBy on the groups as well.
-        public Data.Grouping<T> GroupBy(lambda expression<T> key) { return new Data.Grouping<T>(this, take key) }
+        public Data.Grouping<K, T> GroupBy<K>(K lambda expression<T> key) { return new Data.Grouping<K, T>(this, take key) }
 
         // Pairs of objects of two tables by a condition (`Join<Customer>((o, c) => o.customerId == c.id)`): Where, OrderBy and Select on both, ToList as pairs.
         public Data.Joined<T, U> Join<U>(lambda expression<T, U> condition) { return new Data.Joined<T, U>(this, take condition, Type.Of<U>().Name, false) }
@@ -1892,8 +1892,8 @@ namespace Data {
             } else { parts.Add(body) }
             return parts
         }
-        public static any Join(List a, List b) {
-            var all = new List()
+        public static any Join(generic List a, generic List b) {
+            var all = new List<any>()
             for (var i = 0; i < a.Count; i++) { all.Add(a[i]) }
             for (var i = 0; i < b.Count; i++) { all.Add(b[i]) }
             return Data.Connection.ArrayOf(all)
@@ -1908,7 +1908,7 @@ namespace Data {
             return Json.Deserialize(Data.RowMap.Value(v, kind), typeName)
         }
         // (the rows of the SELECT as values: `new X(...)` made with its constructor, else the one value)
-        public static List<any> Run(Data.Connection db, Expression body, List parts, string sql, any args, string owner) {
+        public static List<any> Run(Data.Connection db, Expression body, generic List parts, string sql, any args, string owner) {
             var out = new List<any>()
             string made = undefined
             if (body is of NewExpression) {
@@ -1927,12 +1927,12 @@ namespace Data {
         }
     }
 
-    /// <summary>A group of objects (Data.Query.GroupBy): its key and its objects - the aggregates run in the database in a Select of the groups, or here
+    /// <summary>A group of objects (Data.Query.GroupBy): its key (`K`, the type the lambda of GroupBy gives) and its objects - the aggregates run in the database in a Select of the groups, or here
     /// on the objects when the groups are read as they are.</summary>
-    class Group<T> {
-        public any Key
+    class Group<K, T> {
+        public K Key
         public List<T> Items
-        construct(any key) {
+        construct(K key) {
             this.Key = try take key
             this.Items = new List<T>()
         }
@@ -1942,7 +1942,7 @@ namespace Data {
             for (var i = 0; i < this.Items.Count; i++) { if (condition(this.Items[i])) { n++ } }
             return n
         }
-        public any Sum(lambda<T> value) {
+        public any Sum(any lambda<T> value) {
             any total = 0
             for (var i = 0; i < this.Items.Count; i++) {
                 any v = value(this.Items[i])
@@ -1950,7 +1950,7 @@ namespace Data {
             }
             return total
         }
-        any Average(lambda<T> value) {
+        any Average(any lambda<T> value) {
             float total = 0.0
             int n = 0
             for (var i = 0; i < this.Items.Count; i++) {
@@ -1960,9 +1960,9 @@ namespace Data {
             if (n == 0) { return undefined }
             return total / n
         }
-        any Min(lambda<T> value) { return this.Extreme(value, false) }
-        public any Max(lambda<T> value) { return this.Extreme(value, true) }
-        any Extreme(lambda<T> value, bool greatest) {
+        any Min(any lambda<T> value) { return this.Extreme(value, false) }
+        public any Max(any lambda<T> value) { return this.Extreme(value, true) }
+        any Extreme(any lambda<T> value, bool greatest) {
             any best = undefined
             for (var i = 0; i < this.Items.Count; i++) {
                 any v = value(this.Items[i])
@@ -1975,7 +1975,7 @@ namespace Data {
 
     /// <summary>The groups of a query (Data.Query.GroupBy): Having and OrderBy on the groups, Select of what each group gives (GROUP BY in the database),
     /// or ToList: the groups with their objects.</summary>
-    class Grouping<T> {
+    class Grouping<K, T> {
         Data.Query<T> query
         LambdaExpression key
         List<LambdaExpression> havings
@@ -1989,35 +1989,35 @@ namespace Data {
             this.descending = new List<bool>()
         }
         // Only the groups for which the condition holds (`g => g.Count() > 2`): HAVING.
-        public Data.Grouping<T> Having(lambda expression<Data.Group<T>> condition) {
+        public Data.Grouping<K, T> Having(lambda expression<Data.Group<K, T>> condition) {
             this.havings.Add(take condition)
             return this
         }
-        public Data.Grouping<T> OrderBy(lambda expression<Data.Group<T>> key) {
+        public Data.Grouping<K, T> OrderBy(lambda expression<Data.Group<K, T>> key) {
             this.orders.Add(take key)
             this.descending.Add(false)
             return this
         }
-        Data.Grouping<T> OrderByDescending(lambda expression<Data.Group<T>> key) {
+        Data.Grouping<K, T> OrderByDescending(lambda expression<Data.Group<K, T>> key) {
             this.orders.Add(take key)
             this.descending.Add(true)
             return this
         }
         // What each group gives: `g => new Total(g.Key, g.Count(), g.Sum(o => o.total))`, `g => g.Key`.
-        public List<R> Select<R>(R lambda expression<Data.Group<T>> projection) {
+        public List<R> Select<R>(R lambda expression<Data.Group<K, T>> projection) {
             LambdaExpression e = projection
             var out = new List<R>()
-            List rows = undefined
+            generic List rows = undefined
             try { rows = this.SelectInDb(e) } catch (Data.NotTranslatableException x) { rows = undefined }
             if (rows != undefined) {
                 for (var i = 0; i < rows.Count; i++) { out.Add(rows[i]) }
                 return out
             }
-            List<Data.Group<T>> groups = this.ToList()
+            List<Data.Group<K, T>> groups = this.ToList()
             for (var i = 0; i < groups.Count; i++) { out.Add(e.Invoke(groups[i])) }
             return out
         }
-        List SelectInDb(LambdaExpression e) {
+        generic List SelectInDb(LambdaExpression e) {
             var db = this.query.Db
             var d = db.Dialect
             var map = db.Map(this.query.TypeName)
@@ -2055,16 +2055,16 @@ namespace Data {
                 tail = tail + d.Order(hw.Sql(o.Body), this.descending[i])
             }
             // (the parameters in the order of the text: the parts, the conditions of the query, HAVING and ORDER BY)
-            var args = new List()
+            var args = new List<any>()
             for (var i = 0; i < pw.Values.Count; i++) { args.Add(pw.Values[i]) }
             for (var i = 0; i < q.Values.Count; i++) { args.Add(q.Values[i]) }
             for (var i = 0; i < hw.Values.Count; i++) { args.Add(hw.Values[i]) }
             return Data.Projection.Run(db, e.Body, parts, q.Text + tail, Data.Connection.ArrayOf(args), this.query.TypeName)
         }
         // The groups with their objects (read here: every object of the query, then grouped by the key's value).
-        public List<Data.Group<T>> ToList() {
-            var groups = new List<Data.Group<T>>()
-            var keys = new List()
+        public List<Data.Group<K, T>> ToList() {
+            var groups = new List<Data.Group<K, T>>()
+            var keys = new List<any>()
             List<T> all = this.query.ToList()
             for (var i = 0; i < all.Count; i++) {
                 any k = this.key.Invoke(all[i])
@@ -2072,13 +2072,13 @@ namespace Data {
                 int at = keys.IndexOf(text)
                 if (at < 0) {
                     keys.Add(text)
-                    groups.Add(new Data.Group<T>(k))
+                    groups.Add(new Data.Group<K, T>(k))
                     at = groups.Count - 1
                 }
-                Data.Group<T> g = groups[at]
+                Data.Group<K, T> g = groups[at]
                 g.Items.Add(all[i])
             }
-            var kept = new List()
+            var kept = new List<any>()
             for (var i = 0; i < groups.Count; i++) {
                 bool ok = true
                 for (var h = 0; h < this.havings.Count; h++) {
@@ -2087,8 +2087,8 @@ namespace Data {
                 }
                 if (ok) { kept.Add(groups[i]) }
             }
-            List sorted = Data.InProgram.Sorted(kept, this.orders, this.descending, false)
-            var result = new List<Data.Group<T>>()
+            generic List sorted = Data.InProgram.Sorted(kept, this.orders, this.descending, false)
+            var result = new List<Data.Group<K, T>>()
             for (var i = 0; i < sorted.Count; i++) { result.Add(sorted[i]) }
             return result
         }
@@ -2105,7 +2105,7 @@ namespace Data {
                 return v == true
             } catch (ArgumentException x) { return false }
         }
-        public static bool All(List conditions, any a, any b) {
+        public static bool All(generic List conditions, any a, any b) {
             for (var i = 0; i < conditions.Count; i++) { if (!Data.InProgram.Holds(conditions[i], a, b)) { return false } }
             return true
         }
@@ -2126,7 +2126,7 @@ namespace Data {
             return 0
         }
         // (the items sorted by the keys - stable: equal ones keep their order)
-        public static List<any> Sorted(List items, List orders, List descending, bool pair) {
+        public static List<any> Sorted(generic List items, generic List orders, generic List descending, bool pair) {
             var out = new List<any>()
             for (var i = 0; i < items.Count; i++) { out.Add(items[i]) }
             if (orders.Count == 0) { return out }
@@ -2141,7 +2141,7 @@ namespace Data {
             }
             return out
         }
-        static bool Before(any x, any y, List orders, List descending, bool pair) {
+        static bool Before(any x, any y, generic List orders, generic List descending, bool pair) {
             for (var k = 0; k < orders.Count; k++) {
                 LambdaExpression e = orders[k]!LambdaExpression
                 int c = Data.InProgram.Compare(Data.InProgram.KeyOf(e, x, pair), Data.InProgram.KeyOf(e, y, pair))
@@ -2155,8 +2155,8 @@ namespace Data {
     /// <summary>Two objects of a join (Data.Joined.ToList): the one of the query and its partner (undefined in a LeftJoin without one).</summary>
     class Pair<T, U> {
         public T First
-        public U Second
-        construct(T first, U second) {
+        public undefined U Second
+        construct(T first, undefined U second) {
             this.First = take first
             this.Second = take second
         }
@@ -2269,7 +2269,7 @@ namespace Data {
                 cols = cols + Data.Projection.Column(pw, p) + " AS " + d.Quote("c" + i)
             }
             var t = this.Tail(d, a, b)
-            List rows = Data.Projection.Run(db, e.Body, parts, "SELECT " + cols + t.Text, Data.Projection.Join(pw.Values, t.Values), this.query.TypeName)
+            generic List rows = Data.Projection.Run(db, e.Body, parts, "SELECT " + cols + t.Text, Data.Projection.Join(pw.Values, t.Values), this.query.TypeName)
             var out = new List<R>()
             for (var i = 0; i < rows.Count; i++) { out.Add(rows[i]) }
             return out
@@ -2321,8 +2321,8 @@ namespace Data {
         // (the join in the program: the objects of the query and those of the other table, paired by the compiled lambdas)
         List<Data.Pair<T, U>> InProgram() {
             List<T> firsts = this.query.ToList()
-            List seconds = this.query.Db.All(this.other)
-            var pairs = new List()
+            generic List seconds = this.query.Db.All(this.other)
+            var pairs = new List<any>()
             for (var i = 0; i < firsts.Count; i++) {
                 var a = firsts[i]
                 bool matched = false
@@ -2334,7 +2334,7 @@ namespace Data {
                 }
                 if (!matched && this.left && Data.InProgram.All(this.wheres, a, undefined)) { pairs.Add(new Data.Pair<T, U>(copy a, undefined)) }
             }
-            List sorted = Data.InProgram.Sorted(pairs, this.orders, this.descending, true)
+            generic List sorted = Data.InProgram.Sorted(pairs, this.orders, this.descending, true)
             var out = new List<Data.Pair<T, U>>()
             for (var i = 0; i < sorted.Count; i++) {
                 if (i < this.skipped) { continue }
@@ -2361,7 +2361,7 @@ namespace Data {
         public string Text
         public Data.Connection Db       // (for the maps of the other classes: subqueries of navigation fields)
         // the lambda parameters in reach - the object of the query, and those of the lambdas of subqueries: their names, maps and qualifiers
-        List scopeNames
+        List<any> scopeNames
         List<Data.EntityMap> scopeMaps
         public List<string> ScopeQualifiers
         int aliases
@@ -2371,7 +2371,7 @@ namespace Data {
             this.Dialect = dialect
             this.Values = new List<any>()
             this.Text = ""
-            this.scopeNames = new List()
+            this.scopeNames = new List<any>()
             this.scopeMaps = new List<Data.EntityMap>()
             this.ScopeQualifiers = new List<string>()
             this.aliases = 0
@@ -2395,7 +2395,7 @@ namespace Data {
         string groupKey
         public undefined EnterGroup(LambdaExpression e, string key) {
             if (e.Parameters.length != 1) { throw new Data.NotTranslatableException("A lambda of groups has one parameter (the group), not " + e.Parameters.length + ": " + e) }
-            this.scopeNames = new List()
+            this.scopeNames = new List<any>()
             this.scopeMaps = new List<Data.EntityMap>()
             this.ScopeQualifiers = new List<string>()
             this.groupName = e.Parameters[0].Name
@@ -2404,7 +2404,7 @@ namespace Data {
         // (a lambda of a join ((a, b) => ...): a is the first table (j0), b the second (j1))
         public undefined EnterJoin(LambdaExpression e, Data.EntityMap other) {
             if (e.Parameters.length != 2) { throw new Data.NotTranslatableException("A lambda of a join has two parameters, not " + e.Parameters.length + ": " + e) }
-            this.scopeNames = new List()
+            this.scopeNames = new List<any>()
             this.scopeMaps = new List<Data.EntityMap>()
             this.ScopeQualifiers = new List<string>()
             this.scopeNames.Add(e.Parameters[0].Name)
@@ -2444,7 +2444,7 @@ namespace Data {
         // (the scope of a query lambda: its parameter is the mapped class)
         public undefined Enter(LambdaExpression e) {
             if (e.Parameters.length != 1) { throw new Data.NotTranslatableException("A query lambda has one parameter (the object), not " + e.Parameters.length + ": " + e) }
-            this.scopeNames = new List()
+            this.scopeNames = new List<any>()
             this.scopeMaps = new List<Data.EntityMap>()
             this.ScopeQualifiers = new List<string>()
             this.scopeNames.Add(e.Parameters[0].Name)
@@ -2729,7 +2729,7 @@ namespace Data {
                 string item = this.Sql(e.Arguments[0])
                 any items = list.Value
                 int n = 0
-                if (items is of List) { List l = items; n = l.Count } else { n = items.length }
+                if (items is generic List) { generic List l = items; n = l.Count } else { n = items.length }
                 if (n == 0) { return "(1 = 0)" }
                 var t = "(" + item + " IN ("
                 for (var i = 0; i < n; i++) {
@@ -2953,8 +2953,8 @@ namespace Data {
             this.Join = false
         }
         // (the children of a [HasMany] list or the one of a [HasOne] field as a list)
-        public static List<any> Items(Data.RelationMap r, any value) {
-            if (!r.Single) { return value!List }
+        public static generic List Items(Data.RelationMap r, any value) {
+            if (!r.Single) { return value!generic List }
             var l = new List<any>()
             if (value != undefined) { l.Add(value) }
             return l
@@ -3166,22 +3166,22 @@ namespace Data {
     /// <summary>How the columns of a result go to the fields of a class (QueryList, QueryOne).</summary>
     class RowMap {
         string typeName
-        List fields         // per column: the field's name (undefined: no field)
-        List kinds          // per column: what the field is (Data.ColumnMap.kind)
+        generic List fields         // per column: the field's name (undefined: no field)
+        List<any> kinds          // per column: what the field is (Data.ColumnMap.kind)
         Data.EntityMap map
 
         construct(string typeName) {
             this.typeName = typeName
             this.map = new Data.EntityMap(typeName)
-            this.fields = new List()
-            this.kinds = new List()
+            this.fields = new List<any>()
+            this.kinds = new List<any>()
         }
 
         static string Key(string name) { return name.Replace("_", "").ToLower() }
 
         public undefined Columns(any names) {
-            this.fields = new List()
-            this.kinds = new List()
+            this.fields = new List<any>()
+            this.kinds = new List<any>()
             for (var n = 0; n < names.length; n++) {
                 string key = Data.RowMap.Key(names[n])
                 any found = undefined
@@ -3347,7 +3347,7 @@ namespace Data {
             }
             // (in the order of their numbers)
             var sorted = new List<Data.MigrationInfo>()
-            var used = new List()
+            var used = new List<any>()
             for (var n = 0; n < found.Count; n++) {
                 int best = -1
                 for (var k = 0; k < found.Count; k++) {
@@ -3386,7 +3386,7 @@ namespace Data {
         }
 
         public static int Current(Data.Connection db) {
-            List done = Data.Migrations.Applied(db)
+            generic List done = Data.Migrations.Applied(db)
             if (done.Count == 0) { return 0 }
             int last = done[done.Count - 1]
             return last
@@ -3394,7 +3394,7 @@ namespace Data {
 
         // Runs the missing migrations up to `upto` (-1: all); how many ran.
         public static int Up(Data.Connection db, int upto) {
-            List done = Data.Migrations.Applied(db)
+            generic List done = Data.Migrations.Applied(db)
             List<Data.MigrationInfo> found = Data.Migrations.Found()
             int ran = 0
             var d = db.Dialect
@@ -3412,7 +3412,7 @@ namespace Data {
 
         // Undoes the migrations above `version` with their Down methods, the newest first; how many.
         public static int Down(Data.Connection db, int version) {
-            List done = Data.Migrations.Applied(db)
+            generic List done = Data.Migrations.Applied(db)
             List<Data.MigrationInfo> found = Data.Migrations.Found()
             int ran = 0
             var d = db.Dialect
@@ -3527,7 +3527,7 @@ namespace Data {
             }
             return tables
         }
-        public static Data.SchemaTable Find(List tables, string name) {
+        public static Data.SchemaTable Find(generic List tables, string name) {
             for (var i = 0; i < tables.Count; i++) {
                 Data.SchemaTable t = tables[i]!Data.SchemaTable
                 if (t.Name.ToLower() == name.ToLower()) { return t }
@@ -3572,12 +3572,12 @@ namespace Data {
         public static string Diff(Data.Connection db, int version, string title) {
             List<Data.SchemaTable> tables = Data.SchemaReader.Read(db)
             List<string> entities = Data.Differ.Entities()
-            var up = new List()
-            var down = new List()
-            var notes = new List()
-            var made = new List()
-            var viewsUp = new List()
-            var viewsDown = new List()
+            var up = new List<any>()
+            var down = new List<any>()
+            var notes = new List<string>()
+            var made = new List<any>()
+            var viewsUp = new List<string>()
+            var viewsDown = new List<string>()
             for (var e = 0; e < entities.Count; e++) {
                 string typeName = entities[e]
                 var map = db.Map(typeName)
@@ -3783,7 +3783,7 @@ namespace Data {
             return name
         }
         // (the entity a column like customerId / customer_id points to: the table whose singular name is its start; undefined: none)
-        static Data.SchemaTable Target(List tables, string column) {
+        static Data.SchemaTable Target(generic List tables, string column) {
             string low = column.ToLower()
             string start = undefined
             if (low.EndsWith("_id") && low.Length > 3) { start = low.Substring(0, low.Length - 3) }
@@ -3804,7 +3804,7 @@ namespace Data {
             }
             return undefined
         }
-        static bool IsJoin(List tables, Data.SchemaTable t) {
+        static bool IsJoin(generic List tables, Data.SchemaTable t) {
             if (t.Columns.Count != 2 || Data.ModelImporter.KeyOf(t) != undefined) { return false }
             Data.SchemaColumn a = t.Columns[0]
             Data.SchemaColumn b = t.Columns[1]
@@ -3904,7 +3904,7 @@ namespace Data {
                 } else { ran = db.Migrate() }
                 t = "migrations run: " + ran + ", the database is at " + Data.Migrations.Current(db)
             } else if (command == "status") {
-                List done = db.Applied()
+                generic List done = db.Applied()
                 List<Data.MigrationInfo> found = Data.Migrations.Found()
                 for (var i = 0; i < found.Count; i++) {
                     Data.MigrationInfo f = found[i]
@@ -3923,7 +3923,7 @@ namespace Data {
                 int next = 1
                 List<Data.MigrationInfo> found = Data.Migrations.Found()
                 if (found.Count > 0) { Data.MigrationInfo last = found[found.Count - 1]; next = last.Version + 1 }
-                List done = db.Applied()
+                generic List done = db.Applied()
                 if (done.Count > 0) { int top = done[done.Count - 1]; if (top + 1 > next) { next = top + 1 } }
                 string title = arg
                 if (title == undefined || title == "") { title = "from forge data diff" }
@@ -3950,7 +3950,7 @@ namespace Data {
         public static string Of(Data.Dialect d, any typeNames) {
             var t = ""
             var views = ""
-            var made = new List()
+            var made = new List<any>()
             var maps = new Dictionary<string, Data.EntityMap>()
             for (var n = 0; n < typeNames.length; n++) {
                 string typeName = "" + typeNames[n]

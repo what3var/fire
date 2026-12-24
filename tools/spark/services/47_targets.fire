@@ -172,7 +172,7 @@ namespace Spark.Services {
         /// How long forge may take for one question (ms); then it is ended and the defaults are given.
         public defined int Timeout = 120000
         /// The read is done: the targets (the defaults when forge could not be asked) and why not ("" when it could).
-        public lambda<List<TargetInfo>, string> OnDone
+        public undefined lambda<List<TargetInfo>, string> OnDone
         Job job = undefined
         Targets service = undefined
         string config = undefined

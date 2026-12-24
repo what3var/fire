@@ -304,7 +304,7 @@ class Slicer {
         var paths = new List<ToolPath>()
         for (var i = 0; i < raw.length; i = i + 1) {
             any entry = raw[i]
-            var path = new ToolPath(entry[0], entry[1], entry[2])
+            var path = new ToolPath(entry[0], entry[1], entry[2]!float[])   // (the native hands out arrays without an element type: the cast says it, SPEC 5.4.3)
             path.TakeTo(paths)   // (the paths belong to the list, not to the loop body)
             paths.Add(path)
         }
@@ -337,7 +337,7 @@ class Brush {
 
 // A single-colour brush.
 class SolidBrush : Brush {
-    construct(int color) : base(__GRPHBshCreateSolid(color)) {
+    construct(int color) : base(__GRPHBshCreateSolid(color)!int) {
         if (this.Id == -1) {
             throw new HandleUnavailableException("The brush could not be created.")
         }

@@ -42,15 +42,24 @@ and generic interfaces get the bare `TC001`.
 | R2 | an array, a buffer, a string into an `IEnumerable<T>` declaration (parameter, return value, field, variable): the element type is not checked (`string[]` as `IEnumerable<int>`, a buffer as `IEnumerable<string>`) | passes | passes |
 | R3 | `x!IEnumerable<int>`, a type parameter `T` = `IEnumerable<int>`, of a `string[]` | rejected | passes |
 | R4 | `int lambda<int> g = anyValue`: only the number of parameters is checked; a `(int) => "str"` goes in and `g(1)` returns `"str"` | passes | passes |
-| R5 | a unit cast or `:unit` of a value from `any` crosses dimensions (`5kg` → `5000cm`) | passes | passes |
+| R5 | a unit cast or `:unit` of a value from `any` crosses dimensions (`5kg` → `5000cm`) - closed as allowed (owner, 21.12.2026): a cast converts, plain `:` across known dimensions is the warning `TC053` | passes (allowed) | passes (allowed) |
 | R6 | `Json.Deserialize<List<int>>("{\"a\":1}")` gives an empty list | passes | passes |
 
 Phase 4 (21.12.2026, TYPING section 8): R1 is closed (a `char` takes a char or `undefined`, VM and native; case `native/5620`); R4 is closed as far
 as the run time knows the lambda - the types its parameters were written with are compared with the declaration's (`CheckLambdaTypes`), and the
 result, which is not known before the call, is checked at every call of a lambda whose type names one (`native/5622`, `5623`); R6 is closed (an
-object is no list, a `$type` must fit the declared type of its place, `JsonException` with the path; `native/5624`). R5 is not changed: SPEC 3.1
-says `:` never fails and `5kg:cm` is `5000cm` at compile time too - an open question for the owner (TYPING section 8, phase 4). R2 and R3 went
-with phase 2.
+object is no list, a `$type` must fit the declared type of its place, `JsonException` with the path; `native/5624`). R5 is closed as allowed
+(owner, 21.12.2026): SPEC 3.1 says `:` never fails and `5kg:cm` is `5000cm`, also through `any`; the type checker warns for plain `:` across known
+dimensions (`TC053`; `native/5641`). R4 is strict for a declared `any` parameter too (owner, 21.12.2026): a typed lambda parameter does not take
+every value (`TC002`/`TC038`, the `ArgumentException` at run time; `native/5640`). R2 and R3 went with phase 2. Since Nachtrag (5) (21.12.2026) R4
+holds for every store: an assignment, a `with` and a `return` check a lambda as a declaration does (only a value the type checker proved to fit is
+not checked, there and in declarations); a lambda from `any` wants a cast as an object does (`x!lambda<int>`, `x is of lambda<int> l` keep the
+parameter types), and `lambda<T>` checks against the type argument of `T` (`native/5642`-`5644`, `types/3194`-`3195`). Since Nachtrag (6) the cast has a
+form with the return type (`x!(int lambda<string>)`, `x is of (int lambda<string>) l`), `x!lambda`/`x!lambda<int>` take what they do not name from the
+lambda declaration they go to (`TC055` without one), a lambda type in a declaration names its return type (`TC054`), and a lambda is checked where it
+is passed to a parameter typed by a type parameter bound to a lambda type, to a `lambda<T>` of a generic method whose type argument was found from the
+other arguments, and to `: base(...)` and `base.M(...)` (which get `TC002` now) - `native/5645`-`5646`, `types/3196`-`3198`; a call through a receiver of type `any`
+still does not check a method's `lambda<T>`.
 
 ## 4. Run time: too strict (a right value is rejected)
 
@@ -122,7 +131,12 @@ for objects (:1494), the cast (cppgenerator6.c:649). `char` without `defined` ge
 *Phase 4 (21.12.2026; the line numbers above are those of the inventory):* `char` gets its guard in `fcDkOf` (bytecode.c) and `fcGuardNeeded`
 (typechecker1.c); a lambda's parameter types are in its proto (`paramTypes`, compiler2.c `CompileLambda`/`CompileMethodRef`) and its `Lam.ptypes`,
 compared by `checkLambdaTypes` (fire_rt.h; emitted after `CheckLambdaSignature` by `EmitCheckLambdaSignatureIfNeeded`, compiler.c), the call's
-result guard is put by `CallLambda` (typechecker3.c); a store through an array of unknown type is `CheckElementWidth` (`checkElementWidth`,
+result guard is put by `CallLambda` (typechecker3.c); since Nachtrag (5) the type checker marks the stores it cannot prove (`lambdaStores`, the
+proven initializers `provenLambdas`: `NoteLambdaStore`/`NoteLambdaInit`, typechecker1.c) and the compiler checks them (`EmitLambdaStoreCheck`,
+compiler2.c; since Nachtrag (6) also a call's argument: `CheckArguments` with `TypeMentions`, the type built from the static type by `StTypeRef`,
+`CompileArgs`; the lambda cast's type from its target: `InferLambdaCast`, `lambdaCasts`; the base arguments: `CheckBaseArgs`, typechecker3.c; `TC054`:
+`CheckLambdaReturnTypes`, typechecker4.c); a parameter of a type parameter is `t:$k@Class` in the text, resolved by the running code (`checkLambdaTypesT`, `lamTArgDesc`,
+fire_rt.h; `vmLamTRes`, vm_run.c; `xLamTypesText`, cppgenerator8.c); a store through an array of unknown type is `CheckElementWidth` (`checkElementWidth`,
 fire_rt.h; marked by `InferAssign`, typechecker2.c); JSON checks the declared type in `jsBuildObject` (`jsCheckDeclared`, fire_json.h).
 
 ## 11. Phase 0: what the new rules would reject (measured 20 December 2026)

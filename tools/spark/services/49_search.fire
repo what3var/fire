@@ -161,7 +161,7 @@ namespace Spark.Services {
                 this.MatchLine(body, starts, lengths)
                 for (var i = 0; i < starts.Count; i = i + 1) {
                     if (limit >= 0 && found >= limit) { return found }
-                    hits.Add(SearchHit.Of(path, line, body, starts[i], lengths[i]))
+                    hits.Add(SearchHit.Of(path, line, body, starts[i] ?? 0, lengths[i] ?? 0))
                     found = found + 1
                 }
                 if (nl < 0) { break }
@@ -283,7 +283,7 @@ namespace Spark.Services {
         /// Counts every change of Hits and of the state (the window shows them anew when it changed).
         public defined int Version = 0
         /// Called when the search ends (also when it is cancelled).
-        public lambda OnDone
+        public undefined lambda OnDone
         // the folders to walk (a stack), the files to search (in order) and the next one, what was seen
         List<string> dirs
         List<string> files

@@ -57,15 +57,15 @@ namespace UI {
         // the menu bars whose rows have short keys (MenuItem.Shortcut): they register themselves when they are polled
         List<MenuBar> shortcutBars
         // A lambda without parameters that every cycle of this root calls at the end (the markup classes use it for OnTick)
-        public lambda OnTick
+        public undefined lambda OnTick
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
-        public lambda<int, int> OnResize
+        public undefined lambda<int, int> OnResize
         // Sees every key first (key, modifier): when it returns true, the key is used up and no element gets it (a dialog takes Escape this way)
-        public lambda<UI.Keys, UI.KeyMods> OnKeyPreview
+        public any lambda<UI.Keys, UI.KeyMods> OnKeyPreview
         // Takes what an element's handler, Poll or Draw throws while the root hands out an event or brings the interface up to date (a lambda with
         // the exception): the program goes on with the next event and the next cycle - an application with plugins (spark) closes what threw.
         // Without it an exception goes on to the caller, as before. Clips and the painting mark of the frame that threw are put back.
-        public lambda<Exception> OnFault
+        public undefined lambda<Exception> OnFault
         // The key event being handed out now (KeyDown, KeyUp): its scancode (the position of the key on the keyboard, the same whatever the layout; 0 when
         // the event has none) and whether it repeats a held key. An element reads them in its KeyDown (`root.KeyScancode`), and so does onKeyPreview.
         public defined int KeyScancode = 0
@@ -76,7 +76,7 @@ namespace UI {
         // The mouse pointer the interface wants (a UI.Cursor as int), called when it changes - instead of setting Window.Cursor: for a root without a window,
         // whose program shows the pointer itself (`root.OnCursor = func (int cursor) => { win.Cursor = cursor }`). Without it a root with a window sets
         // window.Cursor.
-        public lambda<int> OnCursor
+        public undefined lambda<int> OnCursor
         // Drag & drop between the elements (docs/ui/README.md): the press a drag may start from, what is dragged, its source, the element under the pointer that
         // takes it and what it would do
         Element dragFrom
@@ -88,7 +88,7 @@ namespace UI {
         Element dragTarget
         public UI.DropEffect DragEffect = UI.DropEffect.None
         // A lambda (data, x, y) for what another program drops onto the window (files, text) where no element takes it
-        lambda<UI.DragData, int, int> onDrop
+        undefined lambda<UI.DragData, int, int> onDrop
         // Something of another program dragged over the window (DragHover): the element under it that takes drops, and what it is told (Pending: not known yet)
         Element hoverTarget
         UI.DragData hoverData
@@ -141,7 +141,7 @@ namespace UI {
         public int lambda Stamp
         // Called for every change that asks for a repaint: the element that changed (undefined: the root itself, the theme) and what it was - the member whose value
         // changed ("Text"), "Invalidate" (Element.Invalidate), "Root.Invalidate", "Theme". A program counts them to see who repaints the interface in every cycle.
-        public lambda<any, string> OnInvalidate
+        public undefined lambda<any, string> OnInvalidate
         // The time (Stamp units) the cycles spent in distributing the events, in Poll (bindings, styles, lists), in arranging and in painting, and the frames painted
         public defined int TimeEvents = 0
         public defined int TimePoll = 0
@@ -160,10 +160,10 @@ namespace UI {
         public bool LayoutMoved = false
         // while arranging and drawing: write accesses to the fields of the elements are then no changes
         public bool Painting = false
-        lambda<any, any, any, any> watcher
+        any lambda<any, any, any, any> watcher
         // the probe of the elements: it reports to the root the element belongs to now (Element.host) - an element can move to another root (a tool window
         // into a window of its own)
-        lambda<any, any, any, any> elementWatcher
+        any lambda<any, any, any, any> elementWatcher
 
         // Touchscreen: the finger that guides the pointer (-1: none; a second finger next to it is ignored), where it touched down, where it was last, whether it is currently swiping (and which element is then moved)
         defined int touchFinger = -1

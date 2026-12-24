@@ -1,5 +1,5 @@
 # spark headless in the VM (Player, tools/spark/app/Play.fire), what F-M1 lacked: rename a class in the project (F2) - the open file in the editor,
-# the other one on the disk after the question -, then a file changed by another program is read again.
+# the other one on the disk, after the preview -, then a file changed by another program is read again.
 open S.firesln
 wait-plan
 open App/greeter.fire
@@ -7,7 +7,7 @@ wait-check
 caret 1 8
 key F2
 answer Hello
-press yes
+press apply
 wait-text class Hello {
 file App/main.fire
 open App/main.fire

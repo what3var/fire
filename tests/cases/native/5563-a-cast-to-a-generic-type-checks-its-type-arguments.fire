@@ -9,7 +9,7 @@ any ints = new List<int>()
 ints.Add(1)
 List<int> a = ints!List<int>
 print(a.Count)
-any raw = new List()
+any raw = new List<any>()
 try { List<int> b = raw!List<int>; print("never") } catch (ArgumentException e) { print("raw: " + e.Message) }
 any s = "s"
 try { List<int> b = s!List<int>; print("never") } catch (ArgumentException e) { print("string: " + e.Message) }
@@ -30,7 +30,7 @@ try { var b = d!Dictionary<string, List<float>>; print("never") } catch (Argumen
 any u = undefined
 var uu = u!List<int>
 print(uu == undefined)
-print((raw!List<any>).Count + " " + (ints!List).Count)
+print((raw!List<any>).Count + " " + (ints!generic List).Count)
 any q = 3
 int lim = 5
 print(q!int < lim)

@@ -6,17 +6,17 @@ class Base {
 }
 class C : Base {
     public int n = 0
-    lambda init = () => this.n
+    any lambda init = () => this.n
     construct() { }
     public int Twice() { return this.n * 2 }
-    public lambda A() { return () => this.n }
-    lambda B() { return x => n + x }
-    lambda D() { return () => Twice() }
-    lambda E() { return () => base.Get() }
-    public lambda F() { return func () on this => (() => n)() }
-    lambda G() { return () => func () on this => this.n }
+    public any lambda A() { return () => this.n }
+    any lambda B() { return x => n + x }
+    any lambda D() { return () => Twice() }
+    any lambda E() { return () => base.Get() }
+    public any lambda F() { return func () on this => (() => n)() }
+    any lambda G() { return () => func () on this => this.n }
     public int H { get { return 1 } }
-    lambda I() { return () => H }
+    any lambda I() { return () => H }
 }
 print(new C().A())
 //# modes: Release

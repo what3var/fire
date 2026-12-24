@@ -107,7 +107,7 @@ class PseudoRandom {
 
     // The number of elements of a List or an array.
     defined int CountOf(any list) {
-        if (list is of List) { return list.Count }
+        if (list is generic List) { return list.Count }
         return list.length
     }
 

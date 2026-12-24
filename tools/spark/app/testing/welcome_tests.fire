@@ -1,0 +1,158 @@
+// The welcome dialog (Welcome.fire).
+class WelcomeTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the welcome dialog at the start: the tiles of a new project, script, circuit, Markdown, canvas and the samples, Open and the recent files with name and path; Continue without code closes it; Show at start switches it off; a tile opens a new document. FIRE_SPARK_SHOTS=<folder> writes it (spark-welcome-dark.png, spark-welcome-light.png)"]
+    undefined WelcomeDialogAtStart() {
+        var home = SparkShots.Home("welcome")
+        I18n.Culture = "en"
+        var file = SparkShots.Sample("WelcomeSample.fire", "print(1)\n")
+        var settings = new SparkApp.Settings(home)
+        var w = new SparkApp.MainWindow(settings)
+        w.Settings.AddRecent(file)
+        // (the stamp is that of this spark: no assistant)
+        var probe = new Spark.Services.FirstStart(w.Settings.Store, "0.1.0")
+        probe.Done()
+        // (the pictures in the font of the documentation's screenshots)
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        w.UIRoot.Theme.Font = shots != undefined && shots != "" ? "DejaVu Sans" : ""
+        w.UIRoot.Theme.FontSize = shots != undefined && shots != "" ? 13 : 14
+        w.UIRoot.Transparency = false
+        w.SetTheme("dark")
+        w.Begin(new string[0])
+        SparkApp.WelcomeDialog d = w.OpenDialog!SparkApp.WelcomeDialog
+        Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
+        Testing.Assert.AreEqual(6, d.Tiles.Count)
+        Testing.Assert.AreEqual("New project...", d.Tiles[0].Text)
+        Testing.Assert.AreEqual("New biscuit", d.Tiles[2].ToolTip)
+        Testing.Assert.AreEqual("WelcomeSample.fire", d.Rows[1].Text)
+        Testing.Assert.AreEqual(file, d.Rows[1].ToolTip)
+        Testing.Assert.AreEqual(2, d.Rows.Count)
+        Testing.Assert.AreEqual(file, d.Recent[0])
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder != undefined && folder != "") {
+            SparkShots.Settle(w)
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-dark.png"), SparkShots.DialogPicture(w, d))
+            d.Press("cancel")
+            w.SetTheme("light")
+            w.ShowWelcome()
+            SparkShots.Settle(w)
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-light.png"), SparkShots.DialogPicture(w, w.OpenDialog))
+            // Polish and Russian: the diacritics and the Cyrillic letters in the font (spark-welcome-pl.png, spark-welcome-ru.png)
+            foreach (c in ["pl", "ru"]) {
+                SparkApp.WelcomeDialog open = w.OpenDialog!SparkApp.WelcomeDialog
+                open.Press("cancel")
+                w.SetCulture(c)
+                w.ShowWelcome()
+                SparkShots.Settle(w)
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-" + c + ".png"), SparkShots.DialogPicture(w, w.OpenDialog))
+            }
+            d = w.OpenDialog!SparkApp.WelcomeDialog
+            d.Press("cancel")
+            w.SetCulture("en")
+            w.SetTheme("dark")
+            w.ShowWelcome()
+            d = w.OpenDialog!SparkApp.WelcomeDialog
+        }
+        // a new circuit from its tile
+        var before = w.Open.Count
+        d.Tiles[2].Click()
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(before + 1, w.Open.Count)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Title.EndsWith(".biscuit"), w.ActiveDocument.Doc.Title)
+        // Markdown and a canvas: both in the Markdown editor, the canvas with its surface
+        foreach (i in [3, 4]) {
+            w.ShowWelcome()
+            d = w.OpenDialog!SparkApp.WelcomeDialog
+            d.Tiles[i].Click()
+            Testing.Assert.IsTrue(w.ActiveDocument.Doc.Title.EndsWith(i == 3 ? ".md" : ".xmd"), w.ActiveDocument.Doc.Title)
+            Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension)
+        }
+        // a recent file from its row
+        w.ShowWelcome()
+        d = w.OpenDialog!SparkApp.WelcomeDialog
+        d.Rows[1].Click()
+        Testing.Assert.AreEqual("WelcomeSample.fire", w.ActiveDocument.Doc.Title)
+        // switched off: not at the next start
+        w.ShowWelcome()
+        d = w.OpenDialog!SparkApp.WelcomeDialog
+        d.ShowAtStart.IsChecked = false
+        d.Press("cancel")
+        Testing.Assert.IsFalse(w.Settings.Get("spark", "welcomeDialog", true))
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.Begin(new string[0])
+        Testing.Assert.IsTrue(again.OpenDialog == undefined)
+    }
+
+    [Test "the welcome dialog: the line of the band comes from the pool of the day (6 to 22) or of the night, never the same twice in a row, every line exists in every language; the name and the shortened path of a row; a picture"]
+    undefined WelcomeLines() {
+        for (var hour = 0; hour < 24; hour = hour + 1) {
+            var kind = hour >= 6 && hour < 22 ? "day" : "night"
+            Testing.Assert.IsTrue(SparkApp.WelcomeDialog.Line(hour, hour * 7919).StartsWith(kind), "" + hour)
+        }
+        var seen = new List<string>()
+        var before = ""
+        for (var i = 0; i < 40; i = i + 1) {
+            var line = SparkApp.WelcomeDialog.Line(12, i * 5)
+            Testing.Assert.AreNotEqual(before, line)
+            if (seen.IndexOf(line) < 0) { seen.Add(line) }
+            before = line
+        }
+        Testing.Assert.AreEqual(SparkApp.WelcomeDialog.DayLines, seen.Count)
+        var w = SparkShots.Make("welcomelines")
+        foreach (c in ["de", "en", "es", "fr", "pl", "ru"]) {
+            I18n.Culture = c
+            for (var i = 1; i <= 7; i = i + 1) {
+                foreach (kind in ["day", "night"]) {
+                    var text = I18n.Text("spark", "welcome." + kind + i)
+                    Testing.Assert.IsTrue(text != "" && text.IndexOf("welcome.") < 0, c + " " + kind + i + ": " + text)
+                }
+            }
+        }
+        I18n.Culture = "en"
+        foreach (p in ["/home/me/circuits/circuits.fireproj", "/home/me/fire/packages/ui/circuits.ui.firesln", "/home/me/a/very/long/way/to/get/to/the/samples/folder/of/RcFilter/RcFilter.fireproj"]) { w.Settings.AddRecentSolution(p) }
+        w.Settings.AddRecent("/home/me/notes/todo.md")
+        SparkApp.WelcomeDialog.Forced = "day1"
+        w.ShowWelcome()
+        SparkApp.WelcomeDialog.Forced = ""
+        SparkShots.Settle(w)
+        SparkApp.WelcomeDialog d = w.OpenDialog!SparkApp.WelcomeDialog
+        var root = d.WindowHost.Root
+        root.Theme.Font = ""
+        root.Transparency = false
+        root.Draw()
+        Testing.Assert.AreEqual("RcFilter", d.Rows[1].Text)
+        Testing.Assert.AreEqual("circuits.ui", d.Rows[2].Text)
+        Testing.Assert.AreEqual("todo.md", d.Rows[4].Text)
+        SparkApp.WelcomeRow r = d.Rows[1]!SparkApp.WelcomeRow
+        var short = r.Shorten(root, r.Path, 300)
+        Testing.Assert.IsTrue(short.StartsWith("/...") && short.EndsWith("/RcFilter.fireproj"), short)
+        Testing.Assert.AreEqual("C:\\...\\a.fire", r.Shorten(root, "C:\\one\\two\\three\\four\\five\\six\\a.fire", r.TextWidth(root, "C:\\...\\a.fire")))
+        SparkShots.CheckPicture(root.Framebuffer, "welcome")
+        d.Press("cancel")
+        // more recent ones than fit: they scroll, the wheel and the keyboard reach the last one, Open... stays
+        for (var i = 1; i <= 8; i = i + 1) { w.Settings.AddRecent("/home/me/notes/page" + i + ".md") }
+        SparkApp.WelcomeDialog.Forced = "night5"
+        w.ShowWelcome()
+        SparkApp.WelcomeDialog.Forced = ""
+        SparkShots.Settle(w)
+        d = w.OpenDialog!SparkApp.WelcomeDialog
+        root = d.WindowHost.Root
+        root.Theme.Font = ""
+        root.Transparency = false
+        root.Draw()
+        Testing.Assert.AreEqual(13, d.Rows.Count)
+        Testing.Assert.IsTrue(d.Scroll.Vbar.Extent > d.Scroll.Vbar.Viewport)
+        var open = d.Rows[0].Ay
+        for (var i = 0; i < 40; i = i + 1) { d.Scroll.Vbar.Set(d.Scroll.Vbar.Offset + 40) }
+        root.Invalidate()
+        root.Draw()
+        UI.Button lastRow = d.Rows[12]
+        Testing.Assert.AreEqual(open, d.Rows[0].Ay)
+        Testing.Assert.IsTrue(lastRow.Ay + lastRow.ActualHeight <= d.Scroll.Ay + d.Scroll.ActualHeight, "" + lastRow.Ay)
+        Testing.Assert.IsTrue(root.Content.HitTest(lastRow.Ax + 20, lastRow.Ay + 20) == lastRow)
+        SparkShots.CheckPicture(root.Framebuffer, "welcome-scroll")
+        d.Press("cancel")
+    }
+}

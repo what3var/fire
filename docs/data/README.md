@@ -16,7 +16,7 @@ db.Execute("create table if not exists person(id integer primary key, name text 
 db.Execute("insert into person(name, age) values (?, ?)", ["Ada", 36])
 print(db.LastInsertId)                                              // 1
 foreach (row in db.Query("select name, age from person where age > ?", [18])) { print(row["name"] + " " + row.Int("age")) }
-List people = db.QueryList("Person", "select * from person order by name")
+generic List people = db.QueryList("Person", "select * from person order by name")
 Person ada = db.QueryOne("Person", "select * from person where id = ?", [1])
 print(db.Scalar("select count(*) from person"))
 db.Transaction(t => { t.Execute("update person set age = age + 1") })
@@ -89,7 +89,7 @@ class Person {
     Level level                                     // stored by the name of the member
     [Json] Address address                          // a record or class as JSON text
     [Ignore] string shown                           // not a column
-    List orders                                     // not a column (the relations come later)
+    generic List orders                                     // not a column (the relations come later)
     construct(string name, string email) { this.name = name; this.email = email }
 }
 var db = new Data.Connection("sqlite:shop.db")
@@ -164,7 +164,7 @@ the outer one goes on. `InTransaction` tells whether one is open.
 Every call can be **awaited** - `await` runs it as a task of its own while the caller waits, so other tasks go on:
 
 ```fire
-List people = await db.QueryList("Person", "select * from person")
+generic List people = await db.QueryList("Person", "select * from person")
 any both = await [db.Scalar("select count(*) from person"), other.Scalar("select max(id) from person")]   // two connections at once
 ```
 
@@ -243,6 +243,8 @@ List<Person> london = await db.From<Person>().Where(p => p.city == "London").ToL
 
 - `Where` (several: all must hold), `OrderBy`/`OrderByDescending`, `ThenBy`/`ThenByDescending`, `Skip`, `Take`; nothing runs before an end: `ToList`,
   `First` (a `Data.DataException` when there is no row), `FirstOrDefault` (undefined), `Count`, `Any`, `Delete`, `ToSql` (the SQL and its parameters).
+  (The queries of `linq` over arrays and lists order with the same names - `OrderBy`, `ThenBy`, ... - in memory:
+  [Ordering](../language/07-arrays-and-lists.md#ordering).)
 - What the lambda takes from the code around it is written with `taking` (`taking min`, like in every lambda: a copy, made with the lambda) - a value
   that does not depend on the object (a variable, a field, the result of a call) is a **parameter** (`?`), its value when the query was written, never text
   in the SQL. A value compared with a column is converted like the mapping does (a `DateTime` to its ISO text, an enum to its name).
@@ -264,7 +266,7 @@ List<string> names = db.From<Customer>().OrderBy(c => c.name).Select(c => c.name
 List<Line> lines = db.From<Order>().Where(o => o.total > 6).Select(o => new Line(o.customer.name, o.total * 2))
 List<Total> totals = db.From<Order>().GroupBy(o => o.customerId).Having(g => g.Count() > 1).OrderBy(g => g.Key)
     .Select(g => new Total(g.Key, g.Count(), g.Sum(o => o.total)))
-List<Data.Group<Order>> groups = db.From<Order>().GroupBy(o => o.status).ToList()          // g.Key, g.Items, g.Count(), g.Max(o => o.total)
+List<Data.Group<Status, Order>> groups = db.From<Order>().GroupBy(o => o.status).ToList()  // g.Key (a Status), g.Items, g.Count(), g.Max(o => o.total)
 List<Line> joined = db.From<Order>().Join<Customer>((o, c) => o.customerId == c.id).Where((o, c) => c.city != undefined)
     .OrderBy((o, c) => o.total).Select((o, c) => new Line(c.city, o.total))
 List<Data.Pair<Customer, Order>> pairs = db.From<Customer>().LeftJoin<Order>((c, o) => o.customerId == c.id).ToList()   // p.First, p.Second
@@ -275,7 +277,8 @@ List<Data.Pair<Customer, Order>> pairs = db.From<Customer>().LeftJoin<Order>((c,
   A projection the database cannot compute (a method of the program: `c => c.name.Substring(0, 2)`) runs in the program on the objects the query reads.
 - `GroupBy(key)` gives the groups of the query; `Select(g => ...)` with `g.Key` and the aggregates `g.Count()`, `g.Count(o => condition)`,
   `g.Sum(o => ...)`, `g.Average`, `g.Min`, `g.Max` is a `GROUP BY` in the database, `Having(g => ...)` its `HAVING`, `OrderBy(g => ...)` its order.
-  `ToList()` reads the objects and groups them in the program (`Data.Group<T>`: `Key`, `Items` and the same aggregates on them).
+  `ToList()` reads the objects and groups them in the program (`Data.Group<K, T>`: `Key`, of the type `K` the lambda gives, `Items` and the same aggregates
+  on them).
 - `Join<U>((a, b) => condition)` and `LeftJoin<U>` (also the objects without a partner: `Second` is undefined) pair the objects of the query (its own
   `Where` stays) with those of another table: `Where`, `OrderBy`, `OrderByDescending`, `Skip`, `Take` on both, `Select((a, b) => ...)`, `ToList()` as
   `Data.Pair<T, U>` (`First`, `Second`), `Count()` - one statement with `JOIN ... ON`.

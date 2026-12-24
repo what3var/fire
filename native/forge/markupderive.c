@@ -123,6 +123,8 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
     return strcmp(base, "any") == 0 ? 1000 : -1;
 }
 
+/* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
+static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
 static const char* fmdSimpleType(const char* q) { const char* dot = strrchr(q, '.'); return dot && !strchr(q, '<') ? dot + 1 : q; }
 
 /* the value kind of a member of that type (docs/ROADMAP_FXML.md 2.7). `enumClass` is set for an enum. */
@@ -140,7 +142,7 @@ static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember
     }
     if (!m->type) return PK_Text;
     if (m->isArray) return PK_Collection;
-    q = fdxQualified(st->index, owner, m->type);
+    q = fmdListType(fdxQualified(st->index, owner, m->type));
     if (!strcmp(q, "bool")) return PK_Bool;
     if (!strcmp(q, "int") || !strcmp(q, "long") || !strcmp(q, "byte") || !strcmp(q, "word") || !strcmp(q, "char") || !strcmp(q, "short")) return PK_Int;
     if (!strcmp(q, "float") || !strcmp(q, "double")) return PK_Number;
@@ -193,7 +195,7 @@ static const char* fmdSlotType(FmdState* st, const FdxClass* owner, const FdxMem
         return p->type ? fdxQualified(st->index, owner, p->type) : "any";
     }
     if ((m->kind == FDX_FIELD || m->kind == FDX_PROPERTY) && m->type) {
-        const char* q = fdxQualified(st->index, owner, m->type);
+        const char* q = fmdListType(fdxQualified(st->index, owner, m->type));
         if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') { *call = fcFmt(c, "{p}.%s.Add({e})", m->name); return fcStrN(c, q + 5, strlen(q) - 6); }
         *call = fcFmt(c, "{p}.%s = {e}", m->name);
         return q;
@@ -410,7 +412,8 @@ static FmEventDef* fmdMakeEvent(FmdState* st, const FdxClass* owner, const FdxMe
         e->args = fmdStrArray(st, an);
         e->argTypes = fmdStrArray(st, at);
     }
-    if (m->lambda->ret) {
+    /* (`undefined lambda OnClick`: an event that gives nothing - since the return type of a lambda type is required, DECISIONS 21.12.2026 (6)) */
+    if (m->lambda->ret && strcmp(m->lambda->ret, "undefined") != 0) {
         const char* ret = fdxQualified(st->index, owner, m->lambda->ret);
         e->ret = ret;
         e->retDefault = def ? fmdArg(c, def, 0) : !strcmp(ret, "bool") ? "true" : fmdDefaultOf(ret);

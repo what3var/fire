@@ -368,6 +368,17 @@ class LexerTests {
         line = "interface I<out T, in U> { out }"
         lexer.Lex(line, 0, spans)
         Testing.Assert.AreEqual("kkkkkkkkk.mokkk.mo.kk.mo.o.mmm.o", LexerTests.Kinds(spans, line.Length))
+        // `generic` before a class name is the type form, elsewhere a name
+        line = "generic List a = generic"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("ttttttt.mmmm.m.o.mmmmmmm", LexerTests.Kinds(spans, line.Length))
+        // `undefined` in front of a type belongs to the type, elsewhere (also of a method without a result) it keeps its colour
+        line = "undefined T Try() { return undefined }"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("ttttttttt.m.mmmoo.o.kkkkkk.vvvvvvvvv.o", LexerTests.Kinds(spans, line.Length))
+        line = "a == undefined and b"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("m.oo.vvvvvvvvv.kkk.m", LexerTests.Kinds(spans, line.Length))
     }
 
     [Test]

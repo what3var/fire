@@ -18,6 +18,130 @@ static FcList* xItemsS(FgSC* x, int first, int count, bool refs) {
     return items;
 }
 #define ITEMS(first, count, refs) xItemsS(x, (first), (count), (refs))
+/* ---- CheckWhere (feature level 8; the text: compiler.c EmitWhereChecks, the test: fire_rt.h FireWhere) ---- */
+/* the parameter of a place; a small letter: a `ref` parameter, what it refers to */
+static const char* xWhereSlot(FgSC* x, const char* place) {
+    const char* v = Var(g, st, 0, atoi(place + 1), locals);
+    return place[0] >= 'a' ? fcFmt(g->c, "derefArg(%s)", v) : v;
+}
+/* the type argument a place gives (NULL: none); `v`: the parameter */
+static const char* xWherePlaceTArg(FgSC* x, const char* place, const char* v) {
+    if ((place[0] & 0x5F) == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
+    {
+        const char* k = strchr(place, ',') + 1;
+        return fcFmt(g->c, "(%s.kind == K_Class && leafAlive(%s) ? %s : NULL)", v, v, TArgOfExpr(g, strchr(k, ',') + 1, atoi(k), fcFmt(g->c, "objAt(%s)", v)));
+    }
+}
+static FgStep xCheckWhere(FgSC* x) {
+    FcList* p = fgSplit(g->c, xStr(x, ins->a[0]), '\x01');
+    const char* token = (const char*)p->items[3];
+    const char* conds = (const char*)p->items[4];
+    FcList* places = *(const char*)p->items[5] ? fgSplit(g->c, (const char*)p->items[5], ';') : fcListNew(g->c);
+    bool own = token[0] == '$' && token[strlen(token) - 1] == '@';
+    bool ofArray = token[0] == '$' && fcEndsWith(token, "@$array");
+    int k = atoi(token + 1), n = 0, i, a;
+    FcBuf b = {0}, fill = {0};
+    const char* known;
+    const char* keep = "";   /* (what a condition with another type parameter in it needs for the result to be kept) */
+    bool open = false;
+    FcList* alts = fgSplit(g->c, conds, '|');
+    FgDollarAround around;
+    around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+    around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    fcBufStr(&fill, "");
+    for (a = 0; a < alts->count; a++) {
+        FcList* l = fgSplit(g->c, (const char*)alts->items[a], '&');
+        for (i = 0; i < l->count; i++, n++) {
+            const char* t = (const char*)l->items[i];
+            const char* want = "NULL";
+            const char* unit = "0";
+            const char* text = "NULL";
+            char form = t[0];
+            if (form == 'W') text = CString(g, t + 1);
+            else if (form == 'I') unit = UnitC(g, UnitId(g, DemandUnit(g, t + 1)));
+            else if (form == 'T' && t[1] == '$') {
+                FcList* q = fgSplit(g->c, t + 1, '\x02');
+                const char* tok = (const char*)q->items[0];
+                const char* place = q->count > 1 ? (const char*)q->items[1] : "";
+                want = DollarAround(g, tok, &around);
+                open = true;
+                if (tok[strlen(tok) - 1] == '@') {
+                    if (own) keep = fcFmt(g->c, "%s && ctargs[%d]", keep, atoi(tok + 1)); else keep = " && 0";
+                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, xWhereSlot(x, place)));
+                } else keep = " && 0";
+            } else if (form == 'T' && strchr(t, '$')) {   /* (`is of List<K>`: with a K that is not known here, any List) */
+                const char* s;
+                const char* all = "1";
+                for (s = t; (s = strchr(s, '$')) != NULL; ) {
+                    size_t tl = strcspn(s, ",<>");
+                    all = fcFmt(g->c, "%s && %s", all, DollarAround(g, fcStrN(g->c, s, tl), &around));
+                    s += tl;
+                }
+                want = fcFmt(g->c, "((%s) ? %s : %s)", all, TokenCExpr(g, t + 1, DollarAround, &around), TArgRef(g, fcStrN(g->c, t + 1, strcspn(t + 1, "<"))));
+                open = true;
+                keep = " && 0";
+            } else if (form == 'T' && !streq0(t, "Tany")) want = TArgRef(g, t + 1);
+            fcBufFmt(&fill, " w_[%d].form = '%c'; w_[%d].last = %s; w_[%d].want = %s; w_[%d].text = %s; w_[%d].unit = %s;", n, form, n, i + 1 == l->count ? "true" : "false", n, want, n, text, n, unit);
+        }
+    }
+    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : token[0] != '$' ? TokenCExpr(g, token, DollarAround, &around) : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
+    fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
+        " q_.ops = &wo_; q_.w = w_; q_.n = %d; q_.method = %s; q_.param = %s; q_.says = %s;",
+        (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
+    fcBufFmt(&b, " if (h_) { r_ = fireWhereKnown(&q_, h_); if (r_ > 0%s) ok_ = k_; }", keep);
+    if (!own) {
+        if (ofArray) fcBufFmt(&b, " if (r_ < 0) fireWhereArray(&q_, self, 1, %s);", open ? "NULL" : "&ok_");
+        else fcBufStr(&b, " if (!h_) fireWhereKnown(&q_, NULL);");
+    } else {
+        for (i = 0; i < places->count; i++) {
+            const char* place = (const char*)places->items[i];
+            int slot = atoi(place + 1), j;
+            const char* v;
+            const char* ok = open ? "NULL" : "&ok_";
+            bool typed = false;
+            for (j = 0; f->specParams && j < f->specParams->count; j++) if (((FgSpecParam*)f->specParams->items[j])->slot == slot && ((FgSpecParam*)f->specParams->items[j])->kind != 0) typed = true;
+            if (typed) continue;   /* (a copy for type arguments that are known) */
+            v = xWhereSlot(x, place);
+            fcBufFmt(&b, " if (%s) ", i ? "r_ < 0 && !g_unwind.active" : "r_ < 0");
+            if ((place[0] & 0x5F) == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
+            else if ((place[0] & 0x5F) == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
+            else fcBufFmt(&b, "fireWhereObject(&q_, %s, %s, %s);", v, xWherePlaceTArg(x, place, v), ok);
+        }
+    }
+    fcBufStr(&b, " } }");
+    xE(x, fcBufDone(g->c, &b));
+    xCheck(x);
+    g->kindsKept = true;
+    return xNext(x);
+}
+
+/* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
+ * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
+ * Nachtrag 21.12.2026 (5); `*count` of them) */
+typedef struct FgLamT { FgSC* x; FcBuf fb; int n; FgDollarAround around; } FgLamT;
+static void xLamTParam(void* ctx, const char* alt, FcBuf* out) {
+    FgLamT* t = (FgLamT*)ctx;
+    FgSC* x = t->x;
+    size_t al = strlen(alt);
+    /* (`$k@$array`, the element type of the array of `class extends T[]`: like a call's type argument, not checked where the array
+     * carries none at run time - an `int[][]` as an `any a[]`, as in the VM (vmLamTRes)) */
+    fcBufFmt(out, "t:%c%d", alt[al - 1] == '@' || (al > 7 && streq0(alt + al - 7, "@$array")) ? 'm' : 'c', t->n);
+    fcBufFmt(&t->fb, " lt_[%d] = %s;", t->n, TokenCExpr(g, alt + 2, DollarAround, &t->around));
+    t->n++;
+}
+static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count) {
+    FgLamT t;
+    const char* r;
+    memset(&t, 0, sizeof t);
+    t.x = x;
+    t.around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+    t.around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    fcBufStr(&t.fb, "");
+    r = fgLamTypesText(g, text, xLamTParam, &t);
+    *fill = fcBufDone(g->c, &t.fb);
+    *count = t.n;
+    return r;
+}
 
 static FgStep xMakeLambda(FgSC* x) {
     bool capturing = ins->op == OP_MakeLambdaCapturing, hasOn = ins->a[1] != 0, anyDefault = false;
@@ -75,8 +199,18 @@ static FgStep xMakeLambda(FgSC* x) {
                 fcListAdd(g->c, items, (void*)CString(g, t ? t : ""));
             }
             if (typed) pt = fcFmt(g->c, " static const char* const pt[] = {%s}; l->ptypes = pt;", fgJoin(g->c, items, ", "));
+        } else if (proto->paramTypes && proto->paramTypes->count == proto->paramCount + 1) {   /* (with its full signature: the result last - Lam.psigs) */
+            FcList* items = fcListNew(g->c);
+            FcList* sigs = fcListNew(g->c);
+            for (i = 0; i < proto->paramTypes->count; i++) {
+                const char* t = (const char*)proto->paramTypes->items[i];
+                const char* sg = proto->paramSigs && i < proto->paramSigs->count ? (const char*)proto->paramSigs->items[i] : "";
+                fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount ? fgLamResultDesc(g, t) : t ? t : ""));
+                fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
+            }
+            pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
         }
-        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
+        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
 }
@@ -192,7 +326,7 @@ static FgStep xNewArray(FgSC* x) {
         Check();
         SetR(d - 1, true); SetT(d - 1, TypeOf(KindBuf, BufWords)); g->kindsKept = true; return Next();
     }
-    else if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && fgAeTypeOf(p[at].a[0]) != AE_Class) {
+    else if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && fgAeTypeOf(p[at].a[0]) != AE_Class && fgAeTypeOf(p[at].a[0]) != AE_Untyped) {   /* (`any a[] = new any[n]`: no element type) */
         const FgInstr* typed = &p[at];
         const char* s = S(d - 1);
         const char* unitArgs = TypeArrayUnitArgs(g, x->chunk, typed->a[2], typed->a[0]);
@@ -219,13 +353,20 @@ static FgStep xTypeArray(FgSC* x) {
     if (ins->a[0] == AE_U8) {
         const char* s;
         Need(1); s = S(d - 1); E("%s = typeBuffer(%s, %d, &%s);", s, s, ins->a[1], OwnerList()); Check();
+        if (ins->a[1] > 1) { E("(void)(true%s);", TypeArrayOuter(g, s, ins->a[0], ins->a[1], NULL)); Check(); }
         if (ins->a[1] == 1) { SetT(d - 1, TypeOf(KindBuf, BufBytes) | NullableBit); g->kindsKept = true; }
         return Next();
     }
     if (ins->a[0] == AE_Word) {
         const char* s;
         Need(1); s = S(d - 1); E("%s = typeWordBuffer(%s, %d, &%s);", s, s, ins->a[1], OwnerList()); Check();
+        if (ins->a[1] > 1) { E("(void)(true%s);", TypeArrayOuter(g, s, ins->a[0], ins->a[1], NULL)); Check(); }
         if (ins->a[1] == 1) { SetT(d - 1, TypeOf(KindBuf, BufWords) | NullableBit); g->kindsKept = true; }
+        return Next();
+    }
+    if (fgAeTypeOf(ins->a[0]) == AE_Untyped) {   /* (`any a[]`: an array without an element type - nothing is typed, nothing is known of its elements) */
+        Need(1);
+        E("typeArray(%s, %d, %d, 0, 0, Undef(), 1);", S(d - 1), AE_Untyped, ins->a[1]); Check();
         return Next();
     }
     {
@@ -238,10 +379,19 @@ static FgStep xTypeArray(FgSC* x) {
         if (classArr != -1 && !fgAeIsDefined(ins->a[0]) && (Ty(d - 1) | NullableBit) == classArr) { g->kindsKept = true; return Next(); }
         {
             const char* s = S(d - 1);
-            E("typeArray(%s, %d, %d, %s, 1);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]));
+            if (ins->a[1] > 1)   /* (the arrays above the innermost ones carry their element type too) */
+                E("(void)(typeArray(%s, %d, %d, %s, 1)%s);", s, fgAeTypeOf(ins->a[0]), ins->a[1], TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]),
+                  TypeArrayOuter(g, s, ins->a[0], ins->a[1], ins->a[2] == 0xFFFF ? NULL : fgConstStr(x->chunk, ins->a[2])));
+            else   /* (rank 1: a defined array and a plain declaration, a[4] the mode of the site - typeArrayAt, docs/spec/DEFINED_LITERALS.md) */
+            {
+                const char* list = OwnerList();
+                E("%s = typeArrayAt(%s, %d, 1, %s, %d, &%s, %s);", s, s, fgAeTypeOf(ins->a[0]), TypeArrayUnitArgs(g, x->chunk, ins->a[2], ins->a[0]), ins->a[4] & 6, list,
+                    (ins->a[4] & 1) ? fcFmt(g->c, "&%s", ScopeList()) : "NULL");
+            }
         }
         Check();
-        if (known) { SetT(d - 1, TypeOf(KindArr, ins->a[0]) | NullableBit); g->kindsKept = true; }
+        /* (a site that keeps a defined array for a plain declaration, a[4] & 2: the value is not known to be the plain array - its type stays what it was) */
+        if (known && !((ins->a[4] & 2) && !fgAeIsDefined(ins->a[0]))) { SetT(d - 1, TypeOf(KindArr, ins->a[0]) | NullableBit); g->kindsKept = true; }
         else if (classArr != -1) { SetT(d - 1, classArr); g->kindsKept = true; }
         return Next();
     }
@@ -485,7 +635,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     fcBufStr(&arms, "");
     for (i = 0; i < getCalls->count; i++) {
         FgHandSpec* gc = (FgHandSpec*)getCalls->items[i];
-        const char* idxTest = SpecArgTest(g, gc->spec, 0, gidx, Ty(d - 1));
+        const char* idxTest = SpecArgTest(g, gc->spec, 0, gidx, Ty(d - 1), grecv);
         FgCAbi* gabi;
         FgCAbi* rabi;
         const char* call;
@@ -506,7 +656,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     }
     if (hi >= 0) {
         FgHandSpec* hc = (FgHandSpec*)getCalls->items[hi];
-        const char* idxTest = SpecArgTest(g, hc->spec, 0, gidx, Ty(d - 1));
+        const char* idxTest = SpecArgTest(g, hc->spec, 0, gidx, Ty(d - 1), grecv);
         const char* what = fcFmt(g->c, "The result of '[]' of a %s<%s>", fcPlainName(g->c, getIndex->chunk->ownerClass ? getIndex->chunk->ownerClass->name : ""), fgReplace(g->c, receiverArgs, "|", ", "));
         FgCAbi* habi;
         int declared, specType;
@@ -560,7 +710,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
         FgCAbi* sabi;
         const char* call;
         fcBufStr(&tests, "");
-        for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k))); }
+        for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k), srecv)); }
         if (SlotScalars() && (sabi = CAbiOf(g, sc->callee)) != NULL && xProvenCArgs(x, sabi, d - 2, 2)) {
             FcBuf b = {0};
             fcBufStr(&b, "");
@@ -844,6 +994,17 @@ static FgStep StepCore4(FgSC* x) {
                 g->kindsKept = true;
                 return Next();
             }
+            if (Str(ins->a[0])[0] == '\x05') {   /* (what a sum of `T`s gives - FC_COMPUTED_MARK, the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                const char* spec = Str(ins->a[0]) + 1;
+                const char* ta = TypeArgOfSpec(g, FG_SPEC(spec), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL);
+                const char* guard = ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "");
+                ES(ta ? fcFmt(g->c, "if (!fireComputedOf(&%s, %s)) { %s }", s, ta, guard) : guard);
+                Check();
+                if (FG_SPEC(spec)->typeParamIndex >= 0) SetR(d - 1, true);
+                g->kindsKept = true;
+                return Next();
+            }
             {
                 const char* s = S(d - 1);
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
@@ -878,32 +1039,23 @@ static FgStep StepCore4(FgSC* x) {
             const char* v;
             Need(1);
             v = S(d - 1);
-            E("if (FIRE_UNLIKELY(%s.kind != K_Class || !leafAlive(%s))) missingMethod(%s, %s, %d);", v, v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
+            E("if (FIRE_UNLIKELY(!methodTargetOk(%s))) missingMethod(%s, %s, %d);", v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
             Check();
             return Next();
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
         case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
-            FcList* params = fgSplit(g->c, fgConstStr(x->chunk, ins->a[0]), ';');
-            FcBuf b = {0};
-            int p, k;
+            const char* fill;
+            const char* text;
+            int n;
             Need(1);
-            fcBufStr(&b, "");
-            for (p = 0; p < params->count; p++) {
-                FcList* alts = fgSplit(g->c, (const char*)params->items[p], ',');
-                if (p) fcBufChar(&b, ';');
-                for (k = 0; k < alts->count; k++) {
-                    const char* alt = (const char*)alts->items[k];
-                    const FcRtClass* r;
-                    if (k) fcBufChar(&b, ',');
-                    fcBufStr(&b, alt);
-                    if (alt[0] == 'c' && alt[1] == ':') for (r = fgClassOf(g, alt + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
-                }
-            }
-            E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, fcBufDone(g->c, &b)));
+            text = xLamTypesText(x, fgConstStr(x->chunk, ins->a[0]), &fill, &n);
+            if (n == 0) E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, text));
+            else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
             Check(); return Next();
         }
+        case OP_CheckWhere: return xCheckWhere(x);
         case OP_CheckUnit: return xCheckUnit(x);
         case OP_FormatValue: {
             const char* spec;
@@ -929,7 +1081,17 @@ static FgStep StepCore4(FgSC* x) {
         case OP_TypeParamIsOf: {
             const char* targs = TArgsExpr(g, f, Str(ins->a[0]));
             const char* t = T(d);
-            E("{ TArgs ta_ = %s; %s = Bool(ta_ && ta_[0] && ta_[0]->display && typeNameIn(ta_[0]->display, %s)); }", targs, t, TypeIsOfTable(g, Str(ins->a[1])));
+            E("{ TArgs ta_ = %s; %s = Bool(ta_ && ta_[0] && ta_[0]->display && typeNameIn(targPlain(ta_[0])->display, %s)); }", targs, t, TypeIsOfTable(g, Str(ins->a[1])));
+            SetR(d, false);
+            d++;
+            return Next();
+        }
+        case OP_FirstValue: {   /* (what a `T v` without a value starts with - SPEC 5.8) */
+            const char* targs = TArgsExpr(g, f, Str(ins->a[0]));
+            const char* t = T(d);
+            if (!g->usesFirstValue) { g->usesFirstValue = true; g->version++; }
+            E("{ TArgs ta_ = %s; Value fv_ = fireFirstValue(ta_ ? ta_[0] : NULL, &%s); %s = fv_; }", targs, OwnerList(), t);
+            Check();
             SetR(d, false);
             d++;
             return Next();

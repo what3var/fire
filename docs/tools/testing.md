@@ -155,30 +155,39 @@ windows, FreeRTOS and Wine, the linkages, the C# frontend (`DiagnosticTests`, `T
 the registry of the C# ember, BIOS under QEMU, scene3d, the AI programs - went with it; most of what they checked is data again: the sanitizer runs,
 `-Werror`, the patterns in the generated C, Wine and the cases whose source the test program made are options and cases of `conformance`, the linkages,
 plugins and programs for Windows are its suites (`tests/linkage`, `tests/wine`, below), debugging across modules is part of the group `debugger`. What is
-still missing is listed in [FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
+still missing was listed in [FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
 
-### The test program of spark (`src/fire.Testing`)
+### The tests of spark
 
-`fire.Testing` checks spark and the C# libraries it keeps (`fire.Tooling`, `fire.Project`, `fire.Git`, `fire.Imaging`, `fire.UI.Markup`): its build puts forge,
-the VM, `native/`, `Source/` and ember next to it (`src/ForgeDist.targets`; `FIRE_FORGE` names another forge), it installs the standard packages into a store
-of its own for the run (`forge install-standard`, `FIRE_PACKAGES`) and runs its groups - all of them, or one with `FIRE_TESTS_ONLY=<group>`:
+spark is written in fire (`tools/spark`) and its tests are fire tests, run by `forge test` like those of any project:
 
-| Group | What it checks |
-|---|---|
-| `resume` | the key and the records of resume and shards (a second, nothing built) |
-| `startproject` | the start project of a solution, the order of Build Solution and Clean |
-| `explorer` | the filter, Sync and Show All Files of the solution explorer (the folders of a project: forge compiles it) |
-| `forgereport` | spark's runner of `forge build --report json`: the report written and read, a fake forge with Cancel, the real forge on a library |
-| `editorchecks` | how spark checks documents in the background (debounce, cancellation, stale results, the gate) and the protocol of `forge serve` |
-| `cvmrun` | spark's Run and Debug in `fire`: a fake `fire`, then forge and `fire` (an overlay, an error, a console and a window program, the debugger) |
-| `previews` | the design view of markup and the block preview, drawn by programs forge compiles and `fire` runs |
-| `projects` | projects, solutions, templates, samples, packing a library and installing it (forge and ember), the analysis of a project's documents (forge serve) |
-| `serve`, `completion` | the language services over `forge serve`: diagnostics of cases and of projects (what each must say), the completion (visibility, the type of `x.`, the order) |
-| `notes`, `git`, `circuiteditor`, `blocks`, `mesh`, `setupwizard`, `mcpserver`, `aimodels`, `image` | the notes, git and the git panel, the circuit editor (its view in `fire`), the block and mesh models, the setup wizard (its downloads are `forge toolchain-setup`), the MCP server, the model catalog, the image codecs |
-| `debugger` | spark's `DebugSession` against a fake agent and on programs in `fire` (and natively built by forge, when there is a C compiler); across modules: a plugin debugged natively and in `fire` (its sources, a breakpoint by file in it, Step Into/Out), a breakpoint in a static library, `profile`, `pause` and `terminate` of the agent |
-| `drivers` | the device drivers of the installed packages in spark's driver agent (compiled by forge) |
+```
+forge test tools/spark/services/services.fireproj     the services without a window (tools/spark/services/testing)
+forge test tools/spark/app/spark.fireproj             the windows, menus and editors, headless against the real forge (tools/spark/app/testing)
+forge test tools/spark/api/spark.api.fireproj         the interface of the extensions (tools/spark/api/testing)
+```
 
-`FIRE_TESTS_RESUME`, `FIRE_TESTS_SHARD`, `FIRE_TESTS_FILTER` (where a group reads it) and the progress lines are as they were (below).
+The processes underneath are suites of `forge conformance` (below): `ide` (`tests/ide`: `forge serve`, the plan, markup, templates, generators) and `spark`
+(`tests/spark`: spark's frame driven by `spark --play`). The packages have their own tests (`packages/<name>/testing`).
+
+The C# test program `fire.Testing` (`src/fire.Testing`: the checks of the C# spark and its libraries, with `FIRE_TESTS_ONLY`, `FIRE_TESTS_RESUME` and
+`FIRE_TESTS_SHARD`) went with the C# spark on 22.12.2026.
+Its checks that had no counterpart in fire were ported on 22.12.2026 (each keeps its German title as the message of its assertion; what the fire
+spark lacked was built with them):
+
+| C# checks | fire tests |
+| --- | --- |
+| `CompletionTests` | `CompletionTests` (services, against `forge serve`), `ContextWordTests` (`packages/ui.code/testing`) |
+| `ExplorerTests` (filter, `PathTo`, hidden entries) | `ExplorerTreeTests` (services), `ExplorerToolbarTests` (app) |
+| `GitSyncTests` | `GitSyncTests`, `PlanRefreshTests`, `TextDiffTests` (services), `DiskSyncTests` (app) |
+| `DebuggerTests.Plugin` | `DebugModulesTests` (services; Linux with gcc, skipped otherwise) |
+| `StartProjectTests` | `StartCleanTests` (services), `StartProjectTests` (app) |
+| `ImageTests` | `PixelCanvasTests` (app; the canvas of `tools/spark/ext/pixel`) |
+| `BlockModelTests`, `MeshModelTests` | `F4BlocksModelTests`, `F4MeshModelTests` (app; the model file through forge, glTF through `forge model`) |
+| `ForgeReportTests` | `ForgeReportTests` (services; the fake forge is a shell script: skipped on Windows), `ForgeOverlayTests` (app) |
+| `BackgroundCheckTests` (without the debounce, which `FakeServeTests.Debounce` checks) | `BackgroundCheckTests` (against the fake server), `EditLogTests`, `DeclarationShapeTests`, `CheckServeTests` (against `forge serve`) (services), `BackgroundCheckAppTests` (app) |
+
+`forge test <project> --filter <Class>` runs one of them (`--filter Class.Method,Other` several).
 
 ### The cases as files (`tests/cases`)
 
@@ -393,18 +402,6 @@ DPMI; on win16 the huge model, scene3d, a window over GDI read back with `GetPix
 nasm makes of `fire_bios16_boot.asm`), the timer of the BIOS that switches threads, and the mini-DOS that reads files from the floppy (which `fsck.fat` and
 `mtype` read as well).
 
-**Cases that master adds.** As long as master holds these cases as text in `Program.cs`, `tests/tools/merge-master.sh` merges it: the cases master added
-or changed go into the files (`tests/tools/cases.py`: a new case gets a number between its neighbours, a changed one loses its expected output, a case
-keeps its file as long as it keeps its title), the rest of `Program.cs` is merged as usual. Then build, record with `FIRE_TESTS_UPDATE=1`, look, commit.
- Cases whose source is made at run time (a certificate, a folder of the run, a database
-server of the machine) stay in `Program.cs` (`natCases`), next to the place that makes what they need. `FIRE_TESTS_LISTING=<file>` (with
-`FIRE_TESTS_ONLY=native`) writes the titles and sources of all cases as one text and runs nothing - to compare the set of cases before and after moving some.
-
-**Progress.** Every check line carries its number and the number of checks of the last run with the same `FIRE_TESTS_ONLY` and `FIRE_TESTS_FILTER`:
-`OK: [123/530] Native == VM: ...`, `FEHLER: [124/530] ...` (`?` on the first run; the counts are kept in `~/.cache/fire-tests/totals.json`). The status word stays first,
-so `grep '^OK:'`, `grep -c FEHLER` and the like keep working. Every line is written at once (a log of a run in the background grows line by line), and while a long
-phase prints no check, a line `[ .. ] native Faelle gebaut und gelaufen 37/212 (120 s)` appears every 10 seconds.
-
 ### The baseline (`tests/baseline`)
 
 The results of the last runs of `forge conformance` (VM, `vm-life`, the native group with gcc and with tcc) and of the benchmarks are files in
@@ -412,51 +409,3 @@ The results of the last runs of `forge conformance` (VM, `vm-life`, the native g
 `tools/tests/baseline.py convert` turns the output of `forge conformance ... --list` into such a file, `compare` lists the cases that became wrong or right
 against it (exit code 1 for a newly wrong one). Each branch updates the baseline with its own state when it runs the tests; the last commit that touches
 `tests/baseline/` is the state the files belong to.
-
-### Resume and shards
-
-A full run of the native group takes hours on a small machine. Two switches let it be stopped and continued, and split:
-
-**`FIRE_TESTS_RESUME=<dir>`** (or `1` for `~/.cache/fire-tests/resume`) records every check line in `<dir>/<time>-<pid>.jsonl` the moment it is printed -
-one JSON object per line, flushed per line: the title, OK or FEHLER (with the lines after it), the **unit** the check belongs to and the unit's **key**.
-When a unit has printed all its checks, a line marks it finished (synced to the disk). A run that is killed (a restart of the session, a full disk) keeps
-everything finished so far. The next run with the same folder skips every unit whose last finished run with the same key had only OK checks and prints
-its checks again as `OK (fortgesetzt): [n/total] title` (counted like `OK:`; `grep '^OK'` finds both); a unit that failed, did not finish or whose key
-changed runs again. At the end: `[ resume ] 412 Einheit(en) fortgesetzt (830 Pruefung(en) 'OK (fortgesetzt)'), 17 gelaufen`.
-
-The units are where the work is, not every single check:
-
-| Unit | Key (besides the build, below) |
-|---|---|
-| a case "native == VM" (`Native == VM: <title>`, with its `VM: <title>: die erwartete Ausgabe`) | its source, `.expected`, `.unhandled`, `output: varies`, the sanitizer flags |
-| a debugger case (`Native-Debugger: <case>`, `VM-Debugger: <case>`), a check of the protocol | the script, breakpoints and plan; the title |
-| a window case (`Fenster: <title>`, also Wayland), a device case (`Geraete nativ: <title>`), FreeRTOS and green threads per case | what is built and run, the expected lines (for FreeRTOS: what the VM printed) |
-| the checks of the native group that stand under a title of their own (ThreadSanitizer, TinyCC, Teilen, Weglassen, console, the clipboard under Xvfb/Wayland/Wine, UI nativ == VM, ESP32) | the title |
-| a group of a test class (`ProjectTests`, `TypeTests`, ... - in the full run and with `FIRE_TESTS_ONLY`) | the files of `tests/cases` |
-
-The key of every unit also holds a hash of **the build**: the MVID of `fire.Testing.dll` and the contents of the files next to it (the fire assemblies,
-forge, the standard packages as `Source/` - not the .NET runtime), the files of `native/` and `packages/` of the repository, the variables `FIRE_TESTS_ONLY`,
-`FIRE_SPLIT`, `FIRE_SPLIT_UNIT_KB`, `FIRE_MODULES`, `FIRE_TEST_OPT`, `FIRE_TEST_SANITIZE`, `FIRE_TEST_NO_NATIVE`, `FIRE_TEST_GIL`, `FIRE_S3D_GPU`, `FIRE_GFX_GPU`,
-`FIRE_TEST_WIN_FORGE`, `IDF_PATH`, `CC`, `CXX`, and the compilers on the PATH (gcc, g++, clang, tcc, MinGW, wine, ccache: the file each resolves to, its size
-and time). So a rebuilt test program or compiler runs everything again, while a changed `.expected` reruns only its case. `FIRE_TESTS_FILTER` is not part
-of the key: a run with a filter continues a full one and the other way round; `FIRE_TESTS_ONLY` is, so `FIRE_TESTS_ONLY=native` does not continue a full run.
-The checks that stand alone in `Program.cs` (no unit) always run - their work is done before the check line is printed, so there is nothing to skip; they
-are recorded (unit `""`, for the reader of the file) but never resumed. With a narrow filter they are most of the time of a resumed run (about a minute). `FIRE_TESTS_UPDATE=1` ignores the records.
-
-**`FIRE_TESTS_SHARD=<i>/<n>`** runs only the units whose title hash (SHA-256 of the title, modulo n) is part i: `1/2` and `2/2` together run every unit
-once, on two machines or in two sessions (the parts are as big as the hash makes them, not balanced by time); the checks outside units run in every part. A unit inside a unit (a group) is not split again. Combined with
-resume, every part records into the same folder (each run its own file) and a later run without a shard continues from all of them. At the end:
-`[ shard ] Teil 1/2: 214 Einheit(en) hier, 209 in den anderen Teilen (Einheiten je Teil - 1/2: 214, 2/2: 209)`.
-
-```
-FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 dotnet fire.Testing.dll                          # stop it any time, start it again: it goes on
-FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 FIRE_TESTS_SHARD=1/2 dotnet fire.Testing.dll     # session A
-FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 FIRE_TESTS_SHARD=2/2 dotnet fire.Testing.dll     # session B
-```
-
-The folder is never cleaned by the test program: delete it (or a file of an old run) to start from zero. The VM part of the "native == VM" cases runs for
-every case even when its unit is skipped - the sections after it take their expected outputs from there; it is the cheap part.
-
-**Disk.** The native group deletes the program, objects and sources of a case as soon as it passed (unless `FIRE_TESTS_KEEP=1`), and the object files of
-every build once it ran (only the ones its own commands wrote); a failed case keeps its files in `/tmp/fire-native-test-*` for a look. Before a build it checks the free space
-(`FIRE_TESTS_MIN_FREE_MB`, `FIRE_TESTS_DISK_WAIT`) and waits for space rather than letting every build fail.

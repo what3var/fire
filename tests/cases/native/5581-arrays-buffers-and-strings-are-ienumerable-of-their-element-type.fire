@@ -5,7 +5,7 @@ class Animal { }
 class Dog : Animal { }
 class Box<T> { public T Item; public undefined Set(T x) { this.Item = x } }
 class K {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             f()
             return "ok"
@@ -35,7 +35,7 @@ print(K.Try(() => { var e = text!IEnumerable<char> }))
 var box = new Box<IEnumerable<int>>()
 print(K.Try(() => box.Set(ints)))
 print(K.Try(() => box.Set(strings)))
-print(text is of IEnumerable)
+print(text is generic IEnumerable)
 print(text is of IEnumerable<char>)
 print(ints is of IEnumerable<int>)
 print(strings is of IEnumerable<int>)

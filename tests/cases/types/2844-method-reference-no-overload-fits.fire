@@ -9,7 +9,7 @@ var c = new Calc()
 int lambda<int, int> two = c.Add
 int lambda run = c.Run
 int lambda<string> name = c.Name
-lambda<Calc> wrong = c.Add
-lambda fine = c.Run
+any lambda<Calc> wrong = c.Add
+any lambda fine = c.Run
 //# modes: Release
 //# name: types: a method reference whose target type fits no overload is an error (TC038)

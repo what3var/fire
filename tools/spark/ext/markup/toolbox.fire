@@ -97,7 +97,7 @@ namespace SparkMarkup {
         // The rows: the pointer, then each group with a header and its elements (with the filter: the elements whose tag holds it).
         public undefined Fill() {
             var f = this.Filter.Text.Trim().ToLower()
-            var rows = new List()
+            var rows = new List<any>()
             var tags = this.Elements.Tags
             tags.Clear()
             rows.Add(SparkMarkup.MarkupEditor.T("toolbox.pointer"))

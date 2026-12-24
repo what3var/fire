@@ -3,7 +3,7 @@ class T {
     public static Run() {
         var f = T.Make(100)
         var nested = a => (b => a + b)
-        var fs = new List()
+        var fs = new List<any>()
         for (var i = 0; i < 3; i = i + 1) { var q = i * 10; fs.Add(() => q + i) }
         var parts = ""
         foreach (fn in fs) { parts = parts + fn() + " " }

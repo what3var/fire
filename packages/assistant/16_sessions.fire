@@ -57,7 +57,7 @@ namespace Assistant {
         // The ids of the sessions, the one used last first.
         public static List<string> All() {
             var ids = new List<string>()
-            var times = new List()
+            var times = new List<any>()
             string dir = Assistant.Session.Store()
             if (!IO.Directory.Exists(dir)) { return ids }
             foreach (f in IO.Directory.GetFiles(dir, "*.json")) {

@@ -1,7 +1,7 @@
 // TYPING 4.2.1, 7 (phase 3): in lax mode a value of type any goes into a width with a warning (TC001/TC002) and is checked at run time - a variable,
 // an element of a buffer, a word[], a parameter: a value that does not fit throws the ArgumentException that '!' throws
 class H {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try { return "" + f() } catch (ArgumentException e) { return "throws" }
     }
     public static int Take(byte b) { return b }

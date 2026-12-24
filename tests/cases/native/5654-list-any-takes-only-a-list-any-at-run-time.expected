@@ -1,0 +1,27 @@
+False
+True
+True
+True
+True
+False
+False
+True
+False
+True
+False
+cast li: Cannot convert a value of type 'List<int>' to 'List<any>'.
+cast la: ok
+param li: Cannot convert a value of type 'List<int>' to 'List<any>'.
+took 0
+param la: ok
+tookg 0
+paramg li: ok
+enum li: ok
+enum la int: Cannot convert a value of type 'IEnumerable<any>' to 'IEnumerable<int>'.
+sink si: Cannot convert a value of type 'ISink<int>' to 'ISink<any>'.
+sink sa: ok
+arr enum any: ok
+True
+True
+store li: An element of an array of List<any> must be of type List<any> (or undefined), not List.
+store la: ok

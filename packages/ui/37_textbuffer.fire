@@ -3,9 +3,9 @@ namespace UI {
     // where each starts relative to the block (`rel`), and two numbers per line that the user of the buffer keeps there (`width`: a measured width, `state`:
     // the state of a lexer at the start of the line; -1: not known). An edit sets both to -1 for the lines it touches; the other lines keep theirs.
     class TextLines {
-        public int Rel[]
-        public int Width[]
-        public int State[]
+        public defined int Rel[]
+        public defined int Width[]
+        public defined int State[]
         public defined int N = 0
         public defined int Chars = 0
 
@@ -28,9 +28,9 @@ namespace UI {
         string addBuf = ""
         defined int addIndex = -1
         // the pieces in order: which string, from where, how many characters
-        int pBuf[]
-        int pStart[]
-        int pLen[]
+        defined int pBuf[]
+        defined int pStart[]
+        defined int pLen[]
         public defined int PCount = 0
         public defined int Length = 0
         // the piece of the last lookup and where it starts in the text (reading along the text does not search again)
@@ -41,8 +41,8 @@ namespace UI {
         bool wholeValid = false
         // the line index: the blocks, and per block the first line and the first character (one more entry: the totals); the block of the last lookup
         public List<UI.TextLines> Blocks
-        int bLine[]
-        int bChar[]
+        defined int bLine[]
+        defined int bChar[]
         public defined int LineCount = 1
         defined int cBlock = 0
         // how many tabs the text has (a text without any is measured by counting)
@@ -51,7 +51,7 @@ namespace UI {
         public defined int Version = 0
         // Called after every edit with (first line, lines it replaced, lines that took their place): the lines before `first` are as before, those after the
         // replaced ones moved by added - removed. SetText reports (0, old line count, new line count).
-        public lambda<int, int, int> OnLines
+        public undefined lambda<int, int, int> OnLines
 
         // the most lines a block gets when it is built (it may grow to twice that by edits before it is split)
         static defined int BlockLines() { return 512 }
@@ -124,9 +124,9 @@ namespace UI {
         undefined GrowPieces(defined int need) {
             if (need <= this.pBuf.length) { return }
             var size = UI.M.Max(need, this.pBuf.length * 2)
-            var nb = new int[size]
-            var ns = new int[size]
-            var nl = new int[size]
+            defined int nb[] = new int[size]
+            defined int ns[] = new int[size]
+            defined int nl[] = new int[size]
             for (var i = 0; i < this.PCount; i = i + 1) {
                 nb[i] = this.pBuf[i]
                 ns[i] = this.pStart[i]
@@ -359,7 +359,7 @@ namespace UI {
 
             // the lines: [s0, e1) held the lines l0..l1 and now holds the same text with the edit inside
             var breaks = UI.TextBuffer.Count(value, "\n")
-            var lens = new int[breaks + 1]
+            defined int lens[] = new int[breaks + 1]
             var pre = start - s0
             var post = e1 - start - count
             var last = -1
@@ -450,8 +450,8 @@ namespace UI {
             var nb = this.Blocks.Count
             if (this.bLine.length < nb + 1) {
                 var size = nb + 1 + nb / 2 + 4
-                var nl = new int[size]
-                var nc = new int[size]
+                defined int nl[] = new int[size]
+                defined int nc[] = new int[size]
                 var ol = this.bLine
                 var oc = this.bChar
                 this.bLine = nl
@@ -647,7 +647,7 @@ namespace UI {
         }
 
         // The lines l0..l1 become `count` lines with these lengths (each with its line break, the last line of the text without one).
-        undefined ReplaceLines(defined int l0, defined int l1, int lens[], defined int count) {
+        undefined ReplaceLines(defined int l0, defined int l1, defined int lens[], defined int count) {
             var b0 = this.BlockOfLine(l0)
             var b1 = this.BlockOfLine(l1)
             UI.TextLines first = this.Blocks[b0]
@@ -680,9 +680,9 @@ namespace UI {
                 return
             }
             // otherwise the blocks b0..b1 are built anew from the lines before l0, the new ones and those after l1
-            var allLens = new int[total]
-            var allW = new int[total]
-            var allS = new int[total]
+            defined int allLens[] = new int[total]
+            defined int allW[] = new int[total]
+            defined int allS[] = new int[total]
             for (var c = 0; c < j0; c = c + 1) {
                 allLens[c] = UI.TextBuffer.LenIn(first, c)
                 allW[c] = first.Width[c]

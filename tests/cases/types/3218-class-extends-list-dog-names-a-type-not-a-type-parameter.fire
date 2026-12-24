@@ -1,0 +1,6 @@
+// 'class extends List<T>': the names in '<...>' are the type parameters as the block calls them - a class of the file there is no type argument
+// (an extension for one type argument is not supported)
+class Dog { }
+class extends List<Dog> { public int Twice() { return this.Count * 2 } }
+print(new List<Dog>().Twice())
+//# name: types: class extends List<Dog> of a class of the same file is an error

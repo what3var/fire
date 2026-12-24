@@ -1,0 +1,24 @@
+// SPEC 5.4.2: a `ref` parameter takes a variable of its own type
+class D { public int v } 
+class M { public static undefined F(ref int x) { x = x } public static undefined S(ref string s) { }  public static undefined FL(ref float s) { } public static undefined O(ref D s) { } public static undefined L(ref List<int> s) { } public static undefined Ar(ref int[8] s[]) { } }
+string s = "a"; int i = 1; int[8] n = 1; float f = 1.5; var o = new List<string>(); int ar[] = [1]; any a = 1
+M.F(s)
+M.F(n)
+M.F(f)
+M.F(a)
+M.S(i)
+M.S(a)
+M.FL(i)
+M.FL(a)
+M.O(o)
+M.O(a)
+M.L(o)
+M.L(a)
+M.Ar(ar)
+M.Ar(a)
+M.F(1)
+class M2 { public static undefined F(ref int x) { x = 3 } public static undefined FD(ref defined int x) { x = 3 } public static undefined Tr<T>(ref T x) { } public static bool TryP(string s, ref int r) { r = 5; return true } public static undefined I8(ref int[8] x) { } public static undefined I(ref IEnumerable<int> e) { }}
+int i2; M2.F(i2); M2.FD(i2); int[8] n2 = 1; M2.I8(n2); M2.F(n2); M2.Tr(i2); M2.Tr<int>(i2)
+var v = 4; M2.F(v); defined int d = 1; M2.F(d); int ar2[] = [1]; M2.F(ar2[0]); M2.FD(ar2[0]); M2.I(ar2); M2.TryP("x", i2)
+int:m l = 1m; M2.F(l)
+//# name: types: a ref parameter takes a variable of its own type

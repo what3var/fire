@@ -1,0 +1,4 @@
+// one extension of arrays: an array of arrays is an array, 'T' is its element type 'int[]'
+class extends T[][] { public int Twice() { return this.length * 2 } }
+print([1, 2].Twice())
+//# name: types: class extends T[][] is an error

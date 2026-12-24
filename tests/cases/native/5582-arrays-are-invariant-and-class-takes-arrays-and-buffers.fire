@@ -3,7 +3,7 @@
 class Animal { }
 class Dog : Animal { }
 class K {
-    public static string Try(lambda f) {
+    public static string Try(any lambda f) {
         try {
             f()
             return "ok"

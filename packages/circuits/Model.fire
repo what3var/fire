@@ -91,7 +91,7 @@ namespace Circuits {
         /// <summary>A copy with another name and changed numbers (`Model.Get("1N4148").With("mine", 0, 3e-9)` - the index of the number and its value).</summary>
         public Circuits.Model With(string name, defined int index, defined float value) {
             var m = new Circuits.Model(name, this.Kind, this.P0, this.P1, this.P2, this.P3)
-            for (int i = 0; i < this.extraNames.Count; i++) { m.Set(this.extraNames[i], this.extraValues[i]) }
+            for (int i = 0; i < this.extraNames.Count; i++) { m.Set(this.extraNames[i], this.extraValues[i] ?? 0.0) }
             m.Current1 = this.Current1
             m.Current2 = this.Current2
             m.Parameters = this.Parameters

@@ -1,5 +1,10 @@
 # Spike: die VM als Interpreter auf `fire_rt.h` (Phase B, Schritt 0)
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Der Spike ist ein Protokoll von damals: die C#-VM, gegen die er verglich, gibt es nicht mehr (`forge run` führt
+> heute selbst die VM in C aus, `native/vm/tests/run.sh` vergleicht also nur noch die übergebene VM mit der von forge).
+
 Status: **durchgeführt (19.11.2026). Ergebnis: L1 trägt.** Die VM in C kann ein Interpreter auf der Runtime des nativen Backends sein; der native
 Build zahlt nichts dafür. Gebraucht wurde **ein** Eingriff in die Runtime hinter `FIRE_VM` (8 Zeilen, `exitNow`), sonst nichts. Der Fallback aus
 [ROADMAP_C_PORT.md, "Risiken"](../ROADMAP_C_PORT.md#risiken) (eigenständige VM mit eigenem Wertmodell) ist nicht nötig.
@@ -24,7 +29,7 @@ und zwei (hier: 16) Programme nacheinander in einem Prozess, darunter solche, di
 ```
 cc -O2 native/vm/fire.c -o fire -lm              (gcc 13 und clang 18, -Wall -Wextra ohne Warnung; gcc -std=c11 -Wpedantic ohne Warnung)
 forge bytecode x.fire -o x.fbc && ./fire x.fbc     (mehrere Dateien: nacheinander in einem Prozess)
-native/vm/tests/run.sh <forge>                     (alle Skripte: C-VM gegen C#-VM, dann alle zweimal in einem Prozess)
+native/vm/tests/run.sh <forge>                     (alle Skripte: C-VM gegen `forge run` - damals die C#-VM -, dann alle zweimal in einem Prozess)
 ```
 
 `-lm` braucht nur glibc (wie jedes C-Programm mit `fmod`). MSVC war nicht verfügbar; der Code benutzt nichts außer C11, `setjmp` und der

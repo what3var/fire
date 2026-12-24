@@ -3,7 +3,7 @@ var r = new PseudoRandom(42)
 print(r.NextUInt32() + " " + r.NextUInt32() + " " + r.NextUInt32())
 print(new PseudoRandom(42).NextUInt32() == 2014437610)
 print(new PseudoRandom(43).NextUInt32() != 2014437610)
-var seen = new List()
+var seen = new List<any>()
 for (var i = 0; i < 6; i = i + 1) { seen.Add(0) }
 var inRange = true
 var floats = true
@@ -24,7 +24,7 @@ for (var i = 0; i < 600; i = i + 1) {
 var all = true
 for (var i = 0; i < 6; i = i + 1) { if (seen[i] < 60) { all = false } }
 print("Bereiche " + inRange + " " + floats + " " + big + " " + between + " jede Seite oft genug " + all)
-var list = new List()
+var list = new List<any>()
 for (var i = 0; i < 20; i = i + 1) { list.Add(i) }
 var shuffled = r.Shuffle(list)
 var sum = 0
@@ -32,7 +32,7 @@ var moved = 0
 for (var i = 0; i < 20; i = i + 1) { sum = sum + shuffled[i]; if (shuffled[i] != i) { moved = moved + 1 } }
 print("Mischen " + shuffled.Count + " " + sum + " " + (moved > 5))
 print(r.Pick(list) >= 0)
-print(r.Pick(new List()))
+print(r.Pick(new List<any>()))
 var bools = 0
 for (var i = 0; i < 400; i = i + 1) { if (r.NextBool()) { bools = bools + 1 } }
 print("Bool " + (bools > 120 && bools < 280))

@@ -337,7 +337,14 @@ class ExplorerTests {
         var add = "add(addNewFile addExisting - addClass addView addWindow - addBiscuit - addMarkdown)"
         // the solution
         var s = ExplorerTests.Context("solution")
-        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
+        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) addFolder startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
+        // a folder of the solution: projects and folders into it; out of the solution file only when the file names it
+        var sf = ExplorerTests.Context("solutionFolder")
+        Testing.Assert.AreEqual("addProject(newProject existingProject) addFolder - openFolder removeSolutionFolder! - refresh", ExplorerTests.Menu(sf))
+        sf.FolderListed = true
+        Testing.Assert.IsTrue(ExplorerTests.Menu(sf).Contains(" removeSolutionFolder -"))
+        // next to the rows: the menu of the solution without New Folder
+        Testing.Assert.IsFalse(ExplorerTests.Menu(ExplorerTests.Context("none")).Contains("addFolder"))
         s.CanBuild = false
         Testing.Assert.IsTrue(ExplorerTests.Menu(s).StartsWith("buildSolution! rebuildSolution! cleanSolution! -"))
         // a project: Build, Rebuild, Clean, Build Options, Run..., Set as Startup Project, Add (then Add folder, outside of it), Add Reference

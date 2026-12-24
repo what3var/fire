@@ -2,7 +2,8 @@
 
 > **Stand M1** (23.11.2026): die C#-VM (`src/fire.Runtime`: `VM`, `RuntimeSession`, `VmDebugTarget`, der .NET-Packer) ist entfernt; die Programme laufen in
 > `fire`, der VM in C ([VM_C.md](VM_C.md)). Was dieses Dokument über die C#-VM, ihre Sitzungen und ihre Natives sagt, ist Geschichte - das Format der
-> Bytecodes und die Semantik der Instruktionen gelten weiter.
+> Bytecodes und die Semantik der Instruktionen gelten weiter. **Stand 22.12.2026:** auch das C#-forge (M3) und das C#-spark sind entfernt; den Bytecode
+> schreibt forge in C (`native/forge/compiler*.c`, `programfile.c`), gelesen wird er in `native/vm/vm_load.c`. C#-Dateinamen unten (`*.cs`, `src/...`) sind Geschichte.
 
 Ergänzt `SPEC.md` um die konkrete Bytecode-Zielarchitektur. Stack-basierte VM,
 bewusst klein und orthogonal – jede Instruktion soll sich später ohne größere
@@ -69,18 +70,20 @@ Ein neuer Opcode bekommt eine neue [Feature-Stufe](#formatversion-und-feature-st
 | `MakeArrayLiteral` | u16 count | pop count Werte (in Reihenfolge); push neues Array daraus |
 | `ArrayGet` | – | pop index, pop array; push array[index] |
 | `ArraySet` | – | pop value, pop index, pop array; array[index]=value; push value (bei einem typisierten Array der umgewandelte Wert) |
-| `TypeArray` | u8 elemType, u8 rank, u16 unitIdx | das Array oben auf dem Stack (bei rank > 1 die inneren Arrays dieser Tiefe) wird typisiert (SPEC 8.4.2, `Values.ArrayElem`); 0xFFFF: Elemente ohne Einheit; peekt. Hinter `NewArray` von `new int[n]` (auch float, bool, char) steht ein `TypeArray` der Art ohne Einheit: das Array hat seinen Elementtyp fürs Leben, eine spätere Deklaration typisiert es nicht um (ein anderer Elementtyp, eine andere Breite oder Einheit ist die `ArgumentException` "An array of int cannot be stored where an array of int[8] is declared."; vor dem 13.12.2026 gab es das Merkmal 0x80 "offen", das es erlaubte) |
+| `TypeArray` | u8 elemType, u8 rank, u16 unitIdx | das Array oben auf dem Stack (bei rank > 1 die inneren Arrays dieser Tiefe) wird typisiert (SPEC 8.4.2, `Values.ArrayElem`); 0xFFFF: Elemente ohne Einheit; peekt. Hinter `NewArray` von `new int[n]` (auch float, bool, char) steht ein `TypeArray` der Art ohne Einheit: das Array hat seinen Elementtyp fürs Leben, eine spätere Deklaration typisiert es nicht um (ein anderer Elementtyp, eine andere Breite oder Einheit ist die `ArgumentException` "An array of int cannot be stored where an array of int[8] is declared."; vor dem 13.12.2026 gab es das Merkmal 0x80 "offen", das es erlaubte). **Seit Stufe 5 (`DefinedArrays`, 23.12.2026, [DEFINED_LITERALS](DEFINED_LITERALS.md) Abschnitt 7)** bei Rang 1 (keine Byte-/Word-Puffer, kein `any a[]`): der Rang steht in den unteren 4 Bits von `rank`, darüber die Art der Stelle - `0x10` ein Parameter oder ein `return` (ein Array des eigenen Aufrufs gehört niemandem sonst: es wird an Ort und Stelle, was die Deklaration sagt), `0x20` die Stelle behält ein defined-Array für eine Deklaration ohne `defined` (ein Parameter einer Methode, die nachweislich nur liest; der Hinweis vor einem Feldspeicher; ein Methodenverweis; der Empfänger einer `class extends T[]`-Methode), `0x40` ein Literal, das nach seinen Werten typisiert wird (`var a = [1, 2]`; ein `undefined`-Element in einem defined-Literal ist die `ArgumentException`). Unterscheiden sich Array und Deklaration nur im defined-Merkmal, wird nichts mehr an Ort und Stelle umgewandelt, was jemand hält: ein defined-Array für eine Deklaration ohne `defined` wird kopiert (die Kopie liegt oben auf dem Stack; `ClaimToScope` bzw. der Feldspeicher gibt ihr den Besitzer), ein Array ohne `defined` für eine `defined`-Deklaration ist die `ArgumentException` "An array of int cannot be stored where a defined array of int is declared: ...". Ein Array, das niemand hält (ohne Besitzer, ein Statement-Temporary, ein frisches Argument), ändert sich an Ort und Stelle. Laufzeit: `typeArrayAt` (fire_rt.h), VM und nativ dieselbe Funktion |
 | `RegisterHandler` | u16 handlerTemplateIdx | registriert einen try-Handler (siehe Chunk.Handlers) |
 | `UnregisterHandler` | – | entfernt den zuletzt registrierten Handler (try erfolgreich durchlaufen) |
 | `Throw` | – | pop value; wirft (siehe VM.ThrowException) |
 | `IsInUnit` | u16 unitIdx | pop value; push (value.Unit dimensional kompatibel zu Units[unitIdx]) |
-| `IsOfType` | u16 typeNameIdx | pop value; push (value "is of" Typname) |
-| `IsFrom` | u8 mode | pop ownerVal, pop operandVal; push Ownership-Check-Ergebnis (mode 0 `is from`, 1 `is under`, 2 `is from local`, 3 `is from global`, 4 `is alive`: ownerVal ist ein `undefined` und zählt nicht) |
+| `IsOfType` | u16 typeNameIdx | pop value; push (value "is of" Typname); `lambda\x01<n>\x01<Text von CheckLambdaTypes>` (Stufe 3, `x is of lambda<int, T>`, 21.12.2026): ein Lambda mit n Parametern, deren Typen die Deklaration nehmen - der Test von `CheckLambdaSignature`/`CheckLambdaTypes` ohne Ausnahme (`lambdaIsOf`) |
+| `IsFrom` | u8 mode | pop ownerVal, pop operandVal; push Ownership-Check-Ergebnis (mode 0 `is from`, 1 `is under`, 2 `is from local` und `is local`, 3 `is from global` und `is global`, 4 `is alive`, 5 `is temporary` (Stufe 6, `OwnerTests`, 23.12.2026: der Wert gehört den Anweisungs-Temporären eines Scopes - `isTemporary` der Laufzeit, VM und nativ dieselbe); bei 2 bis 5 ist ownerVal ein `undefined` und zählt nicht) |
 | `ResumeException` | – | pop resumeValue, pop excValue; setzt die eingefrorene Wurfstelle fort |
 | `ClearPendingResume` | – | pop excValue; verwirft eine nie fortgesetzte eingefrorene Wurfstelle sauber |
 | `FinallyHold` | u8 mode | (Dec 2026; in the `finally` block, after `EnterScope`/before `ExitScope`) mode 0: if the completion kind in the slot is exception (1) or return (2) and the payload is an object without an owner, link it to the scope of the `finally` block; mode 1: unlink it again if that scope still owns it (the block ended normally). Nothing else on the stack changes. |
 | `CheckElementWidth` | – | (Stufe 3, TYPING Phase 4) vor `ArraySet`: stack [array, index, value]; ist `array` ein Puffer oder ein typisiertes Zahlen-Array (`byte`, `int[8]`, `word`, `float[32]` ...), muss `value` in die Breite des Elements passen, sonst die `ArgumentException` (`checkElementWidth`) - ein Speichern durch ein Array, dessen Typ der Compiler nicht kennt (`any`, `class`); sonst bleibt alles |
-| `CheckLambdaTypes` | u16 textIdx | (Stufe 3, TYPING Phase 4) nach `CheckLambdaSignature`: der Lambda oben auf dem Stack muss die Typen der Parameter seiner Deklaration nehmen - der Text nennt je Parameter (`;`) die Deskriptoren, die ihn nehmen (`,`; leer: nicht geprüft); ein Parameter ohne Typ, `any` oder eines Interfaces geht durch, eine Klasse auch als Basisklasse (`checkLambdaTypes`); die Typen eines Lambdas sind die Deskriptoren seines Protos (`paramTypes`, auch bei Lambdas) |
+| `CheckLambdaTypes` | u16 textIdx | (Stufe 3, TYPING Phase 4) nach `CheckLambdaSignature`: der Lambda oben auf dem Stack muss die Typen der Parameter seiner Deklaration nehmen - der Text nennt je Parameter (`;`) die Deskriptoren, die ihn nehmen (`,`; leer: nicht geprüft); ein Parameter ohne Typ, `any` oder eines Interfaces geht durch, eine Klasse auch als Basisklasse (`checkLambdaTypes`); ein Parameter eines Typparameters (`lambda<T>`) ist `t:$k@Klasse` bzw. `t:$k@` - der laufende Code setzt die Deskriptoren seines Typarguments ein (Objekt, Basisklasse, Aufruf; die Rohform `any`, ein unbekanntes Typargument des Aufrufs: nicht geprüft; `checkLambdaTypesT`, DECISIONS Nachtrag 21.12.2026 (5)); die Typen eines Lambdas sind die Deskriptoren seines Protos (`paramTypes`, auch bei Lambdas) |
+| `CheckWhere` | u16 textIdx | (Stufe 8, SPEC 5.8) am Anfang einer Methode, hinter den Prüfungen ihrer Parameter: eine Bedingung (`where`) eines Typparameters, sonst die `ArgumentException` "'M' asks 'where T is of ...' - here 'T' is '...'.". Der Text hat sechs Teile, getrennt durch `\x01`: Methode, Typparameter, die Bedingungen wie geschrieben, das Token (`$k@` des Aufrufs, `$k@Klasse` des Empfängers), die Bedingungen (Alternativen `\|` aus `&`; je ein Buchstabe und sein Text: `W` Zahl einer Art und Breite, `I` Einheit, `C` class, `L` lambda, `A` irgendein Array, `T` Typargument-Text, auch mit `$k@...` darin; hinter `T$k@\x02` die Stelle, an der sich dieser Typparameter zeigt) und die Stellen, an denen sich `T` zeigt (`;`: `V<slot>` ein Wert, `E<slot>,<rang>` ein Array, `G<slot>,<k>,<klasse>` ein Objekt; kein `V`, wo der Guard des Parameters alles fragt). Ist das Typargument bekannt, wird es verglichen, und das Ergebnis bleibt an der Stelle gemerkt (ein Vergleich je weiterem Aufruf); sonst entscheiden die Stellen (`fireWhere...` in `fire_rt.h`, VM und nativ dieselben) |
+| `FirstValue` | u16 textIdx | (Stufe 10, SPEC 5.8, 8.10b) push der Anfangswert eines Typparameters (`$k@Klasse`, der Text wie bei `SetTypeArgs`): `T` = `defined int` die 0 in der Einheit, `bool` False, `char` 0, `""`, der erste Wert eines Enums, eine Klasse `new K()` (die `ArgumentException`, wenn sie keinen öffentlichen Konstruktor ohne Parameter hat); ohne `defined` `undefined`. Steht vor dem Setzen eines Felds oder einer Variablen `T v` ohne Anfangswert. |
 | `Halt` | – | Ausführung beenden |
 
 `TypeTag`: `Bool=0, Int=1, Float=2, Char=3, String=4` (entspricht genau den
@@ -752,7 +755,7 @@ Wahrheit der RÜCKGABETYP, wenn direkt danach das (nicht reservierte) Wort
 das deckt auch das bare `lambda` ohne jede Klammer ab - siehe SPEC 4.3).
 `Parser.NextLooksLikeTypeThenName()` erkennt zusätzlich ein alleinstehendes
 `lambda`-Token als Typ-Start (nicht nur "Identifier gefolgt von
-Identifier", da `lambda<int> x` mit einem `<` statt eines zweiten
+Identifier", da `any lambda<int> x` mit einem `<` statt eines zweiten
 Bezeichners weitergeht).
 
 Durchsetzung: neuer Opcode `CheckLambdaSignature` (u8 erwartete
@@ -866,6 +869,11 @@ Ziel-Ausdruck zustande kam). Ownership-seitig unbedenklich: `var __with0__
 Ownership-Änderung - das Verlassen des with-Blocks gibt nur die temporäre
 Variable frei, nicht das Objekt selbst.
 
+**Erweiterungen von Interfaces** (`class extends IFoo<T> { ... }`, SPEC 5.5.2; 23.12.2026) löst derselbe Merge-Pass auf (parser.c
+`MergeInterfaceExtensions`): der Block wird für jede Klasse, die das Interface selbst nennt, noch einmal aus seinen Tokens gelesen, mit dem Typargument der
+Klasse für `T` (`$array`, `$string` bei `IEnumerable`/`IReadOnlyList`). Dazu steht er einmal, wie geschrieben, in einer Klasse `$IFoo`: dort wird er
+geprüft, und dort finden Typprüfer und Editor ihn für einen Wert vom Typ des Interfaces; Code entsteht aus ihr nicht.
+
 **Extension-Klassen** (`class extends Name { ... }`): ebenfalls komplett
 VOR dem Resolven/Kompilieren aufgelöst, diesmal aber nicht im Parser für
 EIN Statement, sondern als eigener Merge-Pass über das GANZE Programm
@@ -937,7 +945,8 @@ Stelle im Programm (`ParseStatement`) wirft sofort eine klare
 Schleifen-`break` kennt und ein `break` dort sonst nur verwirrend als
 unbekannter Ausdrucksanfang fehlschlagen würde.
 
-**Generische Klassen** (`class Name<T> where T ...`): Da die Sprache
+**Generische Klassen** (`class Name<T> where T ...`; Stand 2026: die Bedingungen prüft der Typprüfer, `CheckWhere` in
+`native/forge/typechecker3.c`, SPEC 5.8 - nicht mehr der Resolver, wie der Text unten sagt): Da die Sprache
 dynamisch typisiert ist, gibt es KEINE echte Typ-Substitution/
 -Spezialisierung wie in C# - Generics sind hier primär Syntax +
 Constraint-PRÜFUNG. `Ast.TypeParam`/`TypeConstraint`/`TypeConstraintGroup`
@@ -1410,7 +1419,11 @@ Elementtyp + Array), `TypeOfMember` macht daraus `TypeKind.Array`. Das Prelude n
 
 ## 26. VM-Performance und das Benchmark-Projekt
 
-**Messen.** `src/fire.Benchmarks` (`dotnet run -c Release --project src/fire.Benchmarks -- --mode all`) führt neun kleine
+*(Stand 22.12.2026: `fire.Benchmarks` ist mit dem C#-spark entfernt. Die neun Programme liegen in `tests/bench/*.fire`; gemessen werden sie mit
+`tests/bench/compare/run.sh` - VM und nativ, [BENCHMARKS.md](../BENCHMARKS.md), [README](../../tests/bench/compare/README.md) -, ohne `--save`/`--check`. Der folgende Absatz
+beschreibt das Programm von damals.)*
+
+**Messen.** `src/fire.Benchmarks` (`dotnet run -c Release --project src/fire.Benchmarks -- --mode all`) führte neun kleine
 fire-Programme aus (`loop`, `float`, `fib`, `method`, `array`, `string`, `alloc`, `lambda`, `list`; Beschreibung mit `--list`),
 misst nur `VM.Run()` (1 Aufwärmlauf, dann `--runs N`, Ausgabe: kleinste und mittlere Zeit) und zeigt das Ergebnis jedes
 Programms. **Regressionsschutz:** `--save datei` speichert diese Ergebnisse, `--check datei` prüft sie später (Exit-Code 1
@@ -1702,7 +1715,7 @@ ist nicht numerisch“). Der Compiler emittiert jetzt vor dem `Return` je umgebe
 
 **`#import "linq"`** (`fire.Standard.LinqPrelude`, reiner fire-Quelltext wie die UI-Bibliothek, keine DLL): `Linq.From(quelle)`/`Linq.Range`/`Linq.Repeat` liefern eine `Query` (eine Fabrik-Lambda, die je Durchlauf einen frischen
 Enumerator liefert - nutzt selbst Captures); träge Operatoren `Where/Select/SelectMany/Take/Skip/TakeWhile/SkipWhile/Concat/Zip` als Enumerator-Klassen, eifrig `OrderBy/OrderByDescending` (stabiler Mergesort)/`Reverse/Distinct`,
-Abschluss `ToList/ToArray/First/FirstOrDefault/Last/ElementAt/Any/All/Count/Sum/Min/Max/Average/Aggregate/Contains/ForEach/Join` (Überladung nach Parameteranzahl). `List` bekommt dieselben Operatoren über `class extends List`
+Abschluss `ToList/ToArray/First/FirstOrDefault/Last/ElementAt/Any/All/Count/Sum/Min/Max/Average/Aggregate/Contains/ForEach/Join` (Überladung nach Parameteranzahl). Listen, Arrays, Strings und alle anderen Klassen mit `IEnumerable<T>` bekommen dieselben Operatoren über `class extends IEnumerable<T>` (seit 23.12.2026, vorher `class extends List`)
 (aus einer Tabelle erzeugt). Arrays: `Linq.From(array).…` (Arrays sind nicht erweiterbar). Leere Folgen: `LinqEmptyException`.
 
 Tests: Suite-Block "Lambda-Captures und LINQ" (Kurzsyntax, Capture-Semantik, Verdecken, Globals, Zuweisungsfehler, Objekte, `return` im `foreach`, LINQ in vier Gruppen) und der angepasste Resolver-Test.
@@ -1803,7 +1816,7 @@ Tests: Suite-Block "Lambda-Captures und LINQ" (zwei Fälle: alle Wege, Locals, O
 
 ## 41. Arrays als `IEnumerable`, Selektor-Arten, `SelectMember`/`SelectProperty`/`SelectField`, `##`
 
-- **Arrays:** `class extends array` (`BaseTypeExtensions`: Name `array` -> Art `Array` -> Sammelklasse `$array`, wie `string`; der Parser validiert die Mitglieder, auch wenn `array` kein Schlüsselwort ist). Der Methodenaufruf auf einem Array sucht erst die Erweiterung, dann die eingebauten Methoden;
+- **Arrays:** `class extends T[]` (seit 22.12.2026, vorher `class extends array`; `BaseTypeExtensions`: Art `Array` -> Sammelklasse `$array`, wie `string`; der Parser validiert die Mitglieder). Die Sammelklasse `$array` hat den Typparameter `T` (das Token `$0@$array` in Typtexten, z. B. `t:$0@$array` in CheckLambdaTypes): zur Laufzeit der Elementtyp des Arrays, auf dem die Methode läuft (typisiertes Array: `int`/`float`/`bool`/`char`, Klasse/Enum/`string`; Buffer: `int` bzw. `word`; sonst unbekannt - dann wird nicht geprüft). Ein Aufruf auf einem Array mit statisch bekanntem Elementtyp typisiert den Empfänger vorher mit `TypeArray` (wie ein Parameter `int a[]`). Buffer benutzen dieselbe Sammelklasse. Der Methodenaufruf auf einem Array sucht erst die Erweiterung, dann die eingebauten Methoden;
   `GetEnumerator()` bleibt eingebaut (läuft auch ohne Prelude). `IsOfType`: Array/Puffer erfüllen `IEnumerable`. Die LINQ-Prelude erzeugt dieselben Operatoren für `List` und `array` (`Extension(target, toListExpression)`), `Linq.Iter` ist nur noch `source.GetEnumerator()`.
 - **Interfaces in `is of`:** `RuntimeClass.Interfaces` (der Compiler trägt die in `class X : Basis, IFoo` genannten Interfaces ein), `InstanceMatchesClassName` prüft sie auf jeder Stufe der Basisklassen-Kette; der Resolver lässt Interface-Namen bei `is of` zu.
 - **Selektor-Arten:** `LambdaSignature.SelectorKind` ("field", "property", "member", "method", "selector"; ersetzt das frühere `FieldOnly`). Der Compiler ruft für den Parameter `Reflect.SelectorOf(l, kind)`; `Selector.Kind` merkt sich die Art, `Selector.CheckKind` prüft per `__refl_member_kind(obj, name)` ("field"/"property"/"method"/undefined) und
@@ -2041,12 +2054,51 @@ Konstante := tag:u8, dann
 Extern    := libName:str  paramTypes:list< Typ >  returnType:Typ  inlineC:str  paramNames:opt list<str>  inlineSource:int  inlineLine:int  displayName:str
 Typ       := u8 (0 = keiner) [ baseName:str  bitWidth:int (0 = keine, sonst Breite + 1)  pointerDepth:int
                lambda:u8 (0 = keine) [ returnTypeName:str paramTypeNames:list<str> isSelector:u8 selectorKind:str isExpression:u8 ]
-               namespaces:opt list<str>  unit:str  arrayRank:int  typeArgCount:int  typeArgs:opt list< Typ >  flags (unsigned, defined) ]
+               namespaces:opt list<str>  unit:str  arrayRank:int  typeArgCount:int  typeArgs:opt list< Typ >  flags (1 unsigned, 2 defined, 4 undefined davor - Stufe 10) ]
 ```
 
 Die Namen stehen als UTF-8 in einer Tabelle (ein Name, der kein gültiger Unicode-Text ist, wird nicht geschrieben); nur der Text einer
 String-Konstanten steht als UTF-16, genau so, wie die Runtime einen String hält. Die Tags der Konstanten 0 bis 5 sind die Arten der C-ABI der
 Packages (`fire_pkg_abi.h`).
+
+**Überladungs-Deskriptoren** (`paramTypes` einer Funktion; SPEC 5.4.3, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). Je Parameter ein Text: die *Art*
+(`k:int`, `k:float`, `k:bool`, `k:char`, `k:string`, `k:word`, `k:lambda`, `k:array`, `k:class`, `c:<Klasse>`, `i:<Schnittstelle>`,
+`e:<Enum>`, `g:<Typ eines Typparameters>`, leer: nimmt jeden Wert). Seit Stufe 4 (`FullTypeOverloads`, 22.12.2026) folgt bei einem Parameter,
+dessen Art nicht alles sagt, hinter `\x07` die **Signatur** und, wo die Laufzeit danach prüfen kann, hinter `\x08` die **Probe**:
+`Art\x07Signatur[\x08Probe]`. Die Signatur ist der volle Typ, an dem sich zwei Überladungen unterscheiden (`int[]`, `string[][]`, `byte[]`,
+`List<string>`, `Dictionary<string,List<int>>`, `(int lambda<int>)`, `float:m`, `generic List`; ein Typparameter ist `$`); eine Methode und die,
+die sie überschreibt, tragen denselben Text. Die Probe ist ein Buchstabe und sein Text:
+
+| Probe | Bedeutung |
+|---|---|
+| `A<Typ>` | ein Array genau dieses Typs, wie `x is of <Typ>` es von einem typisierten Array oder Puffer sagt (`Aint[]`, `Abyte[]`, `AGeo.Dog[][]`) |
+| `G` | ein Array eines Typparameters (`T a[]`): jedes Array, hinter jedem typisierten |
+| `N` | `generic X`: ein Objekt von X mit beliebigen Typargumenten, hinter jedem `X<...>` |
+| `D<spec>` | ein Objekt, dessen Typargumente passen (der Text des deklarierten Typs wie bei `GuardTopType`); `P<spec>`: mit einem Typparameter darin, hinter jedem `X<...>` |
+| `L<n>` | ein Lambda-Typ: ein Lambda mit n Parametern; `L<n>\|<Typen>` (seit 22.12.2026): dazu der Text von `CheckLambdaTypes` mit Ergebnis (unten) - ein Lambda, das seine Typen trägt, wird nach ihnen gewertet (passt nicht: keine Überladung; passt: genau; ein Lambda ohne Typen: nach der Parameterzahl) |
+| `X` | `any a[]` (seit 22.12.2026): ein Array ohne Elementtyp, kein anderes - ein typisiertes Array oder ein Puffer passt nicht |
+| `U<Text>` | eine Zahl mit deklarierter Einheit (der Text von `CheckUnit`) |
+
+Seit 22.12.2026 (DECISIONS Nachtrag 22.12.2026 (5), Punkt 4) trägt ein typisiertes Array vom Rang 1 auch die Einheit seiner Zahlen, die
+Typargumente seiner Objekte, den Lambda-Typ seiner Lambdas und `class`; die Probe `A<Typ>` nennt sie (`Afloat:m[]`, `AList<int>[]`,
+`A(int lambda<int>)[]`, `Aclass[]`, `Ageneric List[]`). Ohne Probe bleibt ein Array von Zahlen mit Einheit vom Rang über 1 oder der Einheit
+`: any` und ein `any a[][]`: es nimmt jedes Array. Die Wertung (VM `vmScoreFull`, nativer Code `OverloadScoreExpr`, beide mit den Funktionen
+`ov...` aus `native/runtime/fire_rt.h`) steht in SPEC 5.4.3; ein Array ohne Elementtyp passt nur auf `any[]` (Probe `X`), immer (sonst die
+`ArgumentException`, die den Cast verlangt), zwei Lambda-Typen gleicher Parameterzahl kann ein Lambda ohne Typen aus `any` nicht wählen
+(ebenso eine `ArgumentException`). Ein **bindendes `OverloadHint`** (`"\x02Name\x1f..."`, wie bei `MethodTarget`) steht auch vor einem
+Methodenaufruf und vor einem `New` (Name `#new`, seit 22.12.2026: Konstruktoren sind nach Lambda-Typen überladbar), bei dem die Typprüfung
+unter Lambda-Typen gleicher Parameterzahl nach den Typen des Lambdas gewählt hat; seine Deskriptoren tragen dieselbe Form `Art\x07Signatur`.
+
+**Die Typen eines Lambdas** (seit 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), Punkt 1). `paramTypes` einer Lambda-Funktion (auch der einer
+Methodenreferenz) hat einen Eintrag mehr als Parameter: der letzte ist der Deskriptor des **Ergebnisses** (leer: nicht bekannt); jeder Eintrag
+hat die Form eines Überladungs-Deskriptors, `Art\x07Typtext` (`k:array\x07int[]`, `c:List\x07List<int>`, `k:lambda\x07(int lambda<int>)`).
+`MakeLambda` gibt Arten und Typtexte dem Wert mit. Der Text von `CheckLambdaTypes` (und der Probe `L<n>|...`, der Lambda-Prüfung von `is of`/Cast) nennt je Parameter die
+Alternativen, optional `\x07Typtext`, durch `;` getrennt, und - neu - hinter `\x08` das Ergebnis: seine Alternativen und `\x07Typtext`.
+Ein Lambda passt, wenn jeder seiner Parameter nimmt, was die Deklaration übergibt, und sein Ergebnis unter dem ist, was die Deklaration
+nennt; was nicht bekannt ist, passt (`lambdaSigFits`). **Als Typargument** ist ein Lambda-Typ `lambda/<n>/<Typen>` (der Text von oben, jedes
+Zeichen außer Buchstaben und Ziffern als `_XX` hexadezimal) - `List<int lambda<int>>` und `List<string lambda<string>>` sind verschiedene
+Typen; mit einem Typparameter darin bleibt es `lambda/<n>`. **`TypeArray` mit elemType 14** (`any a[]`, Rang 1): typisiert nichts und wirft
+bei einem typisierten Array ("An array of int cannot be stored where an array of any is declared: ..."). Alles das ist Stufe 4.
 
 **Zeilentabellen.** Sie stehen in der Datei, wenn der Schreiber es will: ein Plugin und `forge bytecode` schreiben sie, ein gepacktes Programm
 (`forge build --engine vm`) wie bisher nicht.
@@ -2074,7 +2126,22 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   neues Flag-Bit oder ein neuer Abschnitt der Datei, eine neue Methodennummer eines Laufzeitaufrufs (`__MathCall`, `__EnvCall`, ...), ein neues Native.
   Stufe 1 ist alles, was es am 20.12.2026 gab; Stufe 2 (`CheckedWidths`, 21.12.2026) die prüfenden Casts und Speicher von Phase 3 der Typisierung
   (`ConvertWidth` mit Flag 16, `CoerceType` mit dem Tag-Bit `0x40`, Abschnitt 2); Stufe 3 (`CheckedElements`, 21.12.2026) die von Phase 4
-  (`CheckElementWidth`, `CheckLambdaTypes`). forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
+  (`CheckElementWidth`, `CheckLambdaTypes`); Stufe 4 (`FullTypeOverloads`, 22.12.2026) die Überladungen nach dem vollen Typ: ein
+  Überladungs-Deskriptor mit Signatur und Probe (oben, "Überladungs-Deskriptoren" - eine ältere VM läse `Art\x07Signatur` als eine unbekannte Art),
+  und mit ihr die Typargument-Texte vom 22.12.2026, die ohne eigene Stufe dazugekommen waren (ein Array-Typ `int[]`, ein Lambda-Typ `lambda/2`,
+  ein geschriebenes `any`) sowie `TypeArray` mit einem Rang über 1; am 22.12.2026 kamen in Stufe 4 dazu: die Probe `X`, `L<n>|<Typen>`, die
+  Typen und das Ergebnis eines Lambdas (`paramTypes` mit einem Eintrag mehr und Typtexten), `lambda/<n>/<Typen>` als Typargument, das bindende
+  `OverloadHint` vor `New` und `TypeArray` mit elemType 14; Stufe 5 (`DefinedArrays`, 23.12.2026) `TypeArray` vom Rang 1 mit der Art der Stelle
+  über dem Rang (Abschnitt 2, `TypeArray` - eine ältere VM läse die Bits als Rang); Stufe 7 (`TypeArgWidths`, 23.12.2026) die Breite einer
+  Zahl im Text eines Typarguments: `byte`, `int[16]`, `int[u16]`, `float[32]`, mit Einheit dahinter `int[16]:m` (`SetTypeArgs`, `New`, die
+  Typtexte von `is of` und der Parameter; bis dahin stand dort die Art allein, `List<byte>` war `List<int>`). Eine ältere VM läse `int[16]` als unbekannten Typnamen. Stufe 8 (`Conditions`, 23.12.2026): `CheckWhere`
+  (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Stufe 9 (`TypeArgArrays`, 23.12.2026): die Zahlen
+  eines Arrays in einem Typargument mit Breite und Einheit (`int[8][]`, `float:m[]`; bis dahin stand dort `int[]`, mit Einheit nichts) und die Einheit in der
+  Probe `A...` eines Arrays von Arrays. Stufe 10 (`DefinedTypeArgs`, 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `defined` im Text eines
+  Typarguments - `!int` ist `defined int`, `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
+  steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; dieselben Texte in den Typen
+  der Felder für JSON. Der Prelude hat solche Parameter
+  (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).
 

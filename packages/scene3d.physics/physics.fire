@@ -220,7 +220,7 @@ class extends Scene {
         var h = __S3DRaycast(this.H, S3D.Length(x), S3D.Length(y), S3D.Length(z), dx, dy, dz, S3D.Length(maxDistance))
         if (h == 0) { return undefined }
         var hit = new RayHit()
-        foreach (o in this.Objects) { if (o.h == h) { hit.Object = o } }
+        foreach (o in this.Objects) { if (o.H == h) { hit.Object = o } }
         hit.Distance = __S3DRayInfo(0) * 1m
         hit.X = __S3DRayInfo(1) * 1m
         hit.Y = __S3DRayInfo(2) * 1m

@@ -4,7 +4,7 @@
 class Standard {
     public static string Prefix = "fire-"
 
-    /// <summary>forge next to ember, as [program, arguments before the command] (forge.dll through dotnet), or undefined.</summary>
+    /// <summary>forge next to ember, as [program, arguments before the command] (none today: forge is a program of its own), or undefined.</summary>
     static List<string> Forge() {
         var result = new List<string>()
         foreach (n in ["forge.exe", "forge"]) {
@@ -13,12 +13,6 @@ class Standard {
                 result.Add(path)
                 return result
             }
-        }
-        string dll = Here.File("forge.dll")
-        if (IO.File.Exists(dll)) {
-            result.Add("dotnet")
-            result.Add(dll)
-            return result
         }
         return undefined
     }

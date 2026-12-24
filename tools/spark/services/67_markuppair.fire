@@ -145,7 +145,7 @@ namespace Spark.Services {
         public static defined int ClassAt(string code, string name) {
             var w = MarkupPair.Words(code)
             for (var k = 0; k + 3 < w.Count; k = k + 2) {
-                if (code.Substring(w[k], w[k + 1] - w[k]) == "class" && code.Substring(w[k + 2], w[k + 3] - w[k + 2]) == name) { return w[k + 2] }
+                if (code.Substring(w[k], w[k + 1] - w[k]) == "class" && code.Substring(w[k + 2], w[k + 3] - w[k + 2]) == name) { return w[k + 2] ?? 0 }
             }
             return -1
         }
@@ -176,7 +176,7 @@ namespace Spark.Services {
             var w = MarkupPair.Words(code)
             for (var k = 0; k + 1 < w.Count; k = k + 2) {
                 if (w[k + 1] - w[k] != word.Length || code.Substring(w[k], word.Length) != word) { continue }
-                list.Add(MarkupPair.Place(path, code, w[k], word.Length, newText, true))
+                list.Add(MarkupPair.Place(path, code, w[k] ?? 0, word.Length, newText, true))
             }
             return list
         }

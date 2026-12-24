@@ -1,6 +1,6 @@
 #import "Lib"
 class Bell {
-    public lambda<int> Ping
+    public any lambda<int> Ping
     construct() { }
 }
 var c = new Lib.Client()

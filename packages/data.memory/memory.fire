@@ -247,7 +247,7 @@ namespace Data {
         public int Id
         public string Shared        // the name of a shared database (undefined: its own)
         List<Data.MemStore> saved           // Data.MemStore per open transaction or savepoint (the state before it)
-        List savedNames      // its name ("" for BEGIN)
+        generic List savedNames      // its name ("" for BEGIN)
         public int ChangeCount
         public int LastInsertId
         Data.MemoryDialect dialect
@@ -255,7 +255,7 @@ namespace Data {
         construct() {
             this.Store = new Data.MemStore()
             this.saved = new List<Data.MemStore>()
-            this.savedNames = new List()
+            this.savedNames = new List<any>()
             this.ChangeCount = 0
             this.LastInsertId = 0
             this.dialect = new Data.MemoryDialect()
@@ -316,7 +316,7 @@ namespace Data {
         public undefined Commit() {
             if (this.saved.Count == 0) { Data.MemoryDriver.Fail("cannot commit - no transaction is active") }
             this.saved = new List<Data.MemStore>()
-            this.savedNames = new List()
+            this.savedNames = new List<any>()
             this.Store.LockedBy = 0
         }
         public undefined Rollback() {
@@ -324,7 +324,7 @@ namespace Data {
             Data.MemStore first = this.saved[0]
             this.Store.Restore(first)
             this.saved = new List<Data.MemStore>()
-            this.savedNames = new List()
+            this.savedNames = new List<any>()
             this.Store.LockedBy = 0
         }
         public undefined Savepoint(string name) { this.Save(name.ToLower()) }
@@ -350,7 +350,7 @@ namespace Data {
         Data.MemoryConnection connection
         Data.MemNode tree
         any args
-        List result          // any[] per row of the result
+        generic List result          // any[] per row of the result
         any names
         int at
         bool ran
@@ -358,7 +358,7 @@ namespace Data {
         construct(Data.MemoryConnection connection, Data.MemNode tree) {
             this.connection = connection
             this.tree = take tree
-            this.result = new List()
+            this.result = new List<any>()
             this.names = new any[0]
             this.at = -1
             this.ran = false
@@ -402,7 +402,7 @@ namespace Data {
         public undefined Reset() {
             this.ran = false
             this.at = -1
-            this.result = new List()
+            this.result = new List<any>()
         }
         public undefined Close() { }
     }
@@ -573,7 +573,7 @@ namespace Data {
         }
 
         // (the tokens from `count` on were read from `begin` up to `at`)
-        static undefined Place(List list, int count, int begin, int at) {
+        static undefined Place(generic List list, int count, int begin, int at) {
             for (var k = count; k < list.Count; k++) {
                 Data.MemToken t = list[k]!Data.MemToken
                 t.Start = begin
@@ -1109,7 +1109,7 @@ namespace Data {
         public any NameList
         string alias             // the name of the table of the SELECT that runs (its alias, else its name)
         List<Data.MemTable> outerTables         // the SELECTs around a subquery (EXISTS): their tables, current rows and aliases
-        List outerRows
+        List<any> outerRows
         List<string> outerAliases
         construct(Data.MemoryConnection connection, any args) {
             this.connection = connection
@@ -1117,7 +1117,7 @@ namespace Data {
             this.NameList = new any[0]
             this.alias = ""
             this.outerTables = new List<Data.MemTable>()
-            this.outerRows = new List()
+            this.outerRows = new List<any>()
             this.outerAliases = new List<string>()
         }
 
@@ -1386,7 +1386,7 @@ namespace Data {
 
         undefined Update(Data.MemNode n) {
             var t = this.connection.Store.Table(n.Name)
-            List cols = new List()
+            List<any> cols = new List<any>()
             for (var i = 0; i < n.Names.Count; i++) {
                 int at = t.IndexOf(n.Names[i])
                 if (at < 0) { Data.MemoryDriver.Fail("no such column: " + n.Names[i]) }
@@ -1424,7 +1424,7 @@ namespace Data {
             return Data.MemRun.Names(tree, store)
         }
         public static any Names(Data.MemNode n, Data.MemStore store) {
-            var list = new List()
+            var list = new List<any>()
             for (var i = 0; i < n.Items.Count; i++) {
                 Data.MemNode item = n.Items[i]
                 if (item.Kind == "star") {
@@ -1454,7 +1454,7 @@ namespace Data {
             var p = new Data.MemParser(v.Sql)
             Data.MemNode tree = p.Select()
             var run = new Data.MemRun(this.connection, new any[0])
-            List rows = run.Select(tree)
+            generic List rows = run.Select(tree)
             var t = new Data.MemTable(v.Name)
             for (var i = 0; i < run.NameList.length; i++) { t.Columns.Add(new Data.MemColumn("" + run.NameList[i])) }
             for (var i = 0; i < rows.Count; i++) {
@@ -1516,7 +1516,7 @@ namespace Data {
             return t
         }
 
-        List Select(Data.MemNode n) {
+        List<any> Select(Data.MemNode n) {
             Data.MemTable t = undefined
             Data.MemTable made = undefined
             if (n.Value != undefined) { this.alias = "" + n.Value } else if (n.Name != undefined) { this.alias = n.Name } else { this.alias = "" }
@@ -1533,7 +1533,7 @@ namespace Data {
             }
             this.NameList = Data.MemRun.Names(n, this.connection.Store)
             if (made != undefined) {
-                var list = new List()
+                var list = new List<any>()
                 for (var i = 0; i < n.Items.Count; i++) {
                     Data.MemNode item = n.Items[i]
                     if (item.Kind == "star") { for (var c = 0; c < made.Columns.Count; c++) { Data.MemColumn col = made.Columns[c]; list.Add(col.Name) } }
@@ -1543,7 +1543,7 @@ namespace Data {
                 for (var i = 0; i < list.Count; i++) { this.NameList[i] = list[i] }
             }
             // the rows that match
-            List matching = new List()
+            List<any> matching = new List<any>()
             if (t == undefined) { matching.Add(undefined) }
             else {
                 for (var r = 0; r < t.Rows.Count; r++) {
@@ -1553,7 +1553,7 @@ namespace Data {
             }
             bool aggregate = false
             for (var i = 0; i < n.Items.Count; i++) { if (Data.MemRun.HasAggregate(n.Items[i])) { aggregate = true } }
-            List out = new List()
+            List<any> out = new List<any>()
             if (aggregate) {
                 var one = new any[n.Items.Count]
                 for (var i = 0; i < n.Items.Count; i++) { one[i] = this.Aggregate(n.Items[i], t, matching) }
@@ -1563,7 +1563,7 @@ namespace Data {
             // order
             if (n.B != undefined && t != undefined) { matching = this.Sorted(matching, n.B, t) }
             // the values
-            List keys = new List()
+            List<any> keys = new List<any>()
             for (var m = 0; m < matching.Count; m++) {
                 any row = undefined
                 if (t != undefined) {
@@ -1605,7 +1605,7 @@ namespace Data {
                 int count = (Data.MemRun.Num(this.Eval(limit.A, t, undefined)) ?? 0)!int
                 int skip = 0
                 if (limit.B != undefined) { skip = (Data.MemRun.Num(this.Eval(limit.B, t, undefined)) ?? 0)!int }
-                List cut = new List()
+                List<any> cut = new List<any>()
                 for (var i = skip; i < out.Count && (count < 0 || cut.Count < count); i++) {
                     any line = out[i]
                     cut.Add(copy line)
@@ -1627,9 +1627,9 @@ namespace Data {
             return t
         }
 
-        List Sorted(List matching, Data.MemNode order, Data.MemTable t) {
+        List<any> Sorted(List<any> matching, Data.MemNode order, Data.MemTable t) {
             // (a stable insertion sort: the keys of every row once)
-            List keyed = new List()
+            List<any> keyed = new List<any>()
             for (var m = 0; m < matching.Count; m++) {
                 int r = matching[m]
                 any row = t.Rows[r]
@@ -1640,7 +1640,7 @@ namespace Data {
                 }
                 keyed.Add(take keys)
             }
-            List idx = new List()
+            List<any> idx = new List<any>()
             for (var m = 0; m < matching.Count; m++) {
                 int pos = idx.Count
                 while (pos > 0) {
@@ -1650,7 +1650,7 @@ namespace Data {
                 }
                 idx.Insert(pos, m)
             }
-            List sorted = new List()
+            List<any> sorted = new List<any>()
             for (var i = 0; i < idx.Count; i++) {
                 int m = idx[i]
                 sorted.Add(matching[m])
@@ -1678,14 +1678,14 @@ namespace Data {
         static bool IsAggregate(string name) { return name == "count" || name == "sum" || name == "min" || name == "max" || name == "avg" || name == "total" }
 
         // (an expression with aggregates over the matching rows)
-        any Aggregate(Data.MemNode n, Data.MemTable t, List matching) {
+        any Aggregate(Data.MemNode n, Data.MemTable t, generic List matching) {
             if (n.Kind == "call" && Data.MemRun.IsAggregate(n.Name)) {
                 if (n.Name == "count" && n.Flag) {
                     if (t == undefined) { return 1 }
                     return matching.Count
                 }
                 if (n.Items.Count != 1) { Data.MemoryDriver.Fail("wrong number of arguments to function " + n.Name + "()") }
-                List seen = new List()
+                List<any> seen = new List<any>()
                 any result = undefined
                 int count = 0
                 float total = 0.0
@@ -1861,7 +1861,7 @@ namespace Data {
                 this.outerAliases.Add(this.alias)
                 any savedNames = this.NameList
                 string savedAlias = this.alias
-                List found = this.Select(n.A)
+                generic List found = this.Select(n.A)
                 this.NameList = savedNames
                 this.alias = savedAlias
                 this.outerTables.RemoveAt(this.outerTables.Count - 1)
@@ -1879,7 +1879,7 @@ namespace Data {
                 this.outerAliases.Add(this.alias)
                 any savedNames = this.NameList
                 string savedAlias = this.alias
-                List found = this.Select(n.A)
+                generic List found = this.Select(n.A)
                 this.NameList = savedNames
                 this.alias = savedAlias
                 this.outerTables.RemoveAt(this.outerTables.Count - 1)
@@ -1976,7 +1976,7 @@ namespace Data {
             if (kind == "call") {
                 string f = n.Name
                 if (Data.MemRun.IsAggregate(f)) { Data.MemoryDriver.Fail("misuse of aggregate function " + f + "()") }
-                List args = new List()
+                List<any> args = new List<any>()
                 for (var i = 0; i < n.Items.Count; i++) { args.Add(this.Eval(n.Items[i], t, row)) }
                 if (f == "coalesce" || f == "ifnull") {
                     for (var i = 0; i < args.Count; i++) { if (args[i] != undefined) { return args[i] } }

@@ -1,16 +1,15 @@
 # spark, the editor
 
-spark is the IDE of fire (C#, Avalonia - Windows, Linux, macOS). **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
+spark is the IDE of fire, written in fire (`tools/spark`; Windows, Linux, macOS). The C# spark this page was first written for was removed on 22.12.2026
+([the list of equality](spark-parity.md)); where a passage still names its classes or `src/` files, it describes the behaviour spark in fire took over. **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
 through it; this page shows what is where. `Ctrl+F1` (*Help > Documentation*) opens the [documentation](../README.md).
 
 **spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
 answers the editor's questions (`forge serve`: completion, live errors, hover, signature, definition, the tests of a file - [FORGE_SERVE.md](../spec/FORGE_SERVE.md));
-programs run in `fire` (`native/vm`); the Package Manager runs `ember` (`tools/ember`). They are next to spark - the build and the publish of spark put the
-folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`build.bat` and `make`: [Building fire](../BUILDING.md); the
-C# spark: `src/ForgeDist.targets`, [Building on Windows with Visual Studio](../BUILDING.md#building-on-windows-with-visual-studio)); `FIRE_FORGE` names another forge,
-and without one spark builds forge-c from `native/forge` of the repository it runs in. What spark keeps in C# without a compiler is `src/fire.Tooling`: the
-way to these programs, the data of their reports, the debugger's client, the child processes of the previews, the models of the editors, the lexer of the
-syntax colours.
+programs run in `fire` (`native/vm`); the Package Manager runs `ember` (`tools/ember`). They are next to spark - the build of spark puts the
+folder of `forge package-dist` there (forge, fire, `native/`, `Source/`, `Prebuilt/`) and ember (`build.bat` and `make`: [Building fire](../BUILDING.md));
+`FIRE_FORGE` names another forge. What spark has of its own, in fire, are its services (`tools/spark/services`): the way to these programs, the data of
+their reports, the debugger's client, the programs of the previews, and the models of the editors in its extensions (`tools/spark/ext`).
 
 ![The code editor](../images/spark-code.png)
 
@@ -185,10 +184,25 @@ syntax colours.
   shows where the time went (in the VM the lines with the most instructions, natively the lines that took the longest in microseconds, and how often each
   was entered) and every own file with the counts beside each line - hot lines in
   orange, lines with code that never ran in red (*Only what never ran* lists just those); a click on a line opens it in the editor.
-- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine, on pages chosen at the left like the
-  project properties. *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
+- **New Project / New Solution** (*File > New > Project...*, *Solution...*; the ☰ menu's *New*; *Add > New Project...* of a solution) and **New File** (a template):
+  every row has **two lines - the title and what it is**. *New File*: the templates and the name. *New Project* (22.12.2026): the templates at the left (the
+  whole description of the chosen one below the list), at the right the **name**, **what is created** and **where**. What is created: *New solution* - the folder of
+  the solution with the project in a sub-folder (`<folder>/<Name>.firesln`, `<folder>/<Name>/<Name>.fireproj`) -, *Add to the solution X* (only while a solution is
+  open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
+  without a solution* - the folder of the project alone. Where: **`<home>/spark/<Name>`** (Windows: `%USERPROFILE%\spark\<Name>`; the folder spark has its templates
+  and samples in). The folder **follows the name** as long as you have not written one of your own (emptying the field makes it follow again); a project that is added
+  to the open solution goes into the solution's folder, the field is fixed then. ***Browse...*** beside the field opens spark's folder dialog: the new folder
+  is made in the one that is chosen, with the name, which it goes on following; a folder that has the name already is the location itself. The line below the field names the files that are made; missing folders are made. A
+  name you wrote stays when another template is chosen.
+- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
+  their categories** (22.12.2026): a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
+  below it, set in, and one area of all is chosen: *Application* > *General* (language, theme, window background, file types), *Editor* (font size, tab width);
+  *Tools* > *Boards* (the ESP-IDF and ESP8266_RTOS_SDK folders), *AI Tools*; a page an extension names `Category/Area` (`"page": "Editors/Pixel"`) is the area under
+  that category, any other page of an extension stands under *Extensions*. (Before, the pages were one flat list with the names `Editors/Pixel`, and *General* held
+  the editor and the boards, too.)
+  The settings themselves: *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
 opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
-opaque; the dialogs keep acrylic, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
+opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
   *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there), and a button that runs the setup wizard again. *Compilers*: a grid with
   one row per C/C++ toolchain - the ones found with their version and path, the ones fire can download marked "not installed - download (size)", the others
   with how to get them (Linux: the package manager, e.g. `sudo apt install tcc` / `g++`) - and two columns of radio buttons: **Build** (spark's Build, Run,
@@ -233,6 +247,24 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
+  The welcome dialog (since 24.12.2026 after the user's sketch): a band on top that shows the material of the main window (Mica, acrylic; a colour of its own where there
+  is none) with a line from a pool - one for the day (6 to 22), one for the night -, on the left *New project...* and tiles with only a symbol and a tooltip
+  (script, circuit, Markdown, canvas - a new `.xmd` -, samples), on the right *Open...* and below it, in a section that scrolls, all recent solutions and files with
+  name and path (a long one is shortened in the middle, the tooltip has all of it).
+  **The ☰ menu** of the small mode: **New** is a sub-menu with everything *File > New* has - *Script...* (Ctrl+N), *Markdown*, *Raster Image*, *Circuit*, *Block Model*,
+  *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
+  **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
+  too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
+  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* **asks**
+  since 23.12.2026: *Open Project*, *Open as Text* or *Cancel*; *Open Project or Solution...* opens the project without a question, *Open Project File* / *Open
+  Solution File* of the Solution Explorer show the text without one. Of several files chosen at once the others open first, then each project file is asked for.)
+  **The Markdown editor in the small mode** (22.12.2026): the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
+  **tools of the canvas** stay in the title bar, at its right, as symbols - *Select*, *Container*, *Rectangle*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (the chosen one
+  pressed), *Embed...*, *Fit* - beside *Back*, *Forward* and *Help*; the **tools one edits with** are in a **strip of the editor** below the tab: the heading level, bold,
+  italic, strikethrough, code, the lists, the indentation, link, code block, rule, and - where the surface is shown - **Color**, **Fill** and *Delete*. The editor has no
+  strip where there is nothing to edit with (the view *Preview*). In the full mode all of them are in the editor's strip, as before, the tools of the canvas as symbols there, too.
+  **Color and Fill show the colour that is chosen**: *Color* is the outline of a rectangle drawn in the colour, *Fill* a rectangle filled with the filling (the colour
+  of the text while it is *Default*); the arrow beside it opens the colours, the tooltip names the one chosen.
   At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off); *Tools > Install
   Additional Targets...* brings back its page of the old systems, ESP32 and ESP8266.
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
@@ -248,6 +280,24 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   tab or *File > Pin / Unpin Document* pins a document: its tab goes to the front of its group, behind the other pinned ones, and stays there when tabs
   are dragged. *Close others* (context menu of a tab) and *Close all but pinned* (context menu; *File > Close All But Pinned*) leave pinned documents open. Whether a
   document is pinned is saved with the workspace.
+
+## Closing a solution or a project closes its documents
+
+The document tabs that **belong to a solution or project close with it** (23.12.2026):
+
+- *File > Close Workspace* closes every document whose file lies in the folder of the solution or of one of its projects, or is named by the file list of one
+  of them - in every group, pinned ones too, whatever editor shows it (code, schematics, block and mesh models, markup, Markdown, project files as text) -, and the
+  documents without a file that are about such a file (the changes of a file, *Generated Output*) and the read-only viewers of such a file.
+- **Another solution or project in place of the open one** does the same, but what the new one has as well (a project of both solutions, by the files on the disk)
+  stays open.
+- ***Remove from Solution*** closes the documents of that project; a project that another one of the solution references is still part of it and keeps its documents. A
+  file in a project inside the folder of another belongs to the innermost one. *Remove Folder from Solution* closes nothing: the projects in it stay in the solution.
+- **Everything else stays**: files of no project of it, new documents that were never saved, packet traces.
+- **Unsaved changes** are asked for first. One document: the question of a tab that closes (save, don't save, cancel). **Several: one dialog for all**, a row with a
+  tick for each - *Save* saves the ticked ones and closes the others without saving, *Don't Save* saves none, *Cancel* closes nothing: the solution stays open (and the
+  other one is not opened, the project not removed). Closing spark asks for all open documents in the same way.
+- The arrangement is kept **before** the documents close: opened again, the solution has its documents back (next section).
+- Switching between the small and the full mode closes nothing. A program that runs or is debugged is not touched.
 
 ## The workspace is restored
 
@@ -266,7 +316,8 @@ that was never saved changes nothing.
 **Where it is kept:** in spark's settings file (`settings.json` in spark's settings folder - `%APPDATA%\fire\spark` on Windows, else `$XDG_CONFIG_HOME/fire/spark`
 or `~/.config/fire/spark`; `FIRE_SPARK_HOME` where set), the key `spark.workspaces`: an object by the full path of the `.firesln`/`.fireproj`, at most 20 workspaces (the one used last at the
 end; the oldest go), like `spark.debugState` keeps the breakpoints and watches of a workspace. It is written when the workspace is left and when spark
-ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement.
+ends; in between spark keeps it up to date in memory every few seconds. The small mode (one file) keeps no arrangement of its own; a workspace that is
+left while the small mode is on keeps its documents, with the panels as the full mode had them.
 
 ## Process ownership
 
@@ -386,18 +437,34 @@ While you type, spark checks the document in the background - nothing of it runs
 - **After a pause in typing** (0.4 s) the document is compiled with the other files of its project and the libraries it imports, on a thread of its
   own; a newer pause replaces a check that is still waiting, and cancels one that runs. Results arrive in order: an older result never replaces a
   newer one, and the errors of the final text always come. Until then the squiggles move with the text.
-- **One analysis at a time:** the active document first, then the other open documents, then the checks of whole projects.
+- **One analysis at a time:** the active document first, then the other open documents, then the checks of whole projects - a project is not
+  checked while an analysis of a document is due or on its way.
+- **A result of the text of a moment ago** (the analysis ran while you typed on) is shown where its text is now: its lines and columns are carried
+  through the changes since. After the text was replaced as a whole (the server came again) such a result is dropped; the check of the new text
+  follows.
 - **The other files:** when the check finds that what the other files can see of the document changed (a declaration, a signature, a field, an
   `#import` - not the body of a function), the open documents that use it are checked again, and so are the projects that contain it, for the files
   that are not open. Closing a document checks its project again. Texts that did not change are not analysed twice, and the files on the disk are
   read once while they do not change.
+- **The same findings as the build:** a document is analysed with the files of its project as the plan lists them - the script of each markup
+  file (`.fxml`, `.biscuit`, ...) of the project and of its libraries, the symbols of the project's settings (`defines`) for `#if`, resources by
+  their path - so a class of another file, of a window written as markup or of a project of the solution is known in the editor exactly where the
+  build knows it. A file that changes on the disk (saved and closed, written by git or a tool) counts at once, and the server then analyses the
+  open documents again by itself: their new diagnostics arrive without typing in them.
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
   reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
+  A finding is in the list **once**: what the analysis of the editor (`forge serve`: the full path of the file, a column) and the last build (the path as forge printed it, relative to
+  the project) both report is one row - the same file (a relative path is the file of a full path that ends with it), line, code and message, and the same column where both have one
+  (a column that is not known matches any). The richer one is shown, the one with the column and the full path, so a double click opens it. When the analysis no longer reports
+  the finding (it was fixed in the editor), the row of the last build stays until the next build - as everything the last build reported beyond the analyses. `get_diagnostics` of the
+  [MCP server](spark-mcp.md) reads the same list.
 - **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
   the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
-  documents with their unsaved text. A server without that capability is asked file by file (`diagnose`), as before. Problems of the plan (a
-  reference to a program, a missing project) are listed under the project file.
+  documents with their unsaved text (the request is sent to every server - there is no file-by-file fallback for one without `checkProject`). Problems of the plan (a
+  reference to a program, a missing project) are listed under the project file. In a solution every project of it is checked, one after the
+  other, by its name; the result of a project replaces what that project said before, the findings of the other projects stay. Closing a document
+  starts the round again.
 - **Generators:** the diagnostics of a generator ([generators](../spec/GENERATORS.md)) - the markup (`.fxml`), and the generators of packages (`.fsm`,
   ...) - are listed with the file and line of the generator's **input**, whether they come from the check of the project or from an `#include` in an
   open document; a double click opens that file at that line (an input of a package's generator opens in the plain text editor, not as a script). A
@@ -509,17 +576,32 @@ Above the tree of the Solution Explorer ([projects](projects.md)) a row of butto
 
 | Button | What it does |
 | --- | --- |
-| *Collapse All* | closes every project and folder; the solution stays open, the selection moves up to the row that can still be seen |
+| *New file from a template* | the dialog *New File* with the templates for code, for the selected folder - for a selected file, project or solution its folder; with nothing selected the folder of the startup project |
+| *New folder* | asks for a name and makes the folder in the same place; on the solution row or on a folder of the solution it makes a **folder of the solution** (see below) |
+| *Collapse All* | closes every project and folder; the solution stays open (a single project without a solution too: its folders close), the selection moves up to the row that can still be seen |
 | *Expand All* | opens every project and folder |
-| *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared) |
-| *Track Active Document* | a switch: does the same whenever another document becomes active |
-| *Refresh* | reads the folders of all projects again from the disk (a file added or deleted outside spark) - as *Reload* in the context menu of a project |
+| *Track Active Document* | a switch: selects the file of the active document, as *Sync with Active Document* does, whenever another document becomes active (and at once when it is switched on); a document that is no file of the solution leaves the selection alone, without a word in the status bar; a file that is not in the tree yet (just made) is selected by the next tree |
+| *Properties* | for a project - or a folder, the references or a reference of it - the dialog of its properties; for the solution or a folder of the solution what *Properties* of the solution's menu opens (the properties of the start project, with the settings of the solution); for a file, or with nothing selected, the *Properties* panel is brought to the front |
 | *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
-| *New File* | the menu *New* of the context menu (script, class, window, circuit, markdown, image, other file) for the selected folder - for a selected file its folder, else its project; with nothing selected the project of the active document |
-| *New Folder...* | a new folder in the same place; on the solution or a solution folder a solution folder |
-| *Properties* | for a file the *Properties* panel (brought to the front), for a project (or a row in it) its properties dialog, for the solution the solution's |
+| *Read the solution again* | reads the folders of all projects again from the disk (a file added or deleted outside spark) |
+| *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared); the status bar says so when the document is no file of the solution |
+| *Rename* | renames the selected file or folder (as F2 in the tree); nothing for another row |
+| *Delete* | deletes the selected files and folders after one question (as Del in the tree); nothing when a project, the solution or a reference is selected too |
 
-The two switches are kept in spark's settings. In a narrow panel the buttons that do not fit go into the menu of *…* at the right end.
+The two switches, *Show All Files* and *Track Active Document*, are kept in spark's settings and shown pressed while they are on.
+
+The bar is a tool strip: in a **narrow panel** the buttons that do not fit are rows of the menu behind the small arrow at its right end, with their
+names and symbols (the row of a switch that is on has a filled background, as its button). At the first width of the panel the first seven buttons fit;
+*Read the solution again*, *Sync with Active Document*, *Rename* and *Delete* are in the menu until the panel is made wider. (The menu of every tool strip
+works this way; it did not open at all before 12/2026 - the width of its rows could not be asked.)
+
+**Folders of the solution.** *New folder* on the solution row or on a folder of the solution (the button, or *Add folder* in their context menus)
+makes the folder on the disk and writes it into the `folders` of the solution file, relative to it ([projects](projects.md)). Such a folder is a
+row below the solution, before the projects (by name); a project lies in the row of the folder above its own - `libs/Lib/Lib.fireproj` under
+`libs` - also when the solution file does not list that folder. The name is checked (no path characters, not a folder the solution already
+shows), and the folder has to be inside the folder of the solution. The context menu of such a folder: *Add* (*New Project...*, *Existing
+Project...*), *Add folder*, *Open Folder in File Manager*, *Remove Folder from Solution* (takes it out of `folders`; the folder and what is in it
+stay on the disk, and a folder with a project in it stays a row), *Refresh*.
 
 The **filter box** shows only the rows whose name contains the text - without regard to case, several words must all occur (`main fire` finds
 `main.fire`) - and the folders they are in, opened; below a matching folder everything stays (closed as it was). `Enter` or `Down` goes into the tree on
@@ -544,10 +626,15 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   Containers show their text as Markdown and `src=` documents as page, picture or link; a `src=` that is another canvas (`.xmd`) shows that canvas as a surface of its own,
   read only (a double click opens it; a file that is already on the way - the canvas itself, or one it is shown in - is shown by its name). A click on the box of a task
   (`[ ]`, `[/]`, `[#]`, `[x]`) in the text of a container or of the overview moves it on like the Todo window (open, in progress, done, open; blocked becomes open) - one
-  undo step that changes only that line, also in the view *Preview*. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
+  undo step that changes only that line, also in the view *Preview*. A click on the box of a task of a **todo list that a container shows with `src=*.md`** writes **that
+  file** the same way (only the mark of its line; the canvas itself does not change and has nothing to save): a document of the file that is open follows at once, one
+  with unsaved changes is in the way (the status bar says so - save it first), and a file that changed meanwhile is read again instead of written. **Undo and
+  Redo** (`Ctrl+Z`, `Ctrl+Y`) in the canvas take such a tick back in that file and set it again, in order with the steps of the canvas: again only the line of the task changes, also when it
+  moved to another line; when the task is no longer as the canvas left it, nothing is changed, the status bar says so and the step is dropped; while a document of the file has
+  unsaved changes nothing is changed either, and the step stays for later. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing, as in the C# spark). It is the editor command `togglePreview` of `IEditor.Edit` - the hook the design view of the markup editor will use. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
-- **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
+- **Help > Samples...** (also a tile of the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 - **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
   the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the
   button to "Remove x? Press again", the second removes - one dialog at a time, so no question window) and *From file...* (`.fpk`) run `ember install` / `ember remove`; the table fills again when ember is done and
@@ -597,9 +684,9 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   Around the panel ([git](git.md#spark-in-fire)): the buttons of a row (the pointer on a file: **+** stage, back arrow unstage, curved arrow discard), **Ctrl+Enter** in the message commits, a commit that fails for want
   of a name opens the **Commit Identity** dialog (also *Git > Commit Identity...*; `git config`, for the repository or `--global`), the **Explorer** shows a coloured letter behind a changed file and a `*` on the
   folders that hold changes (*Git > File States in the Explorer*, one `git status` for all rows), the **status bar** shows `git: main  2 to push, 1 to pull  3 changed` (a click opens the Repository view), and
-  **Git > Repository** opens the **Repository view**: the commits of all branches as a graph with lanes, the branches, servers' branches, tags and stashes, the files and changes of a commit, filters by text, author and
+  **Git > Repository** opens the **Repository view** (a window of its own; its tool strip has symbols for *Fetch*, *Pull*, *Push*, *Stash...* and *Refresh* - a text beside the symbol only at *Fetch* and *Stash...*, a tooltip at each - and the filters): the commits of all branches as a graph with lanes, the branches, servers' branches, tags and stashes, the files and changes of a commit, filters by text, author and
   path, and in the context menus *Check out*, *New branch / tag here*, *Cherry-pick*, *Revert*, *Merge*, *Rebase*, *Reset* (soft, mixed, hard: the question names the commits and the changes that are lost), delete,
-  *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not ported.
+  *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not built (the owner, 22.12.2026: not needed for now).
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
   is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
@@ -614,15 +701,25 @@ spark connected stays connected after a program ran, and the programs spark runs
 - **The list:** the drivers as headings (*Serial (serial)*, *Simulation (loopback)*, *GPIO (gpio)*, ...), under each its devices in the order they were found: a round mark
   of the state (green: connected, the accent colour: available, red: unavailable, an empty ring: not checked yet), the name, the description, the state, and a star for the
   default device. The tooltip of a device names its identifier and state. When there is none: *No devices - Search for Devices finds them.*
-- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpiosim`, `usb:sim`): its state, live -
+- **The second line of a simulated device** (the loopback device, a device whose name ends with `sim` - `gpio:sim`, `usb:sim`): its state, live -
   *No Messages* until something went to it or came from it; then the **last message**, with the marks of the terminal for its direction (`>>` sent, `<<` received): as **text** when every
   byte is printable (32..126, tab, CR, LF; a line break at the end is left out, other line breaks and the tab are shown as spaces), otherwise **every byte in hex**
   (`00 01 7F FF 41 0A`); cut with `…` at the edge of the panel, the tooltip has the whole message and its length. A **GPIO port** shows the levels of its pins instead:
-  a narrow upright bar per pin, filled for 1 and outlined for 0 (the accent colour and the dim text colour of the theme; the colour of the chosen text when the device is chosen), and the number of the pin before the first bar,
-  before every pin that does not follow the one before (a gap in the pins) and before every 8th bar: `0 ▮▯▮▯ 8 ▮▯ 17 ▮`. The tooltip lists every pin with its
+  a box per pin, side by side without a gap, **every box 8 wide** (12 high) - 8 so that a box is a whole number of pixels at every scale of the user interface that is a multiple of 1/8
+  (100 %, 125 %, 150 %, 175 %, 200 %): every box is as wide as the next one. A box is **grey for 0** and **wine red for 1**, each in two shades that take turns with the number of the pin
+  (an even pin the darker red `#9A1B33` or, for 0, the darker grey of a dark theme and the lighter one of a light theme; an odd pin `#C2334F` and the other grey), so two neighbours are
+  told apart also when both are 1 or both are 0; on a chosen row the boxes stand on a plate in the colour of the list. The number of the pin stands before the first box,
+  before every pin that does not follow the one before (a gap in the pins) and before every 8th box: `0 ▮▯▮▯ 8 ▮▯ 17 ▮`. The tooltip lists every pin with its
   level (`Pins (pin=level): 0=1, 1=0, 2=1, ...`). The second line belongs to its device: a click on it chooses the device, the arrow keys go past it. The panel is drawn
   anew when the devices changed, at most every 200 ms - a device that sends all the time does not redraw it in every cycle; a simulated GPIO port is read at most
-  every 100 ms. A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no
+  every 100 ms. **The simulated GPIO chip of a program spark runs** (`new Gpio.Pin(17)`, `Gpio.Board.DefaultChip()` - the chip `sim` where there is no board) shows here, too:
+  the chip lives in the program, so the program tells spark the levels of its lines whenever one changed (see *The device host* below); they are the second line of
+  `gpio:sim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
+  one (the driver of the package `gpio`), it shows the program's levels while the program runs and its own again after. Every change is a packet of the packet trace
+  (`#` and the levels as a number, `>>` when the program set a line, `<<` when something else did - `Gpio.Sim.Drive`, a circuit that runs alongside).
+  A line with [software PWM](../devices/gpio.md#software-pwm) shows its duty behind its box (`17 ▮25%`, in the tooltip `17=25%`; the box is red unless the duty is 0): the program
+  reports it when it changes, not every edge (packet `#131072 17=25%`).
+  A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no
   hardware is polled that nobody uses; the same limits of 200 ms and 100 ms hold.
 - **The strip:** *Search for Devices* (every driver looks again; every device is opened for a moment to see whether it can be - this runs on the thread of the window and
   takes a moment with many serial ports), *Connect*, *Disconnect*, *Check Availability*, *Open Packet Trace*, *Open Terminal*, and the **default device** as a selector
@@ -656,6 +753,11 @@ spark connected stays connected after a program ran, and the programs spark runs
   starts - in the VM, native, under the debugger - also gets `FIRE_DEVICES` (the drivers: `serial,loopback` as far as spark has them) and `FIRE_DEFAULT_DEVICE`
   (the default device that counts, the project's or the global one); a program built **native**, or run without host, opens these devices itself and
   `Device.Default` is the same device.
+  The other direction are **reports**: what happens on a device that lives in the program itself - the lines of its simulated GPIO chip, the packets of its own GPIO, I2C, SPI
+  and USB devices (`DeviceHost.Report`, [devices](../devices/README.md#the-host)) - goes to spark as a write to the reserved handle -2 (identifier, direction, data); the
+  program does not wait for the answer. spark puts it into the packet trace under the identifier the program names and into the second line of that device
+  (`DeviceService.Report`); a device spark does not have stands in while the program runs (`ReportedDevice`: it shows, it cannot be connected). Only a program in the VM has
+  the host: the simulated chip of a **native** program is not shown.
 - **The drivers of packages** (the C# *Reload Package Drivers*, `PackageDriverAgent`): a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
   package `drivers` of the import in `package.json`). spark loads the drivers of the installed packages when it starts and with *Devices > Reload Package Drivers*: it
   writes a small program, the **driver agent** (`58_packagedrivers.fire`), that imports the packages and adds each driver to its `DeviceManager`, builds it with forge and
@@ -987,5 +1089,7 @@ the popup alone.
   (`forge install <file>.fpk`: nothing is built, no version is raised; the package of the same name is replaced).
 - *File > Open* (Ctrl+O) can open **several files** at once: Ctrl/Shift+click or Ctrl+A in the dialog ([dialogs](../ui/dialogs.md#the-file-dialogs)), each file in
   its own tab, the last one active; the status bar says `Opened 3 files.` *Save As* chooses one file.
-- The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of
-  spark only - a program draws with the C library of `graphics`), the packet viewer (`.fplog`) of the device traces
+- The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; the extensions `spark.image` and `spark.pixel`, `tools/spark/ext`, with the codecs of the
+  package `graphics`; the pixel editor draws with pencil, eraser, fill, picker, line, rectangle and filled rectangle, changes the size (*Size...*) and the kind of the picture
+  (*Palette* or truecolor) - each one step of Undo -, keeps a picture with a palette as one and writes PNG or BMP by the ending of the file), the packet viewer (`.fplog`) of the
+  device traces

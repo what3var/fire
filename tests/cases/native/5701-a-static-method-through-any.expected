@@ -1,0 +1,12 @@
+st2
+ref
+2
+6
+intstring1 7 1 2 4 3TrueFalsepr
+Method 'Pr' of 'R' is private and cannot be called from here.
+Method 'St' on 'R' has no overload with 2 argument(s) (available: 1 argument(s)).
+st3int5 7
+3
+st9instring
+q4
+13

@@ -1,0 +1,31 @@
+// Type arguments are required (DECISIONS Nachtrag 21.12.2026 (7), the owner: "Das sollte allgemein zur Pflicht werden"): a generic class or
+// interface is named with its type arguments - in a declared type, in `new`, as a base, in a cast, in `is of`. An error in lax mode too.
+class Box<T> { public T Value; public static int One() { return 1 } }
+interface IShape<T> { T Area() }
+class Square : IShape { public int Area() { return 4 } }
+class Bag : List { }
+class Holder {
+    List items
+    public Dictionary Map { get { return undefined } }
+    public List Take(HashSet set) { return undefined }
+}
+List a = new List()
+List<int> b = new List()
+var c = new Box()
+List<List> d = new List<List>()
+undefined lambda<List> e = (List<int> l) => { }
+any x = b
+var f = x!List
+if (x is of List) { print("a list") }
+if (x is of Box g) { print("a box") }
+var h = (List l) => { }
+// fine: the type arguments, `generic X`, the static access, arrays of the class
+List<int> ok = new List<int>()
+generic List whatever = ok
+print(Box.One())
+generic Box boxes[] = new Box[2]
+print(boxes.length)
+// only a generic class or interface has the form `generic X`
+class Plain { }
+generic Plain p = new Plain()
+//# name: types: a generic class is named with its type arguments - declared types, new, bases, casts, is of (TC045, TC046; DECISIONS 21.12.2026 (7))

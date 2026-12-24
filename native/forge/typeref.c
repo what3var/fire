@@ -67,7 +67,8 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
     int i;
     if (t->lambdaSignature) {
         const FcLambdaSignature* s = t->lambdaSignature;
-        if (s->returnTypeName) { fcBufStr(b, s->returnTypeName); fcBufChar(b, ' '); }
+        if (s->returnType) { fcTrText(b, s->returnType); fcBufChar(b, ' '); }
+        else if (s->returnTypeName) { fcBufStr(b, s->returnTypeName); fcBufChar(b, ' '); }
         fcBufStr(b, "lambda");
         if (s->paramTypeNames && s->paramTypeNames->count > 0) {
             fcBufChar(b, '<');
@@ -76,11 +77,11 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
         }
         return;
     }
-    fcBufStr(b, t->baseName);
+    fcBufStr(b, t->baseName);   /* (`generic List` is "List" here: the text the run time and the metadata know) */
     if (t->bitWidth != FC_NULL_INT) fcBufFmt(b, "[%d]", t->bitWidth);
     if (t->typeArgs && t->typeArgs->count > 0) {
         fcBufChar(b, '<');
-        for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); fcTrText(b, (const FcTypeRef*)t->typeArgs->items[i]); }
+        for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); if (((const FcTypeRef*)t->typeArgs->items[i])->nonNull) fcBufStr(b, "defined "); fcTrText(b, (const FcTypeRef*)t->typeArgs->items[i]); }
         fcBufChar(b, '>');
     }
     for (i = 0; i < t->pointerDepth; i++) fcBufChar(b, '*');
@@ -107,7 +108,8 @@ static const char* fcResolveNewTarget(FcCtx* c, const FcTypeRef* classRef, int t
 }
 
 /* ArrayElem: the codes of the element types */
-enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE_F16 = 6, AE_F32 = 7, AE_F64 = 8, AE_Bool = 9, AE_Char = 10, AE_U8 = 11, AE_Word = 12, AE_Class = 13 };
+enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE_F16 = 6, AE_F32 = 7, AE_F64 = 8, AE_Bool = 9, AE_Char = 10, AE_U8 = 11, AE_Word = 12, AE_Class = 13,
+    AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */ };
 #define AE_DefinedFlag 0x40
 static int fcArrayElemOf(const FcTypeRef* t) {
     if (t == NULL || t->pointerDepth > 0 || t->lambdaSignature != NULL || t->typeArgCount > 0) return AE_None;
@@ -152,4 +154,127 @@ static int fcDeclaredKindOf(const FcTypeRef* t) {
     if (streq0(t->baseName, "int") || streq0(t->baseName, "float") || streq0(t->baseName, "bool")) return 1;
     if ((streq0(t->baseName, "word") || streq0(t->baseName, "char")) && t->nonNull) return 1;
     return 0;
+}
+
+/* ---- The full type of a parameter: the signature of an overload (SPEC 5.4.3, docs/spec/ARRAY_OVERLOADS.md) ----
+ * One text per parameter that the duplicate check (E4000), the type checker (which method hides, replaces or equals another) and the overload
+ * descriptors of the program file compare: an array with its element type at every depth (`int[]`, `Dog[][]`, `int[8][]`, `byte[]`), a generic class
+ * or interface with its type arguments (`List<int>`), `generic List`, a lambda type with its parameters and its result (`(bool lambda<int>)`), a number
+ * with its unit (`float:m`); the names of classes, interfaces and enums fully qualified (`resolve`). Not in it: the name of the parameter, its default
+ * value and `defined` (SPEC 8.10b). "any": a parameter that takes every value (no type, `any`, `ref`, a type parameter alone).
+ * `rt`: the text as the run time can tell two types apart - without what a value does not carry: the width of a single number (`int[8] x`). A type
+ * argument has its whole text (`List<byte>` is no `List<int>`, `List<int[8][]>` no `List<int[]>`: feature levels 7 and 9, fcSigTextA `targ`). Two parameters whose full texts differ and whose `rt` texts are equal cannot be overloads (E4000 with the reason). */
+typedef struct FcSigCtx { FcCtx* c; const char* (*resolve)(void* self, const FcTypeRef* t); bool (*isTypeParam)(void* self, const FcTypeRef* t); void* self; } FcSigCtx;
+static bool fcSigIsBasic(const char* n) {
+    return streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "byte")
+        || streq0(n, "class") || streq0(n, "any") || streq0(n, "undefined") || streq0(n, "lambda");
+}
+static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, bool targ);
+static void fcSigText(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth) { fcSigTextA(x, b, t, ranks, rt, depth, false); }
+static void fcSigName(const FcSigCtx* x, FcBuf* b, const char* name, FcList* namespaces, bool rt, int depth) {
+    FcTypeRef r;
+    memset(&r, 0, sizeof r);
+    r.baseName = name ? name : "any"; r.bitWidth = FC_NULL_INT; r.namespaces = namespaces;
+    fcSigText(x, b, &r, 0, rt, depth);
+}
+/* `targ`: the type is a type argument of a generic class or interface (`List<byte>`): a single number there carries its width at run time too (the type
+ * argument texts say it since feature level 7, TYPING "width of a type argument") */
+static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int ranks, bool rt, int depth, bool targ) {
+    int total, i;
+    bool top = depth == 0;
+    bool elem;   /* (the element of the parameter's own array - the run time tells it by the element type the array carries: a class with its type arguments,
+                  * a lambda type with its types, `class`, a number with its width and its unit; DECISIONS Nachtrag 22.12.2026 (5), point 4) */
+    if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0 || depth > 16) { fcBufStr(b, "any"); for (i = 0; i < ranks; i++) fcBufStr(b, "[]"); return; }
+    total = ranks + t->arrayRank;
+    elem = rt && top && total > 0;
+    (void)elem;
+    if (t->lambdaSignature) {
+        const FcLambdaSignature* s = t->lambdaSignature;
+        if (s->isExpression) fcBufStr(b, "LambdaExpression");
+        else {
+            int n = s->paramTypeNames ? s->paramTypeNames->count : 0;
+            fcBufChar(b, '(');
+            if (s->isSelector) fcBufFmt(b, "selector %s ", s->selectorKind ? s->selectorKind : "");
+            if (s->returnAnyArgs) fcBufStr(b, "generic ");
+            if (s->returnType) fcSigText(x, b, s->returnType, 0, rt, depth + 1);
+            else fcSigName(x, b, s->returnTypeName, s->namespaces, rt, depth + 1);
+            fcBufStr(b, " lambda<");
+            for (i = 0; i < n; i++) {
+                const FcTypeRef* p = s->paramTypes && i < s->paramTypes->count ? (const FcTypeRef*)s->paramTypes->items[i] : NULL;
+                if (i) fcBufChar(b, ',');
+                if (p) fcSigText(x, b, p, 0, rt, depth + 1);
+                else fcSigName(x, b, (const char*)s->paramTypeNames->items[i], s->namespaces, rt, depth + 1);
+            }
+            fcBufStr(b, ">)");
+        }
+    } else if (streq0(t->baseName, "any")) fcBufStr(b, "any");
+    else if (!fcSigIsBasic(t->baseName) && !(t->typeArgs && t->typeArgs->count > 0) && !t->anyArgs && x->isTypeParam && x->isTypeParam(x->self, t))
+        fcBufStr(b, top && total == 0 ? "any" : "$");
+    else if (streq0(t->baseName, "int") || streq0(t->baseName, "float") || streq0(t->baseName, "byte")) {
+        bool isByte = streq0(t->baseName, "byte") || (streq0(t->baseName, "int") && t->isUnsigned && t->bitWidth == 8);
+        bool element = top && total > 0;   /* (the element of the parameter's own array: a typed array carries its width and its unit) */
+        bool single = targ && total == 0;   /* (a single number as a type argument) */
+        if (isByte) fcBufStr(b, !rt || total > 0 || single ? "byte" : "int");
+        else {
+            fcBufStr(b, t->baseName);
+            if (t->bitWidth != FC_NULL_INT && (!rt || ((element || targ) && t->bitWidth != 64))) fcBufFmt(b, "[%s%d]", t->isUnsigned ? "u" : "", t->bitWidth);
+        }
+        if (t->unit && !(rt && !top && !targ)) fcBufFmt(b, ":%s", t->unit);
+    } else if (fcSigIsBasic(t->baseName)) fcBufStr(b, t->baseName);
+    else {
+        if (t->anyArgs) fcBufStr(b, "generic ");
+        fcBufStr(b, x->resolve ? x->resolve(x->self, t) : t->baseName);
+        if (t->typeArgs && t->typeArgs->count > 0) {
+            fcBufChar(b, '<');
+            for (i = 0; i < t->typeArgs->count; i++) { if (i) fcBufChar(b, ','); fcSigTextA(x, b, (const FcTypeRef*)t->typeArgs->items[i], 0, rt, depth + 1, true); }
+            fcBufChar(b, '>');
+        }
+    }
+    for (i = 0; i < total; i++) fcBufStr(b, "[]");
+}
+/* the signature text of a parameter (`rt`: as the run time tells it apart) */
+static const char* fcSigOfParam(const FcSigCtx* x, const FcLambdaParam* p, bool rt) {
+    FcBuf b = {0};
+    if (p->byRef || p->type == NULL) return "any";
+    fcBufStr(&b, "");
+    fcSigText(x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, rt, 0);
+    return fcBufDone(x->c, &b);
+}
+/* Does the type name a type parameter (inside its type arguments, its element, its lambda type)? */
+static bool fcSigMentionsTypeParam(const FcSigCtx* x, const FcTypeRef* t, int depth);
+static bool fcSigNameIsTypeParam(const FcSigCtx* x, const char* name, FcList* namespaces) {
+    FcTypeRef r;
+    if (!name || fcSigIsBasic(name)) return false;
+    memset(&r, 0, sizeof r);
+    r.baseName = name; r.bitWidth = FC_NULL_INT; r.namespaces = namespaces;
+    return x->isTypeParam(x->self, &r);
+}
+static bool fcSigMentionsTypeParam(const FcSigCtx* x, const FcTypeRef* t, int depth) {
+    int i;
+    if (t == NULL || depth > 16 || !x->isTypeParam) return false;
+    if (t->lambdaSignature) {
+        const FcLambdaSignature* s = t->lambdaSignature;
+        int n = s->paramTypeNames ? s->paramTypeNames->count : 0;
+        if (s->returnType ? fcSigMentionsTypeParam(x, s->returnType, depth + 1) : fcSigNameIsTypeParam(x, s->returnTypeName, s->namespaces)) return true;
+        for (i = 0; i < n; i++) {
+            const FcTypeRef* p = s->paramTypes && i < s->paramTypes->count ? (const FcTypeRef*)s->paramTypes->items[i] : NULL;
+            if (p ? fcSigMentionsTypeParam(x, p, depth + 1) : fcSigNameIsTypeParam(x, (const char*)s->paramTypeNames->items[i], s->namespaces)) return true;
+        }
+        return false;
+    }
+    if (t->typeArgs && t->typeArgs->count > 0) {
+        for (i = 0; i < t->typeArgs->count; i++) if (fcSigMentionsTypeParam(x, (const FcTypeRef*)t->typeArgs->items[i], depth + 1)) return true;
+        return false;
+    }
+    return !t->anyArgs && t->baseName && !fcSigIsBasic(t->baseName) && x->isTypeParam(x->self, t);
+}
+/* Does the signature of the parameter say more than its kind (an element type, type arguments, `generic`, a lambda's types, a unit)? */
+static bool fcSigIsFull(const FcLambdaParam* p) {
+    const FcTypeRef* t = p->type;
+    if (p->byRef || t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0) return false;
+    if ((p->arrayRanks && p->arrayRanks->count > 0) || t->arrayRank > 0) return true;
+    if (t->lambdaSignature) return !t->lambdaSignature->isExpression;
+    if (t->typeArgs && t->typeArgs->count > 0) return true;
+    if (t->anyArgs) return true;
+    return t->unit != NULL && (streq0(t->baseName, "int") || streq0(t->baseName, "float"));
 }

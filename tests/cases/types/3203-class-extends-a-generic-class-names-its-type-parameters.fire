@@ -1,0 +1,4 @@
+// `class extends List { ... }` of a generic class: the extension names the type parameters of the class (DECISIONS Nachtrag 21.12.2026 (7))
+class extends List { public int Twice() { return this.Count * 2 } }
+print(new List<int>().Twice())
+//# name: types: class extends List without the names of its type parameters is an error that shows class extends List<T>

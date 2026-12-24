@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A latch of `bits` bits (Falstad's latch): D0.. are taken to Q0.. on the rising edge of Load (`levelTriggered`: while Load is high);
     /// optional reset and set pins.</summary>
     class Latch : Chip {
-        construct(int bits = 4, float supply : any = 5, bool levelTriggered = false, bool withReset = false, bool withSet = false, bool resetActiveLow = false)
+        construct(defined int bits = 4, defined float supply : any = 5, bool levelTriggered = false, bool withReset = false, bool withSet = false, bool resetActiveLow = false)
             : base("Latch", Circuits.Chip.Layout("Latch", bits, Circuits.Latch.Flags(levelTriggered, withReset, withSet, resetActiveLow)), bits,
                    Circuits.Latch.Flags(levelTriggered, withReset, withSet, resetActiveLow), supply) {
             if (bits < 1) { throw new ArgumentException("A latch needs a bit.") }

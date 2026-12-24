@@ -1,0 +1,233 @@
+#import "ui"
+#import "spark.services"
+#import "filesystem"
+#import "dialogs"
+#import "time"
+#import "i18n"
+
+namespace SparkApp {
+    // The welcome dialog after the user's sketch of 24.12.2026 (at the start, after the assistant of the first start, Help > Welcome): on top a band that is the material
+    // of the desktop (Mica, acrylic - the one chosen for the main window; opaque where there is none) with a line from a pool, by day or by night; below on the left
+    // the tile of a new project and small ones with only a symbol - script, circuit, Markdown, canvas, samples -, on the right the rows "Open..." and the recent
+    // solutions and files, each with its name and its path; "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice
+    // closes it first.
+    class WelcomeDialog : SparkDialog {
+        // the new project, then the small ones in the order of `Results`
+        public List<UI.Button> Tiles
+        // the rows: Open..., then the recent ones (`recent` holds their paths, in the order of the rows after Open)
+        public List<UI.Button> Rows
+        public List<string> Recent
+        public UI.CheckBox ShowAtStart
+        public UI.Label Heading
+        public UI.Border Band
+        // the recent ones scroll (all that spark remembers), Open... stays above them
+        public UI.ScrollViewer Scroll
+        Brush bandBack
+
+        // how many lines the pools have (welcome.day1 ..., welcome.night1 ... of the texts) and the one shown last (the next one is another)
+        public static defined int DayLines = 7
+        public static defined int NightLines = 7
+        static string last = ""
+        // the tests and the pictures: the line that is shown ("day1"; "": one from the pool)
+        public static string Forced = ""
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 900, 634) {
+            // (a window of its own, with the desktop's frame: DialogHost)
+            this.OwnWindow = true
+            this.WindowMaterial = true
+            this.Tiles = new List<UI.Button>()
+            this.Rows = new List<UI.Button>()
+            this.Recent = new List<string>()
+            var dark = bench.UIRoot.Dark
+            this.bandBack = new SolidBrush(UI.Theme.FromRgb(dark ? 0x332D39 : 0xE4DEE8))
+            this.Band = new UI.Border(0, 0, -1, 92)
+            this.Band.Background = this.bandBack
+            this.Band.Thickness = 0
+            this.Band.Padding = new UI.Thickness(36, 0, 24, 14)
+            this.Heading = new UI.Label(I18n.Text("spark", "welcome." + WelcomeDialog.Line(DateTime.Now.Hour, DateTime.UtcNow.Ticks / 10000)))
+            this.Heading.FontSize = 34
+            this.Heading.VerticalAlign = UI.VAlign.Center
+            this.Band.SetChild(this.Heading)
+            var foot = new UI.DockPanel(0, 0, -1, -1)
+            foot.LastChildFill = false
+            this.ShowAtStart = new UI.CheckBox(I18n.Text("spark", "welcome.showAtStart"), 0, 0, bench.Settings.Get("spark", "welcomeDialog", true))
+            this.ShowAtStart.Dock = UI.Dock.Left
+            this.ShowAtStart.VerticalAlign = UI.VAlign.Center
+            foot.Add(this.ShowAtStart)
+            var go = new DialogButton(I18n.Text("spark", "welcome.continue"), this, "cancel")
+            go.Width = -1
+            go.Height = 36
+            go.FontSize = 18
+            // (a link: no face of its own)
+            var under = UI.Theme.ColorOf(this.Background, 0)
+            go.Background = new SolidBrush(under)
+            go.Pen = new Pen(under, 1)
+            go.Dock = UI.Dock.Right
+            foot.Add(go)
+            this.Restyle(this.Band, foot, true)
+            foot.Margin = new UI.Thickness(26, 0, 14, 24)
+            this.SetContentMargin(new UI.Thickness(26, 28, 26, 12))
+            var columns = new UI.DockPanel(0, 0, -1, -1)
+            // the tiles: a wide one, below it two in a row
+            var tiles = new UI.StackPanel(0, 0, 222, -1, false, 14, 0)
+            tiles.Dock = UI.Dock.Left
+            tiles.Margin = new UI.Thickness(0, 0, 18, 0)
+            var project = this.AddTile(I18n.Text("spark", "welcome.newProject"), "NewProject", "project", 222, 0xD84315)
+            project.IconSize = 30
+            project.FontSize = 18
+            tiles.Add(project)
+            var results = WelcomeDialog.Results()
+            var keys = ["newScript", "newCircuit", "newMarkdown", "newCanvas", "samples"]
+            var icons = ["NewScript", "Circuit", "Markdown", "Overview", "Samples"]
+            var colours = [0x7B1FA2, 0xB70052, 0x7300CC, 0xCC0000, 0x6100FF]
+            UI.StackPanel row = undefined
+            for (var i = 0; i < results.Count; i = i + 1) {
+                if (i % 2 == 0) {
+                    row = new UI.StackPanel(0, 0, -1, -1, true, 12, 0)
+                    tiles.Add(row)
+                }
+                var t = this.AddTile("", icons[i], results[i], 105, colours[i])
+                t.IconSize = 38
+                t.ToolTip = I18n.Text("spark", "welcome." + keys[i])
+                row.Add(t)
+            }
+            columns.Add(tiles)
+            // the rows: Open..., below it the recent solutions and the recent files in a section that scrolls (five rows and the start of the sixth)
+            var right = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
+            right.Add(this.AddRow(I18n.Text("spark", "welcome.open"), "", "Open", "open"))
+            var rows = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
+            foreach (list in [bench.Settings.RecentSolutions, bench.Settings.Recent]) {
+                foreach (path in list) {
+                    if (this.Recent.IndexOf(path) >= 0) { continue }
+                    rows.Add(this.AddRow(WelcomeDialog.NameOf(path), path, "Recent", "recent:" + this.Recent.Count))
+                    this.Recent.Add(path)
+                }
+            }
+            if (this.Recent.Count == 0) {
+                var none = new UI.Label(I18n.Text("spark", "welcome.noRecent"))
+                none.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                none.Margin = new UI.Thickness(12, 6, 0, 0)
+                rows.Add(none)
+            }
+            // (room between the rows and the bar)
+            if (this.Recent.Count > 5) { rows.Margin = new UI.Thickness(0, 0, 8, 0) }
+            this.Scroll = new UI.ScrollViewer(0, 0, -1, 345)
+            this.Scroll.SetContent(rows)
+            right.Add(this.Scroll)
+            columns.Add(right)
+            this.AddElement(columns)
+            this.DefaultResult = "cancel"
+        }
+
+        // The results of the small tiles, in their order.
+        public static List<string> Results() { return new List<string>(["script", "circuit", "markdown", "canvas", "samples"]) }
+
+        // The line of the band ("day1" ... "night7") at the hour `hour`: the night goes from 22 to 6. `random` is any number; never the same line twice in a row.
+        public static string Line(defined int hour, defined int random) {
+            if (WelcomeDialog.Forced != "") { return WelcomeDialog.Forced }
+            var night = hour >= 22 || hour < 6
+            var count = night ? WelcomeDialog.NightLines : WelcomeDialog.DayLines
+            var kind = night ? "night" : "day"
+            var n = random % count
+            if (kind + (n + 1) == WelcomeDialog.last) { n = (n + 1) % count }
+            WelcomeDialog.last = kind + (n + 1)
+            return WelcomeDialog.last
+        }
+
+        // The name a row shows: a solution or a project without its extension, a file with it.
+        public static string NameOf(string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            return ext == ".firesln" || ext == ".fireproj" ? IO.Path.GetFileNameWithoutExtension(path) : IO.Path.GetFileName(path)
+        }
+
+        UI.Button AddTile(string text, string icon, string result, defined int width, defined int colour) {
+            var t = SparkDialog.Tile(text, icon, width, 70, colour, 0xFFFFFF)
+            t.OnClick = func () on this => { this.Press((taking result)) }
+            this.Tiles.Add(t)
+            return t
+        }
+
+        UI.Button AddRow(string name, string path, string icon, string result) {
+            var b = new WelcomeRow(name, path, this, result)
+            SparkDialog.SetIcon(b, icon)
+            this.Rows.Add(b)
+            return b
+        }
+
+        // The band shows the material of its window while there is one (it comes and goes with the transparency of the system).
+        public override undefined Tick() {
+            if (this.WindowHost == undefined) { return }
+            Brush back = this.WindowHost.Root.BackdropShown() ? undefined : this.bandBack
+            if (this.Band.Background == back) { return }
+            this.Band.Background = back
+            this.Band.Invalidate()
+        }
+
+        public override undefined Closed(string result) {
+            var b = this.Bench
+            b.Settings.Set("spark", "welcomeDialog", this.ShowAtStart.IsChecked)
+            if (result == "script") { b.NewScript(b) }
+            else if (result == "circuit") { b.NewDocument(".biscuit") }
+            else if (result == "markdown") { b.NewDocument(".md") }
+            else if (result == "canvas") { b.NewDocument(".xmd") }
+            else if (result == "project") { b.NewProject(b) }
+            else if (result == "samples") { SamplesActions.Show(b) }
+            else if (result == "open") {
+                string path = b.Answer is of string ? b.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
+                if (path != undefined) { WelcomeDialog.OpenChosen(b, path) }
+            }
+            else if (result.StartsWith("recent:")) {
+                var i = result.Substring(7).ToInt()
+                if (i >= 0 && i < this.Recent.Count) { WelcomeDialog.OpenChosen(b, this.Recent[i]) }
+            }
+        }
+
+        // What was chosen (Open..., a recent row): a solution, a project or a folder - the full mode (Explorer.Open); a file - its editor, the mode stays
+        // (the small one at a start without a file).
+        public static undefined OpenChosen(Workbench b, string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.Explorer.Open(path) }
+            else { b.OpenPath(path) }
+        }
+    }
+
+    // A row of the welcome dialog across its column: the symbol, the name and - dimmed behind it - the path, shortened in the middle when it does not fit (the
+    // tooltip has all of it).
+    class WelcomeRow : DialogButton {
+        public string Path = ""
+        Brush dim
+
+        construct(string name, string path, SparkDialog dialog, string result) : base(name, dialog, result) {
+            this.Path = path
+            this.Width = -1
+            this.Height = 55
+            this.IconSize = 28
+            this.FontSize = 18
+            this.ContentAlign = UI.HAlign.Start
+            this.HorizontalAlign = UI.HAlign.Fill
+            this.ToolTip = path
+            this.dim = new SolidBrush(UI.Theme.FromRgb(0x857A8E))
+        }
+
+        // `path` in `room` pixels: folders in the middle give way to "...", the drive (or root) and the file stay.
+        public string Shorten(UI.Root root, string path, defined int room) {
+            if (this.TextWidth(root, path) <= room) { return path }
+            var sep = path.IndexOf("\\") >= 0 ? "\\" : "/"
+            var parts = path.Split(sep)
+            for (var from = 2; from < parts.length; from = from + 1) {
+                var s = parts[0] + sep + "..."
+                for (var i = from; i < parts.length; i = i + 1) { s = s + sep + parts[i] }
+                if (this.TextWidth(root, s) <= room) { return s }
+            }
+            return ""
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            base.Draw(root, ax, ay)
+            if (this.Path == "" || !this.NeedsDraw(root, ax, ay)) { return }
+            var x = 12 + this.IconSize + 6 + this.TextWidth(root, this.Text) + 16
+            var shown = this.Shorten(root, this.Path, this.ActualWidth - x - 12)
+            if (shown != "") { this.DrawString(root, ax + x, ay + (this.ActualHeight - this.TextHeight(root)) / 2, shown, this.dim) }
+        }
+    }
+}

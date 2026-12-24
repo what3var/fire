@@ -1,5 +1,13 @@
 # Natives Backend (AOT): fire -> C
 
+> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
+> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
+> fire (`tools/spark`, `tools/ember`). Dieses Dokument ist mit dem C#-Generator gewachsen: wo es `fire.Native`, `CppGenerator*.cs`, `TargetProfile*.cs`,
+> `src/fire.Native/Toolchains/` oder andere C#-Dateien und -Klassen nennt, steht der Code heute unter denselben Namen in den Kommentaren von `native/forge/gen/`
+> (der Generator), `native/forge/build/` (Builder, Toolchains, Bibliotheken der Pakete) und `native/forge/project/`. Die Befehle heißen `forge ...`
+> ([forge](../tools/forge.md)); getestet wird mit `forge conformance` über `tests/cases` ([testing](../tools/testing.md)) statt mit `fire.Testing`; die Programme von
+> `fire.Benchmarks` liegen in `tests/bench` ([BENCHMARKS](../BENCHMARKS.md)). Die Messungen und die Beschreibung des Wegs dorthin bleiben als Geschichte stehen.
+
 Status: **experimentell**, Branch `aot`. Dieses Dokument beschreibt Ziel, Architektur, den aktuellen Stand und die Messwerte.
 
 ## Ziel
@@ -56,7 +64,7 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
 * **Bauen** (`NativeBuilder.BuildCommands`): ohne Natives in C ein Aufruf des C-Compilers (`gcc -std=c11 ... -lm`); mit Natives wird das Programm zur Objektdatei
   übersetzt und vom C++-Compiler zusammen mit `fire_natives.cpp` gelinkt. Der C-Compiler gehört zum C++-Compiler der Toolchain (`g++` -> `gcc`, `clang++` -> `clang`,
   `em++` -> `emcc`, `x86_64-w64-mingw32-g++` -> `...-gcc`; MSVC: `cl /TC`), oder `toolchain.cCompiler`/`cStd`. Ein ESP-IDF-Komponent listet beide Dateien.
-* `fire.Compiler native <dateien> [-o out.c]` - Befehlszeile (schreibt mit Natives auch `fire_natives.cpp`).
+* `forge native <dateien> [-o out.c]` - Befehlszeile (schreibt mit Natives auch `fire_natives.cpp`).
 
 ### C statt C++: was der Generator anders macht
 
@@ -219,7 +227,7 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
   `""`, der erste Wert des Enums, sonst undefined - dann nimmt es nur Arrays ohne undefined) hält. Zwei Arrays gelten als gleich typisiert, wenn der
   Index gleich ist. `new Dog[n]` mit TypeArray dahinter wird nicht zu `newTypedArray` zusammengefasst. Ein Typargument, das eine Klasse, ein
   Interface oder `string` ist, trägt seinen Index in `TArg.arrClass` (`T items[]`, `new T[n]`: `typeArrayOfArg`), ein JSON-Feld in
-  `JsonFieldInfo.arrClass`; die Elemente von `lambda<int> fs[]` prüft `acf_N` mit `v.kind == K_Lambda && lamOf(v)->nparams == n`. Der Generator
+  `JsonFieldInfo.arrClass`; die Elemente von `any lambda<int> fs[]` prüft `acf_N` mit `v.kind == K_Lambda && lamOf(v)->nparams == n`. Der Generator
   kennt für ein Array einer Klasse oder eines Interface den Typ seiner Elemente (`ClassArrType`: KindArr, in der „Einheit“ ArrayElem.Class und ab
   Bit 8 der Objekttyp + 1): die Zugriffe bleiben die allgemeinen (`aget_g`), aber ein gelesenes Element ist „ein Objekt der Klasse oder undefined“ -
   Felder liest er am Platz, Methoden ruft er wie bei einem so deklarierten Feld.
@@ -599,7 +607,7 @@ der Frame nur, was die Catch-Blöcke benutzen.
 ### Benchmarks vor und nach dem C-Port
 
 Verglichen: der Generator vor dem Port (Commit `9de4c77`, der Vorgänger von `b0c73d9` "native-c: C runtime fire_rt.h"; erzeugt C++ gegen `fire_rt.hpp`) und der
-heutige (C11 gegen `fire_rt.h`), dieselben neun Programme aus `src/fire.Benchmarks/BenchmarkScripts.cs`, jeweils mit `forge build --engine native` gebaut - also
+heutige (C11 gegen `fire_rt.h`), dieselben neun Programme aus `src/fire.Benchmarks/BenchmarkScripts.cs` (heute `tests/bench`), jeweils mit `forge build --engine native` gebaut - also
 `g++ -std=c++17 -O2` gegen `gcc -std=c11 -O2` (sonst dieselben Schalter: `-Wall -Wextra -pthread -s`). Rechner: Intel Xeon @ 2,10 GHz (4 vCPUs, VM), Linux 6.18,
 gcc/g++ 13.3.0. Gemessen wird die Wandzeit eines Programmlaufs mit Prozessstart; alt und neu laufen abwechselnd, die Tabelle zeigt das Minimum (60 Läufe je
 Programm, bei den 20-fachen 20 Läufe). Auf dem Rechner liefen gleichzeitig andere Prozesse (Last ~4); die Mediane geben dasselbe Bild. Die Ausgaben sind in
@@ -1515,9 +1523,9 @@ Filter höchstens weglassen könnte, sind 4 % des Funktionscodes (die meisten da
 
 ### Bauen: `build` zeigt auf nativ
 
-`fire.Compiler build skript.fire [-o ziel] [--engine vm|native] [-t ziel] [--toolchain name] [--config datei] [--keep] [--stripping 0-3] [--keep-all]`: ohne `--engine` gilt das `engine` der Konfiguration (Standard `vm`: die
+`forge build skript.fire [-o ziel] [--engine vm|native] [-t ziel] [--toolchain name] [--config datei] [--keep] [--stripping 0-3] [--keep-all]`: ohne `--engine` gilt das `engine` der Konfiguration (Standard `vm`: die
 eigenständige Datei mit der VM, wie bisher). Mit `native` wird für das Ziel übersetzt (`NativeBuilder`: C++ erzeugen, Runtime und Plattformpaket daneben legen) und mit der Toolchain gebaut;
-bei `files` ist `-o` ein Ordner. `fire.Compiler native ...` erzeugt weiter nur das C++ (samt Runtime und Plattformpaket des Ziels). Der Editor hat denselben Weg:
+bei `files` ist `-o` ein Ordner. `forge native ...` erzeugt weiter nur das C++ (samt Runtime und Plattformpaket des Ziels). Der Editor hat denselben Weg:
 **Tools > Toolchain Settings...** (Seiten links: *Build* mit der Standard-Engine, *Target* mit Plattform/Includes/Defines/Einsprung, *Toolchain* mit Compiler und Argumenten; speichert `fire.native.json` neben dem Skript bzw. Projekt; auch erreichbar über *Project Properties > Native & Toolchain*), **Run > Build** (immer nativ),
 und **Build** folgt dem `engine` der Konfiguration.
 
@@ -1922,7 +1930,7 @@ Eingebaut: `windows`, `linux`, `macos`, `esp32`, `freertos`, `wasm`; `TargetProf
   erst auf dem Gerät).
 * Der Generator schreibt `FIRE_TARGET`, `FIRE_TARGET_<NAME>`, `FIRE_HAL_<PAKET>` und `FIRE_DEFAULT_STACK_BYTES` in die Datei; für
   eingebettete Ziele den Einstieg `extern "C" void app_main(void)`. Die Plattformschicht der Runtime wählt später über diese Defines.
-* Befehlszeile: `fire.Compiler native skript.fire -t esp32 -o main.cpp`.
+* Befehlszeile: `forge native skript.fire -t esp32 -o main.cpp`.
 
 Zusätzliche Ziele (eigene Boards) stehen in der Zielkonfiguration `fire.native.json` (siehe "Zielkonfiguration"); `TargetProfile.Native` (`NativeTarget`) trägt dort, was der Bau braucht
 (Plattformpaket, Includes, Defines, Einsprung, Compiler-Argumente). Eingebaut ist auch `freertos` (jedes Board mit FreeRTOS; der Einsprung `fire_start` wird vom Board aus einem Task aufgerufen).
@@ -2024,7 +2032,9 @@ Projekts - zu einer **statischen Bibliothek** (`.a`, mit msvc `.lib`), einmal ge
 Die Quellen des gelinkten Programms tragen ihr **Modul** (`LinkedProgram.SourceModules`: `core` für das Prelude, der Import-Schlüssel für das Prelude eines Imports,
 der Import-Name für die Dateien einer Library des Projekts, `null` für das Programm), dazu die Module, die ein Modul braucht (`ModuleDeps`: seine `#import`s, die
 Referenzen einer Library). Ein Modul gehört zu der Quelle, in der sein Code steht: die Methoden einer `class extends List` von `linq` gehören zu `linq`, nicht zu `core`
-(der Compiler merkt sich dafür die Quelle des Members, nicht die der Klasse - auch der Debugger zeigt sie jetzt in der richtigen Datei).
+(der Compiler merkt sich dafür die Quelle des Members, nicht die der Klasse - auch der Debugger zeigt sie jetzt in der richtigen Datei). Die Methoden einer
+`class extends IFoo<T>` (SPEC 5.5.2) stehen in jeder Klasse, die das Interface implementiert, auch in solchen, die das Modul der Erweiterung nicht kennt: dann
+gehören sie zum Modul der Klasse, wenn es das der Erweiterung braucht (`Data.Reader` von `data`, das `linq` importiert), sonst zum Programm.
 
 * Eine **Library** wird von einem Generator erzeugt, der nur ihre Klassen und die der Module sieht, die sie braucht (`LibraryView`). Sie behält, was andere Module
   benutzen können - die öffentlichen und geschützten Member ihrer Klassen (ihre Schnittstelle ist die Wurzel dessen, was bleibt - §11; `protected` zählt dazu, eine
@@ -2253,6 +2263,9 @@ einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lä
 * **Windows** (MinGW): die DLL des Plugins importiert aus der DLL der Runtime und den DLLs der Module des Programms (ihre Namen aus `.firehost`, `--host` ist dort nötig);
   was es vom Programm braucht, sind Zeiger, die seine `fire_link_<p>` beim Registrieren aus der Tabelle des Programms füllt (`fire_hostFind`; die Tabelle eines
   Programms, das Plugins laden kann, nennt auch die Basen aller Module und seine Reflection-Funktionen).
+* **TinyCC** baut keine Plugins. Hat der Rechner es zum Bauen gewählt (es steht dort in der Reihenfolge vorn) und nennt niemand eine Toolchain, baut gcc oder
+  clang des Rechners das Plugin, und das Protokoll sagt es („TinyCC builds no plugins: built with gcc instead.“); mit `--toolchain tcc` ist es ein Fehler. So baut
+  auch spark seine Erweiterungen. Dasselbe gilt, wenn der Rechner MSVC gewählt hat und gcc (MinGW) oder clang da ist.
 * **MSVC** baut keine Plugins: `--linkage plugin` lehnt die Toolchain ab („A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with
   MinGW …“), und ein Programm mit `"shared"` wird mit msvc `static` gebaut (keine DLLs der Module, keine Runtime-DLL, kein `.firehost`) - es kann also auch keine
   laden. Dafür bräuchte es DLLs der Module mit `__declspec(dllexport)`/Import-Libraries (`/LD`, `/IMPLIB`), dieselbe Laufzeit (`/MD`) für Programm, Module und
@@ -2398,7 +2411,7 @@ oder einer LTO.
 
 ## WebAssembly (`wasm`) - Programme im Browser
 
-`fire.Compiler native programm.fire -t wasm` bzw. `fire.Compiler build programm.fire -t wasm` baut ein Programm, das im Browser läuft. Das Ergebnis ist **eine** Datei
+`forge native programm.fire -t wasm` bzw. `forge build programm.fire -t wasm` baut ein Programm, das im Browser läuft. Das Ergebnis ist **eine** Datei
 `out.html` (Standard), die sich so öffnen lässt - auch per Doppelklick aus einem Ordner, ohne Webserver: die WebAssembly-Binärdatei steckt in der Seite (`-sSINGLE_FILE=1`).
 
 **Werkzeug:** Emscripten (emsdk; das Programm ist C: `emcc` mit `-std=gnu11`, denn `EM_ASM` braucht den GNU-Modus). Die Toolchain `emscripten` ist eingebaut und gehört zum Ziel `wasm`; `em++` muss im Pfad sein (nach `emsdk_env`). Argumente: `-fexceptions` (fire-Ausnahmen sind C++-Ausnahmen), `-sASYNCIFY` (siehe unten),

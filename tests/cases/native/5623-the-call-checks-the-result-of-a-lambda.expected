@@ -1,6 +1,6 @@
-throws: The result of the lambda 'g' is an int, not String.
+throws: The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.
 2
 2
-throws: The result of the lambda 'g' is of type Dog, not Cat.
+throws: The lambda gives 'Cat', its declaration 'Dog' - a lambda gives at most what its declaration says.
 True
 throws: The result of the lambda 'ctx' is an int, not String.

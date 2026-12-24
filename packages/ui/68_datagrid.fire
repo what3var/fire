@@ -40,13 +40,13 @@ namespace UI {
     // UI.DataGridColumn>) hears of every change. The keys: Up/Down/Page Up/Page Down/Home/End go through the rows, Left/Right through the cells of a row.
     [Markup]
     class DataGrid : Element {
-        List items
+        generic List items
         // the own list of the grid (it goes with the grid): `ItemsSource = undefined` shows it again
-        List homeItems
+        generic List homeItems
         [NoMarkup]
         public List<DataGridColumn> Columns
         // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
-        int order[]
+        defined int order[]
         defined int sortColumn = -1
         public bool SortDescending = false
         bool sorted = false
@@ -59,12 +59,12 @@ namespace UI {
         Scroller hbar
         public defined int RowHeight = -1
         [Names "column", "descending"]
-        public lambda<UI.DataGridColumn, bool> OnSort
+        public undefined lambda<UI.DataGridColumn, bool> OnSort
         [Names "row", "column", "value"]
         public bool lambda<any, UI.DataGridColumn, any> OnCommit
         [Names "row", "column"]
-        public lambda<any, UI.DataGridColumn> OnCellEdited
-        public lambda OnSelect
+        public undefined lambda<any, UI.DataGridColumn> OnCellEdited
+        public undefined lambda OnSelect
         // the layout: the visible part of the rows
         defined int viewW = 0
         defined int viewH = 0
@@ -87,7 +87,7 @@ namespace UI {
         public defined int DrawnRows = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.items = new List()
+            this.items = new List<any>()
             this.homeItems = this.items
             this.Columns = new List<DataGridColumn>()
             this.order = new int[0]
@@ -116,7 +116,7 @@ namespace UI {
 
         // The rows: a list of the program (it stays its owner's; changes in it show by themselves); `Add` then works on that list. `undefined` shows the own list of the
         // grid again (the one it began with, with its rows).
-        public List<any> ItemsSource {
+        public generic List ItemsSource {
             get { return this.items }
             set {
                 this.CancelEdit()
@@ -247,7 +247,7 @@ namespace UI {
             var column = this.Column(this.sortColumn)
             if (column == undefined) { return }
             var n = this.order.length
-            var work = new int[n]
+            defined int work[] = new int[n]
             var width = 1
             while (width < n) {
                 var lo = 0

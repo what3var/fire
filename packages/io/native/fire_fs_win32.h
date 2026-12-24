@@ -255,7 +255,14 @@ static int fire_fs_removeDir(const char* path, int recursive, FireFsStatus* st) 
     wchar_t* w;
     BOOL ok;
     if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
-    if (recursive) return fire_fs_removeTree(path, st);
+    /* A link to a directory (a symbolic link, a junction): the link is removed, never what it points to. */
+    if (recursive) {
+        DWORD attributes;
+        w = fire_fs_wide(path);
+        attributes = w != NULL ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+        free(w);
+        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return fire_fs_removeTree(path, st);
+    }
     w = fire_fs_wide(path);
     ok = w != NULL && RemoveDirectoryW(w);
     free(w);

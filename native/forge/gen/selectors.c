@@ -39,7 +39,14 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
     FgCands* set;
     int pass, k, i;
     if (h->types->count != h->paramCount) return NULL;
-    set = fgCandidates(g->c, g->rtCands, rc, h->method, h->argc);
+    if (fgHintIsConstructor(h)) {   /* (`new`: the constructors that take the call) */
+        FcList* cands = fgConstructorCandidates(g->c, rc, h->argc);
+        set = (FgCands*)fcAlloc(g->c, sizeof *set);
+        memset(set, 0, sizeof *set);
+        set->count = cands->count;
+        set->protos = (FcProto**)fcAlloc(g->c, sizeof(FcProto*) * (size_t)(cands->count + 1));
+        for (i = 0; i < cands->count; i++) set->protos[i] = (FcProto*)cands->items[i];
+    } else set = fgCandidates(g->c, g->rtCands, rc, h->method, h->argc);
     for (pass = 0; pass < 2; pass++)
         for (k = 0; k < set->count; k++) {
             FcProto* p = set->protos[k];
@@ -47,8 +54,10 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
             for (i = 0; same && i < h->paramCount; i++) {
                 const char* have = fcOverloadTypeAt(p, i);
                 const char* want = (const char*)h->types->items[i];
-                if (pass == 0) same = streq0(have, want) || (have[0] == 'g' && want[0] == 'g');
-                else same = streq0(have, want) || fgLooseType(have) || fgLooseType(want);
+                /* (the full type: "<kind>\x07<signature>") */
+                bool equal = streq0(fcOverloadJoined(g->c, have, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))), want);
+                if (pass == 0) same = equal || (have[0] == 'g' && want[0] == 'g');
+                else same = equal || fgLooseType(have) || fgLooseType(want);
             }
             if (same) return p;
         }
@@ -257,7 +266,7 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
             fcBufFmt(&sb, "    if (%s) { g_explicitTArgs = 0; %s%s }\n", holds, clear, fgSelCall(&ctx, c));
         }
     }
-    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue));
+    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }

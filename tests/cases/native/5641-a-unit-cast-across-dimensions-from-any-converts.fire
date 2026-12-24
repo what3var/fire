@@ -1,0 +1,12 @@
+// DECISIONS Nachtrag 21.12.2026 (4), TYPING R5: a unit cast across dimensions is allowed - also of a value from 'any' (no static unit, no warning):
+// the number in the base unit gets the target unit; '::' relabels; a declaration with a unit of another dimension still throws. VM and native alike.
+any z = 5kg
+print(z:cm)
+print(z!int:cm)
+print(z!float:cm)
+print(z::cm)
+any w = 1500mm
+print(w:kg)
+print(w:unitless)
+try { int x : cm = z!int; print(x) } catch (UnitMismatchException e) { print("UnitMismatchException") }
+//# name: native: a unit cast across dimensions of a value from any converts (DECISIONS 21.12.2026 (4))

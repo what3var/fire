@@ -90,6 +90,29 @@ class PlanTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the symbols of a project (settings.defines) go to forge serve: a class under #if is known in the editor as in the build"]
+    undefined Defines() {
+        var dir = PlanTests.MakeSolution()
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ], \"settings\": { \"defines\": [\"EXTRA\"], \"windowClass\": \"instance\" } }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "extra.fire"), "#if EXTRA\nclass Extra {\n    public static int Two() { return 2 }\n}\n#endif\n")
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        var app = plan.Project("App")
+        Testing.Assert.AreEqual("EXTRA,windowclass_instance", ",".Join(app.Defines))
+        Testing.Assert.AreEqual(0, plan.Project("Lib").Defines.Count)
+        Testing.Assert.IsTrue(app.ServeParams("app").Contains("\"defines\":[\"EXTRA\",\"windowclass_instance\"]"), app.ServeParams("app"))
+        Testing.Assert.IsFalse(plan.Project("Lib").ServeParams("lib").Contains("\"defines\""))
+        var s = ServeTests.Started()
+        s.Project("app", app.ServeParams("app"))
+        var main = IO.Path.Combine(dir, "App", "main.fire")
+        s.Open(main, "print(Extra.Two())\n", undefined, "app")
+        Spark.Services.DocumentDiagnostics d = s.Answer(s.Diagnose(main), 30000)
+        Testing.Assert.IsTrue(d.Ok, d.ErrorMessage)
+        Testing.Assert.AreEqual(0, d.Items.Count, d.Items.Count > 0 ? d.Items[0].ToString() : "none")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "PlanClient: a file that comes loads the plan again"]
     undefined Refresh() {
         var dir = PlanTests.MakeSolution()

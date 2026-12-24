@@ -1,7 +1,9 @@
 // TYPING phase 4 (R4): what a lambda gives is not known before it is called (a lambda from `any`, a lambda typed by its context that returns `any`),
-// so a call of a lambda whose type names a result checks the result (`out`): a value of another type is the ArgumentException
+// so a call of a lambda whose type names a result checks the result (`out`): a value of another type is the ArgumentException. Since 22.12.2026
+// a lambda whose body gives a known type carries it (SPEC 4.3 "A lambda at run time"): `f1` and `f3` are refused where they are stored, `ctx`
+// (its body gives a value of type `any`) at the call
 class H {
-    public static string Try(lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
+    public static string Try(any lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
 }
 class Animal { }
 class Dog : Animal { }

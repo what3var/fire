@@ -203,6 +203,11 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
     if (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "defined") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore) {
         *isDefined = true;
         j++;
+    } else if (j + 2 < end && FDXTY(s, j) == TT_Undefined && !FDXT(s, j + 1)->newlineBefore && (fdxTypeKeyword(FDXTY(s, j + 1)) || (FDXTY(s, j + 1) == TT_Identifier && strcmp(FDXT(s, j + 1)->lexeme, "lambda") != 0))) {
+        int at = fdxReadType(s, j + 1, end, tFrom, tTo, isDefined, isArray);   /* (`undefined T TryReceive()`: `undefined` in front of a type; `undefined Name(...)` is the method without a result) */
+        if (at >= 0) return at;
+        *isDefined = false;
+        *isArray = false;
     }
     *tFrom = j;
     if (j >= end) return -1;
@@ -215,6 +220,9 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         head = FDXT(s, j)->lexeme;
         j++;
     } else if (FDXTY(s, j) == TT_Identifier) {
+        /* (`generic List`: an object of the generic class with whatever type arguments - the word before the name of a class, SPEC 5.8) */
+        if (!strcmp(FDXT(s, j)->lexeme, "generic") && j + 1 < end && FDXTY(s, j + 1) == TT_Identifier && !FDXT(s, j + 1)->newlineBefore
+            && FDXT(s, j + 1)->lexeme[0] >= 'A' && FDXT(s, j + 1)->lexeme[0] <= 'Z') j++;
         head = FDXT(s, j)->lexeme;
         j++;
         while (j + 1 < end && FDXTY(s, j) == TT_Dot && FDXTY(s, j + 1) == TT_Identifier) { j += 2; }
@@ -223,6 +231,11 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         int after = fdxSkipAngles(s, j);
         if (after == j + 1) return -1;
         j = after;
+    }
+    {   /* (`int[] lambda<string> f`: the array that is the result of a lambda type) */
+        int b = j;
+        while (b + 1 < end && FDXTY(s, b) == TT_LBracket && FDXTY(s, b + 1) == TT_RBracket) b += 2;
+        if (b > j && b < end && FDXTY(s, b) == TT_Identifier && !strcmp(FDXT(s, b)->lexeme, "lambda") && !FDXT(s, b)->newlineBefore) j = b;
     }
     if (strcmp(head, "lambda") != 0 && j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "lambda") && !FDXT(s, j)->newlineBefore
         && (FDXTY(s, j + 1) == TT_Identifier || FDXTY(s, j + 1) == TT_Lt)) {
@@ -234,6 +247,12 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
             && (!strcmp(FDXT(s, j)->lexeme, "expression") || !strcmp(FDXT(s, j)->lexeme, "field") || !strcmp(FDXT(s, j)->lexeme, "property")
                 || !strcmp(FDXT(s, j)->lexeme, "member") || !strcmp(FDXT(s, j)->lexeme, "method") || !strcmp(FDXT(s, j)->lexeme, "selector"))) j++;
         if (j < end && FDXTY(s, j) == TT_Lt) j = fdxSkipAngles(s, j);
+        /* (`int lambda<int> lambda<string> f`: the result of a lambda type is a lambda type - `lambda` before its parameter types or a name) */
+        while (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "lambda") && !FDXT(s, j)->newlineBefore
+                && (FDXTY(s, j + 1) == TT_Lt || (FDXTY(s, j + 1) == TT_Identifier && !FDXT(s, j + 1)->newlineBefore))) {
+            j++;
+            if (j < end && FDXTY(s, j) == TT_Lt) j = fdxSkipAngles(s, j);
+        }
     }
     *tTo = j;
     while (j + 1 < end && FDXTY(s, j) == TT_LBracket && FDXTY(s, j + 1) == TT_RBracket) { *isArray = true; j += 2; }
@@ -246,7 +265,13 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
 static FdxLambda* fdxLambdaOf(FdxScan* s, int from, int to) {
     int k, at = -1, a, depth = 0, argFrom;
     FdxLambda* l;
-    for (k = from; k < to; k++) if (FDXTY(s, k) == TT_Identifier && !strcmp(FDXT(s, k)->lexeme, "lambda")) { at = k; break; }
+    /* (the `lambda` of the type itself: the last one outside '<...>' - `List<int lambda<int>> lambda<string>`, `int lambda<int> lambda<string>`) */
+    for (k = from; k < to; k++) {
+        if (FDXTY(s, k) == TT_Lt) depth++;
+        else if (FDXTY(s, k) == TT_Gt) depth--;
+        else if (depth == 0 && FDXTY(s, k) == TT_Identifier && !strcmp(FDXT(s, k)->lexeme, "lambda")) at = k;
+    }
+    depth = 0;
     if (at < 0) return NULL;
     l = (FdxLambda*)fcAlloc(s->c, sizeof *l);
     if (at > from) l->ret = fdxTypeText(s, from, at);

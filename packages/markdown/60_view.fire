@@ -94,7 +94,7 @@ namespace Markdown {
         public bool Bordered = true
         // A link was clicked: OnLink(url).
         [Names "url"]
-        public lambda<string> OnLink
+        public undefined lambda<string> OnLink
         // Images: ImageLoader(url) gives a Framebuffer (the view keeps it) or undefined.
         [NoMarkup]
         public Framebuffer lambda<string> ImageLoader

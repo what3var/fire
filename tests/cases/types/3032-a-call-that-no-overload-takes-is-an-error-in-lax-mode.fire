@@ -39,7 +39,7 @@ var p = new P("five")
 IShape shape = new Square()
 print(shape.Name(2.5))
 print("a".Pad("b"))
-lambda<string, bool> f = G.I
+any lambda<string, bool> f = G.I
 // no error: the run time can still find one
 Base b = new Derived()
 print(b.V(true))

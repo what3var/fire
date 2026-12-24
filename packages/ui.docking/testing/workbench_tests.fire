@@ -4,9 +4,9 @@
 #include "WorkbenchSample.fxml"
 
 class Workbench : WorkbenchSampleBase {
-    public List Said
+    public List<string> Said
     construct() : base() {
-        this.Said = new List()
+        this.Said = new List<string>()
         // the same pictures everywhere (DockShots.Root): the console font, spark's colours, no transparency
         var root = this.UIRoot
         root.Theme.Font = ""

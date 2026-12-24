@@ -4,7 +4,7 @@ namespace UI {
     // at the next drawing (with the same count after a change in the element itself: Refresh()).
     [Markup "-"]
     class CollectionView {
-        public List<any> Source
+        public generic List Source
         [NoMarkup]
         public List<any> Items
         public bool lambda<any> Filter
@@ -16,13 +16,13 @@ namespace UI {
         public defined int Current = -1
         defined int sourceCount = -1
         // the source `items` was last built from (if `Source` is replaced, Update rebuilds)
-        List seenSource
+        generic List seenSource
         bool dirty = true
         // counts the recomputations: whoever shows the view notices from it that `items` has changed
         [NoMarkup]
         public defined int Revision = 0
 
-        construct(List source) {
+        construct(generic List source) {
             this.Source = try take source
             this.Items = new List<any>()
         }
@@ -69,7 +69,7 @@ namespace UI {
 
         defined int Compare(any a, any b) {
             var cmp = this.Comparer
-            var result = 0
+            defined int result = 0
             if (cmp != undefined) { result = cmp(a, b) }
             else { result = UI.M.Compare(UI.M.Member(a, this.sortMember), UI.M.Member(b, this.sortMember)) }
             if (this.Descending) { result = -result }
@@ -77,17 +77,17 @@ namespace UI {
         }
 
         // Stable sorting by merging (merge sort).
-        List Sorted(List list) {
+        generic List Sorted(generic List list) {
             if (list.Count < 2) { return list }
             var middle = list.Count / 2
-            var left = new List()
-            var right = new List()
+            generic List left = new List<any>()
+            generic List right = new List<any>()
             for (var i = 0; i < list.Count; i = i + 1) {
                 if (i < middle) { left.Add(list[i]) } else { right.Add(list[i]) }
             }
             left = this.Sorted(left)
             right = this.Sorted(right)
-            var merged = new List()
+            var merged = new List<any>()
             var a = 0
             var b = 0
             while (a < left.Count && b < right.Count) {
@@ -155,10 +155,10 @@ namespace UI {
     [Markup "-"]
     class ItemsControl : Element {
         [NoMarkup]
-        public List<any> Items
+        public generic List Items
         // the own list of the control (it belongs to the control and goes with it): while another list is shown without being owned (`ItemsSource`) it stays - the markup
         // puts it back when a binding has no value
-        List homeItems
+        generic List homeItems
         [NoMarkup]
         public CollectionView View
         public string DisplayMember = ""
@@ -168,8 +168,8 @@ namespace UI {
         Scroller scroller
         public defined int SelectedIndex = -1
         defined int hotIndex = -1
-        public lambda OnSelect
-        public lambda OnActivate
+        public undefined lambda OnSelect
+        public undefined lambda OnActivate
         // The frame while the list has the keyboard (undefined: the theme's borderFocus; a transparent pen: none - a list that marks its rows itself)
         public Pen FocusPen
         bool changed = false
@@ -178,7 +178,7 @@ namespace UI {
         // the built row elements of the template (by index), and the item each was made for (the data context of the row; a row whose item is another one is built anew)
         [NoMarkup]
         public List<Element> RowElements
-        List rowItems
+        List<any> rowItems
         [NoMarkup]
         public defined int BuiltCount = -1
         // what Poll saw last: row count of the list and state of the view
@@ -204,12 +204,12 @@ namespace UI {
             this.scroller = new Scroller(false)
             this.scroller.Owner = this
             this.RowElements = new List<Element>()
-            this.rowItems = new List()
+            this.rowItems = new List<any>()
         }
 
         // The rows: those of the view (brought up to date first: a view is built at the first use, Select(0) before the first drawing finds its rows),
         // otherwise the own list.
-        public List<any> Rows() {
+        public generic List Rows() {
             if (this.View != undefined) {
                 this.View.Update()
                 return this.View.Items
@@ -276,7 +276,7 @@ namespace UI {
         // `Add`, `Remove` and `Clear` then work on that list. `undefined` lets go of it and shows the own list again (the one the control began with, with its elements).
         // The list is not taken, except one that the call owns (`= new List(...)` or `= take mine`, also in a running window): that one belongs to the control and goes when
         // another list is shown (`SetItems` takes it with `try take`). `SetItems` gives the control a list for good.
-        public List<any> ItemsSource {
+        public generic List ItemsSource {
             get { return this.Items }
             set {
                 if (value == undefined) { this.SetItems(this.homeItems, false) }
@@ -287,11 +287,11 @@ namespace UI {
         // Shows `list`. `own`: it becomes the own list of the control and belongs to it (it goes with the control); the own list that was there goes with the elements it owns
         // and `list` does not hold (those that `list` holds go to `list`). Without `own` (what `ItemsSource` does) the list belongs to somebody else: the own list stays,
         // with its elements, and comes back with `ItemsSource = undefined`.
-        public undefined SetItems(List list, bool own = true) {
+        public undefined SetItems(generic List list, bool own = true) {
             this.DropRows()
             this.ResetSelection_()
-            List prev = this.Items
-            List old = undefined
+            generic List prev = this.Items
+            generic List old = undefined
             if (own && this.homeItems != list) {
                 old = this.homeItems
                 for (var i = 0; i < list.Count; i = i + 1) {
@@ -513,7 +513,7 @@ namespace UI {
         }
 
         // Makes room for the rows of `rows`: the built rows go when the number of rows changed (a row added or removed: all of them are made anew, with their items).
-        public undefined PrepareRows(List rows) {
+        public undefined PrepareRows(generic List rows) {
             if (this.BuiltCount != rows.Count) {
                 this.DropRows()
                 for (var i = 0; i < rows.Count; i = i + 1) {
@@ -544,7 +544,7 @@ namespace UI {
         }
 
         // Builds the elements of the rows (only the visible ones, as needed).
-        undefined BuildRows(Root root, List rows) {
+        undefined BuildRows(Root root, generic List rows) {
             this.PrepareRows(rows)
             var rh = this.RowHeight(root)
             var first = this.scroller.Offset / rh

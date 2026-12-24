@@ -19,7 +19,7 @@ cannot know stay dynamic.
 | `class` | every object, an array, a byte buffer | not a number, text or lambda; `is of class` tests the same |
 | a class name | objects of that class or a class derived from it | `Circle c` |
 | an interface name | objects of a class that implements it | `IEnumerable e` |
-| `lambda`, `lambda<int, int>` | a lambda with that many parameters | see [Lambdas](12-lambdas.md) |
+| `undefined lambda`, `int lambda<int, int>` | a lambda with that many parameters, its return type in front (required) | see [Lambdas](12-lambdas.md) |
 | arrays | `int values[]`, return type `int[]` | see [Arrays](07-arrays-and-lists.md) |
 | pointers | `int* p` | only in `unsafe` code, see [Native code](18-native-code.md) |
 
@@ -76,7 +76,7 @@ anything else is an `ArgumentException` (`Parameter 'p' is of type Point, not St
 declares it; `IEnumerable` and `IReadOnlyList` also take arrays, buffers and strings), and a **type parameter** by its type argument: an object keeps the type
 arguments of its `new` (`T value` of a `Box<int>` holds only ints without a unit - `Box<int : cm>` ints in cm, `Box<int : any>` ints in any
 unit -, of a `Box<float>` a float - a whole number becomes one), a call of a generic
-method those that were found for it. Without type arguments (the raw form `new Box()`) `T` is checked by its `where` conditions (`T inside` with
+method those that were found for it. With `any` for it (`new Box<any>()`) `T` is checked by its `where` conditions (`T inside` with
 `where T is of Animal` holds an `Animal`, `where T is in "m"` a length) and not at all without them; `any` and `class` are not checked.
 A **local variable** keeps the promise of its type too: `int x = someAny` with a string in it is an `ArgumentException`
 (`Variable 'x' is an int, not String.`), checked only where the type checker cannot tell beforehand.
@@ -120,8 +120,23 @@ try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.Message) }  
 - A field or variable declared `defined` without an initializer starts at zero (in its unit), `false`, the word 0 or the char 0.
 - A method declared `defined int` must return a number on every path: the end of its body (which would return `undefined`) is the exception.
 - The type checker warns (`TC022`) where something that may be `undefined` goes in - a parameter, field or uninitialized variable declared without
-  `defined`, the result of a method that returns `int` (not `defined int`), the literal `undefined`. A local variable counts as defined while it was only given numbers (`int total = 0` above), so ordinary code
+  `defined`, the result of a method that returns `int` (not `defined int`), an element of an array declared without `defined` (`int a[]`), of a list or a dictionary, the literal `undefined`. A local variable counts as defined while it was only given numbers (`int total = 0` above), so ordinary code
   stays quiet. When you know better, say so with **`trust`**: `Stats.Mix(trust missing, 1)` - no warning (the VM still checks).
+- **A check counts**: where `n != undefined` holds, a local variable or a parameter `n` is defined - no `TC022`, no `trust`:
+
+```
+static int Next(int a[], int i) {
+    int n = a[i]
+    if (n == undefined) return 0      // or: if (n == undefined) n = 0
+    defined int d = n                 // fine: n was checked
+    return Stats.Mix(d, n)
+}
+```
+
+  It holds in the `then` of an `if`, in the `else` of `n == undefined`, after an `if (n == undefined)` that leaves or gives `n` a value, in the rest of
+  an `&&` (`||` the other way round), in `c ? a : b` and in the body of a `while` or `for` with that condition, also in a lambda written there (it has a copy of `n`). It
+  ends where `n` is assigned something that may be undefined or goes to a `ref` parameter. A field and an element (`this.n`, `a[i]`, `list[i]`) are not
+  covered - each read may give another value: put it into a variable first.
 
 **Strings, enums and objects** can be `defined` too - `defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record - at a
 parameter, a field, a property, a return value and a variable, with the same check and the same messages:
@@ -145,10 +160,13 @@ try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Fi
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
-- An object has no zero: a variable (and a static field) needs its initializer (`defined Dog d` alone is an error), and a field without one is set by
-  **every constructor** of its class as one of its statements (`this.pet = d`, `if (this.pet = try take d)`) - not inside a branch or a loop. Otherwise
-  the program does not compile.
-- `defined any`, `defined var` and a lambda are errors (they name no type); so is `defined` at a type argument (`List<defined int>`). Overloads do not
+- An object starts at `new Dog()`: a field (also a static one) or an auto property without an initializer, when the class has a constructor without
+  parameters. When it has none, as `Dog` above, the field needs an initializer, or **every constructor** of its class sets it as one of its statements
+  (`this.pet = d`, `if (this.pet = try take d)`) - not inside a branch or a loop. Otherwise the program does not compile; neither does a class that
+  would contain itself that way (`class Node { defined Node next }`). A local variable always needs its value (`defined Dog d` alone is an error).
+- In front of a type argument it says it of what the object holds: a `List<defined int>` has no undefined elements
+  ([Generics](09-interfaces-and-generics.md#defined-and-undefined-with-type-arguments)).
+- `defined any`, `defined var` and a lambda are errors (they name no type). Overloads do not
   differ by `defined` alone. Of an array, `defined int a[]` says that its **elements** are never `undefined` (see
   [Arrays](07-arrays-and-lists.md#typed-arrays)).
 - `Json.Deserialize` and `Reflect.Set` keep the promise: a `defined` field that the JSON text does not give stays at zero (an object field: the
@@ -239,6 +257,9 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC043` | `==`/`!=` of two kinds that are never equal - a number and a string, a bool and a number, a `char` and a `string`, ... (`"1" == 1`): the result is `undefined` at run time, not `false`; a case of a `switch` of another kind never matches (always a warning; see [Comparisons](03-operators.md#comparisons)) |
 | `TC044` | an `undefined { }` branch of an `if` whose condition is a `defined bool`: it never runs (always a warning; see [Control flow](04-control-flow.md#undefined-as-a-condition)) |
 | `TC049` | a class implements `IException` (directly or through an interface derived from it) but does not derive from `Exception` (always an error - every thrown object is an `Exception`) |
+| `TC053` | `:` converts into a unit of another dimension (`5kg:cm` is `5000cm`: the number in the base unit) - allowed, it is a cast, but always a warning; `::cm` relabels ([Units](05-units.md#converting--and-)) |
+| `TC054` | a lambda type in a declaration without its return type - `undefined lambda<int>` if it gives nothing (an error in lax mode too; see [Lambdas](12-lambdas.md#lambda-types)) |
+| `TC055` | `x!lambda` or `x!lambda<int>` where no lambda declaration takes the value - write the whole type, `x!(int lambda<int>)` (an error in lax mode too; see [Lambdas](12-lambdas.md#a-lambda-from-any)) |
 
 **A value of a known type that does not fit is always an error** (since December 2026): `TC001`, `TC002` and `TC003` for `int n = "x"`, `f("two")` with `f(int n)`, `return "x"` in an `int` method, `a[0] = "x"` for an `int[]`, an enum value into an `int` (`Color.Red!int`) - in lax and in strict mode. What lax mode converts silently (an `int` into a `float`) it still converts. Where the type of the value is **not known** (`any`, `class`, a raw `List` element) the same codes are a warning in lax mode and an error in strict mode (the run time checks the value in both), and so are the other codes below, except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project
@@ -291,7 +312,7 @@ Circle c = a                  // warning TC001 (strict: error) - write 'a!Circle
 Circle c2 = a!Circle          // fine: checked at run time
 if (a is of Circle c3) { print(c3.radius) }   // fine: a pattern (see below)
 print(a.radius)               // fine: calls and member reads on any stay dynamic
-List raw = new List()
+List<any> raw = new List<any>()
 raw.Add("x")
 string s = raw[0]             // warning TC001: the element of a raw List has no known type - write 'raw[0]!string', or use a List<string>
 any nums = [1, 2, 3]
@@ -492,7 +513,7 @@ var x = 2.5
 print(x is of float)            // True
 print(x is of int)              // False
 print(new Dog() is of Animal)   // True - the inheritance chain counts
-print([1, 2] is of IEnumerable) // True - arrays are enumerable
+print([1, 2] is generic IEnumerable) // True - arrays are enumerable
 print([1, 2] is of class)       // True - `class` is an object, an array or a buffer
 print("ab" is of class)         // False - a string is no `class`
 var ns = new List<int>()

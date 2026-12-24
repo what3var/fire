@@ -32,14 +32,14 @@ namespace SparkApp {
         public undefined Opened(Spark.IDocument doc, string text) { }
         public undefined Changed(Spark.IDocument doc, string text) { }
         public undefined Closed(Spark.IDocument doc) { }
-        public undefined Complete(Spark.IDocument doc, defined int offset, lambda<List, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
-        public undefined Hover(Spark.IDocument doc, defined int offset, lambda<string> reply) { reply("") }
-        public undefined Signature(Spark.IDocument doc, defined int offset, lambda<string, List, int, string> reply) { reply("", new List<string>(), 0, "") }
-        public undefined Definition(Spark.IDocument doc, defined int offset, lambda<Spark.Location> reply) { reply(undefined) }
-        public undefined References(Spark.IDocument doc, defined int offset, lambda<List> reply) { reply(new List<Spark.Location>()) }
-        public undefined Folding(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
-        public undefined Inactive(Spark.IDocument doc, lambda<any, any> reply) { reply(new int[0], new int[0]) }
-        public undefined Symbols(Spark.IDocument doc, lambda<List> reply) { reply(new List<Spark.Symbol>()) }
+        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        public undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply) { reply("") }
+        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply) { reply("", new List<string>(), 0, "") }
+        public undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply) { reply(undefined) }
+        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply) { reply(new List<Spark.Location>()) }
+        public undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply) { reply(new List<Spark.Symbol>()) }
     }
 
     // A row of the tree of the Git panel (the Value of its node): a heading of a list ("section"), a changed file ("file"), a stash, or a line that says there are more.
@@ -182,7 +182,7 @@ namespace SparkApp {
             this.Names.Clear()
             this.Remote.Clear()
             this.Current.Clear()
-            var texts = new List()
+            var texts = new List<any>()
             foreach (b in branches) {
                 if (b.IsRemote) { continue }
                 this.Add(b, texts)
@@ -196,7 +196,7 @@ namespace SparkApp {
             this.Selected()
         }
 
-        undefined Add(Spark.Services.GitBranch b, List texts) {
+        undefined Add(Spark.Services.GitBranch b, generic List texts) {
             this.Names.Add(b.Name)
             this.Remote.Add(b.IsRemote)
             this.Current.Add(b.IsCurrent)
@@ -306,7 +306,7 @@ namespace SparkApp {
 
         public undefined Fill(List<Spark.Services.GitCommit> log) {
             this.Ids.Clear()
-            var texts = new List()
+            var texts = new List<any>()
             foreach (c in log) {
                 this.Ids.Add(c.Id)
                 texts.Add(c.Short + "   " + c.Date + "   " + c.Author + "   " + c.Subject + (c.Refs == "" ? "" : "   (" + c.Refs + ")"))
@@ -336,7 +336,7 @@ namespace SparkApp {
     // arrow back takes it out of the next commit, the curved arrow throws the changes away (asks first). They do what the strip and the context menu do (GitWindow.RowAction).
     class GitTree : UI.TreeView {
         // OnRowAction(node, action): "stage", "unstage" or "discard" for the row of `node`
-        public lambda<UI.TreeNode, string> OnRowAction
+        public undefined lambda<UI.TreeNode, string> OnRowAction
         defined int hotRow = -1
         defined int hotButton = -1
 
@@ -611,6 +611,80 @@ namespace SparkApp {
             this.pending = new List<GitNode>(Owns.Values)
             this.collapsed = new List<string>()
             this.keep = new List<string>()
+            this.openFolders = new List<string>()
+            this.folderNames = new Dictionary<string, string>()
+            this.folderCounts = new Dictionary<string, int>()
+        }
+
+        // The new folders whose files are listed below their row ("Show Files"): the paths, their files (lines; at most GitCli.FolderLimit) and how
+        // many there are in all.
+        List<string> openFolders
+        Dictionary<string, string> folderNames
+        Dictionary<string, int> folderCounts
+
+        public bool IsFolderOpen(string path) { return this.openFolders.Contains(path) }
+
+        // Lists the new files of a folder below its row, or takes the list away again.
+        public undefined ToggleFolder(string path) {
+            if (this.openFolders.Contains(path)) {
+                this.openFolders.Remove(path)
+                this.Rebuild()
+                return
+            }
+            if (!this.Need()) { return }
+            this.openFolders.Add(path)
+            this.Git.FolderFiles(path)
+        }
+
+        undefined ToggleFolderSelected() {
+            var sel = this.SelectedFiles()
+            if (sel.Count > 0 && sel[0].IsDirectory) { this.ToggleFolder(sel[0].Path) }
+        }
+
+        undefined FolderFilesCame(Spark.Services.GitResult r) {
+            if (!r.Ok || !this.openFolders.Contains(r.Text)) { return }
+            this.folderNames[r.Text] = "\n".Join(r.Names)
+            this.folderCounts[r.Text] = r.Count
+            this.Rebuild()
+        }
+
+        // After a status: the open folders that are no rows any more are forgotten, the others are read again.
+        undefined FoldersAfterStatus() {
+            var i = this.openFolders.Count - 1
+            while (i >= 0) {
+                var path = this.openFolders[i]
+                var there = false
+                foreach (n in this.files) { if (n.Section == "untracked" && n.IsDirectory && n.Path == path) { there = true } }
+                if (there) { this.Git.FolderFiles(path) } else {
+                    this.openFolders.RemoveAt(i)
+                    this.folderNames.Remove(path)
+                    this.folderCounts.Remove(path)
+                }
+                i = i - 1
+            }
+        }
+
+        // the files of an open folder below its row: their path in the folder, then "... and N more"
+        undefined AddFolderFiles(UI.TreeNode row, GitNode folder) {
+            if (!this.openFolders.Contains(folder.Path) || !this.folderNames.ContainsKey(folder.Path)) { return }
+            var prefix = folder.Path.EndsWith("/") ? folder.Path : folder.Path + "/"
+            defined int shown = 0
+            foreach (name in this.folderNames[folder.Path].Split("\n")) {
+                if (name == "") { continue }
+                var f = new GitNode("folderFile", "untracked")
+                f.Path = name
+                var child = new UI.TreeNode(name.StartsWith(prefix) ? name.Substring(prefix.Length) : name, f)
+                child.Faded = true
+                row.Add(child)
+                shown = shown + 1
+            }
+            int all = this.folderCounts[folder.Path]
+            if (all > shown) {
+                var more = new UI.TreeNode(I18n.Format("spark", "git.more", "count", "" + (all - shown)), new GitNode("more", "untracked"))
+                more.Faded = true
+                row.Add(more)
+            }
+            row.Expanded = true
         }
 
         Spark.Services.GitCli Git { get { return this.bench.Services.Git } }
@@ -854,9 +928,19 @@ namespace SparkApp {
 
         public bool IsShown { get { return !this.bench.panelGit.IsHidden } }
 
+        // whether the plan client is held for a running git command (Poll)
+        bool holdsPlan = false
+
         // From the cycle of the window: the repository follows the open project, a change is read after a short rest, an open panel is read now and then.
         public undefined Poll() {
             if (!this.built) { return }
+            // (while a git command changes the working tree - a switch, a pull - the plan of the solution is not read half way: the changes the watchers
+            // see wait until git is through)
+            var working = this.Git.IsBusy
+            if (working != this.holdsPlan) {
+                this.holdsPlan = working
+                if (working) { this.bench.Services.Plans.Hold() } else { this.bench.Services.Plans.Release() }
+            }
             this.ticks = this.ticks + 1
             if (this.ticks % 20 == 0) { this.Follow() }
             if (!this.HasRepo || this.Git.IsBusy) { return }
@@ -931,6 +1015,10 @@ namespace SparkApp {
             if (k == "show") {
                 var h = this.HistoryOpen
                 if (h != undefined && !h.IsClosed) { h.ShowText(r.Tag, r.Ok ? r.Text : this.Describe(r)) }
+                return
+            }
+            if (k == "folderFiles") {
+                this.FolderFilesCame(r)
                 return
             }
             if (k == "diff") {
@@ -1057,6 +1145,7 @@ namespace SparkApp {
                     this.UntrackedCount = this.UntrackedCount + 1
                 }
             }
+            this.FoldersAfterStatus()
             this.Rebuild()
             this.Show()
             this.ShowMarks()
@@ -1143,6 +1232,7 @@ namespace SparkApp {
                 }
                 var row = new UI.TreeNode(section == "stashes" ? n.Name + "  " + n.Path : SparkApp.GitWindow.TextOf(n), n.Duplicate())
                 if (section != "stashes") { row.Color = SparkApp.GitWindow.ColorOf(n) }
+                if (section == "untracked" && n.IsDirectory) { this.AddFolderFiles(row, n) }
                 node.Add(row)
                 shown = shown + 1
             }
@@ -1267,6 +1357,7 @@ namespace SparkApp {
                 holder.Add(new UI.MenuItem(g.Section == "untracked" ? SparkApp.GitWindow.T("git.delete.menu") : SparkApp.GitWindow.T("git.discard.menu"), func () on this => { this.DiscardSelected() }))
             }
             if (g.Section == "untracked" && g.Kind == "file") {
+                if (g.IsDirectory) { holder.Add(new UI.MenuItem(SparkApp.GitWindow.T(this.IsFolderOpen(g.Path) ? "git.menu.filesHide" : "git.menu.files"), func () on this => { this.ToggleFolderSelected() })) }
                 holder.Add(UI.MenuItem.Separator())
                 holder.Add(new UI.MenuItem(SparkApp.GitWindow.T("git.menu.ignore"), func () on this => { this.IgnoreSelected() }))
             }
@@ -1481,7 +1572,7 @@ namespace SparkApp {
                 this.Say(I18n.Format("spark", "git.noChanges", "file", path), false)
                 return
             }
-            this.bench.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", text)
+            this.bench.ShowText(I18n.Format("spark", "git.diffTitle", "file", name) + ".diff", text, IO.Path.IsPathRooted(path) ? path : IO.Path.Combine(this.Root, path))
         }
 
         // The buttons of a row: they act on the row (or, when it is part of the selection, on the whole selection - as the strip does).

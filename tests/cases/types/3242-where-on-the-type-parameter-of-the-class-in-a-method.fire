@@ -1,0 +1,2 @@
+// SPEC 5.8: a method asks something of the T of its class - a static method has none
+class Bag<T> { public static int Count() where T is of float { return 1 } }

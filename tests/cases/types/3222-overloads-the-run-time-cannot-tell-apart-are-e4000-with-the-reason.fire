@@ -1,0 +1,33 @@
+// SPEC 5.4.3: where the run time cannot tell two full types apart the pair stays E4000, and the message says why
+class S {
+    // (the width of a number that is a type argument is known at run time since 23.12.2026: overloads - native 5682; of an array inside one too - native 5692)
+    public static string A(List<byte> l) { return "" }
+    public static string A(List<int> l) { return "" }
+    public static string A2(List<int[8][]> l) { return "" }
+    public static string A2(List<int[]> l) { return "" }
+    public static string B(int[8] n) { return "" }
+    public static string B(int n) { return "" }
+    // (arrays of rank 1 carry the unit, the type arguments and the lambda type of their elements: overloads - native 5674; of rank 2 the unit too - native 5692)
+    public static string C(float:m a[]) { return "" }
+    public static string C(float:s a[]) { return "" }
+    public static string C2(float:m a[][]) { return "" }
+    public static string C2(float:s a[][]) { return "" }
+    public static string D(List<int> a[]) { return "" }
+    public static string D(List<string> a[]) { return "" }
+    public static string E(bool lambda<int> a[]) { return "" }
+    public static string E(bool lambda<string> a[]) { return "" }
+    public static string F(float x) { return "" }
+    public static string F(float[32] x) { return "" }
+}
+class K {
+    // (constructors are overloaded by the signature of a lambda type: native 5673)
+    construct(int lambda<int> f) { }
+    construct(string lambda<string> f) { }
+}
+class K2 {
+    // by the number of parameters of the lambda: overloads
+    construct(int lambda<int> f) { }
+    construct(int lambda<int, int> f) { }
+}
+//# types: strict
+//# name: types: E4000 with the reason - widths of single numbers; not the widths and units of the elements of arrays

@@ -24,11 +24,12 @@ namespace SparkApp {
         // ---- what the node is ----
 
         // The kind of node a value names ("file:..." -> "file").
-        static string KindOf(string v) {
+        public static string KindOf(string v) {
             if (v.StartsWith("file:")) { return "file" }
             if (v.StartsWith("dir:")) { return "folder" }
             if (v.StartsWith("project:")) { return "project" }
             if (v.StartsWith("solution:")) { return "solution" }
+            if (v.StartsWith("sdir:")) { return "solutionFolder" }
             if (v.StartsWith("references:")) { return "references" }
             if (v.StartsWith("reference:") || v.StartsWith("package:")) { return "reference" }
             return "none"
@@ -53,7 +54,7 @@ namespace SparkApp {
         }
 
         // The project a node belongs to: itself, the one that holds its path, or the project a reference is of.
-        Spark.Services.PlanProject ProjectOfNode(string v) {
+        public Spark.Services.PlanProject ProjectOfNode(string v) {
             var kind = SparkApp.ExplorerMenu.KindOf(v)
             var path = SparkApp.Explorer.PathOf(v)
             var plan = this.explorer.Plan
@@ -90,6 +91,7 @@ namespace SparkApp {
                 c.IsStartup = plan.Startup == project.Name
                 c.IsLibrary = project.IsLibrary
             }
+            if (c.Kind == "solutionFolder" && plan != undefined && plan.SolutionPath != undefined) { c.FolderListed = Spark.Services.SolutionFolders.EntryOf(plan, c.Path) != undefined }
             if (c.Kind == "folder") {
                 var row = this.explorer.RowOf(v)
                 if (row != undefined) {
@@ -302,6 +304,10 @@ namespace SparkApp {
             else if (id == "openContaining") { this.Reveal(path) }
             else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
             else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
+            else if (id == "removeSolutionFolder") {
+                var why = this.RemoveSolutionFolder(path)
+                if (why != "") { this.bench.Status(why) }
+            }
             else if (id == "refresh") { this.explorer.Refresh() }
             else if (id == "openOverview") {
                 if (this.bench.Notes.IsSolutionFolder(path)) { this.bench.Notes.OpenOverview(undefined, true) }
@@ -330,7 +336,7 @@ namespace SparkApp {
         string FolderFor(string value, Spark.Services.SolutionPlan plan) {
             var path = value == "" ? "" : SparkApp.Explorer.PathOf(value)
             var kind = SparkApp.ExplorerMenu.KindOf(value)
-            if (kind == "folder") { return path }
+            if (kind == "folder" || kind == "solutionFolder") { return path }
             if (kind == "project" || kind == "solution" || kind == "file") { return IO.Path.GetDirectoryName(path) }
             if (plan != undefined && plan.SolutionPath != undefined) { return IO.Path.GetDirectoryName(plan.SolutionPath) }
             return this.explorer.Workspace == undefined ? "" : IO.Path.GetDirectoryName(this.explorer.Workspace)
@@ -538,23 +544,99 @@ namespace SparkApp {
             return ""
         }
 
-        // Remove from Solution: the project leaves the "projects" of the solution; its files stay on the disk.
+        // New Folder on the solution row or on a folder of the solution: the folder `name` in `parent` is made on the disk and goes into the "folders" of
+        // the solution file (relative to it) - a project made there lives in a sub-folder of it. "" when it is there now, else why not.
+        public string AddSolutionFolder(string parent, string name) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var why = Spark.Services.SolutionFolders.CheckNew(plan, parent, name)
+            if (why == "empty") { return I18n.Text("spark", "explorer.nameEmpty") }
+            if (why.StartsWith("bad:")) { return I18n.Format("spark", "explorer.nameBad", "char", why.Substring(4)) }
+            if (why == "outside") { return I18n.Text("spark", "explorer.folderOutside") }
+            if (why == "listed") { return I18n.Format("spark", "explorer.exists", "file", name.Trim()) }
+            var full = IO.Path.Combine(parent, name.Trim())
+            try {
+                IO.Directory.CreateDirectory(full)
+                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (!t.AppendTo("folders", Spark.Services.JsonWriter.Quote(Spark.Services.SolutionFolders.Relative(plan.SolutionPath, full)))) { throw new Exception(plan.SolutionPath) }
+                SparkApp.Explorer.Save(plan.SolutionPath, t)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            // (the new row is open, and so is the folder it lies in)
+            this.explorer.NoteOpen("sdir:" + Spark.Services.SolutionFolders.Clean(IO.Path.GetFullPath(full)))
+            this.explorer.NoteOpen("sdir:" + Spark.Services.SolutionFolders.Clean(IO.Path.GetFullPath(parent)))
+            this.bench.Status(I18n.Format("spark", "explorer.solutionFolderAdded", "name", name.Trim()))
+            this.explorer.Refresh()
+            return ""
+        }
+
+        // Remove Folder from Solution: the folder leaves the "folders" of the solution file; the folder and what is in it stay on the disk (a folder with
+        // a project in it stays a row: the project lies there).
+        public string RemoveSolutionFolder(string full) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var entry = Spark.Services.SolutionFolders.EntryOf(plan, full)
+            if (entry == undefined) { return "" }
+            try {
+                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (t.RemoveFromArray("folders", entry) == 0) { return "" }
+                SparkApp.Explorer.Save(plan.SolutionPath, t)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            this.bench.Status(I18n.Format("spark", "explorer.solutionFolderRemoved", "name", IO.Path.GetFileName(full)))
+            this.explorer.Refresh()
+            return ""
+        }
+
+        // The projects of the plan that are left when `project` leaves the solution: the other ones of the solution and what they reference.
+        static List<Spark.Services.PlanProject> LeftWithout(Spark.Services.SolutionPlan plan, Spark.Services.PlanProject project) {
+            var left = new List<Spark.Services.PlanProject>()
+            foreach (p in plan.Projects) { if (p.InSolution && p != project) { left.Add(p) } }
+            for (var i = 0; i < left.Count; i = i + 1) {
+                foreach (r in left[i].References) {
+                    if (r.IsPackage || r.Path == undefined) { continue }
+                    var path = IO.Path.GetFullPath(r.Path)
+                    foreach (p in plan.Projects) { if (IO.Path.GetFullPath(p.Path) == path && !left.Contains(p)) { left.Add(p) } }
+                }
+            }
+            return left
+        }
+
+        // Remove from Solution: the project leaves the "projects" of the solution; its files stay on the disk, the documents that belong to it (and to no
+        // project that is left) close - one with changes asks first; cancelled there, the project stays.
         public string RemoveFromSolution(Spark.Services.PlanProject project) {
             var plan = this.explorer.Plan
             if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var left = ExplorerMenu.LeftWithout(plan, project)
+            var closed = new Spark.Services.ProjectFiles()
+            var stays = new Spark.Services.ProjectFiles()
+            foreach (p in plan.Projects) { if (left.Contains(p)) { stays.AddProject(p) } else { closed.AddProject(p) } }
+            stays.AddFile(plan.SolutionPath)
+            // (a question lets the window go on: a new plan may come meanwhile - what is needed of this one is kept)
+            var solution = plan.SolutionPath + ""
+            var projectName = project.Name + ""
+            var projectPath = project.Path + ""
+            var going = this.bench.DocumentsOf(closed, stays)
+            if (!this.bench.AskToClose(going)) { return "" }
             try {
-                var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(plan.SolutionPath), project.Path).Replace("\\", "/")
-                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(solution), projectPath).Replace("\\", "/")
+                var t = SparkApp.Explorer.EditJson(solution)
                 var n = t.RemoveFromArray("projects", rel)
                 if (n == 0) { n = t.RemoveFromArray("projects", "./" + rel) }
-                if (n == 0) { return I18n.Format("spark", "explorer.projectNotListed", "name", project.Name) }
-                SparkApp.Explorer.Save(plan.SolutionPath, t)
+                if (n == 0) { return I18n.Format("spark", "explorer.projectNotListed", "name", projectName) }
+                // (the start project that leaves takes "startup" with it: the solution starts its first program again)
+                var startup = t.Member("startup")
+                if (startup != undefined && startup.Trim().ToLower() == Spark.Services.JsonWriter.Quote(projectName).ToLower()) { t.RemoveMember("startup") }
+                SparkApp.Explorer.Save(solution, t)
             } catch (Exception e) {
                 var why = I18n.Format("spark", "status.fileFailed", "reason", e.Message)
                 this.bench.Status(why)
                 return why
             }
-            this.bench.Status(I18n.Format("spark", "explorer.projectRemoved", "name", project.Name))
+            this.bench.CloseAsked(going, closed, stays)
+            this.bench.Status(I18n.Format("spark", "explorer.projectRemoved", "name", projectName))
             this.explorer.Refresh()
             return ""
         }

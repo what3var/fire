@@ -20,6 +20,7 @@ static const char* const fcSKindName[] = { "Dynamic", "Bool", "Int", "Float", "C
 typedef enum FcNull { NUL_Unknown, NUL_Defined, NUL_Inferred, NUL_MayBeUndefined } FcNull;
 
 typedef struct FcST FcST;
+struct FcVarPin;
 struct FcST {
     FcSKind kind;
     const char* cls;
@@ -43,6 +44,12 @@ struct FcST {
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
     bool closedArray;   /* an array of int, float, bool or char that has its element type for good (declared so, or `new int[n]`; not a literal): CheckArrayKeepsType */
     int elemBits;       /* closedArray: the width written for its elements (`int[8] a[]`: 8), 0: none */
+    char literal;       /* the type of an array literal: 1 the run time types it by its elements (int, float: the plain kind), 2 it does not (word, an unknown unit); 0 another array */
+    int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
+    const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
+    struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
+    bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
+    bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -81,7 +88,9 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     FcST* r;
     if (t->kind != STK_Array || t->element == NULL) return t;
     r = stCopy(c, t);
+    if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
     r->closedArray = false;
+    r->literal = 0;
     r->elemBits = 0;
     r->element = stOpenArray(c, t->element);
     return r;
@@ -98,9 +107,11 @@ static bool stListEq(const FcList* a, const FcList* b) {
     int i;
     if (!a || !b) return a == b;
     if (a->count != b->count) return false;
-    for (i = 0; i < a->count; i++) if (!stEq((const FcST*)a->items[i], (const FcST*)b->items[i])) return false;
+    for (i = 0; i < a->count; i++) if (((const FcST*)a->items[i])->da != ((const FcST*)b->items[i])->da || !stEq((const FcST*)a->items[i], (const FcST*)b->items[i])) return false;
     return true;
 }
+/* what a type parameter gets from a value (not from a type argument), what is no type argument: without the `defined` of one */
+static const FcST* stNoDa(FcCtx* c, const FcST* t) { FcST* r; if (!t->da) return t; r = stCopy(c, t); r->da = false; return r; }
 /* StaticType.Equals: the kind, the class, the element, the signature, the type arguments, the unit (not Null, Raw, Wide, ...) */
 static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;
@@ -111,22 +122,54 @@ static bool stEq(const FcST* a, const FcST* b) {
     else if (!fcUEquals(a->unit, b->unit)) return false;
     return a->unitIsDimension == b->unitIsDimension;
 }
-/* StaticType.ToString */
+/* StaticType.ToString. stGenericHook (set by the type checker around the text of a message, S_): a generic class without type arguments is written
+ * `generic List`, at every depth (`List<generic List>`). */
+static bool (*stGenericHook)(void* self, const FcST* t);
+static void* stGenericSelf;
+static void stText(FcCtx* c, FcBuf* b, const FcST* t);
+/* the width a number has as a type argument (`List<int[16]>`): 0 the plain kind - `int[64]` and `float[64]` are it, as the elements of an array are -; a `byte` is `raw` */
+static int stArgWidth(const FcST* x) { return (x->kind == STK_Int || x->kind == STK_Float) && !x->raw && x->bits != 64 ? x->bits : 0; }
+/* the element of an array as a type argument (`T` of `class extends T[]`, of a `T a[]` parameter, of an `IEnumerable<T>` that takes the array): with the
+ * width written for its elements - the `T` of an `int[16] a[]` is `int[16]` -, and without a unit where none is written */
+static const FcST* stElementArg(FcCtx* c, const FcST* a) {
+    const FcST* e = a->element;
+    FcST* r;
+    int bits = a->elemBits == 64 ? 0 : a->elemBits;
+    bool plain;   /* (an `int a[]` holds numbers without a unit, the run time refuses another one: the type argument says so - `int`, not `int : any`) */
+    if (e == NULL || !a->closedArray || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
+    plain = e->unit == NULL && !e->anyUnit;
+    if (!plain && (bits == 0 || e->bits)) return e;
+    r = stCopy(c, e);
+    if (plain) { r->unit = FC_UNITLESS; r->unitIsDimension = false; }
+    if (!r->bits) r->bits = bits;
+    return r;
+}
+/* a type argument: a number with its width */
+static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
+    if (t->da) fcBufStr(b, "defined ");
+    if (!stArgWidth(t)) { stText(c, b, t); return; }
+    fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
+    if (t->unit && !fcUIsUnitless(t->unit)) { fcBufStr(b, t->unitIsDimension ? " : any " : " : "); fcBufStr(b, fcUText(c, t->unit)); }
+}
 static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
     int i;
     switch (t->kind) {
         case STK_Class:
+            if (stGenericHook != NULL && stGenericHook(stGenericSelf, t)) fcBufStr(b, "generic ");
             fcBufStr(b, fcPlainName(c, t->cls));
             if (t->args && t->args->count > 0) {
                 fcBufChar(b, '<');
-                for (i = 0; i < t->args->count; i++) { if (i) fcBufStr(b, ", "); stText(c, b, (const FcST*)t->args->items[i]); }
+                for (i = 0; i < t->args->count; i++) { if (i) fcBufStr(b, ", "); stArgText(c, b, (const FcST*)t->args->items[i]); }
                 fcBufChar(b, '>');
             }
             return;
         case STK_Object: fcBufStr(b, "class"); return;
         case STK_Enum: fcBufStr(b, t->cls); return;
         case STK_Dynamic: fcBufStr(b, "any"); return;
-        case STK_Array: stText(c, b, t->element); fcBufStr(b, "[]"); return;
+        case STK_Array:
+            if (t->argBits && t->argBits != 64) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
+            else stText(c, b, t->element);
+            fcBufStr(b, "[]"); return;
         case STK_Lambda:
             if (t->ret) { stText(c, b, t->ret); fcBufChar(b, ' '); }
             fcBufStr(b, "lambda");
@@ -149,6 +192,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
             return;
     }
 }
+static const char* stArgTextOf(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stArgText(c, &b, t); return fcBufDone(c, &b); }
 static const char* stStr(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stText(c, &b, t); return fcBufDone(c, &b); }
 
 /* Compiler.CoercionInfo / AnalyzeCoercion */

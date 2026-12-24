@@ -8,7 +8,7 @@ namespace SparkApp {
     class TargetCard : TargetCardBase {
         public TargetKind Kind
         // told when the box is ticked or cleared (the page sums the sizes up)
-        public lambda OnPick
+        public undefined lambda OnPick
 
         // Shows `k`: `place` is the line of where it goes (the folder, or the note that it is the folder of the user); `ticked` the choice.
         public undefined Fill(TargetKind k, bool dark, bool ticked, string place) {

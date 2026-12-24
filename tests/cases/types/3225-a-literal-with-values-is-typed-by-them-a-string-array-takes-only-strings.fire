@@ -1,0 +1,19 @@
+// SPEC 4.2.2, 5.4.3 (DECISIONS Nachtrag 22.12.2026 (5)): in an overloaded call a literal with values is typed by its values first - no overload
+// for an array of bool or of float: TC002. A literal whose target is an array of string holds only strings (TC001, the copy-cast converts);
+// an int in a literal for an array of float stays.
+class S {
+    public static string A(int a[]) { return "int[]" }
+    public static string A(string a[]) { return "string[]" }
+    public static string One(string a[]) { return "one" }
+}
+print(S.A([true]))
+print(S.A([1.5]))
+print(S.A([1, 2]) + " " + S.A(["a"]))
+string s[] = [true]
+string t[] = [1, 2]
+string u[] = ["a", 2]
+print(S.One([1]))
+float g[] = [1, 2]
+string ok[] = copy!string[] [1, 2]
+string empty[] = []
+print(g.Length + ok.Length + empty.Length)

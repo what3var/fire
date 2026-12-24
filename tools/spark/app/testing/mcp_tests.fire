@@ -149,7 +149,17 @@ class McpTests {
         Testing.Assert.IsTrue(Fixture.Has(text, "nofile True\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "replace Changed main.fire: lines 2..2.\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "check1 The check failed.\nError "), text)
-        Testing.Assert.IsTrue(Fixture.Has(text, "diagnostics Error E3000 main.fire:"), text)
+        // (one line for the finding, the first of the answer: the build reports it as main.fire, forge serve - when it has analysed the changed text by
+        // then - under the full path of the open document; both are one entry of the error list, the one with the full path and the column when
+        // there are two)
+        var diagFrom = text.IndexOf("diagnostics ")
+        var diagTo = text.IndexOf("replace2 ")
+        Testing.Assert.IsTrue(diagFrom >= 0 && diagTo > diagFrom, text)
+        var diagnostics = text.Substring(diagFrom + 12, diagTo - diagFrom - 12)
+        Testing.Assert.IsTrue(diagnostics.StartsWith("Error E3000 main.fire:") || diagnostics.StartsWith("Error E3000 " + main + ":"), text)
+        defined int said = 0
+        foreach (line in diagnostics.Split("\n")) { if (line.StartsWith("Error E3000 ") && line.Contains("main.fire:")) { said = said + 1 } }
+        Testing.Assert.AreEqual(1, said, "the finding is in the error list once: " + diagnostics)
         Testing.Assert.IsTrue(Fixture.Has(text, "check2 The check succeeded.\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "selection {\"path\":"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "run Started.\n"), text)
