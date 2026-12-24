@@ -1,0 +1,9 @@
+#import "lib"
+#include "inc/part.fire"
+warn 5: "the project switches it off"
+warn 6: "it stays"
+warn 7: "the solution switches it off"
+bool b = false
+if (b = true) print("b")
+new Other().Use()
+new Tool().Old()

@@ -1,0 +1,5 @@
+// a typo, the code of an error, no code at all: the warning E2025 at the line of the directive - never an error; the right codes of the line count
+#nowarn E4022, TC999 TC009
+#nowarn
+bool a = false
+if (a = true) print("a")

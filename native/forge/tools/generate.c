@@ -968,7 +968,7 @@ static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* 
         const char* m = x->column > 0 ? fcFmt(c, "%s (column %d)", x->message, x->column) : x->message;
         if (streq0(x->severity, "error")) fcListAdd(c, errors, fmDiag(c, x->line, m));
         else if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
-        else if (!gxQuiet && streq0(x->severity, "warning")) {
+        else if (!gxQuiet && streq0(x->severity, "warning") && !fcNoWarnHas(c->noWarnNow, "GEN")) {
             /* (a context that collects no warnings - the plan of a project reads its sources: the warning goes to the error output at once) */
             FcBuf b = {0};
             fcBufStr(&b, "");
@@ -1187,7 +1187,7 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         } FC_CATCH(c) {
             int i;
             if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&u); fcRethrow(c); }
-            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, "error", x->line, x->col, x->message); if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code); }
+            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, x->warning ? "warning" : "error", x->line, x->col, x->message); if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code); }
         } FC_END_TRY;
         fcU16Free(&u);
         if (script) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, script); r->data = (uint8_t*)fcStrN(c, b.p, b.len); r->n = b.len; r->ok = true; fcBufFree(&b); }

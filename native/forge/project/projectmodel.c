@@ -11,6 +11,7 @@ typedef struct PjSettings {
     const char* name; const char* codename; const char* description; const char* author; const char* license; const char* comments; const char* icon;
     const char* version; const char* fileVersion;
     FcList* defines;               /* NULL: not set */
+    FcList* noWarn;                /* the codes of the warnings that are not reported for the sources of the project (docs/tools/warnings.md); NULL: not set */
     const char* engine; const char* target; const char* toolchain; const char* linkage; const char* stripping; const char* optimize; const char* output;
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
     const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
@@ -368,6 +369,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->version = pjStr(j, v, "version", path);
     s->fileVersion = pjStr(j, v, "fileVersion", path);
     s->defines = pjStrList(j, v, "defines", path);
+    s->noWarn = pjStrList(j, v, "noWarn", path);
     s->engine = pjStr(j, v, "engine", path);
     s->target = pjStr(j, v, "target", path);
     s->toolchain = pjStr(j, v, "toolchain", path);
@@ -395,7 +397,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
-        && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
+        && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && (!s->noWarn || s->noWarn->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
         && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass && !s->markupBinding
         && !s->versionAutoIncrement && !s->defaultNamespace;
 }
@@ -406,6 +408,7 @@ static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
 static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSettings* low) {
     PjSettings* r = pjSettingsNew(c);
     FcList* defines = fcListNew(c);
+    FcList* noWarn = fcListNew(c);
     int k, i;
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
@@ -414,8 +417,10 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
+        if (s && s->noWarn) for (i = 0; i < s->noWarn->count; i++) if (s->noWarn->items[i] && !fcListHasStr(noWarn, (const char*)s->noWarn->items[i])) fcListAdd(c, noWarn, s->noWarn->items[i]);
     }
     r->defines = defines->count > 0 ? defines : NULL;
+    r->noWarn = noWarn->count > 0 ? noWarn : NULL;
     return r;
 }
 #undef PJ_PICK

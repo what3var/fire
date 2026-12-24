@@ -1,0 +1,16 @@
+// #nowarn: the codes with commas or blanks, any case, anywhere in the file - for the whole file; a warning that is not named stays (W205)
+class Old {
+    public undefined Run() {
+        warn 204: "Run is obsolete"
+        print("run")
+    }
+    public undefined Stop() {
+        warn 205: "Stop is obsolete"
+        print("stop")
+    }
+}
+bool done = false
+if (done = true) print("done")
+new Old().Run()
+new Old().Stop()
+#nowarn W204, tc009   // both are meant here

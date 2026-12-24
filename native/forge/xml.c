@@ -359,12 +359,14 @@ static FcXNode* fcxElement(FcXReader* r) {
     /* the namespaces of the element and its attributes */
     fcxSplitName(c, e->name, &e->prefix, &e->local);
     e->ns = fcxLookupNs(r, e->prefix);
+    if (!e->ns && c->oneFile) e->ns = e->prefix;
     if (!e->ns) fcxFailAt(r, e->line, e->pos, fcFmt(c, "'%s' is an undeclared prefix.", e->prefix));
     for (k = 0; k < e->attrs->count; k++) {
         FcXAttr* a = (FcXAttr*)e->attrs->items[k];
         if (strcmp(a->name, "xmlns") == 0) { a->ns = FCX_XMLNS_NS; continue; }   /* (XNamespace.Xmlns of "xmlns" itself: its name is in no namespace) */
         if (!a->prefix[0]) { a->ns = ""; continue; }
         a->ns = fcxLookupNs(r, a->prefix);
+        if (!a->ns && c->oneFile) a->ns = a->prefix;
         if (!a->ns) fcxFailAt(r, a->line, a->pos, fcFmt(c, "'%s' is an undeclared prefix.", a->prefix));
         for (m = 0; m < k; m++) {
             FcXAttr* b = (FcXAttr*)e->attrs->items[m];

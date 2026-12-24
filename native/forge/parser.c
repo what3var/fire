@@ -1167,7 +1167,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     }
     for (k = 0; k < extensions->count; k++) {
         FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-        if (!fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
+        if (!c->oneFile && !fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
@@ -1238,6 +1238,7 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     bool argumentException = false;
     int i;
     fcRegisterLineMaps(c, sources, count);
+    fcNoWarnReport(c);
     m.sources = sources;
     m.count = count;
     m.tokenLists = (FcTokens*)fcAlloc(c, sizeof(FcTokens) * (size_t)count);
