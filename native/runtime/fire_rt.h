@@ -4403,6 +4403,7 @@ FIRE_FN void freeRef(Ref* r) {
         {   /* (destroyed: its store went already; the captures stay until the memory goes, like the VM's - the runtime may still call it) */
             uint32_t i;
             for (i = 0; i < l->ncaps; i++) release(lamCaps(l)[i]);
+            if (l->on.kind == K_String) release(l->on);
             FIRE_LAM_HOME_DROP(l->homeBox);
         }
     }
@@ -4557,6 +4558,12 @@ FIRE_FN Lam* allocLam(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, const
     return l;
 }
 
+/* The target of a lambda (`func () on x`, `x.Method`): a string is counted, the lambda may outlive the variable; an object or an array belongs to its owner. */
+FIRE_FN void lamSetOn(Lam* l, Value on) {
+    if (on.kind == K_String) retain(on);
+    if (l->on.kind == K_String) release(l->on);
+    l->on = on;
+}
 /* The store of a new lambda (docs/ROADMAP_TASKS.md step 8; the VM: OwnStore): what it captured and is still in the statement temporaries `temps` - the
  * copies of `taking` (and of a variable without a word), what `handover` moved - belongs to the lambda and dies with it. */
 FIRE_FN void claimTree(Owned* o, OwnList* from, OwnList* to);
@@ -4584,7 +4591,7 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     l->sel = a->sel;
     l->nsel = a->nsel;
 #endif
-    l->on = a->on;
+    lamSetOn(l, a->on);
     l->home = a->home;
     l->homeBox = a->homeBox;
     FIRE_LAM_HOME_RETAIN(l->homeBox);
@@ -4653,7 +4660,7 @@ FIRE_FN Value rebindLam(Value lam, Value on, OwnList* list) {
     a = lamOf(lam);
     if (FIRE_UNLIKELY(a->o.flags & 1)) return destroyedError(lam);
     l = lamOf(lamCopy(lam, true, list));   /* (the captures copied into the new lambda's store, as in the VM) */
-    l->on = on;
+    lamSetOn(l, on);
     return LamV(l);
 }
 /* `callee(args...)` of the generated code. */
@@ -7801,6 +7808,13 @@ FIRE_FN Value fireError(const char* cls, const char* utf8) {
 
 /* The kind of a value as the VM names it (in the texts of the errors of calls and fields). */
 FIRE_FN const char* valueKindText(Value v) { return kindName(v); }
+
+/* May `x.M` be a method reference on this value: an object, or an array, a buffer or a string behind an interface (`IEnumerable<int> e`: the methods of
+ * `class extends IEnumerable<T>` - SPEC 5.5.2); alive. */
+FIRE_FN bool methodTargetOk(Value v) {
+    if (v.kind == K_String) return true;
+    return (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v);
+}
 
 /* A method that the value does not have (a class that has it with other numbers of arguments is reported by the dispatcher itself): a MissingMemberException. */
 FIRE_COLD FIRE_FN Value missingMethod(Value self, const char* name, int argc) {
@@ -15075,6 +15089,7 @@ FIRE_FN JobReq* jobMakeEx(Value lam, const Value* args, uint32_t n, bool onTarge
         Lam* l = lamOf(lam);
         uint32_t c;
         l->h.type |= R_SHARED;
+        if (l->on.kind == K_String && !(refOf(l->on)->type & R_SHARED) && refOf(l->on)->rc != IMMORTAL) refOf(l->on)->type |= R_SHARED;
         for (c = 0; c < l->ncaps; c++) if (isRef(lamCaps(l)[c]) && !(refOf(lamCaps(l)[c])->type & R_SHARED) && refOf(lamCaps(l)[c])->rc != IMMORTAL) refOf(lamCaps(l)[c])->type |= R_SHARED;
     }
 #endif
@@ -15470,6 +15485,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l->on = a->on;
     lamSetHome(l, a);
     if (travel) ownLink(travel, &l->o);
+    if (a->on.kind == K_String || a->on.kind == K_Array || a->on.kind == K_Buffer) l->on = takeCopy(a->on, &l->store);   /* (as a capture) */
     for (i = 0; i < a->ncaps; i++) {
         Value c = takeCopy(lamCaps(a)[i], &l->store);   /* (a string or a lambda comes with its count, an object or an array belongs to the store) */
         if (c.kind != K_String && c.kind != K_Lambda) retain(c);
@@ -15657,7 +15673,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
     for (i = 0; i < count; i++) {
         uint32_t k;
         if (parts[i]->okind == O_Object) { Obj* o = (Obj*)parts[i]; for (k = 0; k < o->nfields; k++) strCrossAt(&objFields(o)[k]); }
-        else if (parts[i]->okind == O_Lambda) { Lam* l = lamOfOwned(parts[i]); for (k = 0; k < l->ncaps; k++) strCrossAt(&lamCaps(l)[k]); }
+        else if (parts[i]->okind == O_Lambda) { Lam* l = lamOfOwned(parts[i]); for (k = 0; k < l->ncaps; k++) strCrossAt(&lamCaps(l)[k]); if (l->on.kind == K_String) strCrossAt(&l->on); }
         else if (parts[i]->okind == O_Array && arrValues((Arr*)parts[i])) { Arr* a = (Arr*)parts[i]; for (k = 0; k < a->length; k++) strCrossAt(&arrItems(a)[k]); }
     }
 #endif

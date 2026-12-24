@@ -210,7 +210,7 @@ static FgStep xMakeLambda(FgSC* x) {
             }
             pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
         }
-        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); l->on = %s;%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
+        E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
 }
@@ -1039,7 +1039,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* v;
             Need(1);
             v = S(d - 1);
-            E("if (FIRE_UNLIKELY(%s.kind != K_Class || !leafAlive(%s))) missingMethod(%s, %s, %d);", v, v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
+            E("if (FIRE_UNLIKELY(!methodTargetOk(%s))) missingMethod(%s, %s, %d);", v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
             Check();
             return Next();
         }

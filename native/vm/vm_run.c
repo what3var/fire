@@ -2052,7 +2052,7 @@ static void vmRun(Vm* vm, int32_t base) {
             lamCaps(l)[ncaps] = VM_PTRV(p);
             if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams) l->ptypes = p->paramTypes;   /* (CheckLambdaTypes - TYPING phase 4) */
             else if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams + 1 && p->paramSigs) { l->ptypes = p->paramTypes; l->psigs = p->paramSigs; }   /* (with its full signature) */
-            l->on = on;
+            lamSetOn(l, on);
             if (vm->pendingTArgsFor == 2) { l->targs = vm->pendingTArgs; vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; }
             if (ncaps) lamOwnStore(l, &fr->scope->temp);
             PUSH(LamV(l));
@@ -2068,7 +2068,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* name = KNAME(U16(ip));
             uint32_t argc = ip[2];
             ip += 3;
-            if (FIRE_UNLIKELY(sp[-1].kind != K_Class || !leafAlive(sp[-1]))) { SYNC(); missingMethod(sp[-1], name, (int)argc); goto unwind; }   /* (missingMethod: a destroyed one is the DestroyedException) */
+            if (FIRE_UNLIKELY(!methodTargetOk(sp[-1]))) { SYNC(); missingMethod(sp[-1], name, (int)argc); goto unwind; }   /* (missingMethod: a destroyed one is the DestroyedException) */
             break;
         }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
