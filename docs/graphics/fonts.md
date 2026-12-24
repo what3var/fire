@@ -85,7 +85,7 @@ In `ui` an element's `FontSize` therefore works with the console font as well; a
 
 ## Options for TrueType text
 
-The renderer has options for TrueType text (the bitmap fonts are not affected; bold text in them is drawn twice, size / 14 pixels apart):
+The renderer has options for TrueType text (the bitmap fonts are not affected; bold text in them is drawn twice, size / 14 pixels apart, rounded down, at least one):
 
 | Property | Default | What it does |
 |---|---|---|

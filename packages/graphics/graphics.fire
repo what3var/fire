@@ -738,7 +738,7 @@ class Renderer {
         if ((this.textFlags & 64) != 0 && (font == undefined || font.IsBitmap())) {
             // (a bitmap font: the text once more to the right - by fire_gfx_bitmapBold -, over the same background)
             this.DrawTextOnce(x, y, text, foreground, background, font, size)
-            this.DrawTextOnce(x + Math.Max(1, (this.TextSize(size, font) + 7) / 14 / this.Scale)!int, y, text, foreground, undefined, font, size)
+            this.DrawTextOnce(x + Math.Max(1, this.TextSize(size, font) / 14 / this.Scale)!int, y, text, foreground, undefined, font, size)
             return
         }
         this.DrawTextOnce(x, y, text, foreground, background, font, size)

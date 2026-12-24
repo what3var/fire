@@ -135,7 +135,7 @@ static fire_gfx_int fire_gfx_bitmapColumnCopies(fire_gfx_int small, fire_gfx_int
     return small ? fire_gfx_bitmapCopies(g_fireGfxFontColumns8[0], g_fireGfxFontColumns8[1], 8, w, column) : fire_gfx_bitmapCopies(g_fireGfxFontColumns14[0], g_fireGfxFontColumns14[1], 8, w, column);
 }
 /* How far apart the two copies of bold text in a bitmap font are (Renderer.DrawText draws them; the same rule stands there). */
-static fire_gfx_int fire_gfx_bitmapBold(fire_gfx_int h) { return fire_gfx_imax(1, (h + 7) / 14); }
+static fire_gfx_int fire_gfx_bitmapBold(fire_gfx_int h) { return fire_gfx_imax(1, h / 14); }
 
 static fire_gfx_int fire_gfx_fontAscent(const FireGfxTextFont* f, fire_gfx_int size) {
     FireTtfLMetrics m;
