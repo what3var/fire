@@ -15,3 +15,4 @@ warning TC001: Cannot assign a value of type 'any' to an element of type 'Geo.Si
 warning TC001: Cannot assign a value of type 'any' to an element of type 'Geo.Side' without a cast - write 'one!Geo.Side' where the value certainly is one (or test it: 'if (one is of Geo.Side s)') (line 39)
 warning TC001: Cannot assign a value of type 'any' to 'item' of type 'Geo.Side' without a cast - write 'one!Geo.Side' where the value certainly is one (or test it: 'if (one is of Geo.Side s)') (line 41)
 warning TC002: Cannot assign a value of type 'any' to parameter 'value' of 'Add' of type 'Colors.Hue' without a cast - write 'one!Colors.Hue' where the value certainly is one (or test it: 'if (one is of Colors.Hue h)') (line 43)
+warning TC002: Cannot assign a value of type 'any' to parameter 1 of the lambda 'f' of type 'Colors.Hue' without a cast - write 'one!Colors.Hue' where the value certainly is one (or test it: 'if (one is of Colors.Hue h)') (line 45)

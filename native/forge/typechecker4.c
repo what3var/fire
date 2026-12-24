@@ -968,9 +968,7 @@ static bool ExtensionTaken(FcTC* t, const FcMethodDecl* m, FcDict* mm, const FcM
     for (i = 0; i < m->params->count && i < x->params->count; i++) {
         FcLambdaParam* want = (FcLambdaParam*)x->params->items[i];
         FcLambdaParam* have = (FcLambdaParam*)m->params->items[i];
-        if (want->byRef != have->byRef) return false;
-        if (want->byRef || (want->type && want->type->lambdaSignature && want->type->lambdaSignature->isExpression)) continue;
-        if (!ImplParamFits(t, Declared(t, want->type, want->arrayRanks->count, xm), ImplParamIsAny(want), Declared(t, have->type, have->arrayRanks->count, mm))) return false;
+        if (!ImplParameterFits(t, want, xm, have, mm)) return false;
     }
     return true;
 }

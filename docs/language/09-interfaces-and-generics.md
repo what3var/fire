@@ -78,8 +78,11 @@ h.Handle(2.5)     // something: 2.5
 What "the type" means (the same comparison as for `override`, [Classes](08-classes.md#overloading-by-type)):
 
 - A class, an interface or an enum is compared by its fully qualified name (`Point` inside its namespace `Geo` and `Geo.Point` outside are one type); a
-  number by its kind (`int`, `float`, `word` - not by its unit: `float : m` takes a `float`); an array by its element type. The interface's type
+  number by its kind (`int`, `float`, `word` - not by its unit: `float : m` takes a `float`). The interface's type
   arguments are put in: `class IntBox : IBox<int>` implements `undefined Put(T value)` with `Put(int value)`.
+- Arrays, lambdas and type arguments follow the rule of an assignment: `Take(List<string> l)` does not implement `Take(List<int> l)`, `On(undefined
+  lambda<string> f)` not `On(undefined lambda<int> f)`, `Fill(any v[])` not `Fill(int v[])`; `Take(IEnumerable<int> l)` implements `Take(List<int> l)`. A
+  `ref` parameter has exactly the interface's type.
 - A parameter of the class's method with `any`, without a type or of a type parameter takes everything, so it implements any parameter. An interface's
   `any` (or a parameter without a type) wants `any` in the class: `Handle(int x)` and `Handle(string x)` together are no `Handle(any x)`.
 - A more general class counts (contravariance): `Take(Shape s)` implements the interface's `Take(Circle c)` when `Circle` derives from `Shape` - directly
@@ -124,7 +127,8 @@ print(g.Label + " " + g.Limit)      // gauge 5
 - `{ get; set; }`, `{ get; }` or `{ set; }`; the type is required (`any` if every type is allowed), a unit is written as in a class (`float Delay : ms`).
 - The class implements it with a **property** of the same name - an auto-property, one with its own `get`/`set`, or one inherited from the base class.
   It needs at least the accessors the interface names; a read-only member may be implemented by a read-write property. A missing property (or a missing
-  `set`) is `E4064`, a `private`/`protected` one `E4063`, a type that does not fit `E4066`.
+  `set`) is `E4064`, a `private`/`protected` one `E4063`, a type that does not fit `E4066` (`TC041` where only the type arguments of the interface or
+  the signature of a lambda tell: `string Value` for `T Value` of `IBox<int>`).
 - The type: value types and units must be the same (`string` for `int` or `int : s` for `int : ms` is `E4066`). For classes, interfaces, arrays, type
   arguments and `defined` the getter may give something more special (`Dog Pet { get; }` for `Animal Pet { get; }`, `defined int` for `int`,
   `List<Dog>` for `IReadOnlyList<Animal>` - not for `List<Animal>`: type arguments are invariant, `E4066`) and a setter may take something more general - so a property with `get; set;` has exactly the interface's type.

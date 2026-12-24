@@ -1,7 +1,7 @@
 # run: conformance, VM: every group of tests/cases except vm-life - the result of an override (TC041), x is of T and x!T with a type parameter, Dec 24
 # command: forge conformance --engine vm --list -j 2
 # env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C
-# counts: 1733 right, 3 skip
+# counts: 1739 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -1554,6 +1554,12 @@ types/3285-the-result-of-an-override-of-a-generic-base right
 types/3286-the-type-of-a-property-that-is-overridden right
 types/3287-the-result-of-a-method-that-replaces-an-extension-method right
 types/3288-the-result-of-an-implementation-is-not-converted right
+types/3289-the-parameters-of-an-implementation-with-type-arguments-ref-and-lambdas right
+types/3290-the-property-of-an-implementation-with-type-parameters-and-lambdas right
+types/3291-a-setter-does-not-take-a-wider-in-argument right
+types/3292-the-arguments-of-a-lambda-call-are-checked right
+types/3293-a-method-reference-does-not-cross-int-and-word right
+types/3294-an-argument-of-a-lambda-is-converted-as-one-of-a-method right
 vm-arr-error/0010-feld-mit-int-typ right
 vm-arr-error/0020-parameter-mit-int-typ right
 vm-arr-error/0030-lokale-variable-mit-int-typ right

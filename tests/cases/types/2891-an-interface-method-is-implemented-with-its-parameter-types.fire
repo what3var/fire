@@ -48,7 +48,7 @@ interface IFloat { undefined Set(float x) }
 class SetInt : IFloat { public undefined Set(int x) { } }
 class SetLength : IFloat { public undefined Set(float:m x) { } }
 interface IList2 { undefined Fill(int values[]) }
-class FillAny : IList2 { public undefined Fill(any values[]) { } }
+class FillAny : IList2 { public undefined Fill(any values[]) { } }   // (an int[] is no any[]: TC041 since 24.12.2026)
 class FillInts : IList2 { public undefined Fill(int values[]) { } }
 //# modes: Release
 //# name: types: an interface's method is implemented with its parameter types (TC041, also in lax mode) - more specific overloads may stay

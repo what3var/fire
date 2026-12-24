@@ -1,0 +1,5 @@
+error TC038: 'T.Big' does not fit 'word lambda': it gives 'int', the target 'word' - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>') (line 7)
+error TC038: 'T.W' does not fit 'float lambda': it gives 'word', the target 'float' - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>') (line 8)
+error TC038: 'T.W' does not fit 'int lambda': it gives 'word', the target 'int' - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>') (line 9)
+error TC038: 'T.P' does not fit 'undefined lambda<int>': its parameter 'a' is 'word', the target's 'int' - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>') (line 10)
+error TC038: 'T.N' does not fit 'undefined lambda<word>': its parameter 'a' is 'int', the target's 'word' - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>') (line 11)

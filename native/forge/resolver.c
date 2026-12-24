@@ -1362,12 +1362,15 @@ static bool PropertyTypeConflict(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl
         fcBufStr(&b1, ""); fcBufStr(&b2, "");
         wat = fcBufDone(R_, &b1); hat = fcBufDone(R_, &b2);
         if (streq0(wat, hat)) continue;
-        {   /* (type arguments are invariant - TYPING 3.1; an interface's `out T` lets a getter give a narrower one, its `in T` a setter take a wider one) */
+        {   /* (type arguments are invariant - TYPING 3.1; an interface's `out T` lets a getter give a narrower one and a setter take a wider one, its `in T` the other way) */
             FcInterfaceDecl* wi = (FcInterfaceDecl*)fcDictGet(&r->interfaces, w);
             int variance = wi && wi->typeParams && i < wi->typeParams->count ? ((FcTypeParam*)wi->typeParams->items[i])->variance : 0;
             bool classes = wa->arrayRank == 0 && ha->arrayRank == 0 && !fcIsValueTypeName(wa->baseName) && !fcIsValueTypeName(ha->baseName);
-            argFits = classes && (p->hasGet != p->hasSet) && ((variance == 1 && p->hasGet && FITS(PtcResolvedName(r, ha), PtcResolvedName(r, wa)))
-                || (variance == 2 && p->hasSet && FITS(PtcResolvedName(r, wa), PtcResolvedName(r, ha))));
+            if (classes && variance != 0 && p->hasGet != p->hasSet) {   /* (a getter's value goes from the class's type to the interface's, a setter's the other way; `in` turns it round) */
+                const char* wn = PtcResolvedName(r, wa);
+                const char* hn = PtcResolvedName(r, ha);
+                argFits = (variance == 1) == p->hasGet ? FITS(hn, wn) : FITS(wn, hn);
+            } else argFits = false;
         }
         if (!argFits) return true;
     }

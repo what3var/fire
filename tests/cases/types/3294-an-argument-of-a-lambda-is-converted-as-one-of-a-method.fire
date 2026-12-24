@@ -1,0 +1,13 @@
+//# name: types: an argument of a lambda value is converted as one of a method (a char for an int, an int for a float)
+class T { construct() { } public static undefined I(int a) { print(a) } }
+undefined lambda<int> l = (int a) => { print(a + 1) }
+undefined lambda<float> f = (float a) => { print(a / 2) }
+undefined lambda<string> s = (string a) => { print(a.Length) }
+undefined lambda<int> r = T.I
+char c = 'a'
+l('a')
+l(c)
+r(c)
+T.I(c)
+f(5)
+s(123)

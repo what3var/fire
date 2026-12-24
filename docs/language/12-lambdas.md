@@ -30,7 +30,8 @@ print(inc(1))
   (`TC004`) - unless the lambda goes to a typed target, which gives it its types (below).
 - A lambda is called like a method: `f(1, 2)`. The wrong number of arguments is an `ArgumentException`; where the type of the lambda is known
   (`any lambda<int> g`, `var f = (int a, int b) => a + b`) it is already the compile error `TC002` - a lambda with default values takes from its
-  parameters without one up to all of them. Through `any` it is checked when it is called.
+  parameters without one up to all of them. The arguments are checked and converted like
+  those of a method (`g("x")` is `TC002`). Through `any` it is checked when it is called.
 
 ## Lambda types
 

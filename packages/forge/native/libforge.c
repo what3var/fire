@@ -13524,12 +13524,15 @@ static bool PropertyTypeConflict(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl
         fcBufStr(&b1, ""); fcBufStr(&b2, "");
         wat = fcBufDone(R_, &b1); hat = fcBufDone(R_, &b2);
         if (streq0(wat, hat)) continue;
-        {   /* (type arguments are invariant - TYPING 3.1; an interface's `out T` lets a getter give a narrower one, its `in T` a setter take a wider one) */
+        {   /* (type arguments are invariant - TYPING 3.1; an interface's `out T` lets a getter give a narrower one and a setter take a wider one, its `in T` the other way) */
             FcInterfaceDecl* wi = (FcInterfaceDecl*)fcDictGet(&r->interfaces, w);
             int variance = wi && wi->typeParams && i < wi->typeParams->count ? ((FcTypeParam*)wi->typeParams->items[i])->variance : 0;
             bool classes = wa->arrayRank == 0 && ha->arrayRank == 0 && !fcIsValueTypeName(wa->baseName) && !fcIsValueTypeName(ha->baseName);
-            argFits = classes && (p->hasGet != p->hasSet) && ((variance == 1 && p->hasGet && FITS(PtcResolvedName(r, ha), PtcResolvedName(r, wa)))
-                || (variance == 2 && p->hasSet && FITS(PtcResolvedName(r, wa), PtcResolvedName(r, ha))));
+            if (classes && variance != 0 && p->hasGet != p->hasSet) {   /* (a getter's value goes from the class's type to the interface's, a setter's the other way; `in` turns it round) */
+                const char* wn = PtcResolvedName(r, wa);
+                const char* hn = PtcResolvedName(r, ha);
+                argFits = (variance == 1) == p->hasGet ? FITS(hn, wn) : FITS(wn, hn);
+            } else argFits = false;
         }
         if (!argFits) return true;
     }
@@ -20804,7 +20807,8 @@ static const char* AccessText(FcAccess a) { return a == ACC_Private ? "private" 
 static void TypeTextB(FcTC* t, FcBuf* b, const FcTypeRef* ty) {
     int i;
     fcBufStr(b, ty->nonNull ? "defined " : ty->mayUndef ? "undefined " : "");
-    fcBufStr(b, PlainName(t, ty->baseName));
+    if (ty->lambdaSignature && !ty->nonNull && !ty->mayUndef) { fcTrText(b, ty); return; }
+    fcBufStr(b, ty->isUnsigned && ty->bitWidth == 8 && streq0(ty->baseName, "int") ? "byte" : PlainName(t, ty->baseName));
     if (ty->typeArgs && ty->typeArgs->count > 0) {
         fcBufChar(b, '<');
         for (i = 0; i < ty->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); TypeTextB(t, b, (const FcTypeRef*)ty->typeArgs->items[i]); }
@@ -20956,14 +20960,30 @@ static bool ImplParamFits(FcTC* t, const FcST* want, bool wantAny, const FcST* h
     if (have == NULL || stIsDynamic(have)) return true;
     if (want == NULL || wantAny) return false;
     if (stIsDynamic(want)) return !want->declaredAny;
-    if (want->kind == STK_Array || have->kind == STK_Array) return want->kind == have->kind && ImplParamFits(t, want->element, false, have->element);
+    if (want->kind == STK_Array || have->kind == STK_Array) return want->kind == have->kind && ImplParamFits(t, want->element, false, have->element) && TypeFits(t, want, have);
     if (want->kind != have->kind) return false;
     if (want->kind == STK_Enum) return streq0(want->cls, have->cls);
     /* (contravariant: a class or an interface the interface's derives from, implements or extends takes every value the interface lets through -
      * `Take(Shape s)` implements `Take(Circle c)`; a class that only shares a base with it does not) */
     if (want->kind == STK_Class)
-        return streq0(want->cls, have->cls) || (IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls) && DerivesFrom(t, want->cls, have->cls));
+        return (streq0(want->cls, have->cls) || (IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls) && DerivesFrom(t, want->cls, have->cls)))
+            && TypeFits(t, want, have);
+    if (want->kind == STK_Lambda) return TypeFits(t, want, have);
     return true;
+}
+/* The parameter of an implementation, `ref` and `lambda expression<...>` included. A `ref` parameter is read and written: both have the same type, as a
+ * variable passed to it must (TC002) - nothing narrower, nothing wider. An expression tree goes only where one is taken (or anything). */
+static bool ImplParamIsAny(FcLambdaParam* p);
+static bool ImplIsTree(const FcLambdaParam* p) { return p->type && p->type->lambdaSignature && p->type->lambdaSignature->isExpression; }
+static bool ImplParameterFits(FcTC* t, FcLambdaParam* want, FcDict* wantMap, FcLambdaParam* have, FcDict* haveMap) {
+    const FcST* w;
+    const FcST* h;
+    if ((want->byRef != 0) != (have->byRef != 0)) return false;
+    if (ImplIsTree(want) || ImplIsTree(have)) return ImplIsTree(want) == ImplIsTree(have) || ImplParamIsAny(have);
+    w = Declared(t, want->type, want->arrayRanks->count, wantMap);
+    h = Declared(t, have->type, have->arrayRanks->count, haveMap);
+    if (!ImplParamFits(t, w, ImplParamIsAny(want), h)) return false;
+    return !want->byRef || w == NULL || h == NULL || stIsDynamic(w) || stIsDynamic(h) || ImplParamFits(t, h, false, w);
 }
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
  * derives from or implements the interface's, with type arguments that fit; a value or a string of the same type, or an int for a float. Not all that can
@@ -21017,6 +21037,35 @@ static const char* ImplWantedText(FcTC* t, FcInterfaceMethodSig* sig, FcDict* ma
 static bool ImplParamIsAny(FcLambdaParam* p) {
     return p->type == NULL || fcTrIsInferred(p->type) || (streq0(p->type->baseName, "any") && p->arrayRanks->count == 0 && p->type->arrayRank == 0);
 }
+/* The properties of an implemented interface, by the rule of an overridden one. The resolver says E4066 where the written names already tell; here are the
+ * types it does not know: the T of `IBox<int>`, the signature of a lambda, the element of an array, the type arguments through an interface. */
+static void CheckImplementedProperties(FcTC* t, FcClassDecl* decl, FcList* chain, const FcInterfaceDecl* iface, const FcChainEntry* ie) {
+    int i, j, q;
+    if (iface->properties == NULL) return;
+    for (i = 0; i < iface->properties->count; i++) {
+        const FcInterfacePropertySig* sig = (const FcInterfacePropertySig*)iface->properties->items[i];
+        const FcPropertyDecl* own = NULL;
+        const FcST* want;
+        const FcST* have = NULL;
+        for (j = 0; j < chain->count && own == NULL; j++) {
+            const FcChainEntry* ce = (const FcChainEntry*)chain->items[j];
+            const FcClassDecl* owner = (const FcClassDecl*)ce->decl;
+            for (q = 0; q < owner->members->count && own == NULL; q++) {
+                const FcPropertyDecl* p = (const FcPropertyDecl*)owner->members->items[q];
+                if (p->h.kind != SK_PropertyDecl || p->isStatic || !streq0(p->name, sig->name)) continue;
+                own = p;
+                have = Declared(t, p->type, 0, ce->map);
+            }
+        }
+        if (own == NULL || own->type == NULL || fcTrIsInferred(own->type) || sig->type == NULL || fcTrIsInferred(sig->type)) continue;
+        want = Declared(t, sig->type, 0, ie->map);
+        if (have != NULL && stIsDynamic(have) && have->declaredAny && want != NULL && !stIsDynamic(want) ? !sig->hasGet
+            : (!sig->hasGet || PropertyGoes(t, have, want)) && (!sig->hasSet || PropertyGoes(t, want, have))) continue;
+        ReportError(t, TC_ImplementationCode, TF(t, "The property '%s' of '%s' is '%s', but the interface '%s' declares it as '%s': an implementation has the same type%s", sig->name, PlainName(t, decl->name),
+            PropertyTypeText(t, own->type, have), S_(t, stClassOf(TC_, iface->name, ie->args)), PropertyTypeText(t, sig->type, want),
+            sig->hasSet ? "" : " - or, as the interface's only has 'get', a class derived from it"), fcListHasPtr(decl->members, own) ? own->h.line : decl->h.line);
+    }
+}
 static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
     FcList* chain;
     FcList* done;
@@ -21037,6 +21086,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
             FcInterfaceDecl* iface = (FcInterfaceDecl*)ie->decl;
             if (fcListHasStr(done, iface->name)) continue;
             fcListAdd(TC_, done, (void*)iface->name);
+            CheckImplementedProperties(t, decl, chain, iface, ie);
             for (k = 0; k < iface->methods->count; k++) {
                 FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)iface->methods->items[k];
                 FcList* candidates = fcListNew(TC_);
@@ -21056,10 +21106,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         for (p = 0; p < sig->params->count && all; p++) {
                             FcLambdaParam* want = (FcLambdaParam*)sig->params->items[p];
                             FcLambdaParam* have = (FcLambdaParam*)m->params->items[p];
-                            if (want->byRef || have->byRef) { all = want->byRef == have->byRef; continue; }
-                            if (want->type && want->type->lambdaSignature && want->type->lambdaSignature->isExpression) continue;
-                            all = ImplParamFits(t, Declared(t, want->type, want->arrayRanks->count, ie->map), ImplParamIsAny(want),
-                                Declared(t, have->type, have->arrayRanks->count, ce->map));
+                            all = ImplParameterFits(t, want, ie->map, have, ce->map);
                         }
                         if (!all) continue;
                         paramsFit = true;
@@ -22853,6 +22900,10 @@ static void MethodRefAddInterfaces(FcTC* t, FcList* out, FcDict* seen, FcList* l
         if (fcSetAdd(seen, ((FcInterfaceDecl*)e->decl)->name)) fcListAdd(TC_, out, e);
     }
 }
+/* a word and another number: neither becomes the other without a cast (as for a variable, TC001) */
+static bool WordCrosses(const FcST* from, const FcST* to) {
+    return (from->kind == STK_Word) != (to->kind == STK_Word) && (from->kind == STK_Word || stIsNumber(from) || from->kind == STK_Char) && (to->kind == STK_Word || stIsNumber(to) || to->kind == STK_Char);
+}
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
  * class written before the name (NULL: a bare name). */
@@ -22937,7 +22988,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
             const char* why = NULL;
-            if (fits && expected->params && k < expected->params->count && !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why)) {
+            if (fits && expected->params && k < expected->params->count && (WordCrosses(want, have) || !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why))) {
                 fits = false;
                 lastWhy = TF(t, "its parameter '%s' is '%s', the target's '%s'%s - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>')",
                     p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
@@ -22949,7 +23000,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         if (expected->ret && expected->ret->kind != STK_Undefined && !stIsDynamic(expected->ret)) {
             const char* why = NULL;
             if (ret->kind == STK_Undefined) { lastWhy = "it gives nothing, the target a result"; continue; }   /* (a method that gives nothing does not fit a target with a result) */
-            if (!TypeFitsAt(t, ret, expected->ret, REL_VALUE, 0, &why)) {
+            if (WordCrosses(ret, expected->ret) || !TypeFitsAt(t, ret, expected->ret, REL_VALUE, 0, &why)) {
                 lastWhy = TF(t, "it gives '%s', the target '%s'%s - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>')",
                     S_(t, ret), S_(t, expected->ret), why ? TF(t, " (%s)", why) : "");
                 continue;
@@ -24432,8 +24483,12 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
     else if (lambda->params && c->argNames == NULL) {
         int i;
         for (i = 0; i < args->count && i < lambda->params->count; i++)
-            CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i],
-                name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1), ((FcExpr*)c->args->items[i])->line);
+        {   /* (as an argument of a method - TC002, TC037) */
+            FcExpr* ae = (FcExpr*)c->args->items[i];
+            const char* what = name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1);
+            if (t->treeTypes != NULL) CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], what, ae->line);
+            else CheckAssignable(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], ae->line, what, TC_ArgumentCode, ae);
+        }
     }
     /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
      * the lambda type's result, `out` - TYPING phase 4, R4) */
@@ -27162,9 +27217,7 @@ static bool ExtensionTaken(FcTC* t, const FcMethodDecl* m, FcDict* mm, const FcM
     for (i = 0; i < m->params->count && i < x->params->count; i++) {
         FcLambdaParam* want = (FcLambdaParam*)x->params->items[i];
         FcLambdaParam* have = (FcLambdaParam*)m->params->items[i];
-        if (want->byRef != have->byRef) return false;
-        if (want->byRef || (want->type && want->type->lambdaSignature && want->type->lambdaSignature->isExpression)) continue;
-        if (!ImplParamFits(t, Declared(t, want->type, want->arrayRanks->count, xm), ImplParamIsAny(want), Declared(t, have->type, have->arrayRanks->count, mm))) return false;
+        if (!ImplParameterFits(t, want, xm, have, mm)) return false;
     }
     return true;
 }

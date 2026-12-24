@@ -252,6 +252,18 @@ warf. Das galt bei Interfaces schon länger. **Besitzer, 24.12.2026** (wörtlich
 akzeptiert, sondern abgewiesen wird."** **Umgesetzt** (24.12.2026): das alles ist `TC041`, bei Interfaces, Überschreibungen und ersetzten
 Erweiterungsmethoden (`types/3288`).
 
+**Frage des Besitzers, 24.12.2026** (wörtlich): **"Gibt es sonst noch lücken, wo inkompatible typen zugewiesen werden können?"** Geprüft: 28 Typen
+gegeneinander an 33 Stellen (Variable, Feld, Property, Parameter, Ergebnis, Element, Interface, Überschreibung, Lambda, Methodenreferenz, ...).
+**Gefunden und geschlossen** (24.12.2026), alles schon vorher entschiedene Regeln:
+(1) Parameter einer Implementierung: Typargumente, Lambda-Signaturen, Array-Elemente (`any[]` für `int[]`) und der Typ eines `ref`-Parameters wurden nicht
+verglichen (`TC041`, `types/3289`; `types/2891` hielt `any[]` für `int[]` noch für richtig, zur Laufzeit warf es).
+(2) Properties eines Interfaces: das `T` von `IBox<int>`, Lambda-Signaturen, `byte[]`/`int[]` und Typargumente über ein weiteres Interface wurden nicht verglichen
+(`TC041`, `types/3290`); bei `in T` war der Setter genau verkehrt herum (`E4066`, `types/3140`, `types/3291`).
+(3) Aufruf eines Lambda-Werts: die Argumente wurden nicht geprüft, erst die Laufzeit warf (`TC002`/`TC037`, `types/3292`, `types/3294`).
+(4) Methodenreferenz: `int` als `word` und umgekehrt ging durch (`TC038`, `types/3293`).
+**Besitzer, 24.12.2026** (wörtlich): **"Zu der word-lücke: "word lambda g = T.B mit int B() ergibt 70000": Löse das bitte so, dass die Zuweisung schon zur
+Compilezeit einen Fehler wirft"** - so umgesetzt, an jeder Stelle, an die die Referenz geht (Variable, Property, Argument, Ergebnis, Element).
+
 **Offen:** ein `int` für `float` ist nach SPEC 8.5 erlaubt, der Wert bleibt aber ein `int`: `m.Half() / 2` gibt bei 5 `2`. Möglich: (a) auch abweisen, wie bei
 Properties; (b) erlauben und umwandeln. Empfehlung: (a).
 

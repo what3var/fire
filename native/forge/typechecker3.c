@@ -176,6 +176,10 @@ static void MethodRefAddInterfaces(FcTC* t, FcList* out, FcDict* seen, FcList* l
         if (fcSetAdd(seen, ((FcInterfaceDecl*)e->decl)->name)) fcListAdd(TC_, out, e);
     }
 }
+/* a word and another number: neither becomes the other without a cast (as for a variable, TC001) */
+static bool WordCrosses(const FcST* from, const FcST* to) {
+    return (from->kind == STK_Word) != (to->kind == STK_Word) && (from->kind == STK_Word || stIsNumber(from) || from->kind == STK_Char) && (to->kind == STK_Word || stIsNumber(to) || to->kind == STK_Char);
+}
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
  * class written before the name (NULL: a bare name). */
@@ -260,7 +264,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
             const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
             const char* why = NULL;
-            if (fits && expected->params && k < expected->params->count && !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why)) {
+            if (fits && expected->params && k < expected->params->count && (WordCrosses(want, have) || !LambdaParamTakes(t, want, have, REL_VALUE, 0, &why))) {
                 fits = false;
                 lastWhy = TF(t, "its parameter '%s' is '%s', the target's '%s'%s - a method used as a lambda takes at least what the lambda is called with (lambda types are '<in P..., out R>')",
                     p->name, S_(t, have), S_(t, want), why ? TF(t, " (%s)", why) : "");
@@ -272,7 +276,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         if (expected->ret && expected->ret->kind != STK_Undefined && !stIsDynamic(expected->ret)) {
             const char* why = NULL;
             if (ret->kind == STK_Undefined) { lastWhy = "it gives nothing, the target a result"; continue; }   /* (a method that gives nothing does not fit a target with a result) */
-            if (!TypeFitsAt(t, ret, expected->ret, REL_VALUE, 0, &why)) {
+            if (WordCrosses(ret, expected->ret) || !TypeFitsAt(t, ret, expected->ret, REL_VALUE, 0, &why)) {
                 lastWhy = TF(t, "it gives '%s', the target '%s'%s - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>')",
                     S_(t, ret), S_(t, expected->ret), why ? TF(t, " (%s)", why) : "");
                 continue;
@@ -1755,8 +1759,12 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
     else if (lambda->params && c->argNames == NULL) {
         int i;
         for (i = 0; i < args->count && i < lambda->params->count; i++)
-            CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i],
-                name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1), ((FcExpr*)c->args->items[i])->line);
+        {   /* (as an argument of a method - TC002, TC037) */
+            FcExpr* ae = (FcExpr*)c->args->items[i];
+            const char* what = name && !streq0(name, "the lambda") ? TF(t, "parameter %d of the lambda '%s'", i + 1, name) : TF(t, "parameter %d of the lambda", i + 1);
+            if (t->treeTypes != NULL) CheckNumberAsText(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], what, ae->line);
+            else CheckAssignable(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], ae->line, what, TC_ArgumentCode, ae);
+        }
     }
     /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
      * the lambda type's result, `out` - TYPING phase 4, R4) */
