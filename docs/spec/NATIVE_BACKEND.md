@@ -2263,6 +2263,9 @@ einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lä
 * **Windows** (MinGW): die DLL des Plugins importiert aus der DLL der Runtime und den DLLs der Module des Programms (ihre Namen aus `.firehost`, `--host` ist dort nötig);
   was es vom Programm braucht, sind Zeiger, die seine `fire_link_<p>` beim Registrieren aus der Tabelle des Programms füllt (`fire_hostFind`; die Tabelle eines
   Programms, das Plugins laden kann, nennt auch die Basen aller Module und seine Reflection-Funktionen).
+* **TinyCC** baut keine Plugins. Hat der Rechner es zum Bauen gewählt (es steht dort in der Reihenfolge vorn) und nennt niemand eine Toolchain, baut gcc oder
+  clang des Rechners das Plugin, und das Protokoll sagt es („TinyCC builds no plugins: built with gcc instead.“); mit `--toolchain tcc` ist es ein Fehler. So baut
+  auch spark seine Erweiterungen. Dasselbe gilt, wenn der Rechner MSVC gewählt hat und gcc (MinGW) oder clang da ist.
 * **MSVC** baut keine Plugins: `--linkage plugin` lehnt die Toolchain ab („A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with
   MinGW …“), und ein Programm mit `"shared"` wird mit msvc `static` gebaut (keine DLLs der Module, keine Runtime-DLL, kein `.firehost`) - es kann also auch keine
   laden. Dafür bräuchte es DLLs der Module mit `__declspec(dllexport)`/Import-Libraries (`/LD`, `/IMPLIB`), dieselbe Laufzeit (`/MD`) für Programm, Module und

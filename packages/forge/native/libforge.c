@@ -65800,6 +65800,18 @@ static const char* nbLinkageNote;
 
 static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output, bool shared);
 static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);
+/* A plugin needs gcc or clang (MinGW on Windows). When the machine chose another compiler for building (TinyCC is the first of its order) and nobody named
+ * one, gcc or clang of this machine builds the plugin; NULL: the toolchain stays (it can, it was asked for, or there is no other). */
+static NbToolchain* nbPluginFallback(FcCtx* c, const NbToolchain* t, const FgTarget* target) {
+    static const char* const kinds[] = { "gcc", "clang" };
+    const char* k = nbKind(t);
+    NbMachine m;
+    int i;
+    if (streq0(k, "gcc") || streq0(k, "clang") || !t->machineChoice || streq0(k, "files") || streq0(k, "custom")) return NULL;
+    m = nbMachineLoad(c, NULL);
+    for (i = 0; i < 2; i++) if (nbAllowsToolchain(target, kinds[i]) && nbMachineFound(c, &m, kinds[i])) return nbMark(c, nbMachineDefFor(c, &m, kinds[i]));
+    return NULL;
+}
 /* The part of Build that chooses by the linkage (after WithDirection); handled: true and the result in *r - false: linkage "source" */
 static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output, NbResult* r) {
     const char* kind = nbKind(toolchain);
@@ -65816,7 +65828,12 @@ static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const F
             target->name, kind, r->log);
         return true;
     }
-    if (fcAsciiIEq(config->linkage, "plugin")) { *r = nbQuickNotApplied(c, config, nbBuildPluginC(c, b, config, target, toolchain, output)); return true; }
+    if (fcAsciiIEq(config->linkage, "plugin")) {
+        NbToolchain* other = nbPluginFallback(c, toolchain, target);
+        *r = nbQuickNotApplied(c, config, nbBuildPluginC(c, b, config, target, other ? other : toolchain, output));
+        if (other) r->log = fcFmt(c, "%s builds no plugins: built with %s instead.\n%s", streq0(kind, "tcc") ? "TinyCC" : kind, nbKind(other), r->log ? r->log : "");
+        return true;
+    }
     if (fcAsciiIEq(config->linkage, "static") && !filesOrCustom) { *r = nbBuildStatic(c, b, config, target, toolchain, output, false); return true; }
     if (fcAsciiIEq(config->linkage, "static") && streq0(kind, "files")) { *r = nbWriteStaticFiles(c, b, config, target, toolchain, output); return true; }
     return false;
