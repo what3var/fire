@@ -1,0 +1,11 @@
+300
+44
+300
+300
+cast: int[16] True, byte False, int False
+byte: int[16] False, byte True, int False
+none: int[16] False, byte False, int True
+both: int[16] False, byte False, int True
+200300
+47
+100000

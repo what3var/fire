@@ -60,6 +60,21 @@ static void kAssignScan(void* self, FcNodeTag tag, void* node) {
     FcAssignScan* a = (FcAssignScan*)self;
     if (tag == FN_EXPR && !a->found) fcAssignedNames(a->t, (FcExpr*)node, fcFoundName, a);
 }
+/* A cast to a width that a lambda gives back (`x => x!int[16]`, `x => x$byte`): the type keeps the width there, so that a type parameter taken from the result
+ * (`Select<R>(R lambda<T> fn)`) is `int[16]`. Anywhere else the value of a cast is a plain int with a known range (`var v = x!int[16]` is an int). */
+static const FcST* CastWidthType(FcTC* t, const FcExpr* e, const FcST* type) {
+    const FcTypeCoerceExpr* tc = (const FcTypeCoerceExpr*)e;
+    FcTypeRef* ref;
+    const FcST* narrow;
+    if (e->kind != EK_TypeCoerceExpr || tc->targetClass != NULL || tc->width <= 0 || !stIsNumber(type) || type->raw || type->bits != 0
+        || (tc->targetTypeKeyword != TT_KwInt && tc->targetTypeKeyword != TT_KwFloat)) return type;
+    ref = fcTcTypeRef(t, tc->targetTypeKeyword == TT_KwInt ? "int" : "float", tc->width);
+    ref->isUnsigned = tc->isUnsigned;
+    narrow = Declared(t, ref, 0, NULL);
+    if (narrow == NULL || narrow->kind != type->kind) return type;
+    if (!narrow->raw) narrow = stWithUnit(TC_, narrow, type->unit, type->unitIsDimension);
+    return stWithNull(TC_, narrow, type->nul);
+}
 static bool StmtAssigns(FcTC* t, FcStmt* s, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkStmt(s, kAssignScan, &a); return a.found; }
 static bool ExprAssigns(FcTC* t, FcExpr* e, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkExpr(e, kAssignScan, &a); return a.found; }
 /* (a declaration of `name` below a node: a variable, a foreach variable, a parameter of a lambda - it would hide a loop counter) */
@@ -611,7 +626,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (t->returnType == NULL || t->returnType->kind == STK_Undefined) MarkUnusedCalls(t, r->value);
                 type = InferExpected(t, r->value, t->returnType);
                 NoteReturn(t, r->value, type);
-                if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)type);
+                if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)(t->returnType == NULL ? CastWidthType(t, r->value, type) : type));
                 /* (DECISIONS Nachtrag 22.12.2026 (3), typing point 4: "einen wert sollte man nicht returnen können, wenn die methode undefined ist" -
                  * also where the value is a call that gives nothing; the `return` an expression lambda is written as is no return statement) */
                 if (((t->returnType && t->returnType->kind == STK_Undefined) || (t->returnInLambda && t->lambdaUndefined)) && stmt != t->exprReturn) {

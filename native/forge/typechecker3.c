@@ -1456,6 +1456,15 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     if (known->count == 0) return ST_DYNAMIC;
     for (i = 0; i < known->count; i++) if (stIsDynamic((const FcST*)known->items[i])) return ST_DYNAMIC;
     first = (const FcST*)known->items[0];
+    if (stIsNumber(first))   /* (`int[16]` and `int` have `int` in common, whichever comes first) */
+        for (i = 1; i < known->count; i++) {
+            const FcST* k = (const FcST*)known->items[i];
+            if (k->kind == first->kind && (k->bits != first->bits || k->wide != first->wide || k->raw != first->raw)) {
+                FcST* plain = stCopy(TC_, first);
+                plain->bits = 0; plain->raw = false; plain->wide = k->wide > first->wide ? k->wide : first->wide;
+                first = plain;
+            }
+        }
     for (all = true, i = 0; i < known->count; i++) if (!stEq((const FcST*)known->items[i], first)) all = false;
     if (all) return first;
     for (all = true, i = 0; i < known->count; i++) { const FcST* k = (const FcST*)known->items[i]; if (!(stIsNumber(k) && k->kind == first->kind)) all = false; }

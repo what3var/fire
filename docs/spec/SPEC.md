@@ -1812,7 +1812,9 @@ is checked at run time.
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
 (the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
 written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word` and a class with type arguments
-of its own (`List<int>`; since 23 December 2026) - not yet an array and a lambda type.
+of its own (`List<int>`; since 23 December 2026) - not yet an array and a lambda type. Taken from the result of a lambda that gives back a cast to a width,
+it has that width (since 24 December 2026): `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
+widths have `int` in common.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
