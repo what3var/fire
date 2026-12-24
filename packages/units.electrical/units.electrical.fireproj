@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-units.electrical",
+  "type": "library",
+  "import": "units.electrical",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'units.electrical' of fire: the electrical units V, A, Ohm, F, H, W and Hz with their prefixes."
+  }
+}

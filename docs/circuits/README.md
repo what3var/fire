@@ -28,7 +28,7 @@ print(scope.Last("out"))        // 4.966...: five time constants
 
 ## Units
 
-The package declares the units of electricity: `V`, `A`, `Ohm`, `F`, `H` and `Hz`, each with the prefixes of fire (`4.7kOhm`, `10uF` or `10µF`, `1mH`, `2kHz`,
+The package brings the electrical units of [`units.electrical`](../language/05-units.md#the-electrical-units) along: `V`, `A`, `Ohm`, `F`, `H`, `W` and `Hz`, each with the prefixes of fire (`4.7kOhm`, `10uF` or `10µF`, `1mH`, `2kHz`,
 `100mA`). `Ohm` is `V/A`, `F` is `A*s/V`, `H` is `V*s/A`. Every value may also be a plain number in SI units (`new Circuits.Resistor(220)`); a value of the wrong
 kind is an `ArgumentException` (`new Circuits.Resistor(3V)`). Properties give their values with units (`r.Resistance` is `1000Ohm`, `port.Voltage` is `5V`); the
 methods ending in `Raw` give plain numbers (volts, amperes, seconds).

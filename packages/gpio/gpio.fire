@@ -1,5 +1,6 @@
 #import "time"
 #import "devices"
+#import "units.electrical"
 
 namespace Gpio {
     enum Pull { None, Up, Down }

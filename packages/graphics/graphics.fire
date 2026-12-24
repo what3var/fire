@@ -408,7 +408,7 @@ class Font {
         return __GRPHFntName(this.Id)
     }
 
-    // Is it a bitmap font (fixed size, the size of the text is ignored)?
+    // Is it a bitmap font ("8x14", "8x8", the console font)? In another size than its own its pixels are drawn larger or smaller, never smoothed.
     public bool IsBitmap() {
         if (this.Id == 0) { return true }
         return __GRPHFntIsBitmap(this.Id)
@@ -504,8 +504,8 @@ class Graphemes {
 // Everything is clipped at the edge of the framebuffer.
 class Renderer {
     defined int id
-    // Logical pixels -> pixels of the framebuffer (1.5 = 150 %): everything that is drawn, clipped or measured is scaled, TrueType text is drawn at the larger size
-    // (sharp, not stretched); the bitmap fonts keep their size. A UI.Root sets it from the system (Root.Scaling). 1 = no scaling (the default).
+    // Logical pixels -> pixels of the framebuffer (1.5 = 150 %): everything that is drawn, clipped or measured is scaled, text is drawn at the larger size
+    // (TrueType sharp, not stretched; the bitmap fonts in larger pixels - only `Print` keeps its cells). A UI.Root sets it from the system (Root.Scaling). 1 = no scaling (the default).
     public defined float Scale = 1.0
     // The drawing calls as data (http.pages replays them on a canvas of the browser): a list of JSON arrays in pixels of the framebuffer, ["u"] for a
     // call that cannot be replayed (an image, a blur). Undefined (the default): nothing is recorded.
@@ -554,7 +554,7 @@ class Renderer {
         set { this.SetTextFlag(8, value) }
     }
     // Bold text without a bold font (default: off): TrueType glyphs are emboldened in the rasterizer - one coverage image whose stems are size / 14 pixels wider (at least one: 1 px up to 17 px, 2.25 px at 32 px, ...; a fraction is the weight of the last sample), so
-    // the anti-aliased edges are not blended twice as drawing the text a second time one pixel to the right would do; the bitmap fonts draw the text twice, one pixel apart
+    // the anti-aliased edges are not blended twice as drawing the text a second time one pixel to the right would do; the bitmap fonts draw the text twice, size / 14 pixels apart (at least one)
     // (their pixels are opaque). The text is that much wider: TextWidth of a bold text counts it. A real bold face (`Fonts.Get("Segoe UI Bold")`) looks better where there is one.
     public bool TextBold {
         get { return (this.textFlags & 64) != 0 }
@@ -624,12 +624,21 @@ class Renderer {
         for (int i = 0; i < points.length; i++) { out[i] = points[i] * this.Scale }
         return out
     }
-    // The size of TrueType text in pixels of the framebuffer (0 = 14).
-    defined int TextSize(int size) {
+    // The size of text in pixels of the framebuffer. 0: 14, a bitmap font has its own size (the console font 14 or 8, "8x14" 14, "8x8" 8).
+    defined int TextSize(int size, any font) {
         defined int s = 14
         if (size != undefined && size > 0) { s = trust size }
+        else if (font == undefined || font.Id == 0) { s = __GRPHRndCellHeight(this.id) }
+        else if (font.IsBitmap()) { s = __GRPHFntHeight(font.Id, 0) }
         if (this.Scale == 1.0) { return s }
         return this.Len(s)
+    }
+    // The ID the text is drawn and measured with in a size that TextSize gave: the console font (0) has its own size only, any other comes from the built-in font it is ("8x14" 1, "8x8" 2).
+    defined int TextFontId(any font, defined int size) {
+        if (font != undefined && font.Id != 0) { return font.Id }
+        var own = __GRPHRndCellHeight(this.id)
+        if (size == own) { return 0 }
+        return own == 8 ? 2 : 1
     }
     // Draws with a pen of the scaled width (the pen keeps its own).
     defined int PenOn(Pen pen) {
@@ -722,13 +731,14 @@ class Renderer {
     public defined int CellHeight() { return __GRPHRndCellHeight(this.id) }
 
     // Text at pixel coordinates: the character pixels with `foreground`, with `background` the whole cell (the line of text with a TrueType font) beneath (without: only the character pixels).
-    // `font` (a Font, see Fonts.Get; without or the console font: the font of the renderer) and `size` (the height of the letters in pixels, 0 = 14; the two bitmap fonts ignore it) choose the font.
+    // `font` (a Font, see Fonts.Get; without or the console font: the font of the renderer) and `size` (the height of the letters in pixels, 0 = 14, a bitmap font: its own) choose the font.
+    // A bitmap font in another size repeats rows and columns of its pixels, or leaves out those that matter least to the letters.
     // With TextBold on: bold (see there).
     public undefined DrawText(defined int x, defined int y, string text, Brush foreground, Brush background = undefined, any font = undefined, defined int size = 0) {
         if ((this.textFlags & 64) != 0 && (font == undefined || font.IsBitmap())) {
-            // (a bitmap font: the text once more one pixel to the right, over the same background)
+            // (a bitmap font: the text once more to the right - by fire_gfx_bitmapBold -, over the same background)
             this.DrawTextOnce(x, y, text, foreground, background, font, size)
-            this.DrawTextOnce(x + 1, y, text, foreground, undefined, font, size)
+            this.DrawTextOnce(x + Math.Max(1, (this.TextSize(size, font) + 7) / 14 / this.Scale)!int, y, text, foreground, undefined, font, size)
             return
         }
         this.DrawTextOnce(x, y, text, foreground, background, font, size)
@@ -737,53 +747,46 @@ class Renderer {
     undefined DrawTextOnce(defined int x, defined int y, string text, Brush foreground, Brush background, any font, defined int size) {
         var back = 0
         if (background != undefined) { back = background.Id }
-        var fontId = 0
-        if (font != undefined) { fontId = font.Id }
+        var pixels = this.TextSize(size, font)
+        var fontId = this.TextFontId(font, pixels)
         if (this.Recording != undefined) {
             // (["t", x, y, text, colour, background (-1 none), the height of the letters, the console font, true when bold - only after those eight and only for TrueType])
             int fc = Renderer.ColorOf(foreground)
             int bc = -1
             if (background != undefined) { bc = Renderer.ColorOf(background) }
-            int height = 0
-            if (fontId == 0) { height = __GRPHRndCellHeight(this.id) } else { height = this.TextSize(size) }
+            var console = font == undefined || font.Id == 0
             if (fc == -1 || (background != undefined && bc == -1)) { this.Recording.Add("[\"u\"]") }
-            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + ((this.textFlags & 64) != 0 && fontId != 0 && font.IsBitmap() == false ? ",true" : "") + "]") }
+            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + pixels + "," + Renderer.JsonBool(console) + ((this.textFlags & 64) != 0 && !console && font.IsBitmap() == false ? ",true" : "") + "]") }
         }
         if (fontId == 0) {
             __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.Id, back)
         } else {
-            __GRPHRndDrawTextFont(this.id, this.Px(x), this.Px(y), text, foreground.Id, back, fontId, this.TextSize(size))
+            __GRPHRndDrawTextFont(this.id, this.Px(x), this.Px(y), text, foreground.Id, back, fontId, pixels)
         }
     }
 
     // Width of `text` in pixels in the font (what DrawText would take); the console font is monospaced.
     public defined int TextWidth(string text, any font = undefined, defined int size = 0) {
-        var fontId = 0
-        if (font != undefined) { fontId = font.Id }
+        var pixels = this.TextSize(size, font)
+        var fontId = this.TextFontId(font, pixels)
         if (fontId == 0) {
             return this.Logical(text.Length * __GRPHRndCellWidth(this.id) + ((this.textFlags & 64) != 0 ? 1 : 0))
         }
-        return this.Logical(__GRPHFntMeasureWith(fontId, this.TextSize(size), text, this.textFlags))
+        return this.Logical(__GRPHFntMeasureWith(fontId, pixels, text, this.textFlags))
     }
 
     // Height of a line of text in pixels in the font.
     public defined int TextHeight(any font = undefined, defined int size = 0) {
-        var fontId = 0
-        if (font != undefined) { fontId = font.Id }
-        if (fontId == 0) {
-            return this.Logical(__GRPHRndCellHeight(this.id))
-        }
-        return this.Logical(__GRPHFntHeight(fontId, this.TextSize(size)))
+        var pixels = this.TextSize(size, font)
+        if (font == undefined || font.IsBitmap()) { return this.Logical(pixels) }
+        return this.Logical(__GRPHFntHeight(font.Id, pixels))
     }
 
     // Pixels from the top of a line of text to its baseline in the font (the console font: the height of a cell).
     public defined int TextAscent(any font = undefined, defined int size = 0) {
-        var fontId = 0
-        if (font != undefined) { fontId = font.Id }
-        if (fontId == 0) {
-            return this.Logical(__GRPHRndCellHeight(this.id))
-        }
-        return this.Logical(__GRPHFntAscent(fontId, this.TextSize(size)))
+        var pixels = this.TextSize(size, font)
+        if (font == undefined || font.IsBitmap()) { return this.Logical(pixels) }
+        return this.Logical(__GRPHFntAscent(font.Id, pixels))
     }
 
     // ---- Fills (brush) ----

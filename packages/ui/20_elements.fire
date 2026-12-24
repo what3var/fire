@@ -92,7 +92,8 @@ namespace UI {
         public Pen Pen
         // The font of the text of this element (and of the elements inside it, unless they choose their own): a name for Fonts.Get - a font added with Fonts.Add, a built-in one
         // ("8x14", "8x8") or one installed on the system. "" = that of the surrounding element, in the end `theme.font` (default "": the console font of the renderer).
-        // fontSize is the height of the letters in pixels (0 = that of the surrounding element, in the end `theme.fontSize`); the bitmap fonts ignore it.
+        // fontSize is the height of the letters in pixels (0 = that of the surrounding element, in the end `theme.fontSize`). "8x8" keeps its own
+        // 8 pixels as long as no element says a size; a bitmap font in another size is drawn in larger or fewer pixels.
         public string Font = ""
         public defined int FontSize = 0
         // Ligatures of a TrueType font in the text of this element (Renderer.TextLigatures; the code editor turns them off, so that every character shows as typed).
@@ -196,6 +197,7 @@ namespace UI {
                 if (e.FontSize > 0) { return e.FontSize }
                 e = e.Outer()
             }
+            if (this.FontName(root) == "8x8") { return 8 }
             return root.Theme.FontSize
         }
 

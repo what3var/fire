@@ -14,6 +14,17 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
+
+**Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
+wichtigsten zeilen der schrift immer zu zeigen."** Und: **"Können wir elektrische Einheiten in einem extra package halten? zb "units.electrical", was dann auch von gpio
+importiert werden könnte."**
+
+Stand: beides umgesetzt. Die eingebauten Schriften haben jede Größe ([Fonts](graphics/fonts.md#the-bitmap-fonts-in-other-sizes)); welche Zeilen und Spalten doppelt kommen oder
+wegfallen, steht je Größe in einer Tabelle, die aus der Schrift berechnet ist. `units.electrical` ([Units](language/05-units.md#the-electrical-units)) erklärt V, A, Ohm, F, H und
+Hz, die bisher in `circuits` standen, dazu neu W (V\*A); `dB` bleibt in `circuits`, weil seine Umrechnung jedes Programm mit `gpio` um 6 KB größer machte (die anderen: 0,7 KB); `circuits` und `gpio` importieren es. Damit sind `1kHz` und `1000Hz` mit `gpio` gleich. Folge: ein Programm, das
+`gpio` importiert und eine dieser Einheiten selbst erklärt, bekommt E3000 und lässt seine Erklärung weg.
+
 ### Nachtrag 24.12.2026: Neues Willkommen-Fenster von spark
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich, zu einer Skizze): **"Können wir das Willkommen (Neu-/Öffnen)-Fenster so umbauen? Die Icons sind nur hingekritzelt. Das ist
@@ -26,6 +37,10 @@ items nicht scrollen. Pack sie hier bitte in eine ScrollView"**
 Stand: umgesetzt (`tools/spark/app/Welcome.fire`, `WelcomeTests`), der bisherige Dialog ist entfernt. Selbst gewählt: der Tag geht von 6 bis 22 Uhr, dieselbe Zeile kommt nicht
 zweimal hintereinander, die Zeilen sind in alle sechs Sprachen übertragen, die Liste zeigt alle gemerkten Projektmappen und Dateien statt fünf. Das Material von Windows
 hinter dem Band ist nur im Code geprüft, nicht auf einem Windows gesehen.
+
+**Nachtrag des Besitzers, 24.12.2026** (wörtlich): **"Der Spruch "Woingenau!?" ist vor allem in der Schreibweise an ein Pokemon angelehnt. Ich weiß nicht, ob du das bei den
+Übersetzungen berücksichtigt hast. Das wäre toll. Außerdem würde ich da aus "!?" "?!" machen. Dieser leichte Bruch im lesen ist da gut."** Umgesetzt: "Woingenau?!", auf Englisch,
+Spanisch und Polnisch "Wynaut?!" (der Name dort, "why not"), auf Französisch "Qulbutoké?!", auf Russisch "Вайнот?!".
 
 ### Nachtrag 24.12.2026: SoftPWM im Paket `gpio`
 
@@ -47,7 +62,7 @@ Stand bei der Entscheidung: nicht gebaut.
 (der Typ entscheidet), `Duty`, die Frequenz von Pin, Chip und Programm, der simulierte Chip mit gerechneten Flanken; ein Thread unter Linux, FRC1 auf dem ESP8266,
 ein `gptimer` auf dem ESP32; der Anteil im Devices-Panel von spark. **Auf Hardware ist davon noch nichts gelaufen**, die Teile für die ESP-Chips sind nur gegen
 Header der SDKs (und Ersatz für fehlende) übersetzt. Abweichungen vom Konzept: `Hz` wird nicht mit Vorsätzen im Paket erklärt (das Paket `circuits` tut es schon,
-zweimal ist E3000) - man schreibt `1000Hz`; der Thread wartet mit `pselect` auf einen `eventfd` statt mit `clock_nanosleep`, damit ein neuer Wert und ein Signal ihn
+zweimal ist E3000) - man schrieb `1000Hz`, bis die Einheiten am selben Tag nach `units.electrical` kamen; der Thread wartet mit `pselect` auf einen `eventfd` statt mit `clock_nanosleep`, damit ein neuer Wert und ein Signal ihn
 wecken; auch bei Strg+C und `kill` (nicht `kill -9`) gehen die Leitungen auf 0.
 
 ### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation

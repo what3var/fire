@@ -1,0 +1,13 @@
+#import "units.electrical"
+#import "gpio"
+#import "circuits"
+//# name: units.electrical: V, A, Ohm, F, H, W, Hz with prefixes; gpio and circuits import it, together they are no double declaration (E3000)
+
+print((12V / 4.7kOhm):mA)
+print((5.0V * 200mA):W)
+print((1.0kOhm * 10uF):ms)
+print(2kHz:Hz + " " + (1500Hz is in Hz))
+var p = new Gpio.Pin(17).Pwm(1kHz)
+print(p.Frequency)
+print(new Circuits.Resistor(4.7kOhm).Resistance)
+print(20.0dB:unitless + " " + 3dB)

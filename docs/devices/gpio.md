@@ -66,7 +66,8 @@ led.Value = 0
   (code 1). `Input()`, `Output()` and `Close()` end the PWM, and the line is low first. `IsPwm` and `Range` tell what the pin is.
 * **The frequency** that counts is the nearest one that is set: of the pin (`Pwm(50Hz)`, `led.Frequency = 50Hz`), of the chip (`Gpio.Pwm.SetFrequency("gpiochip0", 100Hz)`, `port.PwmFrequency` of a `Gpio.Port`) or of the
   program (`Gpio.Pwm.Frequency`, 200 Hz at the start). Setting one changes the running pins that depend on it, `undefined` takes it back. 1 Hz to 1000 Hz on Linux, to 5000 Hz on the ESP chips and
-  the simulated one; outside an `ArgumentException`. Write `1000Hz`: `1kHz` is another unit than `Hz` here (only a program that imports `circuits`, which declares the prefixes, can write it).
+  the simulated one; outside an `ArgumentException`. `1kHz` and `1000Hz` are the same
+  (the package brings the units of [`units.electrical`](../language/05-units.md#the-electrical-units) along).
 * **What makes the edges**: on Linux one thread for all pins (with real-time priority where the user may have it); on the ESP8266 the hardware timer FRC1; on the ESP32 one `gptimer` of its own (the component `esp_driver_gptimer`;
   with `CONFIG_GPTIMER_ISR_IRAM_SAFE` - `CONFIG_GPTIMER_ISR_CACHE_SAFE` in newer versions - set also `CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM`, else `Pwm()` is an `UnsupportedException`). A program without PWM has none of it.
 * **Precision**: on Linux an edge is late by what the system needs to wake the thread, some ten microseconds and under load milliseconds. LEDs, fans and heaters do not mind; a servo can twitch. A step of 1/255 at 200 Hz is

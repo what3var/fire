@@ -20,6 +20,7 @@
     "setup/setup.fireproj",
     "random/random.fireproj",
     "regex/regex.fireproj",
+    "units.electrical/units.electrical.fireproj",
     "generator/generator.fireproj",
     "testing/testing.fireproj",
     "net/net.fireproj",

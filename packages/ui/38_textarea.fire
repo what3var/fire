@@ -744,8 +744,9 @@ namespace UI {
 
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             this.LineH = UI.M.Max(1, this.TextHeight(root))
-            this.mono = this.FontName(root) == ""
-            this.cellW = UI.M.Max(1, root.Cw)
+            // (columns are counted, not measured, in the console font when its cell is whole logical pixels wide)
+            this.cellW = UI.M.Max(1, this.TextWidth(root, "0"))
+            this.mono = this.FontName(root) == "" && this.TextWidth(root, "0000000000") == 10 * this.cellW
             // another font or tab size: everything is measured anew
             var key = this.FontName(root) + "/" + this.FontPixels(root) + "/" + this.TabSize + "/" + root.Cw
             if (key != this.measuredKey) {

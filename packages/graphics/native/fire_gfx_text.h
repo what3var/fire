@@ -116,18 +116,36 @@ static void fire_gfx_textFontLoaded(FireGfxTextFont* f) { fire_otl_face(&f->ttfF
 
 static fire_gfx_int fire_gfx_clampFontSize(fire_gfx_int size) { return size <= 0 ? FIRE_GFX_DEFAULT_FONT_SIZE : fire_gfx_imin(size, FIRE_GFX_MAX_FONT_SIZE); }
 
-static fire_gfx_int fire_gfx_fontCellWidth(const FireGfxTextFont* f) { (void)f; return 8; }
-static fire_gfx_int fire_gfx_fontCellHeight(const FireGfxTextFont* f) { return f->smallBitmap ? 8 : 14; }
+/* The cell of a built-in bitmap font at `size` pixels of height (0: its own size, 8x14 or 8x8). */
+static fire_gfx_int fire_gfx_fontCellHeight(const FireGfxTextFont* f, fire_gfx_int size) { return size <= 0 ? (f->smallBitmap ? 8 : 14) : fire_gfx_imin(size, FIRE_GFX_MAX_FONT_SIZE); }
+static fire_gfx_int fire_gfx_fontCellWidth(const FireGfxTextFont* f, fire_gfx_int size) {
+    fire_gfx_int h = fire_gfx_fontCellHeight(f, size);
+    return f->smallBitmap ? h : fire_gfx_imax(1, (8 * h + 7) / 14);
+}
+/* How often the line `i` of the `n` lines of a glyph (n: 8 or 14) is drawn when they fill `to` pixels: whole copies, and what is left over by the tables of
+ * fire_gfx_fontscale.h - `lines[0]` which lines stay in a cell that is smaller than the glyph, `lines[1]` which are drawn once more. */
+static fire_gfx_int fire_gfx_bitmapCopies(const uint16_t* smaller, const uint16_t* larger, fire_gfx_int n, fire_gfx_int to, fire_gfx_int i) {
+    fire_gfx_int whole = to / n, rest = to % n;
+    return whole + (((whole ? larger : smaller)[rest] >> i) & 1);
+}
+static fire_gfx_int fire_gfx_bitmapRowCopies(fire_gfx_int small, fire_gfx_int h, fire_gfx_int row) {
+    return small ? fire_gfx_bitmapCopies(g_fireGfxFontRows8[0], g_fireGfxFontRows8[1], 8, h, row) : fire_gfx_bitmapCopies(g_fireGfxFontRows14[0], g_fireGfxFontRows14[1], 14, h, row);
+}
+static fire_gfx_int fire_gfx_bitmapColumnCopies(fire_gfx_int small, fire_gfx_int w, fire_gfx_int column) {
+    return small ? fire_gfx_bitmapCopies(g_fireGfxFontColumns8[0], g_fireGfxFontColumns8[1], 8, w, column) : fire_gfx_bitmapCopies(g_fireGfxFontColumns14[0], g_fireGfxFontColumns14[1], 8, w, column);
+}
+/* How far apart the two copies of bold text in a bitmap font are (Renderer.DrawText draws them; the same rule stands there). */
+static fire_gfx_int fire_gfx_bitmapBold(fire_gfx_int h) { return fire_gfx_imax(1, (h + 7) / 14); }
 
 static fire_gfx_int fire_gfx_fontAscent(const FireGfxTextFont* f, fire_gfx_int size) {
     FireTtfLMetrics m;
-    if (f->bitmap) return fire_gfx_fontCellHeight(f);
+    if (f->bitmap) return fire_gfx_fontCellHeight(f, size);
     size = fire_gfx_clampFontSize(size);
     return fire_ttf_lmetrics(&f->ttfFont, size, &m) ? fire_gfx_roundHalfUp(m.ascender) : size;
 }
 static fire_gfx_int fire_gfx_fontLineHeight(const FireGfxTextFont* f, fire_gfx_int size) {
     FireTtfLMetrics m;
-    if (f->bitmap) return fire_gfx_fontCellHeight(f);
+    if (f->bitmap) return fire_gfx_fontCellHeight(f, size);
     size = fire_gfx_clampFontSize(size);
     if (!fire_ttf_lmetrics(&f->ttfFont, size, &m)) return size;
     return fire_gfx_imax(1, fire_gfx_roundHalfUp(m.ascender) + fire_gfx_roundHalfUp(-m.descender) + fire_gfx_roundHalfUp(m.lineGap));
@@ -356,22 +374,30 @@ static const uint8_t* fire_gfx_preblendTable(uint32_t rgb, fire_gfx_int contrast
     return g_fireGfxPreblend[d];
 }
 
-static void fire_gfx_fontDrawBitmap(const FireGfxTextFont* f, FireGfxSurface* s, fire_gfx_int x, fire_gfx_int y, const uint16_t* text, uint32_t n, const FireGfxPixel* fg, fire_gfx_int hasBg, const FireGfxPixel* bg) {
-    fire_gfx_int cw = fire_gfx_fontCellWidth(f), ch = fire_gfx_fontCellHeight(f), fgVisible, gx, gy;
+static void fire_gfx_fontDrawBitmap(const FireGfxTextFont* f, FireGfxSurface* s, fire_gfx_int x, fire_gfx_int y, const uint16_t* text, uint32_t n, fire_gfx_int size, const FireGfxPixel* fg, fire_gfx_int hasBg, const FireGfxPixel* bg) {
+    fire_gfx_int cw = fire_gfx_fontCellWidth(f, size), ch = fire_gfx_fontCellHeight(f, size), rowCount = f->smallBitmap ? 8 : 14, fgVisible, gx, gy, k;
+    fire_gfx_int at[9], rowAt[15];   /* where the columns and the rows of a glyph begin */
     uint32_t i;
     if (hasBg && !fire_gfx_visible(s, bg)) hasBg = 0;
     fgVisible = fire_gfx_visible(s, fg);
     if (!fgVisible && !hasBg) return;
+    at[0] = 0;
+    for (k = 0; k < 8; k++) at[k + 1] = at[k] + fire_gfx_bitmapColumnCopies(f->smallBitmap, cw, k);
+    rowAt[0] = 0;
+    for (k = 0; k < rowCount; k++) rowAt[k + 1] = rowAt[k] + fire_gfx_bitmapRowCopies(f->smallBitmap, ch, k);
     for (i = 0; i < n; i++) {
         uint32_t c = fire_gfx_cp437(text[i]);
         const uint8_t* rows = f->smallBitmap ? g_fireGfxGlyphs8x8[c] : g_fireGfxGlyphs8x14[c];
         if (hasBg) fire_gfx_rect(s, x, y, cw, ch, bg);
         if (fgVisible)
-            for (gy = 0; gy < ch; gy++) {
-                uint32_t bits = rows[gy];
+            for (k = 0; k < rowCount; k++) {
+                uint32_t bits = rows[k];
+                fire_gfx_int column;
                 if (bits == 0) continue;
-                for (gx = 0; gx < cw; gx++)
-                    if ((bits >> (7 - gx)) & 1u) fire_gfx_put(s, x + gx, y + gy, fg);
+                for (gy = rowAt[k]; gy < rowAt[k + 1]; gy++)
+                    for (column = 0; column < 8; column++)
+                        if ((bits >> (7 - column)) & 1u)
+                            for (gx = at[column]; gx < at[column + 1]; gx++) fire_gfx_put(s, x + gx, y + gy, fg);
             }
         x += cw;
     }
@@ -1257,7 +1283,7 @@ done:
 static fire_gfx_int fire_gfx_fontMeasureWith(FireGfxTextFont* f, const uint16_t* text, uint32_t n, fire_gfx_int size, fire_gfx_int flags) {
     FireGfxLine line;
     double w;
-    if (f->bitmap) return (fire_gfx_int)n * fire_gfx_fontCellWidth(f) + ((flags & FIRE_GFX_TEXT_BOLD) ? 1 : 0);   /* (bold: drawn twice, one pixel apart, by Renderer.DrawText) */
+    if (f->bitmap) return (fire_gfx_int)n * fire_gfx_fontCellWidth(f, size) + ((flags & FIRE_GFX_TEXT_BOLD) ? fire_gfx_bitmapBold(fire_gfx_fontCellHeight(f, size)) : 0);   /* (bold: drawn twice by Renderer.DrawText) */
     size = fire_gfx_clampFontSize(size);
     fire_gfx_layoutLine(f, text, n, size, flags, &line);
     w = line.width;
@@ -1370,7 +1396,7 @@ static void fire_gfx_drawTextIn(FireGfxRenderer* r, FireGfxTextFont* font, fire_
     s = fire_gfx_rendererSurface(r);
     f = fire_gfx_resolve(&s, fg->color);
     b = bg ? fire_gfx_resolve(&s, bg->color) : fire_gfx_pixelNone();
-    if (font->bitmap) fire_gfx_fontDrawBitmap(font, &s, x, y, text, n, &f, bg != NULL, &b);
+    if (font->bitmap) fire_gfx_fontDrawBitmap(font, &s, x, y, text, n, size, &f, bg != NULL, &b);
     else fire_gfx_fontDrawTrueType(font, &s, x, y, text, n, size, &f, bg != NULL, &b, r->textFlags, r->textContrast);
 }
 

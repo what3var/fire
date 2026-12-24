@@ -31,7 +31,7 @@ namespace UI {
         // the caret of the text field
         public Pen Caret
         // The font of all text that does not choose another (Element.font): a name for Fonts.Get - a font added with Fonts.Add, a built-in one ("8x14", "8x8") or one installed
-        // on the system; "" is the console font of the renderer. fontSize is the height of the letters in pixels (TrueType fonts; the bitmap fonts ignore it).
+        // on the system; "" is the console font of the renderer. fontSize is the height of the letters in pixels ("8x8" chosen by an element keeps its 8).
         public string Font = ""
         public defined int FontSize = 14
         // TrueType text (Renderer.TextSubpixel, TextContrast): sub-pixel (LCD) anti-aliasing - 0 off (the default), 1 RGB, 2 BGR; the root uses it only while the

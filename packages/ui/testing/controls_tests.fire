@@ -1207,3 +1207,46 @@ class TitleBarTests {
         Testing.Assert.IsFalse(root.IsPopup(dialog))
     }
 }
+
+// FontSize with the built-in bitmap fonts: the text grows, a click finds the character, "8x8" without a size keeps its 8 pixels.
+class BitmapSizeTests {
+    // (a fraction of a logical pixel is rounded up)
+    static undefined About(defined int want, defined int got, defined float scale) {
+        Testing.Assert.IsTrue(got == want || (scale == 1.25 && got == want + 1), "scale " + scale + ": " + got + ", expected " + want)
+    }
+
+    [Test]
+    undefined ConsoleFontHasSizes() {
+        foreach (scale in [1.0, 1.25, 2.0]) {
+            var root = Shots.Root(800, 500)
+            root.Scaling = scale
+            var plain = new UI.Label("abcd", 4, 4)
+            var big = new UI.Label("abcd", 4, 30)
+            big.FontSize = 28
+            var hint = new UI.Label("abcd", 4, 70)
+            hint.Font = "8x8"
+            var box = new UI.TextBox("abcdefgh", 4, 90, 200, 40)
+            box.FontSize = 28
+            var area = new UI.TextArea("abcdefgh", 4, 134, 200, 60)
+            area.FontSize = 28
+            foreach (e in [plain, big, hint]) { root.Add(e) }
+            root.Add(box)
+            root.Add(area)
+            root.Draw()
+            BitmapSizeTests.About(14, plain.ActualHeight, scale)
+            BitmapSizeTests.About(32, plain.ActualWidth, scale)
+            BitmapSizeTests.About(28, big.ActualHeight, scale)
+            BitmapSizeTests.About(64, big.ActualWidth, scale)
+            BitmapSizeTests.About(8, hint.ActualHeight, scale)
+            any fields[] = [box, area]
+            foreach (field in fields) {
+                var x = root.Renderer.Px(field.Ax + 4 + 3 * 16 + 3)
+                var y = root.Renderer.Px(field.Ay + 16)
+                root.Dispatch([9, x, y])
+                root.Dispatch([8, 1, x, y])
+                root.Dispatch([11, 1, x, y])
+                Testing.Assert.AreEqual(3, field.SelectionStart, field.StyleKey() + " " + scale)
+            }
+        }
+    }
+}

@@ -1636,6 +1636,23 @@ static void fire_gfx_gpuTtfGlyph(void* ctx, FireGfxTextFont* font, const FireGfx
     if (coverage != g->image && coverage != local) fire_gfx_free(coverage);
 }
 
+/* A glyph of a built-in bitmap font in a cell that is not its own size (as fire_gfx_fontDrawBitmap draws it). */
+static fire_gfx_int fire_gfx_gpuBitmapGlyph(FireGfxGpuTwin* t, const fire_gfx_int* clip, fire_gfx_int small, uint32_t c, fire_gfx_int x, fire_gfx_int y, fire_gfx_int w, fire_gfx_int h, const uint8_t* rows, uint32_t rgba, fire_gfx_int copy) {
+    uint8_t local[1024];
+    fire_gfx_size count = (fire_gfx_size)w * h;
+    uint8_t* coverage = count <= sizeof local ? local : (uint8_t*)fire_gfx_malloc(count);
+    uint8_t* to = coverage;
+    fire_gfx_int row, column, k, times, ok;
+    if (coverage == NULL) return 0;
+    for (row = 0; row < (small ? 8 : 14); row++)
+        for (times = fire_gfx_bitmapRowCopies(small, h, row); times > 0; times--)
+            for (column = 0; column < 8; column++)
+                for (k = fire_gfx_bitmapColumnCopies(small, w, column); k > 0; k--) *to++ = ((rows[row] >> (7 - column)) & 1u) ? 255 : 0;
+    ok = fire_gfx_gpuGlyph(t, clip, fire_gfx_gpuHash(((uint64_t)(small ? 4 : 5) << 60) ^ ((uint64_t)(uint32_t)h << 32) ^ c), x, y, w, h, coverage, NULL, rgba, copy);
+    if (coverage != local) fire_gfx_free(coverage);
+    return ok;
+}
+
 /* Text on the GPU, as fire_gfx_drawTextIn and fire_gfx_rendererDrawText draw it: `font` NULL - the bitmap font of the renderer in its cells -, a built-in bitmap font or
  * TrueType at `size`; the colours already resolved (blended unless `copy`), `hasBg`: the cells / the line below in `bg`. 0: the GPU cannot (the caller draws it in software;
  * nothing was drawn when it says so before the first glyph - a glyph that does not fit in the atlas at all leaves the rest to the software as well). */
@@ -1652,12 +1669,14 @@ static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int*
     if (font == NULL || font->bitmap) {
         /* a bitmap font: per character its cell (the background) and its bits */
         fire_gfx_int sm = font == NULL ? small : font->smallBitmap;
-        fire_gfx_int cw = font == NULL ? cellW : fire_gfx_fontCellWidth(font), ch = font == NULL ? cellH : fire_gfx_fontCellHeight(font);
+        fire_gfx_int cw = font == NULL ? cellW : fire_gfx_fontCellWidth(font, size), ch = font == NULL ? cellH : fire_gfx_fontCellHeight(font, size);
+        fire_gfx_int own = cw == 8 && ch == (sm ? 8 : 14);   /* (its own size: the bits as they are) */
         for (i = 0; i < n; i++) {
             uint32_t c = fire_gfx_cp437(text[i]);
             const uint8_t* rows = sm ? g_fireGfxGlyphs8x8[c] : g_fireGfxGlyphs8x14[c];
             if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, cw, ch, 0, 0, bg, copy)) return 0;
-            if (fgVisible && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(sm ? 1 : 2) << 32) | c, x, y, cw, ch, NULL, rows, fg, copy)) return 0;
+            if (fgVisible && own && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(sm ? 1 : 2) << 32) | c, x, y, cw, ch, NULL, rows, fg, copy)) return 0;
+            if (fgVisible && !own && !fire_gfx_gpuBitmapGlyph(t, clip, sm, c, x, y, cw, ch, rows, fg, copy)) return 0;
             x += cw;
         }
         return 1;

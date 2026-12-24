@@ -560,8 +560,7 @@ namespace UI {
             if (this.embedded) { s = trust Math.Max(1.0, Math.Round(s)) }   // (Math gives a number for a number)
             this.scaling = s
             this.Renderer.Scale = s
-            this.Cw = this.Renderer.Logical(this.Renderer.CellWidth())
-            this.ch = this.Renderer.Logical(this.Renderer.CellHeight())
+            // (Cw and ch, the cell of the console font, are logical pixels: its text is drawn at the scale like any other)
             if (!resize) {
                 this.CheckSize()
                 this.Invalidate()

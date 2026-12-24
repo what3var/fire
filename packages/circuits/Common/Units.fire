@@ -1,14 +1,4 @@
-prefixed unit Volt: V
-
-prefixed unit Ampere: A
-
-prefixed unit Ohm: Ohm { coerce V/A => 1 }
-
-prefixed unit Farad: F { coerce A*s/V => 1 }
-
-prefixed unit Henry: H { coerce V*s/A => 1 }
-
-prefixed unit Hertz: Hz
+#import "units.electrical"
 
 // A ratio of amplitudes in decibels: 6dB is a factor of about 2, 20dB of 10 (-3dB: 1/sqrt 2). Multiplied with a value it is that factor (`1V * 6dB` is
 // 2V), decibels add (`3dB + 3dB` is 6dB), a declaration without a unit takes the factor (`float k : unitless = 20dB` and `20dB:unitless` are 10).

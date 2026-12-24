@@ -2,7 +2,7 @@
 
 `Renderer.DrawText` draws text with the **console font** of the renderer (the built-in 8x14 bitmap font, or 8x8) unless it is told another font. A font can be
 
-- one of the two **built-in bitmap fonts**: `"8x14"` (also written `"14x8"`) and `"8x8"` - fixed size, the size argument is ignored,
+- one of the two **built-in bitmap fonts**: `"8x14"` (also written `"14x8"`) and `"8x8"` - any size, in whole pixels ([below](#the-bitmap-fonts-in-other-sizes)); without one 14 and 8,
 - a **TrueType or OpenType font** (`.ttf`, `.otf`, a collection `.ttc`; outlines in the `glyf` format or PostScript outlines - `CFF`, name-keyed and CID-keyed
   like Noto Sans CJK, `fire_gfx_cff.h`; not `CFF2`): any size
   in pixels, anti-aliased with gamma-correct blending, lightly hinted, at sub-pixel positions, kerned and shaped (ligatures, combining marks, Arabic joining,
@@ -59,7 +59,7 @@ renderer.TextHeight(font = undefined, size = 0)          // the height of a line
 renderer.TextAscent(font = undefined, size = 0)          // from the top of the line to the baseline
 ```
 
-`(x, y)` is the **upper left corner of the line of text**; `size` is the height of the letters in pixels (the em of the font; `0` or less = 14, at most 512). With a `background` brush the line box (width of the text,
+`(x, y)` is the **upper left corner of the line of text**; `size` is the height of the letters in pixels (the em of the font; `0` or less = 14 - a bitmap font: its own size -, at most 512). With a `background` brush the line box (width of the text,
 height of a line) is filled first. The glyph pixels are blended with the coverage (anti-aliasing) times the alpha of the brush, so the usual rules of `AlphaBlending` apply: with blending off the
 pixels are copied with their alpha, in a **palette** framebuffer a pixel is drawn from alpha 128 on (no anti-aliasing - text on a palette framebuffer is better set in a bitmap font).
 
@@ -72,7 +72,20 @@ A damaged font gives "no glyph" instead of an error.
 
 ## Text quality
 
-The renderer has options for TrueType text (the bitmap fonts are not affected):
+## The bitmap fonts in other sizes
+
+The console font, `"8x14"` and `"8x8"` have a `size`, too: the height of the cell in pixels; its width follows (8x14: 8/14 of the height, rounded). They are never
+smoothed. At a multiple of its own size every pixel of the font is repeated. Between the multiples plain nearest neighbour would double or drop rows wherever the count
+falls, and the bar of an `e` would be missing at one size and there at the next. So which rows and columns are doubled or dropped is fixed for each size, for all
+characters alike: a smaller size keeps the rows whose loss would take a stroke from the letters, a larger one doubles rows that make strokes longer, not thicker
+(`packages/graphics/native/fire_gfx_fontscale.h`, made by `native/tools/make-font-scale.py` from the font). Readable from about 8 pixels on. With `Renderer.Scale` (a scaled
+desktop) the text grows with everything else. The grid of `Renderer.Print` keeps its cells of 8x14 or 8x8 pixels.
+
+In `ui` an element's `FontSize` therefore works with the console font as well; an element that chooses `"8x8"` and no size keeps the 8 pixels.
+
+## Options for TrueType text
+
+The renderer has options for TrueType text (the bitmap fonts are not affected; bold text in them is drawn twice, size / 14 pixels apart):
 
 | Property | Default | What it does |
 |---|---|---|

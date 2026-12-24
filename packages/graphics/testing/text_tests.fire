@@ -439,3 +439,100 @@ class BoldTextTests {
         Testing.Assert.IsTrue(last >= 6, "96 px: the smear is 6 px or more")
     }
 }
+
+// The built-in bitmap fonts in other sizes than their own (fire_gfx_fontscale.h): the cell, that no size loses a bar of a letter, a picture.
+class BitmapScaleTests {
+    // the rows of `text` in the size `size` as strings of # and .
+    static List<string> Rows(string text, any font, defined int size) {
+        var fb = new Framebuffer(200, 60)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFF000000!int)
+        r.DrawText(0, 0, text, new SolidBrush(0xFFFFFFFF!int), undefined, font, size)
+        var rows = new List<string>()
+        for (var y = 0; y < r.TextHeight(font, size); y = y + 1) {
+            var row = ""
+            for (var x = 0; x < r.TextWidth(text, font, size); x = x + 1) { row = row + ((r.GetPixel(x, y) & 0xFFFFFF) == 0 ? "." : "#") }
+            rows.Add(row)
+        }
+        return rows
+    }
+
+    // How many different rows follow each other in the picture, with an empty one before and after it (the strokes across are still there when none is lost).
+    static defined int Steps(List<string> rows) {
+        var n = 0
+        var before = ""
+        foreach (row in rows) {
+            var now = row.IndexOf("#") < 0 ? "" : row
+            if (now != before) { n = n + 1 }
+            before = now
+        }
+        return before == "" ? n : n + 1
+    }
+
+    [Test]
+    undefined Cells() {
+        var r = new Renderer(new Framebuffer(200, 60))
+        var big = Fonts.Get("8x14")
+        var small = Fonts.Get("8x8")
+        Testing.Assert.AreEqual(14, r.TextHeight())
+        Testing.Assert.AreEqual(14, r.TextHeight(big))
+        Testing.Assert.AreEqual(8, r.TextHeight(small))
+        Testing.Assert.AreEqual(24, r.TextWidth("abc", small))
+        foreach (font in [undefined, big]) {
+            Testing.Assert.AreEqual(28, r.TextHeight(font, 28))
+            Testing.Assert.AreEqual(48, r.TextWidth("abc", font, 28))
+            Testing.Assert.AreEqual(21, r.TextWidth("abc", font, 12))
+        }
+        Testing.Assert.AreEqual(72, r.TextWidth("abc", small, 24))
+        r.Scale = 1.5
+        Testing.Assert.AreEqual(14, r.TextHeight())
+        Testing.Assert.AreEqual(8, r.TextWidth("a"))
+        Testing.Assert.AreEqual(8, r.TextHeight(small))
+    }
+
+    [Test]
+    undefined WholeSizesRepeatEveryPixel() {
+        var own = BitmapScaleTests.Rows("Rg", undefined, 14)
+        var twice = BitmapScaleTests.Rows("Rg", undefined, 28)
+        Testing.Assert.AreEqual(28, twice.Count)
+        for (var y = 0; y < 28; y = y + 1) {
+            for (var x = 0; x < 32; x = x + 1) { Testing.Assert.AreEqual(own[y / 2][x / 2], twice[y][x], x + "," + y) }
+        }
+    }
+
+    // From 10 pixels on these letters keep all their strokes across: as many changes from row to row as in the font's own size, larger ones exactly as many.
+    [Test]
+    undefined BarsStay() {
+        foreach (letter in ["e", "E", "F", "B", "H", "o"]) {
+            var own = BitmapScaleTests.Steps(BitmapScaleTests.Rows(letter, undefined, 14))
+            Testing.Assert.IsTrue(own >= 4, letter + ": " + own)
+            for (var size = 10; size <= 40; size = size + 1) {
+                var rows = BitmapScaleTests.Rows(letter, undefined, size)
+                Testing.Assert.AreEqual(size, rows.Count)
+                var steps = BitmapScaleTests.Steps(rows)
+                if (size > 14) { Testing.Assert.AreEqual(own, steps, letter + " at " + size) }
+                Testing.Assert.IsTrue(steps >= 4, letter + " at " + size + ": " + steps + " of " + own)
+            }
+        }
+    }
+
+    [Test]
+    undefined Picture() {
+        var fb = new Framebuffer(420, 330)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFFFFFFFF!int)
+        var ink = new SolidBrush(0xFF000000!int)
+        var y = 4
+        foreach (size in [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 34]) {
+            r.TextBold = size == 34
+            r.DrawText(4, y, size + " The bars stay: eEFs 0123", ink, undefined, undefined, size)
+            y = y + size + 4
+        }
+        r.TextBold = false
+        foreach (size in [6, 8, 12]) {
+            r.DrawText(4, y, size + " and the small font", ink, undefined, Fonts.Get("8x8"), size)
+            y = y + size + 4
+        }
+        TextFonts.Check(fb, "bitmap-sizes")
+    }
+}

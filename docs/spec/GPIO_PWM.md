@@ -48,9 +48,8 @@ The nearest one that is set counts:
 | the program | `Gpio.Pwm.Frequency = 200Hz` | everything else; 200 Hz at the start |
 
 Setting one of them works at once for the running pins that depend on it (from their next period); the duty stays. `undefined` takes a setting back.
-200 Hz is above what the eye sees as flicker and cheap enough for a dozen lines. The type is `float:Hz`, so a number without a unit is refused. `1kHz`
-is another dimension than `Hz` today (measured: `1kHz:Hz` gives `1Hz` and `TC053`), so people write `1000Hz`. The package does not declare `Hz` with its prefixes: a unit
-that two imports declare is an error (E3000), and `circuits`, which imports `gpio`, declares it. With `circuits` imported `2kHz` works here, too.
+200 Hz is above what the eye sees as flicker and cheap enough for a dozen lines. The type is `float:Hz`, so a number without a unit is refused. `Hz` with
+its prefixes (`2kHz`) comes from the package `units.electrical`, which `gpio` and `circuits` import: a unit that two imports declare is an error (E3000).
 
 ## 4. How it works
 

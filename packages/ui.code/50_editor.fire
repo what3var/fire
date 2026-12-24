@@ -1997,9 +1997,9 @@ namespace UI.Code {
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             this.LineH = UI.M.Max(1, this.TextHeight(root))
-            this.mono = this.FontName(root) == ""
-            this.CellW = UI.M.Max(1, root.Cw)
-            if (!this.mono) { this.CellW = UI.M.Max(1, this.TextWidth(root, "0")) }
+            // (columns are counted, not measured, in the console font when its cell is whole logical pixels wide)
+            this.CellW = UI.M.Max(1, this.TextWidth(root, "0"))
+            this.mono = this.FontName(root) == "" && this.TextWidth(root, "0000000000") == 10 * this.CellW
             var key = this.FontName(root) + "/" + this.FontPixels(root) + "/" + this.TabSize + "/" + root.Cw
             if (key != this.measuredKey) {
                 var previousKey = this.measuredKey

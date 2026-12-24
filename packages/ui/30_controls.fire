@@ -734,8 +734,8 @@ namespace UI {
             return this.TextWidth(root, this.Shown(start, count))
         }
 
-        // Is the field in the font of the renderer (monospaced, so that columns can be counted instead of measured)?
-        bool Plain(Root root) { return this.FontName(root) == "" }
+        // Is the field in the font of the renderer in its own size (monospaced, so that columns can be counted instead of measured)?
+        bool Plain(Root root) { return this.FontName(root) == "" && this.FontPixels(root) == root.Renderer.CellHeight() && this.TextWidth(root, "0000000000") == 10 * root.Cw }
 
         // How many characters, from `scroll` on, fit into the field?
         defined int Fit(Root root) {

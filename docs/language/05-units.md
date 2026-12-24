@@ -142,6 +142,21 @@ print(20dB:unitless)          // 10
 float:dB g = 2                // a plain number goes the other way: 6.020599913279624dB
 ```
 
+### The electrical units
+
+The package `units.electrical` declares `V`, `A`, `Ohm` (V/A), `F` (A\*s/V), `H` (V\*s/A), `W` (V\*A) and `Hz`, all with prefixes:
+
+```fire
+#import "units.electrical"
+
+print((12V / 4.7kOhm):mA)     // 2.5531914893617023mA
+print((5.0V * 200mA):W)       // 1W
+print(2kHz:Hz)                // 2000Hz
+```
+
+`circuits` and `gpio` import it, so a program with one of them has these units already. A unit is declared once in a program: with this package a
+declaration of `V` or `W` of your own is an error (`E3000`).
+
 ## Calculating with units
 
 - `+`, `-`, `%` and the comparisons need the **same dimension**. Different scales are converted automatically: two `int`s are converted into the **finer** unit

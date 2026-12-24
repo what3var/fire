@@ -327,7 +327,7 @@ var ui = new UI.Root(fb, win)
 var title = new UI.Label("Settings", 12, 8)
 title.FontSize = 24                       // the same font, larger
 var hint = new UI.Label("Esc closes", 12, 50)
-hint.Font = "8x8"                         // a bitmap font
+hint.Font = "8x8"                         // a bitmap font (8 pixels high unless a FontSize is set)
 ui.Add(title)
 ui.Add(hint)
 ui.Run()
