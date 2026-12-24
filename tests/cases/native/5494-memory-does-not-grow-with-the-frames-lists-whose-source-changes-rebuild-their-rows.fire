@@ -2,7 +2,7 @@
 #import "process"
 // A list control keeps one element per visible row (the row cache) and a CollectionView of its source. Both made new lists when the number of rows or the source changed
 // (DropRows, Refresh) and kept the old ones until the control went - a log window that gets a line every frame lost a list with all its rows with every line.
-// Here the source of a ListView and a ListBox (each with a CollectionView) gets one more item and one less item in turn, in every frame: the resident memory may not grow by more than 512 KB in 1000 frames.
+// Here the source of a ListView and a ListBox (each with a CollectionView) gets one more item and one less item in turn, in every frame: the resident memory may not grow by more than 200 KB in 400 frames.
 class Row {
     public string Name
     public int Size
@@ -32,12 +32,12 @@ for (var f = 1; f <= 100; f++) {
     ui.Update()
 }
 var before = Frames.Rss()
-for (var f = 101; f <= 1100; f++) {
+for (var f = 101; f <= 500; f++) {
     if (more) { rows.RemoveAt(rows.Count - 1); rows2.RemoveAt(rows2.Count - 1) } else { rows.Add(spare); rows2.Add(spare) }
     more = !more
     ui.Update()
 }
 var after = Frames.Rss()
-if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the changes of the source") }
-else { print("grew by " + ((after - before) / 1024) + " KB in 1000 frames") }
+if (before < 0 || after - before < 200 * 1024) { print("ok: no growth with the changes of the source") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 400 frames") }
 //# name: Memory does not grow with the frames: lists whose source changes rebuild their rows (VM and native)

@@ -39,6 +39,8 @@ class SparkShots {
         w.AskFirstStart = false
         // (the user's console programs write into the Output panel: no console window or terminal pops up in the tests, on any system)
         w.Runner.ConsoleWindows = false
+        // (a test does other things between two cycles: the warning about a window that did not run belongs in no picture of the Output panel)
+        Spark.Services.SparkTrace.BlockedWarning = 1000000000
         var root = w.UIRoot
         root.Theme.Font = ""
         root.Theme.FontSize = 14
