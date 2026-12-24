@@ -20,9 +20,14 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 hätte. Hardware ist meistens zu eingeschränkt. Der Gedanke ist, dass man dem Eingang einfach einen Wert (int oder float) zuweist, und der in ein Verhältnis
 übersetzt wird. Die PWM-Frequenz müsste für das gpio device oder globaler anpassbar sein."**
 
-Stand: das Konzept ist [GPIO_PWM](spec/GPIO_PWM.md), nichts gebaut. **Offen:** (1) Der Bereich eines `int`: 0 bis 255 (Empfehlung) oder 0 bis 100?
+Stand: das Konzept ist [GPIO_PWM](spec/GPIO_PWM.md), nichts gebaut. **Fragen:** (1) Der Bereich eines `int`: 0 bis 255 (Empfehlung) oder 0 bis 100?
 (2) Entscheidet bei `Value` der Typ, obwohl `1` dann 1/255 und `1.0` voll an ist? Empfehlung: ja, daneben `Duty` nur als Anteil. (3) Werte außerhalb des
-Bereichs begrenzen (Empfehlung) oder werfen? (4) 200 Hz als Anfangswert der Frequenz?
+Bereichs begrenzen (Empfehlung) oder werfen? (4) 200 Hz als Anfangswert der Frequenz (Empfehlung)?
+
+**Antwort des Besitzers, 24.12.2026** (wörtlich): **"Mache das gerne, wie du empfiehlst. Ich habe tatsächlich schon ein fire-programm mit gpio auf einem
+esp8266 laufen lassen. Das funktionierte auf anhieb :)"**
+
+Stand bei der Entscheidung: nicht gebaut.
 
 ### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
 

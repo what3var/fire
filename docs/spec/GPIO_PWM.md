@@ -1,6 +1,6 @@
 # Software PWM for the package `gpio` (concept)
 
-**Status: concept of 24 December 2026, not built.** The owner's request and the open questions are in [DECISIONS](../DECISIONS.md)
+**Status: decided on 24 December 2026, being built.** The owner's request and answers are in [DECISIONS](../DECISIONS.md)
 ("SoftPWM im Paket `gpio`"). What the package does today: [GPIO](../devices/gpio.md).
 
 ```fire
@@ -79,7 +79,7 @@ motor needs a protection of its own in any case.
 - On **Linux** the edges come late by what the system needs to wake the thread: usually some ten microseconds, under load milliseconds. LEDs, fans, heating
   and motors with a driver do not mind; a **servo** can twitch, and exact pulses are out of reach.
 - The proposed limits are 1 Hz to 1 kHz on Linux and to 5 kHz on the ESP chips; outside, an `ArgumentException`. These numbers are estimates and get
-  corrected by measuring on a real board. The GPIO backends have not been tried on hardware at all yet, so that comes first.
+  corrected by measuring on a real board. Of the GPIO backends only the one of the ESP8266 has run on a board so far.
 - At 200 Hz a step of 1/255 is 20 µs: on Linux very small values get uneven. A lower frequency makes them better.
 
 **Hardware PWM later:** the interface leaves room for it (`Pwm(..., hardware: true)`, an exception where the line has none). It would help servos. Not part of this concept.

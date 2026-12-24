@@ -35,7 +35,7 @@ button.Poll()                                              // hands every waitin
 * Errors are `Gpio.GpioException` (with a `Code`): `NotFoundException` (3: no such chip or line), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `gpio`) and `UnsupportedException` (6).
   Bad use (reading a pin that is not set up, writing an input, taking edges of an output) is code 1.
 * There is no PWM yet; the plan is [software PWM](../spec/GPIO_PWM.md).
-* Not tried on hardware yet: the Linux and ESP32 backends are written against the documented interfaces; the ESP32 file compiles against a stand-in of `driver/gpio.h`, the Linux one against the kernel headers.
+* The ESP8266 has run a program with GPIO on a board (December 2026). Not tried on hardware yet: the Linux and ESP32 backends, which are written against the documented interfaces; the ESP32 file compiles against a stand-in of `driver/gpio.h`, the Linux one against the kernel headers.
 
 ## On the PC: the simulated chip
 
@@ -56,4 +56,4 @@ Gpio.Sim.Drive(7, false)                                // someone presses the b
 print(button.WaitEdge(1s) == Gpio.Edge.Falling)         // True
 ```
 
-* **ESP8266** ([target](../targets/esp8266.md)): `"gpio"` as on the ESP32; GPIO 6-11 (flash) are refused, GPIO 16 has only the pull-down and no edges. The interrupt only stores the time of the edge. Compiles with the ESP8266_RTOS_SDK, not tried on a chip.
+* **ESP8266** ([target](../targets/esp8266.md)): `"gpio"` as on the ESP32; GPIO 6-11 (flash) are refused, GPIO 16 has only the pull-down and no edges. The interrupt only stores the time of the edge. A program with GPIO has run on a board (the owner, December 2026).
