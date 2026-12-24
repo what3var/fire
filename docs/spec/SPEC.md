@@ -1796,6 +1796,11 @@ then takes only what the type argument says (`new Box<int>()`: ints; a whole num
 section 3 and [Gradual typing](TYPES.md)). There is one class at run time for all instantiations (a `Box<int>` and a `Box<string>`
 are both a `Box`); the native backend additionally makes **specialised copies** of the methods for type arguments
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
+Inside a generic class, a generic method or an extension block a declaration of type `T` takes only a value of type `T` (since 24 December 2026): a value of
+a known other type is the error `TC001`/`TC002`/`TC003` (`public T Text() { return "x" }`), as is one of another type parameter. A number goes into a `T`
+whose conditions name only numbers (`where T is of int, is of float`: `T sum = 0`), `undefined` into every `T` without `defined`, and a value of type `any`
+is checked at run time.
+
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
 (the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
 written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word` and a class with type arguments

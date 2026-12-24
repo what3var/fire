@@ -174,6 +174,7 @@ typedef struct FcTC {
     FcList* lambdaNarrows;        /* the checks for undefined the lambda whose body comes next takes along (InferLambda, CheckBody) */
     const FcTypeRef* computedRef; /* the return type of the method marked [__Sum] being checked (NULL: none) */
     const FcTypeRef* averageRef;  /* ... of one marked [__Average] */
+    bool bodySpecialized;         /* in a typed specialization (`Put<int>(..)`, SPEC 5.8.1): the type parameters of the class are the types it names */
     FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
     FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
@@ -1519,6 +1520,25 @@ static bool LiteralObjectsFit(FcTC* t, FcExpr* e, const FcST* w, int line, const
     return true;
 }
 /* parameter: the value is an argument, and this names the parameter (TC037 in place of TC034); NULL: it is not */
+/* A number for a type parameter whose conditions name only numbers (`where T is of int, is of float`): every `T` takes it (`T sum = 0`). */
+static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg);
+static bool NumberForNumberParam(FcTC* t, const FcST* value, const FcST* target) {
+    const FcTypeParam* own = stIsNumber(value) ? WhereParamOf(t, target) : NULL;
+    int g, k;
+    if (t->averageRef != NULL && stIsNumber(value)) return true;   /* (an average is the float it was computed as: GuardValue) */
+    if (own == NULL || own->constraintGroups->count == 0) return false;
+    for (g = 0; g < own->constraintGroups->count; g++) {
+        FcList* l = ((FcTypeConstraintGroup*)own->constraintGroups->items[g])->constraints;
+        bool number = false;
+        for (k = 0; k < l->count && !number; k++) {
+            const FcTypeConstraint* tc = (const FcTypeConstraint*)l->items[k];
+            number = tc->kind == TCK_IsOf && tc->type != NULL && tc->type->arrayRank == 0
+                && (streq0(tc->type->baseName, "int") || streq0(tc->type->baseName, "float") || streq0(tc->type->baseName, "word") || streq0(tc->type->baseName, "byte"));
+        }
+        if (!number) return false;
+    }
+    return true;
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         if (value->kind == STK_Undefined)
@@ -1537,6 +1557,16 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             name ? TF(t, "'%s'", name) : "The value", what, S_(t, target), name ? name : "x"), line);
     }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
+    if (stIsDynamic(target) && target->typeParam != NULL && !t->bodySpecialized && !NumberForNumberParam(t, value, target)
+        && (!RelOpen(value) || (value->typeParam != NULL && !streq0(value->typeParam, target->typeParam) && WhereParamOf(t, value) != NULL))) {
+        const FcTypeParam* own = WhereParamOf(t, target);
+        const FcTypeParam* other = value->typeParam != NULL ? WhereParamOf(t, value) : NULL;
+        if (own != NULL) {
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': '%s' is a type parameter, it stands for any type - only a value of type '%s' fits (one of type 'any' is checked at run time)",
+                other != NULL ? other->name : S_(t, value), what, own->name, own->name, own->name), line);
+            return;
+        }
+    }
     if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) LiteralTakesTarget(t, valueExpr, target);
     CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }

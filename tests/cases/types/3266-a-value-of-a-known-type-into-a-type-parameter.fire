@@ -1,0 +1,23 @@
+// SPEC 5.8: a type parameter takes only a value of its own type: `return "x"` for a result `T` was not reported
+#import "linq"
+class Box<T> {
+    public T v
+    public T items[]
+    construct() { this.v = "x"; this.items = new T[2]; this.items[0] = 1 }
+    public T Text() { return "x" }
+    public T Nothing() { return undefined }
+    public T Same(T q) { T w = q; return w }
+    public T Other<R>(R r) { return r }
+    public T Unchecked(any a) { return a }
+    public T Prop { get { return 1.5 } }
+    public undefined Put(T q) { this.v = q }
+    public undefined Bad() { this.Put(true); T w = 'c' }
+}
+class Num<T> where T is of int, is of float {
+    public T Zero() { T z = 0; return z }
+    public T Half() { return 0.5 }
+    public T Text() { return "0" }
+}
+class extends IEnumerable<T> { public T Foo() { return "x" } }
+class G { public static T Make<T>() { return new G() } public static T Num<T>(T a) where T is of int { return 1 } }
+//# name: types: a value of a known type where a type parameter is declared
