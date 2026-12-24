@@ -14,6 +14,19 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 24.12.2026: Neues Willkommen-Fenster von spark
+
+**Wunsch des Besitzers, 24.12.2026** (wörtlich, zu einer Skizze): **"Können wir das Willkommen (Neu-/Öffnen)-Fenster so umbauen? Die Icons sind nur hingekritzelt. Das ist
+mehr ein Sketch als eine pixelperfekte vorlage. oben der graue bereich ist das hintergrund design von windows. Die letzten 3 icons links sind Neue md, neuer canvas und
+samples. Der Titel oben soll je nach tageszeit zufällig aus einem pool gewählt werden: Tagsüber: - Womit soll es losgehen? - Let's a go! - Woingenau!? - Was suchst du? -
+Schlürf...ffffrrrp. - Es ist viel zu früh! - Schon wach? Nachts: - Noch wach? - Hey, Nachteule! - Bald wird's wieder hell :) - Noch Kaffee da? - Rote oder blaue Pille? -
+\* \*Augen reib\* \* - \* \*schnaaaarrrch\* \*"** Dazu: **"Das soll dann natürlich den bisherigen Willkommen-Dialog ersetzen"** und **"Der bisherigen Dialog kann die letzten
+items nicht scrollen. Pack sie hier bitte in eine ScrollView"**
+
+Stand: umgesetzt (`tools/spark/app/Welcome.fire`, `WelcomeTests`), der bisherige Dialog ist entfernt. Selbst gewählt: der Tag geht von 6 bis 22 Uhr, dieselbe Zeile kommt nicht
+zweimal hintereinander, die Zeilen sind in alle sechs Sprachen übertragen, die Liste zeigt alle gemerkten Projektmappen und Dateien statt fünf. Das Material von Windows
+hinter dem Band ist nur im Code geprüft, nicht auf einem Windows gesehen.
+
 ### Nachtrag 24.12.2026: SoftPWM im Paket `gpio` (Konzept, Fragen offen)
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Kannst du ein konzept erstellen, wie wir da pwm rein bekommen? Es wäre schön, wenn man eine SoftPWM

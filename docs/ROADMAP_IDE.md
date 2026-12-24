@@ -1396,7 +1396,7 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   Willkommen*): ein graues Band mit "Willkommen" und drei farbigen Kacheln - neues Skript, neues Biscuit (eine `.biscuit`-Schaltung) und neues
   Projekt -, darunter *Ordner, Projekt oder Projektmappe öffnen...* und die letzten fünf Projektmappen und Dateien, unten *Beim Start zeigen*
   (`spark.welcomeDialog`) und *Ohne Code fortfahren*. `UI.Button.ContentAlign` legt Symbol und Text der Zeilen nach links. Offen: *Repository
-  klonen* (spark-fire hat noch kein `git clone`).
+  klonen* (spark-fire hat noch kein `git clone`). Seit 24.12.2026 neu nach der Skizze des Besitzers (`Welcome.fire`, [DECISIONS](DECISIONS.md)).
 * **Polnisch und Russisch**: `spark.pl.json`/`spark.ru.json` und die Texte aller zwölf Erweiterungen, im Sprachmenü, in den Optionen und auf der
   Sprachseite des Assistenten. Die Schriften: mit einer TrueType-Schrift (die des Systems, im Fenster immer) erscheinen die polnischen Zeichen und
   Kyrillisch, fehlt eine Glyphe, springt die Ersatzkette von `fire_gfx_text.h` ein (Segoe UI, Noto Sans, DejaVu Sans, ...); die eingebaute

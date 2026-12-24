@@ -202,7 +202,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   the editor and the boards, too.)
   The settings themselves: *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
 opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
-opaque; the dialogs keep acrylic, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
+opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
   *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there), and a button that runs the setup wizard again. *Compilers*: a grid with
   one row per C/C++ toolchain - the ones found with their version and path, the ones fire can download marked "not installed - download (size)", the others
   with how to get them (Linux: the package manager, e.g. `sudo apt install tcc` / `g++`) - and two columns of radio buttons: **Build** (spark's Build, Run,
@@ -247,6 +247,10 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
   mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
+  The welcome dialog (since 24.12.2026 after the user's sketch): a band on top that shows the material of the main window (Mica, acrylic; a colour of its own where there
+  is none) with a line from a pool - one for the day (6 to 22), one for the night -, on the left *New project...* and tiles with only a symbol and a tooltip
+  (script, circuit, Markdown, canvas - a new `.xmd` -, samples), on the right *Open...* and below it, in a section that scrolls, all recent solutions and files with
+  name and path (a long one is shortened in the middle, the tooltip has all of it).
   **The ☰ menu** of the small mode: **New** is a sub-menu with everything *File > New* has - *Script...* (Ctrl+N), *Markdown*, *Raster Image*, *Circuit*, *Block Model*,
   *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
   **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
@@ -630,7 +634,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   unsaved changes nothing is changed either, and the step stays for later. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing, as in the C# spark). It is the editor command `togglePreview` of `IEditor.Edit` - the hook the design view of the markup editor will use. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
-- **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
+- **Help > Samples...** (also a tile of the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 - **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
   the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the
   button to "Remove x? Press again", the second removes - one dialog at a time, so no question window) and *From file...* (`.fpk`) run `ember install` / `ember remove`; the table fills again when ember is done and

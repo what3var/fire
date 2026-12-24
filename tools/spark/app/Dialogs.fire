@@ -28,6 +28,8 @@ namespace SparkApp {
         bool closed = false
         // a window of its own (set by the dialog's constructor; Workbench.ShowDialog makes it) and the window that holds it then
         public bool OwnWindow = false
+        // that window lies on the material of the main window (spark.backdrop) instead of acrylic, for a band that shows it (the welcome dialog)
+        public bool WindowMaterial = false
         public DialogHost WindowHost
         // where that window opens (Window.StartupPosition): centred on the main window
         public StartupPosition WindowStartup = StartupPosition.ParentCenter
@@ -87,11 +89,13 @@ namespace SparkApp {
         }
 
         public undefined AddElement(UI.Element e) { this.content.Add(e) }
+        public undefined SetContentMargin(UI.Thickness margin) { this.content.Margin = take margin }
 
         // The look of the user's mockups (the assistant of the first start, the welcome dialog - the direction of spark-fire's design): `header` is a band
         // across the top - the title bar above it takes its colour and leaves the title to it (one surface) -, `footer` (undefined: none) the row of its own
-        // buttons below the content (DialogButton), the content keeps a margin of 20.
-        public undefined Restyle(UI.Border header, UI.Element footer) {
+        // buttons below the content (DialogButton), the content keeps a margin of 20. `surface`: the content and the footer lie on a surface of their own, the dialog itself
+        // has none - what is under the band is the background of the window.
+        public undefined Restyle(UI.Border header, UI.Element footer, bool surface = false) {
             this.inner.Remove(this.buttons)
             this.inner.Remove(this.content)
             this.body.Remove(this.inner)
@@ -108,13 +112,23 @@ namespace SparkApp {
             this.Caption.Visible = false
             header.Dock = UI.Dock.Top
             this.body.Add(header)
+            var lower = this.body
+            if (surface) {
+                lower = new UI.DockPanel(0, 0, -1, -1)
+                var face = new UI.Border(0, 0, -1, -1)
+                face.Thickness = 0
+                face.Background = new SolidBrush(UI.Theme.ColorOf(this.Background, 0))
+                face.SetChild(lower)
+                this.body.Add(face)
+                this.Background = undefined
+            }
             if (footer != undefined) {
                 footer.Dock = UI.Dock.Bottom
                 footer.Margin = new UI.Thickness(20, 0, 20, 20)
-                this.body.Add(footer)
+                lower.Add(footer)
             }
             this.content.Margin = new UI.Thickness(20, 18, 20, 12)
-            this.body.Add(this.content)
+            lower.Add(this.content)
         }
 
         // A big tile (the mockups): its symbol (a name of SparkApp.Icons) and text centred together, `width` x `height`, in the colours given
@@ -234,7 +248,8 @@ namespace SparkApp {
             var from = bench.UIRoot
             this.Root.Theme.Font = from.Theme.Font
             this.Root.Theme.FontSize = from.Theme.FontSize
-            UI.SparkTheme.Apply(this.Root, from.Dark, true)
+            if (d.WindowMaterial) { UI.SparkTheme.ApplyMaterial(this.Root, from.Dark, Workbench.BackdropOf(bench.BackdropChoice)) }
+            else { UI.SparkTheme.Apply(this.Root, from.Dark, true) }
             this.Root.Transparency = from.Transparency
             this.Root.Add(d)
             this.Root.OnResize = func (int rw, int rh) on this => {
@@ -1986,131 +2001,6 @@ namespace SparkApp {
             this.Apply(result)
             if (this.Run != undefined && this.Run.Running) { this.Run.Cancel() }
             if (this.Single == "") { this.Bench.FirstStartDone() }
-        }
-    }
-
-    // The welcome dialog after the user's mockup (at the start of the full mode, after the assistant of the first start): a band with "Welcome" and
-    // three big tiles - a new script, a new circuit (a .biscuit, docs/circuits) and a new project -, below the rows "Open..." and the recent
-    // solutions and files; "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice closes it first.
-    class WelcomeDialog : SparkDialog {
-        public List<UI.Button> Tiles
-        // the rows: Open..., then the recent ones (`recent` holds their paths, in the order of the rows after Open)
-        public List<UI.Button> Rows
-        public List<string> Recent
-        public UI.CheckBox ShowAtStart
-        static defined int Room = 680
-
-        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 720, 612) {
-            // (a window of its own, with the desktop's frame: DialogHost)
-            this.OwnWindow = true
-            this.Tiles = new List<UI.Button>()
-            this.Rows = new List<UI.Button>()
-            this.Recent = new List<string>()
-            var dark = bench.UIRoot.Dark
-            var band = new UI.Border(0, 0, -1, -1)
-            band.Background = new SolidBrush(UI.Theme.FromRgb(dark ? 0x332D39 : 0xE4DEE8))
-            band.Thickness = 0
-            band.Padding = new UI.Thickness(20, 16, 20, 20)
-            var head = new UI.StackPanel(0, 0, -1, -1, false, 14, 0)
-            var title = new UI.Label(I18n.Text("spark", "welcome.title"))
-            title.FontSize = 34
-            head.Add(title)
-            var row = new UI.StackPanel(0, 0, -1, -1, true, 12, 0)
-            var each = (WelcomeDialog.Room - 2 * 12) / 3
-            var texts = new List<string>([I18n.Text("spark", "welcome.newScript"), I18n.Text("spark", "welcome.newCircuit"), I18n.Text("spark", "welcome.newProject")])
-            var icons = new List<string>(["NewScript", "Circuit", "NewProject"])
-            var colours = [0x7B1FA2, 0xB70052, 0xD84315]
-            var results = ["script", "circuit", "project"]
-            for (var i = 0; i < 3; i = i + 1) {
-                var t = SparkDialog.Tile(texts[i], icons[i], each, 56, colours[i], 0xFFFFFF)
-                string r = results[i]
-                t.OnClick = func () on this => { this.Press((taking r)) }
-                row.Add(t)
-                this.Tiles.Add(t)
-            }
-            head.Add(row)
-            band.SetChild(head)
-            var foot = new UI.DockPanel(0, 0, -1, -1)
-            foot.LastChildFill = false
-            this.ShowAtStart = new UI.CheckBox(I18n.Text("spark", "welcome.showAtStart"), 0, 0, bench.Settings.Get("spark", "welcomeDialog", true))
-            this.ShowAtStart.Dock = UI.Dock.Left
-            this.ShowAtStart.VerticalAlign = UI.VAlign.Center
-            foot.Add(this.ShowAtStart)
-            var go = new DialogButton(I18n.Text("spark", "welcome.continue"), this, "cancel")
-            go.Width = -1
-            go.Height = 30
-            go.FontSize = 15
-            // (a link: no face of its own)
-            go.Background = this.Background
-            go.Pen = new Pen(UI.Theme.ColorOf(this.Background, 0), 1)
-            go.Dock = UI.Dock.Right
-            foot.Add(go)
-            // (the samples: a link beside it - the project is copied and opened, as File > Open Project does)
-            var samples = new DialogButton(I18n.Text("spark", "welcome.samples"), this, "samples")
-            samples.Width = -1
-            samples.Height = 30
-            samples.FontSize = 15
-            samples.Background = this.Background
-            samples.Pen = new Pen(UI.Theme.ColorOf(this.Background, 0), 1)
-            samples.Dock = UI.Dock.Right
-            samples.Margin = new UI.Thickness(0, 0, 8, 0)
-            foot.Add(samples)
-            this.Restyle(band, foot)
-            this.AddRow(I18n.Text("spark", "welcome.open"), "Open", "open")
-            var shown = 0
-            foreach (sln in bench.Settings.RecentSolutions) {
-                if (shown >= 5) { break }
-                this.Recent.Add(sln)
-                this.AddRow(sln, "Recent", "recent:" + shown)
-                shown = shown + 1
-            }
-            foreach (file in bench.Settings.Recent) {
-                if (shown >= 5) { break }
-                this.Recent.Add(file)
-                this.AddRow(file, "Recent", "recent:" + shown)
-                shown = shown + 1
-            }
-            if (shown == 0) { this.AddLabel(I18n.Text("spark", "welcome.noRecent"), true) }
-            this.DefaultResult = "cancel"
-        }
-
-        // A row across the dialog: its symbol and text from the left, framed.
-        undefined AddRow(string text, string icon, string result) {
-            var b = new DialogButton(text, this, result)
-            b.Width = -1
-            b.Height = 44
-            SparkDialog.SetIcon(b, icon)
-            b.IconSize = 22
-            b.FontSize = 15
-            b.ContentAlign = UI.HAlign.Start
-            b.HorizontalAlign = UI.HAlign.Fill
-            this.Rows.Add(b)
-            this.AddElement(b)
-        }
-
-        public override undefined Closed(string result) {
-            var b = this.Bench
-            b.Settings.Set("spark", "welcomeDialog", this.ShowAtStart.IsChecked)
-            if (result == "script") { b.NewScript(b) }
-            else if (result == "circuit") { b.NewDocument(".biscuit") }
-            else if (result == "project") { b.NewProject(b) }
-            else if (result == "samples") { SamplesActions.Show(b) }
-            else if (result == "open") {
-                string path = b.Answer is of string ? b.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
-                if (path != undefined) { WelcomeDialog.OpenChosen(b, path) }
-            }
-            else if (result.StartsWith("recent:")) {
-                var i = result.Substring(7).ToInt()
-                if (i >= 0 && i < this.Recent.Count) { WelcomeDialog.OpenChosen(b, this.Recent[i]) }
-            }
-        }
-
-        // What was chosen (Open..., a recent row): a solution, a project or a folder - the full mode (Explorer.Open); a file - its editor, the mode stays
-        // (the small one at a start without a file).
-        public static undefined OpenChosen(Workbench b, string path) {
-            var ext = IO.Path.GetExtension(path).ToLower()
-            if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(path)) { b.Explorer.Open(path) }
-            else { b.OpenPath(path) }
         }
     }
 }
