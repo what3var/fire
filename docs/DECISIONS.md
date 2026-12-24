@@ -36,6 +36,13 @@ aufrufer gehört."**
 
 Stand: in Arbeit. Gehört das Objekt jemand anderem, gibt es `false` und nichts geschieht; `delete x` bleibt, wie es ist.
 
+**Wer der Aufrufer ist, Besitzer, 24.12.2026** (wörtlich): **"Wenn ich in einer instanzmethode bin, ist der aufrufer in jedem Fall sowohl der lokale Scope, als auch die
+Objektinstanz. Das sollte vielleicht nochmal klar gesagt sein. Danach sollen sich auch try take und co richten"** Und: **""is from this" fragt natürlich nur die instanz ab,
+nicht den lokalen scope."**
+
+Stand: `try take x` und `try x.TakeTo` halten sich schon daran (SPEC 2.2), bis auf einen Fehler im nativen Code: in einem Lambda mit `on this` zählte die Instanz nicht
+(VM: ja). Wird mit `try delete` behoben.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
