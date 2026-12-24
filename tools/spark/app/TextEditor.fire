@@ -54,7 +54,7 @@ namespace SparkApp {
 
         // The rows spark adds to the right click of a text (after Undo ... Select All of the code editor; a right click outside the selection puts the
         // caret there first): in a code file Go to Definition, Find All References, Rename, Refactor (Move to Namespace, Split into Class Files),
-        // Toggle Comment, Toggle Breakpoint, the markup of a code-behind; in every text Find in Files - each with the key of its command in the menus.
+        // Toggle Comment, Toggle Breakpoint, Run to Cursor, the markup of a code-behind; in every text Find in Files - each with the key of its command in the menus.
         public undefined AddMenuRows(UI.MenuItem holder) {
             var editable = !this.Code.ReadOnly
             if (this.isScript) {
@@ -71,7 +71,10 @@ namespace SparkApp {
                 holder.Add(SparkApp.TextEditor.Row("menu.edit.formatDocument", "Shift+Alt+F", undefined, this.CanEdit("formatDocument"), func () on this => { this.FormatCode(false) }))
                 holder.Add(SparkApp.TextEditor.Row("menu.edit.formatSelection", "Ctrl+Shift+Alt+F", undefined, this.CanEdit("formatSelection"), func () on this => { this.FormatCode(true) }))
                 // (the breakpoints belong to files: a document without one has none)
-                if (this.Document.Path != "") { holder.Add(SparkApp.TextEditor.Row("menu.run.breakpoint", "F9", SparkApp.Icons.Breakpoint(), true, func () on this => { this.ToggleBreakpoint() })) }
+                if (this.Document.Path != "") {
+                    holder.Add(SparkApp.TextEditor.Row("menu.run.breakpoint", "F9", SparkApp.Icons.Breakpoint(), true, func () on this => { this.ToggleBreakpoint() }))
+                    holder.Add(SparkApp.TextEditor.Row("menu.run.runToCursor", "Ctrl+F10", undefined, this.CanRunToCursor, func () on this => { this.RunToCursor() }))
+                }
                 var markup = SparkApp.TextEditor.MarkupOf(this.Document.Path)
                 if (markup != "") {
                     holder.Add(UI.MenuItem.Separator())
@@ -108,6 +111,22 @@ namespace SparkApp {
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
                 h.Bench.ToggleBreakpoint(h.Bench)
+            }
+        }
+
+        // Ctrl+F10 from the right click: the program runs to the caret's line.
+        public undefined RunToCursor() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.RunToCursor(h.Bench)
+            }
+        }
+
+        bool CanRunToCursor {
+            get {
+                if (!(this.Host is of EditorHost)) { return false }
+                EditorHost h = this.Host!EditorHost
+                return h.Bench.menuRunToCursor.Enabled
             }
         }
 

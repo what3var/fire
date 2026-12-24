@@ -166,8 +166,10 @@ static FcList* pgCompileGitignore(FcCtx* c, const char* pattern, bool anchored) 
 static bool pjIsDirectory(const char* path) { struct stat st; return stat(path, &st) == 0 && S_ISDIR(st.st_mode); }
 /* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory) */
 static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folders) {
-    DIR* d = opendir(dir);
+    DIR* d;
     struct dirent* e;
+    fcSeen(c, dir);
+    d = opendir(dir);
     if (!d) return;
     while ((e = readdir(d)) != NULL) {
         const char* full;

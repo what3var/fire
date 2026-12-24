@@ -522,6 +522,7 @@ Libraries come as **packages**, which the package manager **ember** installs (**
 | `Shift+F5` | Stop (also cancels a running build). |
 | `F9` | Toggle a breakpoint on the current line (or click in the margin next to the line number). |
 | `F10` | Step over. |
+| `Ctrl+F10` | Run to the line of the cursor (starts the program when none runs). |
 | `F11` | Step into. |
 | `Shift+F11` | Step out. |
 

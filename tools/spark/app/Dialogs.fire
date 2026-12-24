@@ -435,6 +435,58 @@ namespace SparkApp {
         }
     }
 
+    // Properties of the solution (Solution Explorer): the name, the file (to read and to copy) and the start project - a choice of the programs of the
+    // solution. OK writes what changed into the solution file (its comments and its order stay).
+    class SolutionDialog : SparkDialog {
+        public UI.TextBox NameBox
+        public UI.TextBox File
+        public UI.ComboBox Startup
+        public UI.Label Problem
+        // the projects of the rows of `Startup`
+        public List<string> Programs
+        string name = ""
+        string start = ""
+
+        construct(Workbench bench, Spark.Services.SolutionPlan plan) : base(bench, I18n.Text("spark", "solution.title"), 560, 300) {
+            this.name = plan.SolutionName == undefined ? "" : plan.SolutionName
+            this.start = plan.Startup == undefined ? "" : plan.Startup
+            this.AddLabel(I18n.Text("spark", "dialog.name"))
+            this.NameBox = new UI.TextBox(this.name, 0, 0, -1, 28)
+            this.AddElement(this.NameBox)
+            this.AddLabel(I18n.Text("spark", "solution.file"))
+            this.File = new UI.TextBox(plan.SolutionPath, 0, 0, -1, 28)
+            this.File.ReadOnly = true
+            this.File.ToolTip = plan.SolutionPath
+            this.AddElement(this.File)
+            this.AddLabel(I18n.Text("spark", "solution.startup"))
+            this.Programs = new List<string>()
+            this.Startup = new UI.ComboBox(0, 0, -1, 28)
+            this.Startup.ToolTip = I18n.Text("spark", "solution.startup.tip")
+            foreach (p in plan.Projects) {
+                // (a library does not start; the one that is written stays a choice)
+                if (p.Name != this.start && (p.IsLibrary || !p.InSolution)) { continue }
+                this.Programs.Add(p.Name)
+                this.Startup.Add(p.Name)
+            }
+            this.Startup.SelectedIndex = this.Programs.IndexOf(this.start)
+            this.Startup.Enabled = this.Programs.Count > 0
+            this.AddElement(this.Startup)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override bool Accept(string result) {
+            var name = this.NameBox.Text.Trim()
+            var i = this.Startup.SelectedIndex
+            var start = i >= 0 && i < this.Programs.Count ? this.Programs[i] : this.start
+            var why = name == "" ? I18n.Text("spark", "explorer.nameEmpty") : ""
+            if (why == "") { why = this.Bench.Explorer.ChangeSolution(name == this.name ? undefined : name, start == this.start ? undefined : start) }
+            this.Problem.Text = why
+            return why == ""
+        }
+    }
+
     // A question with Yes / No (delete a file).
     class ConfirmDialog : SparkDialog {
         public string Purpose = ""
@@ -744,9 +796,13 @@ namespace SparkApp {
             return IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark")
         }
 
-        construct(Workbench bench, string scope, string target, string project, bool solution = true) : base(bench, I18n.Text("spark", scope == "code" ? "dialog.newFile" : "dialog.newProject"), scope == "code" ? 600 : 860, scope == "code" ? 440 : 500) {
+        // the folder a project added to the open solution goes into (undefined: the solution's own) - the folder of the solution that was selected
+        string into = undefined
+
+        construct(Workbench bench, string scope, string target, string project, bool solution = true, string into = undefined) : base(bench, I18n.Text("spark", scope == "code" ? "dialog.newFile" : "dialog.newProject"), scope == "code" ? 600 : 860, scope == "code" ? 440 : 500) {
             this.scope = scope
             this.target = target
+            this.into = into
             this.project = project
             this.Ids = new List<string>()
             this.names = new List<string>()
@@ -903,7 +959,8 @@ namespace SparkApp {
             this.Follow()
         }
 
-        // The folder follows the name (while the user has not written one; a project added to the open solution goes into the solution's folder) and the
+        // The folder follows the name (while the user has not written one; a project added to the open solution goes into the solution's
+        // folder or the folder of it that was selected) and the
         // line below it names the files that are made.
         public undefined Follow() {
             if (this.Folder == undefined) { return }
@@ -912,7 +969,7 @@ namespace SparkApp {
             var plan = this.Bench.Explorer.Plan
             this.syncing = true
             if (kind == "add" && plan != undefined && plan.SolutionPath != undefined) {
-                this.Folder.Text = IO.Path.GetDirectoryName(plan.SolutionPath)
+                this.Folder.Text = this.into != undefined ? this.into : IO.Path.GetDirectoryName(plan.SolutionPath)
                 this.Folder.ReadOnly = true
             } else {
                 var was = this.Folder.ReadOnly

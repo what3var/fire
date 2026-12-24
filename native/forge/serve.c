@@ -128,6 +128,9 @@ typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; 
 
 #define SV_REMEMBERED 4
 
+/* an analysis that was made: of what (`key`: the texts, the project - svTakeJobIn), its `items` JSON, what it read from the disk */
+typedef struct SvRemembered { uint64_t key; char* items; SvSeen seen; } SvRemembered;
+
 typedef struct SvDoc {
     char* path;
     char* project;      /* NULL: alone */
@@ -147,8 +150,7 @@ typedef struct SvDoc {
     int64_t deliveredSeq;   /* the request whose result was sent last */
     int64_t due;
     int64_t touched;
-    uint64_t rememberedKey[SV_REMEMBERED];
-    char* rememberedItems[SV_REMEMBERED];   /* the `items` JSON of the last analyses (newest first): a tab again, an undo back to a checked text */
+    SvRemembered remembered[SV_REMEMBERED];   /* the last analyses (newest first): a tab again, an undo back to a checked text */
 } SvDoc;
 
 typedef struct SvMsg { struct SvMsg* next; char* line; int64_t id; bool cancelled; bool eof; } SvMsg;
@@ -175,6 +177,8 @@ typedef struct SvServer {
     SvCond checkDone;    /* `shutdown` waits on it for the checks still to answer */
     struct SvCheck* cHead; struct SvCheck* cTail; struct SvCheck* cRunning;
     int checksBusy;      /* queued or running */
+    struct SvAsk* aHead; struct SvAsk* aTail;   /* `diagnose`: for the analysis thread */
+    int asksBusy;        /* queued or running */
     bool forgetW, forgetC;   /* `invalidate`: the imports each thread forgets before its next analysis */
     int64_t refreshed;   /* when the files of the projects were last compared with the disk (svRefreshProjects) */
     struct SvGen* gens;  /* the scripts made of the generators' sources of the projects (svJobGenerate; under the lock) */
@@ -340,6 +344,13 @@ static int64_t svFileStamp(const char* path) {
     return pjMtimeTicks(&st) * 31 + (int64_t)st.st_size;
 }
 
+/* (serve_diag.c SvSeen) the time and size of a file or a folder (-1: there is none) */
+static int64_t svSeenStamp(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return pjMtimeTicks(&st) * 31 + (int64_t)st.st_size;
+}
+
 /* ---- the analysis thread ---- */
 static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
     int i;
@@ -401,6 +412,7 @@ typedef struct SvJob {
     SvText** libTexts; int nlibTexts;
     FcCtx* c;
     uint64_t key;
+    SvSeen seen;                 /* what the analysis read (svRunJob) */
 } SvJob;
 
 /* the codes of settings.noWarn in a context (NULL: none); `key`: they are part of what an analysis is remembered by */
@@ -431,6 +443,13 @@ static char** svDupStrs(char** from, int n) {
     for (i = 0; i < n; i++) r[i] = svDup(from[i]);
     return r;
 }
+/* a text into a key (NULL is another one than "") */
+static uint64_t svKeyText(uint64_t key, const char* s) {
+    if (!s) return key * 1099511628211ULL ^ 0x9E37;
+    for (; *s; s++) key = (key ^ (uint8_t)*s) * 1099511628211ULL;
+    return (key ^ 0x1F) * 1099511628211ULL;
+}
+
 /* the snapshot of an analysis, under the lock; `p`: its project, `snap`: the open documents (NULL: as they are now) */
 static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot* snap) {
     SvJob* j = (SvJob*)calloc(1, sizeof *j);
@@ -443,6 +462,7 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
     j->path = svDup(d->path);
     j->base = svDup(d->base);
     j->text = svTextRef(d->text);
+    key = svKeyText(svKeyText(key, d->path), d->base);
     if (p) {
         j->strict = p->strict;
         j->ownImport = svDup(p->ownImport);
@@ -451,9 +471,9 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         j->otherPaths = (char**)calloc((size_t)p->nfiles + 1, sizeof(char*));
         j->otherScript = (bool*)calloc((size_t)p->nfiles + 1, sizeof(bool));
         j->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
-        for (i = 0; i < p->npackages; i++) j->packages[j->npackages++] = svDup(p->packages[i]);
+        for (i = 0; i < p->npackages; i++) { j->packages[j->npackages++] = svDup(p->packages[i]); key = svKeyText(key, p->packages[i]); }
         j->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
-        for (i = 0; i < p->ndefines; i++) { j->defines[j->ndefines++] = svDup(p->defines[i]); key = (key * 1099511628211ULL) ^ svHash((const uint16_t*)p->defines[i], (int)(strlen(p->defines[i]) / 2)) ^ (uint64_t)strlen(p->defines[i]); }
+        for (i = 0; i < p->ndefines; i++) { j->defines[j->ndefines++] = svDup(p->defines[i]); key = svKeyText(key, p->defines[i]); }
         j->noWarn = svCodeList(j->c, p->noWarn, p->nnoWarn, &key);
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
@@ -463,7 +483,7 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
             j->others[j->nothers] = svTextRef(t);
             j->otherPaths[j->nothers] = svDup(p->files[i].path);
             j->nothers++;
-            key = (key * 1099511628211ULL) ^ t->hash ^ svHash((const uint16_t*)p->files[i].path, (int)(strlen(p->files[i].path) / 2));
+            key = svKeyText((key * 1099511628211ULL) ^ t->hash, p->files[i].path) + (j->otherScript[j->nothers - 1] ? 1 : 0);
         }
         j->nlibs = p->nlibs;
         j->libs = (SvLib*)fcAlloc(j->c, sizeof(SvLib) * (size_t)(p->nlibs + 1));
@@ -475,13 +495,14 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
             SvPLib* pl = &p->libs[i];
             SvLib* l = &j->libs[i];
             l->names = fcListNew(j->c);
-            for (k = 0; k < pl->nnames; k++) fcListAdd(j->c, l->names, (void*)fcStr(j->c, pl->names[k]));
+            for (k = 0; k < pl->nnames; k++) { fcListAdd(j->c, l->names, (void*)fcStr(j->c, pl->names[k])); key = svKeyText(key, pl->names[k]); }
             l->import = fcStr(j->c, pl->import);
             l->name = fcStr(j->c, pl->name);
             l->ns = fcStr(j->c, pl->ns);
             l->requires = fcListNew(j->c);
-            for (k = 0; k < pl->nrequires; k++) fcListAdd(j->c, l->requires, (void*)fcStr(j->c, pl->requires[k]));
+            for (k = 0; k < pl->nrequires; k++) { fcListAdd(j->c, l->requires, (void*)fcStr(j->c, pl->requires[k])); key = svKeyText(key, pl->requires[k]); }
             l->projectFile = fcStr(j->c, pl->projectFile);
+            key = svKeyText(svKeyText(svKeyText(svKeyText(key, pl->import), pl->name), pl->ns), pl->projectFile);
             l->noWarn = svCodeList(j->c, pl->noWarn, pl->nnoWarn, &key);
             l->nfiles = pl->nfiles;
             l->files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(pl->nfiles + 1));
@@ -493,11 +514,11 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
                 l->files[k].path = fcStr(j->c, pl->files[k].path);
                 l->files[k].text = t->p;
                 l->files[k].len = t->len;
-                key = (key * 1099511628211ULL) ^ t->hash;
+                key = svKeyText((key * 1099511628211ULL) ^ t->hash, pl->files[k].path) + (j->libScript[j->nlibTexts - 1] ? 1 : 0);
             }
         }
-        key ^= (uint64_t)p->stamp * 0xC2B2AE3D27D4EB4FULL;
-        key ^= p->strict ? 0x5555 : 0;
+        key = svKeyText(svKeyText(key, p->ownImport), p->projectFile);
+        key = key * 1099511628211ULL ^ (p->strict ? 0x5555 : 0xAAAA);
     }
     j->key = key;
     return j;
@@ -514,6 +535,7 @@ static void svFreeJob(SvJob* j) {
     free(j->others); free(j->otherPaths); free(j->libTexts); free(j->otherScript); free(j->libScript); free(j->libPaths); free(j->packages);
     free(j->path); free(j->base); free(j->ownImport); free(j->projectFile);
     svFreeCtx(j->c);
+    svSeenFree(&j->seen);
     free(j);
 }
 
@@ -563,6 +585,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    in.seen = &j->seen;
     saved = lang->tmp;   /* (the main thread's of the request, kept) */
     lang->tmp = svNewCtx();
     diags = svAnalyzeInProject(j->c, lang, S->preludePath, S->storeRoot, &in);
@@ -579,31 +602,70 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
 #define svGiveBack() ((void)0)
 #endif
 
+/* The `items` of an analysis of these texts that was made already (NULL: none): the same key, and what it read from the disk is as it was (under the lock). */
+static char* svRecall(SvServer* S, SvDoc* d, const SvJob* j) {
+    int i;
+    for (i = 0; d && i < SV_REMEMBERED; i++)
+        if (d->remembered[i].items && d->remembered[i].key == j->key && svSeenSame(&d->remembered[i].seen)) { S->remembered++; return svDup(d->remembered[i].items); }
+    return NULL;
+}
+static void svRememberedFree(SvRemembered* r) { free(r->items); r->items = NULL; svSeenFree(&r->seen); }
+/* (under the lock) the analysis of `j` is the newest one of `d`; it takes what `j` has seen */
+static void svRemember(SvDoc* d, SvJob* j, const char* items) {
+    int k;
+    svRememberedFree(&d->remembered[SV_REMEMBERED - 1]);
+    for (k = SV_REMEMBERED - 1; k > 0; k--) d->remembered[k] = d->remembered[k - 1];
+    d->remembered[0].key = j->key;
+    d->remembered[0].items = svDup(items);
+    d->remembered[0].seen = j->seen;
+    memset(&j->seen, 0, sizeof j->seen);
+}
+
+/* `diagnose` of texts that no remembered analysis has: the snapshot of the request, for the analysis thread */
+typedef struct SvAsk { struct SvAsk* next; int64_t id; SvJob* job; bool cancelled; } SvAsk;
+static void svReplyDiagnose(SvServer* S, int64_t id, int version, const char* items) {
+    FcBuf b = {0};
+    fcBufFmt(&b, "{\"version\":%d,\"items\":%s}", version, items);
+    svReply(S, id, b.p);
+    fcBufFree(&b);
+}
+
 SV_THREAD_FN(svAnalysisThread) {
     SvServer* S = (SvServer*)arg;
     svLock(&S->mu);
     while (!S->stopping) {
         int64_t now = svNowMs(), wait = -1;
         SvDoc* best = NULL;
+        SvAsk* ask = S->aHead;
         int i;
-        for (i = 0; i < S->ndocs; i++) {
+        for (i = 0; i < S->ndocs && !ask; i++) {
             SvDoc* d = S->docs[i];
             if (!d->pending || d->fxml) continue;
             if (d->due <= now) { if (!best || d->touched > best->touched) best = d; }
             else if (wait < 0 || d->due - now < wait) wait = d->due - now;
         }
-        if (!best) { svCondWait(&S->workCond, &S->mu, (long)wait); continue; }
+        if (!best && !ask) { svCondWait(&S->workCond, &S->mu, (long)wait); continue; }
         if (S->forgetW) { S->forgetW = false; svForgetImports(&S->wlang); }
         {
-            SvJob* j = svTakeJob(S, best);
+            SvJob* j;
+            SvDoc* d;
             int64_t started = svNowMs();
             char* items;
             bool fromMemory;
-            best->pending = false;
-            fromMemory = false;
-            items = NULL;
-            for (i = 0; i < SV_REMEMBERED && !fromMemory; i++) {
-                if (best->rememberedItems[i] && best->rememberedKey[i] == j->key) { items = svDup(best->rememberedItems[i]); fromMemory = true; S->remembered++; }
+            if (ask) {   /* (a request first: somebody waits for it) */
+                S->aHead = ask->next;
+                if (!S->aHead) S->aTail = NULL;
+                j = ask->job;
+                d = svFindDoc(S, j->path);
+            } else {
+                j = svTakeJob(S, best);
+                d = best;
+                best->pending = false;
+            }
+            if (ask && ask->cancelled) { items = NULL; fromMemory = true; }
+            else {
+                items = svRecall(S, d, j);
+                fromMemory = items != NULL;
             }
             if (!fromMemory) {
                 svUnlock(&S->mu);
@@ -611,26 +673,27 @@ SV_THREAD_FN(svAnalysisThread) {
                 svLock(&S->mu);
                 S->analyses++;
             }
-            /* the document may be closed meanwhile; a result older than the one sent is dropped */
-            for (i = 0; i < S->ndocs; i++) if (S->docs[i] == j->doc) break;
-            if (i < S->ndocs) {
-                SvDoc* d = j->doc;
-                if (!fromMemory) {
-                    int k;
-                    free(d->rememberedItems[SV_REMEMBERED - 1]);
-                    for (k = SV_REMEMBERED - 1; k > 0; k--) { d->rememberedItems[k] = d->rememberedItems[k - 1]; d->rememberedKey[k] = d->rememberedKey[k - 1]; }
-                    d->rememberedItems[0] = svDup(items);
-                    d->rememberedKey[0] = j->key;
-                }
-                if (j->seq > d->deliveredSeq) {
-                    FcBuf b = {0};
-                    d->deliveredSeq = j->seq;
-                    fcBufStr(&b, "{\"method\":\"diagnostics\",\"params\":{\"path\":");
-                    svJsonEsc(&b, d->path);
-                    fcBufFmt(&b, ",\"version\":%d,\"stale\":%s,\"ms\":%d,\"items\":%s}}", j->version, j->seq < d->seq ? "true" : "false", (int)(svNowMs() - started), items);
-                    svSend(S, &b);
-                    fcBufFree(&b);
-                }
+            /* the document may be closed meanwhile (and another one opened with its path); a result older than the one sent is dropped */
+            if (ask) d = svFindDoc(S, j->path);
+            else {
+                for (i = 0; i < S->ndocs; i++) if (S->docs[i] == j->doc) break;
+                d = i < S->ndocs ? j->doc : NULL;
+            }
+            if (d && !fromMemory) svRemember(d, j, items);
+            if (ask) {
+                if (items) svReplyDiagnose(S, ask->id, j->version, items);
+                else svReplyError(S, ask->id, "cancelled", "cancelled");
+                free(ask);
+                S->asksBusy--;
+                svCondSignal(&S->checkDone);
+            } else if (d && j->seq > d->deliveredSeq) {
+                FcBuf b = {0};
+                d->deliveredSeq = j->seq;
+                fcBufStr(&b, "{\"method\":\"diagnostics\",\"params\":{\"path\":");
+                svJsonEsc(&b, d->path);
+                fcBufFmt(&b, ",\"version\":%d,\"stale\":%s,\"ms\":%d,\"items\":%s}}", j->version, j->seq < d->seq ? "true" : "false", fromMemory ? 0 : (int)(svNowMs() - started), items);
+                svSend(S, &b);
+                fcBufFree(&b);
             }
             free(items);
             svFreeJob(j);
@@ -777,7 +840,7 @@ static void svDocFree(SvServer* S, SvDoc* d) {
     if (d->index) svIndexFree(&S->lang, d->index);
     svTextUnref(d->text);
     svFreeFiles(d->includes, d->nincludes);
-    { int k; for (k = 0; k < SV_REMEMBERED; k++) free(d->rememberedItems[k]); }
+    { int k; for (k = 0; k < SV_REMEMBERED; k++) svRememberedFree(&d->remembered[k]); }
     free(d->path); free(d->project); free(d->base);
     free(d);
 }
@@ -1940,10 +2003,12 @@ static void svQueueCheck(SvServer* S, int64_t id, FcJson* params, FcCtx* mc) {
     svCondSignal(&S->checkCond);
     svUnlock(&S->mu);
 }
-/* `cancel` of a queued or running check (under the lock) */
+/* `cancel` of a queued or running check, or of a `diagnose` that waits for the analysis thread (under the lock) */
 static void svCancelCheck(SvServer* S, int64_t id) {
     SvCheck* k;
+    SvAsk* a;
     if (id < 0) return;
+    for (a = S->aHead; a; a = a->next) if (a->id == id) a->cancelled = true;
     for (k = S->cHead; k; k = k->next) if (k->id == id) k->cancelled = true;
     if (S->cRunning && S->cRunning->id == id) S->cRunning->cancelled = true;
 }
@@ -2007,8 +2072,8 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufFree(&b);
         } else if (strcmp(method, "shutdown") == 0) {
             S->shutdown = true;
-            svLock(&S->mu);   /* (after the checks of earlier requests: every request before `shutdown` is answered before it) */
-            while (S->checksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);
+            svLock(&S->mu);   /* (after the checks and analyses of earlier requests: every request before `shutdown` is answered before it) */
+            while (S->checksBusy > 0 || S->asksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);
             svUnlock(&S->mu);
             svReply(S, id, "null");
         } else if (strcmp(method, "exit") == 0) {
@@ -2155,26 +2220,31 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svRescheduleProject(S, key);
             svUnlock(&S->mu);
         } else if (strcmp(method, "diagnose") == 0) {
+            /* (of texts an analysis was made of already: at once; else the analysis thread makes it, of the texts as they are now - an edit before the
+             * request counts, one after it does not -, and the requests after this one do not wait for it) */
             SvDoc* d;
             SvJob* j;
             char* items;
-            FcBuf b = {0};
-            int version;
+            if (id < 0) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
             svLock(&S->mu);
             d = svFindDoc(S, path);
             if (!d) { svUnlock(&S->mu); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
-            version = d->version;
-            {
-                j = svTakeJob(S, d);   /* (a scheduled analysis stays scheduled) */
+            j = svTakeJob(S, d);   /* (a scheduled analysis stays scheduled) */
+            items = svRecall(S, d, j);
+            if (items) {
+                svReplyDiagnose(S, id, j->version, items);
+                free(items);
+                svFreeJob(j);
+            } else {
+                SvAsk* ask = (SvAsk*)calloc(1, sizeof *ask);
+                if (!ask) fbOutOfMemory();
+                ask->id = id;
+                ask->job = j;
+                if (S->aTail) S->aTail->next = ask; else S->aHead = ask;
+                S->aTail = ask;
+                S->asksBusy++;
+                svCondSignal(&S->workCond);
             }
-            svUnlock(&S->mu);
-            items = svRunJob(S, &S->lang, j);
-            fcBufFmt(&b, "{\"version\":%d,\"items\":%s}", version, items);
-            svReply(S, id, b.p);
-            fcBufFree(&b);
-            free(items);
-            svLock(&S->mu);
-            svFreeJob(j);
             svUnlock(&S->mu);
 #ifdef SV_HAVE_MARKUP
         } else if (strcmp(method, "markupCompletion") == 0 && params && svJStr(params, "text") && !svFindDoc(S, path)) {
@@ -2335,6 +2405,7 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
         if (!go) break;
     }
     svLock(&S->mu);
+    while (S->asksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);   /* (the end of stdin without `shutdown`: a `diagnose` before it is answered) */
     S->stopping = true;
     svCondSignal(&S->workCond);
     svCondSignal(&S->checkCond);

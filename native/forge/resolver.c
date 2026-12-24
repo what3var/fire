@@ -541,6 +541,7 @@ typedef struct FcResolver {
     FcDict refs;                 /* Expr* -> FcResolvedRef* */
     FcDict classes;              /* name -> ClassDecl* */
     FcDict interfaces;           /* name -> InterfaceDecl* */
+    FcDict* readonlyFields;      /* the names of the readonly instance fields of the classes (IsReadonlyEverywhere); NULL: not made yet */
     FcDict externs;              /* name -> ExternDecl* */
     FcDict enums;                /* name -> FcDict* (member -> int64*) */
     FcDict enumTypes;            /* name -> name */
@@ -3004,6 +3005,18 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
 static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
     bool any = false;
     int i;
+    /* (every assignment to a member asks: nearly no name is one of a readonly field, and only for those the classes are looked through) */
+    if (!r->readonlyFields) {
+        r->readonlyFields = fcDictNew(R_, FC_KEY_STR);
+        FC_DICT_EACH(&r->classes, e) {
+            FcClassDecl* cd = (FcClassDecl*)e->value;
+            for (i = 0; i < cd->members->count; i++) {
+                FcFieldDecl* f = (FcFieldDecl*)cd->members->items[i];
+                if (f->h.kind == SK_FieldDecl && f->isReadonly && !f->isStatic) fcSetAdd(r->readonlyFields, f->name);
+            }
+        }
+    }
+    if (!fcDictHas(r->readonlyFields, fieldName)) return false;
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
         for (i = 0; i < cd->members->count; i++) {

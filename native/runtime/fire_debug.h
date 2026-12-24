@@ -913,6 +913,16 @@ static DbgBp* dbgBreakpointAt(int32_t src, int32_t line) {
     for (i = 0; i < bps->n; i++) if (bps->bps[i].src == src && bps->bps[i].line == line) return &bps->bps[i];
     return NULL;
 }
+/* The next line with code from `line` on in the source (a breakpoint with `near`: "run to cursor" on a comment or an empty line); none after it: `line`. */
+static int32_t dbgLineWithCode(int32_t src, int32_t line) {
+    int32_t best = 0, i;
+    if (!g_dbgProg) return line;
+    for (i = 0; i < g_dbgProg->nlines; i++) {
+        int32_t l = g_dbgProg->lines[2 * i + 1];
+        if (g_dbgProg->lines[2 * i] == src && l >= line && (best == 0 || l < best)) best = l;
+    }
+    return best ? best : line;
+}
 /* (below) The thread reached the breakpoint `bp` (its frames are the agent's): whether it stops - its condition, its hit count; a tracepoint logs. */
 static int dbgBreakpointHit(DbgThread* t, DbgBp* bp);
 #define DBG_BP_PLAIN(bp) (!(bp)->cond && !(bp)->log && (bp)->hitOp == DBG_HIT_NONE)
@@ -2321,7 +2331,7 @@ static void dbgCommand(const char* json) {
 #endif
     dbgLock(&g_dbgM);
     if (strcmp(cmd, "breakpoints") == 0) {
-        /* [[source, line], ...]; additive: [source, line, {"condition", "hitCount", "hitOp", "log"}] */
+        /* [[source, line], ...]; additive: [source, line, {"condition", "hitCount", "hitOp", "log", "near"}] */
         const char* p = dbgFind(json, "breakpoints");
         DbgBps* bps = (DbgBps*)calloc(1, sizeof(DbgBps));
         int32_t cap = 16, i, k;
@@ -2356,6 +2366,7 @@ static void dbgCommand(const char* json) {
                         if (tcap > 2048) tcap = 2048;
                         if (dbgStr(p, "condition", text, (size_t)tcap) && text[0]) bp->cond = dbgStrDup(text);
                         if (dbgStr(p, "log", text, (size_t)tcap) && text[0]) bp->log = dbgStrDup(text);
+                        if (dbgBool(p, "near", 0)) bp->line = dbgLineWithCode(bp->src, bp->line);
                         bp->hitN = dbgInt(p, "hitCount", 0);
                         if (bp->hitN > 0) {
                             if (!dbgStr(p, "hitOp", op, sizeof op)) op[0] = 0;

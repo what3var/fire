@@ -28,6 +28,11 @@ Fehler, ein Code ohne Warnung meldet `E2025`.
 **Umgesetzt** (24.12.2026), (4): `forge format`, die Anfrage `format` von `forge serve` und *Edit > Format Document* / *Format Selection* in spark ([Formatting code](tools/formatter.md)). Die Dateien des
 Repositorys sind nicht umformatiert.
 
+**Umgesetzt (5), 24.12.2026:** *Run > Run to Cursor*, Strg+F10, auch im Kontextmenü des Code-Editors ([spark](tools/spark.md#run-to-cursor)); das Debug-Protokoll hat dafür
+die Option `near`. **Kleinigkeiten in spark:** eine gelöschte Solution wird geschlossen; `diagnose` fragt die gemerkten Analysen ab; die Überschrift des Panels Laufzeit
+bricht um; der Text der Willkommensseite; "..." an jedem Eintrag des Explorer-Menüs, der erst fragt; *Eigenschaften* der Solution; *Neues Projekt* auf einem Ordner der Solution
+schlägt ihn vor; die Kopien für `--overlay` gehen mit dem Ende des Builds.
+
 **Besitzer, 24.12.2026** (wörtlich): **"Soweit ich mich erinnere, sind aus http.pages die fxml-pages noch offen. Kannst du die auch noch parallel einreihen? Wichtig ist
 nur, dass wir nur testen, was wirklich getestet werden muss. Die komplette suite dauert für viele kleinigkeiten unverhältnismäßig lang. Nachdem die Sprachänderungen aus
 den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll testen."**
@@ -764,7 +769,7 @@ waren, sind behoben. Je Bereich (C#-Prüfungen → fire-Tests; gebaut; gefundene
 
 Zum Absprechen bleiben: die Kopien für `--overlay` werden vor dem nächsten Build und beim Schließen gelöscht (im C#-spark gleich nach dem
 Build); eine gelöschte Solution bleibt mit ihrer Meldung im Explorer stehen (im C#-spark wurde sie geschlossen); `KillTree` über `/proc`
-gibt es nur unter Linux.
+gibt es nur unter Linux. (Seit 24.12.2026: die Kopien werden gelöscht, sobald der Build endet, die gelöschte Solution wird geschlossen.)
 
 **Umgesetzt (Hintergrundprüfung von spark, Bereich 3, 23.12.2026):** `BackgroundCheckTests` (66 Prüfungen; das Entprellen, 4 davon, prüft
 `FakeServeTests.Debounce` bereits und ist nicht ein zweites Mal getestet) ist portiert: `BackgroundCheckTests` (6 Tests gegen den
@@ -790,6 +795,10 @@ Offen, weil es `native/forge` betrifft: die Anfrage `diagnose`, mit der spark se
 nicht ab (nur die vom Server selbst geschickten Diagnosen tun es); die anderen offenen Dokumente analysiert der Server nach jeder Änderung
 selbst neu, auch nach einer in einem Funktionsrumpf - dieselbe Regel wie `DeclarationShape` könnte ihm das sparen. Nicht portiert: die beiden Prüfungen von `FileTexts` (das Lesen der Dateien liegt beim Server) und die Prüfung
 gegen sparks eigene `#if`-Regel (es gibt sie nicht mehr: der Server entscheidet für jede Konfiguration).
+
+**Umgesetzt (`diagnose`, 24.12.2026):** `diagnose` fragt die gemerkten Analysen ab und legt seine dort ab; was zu analysieren ist, macht der Analysefaden, der Hauptfaden
+antwortet inzwischen weiter ([FORGE_SERVE](spec/FORGE_SERVE.md#diagnosen)). Die gemerkten Analysen prüfen jetzt auch, was von der Platte kam (`#include`, Ressourcen,
+Pakete) - vorher galten sie weiter, wenn sich eine solche Datei änderte. Weiter offen: jede Änderung eines Dokuments analysiert die anderen offenen neu.
 
 ### Nachtrag 22.12.2026 (2): drei Ausnahmeregeln der Typrelation
 

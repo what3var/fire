@@ -129,7 +129,8 @@ namespace SparkApp {
         // Closes the solution or project with the documents that belong to it (docs/tools/spark.md "Closing a solution or a project closes its documents"): files in its folder or in one of its projects;
         // what `next` - the workspace opened in its place - has as well stays, and so does every other document. One with changes asks first; false: the
         // user cancelled there, and nothing was closed.
-        public bool Close(string next = undefined) {
+        // `gone`: its file was deleted - nothing is asked, what has changes stays open.
+        public bool Close(string next = undefined, bool gone = false) {
             if (this.Workspace == undefined) {
                 this.OpeningEnded(true, "")
                 return true
@@ -137,7 +138,13 @@ namespace SparkApp {
             var closed = this.Belongings()
             var stays = next == undefined ? new Spark.Services.ProjectFiles() : Spark.Services.ProjectFiles.Of(next)
             var going = this.bench.DocumentsOf(closed, stays)
-            if (!this.bench.AskToClose(going)) { return false }
+            if (gone) {
+                var kept = new List<OpenDocument>()
+                foreach (d in going) { if (!d.Doc.IsDirty && (d.Doc.Path == "" || IO.File.Exists(d.Doc.Path))) { kept.Add(d) } }
+                going = kept
+            }
+            else if (!this.bench.AskToClose(going)) { return false }
+            this.missed = false
             this.OpeningEnded(true, "")
             // (the arrangement of its documents and panels is kept for the next time - before the documents go)
             this.bench.Workspaces.Leave()
@@ -233,10 +240,35 @@ namespace SparkApp {
         }
 
         public undefined PlanFailed(string why) {
+            if (this.ClosedAsGone()) { return }
             this.OpeningEnded(false, I18n.Format("spark", "status.planFailed", "reason", why))
             this.Problem = why
             this.bench.Output(I18n.Format("spark", "status.planFailed", "reason", why))
             this.bench.Status(I18n.Format("spark", "status.planFailed", "reason", why))
+        }
+
+        // the file of the workspace was missing when the last plan failed (looked at twice: a program that writes it anew - delete, then create - deletes nothing)
+        bool missed = false
+
+        // The solution (or the single project) that is open is no longer on the disk: it is closed - its documents too, without a question, but for those
+        // with changes and those whose own file is gone as well (Workbench.DiskDeleted asks for them). true: closed, or a second look is due.
+        bool ClosedAsGone() {
+            var file = this.Workspace
+            if (file == undefined || IO.File.Exists(file) || IO.Directory.Exists(file)) {
+                this.missed = false
+                return false
+            }
+            if (!this.missed) {
+                this.missed = true
+                this.bench.Services.Plans.Changed()
+                return true
+            }
+            this.missed = false
+            var text = I18n.Format("spark", "status.deletedClosed", "file", file)
+            this.Close(undefined, true)
+            this.bench.Output(text)
+            this.bench.Status(text)
+            return true
         }
 
         // The key (project file) of the project a source belongs to (undefined: none, or no plan).
@@ -860,9 +892,11 @@ namespace SparkApp {
         }
 
         // New Solution... / New Project...: the dialog with the templates. It goes to `<home>/spark/<name>` unless the user says otherwise; New Project
-        // with an open solution proposes to add the project to it (a sub-folder of the solution).
+        // with an open solution proposes to add the project to it (a sub-folder of the solution, or of the folder of the solution that is selected).
         public undefined NewProject(bool solution) {
-            this.bench.ShowDialog(new TemplateDialog(this.bench, "project", TemplateDialog.DefaultRoot(), undefined, solution))
+            var v = this.Selected
+            var into = v.StartsWith("sdir:") ? SparkApp.Explorer.PathOf(v) : undefined
+            this.bench.ShowDialog(new TemplateDialog(this.bench, "project", TemplateDialog.DefaultRoot(), undefined, solution, into))
         }
 
         public undefined Rename() {
@@ -1155,6 +1189,24 @@ namespace SparkApp {
                 return why
             }
             this.bench.Status(I18n.Format("spark", "explorer.startupSet", "name", name))
+            this.Refresh()
+            return ""
+        }
+
+        // Writes a new name and/or start project of the solution into its file (undefined: as it is). "" when it worked, else why not.
+        public string ChangeSolution(string name, string startup) {
+            var plan = this.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            if (name == undefined && startup == undefined) { return "" }
+            try {
+                var sln = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (name != undefined && !sln.SetMember("name", Spark.Services.JsonWriter.Quote(name))) { throw new Exception(plan.SolutionPath) }
+                if (startup != undefined && !sln.SetMember("startup", Spark.Services.JsonWriter.Quote(startup))) { throw new Exception(plan.SolutionPath) }
+                SparkApp.Explorer.Save(plan.SolutionPath, sln)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            this.bench.Status(I18n.Format("spark", "solution.changed", "name", name != undefined ? name : plan.SolutionName))
             this.Refresh()
             return ""
         }

@@ -766,6 +766,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
 static const char* pjReadAllText(FcCtx* c, const char* path) {
     FcU16 t = {0};
     const char* r;
+    fcSeen(c, path);
     if (!nbFileExists(path) || !fcReadText(path, &t)) return NULL;
     r = fc8FromU16(c, t.p, t.len);
     fcU16Free(&t);
