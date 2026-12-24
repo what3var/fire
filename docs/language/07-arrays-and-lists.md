@@ -291,7 +291,7 @@ Like a list, they keep keys and values of `int`, `float`, `bool` or `char` in ty
 | `dict[key] = value` | adds the key or replaces its value |
 | `dict[key]` | the value; an `ArgumentException` if the key is not there |
 | `Add(key, value)` | adds a new key; an `ArgumentException` if it is there already |
-| `Get(key, fallback)` | the value, or `fallback` (default `undefined`) |
+| `Get(key)`, `Get(key, fallback)` | the value, or `undefined` / `fallback` |
 | `TryGet(key, value)` | `True` and the value in the variable `value` (a `ref` parameter), or `False` |
 | `ContainsKey(key)`, `ContainsValue(value)` | whether it is there |
 | `Remove(key)` | removes key and value; `False` if the key is not there |

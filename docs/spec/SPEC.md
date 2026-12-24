@@ -1750,6 +1750,13 @@ value whose type is not known (`any`), and a write is checked at run time agains
 and `generic` before a class that is not generic (`TC046`) are errors. At run time a `generic List` is the declaration `List` without type arguments:
 nothing about the type arguments is checked there.
 
+**`defined` in a type argument** (since 24 December 2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `List<defined int>` is a list whose elements are
+never undefined. It is a type of its own - it does not go into a `List<int>`, nor the other way; into an `IEnumerable<int>` or an `IReadOnlyList<int>` (`out T`) it
+goes, and `copy!List<defined int> l` converts (an undefined element throws). What goes into its `T` is checked like a `defined int` parameter (`TC022`, at
+run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
+starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
+(and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
+
 **Type arguments in declarations.** The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
 the `GetCurrent()` of its enumerator returns). **At run time the loop variable is what its type says** (since 19 December 2026, [DECISIONS](../DECISIONS.md)
@@ -1760,7 +1767,7 @@ one or one that implements it, whether the expression is a local, a parameter, a
 only ints since a `List<any>` does not go into it, below). A number takes the unit of
 the type argument (`int` and `float` none - an int in cm is the `UnitMismatchException`, as for a parameter `int x`; `int : cm` converts into cm), an `int`
 goes into a `List<float>`'s variable as a float (`float x = 1`), any value into a `List<string>`'s as its text (`string x = 5`), and `undefined` passes as
-it does into `int x` (`RemoveAt`, `Add(undefined)`; a type argument is never `defined`, so `T` always holds it). A destroyed object passes too: enumerating a container gives its dead elements without an exception
+it does into `int x` (`RemoveAt`, `Add(undefined)`; over a `List<defined int>` nothing undefined comes out). A destroyed object passes too: enumerating a container gives its dead elements without an exception
 (2.5), only a typed declaration of one in the body (`Dog d = x`) is the `DestroyedException`. An assignment to the loop variable in the body is checked the same way. Over a `generic List`, a `List<any>`, `any` or an
 enumerator whose elements have no known type nothing is checked; arrays and strings keep their own rule (their elements are typed by the array), and so do
 elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other, nor `List<Dog>` into `List<Animal>` (type arguments are invariant, 5.1; a reader takes an `IReadOnlyList<Animal>`). A list of values of every type is a `List<any>`
@@ -3166,7 +3173,9 @@ class List : IEnumerable<any> {
   interface's `any` (or a parameter without a type) wants one of those in the class: `Handle(int)` and `Handle(string)` together implement no
   `Handle(any x)` (a float through the interface would find no method at run time), and no class type counts either. The
   result of the method fits the interface's (a class derived from it, an int for a float; anything for an interface's `undefined` or `any`). Without
-  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). A parameter may also be **more general** than the
+  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
+  (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
+  base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). A parameter may also be **more general** than the
   interface's (contravariance): a class or an interface the interface's class derives from or implements - directly or through a chain of bases
   (`Take(Circle)` of the interface, `Take(Shape)` in the class, `Circle : Round`, `Round : Shape`); a class that only shares a base with it
   (`Take(Rock)`, `Rock : Shape`) or a more specific one does not implement it. The result goes the other way (a class derived from the
@@ -3567,16 +3576,20 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment.
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
-  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An object has no zero:
-  a variable or a static field needs its initializer (`defined Dog d` alone is an error), and a field without one is set by **every
-  constructor** of its class as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take d)`; not inside a branch or a
-  loop) - otherwise it is an error, as for a class without a constructor. `Json.Deserialize` has no constructor to run: a `defined Dog` field
+  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object starts at `new
+  Dog()`** (since 24 December 2026): a field, an auto property or a static field without an initializer, when `Dog` has a public constructor that needs no
+  argument. No object is made when **every constructor** of the class sets the field as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take
+  d)`; not inside a branch or a loop). Without such a constructor of `Dog`, and for an interface, it is the error `E4000`; so is a class that would contain
+  itself that way, directly or in a circle (`class Node { defined Node next }`). A local variable needs its value (`defined Dog d` alone is an error). `Json.Deserialize` has no constructor to run: a `defined Dog` field
   the text does not give, or gives as `null`, is an `ArgumentException` (`$.pet is of type Dog and never undefined.`). `defined any`, `defined var`
   and a lambda are errors (they name no type). A string or an object that may be undefined going into one is TC022, like a number.
 * `defined` stands in front of the type and its width (`defined int[16] x`, `defined byte b`, `defined float : m len`); it is
   a word of its own only there (a variable may still be called `defined`). Of an array (`defined int a[]`) it says that
-  the elements are never undefined (8.4.2); not for a pointer or a type argument (`List<defined int>` is an error). `int!` is an error
-  that names `defined int`. Overloads do not differ by `defined` alone.
+  the elements are never undefined (8.4.2); not for a pointer. In front of a type argument it says it of what the object holds
+  (`List<defined int>`, 5.8). `int!` is an error that names `defined int`. Overloads do not differ by `defined` alone.
+* **`undefined` in front of a type** (`undefined T x`, `undefined int M()`; since 24 December 2026) says that the value may be undefined: the type is the same
+  one, a `T` loses the `defined` of its type argument (5.8), and the type checker reports `TC022` where such a value goes into a `defined` declaration.
+  `undefined Name(...)` is the method without a result, `undefined lambda<...>` the lambda without one.
 * **Derived for fields** (in a debug build exactly as in a release build; `FIRE_NO_DERIVE=1` switches all derivation off): a field of a
   class of the program declared `int`, `float` or `bool` without `defined` is compiled as a `defined` one when every write the type checker sees
   gives a number (or the result of a method, a parameter or another field that is derived itself) and none can write it unseen (`&`, a `ref`
@@ -3601,7 +3614,8 @@ undefined operand throws), a `defined` declaration, a call of a method with a `d
 the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
 byte or word buffer), **an element of a list or a dictionary** (`list[i]`, `dict[k]`, the variable of a `foreach` over a `List` or an `IReadOnlyList`,
 the `Value` of an entry of a dictionary, also in a class derived from them; the result of an `operator[]` of the program declared without `defined`;
-nothing is said for the enumeration of an `IEnumerable` or of a query, and for `First()`, `Pop()`, `Get(k)`), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
+nothing is said for the enumeration of an `IEnumerable` or of a query, and for `First()`, `Pop()`; not of a `List<defined int>` or another object whose type
+argument is `defined`), what a method declared `undefined T` gives (`Receive()`, `Dictionary.Get(k)`), a variable without an initializer, the literal `undefined`. **A variable is as defined as what it was given** (in the order of the code): `int s = 0`
 is defined until something that may be undefined goes in. Such a value going where `defined` is declared is **`TC022`**, a
 warning (an error with `#strict`): it is checked at run time all the same.
 

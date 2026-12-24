@@ -400,6 +400,40 @@ sink.Put(source.Get()!Dog)                   // got animal
 - The run time follows the same rule when the static type is lost (`any`): the `ArgumentException` names the declared variance.
 - Lambda types work the same way, as `<in P..., out R>` (see [Lambdas](12-lambdas.md#lambda-types)).
 
+### `defined` and `undefined` with type arguments
+
+A `List<int>` may hold `undefined`; a `List<defined int>` never does. What goes in is checked, what comes out needs no check:
+
+```fire
+var l = new List<defined int>()
+l.Add(3)
+defined int first = l[0]
+int unknown
+try { l.Add(unknown) } catch (e) { print(e.Message) }   // Parameter 'value' is of type T (defined int) and never undefined.
+```
+
+The compiler warns at `l.Add(unknown)` already (`TC022`; with `#strict` an error). `List<defined int>` and `List<int>` are two types that do not go into
+each other; a method that only reads takes both as an `IEnumerable<int>` or an `IReadOnlyList<int>`, and `copy!List<defined int> l` makes one of the other. In a
+generic class a field `T v` without a value starts at the first value of the type: a `Box<defined int>` at 0, a `Box<defined Dog>` at `new Dog()` (`Dog` needs a
+constructor without parameters for that), a `Box<int>` at `undefined`.
+
+`undefined` in front of a `T` says the opposite: the value may be undefined, whatever `T` is - for a method that has nothing to give:
+
+```fire
+class Slot<T> {
+    undefined T value
+    public undefined Put(T v) { this.value = v }
+    public undefined T TryGet() { return this.value }
+}
+var s = new Slot<defined int>()
+print(s.TryGet())                      // undefined
+defined int n = s.TryGet() ?? 0
+print(n)                               // 0
+```
+
+`Channel.TryReceive()`, `Dictionary.Get(key)` and others are declared like this. `undefined Put(...)` stays the method without a result. All rules:
+[DEFINED_TYPE_ARGUMENTS](../spec/DEFINED_TYPE_ARGUMENTS.md).
+
 ### Conditions: `where`
 
 `where` restricts the type arguments. Conditions joined with `:` must all hold, groups separated by `,` are alternatives:

@@ -450,7 +450,7 @@ gone.Send(1)
 - What travels belongs to the channel; after `Receive` it belongs to the receiver - when the receiving thread ends, it ends with it. What nobody
   received is destroyed with the channel.
 - `Receive(limit)` waits at most `limit` (the TimeoutException); `TryReceive()` does not wait - undefined when nothing is there. A closed and empty
-  channel gives undefined (`foreach` ends there).
+  channel gives undefined (`foreach` ends there) - also a `Channel<defined int>`: both are declared `undefined T`.
 - `Send` gives False when the channel is closed (nothing moved). `Close()`, `IsClosed`, `Count`.
 - The channel closes when the one that made it ends (the main program: see [The end of the program](#the-end-of-the-program)). It is never copied (`fire taking ch` is the ArgumentException) - it goes with `with`.
 - Both directions: `Channel.Pair<A, B>()` gives an end that sends `A` and receives `B`; `.Other()` is the end that sends `B` and receives `A` (it goes to

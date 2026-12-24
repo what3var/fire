@@ -83,6 +83,7 @@ Ein neuer Opcode bekommt eine neue [Feature-Stufe](#formatversion-und-feature-st
 | `CheckElementWidth` | – | (Stufe 3, TYPING Phase 4) vor `ArraySet`: stack [array, index, value]; ist `array` ein Puffer oder ein typisiertes Zahlen-Array (`byte`, `int[8]`, `word`, `float[32]` ...), muss `value` in die Breite des Elements passen, sonst die `ArgumentException` (`checkElementWidth`) - ein Speichern durch ein Array, dessen Typ der Compiler nicht kennt (`any`, `class`); sonst bleibt alles |
 | `CheckLambdaTypes` | u16 textIdx | (Stufe 3, TYPING Phase 4) nach `CheckLambdaSignature`: der Lambda oben auf dem Stack muss die Typen der Parameter seiner Deklaration nehmen - der Text nennt je Parameter (`;`) die Deskriptoren, die ihn nehmen (`,`; leer: nicht geprüft); ein Parameter ohne Typ, `any` oder eines Interfaces geht durch, eine Klasse auch als Basisklasse (`checkLambdaTypes`); ein Parameter eines Typparameters (`lambda<T>`) ist `t:$k@Klasse` bzw. `t:$k@` - der laufende Code setzt die Deskriptoren seines Typarguments ein (Objekt, Basisklasse, Aufruf; die Rohform `any`, ein unbekanntes Typargument des Aufrufs: nicht geprüft; `checkLambdaTypesT`, DECISIONS Nachtrag 21.12.2026 (5)); die Typen eines Lambdas sind die Deskriptoren seines Protos (`paramTypes`, auch bei Lambdas) |
 | `CheckWhere` | u16 textIdx | (Stufe 8, SPEC 5.8) am Anfang einer Methode, hinter den Prüfungen ihrer Parameter: eine Bedingung (`where`) eines Typparameters, sonst die `ArgumentException` "'M' asks 'where T is of ...' - here 'T' is '...'.". Der Text hat sechs Teile, getrennt durch `\x01`: Methode, Typparameter, die Bedingungen wie geschrieben, das Token (`$k@` des Aufrufs, `$k@Klasse` des Empfängers), die Bedingungen (Alternativen `\|` aus `&`; je ein Buchstabe und sein Text: `W` Zahl einer Art und Breite, `I` Einheit, `C` class, `L` lambda, `A` irgendein Array, `T` Typargument-Text, auch mit `$k@...` darin; hinter `T$k@\x02` die Stelle, an der sich dieser Typparameter zeigt) und die Stellen, an denen sich `T` zeigt (`;`: `V<slot>` ein Wert, `E<slot>,<rang>` ein Array, `G<slot>,<k>,<klasse>` ein Objekt; kein `V`, wo der Guard des Parameters alles fragt). Ist das Typargument bekannt, wird es verglichen, und das Ergebnis bleibt an der Stelle gemerkt (ein Vergleich je weiterem Aufruf); sonst entscheiden die Stellen (`fireWhere...` in `fire_rt.h`, VM und nativ dieselben) |
+| `FirstValue` | u16 textIdx | (Stufe 10, SPEC 5.8, 8.10b) push der Anfangswert eines Typparameters (`$k@Klasse`, der Text wie bei `SetTypeArgs`): `T` = `defined int` die 0 in der Einheit, `bool` False, `char` 0, `""`, der erste Wert eines Enums, eine Klasse `new K()` (die `ArgumentException`, wenn sie keinen öffentlichen Konstruktor ohne Parameter hat); ohne `defined` `undefined`. Steht vor dem Setzen eines Felds oder einer Variablen `T v` ohne Anfangswert. |
 | `Halt` | – | Ausführung beenden |
 
 `TypeTag`: `Bool=0, Int=1, Float=2, Char=3, String=4` (entspricht genau den
@@ -2053,7 +2054,7 @@ Konstante := tag:u8, dann
 Extern    := libName:str  paramTypes:list< Typ >  returnType:Typ  inlineC:str  paramNames:opt list<str>  inlineSource:int  inlineLine:int  displayName:str
 Typ       := u8 (0 = keiner) [ baseName:str  bitWidth:int (0 = keine, sonst Breite + 1)  pointerDepth:int
                lambda:u8 (0 = keine) [ returnTypeName:str paramTypeNames:list<str> isSelector:u8 selectorKind:str isExpression:u8 ]
-               namespaces:opt list<str>  unit:str  arrayRank:int  typeArgCount:int  typeArgs:opt list< Typ >  flags (unsigned, defined) ]
+               namespaces:opt list<str>  unit:str  arrayRank:int  typeArgCount:int  typeArgs:opt list< Typ >  flags (1 unsigned, 2 defined, 4 undefined davor - Stufe 10) ]
 ```
 
 Die Namen stehen als UTF-8 in einer Tabelle (ein Name, der kein gültiger Unicode-Text ist, wird nicht geschrieben); nur der Text einer
@@ -2136,7 +2137,10 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   Typtexte von `is of` und der Parameter; bis dahin stand dort die Art allein, `List<byte>` war `List<int>`). Eine ältere VM läse `int[16]` als unbekannten Typnamen. Stufe 8 (`Conditions`, 23.12.2026): `CheckWhere`
   (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Stufe 9 (`TypeArgArrays`, 23.12.2026): die Zahlen
   eines Arrays in einem Typargument mit Breite und Einheit (`int[8][]`, `float:m[]`; bis dahin stand dort `int[]`, mit Einheit nichts) und die Einheit in der
-  Probe `A...` eines Arrays von Arrays. Der Prelude hat solche Parameter
+  Probe `A...` eines Arrays von Arrays. Stufe 10 (`DefinedTypeArgs`, 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `defined` im Text eines
+  Typarguments - `!int` ist `defined int`, `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
+  steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; dieselben Texte in den Typen
+  der Felder für JSON. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).
