@@ -30,6 +30,10 @@ noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würd
 nativ, mit den Regeln eines Parameters `defined int p[]`. Dabei festgelegt: nur ein Rang (`defined int[][]` bleibt ein Fehler), ein `int[][]` ist kein
 `IEnumerable<defined int[]>`, aus Werten gefundene Typargumente bleiben ohne `defined`.
 
+**Umgesetzt: die Reste bei `where`** (24.12.2026, [CONSTRAINTS](spec/CONSTRAINTS.md)): ein Typparameter, der nur in einem Lambda-Typ (`R lambda<T> f`) oder tiefer in
+einem Typargument (`List<List<T>> l`) steht, wird zur Laufzeit geprüft und verlangt für ein `any` die Umwandlung (`TC002`); ein direkter Aufruf, bei dem kein Parameter
+`T` zeigt, sagt es ebenfalls (`TC002`). Was bleibt, steht dort mit dem Grund: für diese Fälle gibt es die Auskunft nicht.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die

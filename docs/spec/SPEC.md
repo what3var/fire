@@ -1712,9 +1712,11 @@ a condition takes `any` as before, and a method call on an `any` receiver needs 
 call**, for every form of a condition: `'Total' asks 'where T is of float' - here 'T' is 'string'.` is an `ArgumentException`. What `T` is it takes from
 the type arguments of the call or of the receiver, else from the arguments: a value, the element type of an array (of one without an element type,
 each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition), for a `ref` parameter from what it
-refers to. `undefined` passes. Not
-checked: `where B is of A` where the only trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no argument
-shows, one that shows only in a lambda type or deeper inside a type argument (`List<List<T>>`).
+refers to. `undefined` passes. Since 24 December 2026 also from deeper inside a type argument (`List<List<T>>`, `List<T[]>`) and from a lambda type whose
+parameter or result is `T` (`R lambda<T> f`: is there a `T` this lambda fits with?); the cast is asked for these too, and a direct call of a method no parameter of
+which shows `T` (`Make()` of `T Make<T>() where T is of Animal`) is a `TC002` that asks for the type arguments. Not checked: `where B is of A` where the only
+trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no parameter shows, through `any`. The table and the rest:
+[CONSTRAINTS](CONSTRAINTS.md). A declared type argument that names a type parameter the call does not know is not checked, at any depth (`List<List<T>> l` as `List<T> l`).
 
 `T` itself may be used inside the class anywhere
 a type name would otherwise stand (fields, parameters,

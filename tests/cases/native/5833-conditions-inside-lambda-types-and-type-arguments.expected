@@ -1,0 +1,46 @@
+map dog: map
+map animal: map
+map puppy: map
+map string: 'Map' asks 'where T is of Dog' - here 'T' is 'string'.
+map runner: 'Map' asks 'where T is of Dog' - here 'T' is 'Runner'.
+map interface: map
+map untyped: map
+map any: map
+made dog: made
+made puppy: made
+made animal: 'Made' asks 'where T is of Dog' - here 'T' is 'Animal'.
+made string: 'Made' asks 'where T is of Dog' - here 'T' is 'string'.
+num int: num
+num float: num
+num string: 'Num' asks 'where T is of int' - here 'T' is 'string'.
+deep dog: deep
+deep puppy: deep
+deep animal: 'Deep' asks 'where T is of Dog' - here 'T' is 'Animal'.
+deep any: 'Deep' asks 'where T is of Dog' - here 'T' is 'any'.
+deep list of any: Parameter 'l' is of type List<List<any>>, not List<any> (an object keeps the type arguments it was made with: write 'new List<List<any>>()').
+arr dog: arr
+arr animal: 'Arr' asks 'where T is of Dog' - here 'T' is 'Animal'.
+arr defined dog: arr
+dic dog: dic
+dic string: 'Dic' asks 'where T is of Dog' - here 'T' is 'string'.
+seq dog: seq
+seq int: 'Seq' asks 'where T is of Dog' - here 'T' is 'int'.
+seq dog arrays: Parameter 'l' is of type IEnumerable<IEnumerable<any>>, not IEnumerable<Dog[]> (an object of class 'List').
+seq int arrays: Parameter 'l' is of type IEnumerable<IEnumerable<any>>, not IEnumerable<int[]> (an object of class 'List').
+seq strings: Parameter 'l' is of type IEnumerable<IEnumerable<any>>, not IEnumerable<string> (an object of class 'List').
+ints int: ints
+ints float: 'Ints' asks 'where T is of int' - here 'T' is 'float'.
+two puppy: two
+two animal: 'Two' asks 'where B is of A' - here 'B' is 'Animal'.
+run dog: run
+run int: 'Run' asks 'where T is of IRun' - here 'T' is 'int'.
+rn runner: rn
+rn dog: 'Rn' asks 'where T is of IRun' - here 'T' is 'Dog'.
+txt int: txt
+alt int: 'Alt' asks 'where T is of string, is of Dog' - here 'T' is 'int'.
+alt string: alt
+len float: len
+len string: 'Len' asks 'where T is in "mm"' - here 'T' is 'string'.
+lst int: lst
+lst string: 'Lst' asks 'where T is of List<int>' - here 'T' is 'List<string>'.
+written: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.

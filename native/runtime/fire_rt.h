@@ -6724,6 +6724,10 @@ FIRE_FN bool fireIsEnumViewName(const char* n) {
  * a type argument) and is not checked; this one is - only an object whose type argument is `any` fits (DECISIONS Nachtrag 22.12.2026 (4)). */
 FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false };
 #define FIRE_TARG_ANY (&g_targAny)
+/* A type parameter of the call inside a declared type argument, `List<List<T>> l`, where the call does not know its type argument: not checked, as in `List<T> l` (vm_run.c VM_TARG_OPEN). */
+FIRE_MAYBE_UNUSED static const TArg g_targOpen = { "any", NULL, false, 0xFE, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false };
+#define FIRE_TARG_IS_OPEN(t) ((t) != NULL && (t)->kind == 0xFE)
+FIRE_FN const TArg* fireTArgOr(const TArg* t) { return t ? t : &g_targOpen; }
 FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
  * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
@@ -6770,6 +6774,7 @@ FIRE_COLD FIRE_FN void guardIfaceTypeArgsFailed(Value v, const char* iface, cons
 FIRE_FN int targSameAt(const TArg* w, const TArg* h, int depth) {
     uint32_t k;
     /* (`any` is a type argument of its own: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); `generic List` names no type argument) */
+    if (FIRE_TARG_IS_OPEN(w) || FIRE_TARG_IS_OPEN(h)) return 1;
     if (targIsAny(w)) return targIsAny(h);
     if (targIsAny(h)) return 0;
     if (w == h || strcmp(w->display, h->display) == 0) return 1;
@@ -6798,7 +6803,7 @@ FIRE_FN char targVarianceOf(const TArg* t, uint32_t k) {
 FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
     uint32_t k;
     int same;
-    if (targIsAny(w)) return 1;
+    if (targIsAny(w) || FIRE_TARG_IS_OPEN(h)) return 1;
     if (targIsAny(h)) return 0;
     if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
     if (w->plain) return h->plain && targFitsAt(w->plain, h->plain, modular, depth);   /* (a `defined int` is an int, not the other way) */
@@ -9286,6 +9291,7 @@ typedef struct FireWhereOps {
     const void* (*elem)(Value a);                          /* the element type of an array or a buffer (NULL: it has none) */
     const char* (*display)(const void* h, char* buf, size_t cap);
     bool (*shown)(const void* want, Value v, char* buf, size_t cap);   /* an object of the class of `want` with its type arguments, "List<string>" (false: it is none) */
+    const void* (*step)(const void* h, const char* cls, int k);        /* the type h as `cls`, its k-th type argument (cls NULL: the elements of an array, a string); NULL: `any` (may be NULL: no such place) */
 } FireWhereOps;
 typedef struct FireWhereAsk { const FireWhereOps* ops; const FireWhere* w; int n; const char* method; const char* param; const char* says; } FireWhereAsk;
 
@@ -9431,7 +9437,105 @@ FIRE_FN bool fireWhereObject(const FireWhereAsk* q, Value v, const void* h, cons
     if (r > 0 && h && ok) *ok = h;
     return r != 0;
 }
+/* ... deeper in a type argument, `List<List<T>>`: h the first type argument (NULL: `any`), `steps` the way from it ("/0@List", "/[" the elements of an array), up to \x03 */
+FIRE_NOINLINE FIRE_FN const void* fireWhereStep(const FireWhereOps* ops, const void* h, const char* steps) {
+    while (*steps == '/' && h) {
+        const char* s = steps + 1;
+        size_t n = strcspn(s, "/\x03");
+        if (s[0] == '[') h = ops->step(h, NULL, 0);
+        else {
+            char cls[200], hb[300];
+            const char* at = strchr(s, '@') + 1;
+            size_t cn = n - (size_t)(at - s);
+            const char* d = ops->display(h, hb, sizeof hb);
+            if (cn >= sizeof cls) return NULL;
+            memcpy(cls, at, cn); cls[cn] = 0;
+            h = fireIsEnumViewName(cls) && (fireWhereIsArray(d) || !strcmp(d, "string")) ? ops->step(h, NULL, 0) : ops->step(h, cls, atoi(s));
+        }
+        steps = s + n;
+    }
+    return h;
+}
+FIRE_FN bool fireWhereDeep(const FireWhereAsk* q, Value v, const void* h, const char* steps, const void** ok) {
+    int r;
+    if (v.kind != K_Class && h == NULL) return true;   /* (an array that carries no element type, a string) */
+    if (v.kind == K_Class && !leafAlive(v)) return true;
+    h = fireWhereStep(q->ops, h, steps);
+    if (h && ok && *ok == h) return true;
+    r = fireWhereKnown(q, h);
+    if (r > 0 && h && ok) *ok = h;
+    return r != 0;
+}
+/* `T` is the i-th parameter (-1: the result) of the lambda v: is there a `T` that satisfies the conditions with which this lambda fits? `tests`: per alternative (`|`) and
+ * condition (`&`) the kinds a lambda may have there (`,`; "" every; "c:" every class) and behind \x07 the full type (compiler.c WhereLambdaKinds). What the lambda does not
+ * say of itself passes; the call checks it. `isOf`: as in lambdaSigFits (the native code passes NULL and lists the classes in `tests`; "c?": there may be more of them). */
+FIRE_FN bool fireWhereLambdaOne(const char* t, size_t tn, const char* actual, const char* mine, bool result, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const char* sig = (const char*)memchr(t, '\x07', tn);
+    const char* end = sig ? sig : t + tn;
+    const char* alt = t;
+    size_t an = strcspn(actual, ",");
+    if (alt == end) return true;
+    while (alt < end) {
+        const char* sep = (const char*)memchr(alt, ',', (size_t)(end - alt));
+        size_t k = sep ? (size_t)(sep - alt) : (size_t)(end - alt);
+        const char* a = actual;
+        while (*a) {   /* (a result in native code: with the classes it derives from) */
+            size_t n = strcspn(a, ",");
+            if (k == n && !memcmp(alt, a, n)) {
+                if (sig && a == actual && *mine && !strchr(mine, '$') && !strstr(mine, "any[") && !strstr(mine, "class[") && (strchr(mine, '<') || a[0] == 'k'))
+                    return strlen(mine) == (size_t)(t + tn - sig - 1) && !memcmp(mine, sig + 1, strlen(mine));
+                return true;
+            }
+            a += n; if (*a) a++;
+        }
+        if (k == 2 && alt[1] == ':' && alt[0] == actual[0]) return true;                                     /* ("c:": every class) */
+        if (actual[0] == 'c' && k == 2 && alt[0] == 'c' && alt[1] == '?') return true;
+        if (actual[0] == 'i' && (alt[0] == 'c' || alt[0] == 'i')) return true;                              /* (an interface: a class of both may be there) */
+        if (!result && actual[0] == 'c' && alt[0] == 'i') return true;
+        if (isOf && actual[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i') && k > 2) {
+            char want[160], have[160];
+            if (k - 2 >= sizeof want || an - 2 >= sizeof have) return true;
+            memcpy(want, alt + 2, k - 2); want[k - 2] = 0;
+            memcpy(have, actual + 2, an - 2); have[an - 2] = 0;
+            if (isOf(ctx, have, want) || (!result && isOf(ctx, want, have))) return true;
+        }
+        alt = sep ? sep + 1 : end;
+    }
+    return false;
+}
+FIRE_NOINLINE FIRE_FN bool fireWhereLambda(const FireWhereAsk* q, Value v, int i, const char* tests, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const Lam* l;
+    const char* actual;
+    const char* mine;
+    const char* t = tests;
+    uint32_t at;
+    bool all = true;
+    char got[200];
+    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL || (i < 0 && l->psigs == NULL)) return true;
+    at = i < 0 ? l->nparams : (uint32_t)i;
+    if (at > l->nparams) return true;
+    actual = l->ptypes[at];
+    mine = l->psigs && l->psigs[at] ? l->psigs[at] : "";
+    if (actual == NULL || !actual[0] || actual[1] != ':' || actual[0] == 'g' || actual[0] == 't') return true;
+    for (;;) {
+        size_t n = strcspn(t, "&|");
+        if (all && !fireWhereLambdaOne(t, n, actual, mine, i < 0, isOf, ctx)) all = false;
+        t += n;
+        if (*t != '&') { if (all) return true; all = true; }
+        if (!*t++) break;
+    }
+    if (*mine && !strchr(mine, '$')) snprintf(got, sizeof got, "%s", mine); else snprintf(got, sizeof got, "%.*s", (int)strcspn(actual + 2, ","), actual + 2);
+    return fireWhereFailed(q, got);
+}
 /* the operations of the generated code: a type argument is a TArg */
+FIRE_FN const void* fireWhereTArgView(const TArg* t, const char* cls, int k) {
+    const TArg* r = NULL;
+    t = targPlain(t);
+    if (targIsAny(t)) return NULL;
+    if (t->head && !strcmp(t->head, cls)) r = (uint32_t)k < t->nargs ? t->args[k] : NULL;
+    else if (t->asArg) r = t->asArg(t, cls, k);
+    return targIsAny(r) ? NULL : (const void*)r;
+}
 FIRE_FN int fireWhereTArgType(const void* want, const void* h) {
     const TArg* w = targPlain((const TArg*)want);   /* (a condition says nothing about `defined`) */
     const TArg* t = targPlain((const TArg*)h);

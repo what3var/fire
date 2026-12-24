@@ -105,12 +105,12 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
             FcBuf fill = {0};
             bool anyKnown = false;
             int n = parsed->typeArgs->count;
-            around.callTArgs = generic ? "((TArgs)g_callTArgs)" : NULL;
+            around.open = false; around.callTArgs = generic ? "((TArgs)g_callTArgs)" : NULL;
             around.ownerObj = streq0(ownerObj, "NULL") ? "NULL" : "own";
             fcBufStr(&fill, "");
             for (i = 0; i < n; i++) {
                 const char* token = (const char*)parsed->typeArgs->items[i];
-                const char* w = streq0(token, "any") ? "FIRE_TARG_ANY" : TokenCExpr(g, token, DollarAround, &around);
+                const char* w = streq0(token, "any") ? "FIRE_TARG_ANY" : (around.open = token[0] != '$', TokenCExpr(g, token, DollarAround, &around));
                 if (!streq0(w, "NULL")) anyKnown = true;
                 if (strchr(token, '@') && !streq0(ownerObj, "NULL")) usesOwner = true;
                 fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", i, w, i, TArgOfExpr(g, declaredName, i, "objAt(ovc)"));

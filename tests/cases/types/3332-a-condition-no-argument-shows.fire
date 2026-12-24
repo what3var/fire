@@ -1,0 +1,18 @@
+class Animal { }
+class Dog : Animal { }
+class M { public static undefined F(ref int x) { x = 2 }
+ public static undefined G<T>(ref T x) where T is of Animal { }
+ public static undefined H<T>(T x[]) where T is of Animal { }
+ public static T Make<T>() where T is of Animal { any r = new Dog(); return r!T }
+ public static T Mk<T>(int n) { T x; return x } }
+any a = 1
+M.F(a)
+any b = new Dog()
+M.G(b)
+Dog d = new Dog()
+M.G(d)
+var m = M.Make()
+Dog k = M.Make()
+M.Make<Dog>()
+M.Mk(3)
+//# name: where: a call whose arguments do not say what T is asks for the type arguments

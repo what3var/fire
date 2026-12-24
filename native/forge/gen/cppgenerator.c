@@ -1467,11 +1467,11 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
 static const char* DollarOfObj(FgGen* g, const char* token, void* ctx) { const char* o = (const char*)ctx; return fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%d] : NULL)", o, o, atoi(token + 1)); }
 static const char* DollarOfTArg(FgGen* g, const char* token, void* ctx) { const char* t = (const char*)ctx; int j = atoi(token + 1); return fcFmt(g->c, "(%d < %s->nargs ? %s->args[%d] : NULL)", j, t, t, j); }
 /* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
-typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; } FgDollarAround;
+typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
 static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     FgDollarAround* d = (FgDollarAround*)ctx;
     size_t al = strlen(a);
-    if (a[al - 1] == '@') return d->callTArgs ? fcFmt(g->c, "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1)) : "NULL";
+    if (a[al - 1] == '@') return !d->callTArgs ? (d->open ? "&g_targOpen" : "NULL") : fcFmt(g->c, d->open ? "fireTArgOr(%s ? %s[%d] : NULL)" : "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1));
     if (d->ownerObj && !streq0(d->ownerObj, "NULL") && strchr(a, '@')) { int at = fgIndexOf(a, '@'); return TArgOfExpr(g, a + at + 1, atoi(a + 1), d->ownerObj); }
     return "NULL";
 }
@@ -1549,10 +1549,10 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
         const char* declaredName = genericRc ? genericRc->name : fgSpecSingleName(parsed);
         FgDollarAround around;
         int i;
-        around.callTArgs = callTArgs; around.ownerObj = ownerObj;
+        around.open = false; around.callTArgs = callTArgs; around.ownerObj = ownerObj;
         for (i = 0; i < parsed->typeArgs->count; i++) {
             /* (`any` written in the declaration: FIRE_TARG_ANY - only `any` fits it; NULL is a type argument that is not known here, not checked) */
-            const char* w = streq0((const char*)parsed->typeArgs->items[i], "any") ? "FIRE_TARG_ANY" : TokenCExpr(g, (const char*)parsed->typeArgs->items[i], DollarAround, &around);
+            const char* w = streq0((const char*)parsed->typeArgs->items[i], "any") ? "FIRE_TARG_ANY" : (around.open = *(const char*)parsed->typeArgs->items[i] != '$', TokenCExpr(g, (const char*)parsed->typeArgs->items[i], DollarAround, &around));
             fcListAdd(g->c, wanted, (void*)w);
             if (!streq0(w, "NULL")) anyKnown = true;
         }
@@ -1787,7 +1787,7 @@ static const char* TArgsExpr(FgGen* g, FgFunc* f, const char* text) {
         fcBufStr(&b, ", ");
         if (t[0] == '?' || (t[0] != '$' && strchr(t, '$'))) {   /* (nested, `List<$0@Box>`: made at run time - DECISIONS Nachtrag 19.12.2026 (3)) */
             FgDollarAround around;
-            around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+            around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
             around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
             part = TokenCExpr(g, t, DollarAround, &around);
         }
@@ -2087,8 +2087,11 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
     FcDict* objArgArity = fcDictNew(g->c, FC_KEY_STR);
     FcDict* bodies = fcDictNew(g->c, FC_KEY_STR);
     FcList* byId;
+    FcDict* stepDone = fcDictNew(g->c, FC_KEY_STR);
+    FcBuf stepCode = {0};
     bool changed = true;
     int i;
+    fcBufStr(&stepCode, "");
     fcBufStr(&targOfCode, "");
     fcBufStr(&viewCode, "");
     fcBufStr(&sb, "");
@@ -2131,6 +2134,23 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             fcBufStr(&targOfCode, "    }\n");
             fcBufStr(&targOfCode, "}\n");
         }
+        if (g->targSteps) {   /* (the element type of every array type that is a type argument: the step `[` of a condition's place, fireWhereStep) */
+            FcList* arrays = fcListNew(g->c);
+            FC_DICT_EACH(g->targIds, e) {
+                const char* text = (const char*)e->key;
+                size_t n = strlen(text);
+                if (!fcDictHas(stepDone, text) && ((fcEndsWith(text, "[]") && n > 2 && text[n - 3] != '!') || streq0(text, "string"))) fcListAdd(g->c, arrays, (void*)text);
+            }
+            for (i = 0; i < arrays->count; i++) {
+                const char* text = (const char*)arrays->items[i];
+                const char* self = TArgRef(g, text);
+                const char* elem = streq0(text, "string") ? "char" : fcStrN(g->c, text, strlen(text) - 2);
+                fcSetAdd(stepDone, text);
+                changed = true;
+                if (streq0(elem, "any")) continue;
+                fcBufFmt(&stepCode, "    if (t == %s || !strcmp(t->display, (%s)->display)) return %s;\n", self, self, TArgRef(g, elem));
+            }
+        }
         {   /* (the asArg of every class a TArg names; the arity of the objArg of every head of a nested one) */
             FcDict* headSet = fcDictNew(g->c, FC_KEY_STR);
             FcList* heads;
@@ -2152,6 +2172,9 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
                 changed = true;
             }
         }
+    }
+    if (g->targSteps) {
+        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
     }
     {   /* tao_<Head>: an object's type arguments as that class or interface (TArg.objArg), through its targOf_ functions */
         FcList* heads = fgSortedKeys(g->c, objArgArity, true);

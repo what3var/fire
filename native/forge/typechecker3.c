@@ -2578,6 +2578,18 @@ static void CheckWhere(FcTC* t, FcList* typeParams, FcList* refs, const char* of
             WhereText(t, tp)), line);
     }
 }
+static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name, const FcTypeRef* by, bool* used);
+static FcTypeRef* fcTrNew(FcCtx* c, const char* name);
+static bool ParamsShow(FcTC* t, const FcMethodDecl* method, const char* name) {
+    bool shown = false;
+    int i;
+    for (i = 0; i < method->params->count && !shown; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)method->params->items[i];
+        if (p != NULL && p->type != NULL && p->type->lambdaSignature != NULL && (p->type->lambdaSignature->isSelector || p->type->lambdaSignature->isExpression)) return true;
+        if (p != NULL && p->type != NULL) WhereCastRef(t, p->type, name, fcTrNew(TC_, name), &shown);
+    }
+    return shown;
+}
 /* the call of a generic method (its type arguments written or found from the arguments, `map`), and what a method of `class extends T[]` asks of `T` */
 static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDict* map) {
     void* found;
@@ -2587,6 +2599,12 @@ static void CheckWhereOfCall(FcTC* t, FcCallExpr* c, FcMethodDecl* method, FcDic
         for (i = 0; i < method->typeParams->count; i++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[i];
             const FcTypeRef* ref = c->typeArgs && i < c->typeArgs->count ? (const FcTypeRef*)c->typeArgs->items[i] : NULL;
+            /* (a type parameter no parameter shows - `T Make<T>() where T is of Animal`: `Make()` says nothing of it, and nothing asks its condition) */
+            if (ref == NULL && tp->constraintGroups->count > 0 && !ParamsShow(t, method, tp->name)) {
+                if (WhereOnce(t, c))
+                    Report(t, TC_ArgumentCode, TF(t, "'%s' asks 'where %s %s', and no argument says what '%s' is - write the type arguments, '%s<...>(...)'", method->name, tp->name, WhereText(t, tp), tp->name, method->name), c->h.line);
+                continue;
+            }
             if (!fcDictTry(map, tp->name, &found) || WhereMet(t, tp, (const FcST*)found, ref, map, ref == NULL ? WM_Inferred : WM_Strict) || !WhereOnce(t, c)) continue;
             ReportError(t, TC_WhereCode, TF(t, "Type argument '%s' for type parameter '%s' of '%s' does not satisfy any of the 'where' conditions (%s)",
                 ref ? WhereRefString(t, ref) : WhereArgText(t, (const FcST*)found), tp->name, method->name, WhereText(t, tp)), c->h.line);
@@ -2633,6 +2651,22 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
         return r;
     }
     r = fcTrCopy(TC_, type);
+    if (type->lambdaSignature && !type->lambdaSignature->isSelector && !type->lambdaSignature->isExpression) {   /* (`R lambda<T>`) */
+        FcLambdaSignature* ls = (FcLambdaSignature*)fcAlloc(TC_, sizeof *ls);
+        const FcTypeRef* result = type->lambdaSignature->returnType ? type->lambdaSignature->returnType : NULL;
+        *ls = *type->lambdaSignature;
+        ls->paramTypeNames = fcListNew(TC_);
+        ls->paramTypes = fcListNew(TC_);
+        for (i = 0; type->lambdaSignature->paramTypes && i < type->lambdaSignature->paramTypes->count; i++) {
+            FcTypeRef* p = WhereCastRef(t, (const FcTypeRef*)type->lambdaSignature->paramTypes->items[i], name, by, used);
+            fcListAdd(TC_, ls->paramTypes, p);
+            fcListAdd(TC_, ls->paramTypeNames, (void*)WhereRefString(t, p));
+        }
+        if (result == NULL && streq0(ls->returnTypeName, name)) result = fcTrNew(TC_, name);
+        if (result != NULL) ls->returnType = WhereCastRef(t, result, name, by, used);
+        r->lambdaSignature = ls;
+        return r;
+    }
     if (type->typeArgs) {
         r->typeArgs = fcListNew(TC_);
         for (i = 0; i < type->typeArgs->count; i++) fcListAdd(TC_, r->typeArgs, WhereCastRef(t, (const FcTypeRef*)type->typeArgs->items[i], name, by, used));
@@ -2654,6 +2688,7 @@ static bool WhereAnyInside(FcTC* t, const FcTypeRef* whole, const char* name, co
     for (i = 0; i < whole->typeArgs->count && i < arg->args->count; i++) {
         const FcTypeRef* a = (const FcTypeRef*)whole->typeArgs->items[i];
         if (streq0(a->baseName, name) && a->arrayRank == 0 && a->lambdaSignature == NULL && RelDeclaredAny((const FcST*)arg->args->items[i])) return true;
+        if (a->lambdaSignature == NULL && arg->args->items[i] != NULL && (a->arrayRank > 0 || a->typeArgs != NULL) && WhereAnyInside(t, a, name, (const FcST*)arg->args->items[i])) return true;   /* (`List<List<any>>`) */
     }
     return false;
 }
@@ -2666,7 +2701,7 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
         const FcLambdaParam* p = (const FcLambdaParam*)params->items[i];
         const FcST* arg = (const FcST*)args->items[i];
         const FcExpr* ae = (const FcExpr*)c->args->items[i];
-        if (p == NULL || p->byRef || p->type == NULL || p->type->lambdaSignature != NULL || (!IsDynamicValue(arg) && arg->kind != STK_Array && arg->kind != STK_Class)) continue;
+        if (p == NULL || p->byRef || p->type == NULL || (!IsDynamicValue(arg) && (p->type->lambdaSignature != NULL || (arg->kind != STK_Array && arg->kind != STK_Class)))) continue;
         for (k = 0; k < method->typeParams->count; k++) {
             const FcTypeParam* tp = (const FcTypeParam*)method->typeParams->items[k];
             const char* name = ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : "x";
@@ -2677,7 +2712,7 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
             if (tp->constraintGroups->count == 0) continue;
             whole = fcTrCopy(TC_, p->type);
             whole->arrayRank += p->arrayRanks->count;
-            WhereCastRef(t, whole, tp->name, whole, &uses);
+            WhereCastRef(t, whole, tp->name, fcTrNew(TC_, tp->name), &uses);
             inside = !IsDynamicValue(arg);
             if (!uses || (inside && (ae->kind == EK_ArrayLiteralExpr || !WhereAnyInside(t, whole, tp->name, arg)))) continue;
             for (g = 0; g < tp->constraintGroups->count; g++) {
@@ -2723,7 +2758,13 @@ static FcList* CheckWhereAnyArguments(FcTC* t, FcCallExpr* c, FcMethodDecl* meth
                     continue;
                 }
                 fcBufFmt(&casts, "%s'%s!", casts.len ? " or " : "", name);
-                WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
+                if (whole->lambdaSignature) {   /* (`R lambda<T>`: what is not known is `any`) */
+                    FcTypeRef* cast = WhereCastRef(t, whole, tp->name, by, &uses);
+                    for (j = 0; j < method->typeParams->count; j++) if (j != k) cast = WhereCastRef(t, cast, ((const FcTypeParam*)method->typeParams->items[j])->name, fcTrNew(TC_, "any"), &uses);
+                    fcBufChar(&casts, '(');
+                    WhereRefText(&casts, cast);
+                    fcBufChar(&casts, ')');
+                } else WhereRefText(&casts, WhereCastRef(t, whole, tp->name, by, &uses));
                 fcBufChar(&casts, '\'');
             }
             WhereRefText(&shown, whole);

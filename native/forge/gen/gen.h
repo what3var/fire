@@ -299,6 +299,7 @@ struct FgGen {
     FcDict* probeTargets;       /* "(cls ptr)\x01member" -> FgProbeTarget* */
     bool probeAnything;
     bool definedTArgs;      /* a type argument `defined int` is named (or made of a `defined T`) */
+    bool targSteps;         /* a condition asks deeper in a type argument (`List<List<T>>`): targStep, fireWhereStep */
     const char* guardOwn;   /* the list of the running call, while the guard of a parameter is written (fitsTArgFresh); NULL */
     bool composesDefined;   /* a `defined T` is made at run time */
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */

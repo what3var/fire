@@ -11,7 +11,7 @@ static const char* ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank)
     FgDollarAround around;
     size_t n = strlen(text);
     for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '[' && !(n > 2 && text[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
-    around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
+    around.open = false; around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
     around.ownerObj = fgHasSelf(fn) ? SelfObj(fn) : "NULL";
     text = fcStrN(gg->c, text, n);
     return TokenCExpr(gg, text[0] == '=' ? text + 1 : text, DollarAround, &around);
@@ -663,7 +663,7 @@ static FgStep StepCore2(FgSC* x) {
                 const char* head = TArgPlainText(g, castName);
                 const char* wanted;
                 FgDollarAround around;
-                around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+                around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
                 around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
                 wanted = TokenCExpr(g, castName, DollarAround, &around);
                 fcSetAdd(g->isOfTypes, head);
@@ -832,7 +832,7 @@ static FgStep StepCore2(FgSC* x) {
                 const char* head = TArgPlainText(g, typeName);
                 const char* wanted;
                 FgDollarAround around;
-                around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+                around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
                 around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
                 wanted = TokenCExpr(g, typeName, DollarAround, &around);
                 fcSetAdd(g->isOfTypes, head);

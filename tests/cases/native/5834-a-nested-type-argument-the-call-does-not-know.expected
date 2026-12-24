@@ -1,0 +1,8 @@
+nested: 1
+known: 1
+known, wrong: Parameter 'l' is of type List<List<int>>, not List<List<Dog>>.
+one level: Parameter 'l' is of type List<List<any>>, not List<Dog>.
+pair: 0
+pair, wrong: Parameter 'd' is of type Dictionary<any, List<any>>, not Dictionary<int, Dog>.
+the other is checked: Parameter 'k' is of type List<List<int>>, not List<List<Dog>>.
+1
