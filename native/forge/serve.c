@@ -121,9 +121,10 @@ static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = 
 /* ---- documents and projects ---- */
 typedef struct SvPFile { char* path; SvText* text; bool generated; /* a generator's source whose `text` is the script made of it already (the plan of `checkProject`) */
     bool fromDisk; int64_t stamp; /* the text was read from the file (no `text` in the list): it follows the file (svRefreshProjects), `stamp` its time and size then */ } SvPFile;
-typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
+typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; char** noWarn; int nnoWarn; /* (settings.noWarn of the library) */ } SvPLib;
 typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */
-    char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */ } SvProject;
+    char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */
+    char** noWarn; int nnoWarn; /* the warnings that are not reported for its files (settings.noWarn) */ } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -391,6 +392,7 @@ typedef struct SvJob {
     char** libPaths;
     char** packages; int npackages;   /* (the markup of the project is bound against their classes) */
     char** defines; int ndefines;
+    FcList* noWarn;              /* (in the job's context) */
     bool generated;              /* svJobGenerate ran */
     SvProject* project;          /* (only the scalar settings are read) */
     bool strict; char* ownImport; char* projectFile;
@@ -401,6 +403,34 @@ typedef struct SvJob {
     uint64_t key;
 } SvJob;
 
+/* the codes of settings.noWarn in a context (NULL: none); `key`: they are part of what an analysis is remembered by */
+static FcList* svCodeList(FcCtx* c, char** codes, int n, uint64_t* key) {
+    FcList* r = NULL;
+    int i;
+    for (i = 0; i < n; i++) {
+        const char* p;
+        if (!r) r = fcListNew(c);
+        fcListAdd(c, r, (void*)fcStr(c, codes[i]));
+        if (key) { for (p = codes[i]; *p; p++) *key = (*key * 1099511628211ULL) ^ (uint64_t)(unsigned char)*p; *key = (*key * 1099511628211ULL) ^ 0x5F; }
+    }
+    return r;
+}
+static char** svDupList(const FcList* l, int* n) {
+    char** r;
+    int i;
+    *n = 0;
+    r = (char**)calloc((size_t)(l ? l->count : 0) + 1, sizeof(char*));
+    if (!r) fbOutOfMemory();
+    for (i = 0; l && i < l->count; i++) if (l->items[i]) r[(*n)++] = svDup((const char*)l->items[i]);
+    return r;
+}
+static char** svDupStrs(char** from, int n) {
+    char** r = (char**)calloc((size_t)n + 1, sizeof(char*));
+    int i;
+    if (!r) fbOutOfMemory();
+    for (i = 0; i < n; i++) r[i] = svDup(from[i]);
+    return r;
+}
 /* the snapshot of an analysis, under the lock; `p`: its project, `snap`: the open documents (NULL: as they are now) */
 static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot* snap) {
     SvJob* j = (SvJob*)calloc(1, sizeof *j);
@@ -424,6 +454,7 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         for (i = 0; i < p->npackages; i++) j->packages[j->npackages++] = svDup(p->packages[i]);
         j->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
         for (i = 0; i < p->ndefines; i++) { j->defines[j->ndefines++] = svDup(p->defines[i]); key = (key * 1099511628211ULL) ^ svHash((const uint16_t*)p->defines[i], (int)(strlen(p->defines[i]) / 2)) ^ (uint64_t)strlen(p->defines[i]); }
+        j->noWarn = svCodeList(j->c, p->noWarn, p->nnoWarn, &key);
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
             if (svSamePath(p->files[i].path, d->path)) continue;
@@ -451,6 +482,7 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
             l->requires = fcListNew(j->c);
             for (k = 0; k < pl->nrequires; k++) fcListAdd(j->c, l->requires, (void*)fcStr(j->c, pl->requires[k]));
             l->projectFile = fcStr(j->c, pl->projectFile);
+            l->noWarn = svCodeList(j->c, pl->noWarn, pl->nnoWarn, &key);
             l->nfiles = pl->nfiles;
             l->files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(pl->nfiles + 1));
             for (k = 0; k < pl->nfiles; k++) {
@@ -520,6 +552,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.len = j->text->len;
     in.base = j->base;
     in.path = j->path;
+    in.noWarn = j->noWarn;
     in.defines = j->defines;
     in.ndefines = j->ndefines;
     in.others = others;
@@ -756,6 +789,8 @@ static void svProjectFree(SvProject* p) {
         SvPLib* l = &p->libs[i];
         for (k = 0; k < l->nnames; k++) free(l->names[k]);
         for (k = 0; k < l->nrequires; k++) free(l->requires[k]);
+        for (k = 0; k < l->nnoWarn; k++) free(l->noWarn[k]);
+        free(l->noWarn);
         free(l->names); free(l->requires); free(l->import); free(l->name); free(l->ns); free(l->projectFile);
         svFreeFiles(l->files, l->nfiles);
     }
@@ -763,6 +798,8 @@ static void svProjectFree(SvProject* p) {
     free(p->packages);
     for (i = 0; i < p->ndefines; i++) free(p->defines[i]);
     free(p->defines);
+    for (i = 0; i < p->nnoWarn; i++) free(p->noWarn[i]);
+    free(p->noWarn);
     free(p->libs); free(p->key); free(p->ownImport); free(p->projectFile);
     free(p);
 }
@@ -910,7 +947,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\",\"refactor\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"format\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\",\"refactor\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\",\"markupModel\",\"markupElements\"");
 #endif
@@ -1319,6 +1356,72 @@ static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_
     return r;
 }
 /* `generate` (docs/spec/GENERATORS.md): what the generator of a file makes of it - the open document's text, `text`, or the file - as `forge generate --json` */
+/* `format` (docs/tools/formatter.md): params `path`, `text?` (else the open document, else the file), `from?`, `to?` (offsets: the lines of the selection; none:
+ * the whole text). Result: {"path","version"?,"formatted":true,"changed":bool,"edits":[{"offset","removed","text"}]}, or "formatted":false with "reason" and "line"
+ * for a text with a syntax error (the edits are empty). */
+static void svFormatText(FcBuf* b, const uint16_t* s, int n) {
+    int i;
+    fcBufChar(b, '"');
+    for (i = 0; i < n; i++) if (s[i] == '\n') fcBufStr(b, "\\n"); else if (s[i] == '\r') fcBufStr(b, "\\r"); else if (s[i] == '\t') fcBufStr(b, "\\t"); else if (s[i] == ' ') fcBufChar(b, ' ');
+    fcBufChar(b, '"');
+}
+static void svFormatResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    const char* path = svJStr(params, "path");
+    const char* text = svJStr(params, "text");
+    size_t bytes = 0;
+    uint8_t* raw;
+    double num;
+    int from = 0, to;
+    SvDoc* d;
+    FcU16 u = {0};
+    FcCtx t;
+    FtResult r;
+    if (!path || !(ftIsFire(path) || ftIsMarkup(path))) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    raw = svBytesOf(S, path, text, &bytes);
+    if (!raw) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document");
+    fcDecodeText(raw, bytes, &u);
+    free(raw);
+    to = u.len;
+    if (svJNum(params, "from", &num)) from = num < 0 ? 0 : num > u.len ? u.len : (int)num;
+    if (svJNum(params, "to", &num)) to = num < 0 ? 0 : num > u.len ? u.len : (int)num;
+    if (to < from) { int x = to; to = from; from = x; }
+    if (to > from && to < u.len && u.p[to - 1] == '\n') to--;   /* (a selection that ends at the start of a line does not take that line) */
+    while (from > 0 && u.p[from - 1] != '\n') from--;
+    while (to < u.len && u.p[to] != '\n') to++;
+    fcCtxInit(&t);
+    r = ftFormat(&t, u.p, u.len, ftIsMarkup(path));
+    fcBufStr(b, "{\"path\":");
+    svJsonEsc(b, path);
+    d = text ? NULL : svFindDoc(S, path);
+    if (d) fcBufFmt(b, ",\"version\":%d", d->version);
+    fcBufFmt(b, ",\"formatted\":%s", r.ok ? "true" : "false");
+    if (!r.ok) {
+        fcBufStr(b, ",\"reason\":");
+        svJsonEsc(b, r.why);
+        fcBufFmt(b, ",\"line\":%d", r.line);
+    }
+    fcBufFmt(b, ",\"changed\":%s,\"edits\":[", r.changed ? "true" : "false");
+    if (r.changed) ftEdits(b, u.p, u.len, &r, from, to, svFormatText);
+    fcBufStr(b, "]}");
+    fcU16Free(&u);
+    fcCtxFree(&t);
+}
+
+/* the warnings of a generator without those the project switches off (settings.noWarn) */
+static void svGenMute(FcCtx* c, GxResult* r, const char* path, const SvProject* p) {
+    FcList* codes = p ? svCodeList(c, p->noWarn, p->nnoWarn, NULL) : NULL;
+    FcList* kept;
+    int i, k;
+    if (p) for (i = 0; i < p->nlibs; i++)   /* (a file of a library: the library's own setting) */
+        for (k = 0; k < p->libs[i].nfiles; k++) if (svSamePath(p->libs[i].files[k].path, path)) codes = svCodeList(c, p->libs[i].noWarn, p->libs[i].nnoWarn, NULL);
+    if (!codes || !r->diags) return;
+    kept = fcListNew(c);
+    for (i = 0; i < r->diags->count; i++) {
+        GxDiag* d = (GxDiag*)r->diags->items[i];
+        if (!(streq0(d->severity, "warning") && fcNoWarnHas(codes, d->code ? d->code : "GEN"))) fcListAdd(c, kept, d);
+    }
+    r->diags = kept;
+}
 static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -1340,6 +1443,7 @@ static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
 #endif
         svGenerateIn(&t, sources, path, bytes, n, &r);
 #ifdef SV_HAVE_MARKUP
+        svGenMute(&t, &r, path, svMarkupProjectOf(S, path, params));
         fcU16Free(&ownText);
 #endif
     }
@@ -1393,6 +1497,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
     r->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
     for (i = 0; i < p->ndefines; i++) r->defines[i] = svDup(p->defines[i]);
     r->ndefines = p->ndefines;
+    r->noWarn = svDupStrs(p->noWarn, p->nnoWarn); r->nnoWarn = p->nnoWarn;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); r->files[i].generated = p->files[i].generated; r->files[i].fromDisk = p->files[i].fromDisk; r->files[i].stamp = p->files[i].stamp; }
     r->nfiles = p->nfiles;
@@ -1401,6 +1506,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
         const SvPLib* l = &p->libs[i];
         SvPLib* m = &r->libs[i];
         m->import = svDup(l->import); m->name = svDup(l->name); m->ns = svDup(l->ns); m->projectFile = svDup(l->projectFile);
+        m->noWarn = svDupStrs(l->noWarn, l->nnoWarn); m->nnoWarn = l->nnoWarn;
         m->names = (char**)calloc((size_t)l->nnames + 1, sizeof(char*));
         for (k = 0; k < l->nnames; k++) m->names[k] = svDup(l->names[k]);
         m->nnames = l->nnames;
@@ -1510,6 +1616,7 @@ static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, F
     in.len = 0;
     in.base = j->base;
     in.path = j->path;
+    in.noWarn = j->noWarn;
     in.defines = j->defines;
     in.ndefines = j->ndefines;
     in.others = files;
@@ -1613,6 +1720,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             np->defines = (char**)calloc((size_t)(plan->settings->defines ? plan->settings->defines->count : 0) + 2, sizeof(char*));
             for (i = 0; plan->settings->defines && i < plan->settings->defines->count; i++) np->defines[np->ndefines++] = svDup((const char*)plan->settings->defines->items[i]);
             if (plan->settings->windowClass && svEqIC(plan->settings->windowClass, "instance")) np->defines[np->ndefines++] = svDup("windowclass_instance");
+            np->noWarn = svDupList(plan->settings->noWarn, &np->nnoWarn);
             np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
@@ -1636,6 +1744,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
                 pl->name = svDup(lib->project->project->name);
                 pl->ns = svDup(ns);
                 pl->projectFile = svDup(lib->project->project->filePath);
+                pl->noWarn = svDupList(lib->settings ? lib->settings->noWarn : NULL, &pl->nnoWarn);
                 pl->names = (char**)calloc(2, sizeof(char*));
                 pl->names[0] = svDup(lib->importName);
                 pl->nnames = 1;
@@ -1700,6 +1809,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             if (bytes) svGenerateIn(&t, markupSources, path, bytes, n, &r);
             else { memset(&r, 0, sizeof r); r.diags = fcListNew(&t); gxAddDiag(&t, &r, "error", 0, 0, "the file cannot be read"); }
             free(bytes);
+            svGenMute(&t, &r, path, p);
             svGenItems(b, path, &r);
             fcCtxFree(&t);
         } else if (whole) {
@@ -1731,6 +1841,23 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             free(d.base);
         }
         fcBufChar(b, '}');
+    }
+    if (done && p->projectFile) {   /* (settings.noWarn names a code that no warning has: a warning of the project file) */
+        FcList* bad = NULL;
+        FcList* codes = svCodeList(c, p->noWarn, p->nnoWarn, NULL);
+        for (i = 0; i < p->nnoWarn; i++)
+            if (!fcIsWarningCode(fcWarningCodeOf(c, p->noWarn[i])) && !fcNoWarnHas(codes, "E2025")) {
+                if (!bad) bad = fcListNew(c);
+                fcListAdd(c, bad, pjNoWarnProblem(c, p->projectFile, p->noWarn[i]));
+            }
+        if (bad) {
+            if (paths->count > 0) fcBufChar(b, ',');
+            fcBufStr(b, "{\"path\":");
+            svJsonEsc(b, p->projectFile);
+            fcBufStr(b, ",\"items\":");
+            svDiagItems(b, bad);
+            fcBufChar(b, '}');
+        }
     }
     fcBufFmt(b, "],\"ms\":%d}", (int)(svNowMs() - started));
     if (temp) {
@@ -1867,7 +1994,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "move", "markupModel", "markupElements", NULL };
+            "folding", "declarations", "inactive", "markupCompletion", "generate", "format", "tests", "rename", "move", "markupModel", "markupElements", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -1989,6 +2116,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->ownImport = svJBool(params, "library") ? svDup(svJStr(params, "projectImport")) : NULL;
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 p->defines = svStrArray(fcJsonGet(params, "defines"), &p->ndefines);
+                p->noWarn = svStrArray(fcJsonGet(params, "noWarn"), &p->nnoWarn);
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
                 svAddPackages(p, fcJsonGet(params, "packages"));
@@ -2003,6 +2131,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         pl->ns = svDup(svJStr(l, "namespace"));
                         pl->projectFile = svDup(svJStr(l, "projectFile"));
                         pl->inSolution = svJBool(l, "inSolution");
+                        {   /* (as the plan writes a library: in its settings) */
+                            FcJson* own = fcJsonGet(l, "settings");
+                            FcJson* list = fcJsonGet(l, "noWarn");
+                            if (!list && own && own->kind == FJ_OBJ) list = fcJsonGet(own, "noWarn");
+                            pl->noWarn = svStrArray(list, &pl->nnoWarn);
+                        }
                         pl->names = svStrArray(fcJsonGet(l, "names"), &pl->nnames);
                         if (pl->nnames == 0) { free(pl->names); pl->names = (char**)calloc(2, sizeof(char*)); pl->names[0] = svDup(pl->import); pl->nnames = 1; }
                         pl->requires = svStrArray(fcJsonGet(l, "requires"), &pl->nrequires);
@@ -2099,6 +2233,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         } else if (strcmp(method, "checkProject") == 0) {
             if (id < 0) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
             svQueueCheck(S, id, params, &mc);   /* (answered by the check thread) */
+        } else if (strcmp(method, "format") == 0) {
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            svFormatResult(S, params, &b, &mc);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
         } else if (strcmp(method, "generate") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");

@@ -18,6 +18,7 @@ typedef struct SvLib {
     SvFile* files;
     int nfiles;
     const char* projectFile;   /* its .fireproj (its C++ natives), NULL: not known */
+    FcList* noWarn;       /* settings.noWarn of the library, NULL: none */
 } SvLib;
 
 typedef struct SvAnalysisIn {
@@ -35,6 +36,7 @@ typedef struct SvAnalysisIn {
     const char* projectFile;  /* the project's .fireproj (its C++ natives), NULL: not known */
     char** defines;           /* the symbols of the project's settings (`#if`), as a build has them */
     int ndefines;
+    FcList* noWarn;           /* settings.noWarn of the project, NULL: none */
 } SvAnalysisIn;
 
 typedef struct SvAnalyzer {
@@ -314,6 +316,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                 if (!fcSetAdd(&done, svLowerAscii(c, lib->import))) continue;
                 more = true;
                 files = fcListNew(c);
+                c->noWarnNow = lib->noWarn;
                 for (f = 0; f < lib->nfiles; f++) {
                     FcProcessed* lp = svPreprocessText(c, lib->files[f].text, lib->files[f].len, svFolderOf(c, lib->files[f].path));
                     lp->name = fcFmt(c, "%s/%s", lib->name, fcBaseName(lib->files[f].path));
@@ -322,6 +325,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                     fcListAdd(c, files, lp);
                     fcListAdd(c, files, (void*)lib->files[f].path);
                 }
+                c->noWarnNow = NULL;
                 fcDictPut(&filesOf, svLowerAscii(c, lib->import), files);
             }
         }
@@ -387,6 +391,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         svAnalyzerStart(&A, extraImports, hasOthers);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        c->noWarnNow = in->noWarn;
         if (hasOthers)
             for (i = 0; i < in->nothers; i++) {
                 const SvFile* f = &in->others[i];
@@ -408,6 +413,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         L->ownSource = false;
         fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
+        c->noWarnNow = NULL;
         svAnalyzerLibraries(&A, processed, libraryPaths);
         documentSource = processed->count - 1;
         c->directiveHook = NULL;
@@ -492,6 +498,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         svAnalyzerStart(&A, extraImports, true);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        c->noWarnNow = in->noWarn;
         for (i = 0; i < in->nothers; i++) {
             const SvFile* f = &in->others[i];
             FcProcessed* o;
@@ -504,6 +511,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
             fcListAdd(c, processed, o);
             fcListAdd(c, own, o);
         }
+        c->noWarnNow = NULL;
         svAnalyzerLibraries(&A, processed, libraryPaths);
         c->directiveHook = NULL;
         fileOfSource = (int*)fcAlloc(c, sizeof(int) * (size_t)(processed->count + 1));

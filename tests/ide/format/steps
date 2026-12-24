@@ -1,0 +1,43 @@
+title: forge format (docs/tools/formatter.md): a source and a markup file against what must come out, --check, a project, line ends, a file with an error, the request `format` of serve
+sh cp -r $CASE/. $OUT/work
+# a source of everything the rules name; twice is the same as once; the check says which files are not formatted and changes none
+sh cp $CASE/before.fire $OUT/a.fire && cp $CASE/before.fxml $OUT/a.fxml
+forge=1 format --check $OUT/a.fire $OUT/a.fxml
+contains "would format $OUT/a.fire"
+contains "would format $OUT/a.fxml"
+contains "2 files, 2 not formatted"
+sh cmp $OUT/a.fire $CASE/before.fire
+forge format $OUT/a.fire $OUT/a.fxml
+contains "2 files, 2 formatted"
+sh diff $OUT/a.fire $CASE/after.fire && diff $OUT/a.fxml $CASE/after.fxml
+forge format --check $OUT/a.fire $OUT/a.fxml
+contains "2 files, 0 not formatted"
+# the line ends, the end of the file and the byte order mark stay
+sh printf '\357\273\277if(true){\r\nprint( 1 )\n}' > $OUT/crlf.fire
+forge format $OUT/crlf.fire
+sh printf '\357\273\277if (true) {\r\n    print(1)\n}' | cmp - $OUT/crlf.fire
+# a file with an error is left as it is, the others are done
+sh printf 'print(\n  1\n' > $OUT/bad.fire && cp $OUT/bad.fire $OUT/bad.txt && printf 'print( 1 )\n' > $OUT/good.fire && printf '<A>\n<B>\n</A>\n' > $OUT/bad.fxml
+forge=1 format $OUT/bad.fire $OUT/bad.fxml $OUT/good.fire
+err-contains "bad.fire(3): not formatted: "
+err-contains "bad.fxml(3): not formatted: "
+contains "formatted $OUT/good.fire"
+contains "3 files, 1 formatted, 2 left as they are"
+sh cmp $OUT/bad.fire $OUT/bad.txt
+# a project: its sources and its tests, not the other files of its folder
+forge format $OUT/work/app/app.fireproj
+contains "app/main.fire"
+contains "app/win.fxml"
+contains "app/testing/a_tests.fire"
+lacks "other.fire"
+forge=2 format $OUT/bad.txt
+err-contains "format takes .fire and .fxml files"
+forge=2 format
+# serve: the changes of a document and of the lines of a selection; a document with an error; another kind of file
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":5000}}' '{"method":"open","params":{"path":"$OUT/x.fire","version":4,"text":"class A{\n  int x=1\n}\nprint( 1 )\n"}}' '{"id":2,"method":"format","params":{"path":"$OUT/x.fire"}}' '{"id":3,"method":"format","params":{"path":"$OUT/x.fire","from":12,"to":13}}' '{"id":4,"method":"format","params":{"path":"$OUT/y.fire","text":"print(("}}' '{"id":5,"method":"format","params":{"path":"$OUT/y.fire","text":"print(1)\n"}}' '{"id":6,"method":"format","params":{"path":"$OUT/y.md","text":"a"}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "{\"id\":2,\"result\":{\"path\":\"$OUT/x.fire\",\"version\":4,\"formatted\":true,\"changed\":true,\"edits\":[{\"offset\":7,\"removed\":0,\"text\":\" \"},{\"offset\":11,\"removed\":0,\"text\":\"  \"},{\"offset\":16,\"removed\":0,\"text\":\" \"},{\"offset\":17,\"removed\":0,\"text\":\" \"},{\"offset\":27,\"removed\":1,\"text\":\"\"},{\"offset\":29,\"removed\":1,\"text\":\"\"}]}}"
+contains "{\"id\":3,\"result\":{\"path\":\"$OUT/x.fire\",\"version\":4,\"formatted\":true,\"changed\":true,\"edits\":[{\"offset\":11,\"removed\":0,\"text\":\"  \"},{\"offset\":16,\"removed\":0,\"text\":\" \"},{\"offset\":17,\"removed\":0,\"text\":\" \"}]}}"
+contains "{\"id\":4,\"result\":{\"path\":\"$OUT/y.fire\",\"formatted\":false,\"reason\":\"Unexpected token '' (Eof)\",\"line\":1,\"changed\":false,\"edits\":[]}}"
+contains "{\"id\":5,\"result\":{\"path\":\"$OUT/y.fire\",\"formatted\":true,\"changed\":false,\"edits\":[]}}"
+contains "{\"id\":6,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"

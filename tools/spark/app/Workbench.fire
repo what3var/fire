@@ -2112,6 +2112,8 @@ namespace SparkApp {
             bool canSave = d != undefined
             var canUndo = false
             var canRedo = false
+            var canFormat = false
+            var canFormatSelection = false
             if (d != undefined) {
                 // (calls into the editor of an extension: one that throws loses its editor - GuardFailed)
                 var pos = ""
@@ -2123,6 +2125,8 @@ namespace SparkApp {
                         canUndo = d.Doc.Undo.CanUndo
                         canRedo = d.Doc.Undo.CanRedo
                     }
+                    canFormat = d.Editor.CanEdit("formatDocument")
+                    canFormatSelection = canFormat && d.Editor.CanEdit("formatSelection")
                     pos = d.Editor.Position()
                 } catch (Exception e) {
                     this.GuardFailed(d, e.Message)
@@ -2132,6 +2136,9 @@ namespace SparkApp {
             } else if (this.statusPosition.Text != "") { this.statusPosition.Text = "" }
             this.menuSave.Enabled = canSave
             this.menuSaveAs.Enabled = canSave
+            // (only a script and a markup file can be formatted)
+            if (this.menuFormatDocument.Enabled != canFormat) { this.menuFormatDocument.Enabled = canFormat }
+            if (this.menuFormatSelection.Enabled != canFormatSelection) { this.menuFormatSelection.Enabled = canFormatSelection }
             if (this.menuUndo.Enabled != canUndo) {
                 this.menuUndo.Enabled = canUndo
                 this.toolUndo.Enabled = canUndo

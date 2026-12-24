@@ -55,7 +55,7 @@ Der **Plan** eines Projekts (`pjPlanCreate`, ohne Tests):
 | `errors` | die Fehler des Plans (eine Referenz auf ein Programm, ein fehlendes Projekt, ein Kreis, doppelte Importnamen, keine Dateien, ...) - ein Projekt mit Fehlern baut nicht |
 | `sources` | `{"path", "generator"}` in der Reihenfolge der Übersetzung; `generator`: `fxml`, `biscuit`, `fdata`, die Klasse eines Generators eines Packages oder null |
 | `packages` | die Referenzen auf Packages `{"package", "version"}` |
-| `settings` | die Einstellungen, die gelten (die des Projekts über denen der Solution) |
+| `settings` | die Einstellungen, die gelten (die des Projekts über denen der Solution; `defines` und `noWarn` aus beiden) |
 | `native` | die Natives des Projekts (`{"import", "project", "projectFile", "language", "sources", "platformSources", "platforms", "headers", "units", "functions": [{"name", "arguments", "c"|"cpp", "returns"?}], "linkLibraries"}`) oder null |
 | `libraries` | die Bibliotheken, die es braucht (über andere hinweg), in der Form der Nachricht `project` von `forge serve`: `{"names", "import", "name", "namespace", "requires", "files", "projectFile", "inSolution"}` (`inSolution`: die Bibliothek ist ein Projekt der Solution - nur dann ändert `rename` von serve ihre Dateien), dazu `packages`, `settings`, `native`, `generators` |
 | `libraryOrder` | die Importnamen der Bibliotheken in der Reihenfolge, in der sie übersetzt werden |

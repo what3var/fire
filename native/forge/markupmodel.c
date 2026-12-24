@@ -23,6 +23,8 @@ static FmDiag* fmDiagWarn(FcCtx* c, int code, int line, int col, const char* mes
     d->warning = true;
     return d;
 }
+/* a warning that the project whose files are read switches off (settings.noWarn: FcCtx.noWarnNow) */
+static bool fmMuted(FcCtx* c, const FmDiag* d) { return d->warning && c->noWarnNow && fcNoWarnHas(c->noWarnNow, fcFmt(c, "E%d", d->code)); }
 static bool fmDiagsHaveErrors(const FcList* list) {
     int i;
     for (i = 0; i < list->count; i++) if (!((const FmDiag*)list->items[i])->warning) return true;

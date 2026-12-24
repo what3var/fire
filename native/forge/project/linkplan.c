@@ -392,6 +392,23 @@ typedef struct PjLinkIn {
     FcStore** storeOut;          /* gets the store of the link, with the overlay of the plan (the engine vm: the libraries of its packages, build/cvm.c); NULL: not wanted */
 } PjLinkIn;
 
+/* a code of settings.noWarn that no warning has: E2025 at its line in the project file (one of the solution: the project file without a line) */
+static FcDiagnostic* pjNoWarnProblem(FcCtx* c, const char* projectFile, const char* code) {
+    const char* text = pjReadAllText(c, projectFile);
+    const char* at = text ? strstr(text, "\"noWarn\"") : NULL;
+    int line = 0;
+    if (at) at = strstr(at, fcFmt(c, "\"%s\"", code));
+    if (at) for (line = 1; text < at; text++) if (*text == '\n') line++;
+    return fcDiagNew(c, line, fcNoWarnMessage(c, "settings.noWarn", code), FC_SEV_WARNING, "E2025", projectFile, 0);
+}
+static void pjNoWarnCheck(FcCtx* c, const PjPlan* plan) {
+    int i;
+    if (!c->collecting || plan->files || !plan->project || !plan->settings->noWarn) return;
+    for (i = 0; i < plan->settings->noWarn->count; i++) {
+        const char* code = (const char*)plan->settings->noWarn->items[i];
+        if (!fcIsWarningCode(fcWarningCodeOf(c, code))) fcCollect(c, pjNoWarnProblem(c, plan->project->project->filePath, code));
+    }
+}
 /* Linker.ProcessIntWidth: -i of a command whose links take no width of their own (publish: every link of the process) - 0: none */
 static int pjProcessIntWidth;
 /* Linker.CompileAndLink with the plan: the linked program; `registry` gets the NativeRegistry (the generator's names) */
@@ -476,6 +493,8 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
         fcListAdd(c, processed, fcPreprocess(c, src, len, fcStr(c, cwd)));
     }
+    c->noWarnNow = plan->settings->noWarn;   /* (for its sources and what they include; pjReadSources has filtered the warnings of the markup) */
+    pjNoWarnCheck(c, plan);
     for (i = 0; i < plan->sources->count; i++) {
         const PjSource* s = (const PjSource*)plan->sources->items[i];
         const char* full = s->path ? pjFull(c, s->path, ".") : NULL;
@@ -496,6 +515,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
     }
+    c->noWarnNow = NULL;
     /* ProjectLibraries.Process: the libraries the sources import (and what they need, the needed ones first) - a file may import more */
     if (P->projectImports->count > 0) {
         FcDict* byImport = fcDictNew(c, FC_KEY_STR);   /* lower import name -> FcList* of (FcProcessed*, path) pairs */
@@ -510,6 +530,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
                 if (fcDictHas(byImport, pjLower(c, lib->importName))) continue;
                 more = true;
                 files = fcListNew(c);
+                c->noWarnNow = lib->settings ? lib->settings->noWarn : NULL;   /* (the library's own setting, not the program's) */
                 for (k = 0; k < lib->sources->count; k++) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
                     FcProcessed* p = pjPreprocessText(c, s->text, fcDirectoryName(c, pjFull(c, s->path, ".")));
@@ -520,6 +541,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
                     fcListAdd(c, files, p);
                     fcListAdd(c, files, (void*)s->path);
                 }
+                c->noWarnNow = NULL;
                 fcDictPut(byImport, pjLower(c, lib->importName), files);
             }
         }

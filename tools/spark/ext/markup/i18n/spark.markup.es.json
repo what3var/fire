@@ -57,6 +57,11 @@
     "none": "El marcado tiene errores: no hay script."
   },
   "status": {
+    "format.formatted": "Se dio formato al documento.",
+    "format.same": "No hay nada que formatear.",
+    "format.left": "Sin formatear: {reason} (línea {line})",
+    "format.stale": "El texto cambió entretanto: sin formatear.",
+    "format.failed": "No se pudo dar formato: {reason}",
     "design": "Diseño",
     "position": "Lín {line}, Col {column}"
   },
@@ -96,6 +101,8 @@
     "spread.hspace": "Horizontalmente",
     "spread.vspace": "Verticalmente",
     "toggleComment": "Alternar comentario",
+    "formatDocument": "Dar formato al documento",
+    "formatSelection": "Dar formato a la selección",
     "codeBehind": "Ir al código subyacente",
     "script": "Mostrar el script generado"
   }

@@ -137,6 +137,8 @@
           <MenuItem Header="{I18n spark:menu.edit.refactor.split}" ToolTip="{I18n spark:menu.edit.refactor.split.tip}" Icon="{Expr SparkApp.Icons.Refactor()}" OnClick="SplitIntoClasses"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.edit.toggleComment}" Icon="{Expr SparkApp.Icons.Comment()}" Shortcut="Ctrl+Shift+C" OnClick="ToggleComment"/>
+        <MenuItem Name="menuFormatDocument" Header="{I18n spark:menu.edit.formatDocument}" ToolTip="{I18n spark:menu.edit.formatDocument.tip}" Shortcut="Shift+Alt+F" OnClick="FormatDocument"/>
+        <MenuItem Name="menuFormatSelection" Header="{I18n spark:menu.edit.formatSelection}" ToolTip="{I18n spark:menu.edit.formatSelection.tip}" Shortcut="Ctrl+Shift+Alt+F" OnClick="FormatSelection"/>
       </Menu>
       <Menu Name="menuProject" Header="{I18n spark:menu.project}">
         <MenuItem Header="{I18n spark:menu.project.addNew}" Icon="{Expr SparkApp.Icons.Add()}">

@@ -38,7 +38,8 @@ class ApiTests {
     [Test "spark.api 1: the version, Check of the api of a description (newer, older, a revision, no version), the entry and the version of a project"]
     undefined Versions() {
         Testing.Assert.AreEqual(1, Spark.Api.Version())
-        Testing.Assert.AreEqual("1.12", Spark.Api.Text())
+        Testing.Assert.AreEqual("1.13", Spark.Api.Text())
+        Testing.Assert.AreEqual("", Spark.Api.Check("1.13"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.12"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.9"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.8"))
@@ -53,7 +54,7 @@ class ApiTests {
         Testing.Assert.AreEqual("", Spark.Api.Check("1.0"))
         Testing.Assert.IsTrue(Spark.Api.Check("2").IndexOf("newer") >= 0)
         Testing.Assert.IsTrue(Spark.Api.Check("0").IndexOf("ported") >= 0)
-        Testing.Assert.IsTrue(Spark.Api.Check("1.13").IndexOf("revision 13") >= 0)
+        Testing.Assert.IsTrue(Spark.Api.Check("1.14").IndexOf("revision 14") >= 0)
         Testing.Assert.IsTrue(Spark.Api.Check("one").IndexOf("'one'") >= 0)
         Testing.Assert.IsTrue(Spark.Api.Check("").IndexOf("missing") >= 0)
         var d = Spark.Description.FromProject("{ \"name\": \"spark.hex\", \"settings\": { \"version\": \"1.2.0\", \"description\": \"bytes\" },"

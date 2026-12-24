@@ -238,7 +238,7 @@ class FindTests {
         var t = Fixture.Editor(w)
         var holder = new UI.MenuItem("")
         t.AddMenuRows(holder)
-        Testing.Assert.AreEqual("Go to Definition (Ctrl+Click) [F12]|Find References [Shift+F12]|-|Rename Symbol... [F2]|Refactor|-|Toggle Comment [Ctrl+Shift+C]|Toggle Breakpoint (current line) [F9]|-|Find in Files... [Ctrl+Shift+F]", FindUi.Headers(holder))
+        Testing.Assert.AreEqual("Go to Definition (Ctrl+Click) [F12]|Find References [Shift+F12]|-|Rename Symbol... [F2]|Refactor|-|Toggle Comment [Ctrl+Shift+C]|Format Document [Shift+Alt+F]|Format Selection [Ctrl+Shift+Alt+F]|Toggle Breakpoint (current line) [F9]|-|Find in Files... [Ctrl+Shift+F]", FindUi.Headers(holder))
         Testing.Assert.AreEqual(2, holder.Items[4].Items.Count)
         // Toggle Comment and Toggle Breakpoint act on the caret's line
         t.Code.SetCaret(0)
@@ -292,9 +292,9 @@ class FindTests {
         SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
         var holder = new UI.MenuItem("")
         m.AddTextMenuRows(holder)
-        Testing.Assert.AreEqual("Toggle Comment [Ctrl+Shift+C]|-|Go to Code-Behind|Show Generated Script|View|-|Properties", FindUi.Headers(holder))
-        Testing.Assert.AreEqual(3, holder.Items[4].Items.Count)
-        Testing.Assert.IsTrue(holder.Items[2].Enabled)
+        Testing.Assert.AreEqual("Toggle Comment [Ctrl+Shift+C]|Format Document [Shift+Alt+F]|Format Selection [Ctrl+Shift+Alt+F]|-|Go to Code-Behind|Show Generated Script|View|-|Properties", FindUi.Headers(holder))
+        Testing.Assert.AreEqual(3, holder.Items[6].Items.Count)
+        Testing.Assert.IsTrue(holder.Items[4].Enabled)
         // Toggle Comment: the line of the caret, and back (one undo step each)
         var c = m.Code
         c.SetCaret(c.OffsetOf(2, 3))
@@ -312,10 +312,10 @@ class FindTests {
         c.Undo()
         Testing.Assert.AreEqual("  <StackPanel>", c.GetLine(1))
         // the view: Text alone
-        FindUi.Click(holder.Items[4].Items[0])
+        FindUi.Click(holder.Items[6].Items[0])
         Testing.Assert.AreEqual(0, m.Mode)
         // the code-behind opens
-        FindUi.Click(holder.Items[2])
+        FindUi.Click(holder.Items[4])
         Testing.Assert.AreEqual("FindMenu.fxml.fire", w.ActiveDocument.Doc.Title)
     }
 

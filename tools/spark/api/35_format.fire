@@ -1,0 +1,89 @@
+namespace Spark {
+    // (1.13) Formats the text of a code editor with forge's formatter (docs/tools/formatter.md): the editors of .fire and .fxml files have one each and give it
+    // the commands "formatDocument" and "formatSelection". The answer comes later; it is applied as one step of the undo history, the selections and
+    // the breakpoints go with their text. Only blanks and line ends change - and nothing at all when the text has a syntax error or was edited meanwhile.
+    class CodeFormat {
+        Spark.IEditorHost host
+        UI.Code.CodeEditor code
+        // the kind of the text: "fire" or "fxml"
+        string kind
+        // the text the running request is about (undefined: none runs) and who hears of the end
+        string asked = undefined
+        any done = undefined
+
+        construct(Spark.IEditorHost host, UI.Code.CodeEditor code, string kind) {
+            this.host = host
+            this.code = code
+            this.kind = kind
+        }
+
+        // Is there a request on its way?
+        public bool Running { get { return this.asked != undefined } }
+
+        // Can the text be formatted (the lines of the selection: only while there is one)?
+        public bool Can(bool selection = false) {
+            if (this.code.ReadOnly || this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return false }
+            return !selection || this.code.SelectionLength > 0
+        }
+
+        // Asks forge; false: it cannot now. done(string outcome, string reason, int line): "formatted", "same" (nothing to change), "left" (the text has an
+        // error: why, and in which line from 1 - nothing changed), "stale" (the text was edited meanwhile), "failed" (forge did not answer: why).
+        public bool Start(bool selection, undefined lambda<string, string, int> done) {
+            if (this.Running || !this.Can(selection)) { return false }
+            this.asked = this.code.Text
+            this.done = take done
+            var p = JsonNode.MakeObject()
+            p.Put("path", JsonNode.MakeText("text." + this.kind))
+            p.Put("text", JsonNode.MakeText(this.asked))
+            if (selection) {
+                p.Put("from", JsonNode.MakeInt(this.code.SelectionStart))
+                p.Put("to", JsonNode.MakeInt(this.code.SelectionStart + this.code.SelectionLength))
+            }
+            this.host.Forge.Serve("format", p.ToJson(), func (string result, string error) on this => { this.Answered(result, error) })
+            return true
+        }
+
+        undefined Answered(string result, string error) {
+            var before = this.asked
+            this.asked = undefined
+            if (error != "") {
+                this.Say("failed", error, 0)
+                return
+            }
+            var r = JsonNode.Parse(result)
+            var formatted = r.Get("formatted")
+            if (formatted == undefined || !formatted.AsBool()) {
+                var reason = r.Get("reason")
+                var line = r.Get("line")
+                this.Say("left", reason == undefined ? "" : reason.AsString(), line == undefined ? 0 : line.AsInt())
+                return
+            }
+            if (this.code.ReadOnly || this.code.Text != before) {
+                this.Say("stale", "", 0)
+                return
+            }
+            var edits = r.Get("edits")
+            var n = edits == undefined ? 0 : edits.Count
+            if (n == 0) {
+                this.Say("same", "", 0)
+                return
+            }
+            var starts = new List<int>()
+            var lengths = new List<int>()
+            var values = new List<string>()
+            for (var i = 0; i < n; i = i + 1) {
+                var e = edits.At(i)
+                starts.Add(e.Get("offset").AsInt())
+                lengths.Add(e.Get("removed").AsInt())
+                values.Add(e.Get("text").AsString())
+            }
+            this.code.ReplaceMany(starts, lengths, values)
+            this.Say("formatted", "", 0)
+        }
+
+        undefined Say(string outcome, string reason, defined int line) {
+            any f = this.done
+            if (f != undefined && Handler.Alive(f)) { f(outcome, reason, line) }
+        }
+    }
+}

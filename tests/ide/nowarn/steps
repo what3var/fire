@@ -1,0 +1,60 @@
+title: warnings switched off (docs/tools/warnings.md): settings.noWarn of a project, of its solution and of a library, #nowarn of a file and of an included file, markup; in build, run, plan, publish and serve (diagnose, checkProject, generate)
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+sh cp -r $CASE/all.firesln $CASE/lib $CASE/app $CASE/ui $OUT/
+# the project: W5 and TC009 (written tc009) are off, for the file it includes too; W6 is off in the included file only (its #nowarn); a code that is an error is E2025 at its line; the library's own W300 is off, W301 is not
+forge build $OUT/app/app.fireproj
+err-contains "app.fireproj(9): warning E2025: settings.noWarn: 'E4022' is not the code of a warning"
+err-contains "main.fire(4): warning W6: it stays"
+err-contains "main.fire(5): warning W7: the solution switches it off"
+err-contains "part.fire(5): warning W8: part stays"
+err-contains "part.fire(6): warning W300: Tool.Old is old (lib.Tool.Old)"
+err-contains "warning W300: Tool.Old is old (lib.Tool.Old) (line 9)"
+err-contains "warning W301"
+count "warning" =7
+# in its solution: the solution's list is added
+forge build $OUT/all.firesln
+lacks "W7"
+err-contains "main.fire(4): warning W6: it stays"
+forge run $OUT/app/app.fireproj
+contains "b"
+lacks "TC009"
+lacks "warning W5"
+# the plan has the list (merged), for the clients of serve
+forge plan --json $OUT/all.firesln --relative
+contains "\"tc009\",\n            \"E4022\",\n            \"W7\""
+# a changed list takes effect: publish builds again
+forge publish $OUT/app/app.fireproj
+forge publish $OUT/app/app.fireproj
+contains "is up to date"
+sh sed -i 's/"W5",/"W5", "W6",/' $OUT/app/app.fireproj
+forge publish $OUT/app/app.fireproj
+lacks "is up to date"
+forge build $OUT/app/app.fireproj
+lacks "warning W6"
+err-contains "warning W8"
+sh cp $CASE/app/app.fireproj $OUT/app/app.fireproj
+# markup: without the list two warnings of the binder, with it none
+forge build $OUT/ui/ui.fireproj
+lacks "E8053"
+sh sed -i 's/"E8053"/"W1"/' $OUT/ui/ui.fireproj
+forge build $OUT/ui/ui.fireproj
+count "warning E8053" =2
+# a script: #nowarn for the markup it includes, wherever the directive stands
+sh printf '#include "win.fxml"\nprint("built")\n' > $OUT/ui/s.fire && cat $OUT/ui/s.fire > $OUT/ui/t.fire && printf '#nowarn E8053\n' >> $OUT/ui/t.fire
+forge diagnostics $OUT/ui/s.fire
+count "warning E8053" =2
+forge diagnostics $OUT/ui/t.fire
+lacks "E8053"
+# serve: checkProject reads the list of the project file; a project sent with `project` brings `noWarn`; the document's #nowarn counts as it is typed
+sh sed -i 's/"W1"/"E8053"/' $OUT/ui/ui.fireproj && : > $OUT/ui/empty.txt
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":5000}}' '{"id":2,"method":"checkProject","params":{"project":"$OUT/app/app.fireproj"}}' '{"id":3,"method":"checkProject","params":{"project":"$OUT/ui/ui.fireproj"}}' '{"method":"project","params":{"key":"k","noWarn":["W1"],"files":[{"path":"$OUT/x.fire"},{"path":"$OUT/ui/win.fxml"}]}}' '{"method":"open","params":{"path":"$OUT/x.fire","version":1,"project":"k","text":"warn 1: \"a\"\nwarn 2: \"b\"\n"}}' '{"id":4,"method":"diagnose","params":{"path":"$OUT/x.fire"}}' '{"method":"change","params":{"path":"$OUT/x.fire","version":2,"text":"warn 1: \"a\"\nwarn 2: \"b\"\n#nowarn W2\n"}}' '{"id":5,"method":"diagnose","params":{"path":"$OUT/x.fire"}}' '{"id":6,"method":"generate","params":{"path":"$OUT/ui/win.fxml","key":"k"}}' '{"method":"project","params":{"key":"k","noWarn":["E8053"],"files":[{"path":"$OUT/x.fire"},{"path":"$OUT/ui/win.fxml"}]}}' '{"id":7,"method":"generate","params":{"path":"$OUT/ui/win.fxml","key":"k"}}' '{"id":8,"method":"diagnose","params":{"path":"$OUT/x.fire"}}' '{"id":9,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+contains "{\"path\":\"$OUT/app/app.fireproj\",\"items\":[{\"line\":9,\"column\":0,\"severity\":\"warning\",\"code\":\"E2025\""
+contains "\"code\":\"W8\""
+lacks "\"code\":\"W5\""
+contains "{\"path\":\"$OUT/ui/win.fxml\",\"items\":[]}"
+contains "{\"id\":4,\"result\":{\"version\":1,\"items\":[{\"line\":2,\"column\":0,\"severity\":\"warning\",\"code\":\"W2\""
+contains "{\"id\":5,\"result\":{\"version\":2,\"items\":[]}}"
+contains "{\"id\":8,\"result\":{\"version\":2,\"items\":[{\"line\":1,\"column\":0,\"severity\":\"warning\",\"code\":\"W1\""

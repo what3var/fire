@@ -22,6 +22,8 @@ c.Flush()                // warning W204 here: Flush is obsolete, use Clear() ..
 Native builds add their own: `E7001` (the generator cannot translate something for the target), `E7002` (the C++ compiler reported errors - its messages are in the Build Log), `E7003` (the
 configuration of the native build, a toolchain that is missing).
 
+A warning that is meant is switched off by its code, for a file or a project: [Switching warnings off](warnings.md).
+
 ## The list
 
 ### E1xxx - Lexer: the text of the program (characters, literals, comments)
@@ -71,6 +73,7 @@ configuration of the native build, a toolchain that is missing).
 | `E2022` | #error … (line …) |
 | `E2023` | The '#if' of line … has no '#endif'. |
 | `E2024` | '#…' without '#if' (line …). |
+| `E2025` | A **warning**: `'#nowarn': 'X' is not the code of a warning - it switches nothing off (an error cannot be switched off)`; `settings.noWarn: ...` for the list of a project; `'#nowarn' expects the codes of the warnings it switches off` ([Switching warnings off](warnings.md)) |
 
 ### E3xxx - Parser: syntax
 

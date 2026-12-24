@@ -22,6 +22,12 @@ parallel die Kleinigkeiten aus spark angehen."**
 
 Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur die Roadmap sagte es nicht.
 
+**Umgesetzt** (24.12.2026), (3): `#nowarn TC022, E6004` in einer Datei und `"noWarn"` in den Einstellungen eines Projekts ([Switching warnings off](tools/warnings.md)); ein Fehler bleibt ein
+Fehler, ein Code ohne Warnung meldet `E2025`.
+
+**Umgesetzt** (24.12.2026), (4): `forge format`, die Anfrage `format` von `forge serve` und *Edit > Format Document* / *Format Selection* in spark ([Formatting code](tools/formatter.md)). Die Dateien des
+Repositorys sind nicht umformatiert.
+
 **Besitzer, 24.12.2026** (wörtlich): **"Soweit ich mich erinnere, sind aus http.pages die fxml-pages noch offen. Kannst du die auch noch parallel einreihen? Wichtig ist
 nur, dass wir nur testen, was wirklich getestet werden muss. Die komplette suite dauert für viele kleinigkeiten unverhältnismäßig lang. Nachdem die Sprachänderungen aus
 den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll testen."**

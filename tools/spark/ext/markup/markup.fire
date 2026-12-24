@@ -918,6 +918,8 @@ namespace SparkMarkup {
         public defined int AskedWidth = 0
         public defined int AskedHeight = 0
         bool loading = false
+        // forge's formatter for the text
+        public Spark.CodeFormat Format
         bool typed = false
         // the next change is not typed (the designer, the undo): no suggestions after it
         bool quiet = false
@@ -1002,6 +1004,7 @@ namespace SparkMarkup {
             this.TextSide.Add(this.ProblemList)
             this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
             this.Code.Lexer = new SparkMarkup.MarkupLexer()
+            this.Format = new Spark.CodeFormat(host, this.Code, "fxml")
             this.Code.ReadOnly = doc.ReadOnly
             this.Code.OnChange = func () on this => { this.Edited() }
             this.Code.OnCaret = func () on this => { this.Moved() }
@@ -3062,6 +3065,8 @@ namespace SparkMarkup {
         public undefined AddTextMenuRows(UI.MenuItem holder) {
             var editable = !this.Code.ReadOnly
             holder.Add(this.Row("menu.toggleComment", "Ctrl+Shift+C", editable, func () on this => { this.ToggleComment() }))
+            holder.Add(this.Row("menu.formatDocument", "Shift+Alt+F", this.CanEdit("formatDocument"), func () on this => { this.FormatCode(false) }))
+            holder.Add(this.Row("menu.formatSelection", "Ctrl+Shift+Alt+F", this.CanEdit("formatSelection"), func () on this => { this.FormatCode(true) }))
             holder.Add(UI.MenuItem.Separator())
             holder.Add(this.Row("menu.codeBehind", "", this.CodeBehind() != "", func () on this => { this.OpenCodeBehind() }))
             holder.Add(this.Row("menu.script", "", this.Host != undefined && this.Host.Forge != undefined, func () on this => { this.ShowScript() }))
@@ -3089,6 +3094,13 @@ namespace SparkMarkup {
         public undefined OpenCodeBehind() {
             var file = this.CodeBehind()
             if (file != "" && this.Host != undefined) { this.Host.Open(file) }
+        }
+
+        // Format Document / Format Selection: forge puts the indentation of the elements and attributes in order (Spark.CodeFormat).
+        public undefined FormatCode(bool selection) {
+            this.Format.Start(selection, func (string outcome, string reason, int line) on this => {
+                this.Host.Status(I18n.Format("spark.markup", "status.format." + outcome, "reason", reason, "line", line))
+            })
         }
 
         // `<!-- -->` around the text of each line of the selection (after its indentation), or away when every line that is not empty has it - one step of undo.
@@ -3242,6 +3254,7 @@ namespace SparkMarkup {
                 if (command == "paste") { return this.CanPasteElement() }
                 if (this.Mode == 2) { return false }
             }
+            if (command == "formatDocument" || command == "formatSelection") { return this.Mode != 2 && this.Format.Can(command == "formatSelection") }
             if (command == "copy" || command == "selectAll" || command == "goToLine" || command == "find" || command == "findNext" || command == "findPrevious") { return this.Mode != 2 }
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace" || command == "toggleComment") { return !this.Code.ReadOnly && this.Mode != 2 }
             return false
@@ -3265,6 +3278,8 @@ namespace SparkMarkup {
             else if (command == "findNext") { this.Code.FindNext() }
             else if (command == "findPrevious") { this.Code.FindPrevious() }
             else if (command == "toggleComment") { this.ToggleComment() }
+            else if (command == "formatDocument") { this.FormatCode(false) }
+            else if (command == "formatSelection") { this.FormatCode(true) }
             else { return false }
             return true
         }

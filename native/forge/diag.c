@@ -115,7 +115,7 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
 
 static FcDiagnostic* fcDiagNew(FcCtx* c, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
-    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0;
+    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0; d->muted = false;
     return d;
 }
 
@@ -170,9 +170,52 @@ static void fcBgWriteLine(const FcBgItem* latest) {
     fflush(stderr);
 }
 
+/* ---- warnings switched off: `#nowarn TC022, E6004` in a source file, `"noWarn": [...]` in the settings of a project (docs/tools/warnings.md) ----
+ * The codes of the warnings of forge, beside W0 ... W99999 (`warn 204: "..."`): what a source may name. A code that is only ever an error is not in it.
+ * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
+static const char* const fcWarningCodes[] = {
+    "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TN05",
+    "E2025", "E6004", "E8053", "E8056", "GEN",
+};
+static bool fcIsWarningCode(const char* code) {
+    size_t i;
+    if (code[0] == 'W') {
+        for (i = 1; code[i]; i++) if (code[i] < '0' || code[i] > '9') return false;
+        return i > 1 && i <= 6 && (i == 2 || code[1] != '0');
+    }
+    for (i = 0; i < sizeof fcWarningCodes / sizeof fcWarningCodes[0]; i++) if (strcmp(fcWarningCodes[i], code) == 0) return true;
+    return false;
+}
+/* a code as it is written (any case) as forge writes it */
+static const char* fcWarningCodeOf(FcCtx* c, const char* text) {
+    char* d = (char*)fcStr(c, text);
+    char* p;
+    for (p = d; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+    return d;
+}
+static bool fcNoWarnHas(const FcList* codes, const char* code) {
+    int i;
+    if (!codes || !code) return false;
+    for (i = 0; i < codes->count; i++) {
+        const char* a = (const char*)codes->items[i];
+        const char* b = code;
+        if (!a) continue;
+        while (*a && (*a >= 'a' && *a <= 'z' ? *a - 'a' + 'A' : *a) == *b) { a++; b++; }
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+static bool fcMutedAt(const FcCtx* c, int source, int line, const char* code);   /* (preprocessor.c) */
+static void fcHoldWarning(FcCtx* c, FcDiagnostic* d);                            /* (preprocessor.c) */
+
 /* DiagnosticCollector.Add: the same message for the same place once */
 static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     int i;
+    if (d->severity == FC_SEV_WARNING) {
+        if (d->muted || fcNoWarnHas(c->noWarnNow, d->code)) return;
+        if (c->heldWarnings) { fcHoldWarning(c, d); return; }
+    }
     for (i = 0; i < c->diags->count; i++) {
         FcDiagnostic* o = (FcDiagnostic*)c->diags->items[i];
         if (o->line == d->line && o->severity == d->severity && o->column == d->column && fcSameText(o->message, d->message)
@@ -194,6 +237,7 @@ static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* messag
     int at = fcLineOrigin(c, source, line, NULL, &included);
     FcDiagnostic* d = fcDiagNew(c, at, message, severity, code, included ? included : file, column);
     d->origin = source >= 0 ? source + 1 : 0;
+    d->muted = severity == FC_SEV_WARNING && fcMutedAt(c, source, line, code);
     return d;
 }
 static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {

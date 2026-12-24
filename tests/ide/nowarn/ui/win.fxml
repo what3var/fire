@@ -1,0 +1,8 @@
+<Window Class="Win" namespace="App" Title="x" Width="200" Height="100">
+  <Stack>
+    <Label Name="a" Text="{Binding Name}"/>
+    <Label Name="typo" Text="{Binding Nmae}"/>
+    <Label Name="far" Text="{Binding Nmae, ElementName=a}"/>
+    <Label Name="anc" Text="{Binding Nmae, RelativeSource=Ancestor:Stack}"/>
+  </Stack>
+</Window>
