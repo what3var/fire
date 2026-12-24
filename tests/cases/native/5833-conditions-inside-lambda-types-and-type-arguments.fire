@@ -1,0 +1,73 @@
+interface IRun { undefined Run() }
+class Animal { public string Name = "a" }
+class Dog : Animal { }
+class Puppy : Dog { }
+class Runner : Animal, IRun { public undefined Run() { } }
+class M {
+    public string Map<T, R>(R lambda<T> f) where T is of Dog { return "map" }
+    public string Made<T>(T lambda<> f) where T is of Dog { return "made" }
+    public string Num<T>(undefined lambda<T> f) where T is of int { return "num" }
+    public string Deep<T>(List<List<T>> l) where T is of Dog { return "deep" }
+    public string Arr<T>(List<T[]> l) where T is of Dog { return "arr" }
+    public string Dic<T>(Dictionary<string, List<T>> l) where T is of Dog { return "dic" }
+    public string Seq<T>(IEnumerable<IEnumerable<T>> l) where T is of Dog { return "seq" }
+    public string Ints<T>(List<T[]> l) where T is of int { return "ints" }
+    public string Two<A, B>(List<List<A>> l, B b) where A is of Animal where B is of A { return "two" }
+    public string Run<T>(undefined lambda<T> f) where T is of IRun { return "run" }
+    public string Rn<T>(T lambda<> f) where T is of IRun { return "rn" }
+    public string Txt<T>(T lambda<> f) where T is of string { return "txt" }
+    public string Alt<T>(undefined lambda<T> f) where T is of string, is of Dog { return "alt" }
+    public string Len<T>(undefined lambda<T> f) where T is in "mm" { return "len" }
+    public string Lst<T>(undefined lambda<T> f) where T is of List<int> { return "lst" }
+}
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+any m = new M()
+any x
+x = (Dog d) => 1;      P.Try("map dog", () => m.Map(x))
+x = (Animal d) => 1;   P.Try("map animal", () => m.Map(x))
+x = (Puppy d) => 1;    P.Try("map puppy", () => m.Map(x))
+x = (string d) => 1;   P.Try("map string", () => m.Map(x))
+x = (Runner d) => 1;   P.Try("map runner", () => m.Map(x))
+x = (IRun d) => 1;     P.Try("map interface", () => m.Map(x))
+x = (d) => 1;          P.Try("map untyped", () => m.Map(x))
+x = (any d) => 1;      P.Try("map any", () => m.Map(x))
+x = () => new Dog();   P.Try("made dog", () => m.Made(x))
+x = () => new Puppy(); P.Try("made puppy", () => m.Made(x))
+x = () => new Animal(); P.Try("made animal", () => m.Made(x))
+x = () => "s";         P.Try("made string", () => m.Made(x))
+x = (int i) => { };    P.Try("num int", () => m.Num(x))
+x = (float i) => { };  P.Try("num float", () => m.Num(x))
+x = (string i) => { }; P.Try("num string", () => m.Num(x))
+x = new List<List<Dog>>();    P.Try("deep dog", () => m.Deep(x))
+x = new List<List<Puppy>>();  P.Try("deep puppy", () => m.Deep(x))
+x = new List<List<Animal>>(); P.Try("deep animal", () => m.Deep(x))
+x = new List<List<any>>();    P.Try("deep any", () => m.Deep(x))
+x = new List<any>();          P.Try("deep list of any", () => m.Deep(x))
+x = new List<Dog[]>();        P.Try("arr dog", () => m.Arr(x))
+x = new List<Animal[]>();     P.Try("arr animal", () => m.Arr(x))
+x = new List<defined Dog[]>(); P.Try("arr defined dog", () => m.Arr(x))
+x = new Dictionary<string, List<Dog>>();    P.Try("dic dog", () => m.Dic(x))
+x = new Dictionary<string, List<string>>(); P.Try("dic string", () => m.Dic(x))
+x = new List<List<Dog>>();    P.Try("seq dog", () => m.Seq(x))
+x = new List<List<int>>();    P.Try("seq int", () => m.Seq(x))
+x = new List<Dog[]>();        P.Try("seq dog arrays", () => m.Seq(x))
+x = new List<int[]>();        P.Try("seq int arrays", () => m.Seq(x))
+x = new List<string>();       P.Try("seq strings", () => m.Seq(x))
+x = new List<int[]>();        P.Try("ints int", () => m.Ints(x))
+x = new List<float[]>();      P.Try("ints float", () => m.Ints(x))
+x = new List<List<Dog>>()
+any b = new Puppy();          P.Try("two puppy", () => m.Two(x, b))
+b = new Animal();             P.Try("two animal", () => m.Two(x, b))
+x = (Dog d) => { };           P.Try("run dog", () => m.Run(x))
+x = (int d) => { };           P.Try("run int", () => m.Run(x))
+x = () => new Runner();       P.Try("rn runner", () => m.Rn(x))
+x = () => new Dog();          P.Try("rn dog", () => m.Rn(x))
+x = () => 5;                  P.Try("txt int", () => m.Txt(x))
+x = (int d) => { };           P.Try("alt int", () => m.Alt(x))
+x = (string d) => { };        P.Try("alt string", () => m.Alt(x))
+x = (float d) => { };         P.Try("len float", () => m.Len(x))
+x = (string d) => { };        P.Try("len string", () => m.Len(x))
+x = (List<int> d) => { };     P.Try("lst int", () => m.Lst(x))
+x = (List<string> d) => { };  P.Try("lst string", () => m.Lst(x))
+x = (string d) => { };        P.Try("written", () => m.Num<int>(x))
+//# name: where: T in a lambda type and deeper in a type argument is checked at run time

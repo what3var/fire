@@ -1,2 +1,0 @@
-List<defined int[]> x = new List<defined int[]>()
-//# name: defined int[] as a type argument is an error

@@ -1,0 +1,47 @@
+0
+4
+9
+An element of a defined array of int cannot be undefined.
+Parameter 'value' is of type T (defined int[]), not int[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+Parameter 'value' is of type T (defined int[]), not int[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+5
+undefined
+True
+False
+True
+True
+False
+True
+False
+Cannot convert a value of type 'List<int[]>' to 'List<defined int[]>'.
+Cannot convert a value of type 'List<defined int[]>' to 'List<int[]>'.
+undefined
+4
+False
+True
+False
+Cannot convert a value of type 'int[]' to 'defined int[]'.
+5
+True
+True
+True
+True
+Parameter 'value' is of type T (defined Dog[]), not Dog[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+1
+d
+y
+2
+3
+2
+2
+{"$type":"List<defined int[]>","$values":[[9,2],[0,0,0],{"$id":1,"$values":[4,5]},{"$ref":1},null]}
+3
+True
+{"$type":"H","Rows":[[1,2],[3]]}
+$.Rows[0][1]: expected 'defined int', found null.
+True
+1
+True
+2
+True
+undefined

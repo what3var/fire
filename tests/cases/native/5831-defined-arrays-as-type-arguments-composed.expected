@@ -1,0 +1,28 @@
+derived: Parameter 'value' is of type T (defined int[]), not int[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+strings: Parameter 'value' is of type T (defined int[]), not Array.
+no array: Parameter 'value' is of type T (defined int[]), not Int.
+True
+False
+True
+True
+True
+True
+8
+False
+False
+False
+2
+7
+False
+nested: Parameter 'value' is of type T (List<defined int[]>), not List<int[]>.
+list elements: Parameter 'value' is of type T (defined List<int>[]), not List<int>[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+list elements 2 ok
+list elements 3: Parameter 'value' is of type T (defined List<int>[]), not Array.
+False
+2m
+2
+True
+1
+True
+plain into json's: Parameter 'value' is of type T (defined int[]), not int[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+null in json: $.Rows[0][1]: expected 'defined int', found null.

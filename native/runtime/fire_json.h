@@ -183,15 +183,26 @@ static const char* jsTrim(JsCtx* J, const char* s, size_t a, size_t b) {
 /* A `defined` type argument is "!int" in the texts of the compiler, "defined int" where a person reads it: in `$type` and in the messages. */
 static const char* jsShown(JsCtx* J, const char* type) {
     const char* at;
-    while ((at = strchr(type, '!')) != NULL) type = jsCat3(J, jsDup(J, type, (size_t)(at - type)), "defined ", at + 1);
+    while ((at = strchr(type, '!')) != NULL) {
+        size_t n = (size_t)(at - type), from = n;
+        if (at[1] == '[') {   /* ("int![]": `defined int[]` - the word goes before the type the brackets belong to) */
+            int depth = 0;
+            for (; from > 0 && (depth > 0 || (type[from - 1] != '<' && type[from - 1] != ',')); from--) depth += type[from - 1] == '>' ? 1 : type[from - 1] == '<' ? -1 : 0;
+        }
+        type = jsCat5(J, jsDup(J, type, from), "defined ", jsDup(J, type + from, n - from), at + 1, "");
+    }
     return type;
 }
 static const char* jsMarked(JsCtx* J, const char* type) {
     const char* at = type;
     while ((at = strstr(at, "defined ")) != NULL) {
-        size_t n = (size_t)(at - type);
+        size_t n = (size_t)(at - type), len;
+        int depth = 0;
         if (n > 0 && type[n - 1] != '<' && type[n - 1] != ',' && type[n - 1] != ' ') { at += 8; continue; }
-        type = jsCat3(J, jsDup(J, type, n), "!", at + 8);
+        at += 8;
+        for (len = 0; at[len] && (depth > 0 || (at[len] != ',' && at[len] != '>')); len++) depth += at[len] == '<' ? 1 : at[len] == '>' ? -1 : 0;
+        if (fireIsArrText(at, len)) type = jsCat5(J, jsDup(J, type, n), jsDup(J, at, len - 2), "!", at + len - 2, "");
+        else type = jsCat3(J, jsDup(J, type, n), "!", at);
         at = type + n;
     }
     return type;
@@ -220,7 +231,7 @@ static const char* jsPlainName(JsCtx* J, const char* name) {
 static const char* jsPlain(JsCtx* J, const char* type) { return jsPlainName(J, jsSplitGeneric(J, type, NULL)); }
 static const char* jsElementType(JsCtx* J, const char* type) {
     JsStrs args = {NULL, 0, 0};
-    if (jsEndsWith(type, "[]")) return jsDup(J, type, strlen(type) - 2);
+    if (jsEndsWith(type, "[]")) return jsDup(J, type, strlen(type) - (fireIsDefinedArrText(type, strlen(type)) ? 3 : 2));
     if (jsEq(jsSplitGeneric(J, type, &args), "List") && args.n == 1) return args.p[0];
     return "";
 }
@@ -251,6 +262,7 @@ static const char* jsSubstitute(JsCtx* J, const char* type, Obj* o, const JsonCl
     k = (uint32_t)atoi(jsDup(J, type + 1, end - 1));
     arg = o && objTArgs(o) && c && k < c->ntparams ? jsTArgName(J, objTArgs(o)[k]) : "";
     if (arg[0] == '!' && (may || type[end])) arg++;   /* (`T items[]`: the elements of a plain array) */
+    if (type[end] && fireIsDefinedArrText(arg, strlen(arg))) arg = jsCat(J, jsDup(J, arg, strlen(arg) - 3), "[]");
     return arg[0] == 0 ? "" : jsCat(J, arg, type + end);
 }
 
@@ -1109,7 +1121,8 @@ static Value jsBuildList(JsReader* r, JsNode* a, const char* type, OwnList* owne
 static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* owner, const char* path, bool hasId, int64_t id) {
     JsCtx* J = r->J;
     if (jsEndsWith(type, "[]") || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class")) {
-        const char* element = jsEndsWith(type, "[]") ? jsDup(J, type, strlen(type) - 2) : "";
+        const char* element = fireIsDefinedArrText(type, strlen(type)) ? jsCat(J, "!", jsDup(J, type, strlen(type) - 3))   /* (`defined int[]`: a null is none of its elements) */
+            : jsEndsWith(type, "[]") ? jsDup(J, type, strlen(type) - 2) : "";
         Arr* arr;
         Value value;
         size_t i;

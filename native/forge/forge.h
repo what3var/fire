@@ -55,6 +55,7 @@ typedef struct FcCustomUnit FcCustomUnit;
 typedef struct FcCtx FcCtx;
 struct FcCtx {
     FbArena arena;
+    unsigned lambdaRefs[17];   /* by the number of parameters: which of them (bit i) some lambda or lambda type of the program declares `ref` (parser.c, programread.c) */
     FcTry* tryTop;
     FcError err;
     /* DirectiveRegistry.Symbols (case-insensitive: kept in lower case) */

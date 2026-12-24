@@ -121,6 +121,7 @@ print(x + " " + y)      // 2 1
 ```
 
 A `ref` argument must be a variable, a field or an array element; `ref` parameters cannot have a default value.
+Lambdas have them too: [`undefined lambda<ref int>`](12-lambdas.md#ref-parameters).
 
 ### Named arguments
 

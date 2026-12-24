@@ -1,0 +1,55 @@
+#import "linq"
+List<defined int[]> l = new List<defined int[]>()
+int p[] = [1, 2]
+l.Add(p)
+l.Add([1, 2])
+l.Add(new int[4])
+int u
+l.Add([1, u])
+defined int d[] = [3]
+l.Add(d)
+defined int x[] = l[0]
+int y[] = l[0]
+defined int z = l[0][0]
+l[0][0] = u
+List<int[]> a = l
+List<defined int[]> b = new List<int[]>()
+IEnumerable<int[]> e = l
+IEnumerable<defined int[]> f = new List<int[]>()
+int aa[][] = [[1]]
+IEnumerable<defined int[]> g = aa
+List<defined byte[]> h = new List<byte[]>()
+List<defined List<int>[]> k = new List<defined List<int>[]>()
+class Box<T> {
+  public T v
+  public T w[]
+  public List<defined T[]> L() { return new List<defined T[]>() }
+  public undefined T Try() { return this.v } }
+Box<defined int[]> bx = new Box<defined int[]>()
+defined int m[] = bx.v
+defined int n[] = bx.Try()
+int o[][] = bx.w
+Box<int> bi = new Box<int>()
+List<defined int[]> q = bi.L()
+List<int[]> r = bi.L()
+class G { public static List<T> Of<T>(T t) { return new List<T>() }
+  public static T Id<T>(T t) { return t } }
+List<int[]> s = G.Of(d)
+var s2 = G.Of(d)
+s2.Add(p)
+List<defined int[]> s3 = G.Of<defined int[]>(d)
+defined int s4[] = G.Id(d)
+class IL : List<defined int[]> { }
+var il = new IL()
+il.Add(p)
+List<defined Dog[]> dg = new List<defined Dog[]>()
+class Dog { }
+Dog ds[] = new Dog[1]
+dg.Add(ds)
+List<defined int[]> cp = copy!List<defined int[]> a
+any an = l
+List<defined int[]> ca = an!List<defined int[]>
+if (an is of List<defined int[]> t2) { defined int t3[] = t2[0]; print(t3) }
+foreach (v in l) { defined int v2[] = v; print(v2) }
+defined int fst[] = l.First()
+//# name: List<defined int[]> in the type checker: a type of its own, TC057 for a plain array, out T

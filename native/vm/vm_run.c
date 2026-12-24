@@ -169,6 +169,7 @@ static FIRE_TLS const char* g_vmCastElem;
 /* (CheckLambdaTypes: the class `a` is `b` or derives from it / implements it) */
 static bool vmLamTypeIsOf(void* ctx, const char* a, const char* b) { return vmTypeTextIsOf((Vm*)ctx, a, b); }
 /* (a `lambda<T>` parameter, `t:$k@Class` / `t:$k@`: the type argument of the running code - DECISIONS Nachtrag 21.12.2026 (5)) */
+static const char* vmBareTArg(Vm* vm, const char* t);
 typedef struct VmLamT { Vm* vm; Value self; TArgs ctargs; char buf[200]; } VmLamT;
 static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, TArgs ctargs, char* buf, size_t cap);
 static const char* vmLamTRes(void* rctx, const char* token, size_t n, const char* const** isA) {
@@ -178,7 +179,7 @@ static const char* vmLamTRes(void* rctx, const char* token, size_t n, const char
     (void)isA;
     got = vmWantedTypeArg(r->vm, token, n, r->self, r->ctargs, r->buf, sizeof r->buf);
     /* (an object of the raw form - `new Box()`, `new Box<any>()` - has no type argument: `any`; a call whose type arguments are not known is not checked) */
-    if (got) return got[0] == '!' ? got + 1 : got;   /* (a lambda type knows no `defined`) */
+    if (got) return vmBareTArg(r->vm, got);   /* (a lambda type knows no `defined`) */
     /* (`$0@$array`, the element type of the array of `class extends T[]`: an array that carries none at run time - an `any a[]`, a literal no
      * declaration has typed - is not checked here; the lambda checks what it is called with) */
     if (at && (size_t)(token + n - at - 1) == 6 && memcmp(at + 1, "$array", 6) == 0) return NULL;
@@ -292,6 +293,16 @@ static VmSpec* vmSpec(Vm* vm, const char* text) {
 static bool vmHoldsArrayText(Vm* vm, Value v, const char* name);
 /* a type argument without its `defined` ("!int" -> "int"): what a value of it is (NULL stays NULL) */
 static const char* vmPlainTArg(const char* t) { return t && t[0] == '!' ? t + 1 : t; }
+/* ... also without the `defined` of the elements of an array ("int![]" -> "int[]") */
+static const char* vmBareTArg(Vm* vm, const char* t) {
+    size_t n;
+    char buf[1024];
+    t = vmPlainTArg(t);
+    n = t ? strlen(t) : 0;
+    if (!fireIsDefinedArrText(t, n) || n >= sizeof buf) return t;
+    memcpy(buf, t, n - 3); memcpy(buf + n - 3, "[]", 2);
+    return vmIntern(vm->prog, buf, n - 1);
+}
 static bool vmHolds(Vm* vm, Value v, const char* c, size_t len) {
     char name[400];
     if (len && c[0] == '!') { if (v.kind == K_Undefined) return false; c++; len--; }
@@ -353,6 +364,10 @@ static void vmTTextSplit(const char* t, size_t len, VmTText* out) {
     }
     if (out->n < 16) { out->arg[out->n] = start; out->argLen[out->n] = (size_t)(p - start); out->n++; }
 }
+/* a type parameter of the call inside a declared type argument, `List<List<T>> l`, where the call does not know its type argument: not checked, as in `List<T> l` (only in what a
+ * declaration asks, vmSpecTArg; an object made with an unknown `T` is one of `any`) */
+#define VM_TARG_OPEN "\x1f"
+static bool vmTTextIsOpen(const char* a, size_t n) { return n == 1 && a[0] == VM_TARG_OPEN[0]; }
 static bool vmTTextIsAny(const char* a, size_t n) { return n == 0 || (n == 3 && !memcmp(a, "any", 3)); }
 /* the text with `$k...` replaced by args[k] (NULL: `any`) into out (cap bytes); nested: `any` for one that is not known, "" at the top */
 static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args, uint32_t nargs, bool nested, char* out, size_t pos, size_t cap) {
@@ -363,7 +378,12 @@ static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args,
         size_t at = pos, end = vmTTextSubstAt(t + 1, len - 1, args, nargs, nested, out, pos, cap);
         bool has = end > at && out[at] == '!';
         if (t[0] == '?') { if (has) { memmove(out + at, out + at + 1, end - at - 1); end--; } return end; }
-        if (has || end == at || (end - at == 3 && !memcmp(out + at, "any", 3)) || end + 1 >= cap) return end;
+        if (fireIsArrText(out + at, end - at)) {   /* (`defined T` of an `int[]`: the array whose elements are never undefined) */
+            if (!fireCanDefineArrText(out + at, end - at) || end + 1 >= cap) return end;
+            memcpy(out + end - 2, "![]", 3);
+            return end + 1;
+        }
+        if (has || end == at || (end - at == 3 && !memcmp(out + at, "any", 3)) || out[at] == VM_TARG_OPEN[0] || end + 1 >= cap) return end;
         memmove(out + at + 1, out + at, end - at);
         out[at] = '!';
         return end + 1;
@@ -558,10 +578,16 @@ static bool vmIfaceExtends(Vm* vm, const char* name, size_t len, const char* tar
 static bool vmTextSame(Vm* vm, const char* want, size_t wn, const char* has, size_t hn, int depth) {
     VmTText w, h;
     int k;
+    if (vmTTextIsOpen(want, wn) || vmTTextIsOpen(has, hn)) return true;
     /* (`any` is a type argument of its own: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); `generic List` names no type argument) */
     if (vmTTextIsAny(want, wn)) return vmTTextIsAny(has, hn);
     if (vmTTextIsAny(has, hn)) return false;
     if (wn == hn && !memcmp(want, has, wn)) return true;
+    if (fireIsArrText(want, wn) || fireIsArrText(has, hn)) {   /* (`defined int[]` and `int[]` are two; the elements the same) */
+        bool wd = fireIsDefinedArrText(want, wn), hd = fireIsDefinedArrText(has, hn);
+        if (!fireIsArrText(want, wn) || !fireIsArrText(has, hn) || wd != hd) return false;
+        return vmTextSame(vm, want, wn - (wd ? 3 : 2), has, hn - (hd ? 3 : 2), depth + 1);
+    }
     if ((want[0] == '!') != (has[0] == '!')) return false;   /* (`defined int` and `int` are two type arguments) */
     if (want[0] == '!') { want++; wn--; has++; hn--; }
     vmTTextSplit(want, wn, &w);
@@ -591,8 +617,13 @@ static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, siz
     const char* hargs[16];
     char a[200], b[200];
     bool same;
-    if (vmTTextIsAny(want, wn)) return true;
+    if (vmTTextIsAny(want, wn) || vmTTextIsOpen(want, wn) || vmTTextIsOpen(has, hn)) return true;
     if (vmTTextIsAny(has, hn)) return false;
+    if (fireIsArrText(want, wn) && fireIsArrText(has, hn)) {   /* (a `defined int[]` is an `int[]`, not the other way; arrays are invariant) */
+        bool wd = fireIsDefinedArrText(want, wn), hd = fireIsDefinedArrText(has, hn);
+        return (hd || !wd) && vmTextSame(vm, want, wn - (wd ? 3 : 2), has, hn - (hd ? 3 : 2), depth + 1);
+    }
+    if (fireIsArrText(want, wn)) return false;
     if (want[0] == '!') { if (has[0] != '!') return false; want++; wn--; }   /* (a `defined int` is an int, not the other way) */
     if (has[0] == '!') { has++; hn--; }
     if (wn == hn && !memcmp(want, has, wn)) return true;
@@ -640,6 +671,10 @@ static bool vmEnumFits(Vm* vm, Value v, const char* want) {
         if (arr->typed && g_arrClasses && arr->typed->unit) {
             const char* display = g_arrClasses[arr->typed->unit - 1].display;
             VmTText x;
+            if (fireIsArrText(want, wn)) {   /* (an array of arrays: its element type names no `defined` - an `int[][]` is no enumeration of `defined int[]`) */
+                const char* is = vmArrTArgOf(arr->typed->unit);
+                return vmTextFits(vm, want, wn, is ? is : display, strlen(is ? is : display), 1);
+            }
             vmTTextSplit(want, wn, &x);
             if (!vmTextFits(vm, x.head, x.headLen, display, strlen(display), 1)) return false;
             if (!x.n) return true;
@@ -684,10 +719,18 @@ static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos,
     const char* colon;
     int i;
     TNum num;
+    if (vmTTextIsOpen(a, len)) { a = "any"; len = 3; }
     if (len && a[0] == '!') {
         pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "defined ");
         if (pos >= cap) return cap - 1;
         a++; len--;
+    }
+    if (fireIsArrText(a, len) && (fireIsDefinedArrText(a, len) || memchr(a, '<', len))) {   /* ("int![]": `defined int[]`; "List<int>[]") */
+        bool defined = fireIsDefinedArrText(a, len);
+        if (defined) { pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "defined "); if (pos >= cap) return cap - 1; }
+        pos = vmTTextDisplayAt(a, len - (defined ? 3 : 2), out, pos, cap);
+        pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "[]");
+        return pos >= cap ? cap - 1 : pos;
     }
     vmTTextSplit(a, len, &x);
     if (x.n) {
@@ -740,6 +783,7 @@ static void vmObjViewDisplay(Vm* vm, Value v, const char* targ, char* has, size_
     if (hn < cap) snprintf(has + hn, cap - hn, ">");
     else has[cap - 1] = 0;
 }
+static bool g_vmOpenTArgs;   /* (vmSpecTArg: VM_TARG_OPEN for what the call does not know) */
 /* DeclaredType.WantedTypeArg: the type argument a declaration `Bag<int> b` asks for at place k (`$k@Class` of the code around resolved); NULL: not known. */
 static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, TArgs ctargs, char* buf, size_t cap) {
     const char* at;
@@ -763,7 +807,7 @@ static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, 
                     const char* got;
                     while (s[tl] && s[tl] != ',' && s[tl] != '>' && s[tl] != '<') tl++;
                     got = vmWantedTypeArg(vm, s, tl, self, ctargs, one, sizeof one);
-                    args[m++] = got ? vmName(vm->prog, got) : NULL;
+                    args[m++] = got ? vmName(vm->prog, got) : g_vmOpenTArgs && tl > 0 && s[tl - 1] == '@' ? VM_TARG_OPEN : NULL;
                 }
             }
             {   /* (renumber: the m-th token is `$m`) */
@@ -795,7 +839,14 @@ static const char* vmSpecTArg(Vm* vm, const VmSpec* sp, int k, Value self, TArgs
     int i;
     for (i = 0; i < k && w; i++) { w = strchr(w, '\x06'); if (w) w++; }
     if (!w) return NULL;
-    { const char* e = strchr(w, '\x06'); return vmWantedTypeArg(vm, w, e ? (size_t)(e - w) : strlen(w), self, ctargs, buf, cap); }
+    {
+        const char* e = strchr(w, '\x06');
+        const char* r;
+        g_vmOpenTArgs = true;
+        r = vmWantedTypeArg(vm, w, e ? (size_t)(e - w) : strlen(w), self, ctargs, buf, cap);
+        g_vmOpenTArgs = false;
+        return r;
+    }
 }
 static int vmSpecTArgCount(const VmSpec* sp) { int n = 1; const char* w; if (!sp->targs) return 0; for (w = sp->targs; *w; w++) if (*w == '\x06') n++; return n; }
 /* DeclaredType.TypeArgsFit: an object of the declared class has the type arguments the declaration names - or ones that are of them (a `List<Dog>` is a
@@ -981,7 +1032,7 @@ static const char* vmParamType(Vm* vm, VmFrame* fr, const char* t, int* rank) {
     size_t n = strlen(t);
     const TArg* ta;
     const char* d;
-    for (*rank = 0; n >= 2 && t[n - 1] == ']' && t[n - 2] == '['; n -= 2) ++*rank;
+    for (*rank = 0; n >= 2 && t[n - 1] == ']' && t[n - 2] == '[' && !(n > 2 && t[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
     if (t[0] == '=') { t++; n--; ta = !n ? NULL : t[0] == '$' ? vmTArgOfToken(vm, fr, t, n) : memchr(t, '$', n) ? vmTArgOfNested(vm, fr, t, n) : vmTArgNamed(vm, vmIntern(vm->prog, t, n)); }
     else ta = vmTArgOfToken(vm, fr, t, n);
     d = ta && ta->display ? vmPlainTArg(ta->display) : NULL;
@@ -992,7 +1043,8 @@ static bool vmParamElemIsOf(Value v) { return vmHolds(g_vmCur, v, g_vmParamElem,
 static bool vmParamArray(Value v, const char* targ, int rank, bool cast) {
     char elem[240], shown[240], name[300];
     const char* saved = g_vmParamElem;
-    bool ok;
+    bool ok, defined = rank == 0 && fireIsDefinedArrText(targ, strlen(targ));   /* (`T` = `defined int[]`) */
+    targ = vmBareTArg(g_vmCur, targ);
     rank += paramElemName(targ, elem, sizeof elem);
     vmTArgDisplay(elem, shown, sizeof shown);
     g_vmParamElem = elem;
@@ -1001,6 +1053,9 @@ static bool vmParamArray(Value v, const char* targ, int rank, bool cast) {
         paramArrName(shown, rank, name, sizeof name);
         if ((v.kind != K_Array && v.kind != K_Buffer) || strchr(elem, '<')) castFailed(v, name);
         else arrCastFailed(v, shown, name, rank, vmParamElemIsOf);
+    } else if (ok && defined && !arrHoldsDefined(v)) {
+        ok = false;
+        if (cast) { paramArrName(shown, rank, name, sizeof name); castNotDefined(name); }
     }
     g_vmParamElem = saved;
     return ok;
@@ -1062,6 +1117,17 @@ static bool vmComputedOf(Vm* vm, Value* v, const char* text, Value self, TArgs c
     if (num.demand && v->unit == 0 && strncmp(num.demand, "any", 3) && (v->kind == K_Int ? v->i == 0 : v->f == 0)) v->unit = vmUnitOfName(vm, num.demand);
     return !num.isFloat && v->kind == K_Int && fireNarrowIntName(targ);
 }
+/* An argument made for the running call (`own` its list) for a `T` that is `defined int[]` (`l.Add(new int[3])`): nobody else holds it, it becomes one
+ * (fitsTArgFresh of native) */
+static bool vmFreshDefined(Vm* vm, Value v, const char* text, Value self, TArgs ctargs, const OwnList* own) {
+    VmSpec* sp = vmSpec(vm, text);
+    const char* targ;
+    if (sp->typeParam < 0 || !leafAlive(v) || !arrOf(v)->typed || ownedOf(v)->owner != own) return false;
+    targ = sp->owner[0] ? vmTypeArgOf(vm, self, sp->owner, sp->typeParam) : vmTArgTextAt(ctargs, (uint32_t)sp->typeParam);
+    if (!targ || !fireIsDefinedArrText(targ, strlen(targ))) return false;
+    targ = vmBareTArg(vm, targ);
+    return vmHolds(vm, v, targ, strlen(targ)) && arrHoldsDefinedAt(v, own, false);
+}
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     VmSpec* sp;
     const char* targ = NULL;
@@ -1122,6 +1188,7 @@ static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ct
         fireError("ArgumentException", text2);
         return true;
     }
+    if (targ && fireIsDefinedArrText(targ, strlen(targ)) && guardElemsFailed(*v, vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db), what ? what : "A value")) return true;
     guardClassFailed(*v, vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db), what ? what : "A value");
     return true;
 }
@@ -1204,13 +1271,13 @@ static VmWhere* vmWhereOf(Vm* vm, const char* text) {
     return q;
 }
 static int vmWhereType(const void* want, const void* h) {
-    const char* w = (const char*)want;
-    const char* t = (const char*)h;
+    const char* w = vmBareTArg(g_vmCur, (const char*)want);
+    const char* t = vmBareTArg(g_vmCur, (const char*)h);
     if (vmTextFits(g_vmCur, w, strlen(w), t, strlen(t), 0)) return 1;
     return strchr(w, '<') && !strchr(t, '<') && !fireWhereIsArray(w) && !fireWhereIsArray(t) && vmTextFits(g_vmCur, w, strcspn(w, "<"), t, strlen(t), 0) ? -1 : 0;
 }
 static bool vmWhereValue(const void* want, Value v) {
-    const char* t = (const char*)want;
+    const char* t = vmBareTArg(g_vmCur, (const char*)want);
     return vmHolds(g_vmCur, v, t, strlen(t)) && vmUnitFitsTArg(g_vmCur, v, t) && vmObjFitsTText(g_vmCur, v, t);
 }
 static const void* vmWhereElem(Value a) { return vmTypeArgOf(g_vmCur, a, "$array", 0); }
@@ -1221,7 +1288,26 @@ static bool vmWhereShown(const void* want, Value v, char* buf, size_t cap) {
     vmObjViewDisplay(g_vmCur, v, t, buf, cap);
     return true;
 }
-static const FireWhereOps g_vmWhereOps = { vmWhereType, vmWhereValue, vmWhereElem, vmWhereDisplay, vmWhereShown };
+static const void* vmWhereStep(const void* h, const char* cls, int k) {
+    Vm* vm = g_vmCur;
+    const char* t = vmBareTArg(vm, (const char*)h);
+    size_t n = strlen(t);
+    VmTText x;
+    VmClass* c;
+    const char* args[16];
+    bool reached = false;
+    int j;
+    if (cls == NULL) return fireIsArrText(t, n) ? vmIntern(vm->prog, t, n - 2) : !strcmp(t, "string") ? "char" : NULL;
+    if (fireIsArrText(t, n) || vmTTextIsAny(t, n)) return NULL;
+    vmTTextSplit(t, n, &x);
+    for (j = 0; j < x.n; j++) args[j] = x.argLen[j] && !vmTTextIsAny(x.arg[j], x.argLen[j]) ? vmIntern(vm->prog, x.arg[j], x.argLen[j]) : NULL;
+    if (vmHeadIs(x.head, x.headLen, cls, strlen(cls))) return k < x.n ? args[k] : NULL;
+    c = vmTTextClass(vm, &x);
+    return c ? vmTypeArgFrom(vm, c, args, (uint32_t)x.n, cls, k, &reached) : vmIfaceArgFrom(vm, x.head, x.headLen, args, (uint32_t)x.n, cls, k, &reached, 0);
+}
+static const FireWhereOps g_vmWhereOps = { vmWhereType, vmWhereValue, vmWhereElem, vmWhereDisplay, vmWhereShown, vmWhereStep };
+/* (deeper in a type argument, "D<steps>\x03<place>": the place of the first one) */
+static const char* vmWhereInner(const char* place) { return place[0] == 'D' ? strchr(place, '\x03') + 1 : place; }
 static Value vmWhereSlot(VmFrame* fr, const char* place) {   /* (a small letter: a `ref` parameter, what it refers to) */
     uint32_t s = (uint32_t)atoi(place + 1);
     return s >= fr->scope->hi ? Undef() : place[0] >= 'a' ? derefArg(fr->scope->slots[s]) : fr->scope->slots[s];
@@ -1229,6 +1315,7 @@ static Value vmWhereSlot(VmFrame* fr, const char* place) {   /* (a small letter:
 /* the type argument a place gives; NULL: none */
 static const char* vmWherePlaceTArg(Vm* vm, const char* place, Value v) {
     const char* k;
+    if (place[0] == 'D') return (const char*)fireWhereStep(&g_vmWhereOps, vmWherePlaceTArg(vm, vmWhereInner(place), v), place + 1);
     if ((place[0] & 0x5F) == 'E') return vmTypeArgOf(vm, v, "$array", 0);
     if (v.kind != K_Class || !leafAlive(v)) return NULL;
     k = strchr(place, ',') + 1;
@@ -1250,7 +1337,7 @@ FIRE_NOINLINE static bool vmCheckWhere(Vm* vm, VmFrame* fr, const char* text) {
     }
     else { h = vmTypeArgOf(vm, fr->self, strchr(q->parts[3], '@') + 1, q->k); key = h; }
     if (h && q->ok == key) return true;
-    h = vmPlainTArg(h);   /* (a `defined int` is of int) */
+    h = vmBareTArg(vm, h);   /* (a `defined int` is of int) */
     if (h && !strcmp(h, "any")) h = NULL;
     if (!h && q->own && !q->nplaces) return true;   /* (not known, and no place shows it but one whose guard has asked) */
     for (i = 0; i < q->n; i++) {
@@ -1265,7 +1352,7 @@ FIRE_NOINLINE static bool vmCheckWhere(Vm* vm, VmFrame* fr, const char* text) {
         if (t[0] == '$') {
             got = vmWantedTypeArg(vm, t, tl, fr->self, fr->ctargs, buf, sizeof buf);
             if (!q->own || t[tl - 1] != '@' || !got) keep = false;
-            if (!got && place && place[1]) got = vmWherePlaceTArg(vm, place + 1, vmWhereSlot(fr, place + 1));
+            if (!got && place && place[1]) got = vmWherePlaceTArg(vm, place + 1, vmWhereSlot(fr, vmWhereInner(place + 1)));
         } else {   /* (`is of List<K>`: with a K that is not known here, any List) */
             const char* s;
             bool all = true;
@@ -1290,8 +1377,14 @@ FIRE_NOINLINE static bool vmCheckWhere(Vm* vm, VmFrame* fr, const char* text) {
     }
     for (i = 0; i < q->nplaces; i++) {
         const char* p = q->places[i];
-        Value v = vmWhereSlot(fr, p);
+        Value v = vmWhereSlot(fr, vmWhereInner(p));
         const void** ok = q->open ? NULL : &q->ok;
+        if (p[0] == 'D') { if (!fireWhereDeep(&ask, v, vmWherePlaceTArg(vm, vmWhereInner(p), v), p + 1, ok)) return false; continue; }
+        if ((p[0] & 0x5F) == 'L') {
+            const char* n = strchr(p, ',') + 1;
+            if (!fireWhereLambda(&ask, v, atoi(n), strchr(n, ',') + 1, vmLamTypeIsOf, vm)) return false;
+            continue;
+        }
         if (!((p[0] & 0x5F) == 'V' ? fireWhereValue(&ask, v) : (p[0] & 0x5F) == 'E' ? fireWhereArray(&ask, v, atoi(strchr(p, ',') + 1), ok) : fireWhereObject(&ask, v, vmWherePlaceTArg(vm, p, v), ok))) return false;
     }
     return true;
@@ -1528,6 +1621,7 @@ static bool vmArrOperandsOfTArg(Vm* vm, const char* targ, bool inner, uint32_t* 
         uint32_t c1;
         const char* t1;
         if (n - 2 >= sizeof in) return false;
+        n -= fireIsDefinedArrText(targ, n);   /* (an array of `T` with `T` = `defined int[]`: a plain array of `int[]`) */
         memcpy(in, targ, n - 2); in[n - 2] = 0;
         if (!vmArrOperandsOfTArg(vm, in, true, &c1, &t1)) return false;
         snprintf(key, sizeof key, "[%u]%s", (unsigned)c1, t1 ? t1 : "");
@@ -1552,12 +1646,16 @@ static bool vmHoldsArrayText(Vm* vm, Value v, const char* name) {
     const char* text;
     uint8_t elem, fl;
     Value unitText;
+    bool defined;
     if (n < 3 || n - 2 >= sizeof in) return true;
+    defined = fireIsDefinedArrText(name, n);
+    n -= defined;
     memcpy(in, name, n - 2); in[n - 2] = 0;
     if (!vmArrOperandsOfTArg(vm, in, true, &code, &text)) return v.kind == K_Array || v.kind == K_Buffer;
     if (code == 11 || code == 12) return arrBufFits(v, code == 12);
     if (!vmArrayParams(vm, code, text, &elem, &unit, &fl, &unitText)) return v.kind == K_Array;
-    return v.kind == K_Array && arrOfFits(v, elem, unit, fl, unitText);
+    return v.kind == K_Array && (!defined ? arrOfFits(v, elem, unit, fl, unitText)
+        : (defined = leafAlive(v) && !arrOf(v)->typed, arrOfFits(v, elem, unit, fl, unitText)) && arrHoldsDefinedAt(v, NULL, defined));
 }
 
 /* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam, FieldInfo.ArrayOfParam): the array is typed by the type argument when that is int, float, bool or char,
@@ -2193,6 +2291,7 @@ static void vmRun(Vm* vm, int32_t base) {
             lamCaps(l)[ncaps] = VM_PTRV(p);
             if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams) l->ptypes = p->paramTypes;   /* (CheckLambdaTypes - TYPING phase 4) */
             else if (p->paramTypes && p->nparamTypes == (uint32_t)p->nparams + 1 && p->paramSigs) { l->ptypes = p->paramTypes; l->psigs = p->paramSigs; }   /* (with its full signature) */
+            l->refs = p->refMask;
             lamSetOn(l, on);
             if (vm->pendingTArgsFor == 2) { l->targs = vm->pendingTArgs; vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; }
             if (ncaps) lamOwnStore(l, &fr->scope->temp);
@@ -2238,6 +2337,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 snprintf(text, sizeof text, "Call of a value of type %s which is not a lambda.", kindName(callee));
                 r = fireError("ArgumentException", text);
                 if (g_unwind.active) goto unwind;
+                vm->copyMask = 0;
                 sp -= argc + 1;   /* (resumed: the call gives the value of resume()) */
                 PUSH(r);
                 break;
@@ -2258,7 +2358,11 @@ static void vmRun(Vm* vm, int32_t base) {
                 vmLamEnter(vm, l);
                 if (g_unwind.active) goto unwind;
             } else {
-                Value r = callLamU(callee, (int)argc, sp - argc, &fr->scope->temp);
+                uint32_t at = 0, i;   /* (addresses: a lambda without `ref` there gets the value - callLamRefs) */
+                Value r;
+                for (i = 0; i < argc && i < 16; i++) if (((vm->copyMask >> (4 * i)) & 15u) == 3) { at |= 1u << i; vm->copyMask &= ~((uint64_t)15 << (4 * i)); }
+                r = callLamRefs(callee, (int)argc, sp - argc, at, &fr->scope->temp);
+                vm->copyMask = 0;   /* (a lambda that ran elsewhere did not use it: it is not for the next call) */
                 vm->sp -= argc + 1;
                 CHECK();
                 vm->stack[vm->sp++] = r;
@@ -2456,6 +2560,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 /* the built-in ownership methods of every object, ToString() of every object (DECISIONS D14) */
                 const char* nm = !strncmp(name, "try", 3) ? name + 3 : name;
                 int ownId;
+                uint64_t addresses = vm->copyMask & (vm->copyMask >> 1) & ~(vm->copyMask >> 2) & ~(vm->copyMask >> 3) & UINT64_C(0x1111111111111111);   /* (each 3: an address) */
                 vm->copyMask = 0;   /* (built-in: see above) */
                 ownId = !strcmp(nm, "TakeLocal") ? OM_TakeLocal : !strcmp(nm, "TakeUpwards") ? OM_TakeUpwards : !strcmp(nm, "TakeGlobal") ? OM_TakeGlobal : !strcmp(nm, "TakeTo") ? OM_TakeTo : -1;
                 Value* a = sp - argc;
@@ -2484,6 +2589,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         sp[-(int)argc - 1] = objFields(asObj(recv))[fidx];
                         if (isRef(sp[-(int)argc - 1])) holdTemp(sp[-(int)argc - 1], &fr->scope->temp);
                         lamArgc = argc;
+                        vm->copyMask = addresses * 3;
                         goto callLambdaValue;
                     }
                 }
@@ -2902,6 +3008,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 spec++;
                 if (v && vmComputedOf(vm, v, spec, fr->self, fr->ctargs)) break;
             }
+            if (op == OP_GuardLocalType && v && v->kind == K_Array && spec && vmFreshDefined(vm, *v, spec, fr->self, fr->ctargs, &fr->scope->own)) break;
             if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
             break;
         }
@@ -2979,7 +3086,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* param = KNAME(U16(ip));
             const char* target = KNAME(U16(ip + 2));
             TArgs ta = vmTArgsOf(vm, fr, param);
-            const char* is = ta && ta[0] ? vmPlainTArg(ta[0]->display) : NULL;
+            const char* is = ta && ta[0] ? vmBareTArg(vm, ta[0]->display) : NULL;
             ip += 4;
             {   /* (a number is of its kind, whatever its width and its unit: `T is of int` in a Box<byte>, in a Box<int:m> - typeNameIn the same) */
                 TNum num;
@@ -3416,6 +3523,7 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         continue;
     unwind:
+        vm->copyMask = 0;
         if (!vmUnwind(vm, base)) return;
         RELOAD();
     }

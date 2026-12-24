@@ -1,0 +1,1 @@
+error E4000: 'defined any[]' is no type: an array of 'any' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]') (line 1)

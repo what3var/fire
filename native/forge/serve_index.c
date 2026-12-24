@@ -15,7 +15,16 @@ typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMIT
 typedef struct SvIndex SvIndex;
 typedef struct SvLang SvLang;
 
-typedef struct SvParam { const char* name; const char* type; } SvParam;
+typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ } SvParam;
+/* a type as it is written: `Dictionary<string, List<defined int[]>>`, `undefined lambda<ref int>` - a blank only between two words and behind a comma */
+static void svTypeToken(FcBuf* b, const FcToken* t) {
+    char last = b->len > 0 ? b->p[b->len - 1] : 0;
+    const char* s = t->lexeme;
+    bool word = (s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= '0' && s[0] <= '9') || s[0] == '_' || (unsigned char)s[0] >= 0x80;
+    if (t->type == TT_Comma) { fcBufStr(b, ", "); return; }
+    if (last && word && last != '<' && last != '[' && last != '(' && last != '.' && last != ' ') fcBufChar(b, ' ');
+    fcBufStr(b, s);
+}
 
 typedef struct SvMember {
     const char* name;
@@ -576,7 +585,7 @@ static const char* svFormatSignature(FcCtx* c, FcList* parms) {
     for (i = 0; i < parms->count; i++) {
         SvParam* p = (SvParam*)parms->items[i];
         if (i) fcBufStr(&b, ", ");
-        if (p->type) { fcBufStr(&b, p->type); fcBufChar(&b, ' '); }
+        if (p->text || p->type) { fcBufStr(&b, p->text ? p->text : p->type); fcBufChar(&b, ' '); }
         fcBufStr(&b, p->name);
     }
     return fcBufDone(c, &b);
@@ -846,12 +855,7 @@ static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
     if (lambdaAt >= 0 && lambdaAt < nameIdx) {
         FcBuf b = {0};
         fcBufStr(&b, "");
-        for (k = 0; k < nameIdx; k++) {
-            const FcToken* tk = toks[k];
-            if (tk->type == TT_Lt || tk->type == TT_Gt) fcBufStr(&b, tk->lexeme);
-            else if (tk->type == TT_Comma) fcBufStr(&b, ", ");
-            else { if (b.len > 0 && b.p[b.len - 1] != '<' && b.p[b.len - 1] != ' ') fcBufChar(&b, ' '); fcBufStr(&b, tk->lexeme); }
-        }
+        for (k = 0; k < nameIdx; k++) svTypeToken(&b, toks[k]);
         p->type = fcBufDone(x->c, &b);
         fcListAdd(x->c, out, p);
         return;
@@ -867,6 +871,13 @@ static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
         while (t2 >= 2 && toks[t2 - 1]->type == TT_Dot && toks[t2 - 2]->type == TT_Identifier) { type = fcFmt(x->c, "%s.%s", toks[t2 - 2]->lexeme, type); t2 -= 2; }
     }
     p->type = type;
+    if (nameIdx > 0 && toks[nameIdx - 1]->type != TT_Star && (type == NULL || (strcmp(toks[0]->lexeme, "ref") == 0 && nameIdx > 1))) {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        for (k = 0; k < nameIdx; k++) svTypeToken(&b, toks[k]);
+        p->text = fcBufDone(x->c, &b);
+    }
+    if (type && nameIdx == 1 && strcmp(type, "ref") == 0) p->type = NULL, p->text = "ref";   /* (`ref x`: no type) */
     fcListAdd(x->c, out, p);
 }
 

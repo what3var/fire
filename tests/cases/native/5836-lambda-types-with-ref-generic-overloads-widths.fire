@@ -1,0 +1,103 @@
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+interface IStep { undefined Each(undefined lambda<ref int> f) }
+class Nums : IStep {
+    public int V[] = [1, 2, 3]
+    public undefined Each(undefined lambda<ref int> f) { for (int i = 0; i < this.V.Length; i++) { f(this.V[i]) } }
+}
+class Box<T> {
+    public T Value
+    private List<undefined lambda<ref T>> fs = new List<undefined lambda<ref T>>()
+    public undefined Add(undefined lambda<ref T> f) { this.fs.Add(take f) }
+    public undefined Run() { foreach (f in this.fs) { f(this.Value) } }
+    public undefined Raw(any r) { undefined lambda<ref T> g = r; g(this.Value) }
+}
+class O {
+    public static string Pick(undefined lambda<int> f) { return "value" }
+    public static string Pick(undefined lambda<ref int> f) { return "ref" }
+    public static string Kind(undefined lambda<ref int> f) { return "int" }
+    public static string Kind(undefined lambda<ref string> f) { return "string" }
+    public static undefined Up(ref int x) { x = x + 1 }
+    public static undefined UpS(ref string x) { x = x + "+" }
+    public static undefined Both(int x) { print("both value") }
+    public static undefined Both(ref int x) { x = x + 1000 }
+    public static T Get<T>(undefined lambda<ref T> f, T start) { T x = start; f(x); return x }
+    public static undefined Width(ref int[8] x) { x = (x + 1)!int[8] }
+}
+class T { public static undefined Try(string w, undefined lambda<> f) { try { f() } catch (e) { print(w + ": " + e.Message) } } }
+var n = new Nums()
+n.Each((ref x) => { x = x * x })
+print($"{n.V[0]} {n.V[1]} {n.V[2]}")
+IStep s = n
+s.Each((ref int x) => { x-- })
+print($"{n.V[0]} {n.V[1]} {n.V[2]}")
+var b = new Box<string>()
+b.Value = "a"
+b.Add((ref v) => { v = v + "b" })
+b.Add(O.UpS)
+b.Run()
+print(b.Value)
+b.Raw((ref string v) => { v = "raw" })
+print(b.Value)
+T.Try("raw", () => { new Box<string>().Raw((ref int v) => { v = 1 }) })
+print(O.Pick((int x) => { }))
+print(O.Pick((ref int x) => { }))
+print(O.Kind((ref int x) => { }))
+print(O.Kind((ref string x) => { }))
+any ai = (ref string x) => { }
+print(O.Kind(ai))
+any ar = (ref int x) => { }
+print(O.Pick(ar))
+any an = (int x) => { }
+print(O.Pick(an))
+undefined lambda<ref int> up = O.Up
+int i = 1
+up(i)
+print(i)
+undefined lambda<ref string> ups = O.UpS
+string t = "s"
+ups(t)
+print(t)
+undefined lambda<ref int> both = O.Both
+both(i)
+print(i)
+undefined lambda<int> bothv = O.Both
+bothv(i)
+print(O.Get((ref int x) => { x = x + 5 }, 10))
+print(O.Get<string>((ref x) => { x = x + "!" }, "hi"))
+// a captured variable is the lambda's copy; handed on
+undefined lambda<ref int> twice = (ref int x) => { O.Up(x); undefined lambda<ref int> inner = (ref int y) => { y = y * 2 }; inner(x) }
+twice(i)
+print(i)
+int k = 5
+undefined lambda<> cap = () => { int c = taking k; twice(c); print(c) }
+cap()
+print(k)
+// narrowing ends where a lambda may store
+any v = new Dog()
+any change = (ref any x) => { x = 3 }
+if (v is of Dog d) { change(v); print(v) }
+int[8] w = 100
+undefined lambda<ref int[8]> wide = O.Width
+wide(w)
+print(w)
+undefined lambda<ref int[8]> wide2 = (ref int[8] x) => { any big = 300; x = big }
+T.Try("width", () => { int[8] q = 1; wide2(q); print(q) })
+float len : mm = 5mm
+any longer = (ref float x : mm) => { x = x * 2 }
+longer(len)
+print(len)
+undefined lambda<ref any> all = (ref any x) => { x = "all" }
+all(v)
+print(v)
+int lambda<int> dflt = (int a) => a
+any opt = (ref int a, int b = 3) => { a = a + b }
+opt(i)
+print(i)
+opt(i, 10)
+print(i)
+any obj = n
+undefined lambda<ref int, int> bound = (ref int x, int y) => { x = x + y + this.V.Length } on n
+bound(i, 1)
+print(i)
+//# name: lambda types with ref parameters: generic classes and methods, overloads, widths, narrowing, any

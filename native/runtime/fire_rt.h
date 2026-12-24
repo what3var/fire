@@ -1656,7 +1656,8 @@ struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t k
     const char* head; const TArg* const* args; uint32_t nargs; const TArg* (*objArg)(struct Obj* o, int k); const TArg* (*asArg)(const TArg* self, const char* cls, int k);
     const char* variance;
     const TArg* plain; /* `defined int` as a type argument (`List<defined int>`): the TArg of `int` - a value of it is never undefined, the rest is that of the plain one; NULL: a plain one */
-    Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with (OpCode.FirstValue) for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */ };
+    Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with (OpCode.FirstValue) for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */
+    bool elems; /* `defined int[]` (`plain`: the TArg of `int[]`): the elements are never undefined, the array itself may be */ };
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
 typedef const TArg* const* TArgs;
 
@@ -1698,6 +1699,7 @@ typedef struct Lam {
     uint32_t nreq;     /* parameters without a default value (they come first) */
     uint32_t home;     /* where its calls run (docs/ROADMAP_TASKS.md step 8 (e)): 0 here, 1 its target is an object of the main program (a call in a fire thread
                         * is a job there), 2 an object of another fire thread (homeBox) or an actor - set when it goes to another thread */
+    uint32_t refs;     /* its `ref` parameters (bit i: the parameter i): the call passes them the address of a variable (callLamRefs) */
     void* homeBox;     /* home 2: the fire thread its target lives in (its ThreadRec, counted; NULL: an actor, or a build with the GIL) */
     Value on;
     Value (*fn)(Value lam, const Value* args);
@@ -4545,6 +4547,7 @@ FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, c
     l->ncaps = ncaps;
     l->nreq = nparams;
     l->home = 0;
+    l->refs = 0;
     l->homeBox = NULL;
     l->h.rc = 0;
     l->on = Undef();
@@ -4591,6 +4594,7 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     Lam* l = allocLam(a->nparams, a->ncaps, a->fn, owner);
     uint32_t i;
     l->nreq = a->nreq;
+    l->refs = a->refs;
     l->dflt = a->dflt;
     l->targs = a->targs;
     l->origin = a->origin;
@@ -4709,6 +4713,20 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
         if (FIRE_LIKELY(plain)) return l->fn(callee, args);
     }
     return callLamUSlow(callee, argc, args, list);
+}
+/* `f(x)` where a `ref` parameter may be: `at` are the arguments that are addresses (bit i: the argument i). A lambda that declares the parameter without
+ * `ref` gets the value. */
+FIRE_FN Value ptrRead(Value p);
+FIRE_FN Value callLamRefs(Value callee, int argc, const Value* args, uint32_t at, OwnList* list) {
+    Value own[16];
+    uint32_t refs = callee.kind == K_Lambda ? lamOf(callee)->refs : 0;
+    int i;
+    if ((at & ~refs) == 0 || argc > 16) return callLamU(callee, argc, args, list);
+    for (i = 0; i < argc; i++) {
+        own[i] = args[i];
+        if (((at & ~refs) >> i) & 1u) { own[i] = ptrRead(args[i]); if (g_unwind.active) return Undef(); }
+    }
+    return callLamU(callee, argc, own, list);
 }
 /* A lambda that the runtime calls itself (a probe's handler, a callback of a native) bound with `on` to an object that is destroyed: it is skipped - not
  * called at all, its result undefined, no exception (SPEC 4.2; the VM the same, it goes through probeRun and fire_cbCall too). */
@@ -4832,6 +4850,28 @@ FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_
     if (kn > 2 && kind[0] == 'c' && (lamTextHas(taker, tn, '<') || lamTextHas(given, gn, '<')) && !(tn > 8 && memcmp(taker, "generic ", 8) == 0)) return false;
     return true;
 }
+/* A `ref` parameter (docs/spec/SPEC.md 4.3): its part of the text, declared or the lambda's own, starts with `&` ("&k:int", its full type "ref int"; "&" alone:
+ * no type - `any`). It has `ref` on both sides and the same type: the lambda reads and writes the variable. `g:` a type parameter: not known, passes. */
+FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const char* sig, size_t sn) {
+    const char* actual = l->ptypes && l->ptypes[i] ? l->ptypes[i] : "";
+    const char* mine = l->ptypes && l->psigs && l->psigs[i] ? l->psigs[i] : "";
+    size_t an, k;
+    if (!((l->refs >> i) & 1u)) return false;
+    if (l->ptypes == NULL || actual[0] != '&') return true;
+    actual++; d++; n--;
+    an = strcspn(actual, ",");
+    if (n == 0 || (an > 0 && actual[0] == 'g')) return true;   /* (a declared type that is not known here) */
+    if (n == 1 && d[0] == 'a') return an == 0;
+    k = 0;
+    while (k < n) {   /* (the declared type itself; of a type parameter bound to a name: a class, an interface or an enum of that name) */
+        const char* sep = (const char*)memchr(d + k, ',', n - k);
+        size_t len = sep ? (size_t)(sep - d) - k : n - k;
+        if (len == an && memcmp(d + k, actual, an) == 0 && (k == 0 || d[k] == 'i' || d[k] == 'e')) break;
+        k += len + 1;
+    }
+    if (k >= n) return false;
+    return !*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || (strlen(mine) == sn && memcmp(mine, sig, sn) == 0);
+}
 /* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based; nparams + 1: the
  * result) in *bad. */
 FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam, bool* exactOut) {
@@ -4841,7 +4881,23 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
     uint32_t i;
     bool exact = true;
     if (exactOut) *exactOut = false;
-    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL) return true;
+    if (v.kind != K_Lambda) return true;
+    l = lamOf(v);
+    if (l->refs != 0 || strchr(declared, '&') != NULL) {
+        for (i = 0; i < l->nparams && i < 32; i++) {
+            const char* end = lamPartEnd(d);
+            const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+            size_t n = sig ? (size_t)(sig - d) : (size_t)(end - d);
+            if (*d == '&' ? !lamRefPart(l, i, d, n, sig ? sig + 1 : "", sig ? (size_t)(end - sig - 1) : 0) : ((l->refs >> i) & 1u) != 0) {
+                if (bad) *bad = i + 1;
+                if (badParam) *badParam = d;
+                return false;
+            }
+            d = *end == ';' ? end + 1 : end;
+        }
+        d = declared;
+    }
+    if (l->ptypes == NULL) return true;
     for (i = 0; i < l->nparams && *d && *d != '\x08'; i++) {
         const char* end = lamPartEnd(d);
         const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
@@ -4850,6 +4906,11 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
         const char* mine = l->psigs && l->psigs[i] ? l->psigs[i] : "";
         size_t an = strlen(actual);
         bool primary = false;
+        if (*d == '&') {   /* (it fits: lamRefPart above) */
+            if (sig == NULL || strlen(mine) != (size_t)(end - sig - 1) || memcmp(mine, sig + 1, strlen(mine)) != 0) exact = false;
+            d = *end == ';' ? end + 1 : end;
+            continue;
+        }
         if (n > 0 && *actual && actual[0] != 'g') {
             bool ok = false;
             const char* alt = d;
@@ -4935,6 +4996,19 @@ FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
     const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
     const char* from;
     size_t k;
+    if (*d == '&') {   /* (a `ref` parameter: "ref int") */
+        if (cap > 5) { memcpy(out, "ref ", 4); out += 4; cap -= 4; }
+        d++;
+        if (d == end || d == sig || *d == 'a') { snprintf(out, cap, "any"); return; }
+        if (sig && (size_t)(end - sig) > 5 && !memcmp(sig + 1, "ref ", 4) && !memchr(sig, '$', (size_t)(end - sig))) {
+            k = (size_t)(end - sig) - 5;
+            if (k >= cap) k = cap - 1;
+            memcpy(out, sig + 5, k); out[k] = 0;
+            return;
+        }
+        if (sig) end = sig;
+        sig = NULL;
+    }
     /* (the full type where it says more than the kind: an array, a class with type arguments, a lambda type) */
     if (sig && (memchr(sig, '$', (size_t)(end - sig)) || !(memchr(sig, '[', (size_t)(end - sig)) || memchr(sig, '<', (size_t)(end - sig)) || memchr(sig, '(', (size_t)(end - sig))))) { end = sig; sig = NULL; }
     from = sig ? sig + 1 : d;
@@ -4948,12 +5022,30 @@ FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* 
     const char* d = declared;
     if (!lambdaTypesFit(v, declared, isOf, ctx, &i, &d)) {
         const Lam* l = lamOf(v);
-        const char* own = l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
-        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(')) && !strchr(own, '$') ? own : l->ptypes[i - 1];
+        const char* type = l->ptypes && l->ptypes[i - 1] ? l->ptypes[i - 1] : "";
+        const char* own = l->ptypes && l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
+        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(')) && !strchr(own, '$') ? own : type;
         char text[400], want[120], have[120];
         size_t hn;
+        if (i <= l->nparams && (*d == '&' || ((l->refs >> (i - 1)) & 1u))) {
+            bool mine = ((l->refs >> (i - 1)) & 1u) != 0;
+            lamPartText(d, want, sizeof want);
+            if (mine != (*d == '&'))
+                snprintf(text, sizeof text, mine ? "The lambda takes parameter %u by 'ref', its declaration passes a value - 'ref' stands on both sides or on none."
+                    : "The lambda takes a value as parameter %u, its declaration passes it by 'ref' - 'ref' stands on both sides or on none.", (unsigned)i);
+            else {
+                if (*own && !strchr(own, '$')) snprintf(have, sizeof have, "%s", own); else lamPartText(type, have, sizeof have);
+                snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration '%s' - a 'ref' parameter has the same type on both sides.", have, (unsigned)i, want);
+            }
+#ifndef FIRE_LIBRARY
+            fireError("ArgumentException", text);
+#else
+            fatal(text);
+#endif
+            return;
+        }
         lamPartText(d, want, sizeof want);
-        if (actual == l->ptypes[i - 1] && actual[0] && actual[1] == ':') actual += 2;
+        if (actual == type && actual[0] && actual[1] == ':') actual += 2;
         hn = strcspn(actual, ",");
         if (hn >= sizeof have) hn = sizeof have - 1;
         memcpy(have, actual, hn); have[hn] = 0;
@@ -5060,7 +5152,7 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
             start = false;
             continue;
         }
-        start = *s == ',' || *s == ';';
+        start = *s == ',' || *s == ';' || (start && *s == '&');
         out[n++] = *s++;
     }
     out[n] = 0;
@@ -5068,11 +5160,21 @@ FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, cha
 }
 FIRE_FN void checkLambdaTypesT(Value v, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
     char buf[512];   /* (small: the stack of a 16-bit target) */
-    if (v.kind != K_Lambda || lamOf(v)->ptypes == NULL) return;
+    if (v.kind != K_Lambda || (lamOf(v)->ptypes == NULL && !strchr(declared, '&'))) return;
     checkLambdaTypes(v, lamSubstT(declared, res, rctx, buf, sizeof buf), isOf, ctx);
+}
+/* The text of a type argument `defined int[]` (an array whose elements are never undefined): "int![]", "List<int>![]" - the "!" before the brackets says it of the elements ("!int": of the value, `defined int`).
+ * fireIsDefinedArrText: is `t` one; fireCanDefineArrText: an array type `defined` can say it of - one rank, no buffer, no elements of `any`, no lambdas. */
+FIRE_FN bool fireIsArrText(const char* t, size_t n) { return n > 2 && t[n - 1] == ']' && t[n - 2] == '['; }
+FIRE_FN bool fireIsDefinedArrText(const char* t, size_t n) { return n > 3 && fireIsArrText(t, n) && t[n - 3] == '!'; }
+FIRE_FN bool fireCanDefineArrText(const char* t, size_t n) {
+    if (!fireIsArrText(t, n) || t[n - 3] == '!' || fireIsArrText(t, n - 2)) return false;
+    return !(n == 6 && (!memcmp(t, "byte", 4) || !memcmp(t, "word", 4))) && !(n == 5 && !memcmp(t, "any", 3)) && !(n == 7 && !memcmp(t, "class", 5)) && !(n > 7 && !memcmp(t, "lambda/", 7));
 }
 /* the type argument without its `defined` ("defined int": int) */
 FIRE_FN const TArg* targPlain(const TArg* t) { return t && t->plain ? t->plain : t; }
+/* `undefined T`: ... - of a `defined int[]` the elements stay defined */
+FIRE_FN const TArg* targUndefined(const TArg* t) { return t && t->plain && !t->elems ? t->plain : t; }
 /* The resolver of the native code: `rctx` the type arguments it passes (const TArg*[]), the token `c<i>` (of the object: none is `any`, its raw form) or `m<i>`
  * (of the call: none is not known) */
 FIRE_FN const char* fireLamTRes(void* rctx, const char* token, size_t n, const char* const** isA) {
@@ -6687,6 +6789,12 @@ FIRE_FN void castViewFailed(const char* has, const char* want) {
     fireError("ArgumentException", text);
 }
 
+/* `x!T` with `T` = `defined int[]` given an `int[]` ("int[]") */
+FIRE_FN void castNotDefined(const char* name) {
+    char want[320];
+    snprintf(want, sizeof want, "defined %s", name);
+    castViewFailed(name, want);
+}
 /* `x!Color` (OpCode.ToEnum): a whole number or a value of the same enum becomes a value of the enum `index`; `undefined` stays; anything else is an
  * ArgumentException (the text of the VM). */
 FIRE_FN Value toEnum(Value v, uint16_t index) {
@@ -6736,8 +6844,12 @@ FIRE_FN bool fireIsEnumViewName(const char* n) {
 /* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
 /* `any` written as a type argument of a declaration (`List<any> l`): a declared type argument that is NULL is one not known there (a type parameter without
  * a type argument) and is not checked; this one is - only an object whose type argument is `any` fits (DECISIONS Nachtrag 22.12.2026 (4)). */
-FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL };
+FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false };
 #define FIRE_TARG_ANY (&g_targAny)
+/* A type parameter of the call inside a declared type argument, `List<List<T>> l`, where the call does not know its type argument: not checked, as in `List<T> l` (vm_run.c VM_TARG_OPEN). */
+FIRE_MAYBE_UNUSED static const TArg g_targOpen = { "any", NULL, false, 0xFE, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false };
+#define FIRE_TARG_IS_OPEN(t) ((t) != NULL && (t)->kind == 0xFE)
+FIRE_FN const TArg* fireTArgOr(const TArg* t) { return t ? t : &g_targOpen; }
 FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
  * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
@@ -6784,6 +6896,7 @@ FIRE_COLD FIRE_FN void guardIfaceTypeArgsFailed(Value v, const char* iface, cons
 FIRE_FN int targSameAt(const TArg* w, const TArg* h, int depth) {
     uint32_t k;
     /* (`any` is a type argument of its own: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); `generic List` names no type argument) */
+    if (FIRE_TARG_IS_OPEN(w) || FIRE_TARG_IS_OPEN(h)) return 1;
     if (targIsAny(w)) return targIsAny(h);
     if (targIsAny(h)) return 0;
     if (w == h || strcmp(w->display, h->display) == 0) return 1;
@@ -6812,7 +6925,7 @@ FIRE_FN char targVarianceOf(const TArg* t, uint32_t k) {
 FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
     uint32_t k;
     int same;
-    if (targIsAny(w)) return 1;
+    if (targIsAny(w) || FIRE_TARG_IS_OPEN(h)) return 1;
     if (targIsAny(h)) return 0;
     if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
     if (w->plain) return h->plain && targFitsAt(w->plain, h->plain, modular, depth);   /* (a `defined int` is an int, not the other way) */
@@ -6874,11 +6987,24 @@ FIRE_COLD FIRE_FN void castTArgsFailed(Value v, const TArg* ta) {
     castViewFailed(has, ta->display);
 }
 
+FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_t flags);
+/* ... `T` is `defined int[]` and the value an array of another type or one that may have undefined elements: "is of type T (defined int[]), not int[]"; false: no
+ * array with an element type */
+FIRE_COLD FIRE_FN bool guardElemsFailed(Value v, const char* display, const char* what) {
+    char has[160], want[180], text[700];
+    if (v.kind != K_Array || !leafAlive(v) || !arrOf(v)->typed) return false;
+    arrTypeText(has, sizeof has, arrOf(v)->typed->elem, arrOf(v)->typed->unit, (uint8_t)(arrOf(v)->typed->flags & ~TU_DEFINED));
+    snprintf(want, sizeof want, "(defined %s[])", has);
+    snprintf(text, sizeof text, "%s is of type %s, not %s[]%s.", what, display, has, strstr(display, want) ? ": its elements may be undefined - 'copy x' makes a copy that becomes a defined array" : "");
+    fireError("ArgumentException", text);
+    return true;
+}
 /* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is of type T (int), not String." - for a `T` with
  * type arguments of its own given an object of its class with other ones: "is of type T (List<int>), not List<any>." */
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
     char display[300];
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
+    if (ta->elems && guardElemsFailed(v, display, what)) return;
     if (ta->nargs && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->holds(v)) { guardEnumFailed(v, display, what); return; }
     if (ta->nargs && v.kind == K_Class && leafAlive(v) && ta->holds(v)) {
         char has[300], text[800];
@@ -6907,8 +7033,14 @@ FIRE_FN bool fireNarrowIntName(const char* n) {
 #endif
 #endif
 }
+FIRE_FN bool arrHoldsDefined(Value v);
+FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped);
+/* an argument that was made for the running call (`callOwn` its list) for a `T` that is `defined int[]`: `l.Add(new int[3])` - nobody else holds it, it becomes one */
+FIRE_FN bool fitsTArgFresh(Value v, const TArg* ta, const OwnList* callOwn) { return ta->elems && ta->holds(v) && arrHoldsDefinedAt(v, callOwn, false); }
+FIRE_FN bool targElemsHold(Value v, const TArg* ta) { bool untyped = v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; return ta->holds(v) && arrHoldsDefinedAt(v, NULL, untyped); }
 FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
-    if (v->kind == K_Undefined) return !ta->plain;   /* (a `T` with a `defined` type argument is never undefined) */
+    if (v->kind == K_Undefined) return !ta->plain || ta->elems;   /* (a `T` with a `defined` type argument is never undefined) */
+    if (FIRE_UNLIKELY(ta->elems)) return targElemsHold(*v, ta);
     if ((ta->holds(*v) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
         if (ta->adapt) *v = ta->adapt(*v);
@@ -7089,12 +7221,14 @@ FIRE_FN const TArg* fireTArgDefined(const TArg* t) {
     char* display;
     size_t len;
     if (targIsAny(t) || t->plain) return t;
+    len = strlen(t->display);
+    if (fireIsArrText(t->display, len) && !fireCanDefineArrText(t->display, len)) return t;   /* (`byte[]`, `int[][]`: nothing `defined` says of it) */
     for (e = g_targsComposed; e; e = e->next) if (e->ta.plain == t) return &e->ta;
 #ifdef FIRE_NO_GIL
     fire_mutex_lock(&g_targsM);
     for (e = g_targsComposed; e; e = e->next) if (e->ta.plain == t) { fire_mutex_unlock(&g_targsM); return &e->ta; }
 #endif
-    len = strlen(t->display) + 9;
+    len += 9;
     e = (fire_TArgComposed*)fire_malloc(sizeof *e);
     display = (char*)fire_malloc(len);
     if (FIRE_UNLIKELY(!e || !display)) allocFailed();
@@ -7102,6 +7236,7 @@ FIRE_FN const TArg* fireTArgDefined(const TArg* t) {
     e->ta = *t;
     e->ta.display = display;
     e->ta.plain = t;
+    e->ta.elems = fireIsArrText(t->display, len - 9);
     e->next = g_targsComposed;
     g_targsComposed = e;
 #ifdef FIRE_NO_GIL
@@ -7111,7 +7246,7 @@ FIRE_FN const TArg* fireTArgDefined(const TArg* t) {
 }
 /* OpCode.FirstValue: what a `T v` without a value starts with (SPEC 5.8) - undefined, for a `defined` type argument its first value */
 FIRE_FN Value fireFirstValue(const TArg* t, OwnList* list) {
-    if (!t || !t->plain) return Undef();
+    if (!t || !t->plain || t->elems) return Undef();
     if (!t->first) { fireNoFirstValue(t->display); return Undef(); }
     return t->first(t->plain, list);
 }
@@ -8932,6 +9067,24 @@ FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Valu
     for (i = 0; i < a->length; i++) if (!arrElemFitsQuiet(&probe, items[i])) return false;
     return arrMakeTyped(a, elem, unit, flags, unitText);
 }
+/* `defined int[]` as a type argument (SPEC 5.8): is the array `v`, of the right element type already, one whose elements are never undefined? One nobody holds
+ * yet (`l.Add(new int[3])`) becomes it, as a declaration `defined int a[]` makes it (typeArrayAt) - a held one does not. `untyped`: it had no element type
+ * until this very check gave it one - a literal, like `defined int a[] = v`; one with an undefined element is none. No exception: false. */
+FIRE_FN bool arrHoldsDefined(Value v) { return arrHoldsDefinedAt(v, NULL, false); }
+FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped) {
+    Arr* a;
+    ArrTyped* t;
+    uint32_t i;
+    if (v.kind != K_Array || !leafAlive(v)) return v.kind == K_Undefined;
+    a = arrOf(v);
+    t = a->typed;
+    if (!t) return false;
+    if (t->flags & TU_DEFINED) return true;
+    if (!untyped && !arrIsLoose(&a->h, callOwn)) return false;
+    if (untyped || ((t->flags & TU_CLASS) && arrZero(t).kind == K_Undefined))
+        for (i = 0; i < a->length; i++) if (arrElemGet(a, i).kind == K_Undefined) return false;
+    return arrMakeDefined(a);
+}
 /* ... a buffer (`byte[][]`, `word[][]`: the inner arrays are buffers) */
 FIRE_FN bool arrBufFits(Value v, bool words) {
     if (v.kind == K_Undefined) return true;
@@ -9203,18 +9356,20 @@ FIRE_FN bool fireArrOfTArg(Value v, const TArg* ta, const char* elem, int rank, 
 FIRE_NOINLINE FIRE_FN bool fireIsOfTArg(Value v, const TArg* ta, int rank) {
     char elem[240];
     int ranks;
+    bool defined = rank == 0 && ta && ta->elems;   /* (`T` = `defined int[]`) */
     if (v.kind == K_Undefined) return false;
     if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return false; }
     ta = targPlain(ta);
     if (targIsAny(ta)) return rank == 0 || v.kind == K_Array || v.kind == K_Buffer;
     ranks = paramElemName(ta->display, elem, sizeof elem);
-    if (rank + ranks > 0) return fireArrOfTArg(v, ta, elem, rank, ranks);
+    if (rank + ranks > 0) return fireArrOfTArg(v, ta, elem, rank, ranks) && (!defined || arrHoldsDefined(v));
     return ta->holds(v) && objFitsTArgs(v, ta);
 }
 FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
     char elem[240], name[300];
     int ranks;
     Value r = v;
+    bool defined = rank == 0 && ta && ta->elems;
     if (v.kind == K_Undefined) return v;
     if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return v; }
     ta = targPlain(ta);
@@ -9224,7 +9379,10 @@ FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
     }
     ranks = paramElemName(ta->display, elem, sizeof elem);
     if (rank + ranks > 0) {
-        if (fireArrOfTArg(v, ta, elem, rank, ranks)) return v;
+        if (fireArrOfTArg(v, ta, elem, rank, ranks)) {
+            if (defined && !arrHoldsDefined(v)) { paramArrName(elem, rank + ranks, name, sizeof name); castNotDefined(name); }
+            return v;
+        }
         paramArrName(elem, rank + ranks, name, sizeof name);
         if ((v.kind != K_Array && v.kind != K_Buffer) || strchr(elem, '<')) castFailed(v, name);
         else arrCastFailed(v, elem, name, rank + ranks, paramElemTest(ta, elem, ranks));
@@ -9255,6 +9413,7 @@ typedef struct FireWhereOps {
     const void* (*elem)(Value a);                          /* the element type of an array or a buffer (NULL: it has none) */
     const char* (*display)(const void* h, char* buf, size_t cap);
     bool (*shown)(const void* want, Value v, char* buf, size_t cap);   /* an object of the class of `want` with its type arguments, "List<string>" (false: it is none) */
+    const void* (*step)(const void* h, const char* cls, int k);        /* the type h as `cls`, its k-th type argument (cls NULL: the elements of an array, a string); NULL: `any` (may be NULL: no such place) */
 } FireWhereOps;
 typedef struct FireWhereAsk { const FireWhereOps* ops; const FireWhere* w; int n; const char* method; const char* param; const char* says; } FireWhereAsk;
 
@@ -9400,14 +9559,114 @@ FIRE_FN bool fireWhereObject(const FireWhereAsk* q, Value v, const void* h, cons
     if (r > 0 && h && ok) *ok = h;
     return r != 0;
 }
+/* ... deeper in a type argument, `List<List<T>>`: h the first type argument (NULL: `any`), `steps` the way from it ("/0@List", "/[" the elements of an array), up to \x03 */
+FIRE_NOINLINE FIRE_FN const void* fireWhereStep(const FireWhereOps* ops, const void* h, const char* steps) {
+    while (*steps == '/' && h) {
+        const char* s = steps + 1;
+        size_t n = strcspn(s, "/\x03");
+        if (s[0] == '[') h = ops->step(h, NULL, 0);
+        else {
+            char cls[200], hb[300];
+            const char* at = strchr(s, '@') + 1;
+            size_t cn = n - (size_t)(at - s);
+            const char* d = ops->display(h, hb, sizeof hb);
+            if (cn >= sizeof cls) return NULL;
+            memcpy(cls, at, cn); cls[cn] = 0;
+            h = fireIsEnumViewName(cls) && (fireWhereIsArray(d) || !strcmp(d, "string")) ? ops->step(h, NULL, 0) : ops->step(h, cls, atoi(s));
+        }
+        steps = s + n;
+    }
+    return h;
+}
+FIRE_FN bool fireWhereDeep(const FireWhereAsk* q, Value v, const void* h, const char* steps, const void** ok) {
+    int r;
+    if (v.kind != K_Class && h == NULL) return true;   /* (an array that carries no element type, a string) */
+    if (v.kind == K_Class && !leafAlive(v)) return true;
+    h = fireWhereStep(q->ops, h, steps);
+    if (h && ok && *ok == h) return true;
+    r = fireWhereKnown(q, h);
+    if (r > 0 && h && ok) *ok = h;
+    return r != 0;
+}
+/* `T` is the i-th parameter (-1: the result) of the lambda v: is there a `T` that satisfies the conditions with which this lambda fits? `tests`: per alternative (`|`) and
+ * condition (`&`) the kinds a lambda may have there (`,`; "" every; "c:" every class) and behind \x07 the full type (compiler.c WhereLambdaKinds). What the lambda does not
+ * say of itself passes; the call checks it. `isOf`: as in lambdaSigFits (the native code passes NULL and lists the classes in `tests`; "c?": there may be more of them). */
+FIRE_FN bool fireWhereLambdaOne(const char* t, size_t tn, const char* actual, const char* mine, bool result, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const char* sig = (const char*)memchr(t, '\x07', tn);
+    const char* end = sig ? sig : t + tn;
+    const char* alt = t;
+    size_t an = strcspn(actual, ",");
+    if (alt == end) return true;
+    while (alt < end) {
+        const char* sep = (const char*)memchr(alt, ',', (size_t)(end - alt));
+        size_t k = sep ? (size_t)(sep - alt) : (size_t)(end - alt);
+        const char* a = actual;
+        while (*a) {   /* (a result in native code: with the classes it derives from) */
+            size_t n = strcspn(a, ",");
+            if (k == n && !memcmp(alt, a, n)) {
+                if (sig && a == actual && *mine && !strchr(mine, '$') && !strstr(mine, "any[") && !strstr(mine, "class[") && (strchr(mine, '<') || a[0] == 'k'))
+                    return strlen(mine) == (size_t)(t + tn - sig - 1) && !memcmp(mine, sig + 1, strlen(mine));
+                return true;
+            }
+            a += n; if (*a) a++;
+        }
+        if (k == 2 && alt[1] == ':' && alt[0] == actual[0]) return true;                                     /* ("c:": every class) */
+        if (actual[0] == 'c' && k == 2 && alt[0] == 'c' && alt[1] == '?') return true;
+        if (actual[0] == 'i' && (alt[0] == 'c' || alt[0] == 'i')) return true;                              /* (an interface: a class of both may be there) */
+        if (!result && actual[0] == 'c' && alt[0] == 'i') return true;
+        if (isOf && actual[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i') && k > 2) {
+            char want[160], have[160];
+            if (k - 2 >= sizeof want || an - 2 >= sizeof have) return true;
+            memcpy(want, alt + 2, k - 2); want[k - 2] = 0;
+            memcpy(have, actual + 2, an - 2); have[an - 2] = 0;
+            if (isOf(ctx, have, want) || (!result && isOf(ctx, want, have))) return true;
+        }
+        alt = sep ? sep + 1 : end;
+    }
+    return false;
+}
+FIRE_NOINLINE FIRE_FN bool fireWhereLambda(const FireWhereAsk* q, Value v, int i, const char* tests, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const Lam* l;
+    const char* actual;
+    const char* mine;
+    const char* t = tests;
+    uint32_t at;
+    bool all = true;
+    char got[200];
+    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL || (i < 0 && l->psigs == NULL)) return true;
+    at = i < 0 ? l->nparams : (uint32_t)i;
+    if (at > l->nparams) return true;
+    actual = l->ptypes[at];
+    mine = l->psigs && l->psigs[at] ? l->psigs[at] : "";
+    if (actual != NULL && *actual == '&') actual++;   /* (a `ref` parameter: its type) */
+    if (!strncmp(mine, "ref ", 4)) mine += 4;
+    if (actual == NULL || !actual[0] || actual[1] != ':' || actual[0] == 'g' || actual[0] == 't') return true;
+    for (;;) {
+        size_t n = strcspn(t, "&|");
+        if (all && !fireWhereLambdaOne(t, n, actual, mine, i < 0, isOf, ctx)) all = false;
+        t += n;
+        if (*t != '&') { if (all) return true; all = true; }
+        if (!*t++) break;
+    }
+    if (*mine && !strchr(mine, '$')) snprintf(got, sizeof got, "%s", mine); else snprintf(got, sizeof got, "%.*s", (int)strcspn(actual + 2, ","), actual + 2);
+    return fireWhereFailed(q, got);
+}
 /* the operations of the generated code: a type argument is a TArg */
+FIRE_FN const void* fireWhereTArgView(const TArg* t, const char* cls, int k) {
+    const TArg* r = NULL;
+    t = targPlain(t);
+    if (targIsAny(t)) return NULL;
+    if (t->head && !strcmp(t->head, cls)) r = (uint32_t)k < t->nargs ? t->args[k] : NULL;
+    else if (t->asArg) r = t->asArg(t, cls, k);
+    return targIsAny(r) ? NULL : (const void*)r;
+}
 FIRE_FN int fireWhereTArgType(const void* want, const void* h) {
     const TArg* w = targPlain((const TArg*)want);   /* (a condition says nothing about `defined`) */
     const TArg* t = targPlain((const TArg*)h);
     if (targFits(w, t, FIRE_TARG_MODULAR)) return 1;
     return w->nargs && !t->nargs && w->head && ((t->head && !strcmp(w->head, t->head)) || (t->isA && typeNameIn(w->display, t->isA))) ? -1 : 0;
 }
-FIRE_FN bool fireWhereTArgValue(const void* want, Value v) { const TArg* t = (const TArg*)want; return targIsAny(t) || (t->holds(v) && objFitsTArgs(v, t)); }
+FIRE_FN bool fireWhereTArgValue(const void* want, Value v) { const TArg* t = targPlain((const TArg*)want); return targIsAny(t) || (t->holds(v) && objFitsTArgs(v, t)); }
 FIRE_FN const char* fireWhereTArgDisplay(const void* h, char* buf, size_t cap) { (void)buf; (void)cap; return targIsAny((const TArg*)h) ? "any" : targPlain((const TArg*)h)->display; }
 FIRE_FN bool fireWhereTArgShown(const void* want, Value v, char* buf, size_t cap) {
     const TArg* t = (const TArg*)want;
@@ -9444,6 +9703,12 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
     bool defined;
     if (targIsAny(want)) return true;
     if (v.kind != K_String && !leafAlive(v)) return true;
+    if (want->elems) {   /* (`IEnumerable<defined int[]>`: an array without an element type by its elements; an `int[][]` names no `defined`) */
+        uint32_t i;
+        if (v.kind != K_Array || arrOf(v)->typed) return false;
+        for (i = 0; i < arrOf(v)->length; i++) { Value x = arrElemGet(arrOf(v), i); if (!fitsTArg(&x, want)) return false; }
+        return true;
+    }
     defined = want->plain != NULL;   /* (`IEnumerable<defined int>`: a string and a buffer have no undefined elements, an array only a defined one) */
     want = targPlain(want);
     if (defined && v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_DEFINED)) return false;
@@ -9462,6 +9727,7 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
             char head[160];
             size_t hn = 0;
             if (!ac) return false;
+            if (fireIsArrText(want->display, strlen(want->display))) return strcmp(want->display, ac->display) == 0;   /* (an array of arrays) */
             /* (an array of a generic class names its type arguments, "List<int>": the class first, then each element) */
             while (ac->display[hn] && ac->display[hn] != '<' && hn + 1 < sizeof head) { head[hn] = ac->display[hn]; hn++; }
             head[hn] = 0;
@@ -15312,6 +15578,18 @@ FIRE_FN Value awaitOnJob(Value lam, const Value* args, uint32_t n) { return awai
 FIRE_FN Value lamMsgRun(Value self, const Value* args, OwnList* list) { (void)self; return callLamV(args[0], (int)args[1].i, args + 2, list); }
 /* The call of a lambda bound to an object of the main program, from a fire thread (docs/ROADMAP_TASKS.md step 8 (e)): a job of the main program - the
  * arguments are copied for it, the thread waits (and yields) until the result or the exception comes back. */
+/* (a `ref` parameter of a lambda whose object lives in another thread: the variable is this thread's, its address does not go there) */
+FIRE_FN bool lamRefAway(Lam* l, int argc, const Value* args) {
+    int i;
+    for (i = 0; i < argc && i < 32; i++)
+        if (((l->refs >> i) & 1u) && isPtr(args[i])) {
+            char text[200];
+            snprintf(text, sizeof text, "Parameter %d of the lambda is a 'ref' parameter, and the lambda is bound to an object of another thread: a variable of this thread cannot be passed there.", i + 1);
+            fireError("ArgumentException", text);
+            return true;
+        }
+    return false;
+}
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list) {
     Lam* l = lamOf(lam);
     if ((uint32_t)argc < l->nreq || (uint32_t)argc > l->nparams) {
@@ -15326,6 +15604,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
         int i;
         if (!b || b->home == fire_strandKey()) return callLamV(lam, argc, args, list);
         if (argc > 16) return fireError("ArgumentException", "A lambda bound to an actor takes at most 16 arguments when it is called from another thread.");
+        if (lamRefAway(l, argc, args)) return Undef();
         av[0] = lam;
         av[1] = Int((int64_t)argc);
         for (i = 0; i < argc; i++) av[i + 2] = args[i].kind == K_Class ? copyValue(args[i], true, list) : args[i];
@@ -15334,6 +15613,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
     if (l->home == 2) {
 #ifdef FIRE_NO_GIL
         if (!l->homeBox || l->homeBox == g_self) return callLamV(lam, argc, args, list);
+        if (lamRefAway(l, argc, args)) return Undef();
         return awaitJobEx(lam, args, (uint32_t)argc, false, l->homeBox);
 #else
         /* (with the GIL one thread runs at a time: the call may run here - unless its target is gone with its thread) */
@@ -15341,6 +15621,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
         return callLamV(lam, argc, args, list);
 #endif
     }
+    if (lamRefAway(l, argc, args)) return Undef();
     return awaitJobEx(lam, args, (uint32_t)argc, false, NULL);
 }
 FIRE_FN Value awaitReplyOf(ActorReply* reply);
@@ -15643,6 +15924,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l = allocLamBare(a->nparams, a->ncaps, a->fn);
     l->h.rc = rc;
     l->nreq = a->nreq;
+    l->refs = a->refs;
     l->dflt = a->dflt;
     l->targs = a->targs;
     l->origin = a->origin;

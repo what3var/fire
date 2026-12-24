@@ -301,7 +301,7 @@ static const char* svWrittenTypeBefore(SvIndex* x, int k) {
         FcBuf b = {0};
         if (lt < 1) return NULL;
         fcBufStr(&b, "");
-        for (q = lt - 1; q < k; q++) { if (q > lt && SVTY(x, q - 1) == TT_Comma) fcBufChar(&b, ' '); fcBufStr(&b, SVT(x, q)->lexeme); }
+        for (q = lt - 1; q < k; q++) svTypeToken(&b, SVT(x, q));
         return fcBufDone(t, &b);
     }
     return NULL;

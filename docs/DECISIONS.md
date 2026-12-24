@@ -62,6 +62,19 @@ Stand: `try take x` und `try x.TakeTo` halten sich schon daran (SPEC 2.2), bis a
 Umgesetzt (24.12.2026): `int.Parse`/`TryParse` (auch `float`, `word`; SPEC 8.12), `try delete x` (SPEC 2.5; es löscht, was dem Aufrufer gehört, nach derselben Regel wie `try take x` und `try x.TakeTo` - die Regel steht jetzt an
 einer Stelle, SPEC 2.2 "What belongs to the caller"), Methodenreferenzen auf Zahlen, `char`, `bool`, Enum-Werten und `word` (SPEC 4.2.2).
 
+**Umgesetzt: `List<defined int[]>`** (24.12.2026, [DEFINED_TYPE_ARGUMENTS](spec/DEFINED_TYPE_ARGUMENTS.md) 1a): ein `defined`-Array in jedem Typargument, VM und
+nativ, mit den Regeln eines Parameters `defined int p[]`. Dabei festgelegt: nur ein Rang (`defined int[][]` bleibt ein Fehler), ein `int[][]` ist kein
+`IEnumerable<defined int[]>`, aus Werten gefundene Typargumente bleiben ohne `defined`.
+
+**Umgesetzt: die Reste bei `where`** (24.12.2026, [CONSTRAINTS](spec/CONSTRAINTS.md)): ein Typparameter, der nur in einem Lambda-Typ (`R lambda<T> f`) oder tiefer in
+einem Typargument (`List<List<T>> l`) steht, wird zur Laufzeit geprüft und verlangt für ein `any` die Umwandlung (`TC002`); ein direkter Aufruf, bei dem kein Parameter
+`T` zeigt, sagt es ebenfalls (`TC002`). Was bleibt, steht dort mit dem Grund: für diese Fälle gibt es die Auskunft nicht.
+
+**Umgesetzt: Lambda-Typen mit `ref`-Parametern** (24.12.2026, [SPEC 4.3](spec/SPEC.md#43-lambda-types-with-a-signature)): `undefined lambda<ref int> f = (ref int x) => { x++ }`, der Aufruf
+`f(i)` ohne `ref`, dazu Methodenreferenzen auf Methoden mit `ref`-Parametern, VM und nativ. Dabei festgelegt (vorsichtig, vom Besitzer noch nicht bestätigt): `ref` steht auf beiden
+Seiten mit demselben Typ, auch `ref any` und `ref int` passen nicht zueinander; ein Lambda ohne Typen schreibt `ref` (`(ref x) => ...`), sonst `TC002`. Eine
+Methodenreferenz ruft nativ jetzt überall genau ihre Überladung, auch auf einem fire-Thread und neben Reflection (Roadmap 4.2).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die

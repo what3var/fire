@@ -71,6 +71,7 @@ typedef struct FcResolveResult {
     FcDict* lambdaResults;         /* LambdaExpr* -> FcTypeRef*: what the lambda gives where the checker knows it and the value carries it - a number, a bool, a char, a
                                     * string, an enum, an object of a class without type parameters; `undefined`: it gives nothing. The lambda carries it at run
                                     * time (its full signature - DECISIONS Nachtrag 22.12.2026 (3), typing point 1) */
+    FcDict* lambdaCallRefs;        /* CallExpr* -> 1 + mask: a call of a lambda whose type is known - its `ref` parameters (bit i) */
     FcDict* lambdaCasts;           /* TypeCoerceExpr* -> FcTypeRef*: `x!lambda`, `x!lambda<int>` - the lambda type it takes from its target, which the run time checks
                                     * (DECISIONS Nachtrag 21.12.2026 (6)) */
     FcDict* discardedResults;      /* CallExpr* (set): a call of a lambda value of a type `undefined lambda<...>` whose result is used - the lambda may give a value
@@ -94,6 +95,7 @@ typedef struct FcMethodRef {
     FcMethodDecl* method;        /* the overload the target type chose (builtin: a declaration made for it) */
     bool builtin;                /* a method the kind of the value has built in (`n.ToString`, `bytes.Slice`): called by its name - there are no overloads to choose from */
     FcList* classTypeParams;     /* the type parameters of the class that declares it (NULL: none) */
+    unsigned refs;               /* its `ref` parameters (bit i): the reference hands the address on */
     FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
 } FcMethodRef;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
@@ -271,7 +273,7 @@ static const char* fcTypeRefSigName(FcCtx* c, const FcTypeRef* t) {
     int k;
     if (!t->lambdaSignature && !(t->bitWidth == 8 && t->isUnsigned) && t->bitWidth != FC_NULL_INT) name = fcFmt(c, "%s[%d]", name, t->bitWidth);
     for (k = 0; k < t->arrayRank; k++) name = fcFmt(c, "%s[]", name);
-    return name;
+    return t->byRef ? fcFmt(c, "ref %s", name) : name;
 }
 static int fcTpIndex(const FcTpRename* k, const char* name) {
     int i;
@@ -282,6 +284,10 @@ static const char* fcTpRenamed(FcTpRename* k, const char* name) {
     int i;
     size_t n;
     if (name == NULL) return name;
+    if (strncmp(name, "ref ", 4) == 0) {   /* (a parameter of a lambda type) */
+        const char* renamed = fcTpRenamed(k, name + 4);
+        return renamed == name + 4 ? name : fcFmt(k->c, "ref %s", renamed);
+    }
     for (i = 0; i < k->from->count; i++) if (strcmp((const char*)k->from->items[i], name) == 0) return (const char*)k->to->items[i];
     /* 'T[]' (the text of an array type in a lambda signature) */
     n = strlen(name);
@@ -302,12 +308,14 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     if (!t) return;
     if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
+        if (t->arrayRank > 0 && !(t->nonNull && by->arrayRank == 0)) by->nonNull = false;   /* (`T[]` of a `defined int` is a plain array, of a `defined int[]` one of plain arrays) */
         by->arrayRank += t->arrayRank;
         by->ofParam = true;
         by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
-        if (t->nonNull) { by->nonNull = true; by->mayUndef = false; }
+        if (t->nonNull && by->arrayRank < 2) { by->nonNull = true; by->mayUndef = false; }
         if (t->mayUndef) { by->nonNull = false; by->mayUndef = true; }
+        by->byRef = t->byRef;
         if (t->unit) by->unit = t->unit;
         *t = *by;
         return;
@@ -1341,6 +1349,9 @@ static bool PropertyTypeConflict(FcResolver* r, FcClassDecl* cd, FcInterfaceDecl
         if (wantLambda != haveLambda) return true;
         if (want->lambdaSignature && have->lambdaSignature
             && (want->lambdaSignature->isExpression != have->lambdaSignature->isExpression || want->lambdaSignature->paramTypeNames->count != have->lambdaSignature->paramTypeNames->count)) return true;
+        if (want->lambdaSignature && have->lambdaSignature)
+            for (i = 0; i < want->lambdaSignature->paramTypeNames->count; i++)
+                if (fcStartsWith((const char*)want->lambdaSignature->paramTypeNames->items[i], "ref ") != fcStartsWith((const char*)have->lambdaSignature->paramTypeNames->items[i], "ref ")) return true;
         return false;
     }
     w = PtcResolvedName(r, want);
@@ -1884,8 +1895,11 @@ static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef
     const char* why;
     FcFieldDecl* field;
     if (!arg->nonNull) return;
+    if (arg->arrayRank > 0 && fcArrayElemOf(arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
+        RERR(line, "'defined %s[]' is no type: an array of '%s' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]')", b, b);
     if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
+    if (arg->arrayRank > 0) return;   /* (`defined int[]`: of the elements - a field `T v` holds no array at first) */
     if (cd == NULL || (field = UnsetParamField(r, cd, index, 0)) == NULL || !HasNoZero(r, arg, 0) || (why = NoFirstValue(r, arg)) == NULL) return;
     RERR(line, "'%s<defined %s>': the field '%s %s' of '%s' starts with a value of 'defined %s', and %s - declare it 'undefined %s %s' or set it in every constructor of '%s'",
         fcPlainName(R_, cd->name), b, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name), b, why, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name));
@@ -1919,8 +1933,8 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
     classArray = arrayRanks > 0 && type->pointerDepth == 0 && ((type->lambdaSignature && !type->lambdaSignature->isSelector && !type->lambdaSignature->isExpression)
         || (type->lambdaSignature == NULL && !anyLike));
     /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
-     * the elements as for a declaration `defined int name[]`) */
-    if (arrayRanks < 0 && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+     * the elements as for a declaration `defined int name[]`; the `T` of code a class got from `class extends IFoo<T>` as `IFoo<defined int[]>`) */
+    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
     if (arrayRanks < 0) arrayRanks = 0;
     if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
@@ -2029,7 +2043,7 @@ static bool MakesByRef(FcResolver* r, FcTypeRef* type, FcClassDecl* target, FcDi
     if (type->typeArgs)
         for (i = 0; i < type->typeArgs->count; i++) {
             FcTypeRef* a = (FcTypeRef*)type->typeArgs->items[i];
-            if (a->nonNull && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
+            if (a->nonNull && a->arrayRank == 0 && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
         }
     return false;
 }
@@ -3283,7 +3297,9 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         if (p->type) ValidateTypeRef(r, p->type, lambda->h.line);
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
-        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, false, 0, NULL, 0);
+        /* (a `ref` parameter is the variable of the caller: what is stored through it is cut or checked by its width, as in a method) */
+        Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, p->byRef, p->byRef && p->type && p->arrayRanks->count == 0 ? fcTrWidthCode(p->type) : 0, NULL,
+            p->byRef ? p->arrayRanks->count : 0);
         if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);

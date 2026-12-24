@@ -878,7 +878,7 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
   overload with a lambda parameter at that position - with several, the one whose lambda type the method fits (5.4.3 "Lambda types": `TC056`
   when several fit, `TC038` when none). That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
-  `base.M`, either for the other forms) a call with as many arguments as the target has parameters reaches, without a `ref` parameter, those whose
+  `base.M`, either for the other forms) a call with as many arguments as the target has parameters reaches those whose
   parameter types take the target's parameter types and whose result fits the target's result (a method that gives nothing fits no target with a
   result; a `word` and an `int` or `float` do not fit each other, as for a variable). The closest wins: parameter types exactly the target's first, then a method with exactly as many parameters (no default filled in), then
   one that is not generic; when two are equally close, or none fits, or there is no target type (`var f = obj.M`, `any`, `print(obj.M)`, an operand
@@ -890,8 +890,9 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   their defaults, as a call with fewer arguments does.
 - **Generic methods:** the method's type parameters are inferred from the target type - from its parameter types and its result, as a call infers
   them from its arguments - and the reference calls the method with them. A type parameter the target type does not give: `TC038`.
-- **`ref` parameters:** a method with a `ref` parameter cannot be referenced (`TC038`): a lambda type cannot express `ref` yet
-  ([roadmap](../language/roadmap.md#2-language)).
+- **`ref` parameters** (since 24 December 2026): a method with a `ref` parameter fits a lambda type that writes `ref` there, with the same type (4.3
+  "`ref` parameters"): `undefined lambda<ref int> f = c.Bump`. `ref` on one side only, or another type (`ref any`, a base class), is `TC038`. The
+  reference hands the variable of its caller on to the method, also as a generic method, through `base` and on a fire thread.
 - **A field wins:** when a field or property `name` exists (in the class or a base class), `obj.name` (and a bare `name`) reads it, as before - no
   reference.
 - **No unbound instance methods:** `Class.InstanceMethod` as a value is a compile error (`E4057`, as for every instance member named through the class).
@@ -997,6 +998,24 @@ a run-time error (`ArgumentException`), and so is a lambda parameter that does n
 where no lambda declaration takes the value (`var v = raw!lambda`, an `any` parameter, an operand) that is the error `TC055`. The whole type is
 written in parentheses: `x!(int lambda<string>)`, and `x is of (int lambda<string>) l` is its test (true when the lambda takes those parameters; the
 result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
+
+**`ref` parameters** (since 24 December 2026): `undefined lambda<ref int> f = (ref int x) => { x++ }` - the lambda gets the variable of the caller, as a
+method with a `ref` parameter does (5.4.2), and `f(i)` is written without `ref`, as a call of such a method. `ref` stands in front of a parameter
+of a lambda, of a lambda type and nowhere else (`List<ref int>` is an error); not in an expression tree. What can be passed is what a method takes: a
+variable, a field, an element of an array or buffer; a value is the `ArgumentException` "Parameter 'x' is declared 'ref': ...".
+
+- **`ref` stands on both sides or on none.** A lambda or a method with `ref int` fits no `lambda<int>` and the other way round. The lambda reads **and**
+  writes the variable, so the type of a `ref` parameter is the same on both sides, as between a method's `ref` parameter and its argument: neither
+  `ref Animal` nor `ref any` fits `lambda<ref Dog>`, a `ref int` no `lambda<ref any>`. `TC001`/`TC002`/`TC038`; a cast or a store from `any` checks the same
+  at run time ("The lambda takes parameter 1 by 'ref', its declaration passes a value ..."), `is of` answers it, and a type parameter
+  (`lambda<ref T>`) is what `T` stands for there. An interface's method and its implementation (`TC041`), overloads (5.4.3) and `where` (5.8) compare it too; an
+  `out T` or `in T` of an interface cannot stand there (`TC052`).
+- **A lambda literal writes `ref`:** `(ref x) => { x++ }` takes the type of `x` from the target; `x => { x++ }` for a `lambda<ref int>` is the error `TC002` - it
+  would look like a change of the lambda's own copy. Where the type has a width (`ref int[8]`) the literal writes the type too.
+- **A call whose lambda is typed** passes the variable exactly where the type says `ref`. Through `any` (or a lambda type without parameter types) it passes
+  the variable where **some** lambda or lambda type of the program with as many parameters declares that position `ref`; a lambda that does not gets the
+  value. (The rule of a method call, 5.4.2, without the name.) The first 16 parameters can be `ref`.
+- Where the call becomes a message to the thread of the lambda's `on` object, a variable of this thread cannot go there: an `ArgumentException`.
 
 ## 5. Classes
 
@@ -1263,7 +1282,7 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 - A `ref` parameter with a type takes a variable of that type: another known one is the error `TC002` (nothing is converted: the method reads and writes the
   variable itself). What it gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
   int, not String."); a converted value (an int for a `ref float`, the text for a `ref string`) is written back into the variable.
-- `ref` is possible for the parameters of **methods and constructors** (not for lambdas, `extern` functions and operators), also with a unit
+- `ref` is possible for the parameters of **methods, constructors and lambdas** (4.3; not for `extern` functions and operators), also with a unit
   (`ref int len : mm`, checked at the call and on every assignment), but a `ref` parameter **cannot have a default value**. The first 16 parameters of a call can be `ref`.
 - A lambda that is created inside the function captures the **value** of a `ref` parameter (4.2.1), not the reference.
 - A call is bound to its method only at run time (by name and number of arguments). The caller therefore passes the reference when **any** method of this name
@@ -1728,9 +1747,11 @@ a condition takes `any` as before, and a method call on an `any` receiver needs 
 call**, for every form of a condition: `'Total' asks 'where T is of float' - here 'T' is 'string'.` is an `ArgumentException`. What `T` is it takes from
 the type arguments of the call or of the receiver, else from the arguments: a value, the element type of an array (of one without an element type,
 each element), the type argument of an object (`List<T>`; an object of the raw form has `any`, which satisfies no condition), for a `ref` parameter from what it
-refers to. `undefined` passes. Not
-checked: `where B is of A` where the only trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no argument
-shows, one that shows only in a lambda type or deeper inside a type argument (`List<List<T>>`).
+refers to. `undefined` passes. Since 24 December 2026 also from deeper inside a type argument (`List<List<T>>`, `List<T[]>`) and from a lambda type whose
+parameter or result is `T` (`R lambda<T> f`: is there a `T` this lambda fits with?); the cast is asked for these too, and a direct call of a method no parameter of
+which shows `T` (`Make()` of `T Make<T>() where T is of Animal`) is a `TC002` that asks for the type arguments. Not checked: `where B is of A` where the only
+trace of `A` is a value (a `Dog` value may have been meant as an `Animal`), a type parameter no parameter shows, through `any`. The table and the rest:
+[CONSTRAINTS](CONSTRAINTS.md). A declared type argument that names a type parameter the call does not know is not checked, at any depth (`List<List<T>> l` as `List<T> l`).
 
 `T` itself may be used inside the class anywhere
 a type name would otherwise stand (fields, parameters,
@@ -1791,6 +1812,8 @@ goes, and `copy!List<defined int> l` converts (an undefined element throws). Wha
 run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
 starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
 (and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
+In front of an array it speaks of the elements, as in a return type: **`List<defined int[]>`** holds arrays whose elements are never undefined; what goes in follows the rules
+of a `defined int p[]` parameter (8.4.2: `TC057` for a plain array that someone holds). Only for one rank: `defined int[][]` as a type argument is `E3000`.
 
 **Type arguments in declarations.** The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
@@ -3067,8 +3090,8 @@ read is `defined` for the type checker; natively it is one load into a C number.
 - **Parameters**: a defined array is copied into an `int[]` parameter like into a variable. The copy is left out where the method is proven only to
   read the array (element reads, `Length`/`Count`/`length`, `foreach` - no store, no passing on); where the method writes into the parameter the call warns
   (`TC059`): the method changes its copy, not the caller's array. A method that is meant to change the caller's array declares `defined int p[]`.
-- **What a method or a property gives**: `defined int[] Made()` (also `defined Dog[]`, `defined float[32][]`) - the only place where the brackets
-  follow the type, there is no name to put them after. The elements of the result are `defined` for the type checker.
+- **What a method or a property gives**: `defined int[] Made()` (also `defined Dog[]`, `defined float[32][]`) - the brackets
+  follow the type, there is no name to put them after (as in a type argument, `List<defined int[]>`, 5.8). The elements of the result are `defined` for the type checker.
 
 Byte and word buffers have no `defined`; arrays of rank 2 and more keep the rule of before (an inner array that goes into a `defined` declaration
 becomes defined in place).

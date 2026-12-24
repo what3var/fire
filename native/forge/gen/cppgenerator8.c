@@ -25,7 +25,39 @@ static const char* xWhereSlot(FgSC* x, const char* place) {
     return place[0] >= 'a' ? fcFmt(g->c, "derefArg(%s)", v) : v;
 }
 /* the type argument a place gives (NULL: none); `v`: the parameter */
+static const char* xWhereInner(const char* place) { return place[0] == 'D' ? strchr(place, '\x03') + 1 : place; }   /* (deeper in a type argument, "D<steps>\x03<place>") */
+static const char* xWhereSteps(FgSC* x, const char* place) {
+    if (!g->targSteps) { g->targSteps = true; g->version++; }
+    return CString(g, fcStrN(g->c, place + 1, strcspn(place, "\x03") - 1));
+}
+/* The kinds of a lambda's parameter (or result) for a condition (compiler.c WhereLambdaKinds) as the generated code tests them: the classes that are of the class or the interface, and
+ * for a parameter those it derives from; `c?` in a module, which does not know the classes of the others. */
+static const char* xWhereKinds(FgSC* x, const char* tests, bool result) {
+    FcBuf b = {0};
+    const char* s = tests;
+    int i;
+    fcBufStr(&b, "");
+    while (*s) {
+        size_t n = strcspn(s, ",&|\x07");
+        fcBufStr(&b, fcStrN(g->c, s, n));
+        if (n > 2 && (s[0] == 'c' || s[0] == 'i') && s[1] == ':') {
+            const char* cls = fcStrN(g->c, s + 2, n - 2);
+            const FcRtClass* r;
+            for (r = s[0] == 'c' && !result ? fgClassOf(g, cls) : NULL; r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+            for (i = 0; i < g->classList->count; i++) {
+                const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+                if (!streq0(rc->name, cls) && ViewToken(g, rc, cls, 0) != NULL) fcBufFmt(&b, ",c:%s", rc->name);
+            }
+            if (Modular) fcBufStr(&b, ",c?");
+        }
+        s += n;
+        if (*s == '\x07') { n = strcspn(s, "&|"); fcBufStr(&b, fcStrN(g->c, s, n)); s += n; }
+        if (*s) fcBufChar(&b, *s++);
+    }
+    return fcBufDone(g->c, &b);
+}
 static const char* xWherePlaceTArg(FgSC* x, const char* place, const char* v) {
+    if (place[0] == 'D') return fcFmt(g->c, "(const TArg*)fireWhereStep(&wo_, %s, %s)", xWherePlaceTArg(x, xWhereInner(place), v), xWhereSteps(x, place));
     if ((place[0] & 0x5F) == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
     {
         const char* k = strchr(place, ',') + 1;
@@ -46,7 +78,7 @@ static FgStep xCheckWhere(FgSC* x) {
     bool open = false;
     FcList* alts = fgSplit(g->c, conds, '|');
     FgDollarAround around;
-    around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
+    around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
     around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
     fcBufStr(&fill, "");
     for (a = 0; a < alts->count; a++) {
@@ -67,7 +99,7 @@ static FgStep xCheckWhere(FgSC* x) {
                 open = true;
                 if (tok[strlen(tok) - 1] == '@') {
                     if (own) keep = fcFmt(g->c, "%s && ctargs[%d]", keep, atoi(tok + 1)); else keep = " && 0";
-                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, xWhereSlot(x, place)));
+                    if (*place) want = fcFmt(g->c, "(%s ? %s : %s)", want, want, xWherePlaceTArg(x, place, xWhereSlot(x, xWhereInner(place))));
                 } else keep = " && 0";
             } else if (form == 'T' && strchr(t, '$')) {   /* (`is of List<K>`: with a K that is not known here, any List) */
                 const char* s;
@@ -85,9 +117,9 @@ static FgStep xCheckWhere(FgSC* x) {
         }
     }
     known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : token[0] != '$' ? TokenCExpr(g, token, DollarAround, &around) : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
-    fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
+    fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown, %s }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
         " q_.ops = &wo_; q_.w = w_; q_.n = %d; q_.method = %s; q_.param = %s; q_.says = %s;",
-        (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
+        (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), g->targSteps ? fcFmt(g->c, "%stargStep", Px) : "NULL", known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
     fcBufFmt(&b, " if (h_) { r_ = fireWhereKnown(&q_, h_); if (r_ > 0%s) ok_ = k_; }", keep);
     if (!own) {
         if (ofArray) fcBufFmt(&b, " if (r_ < 0) fireWhereArray(&q_, self, 1, %s);", open ? "NULL" : "&ok_");
@@ -95,15 +127,20 @@ static FgStep xCheckWhere(FgSC* x) {
     } else {
         for (i = 0; i < places->count; i++) {
             const char* place = (const char*)places->items[i];
-            int slot = atoi(place + 1), j;
+            int slot = atoi(xWhereInner(place) + 1), j;
             const char* v;
             const char* ok = open ? "NULL" : "&ok_";
             bool typed = false;
             for (j = 0; f->specParams && j < f->specParams->count; j++) if (((FgSpecParam*)f->specParams->items[j])->slot == slot && ((FgSpecParam*)f->specParams->items[j])->kind != 0) typed = true;
             if (typed) continue;   /* (a copy for type arguments that are known) */
-            v = xWhereSlot(x, place);
+            v = xWhereSlot(x, xWhereInner(place));
             fcBufFmt(&b, " if (%s) ", i ? "r_ < 0 && !g_unwind.active" : "r_ < 0");
             if ((place[0] & 0x5F) == 'V') fcBufFmt(&b, "fireWhereValue(&q_, %s);", v);
+            else if (place[0] == 'D') fcBufFmt(&b, "fireWhereDeep(&q_, %s, %s, %s, %s);", v, xWherePlaceTArg(x, xWhereInner(place), v), xWhereSteps(x, place), ok);
+            else if ((place[0] & 0x5F) == 'L') {
+                const char* at = strchr(place, ',') + 1;
+                fcBufFmt(&b, "fireWhereLambda(&q_, %s, %d, %s, NULL, NULL);", v, atoi(at), CString(g, xWhereKinds(x, strchr(at, ',') + 1, atoi(at) < 0)));
+            }
             else if ((place[0] & 0x5F) == 'E') fcBufFmt(&b, "fireWhereArray(&q_, %s, %d, %s);", v, atoi(strchr(place, ',') + 1), ok);
             else fcBufFmt(&b, "fireWhereObject(&q_, %s, %s, %s);", v, xWherePlaceTArg(x, place, v), ok);
         }
@@ -205,11 +242,12 @@ static FgStep xMakeLambda(FgSC* x) {
             for (i = 0; i < proto->paramTypes->count; i++) {
                 const char* t = (const char*)proto->paramTypes->items[i];
                 const char* sg = proto->paramSigs && i < proto->paramSigs->count ? (const char*)proto->paramSigs->items[i] : "";
-                fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount ? fgLamResultDesc(g, t) : t ? t : ""));
+                fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount || (t && t[0] == '&') ? fgLamResultDesc(g, t) : t ? t : ""));
                 fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
             }
             pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
         }
+        if (proto->refMask != 0) dI = fcFmt(g->c, " l->refs = %uu;%s", (unsigned)proto->refMask, dI);
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true); return Next();
@@ -220,6 +258,7 @@ static FgStep xCall(FgSC* x) {
     const char* owner;
     int64_t lamMask;
     FcList* argItems;
+    unsigned addresses = 0;
     bool anyTake = false;
     Need(argc + 1);
     slot = d - argc - 1;
@@ -227,6 +266,7 @@ static FgStep xCall(FgSC* x) {
     lamMask = ArgMask();
     for (i = 0; i < (argc < 16 ? argc : 16); i++) {
         int bits = (int)((lamMask >> (4 * i)) & 15);
+        if (bits == 3) addresses |= 1u << i;   /* (an address: a `ref` parameter, callLamRefs) */
         if (bits == 1 || bits == 2) {
             const char* s = S(slot + 1 + i);
             E("%s = copyValue(%s, %s, &%s);", s, s, bits == 2 ? "true" : "false", owner);
@@ -249,7 +289,8 @@ static FgStep xCall(FgSC* x) {
     {
         const char* decl = CArray(g, "Value", "args", argItems);
         const char* s = S(slot);
-        E("{ %s%s = callLamU(%s, %d, args, &%s); }", decl, s, s, argc, owner);
+        if (addresses != 0) E("{ %s%s = callLamRefs(%s, %d, args, %uu, &%s); }", decl, s, s, argc, addresses, owner);
+        else E("{ %s%s = callLamU(%s, %d, args, &%s); }", decl, s, s, argc, owner);
     }
     if (anyTake) E("finishArgs(%s, &AL);", S(slot));
     Check();
@@ -1027,7 +1068,9 @@ static FgStep StepCore4(FgSC* x) {
                     break;
                 }
             }
+            g->guardOwn = fcFmt(g->c, "&%s", ScopeList());
             ES(ClassGuard(g, v, spec, Str(ins->a[2]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
+            g->guardOwn = NULL;
             Check();
             guardedRc = DeclaredClass(g, spec);
             it = guardedRc ? ObjType(g, guardedRc) | (FG_SPEC(spec)->nonNull ? 0 : NullableBit) : InterfaceType(g, spec);
@@ -1174,7 +1217,8 @@ static FgStep StepCore4(FgSC* x) {
             Need(3);
             if (IsScalar(d - 1) || IsPlainType(Ty(d - 1))) { g->kindsKept = true; return Next(); }
             a = S(d - 3); b = S(d - 1);
-            E("claimToHolder(%s, %s, &%s);", a, b, OwnerList());
+            /* (an array for the SetIndex of an object is claimed by `aset_g`, behind the call: until then nobody holds it - a `defined int v[]` takes it) */
+            E("if (%s.kind != K_Array || %s.kind != K_Class) claimToHolder(%s, %s, &%s);", b, a, a, b, OwnerList());
             return Next();
         }
         case OP_TakeToObject: {

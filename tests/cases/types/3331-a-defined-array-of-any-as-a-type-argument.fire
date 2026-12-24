@@ -1,0 +1,2 @@
+List<defined any[]> x
+//# name: defined any[] as a type argument is an error

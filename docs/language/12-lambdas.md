@@ -43,6 +43,7 @@ gives nothing is `undefined lambda<...>`, one that gives values of different kin
 | `undefined lambda` | a lambda without parameters that gives nothing |
 | `undefined lambda<int>` | one `int` parameter, gives nothing |
 | `int lambda<int, int>` | two `int` parameters, returns an `int` |
+| `undefined lambda<ref int>` | gets the variable of the caller and may change it ([`ref` parameters](#ref-parameters)) |
 | `any lambda<int[]>`, `any lambda<List<int>>`, `any lambda<int[16]>` | an array, a generic class, a width - written as for a parameter |
 | `int lambda<int lambda<string>>` | a lambda type as parameter type, with its own parameters and result |
 | `List<int> lambda<int>`, `Dictionary<string, int> lambda`, `int[] lambda<string>` | the result is a whole type: with type arguments, an array |
@@ -369,6 +370,25 @@ b.OnClick()
 Lambdas work well with lists and queries (see [Arrays and lists](07-arrays-and-lists.md#queries-import-linq)) and are the bodies of threads
 (see [Threads and actors](15-threads-and-actors.md)).
 
+## `ref` parameters
+
+A lambda can take a variable instead of its value, like a method with a [`ref` parameter](08-classes.md):
+
+```fire
+undefined lambda<ref int> grow = (ref int x) => { x = x * 2 }
+int size = 21
+grow(size)              // no 'ref' at the call
+print(size)             // 42
+int sizes[] = [1, 2]
+grow(sizes[1])          // an element or a field works too
+print(sizes[1])         // 4
+```
+
+- `ref` stands on both sides or on none, with the **same** type: a `lambda<ref int>` takes no `(int x) => ...`, no `(ref any x) => ...`; a
+  `lambda<ref Dog>` no `(ref Animal x) => ...` - the lambda also writes the variable.
+- Write `ref` in the lambda: `(ref x) => { x++ }` takes the type from the declaration, `x => { x++ }` is the error `TC002`.
+- `grow(5)` throws an `ArgumentException`: there is no variable to change.
+
 ## Methods as values
 
 A method named without a call is a function value too: `obj.Method` calls the method on `obj`, `Class.StaticMethod` the static method. Every form
@@ -407,14 +427,12 @@ print(twice == alsoTwice)                       // True
   `L(string lambda<string> f)`) the reference chooses the overload whose lambda type its method fits: `S.L(S.Twice)` with `int Twice(int x)`
   calls the first; an overloaded method that fits several of them is `TC056`, a method that fits none `TC038`.
 - The reference calls **exactly the overload chosen there** - also when the values would choose another one at run time (a `lambda<any>` that chose
-  `Show(any)` calls it with an int too); an override of that overload in the object's class is called. *Today's limit of native programs:* when the
-  object is shared by the main program and the reference is called on a fire thread, in a program that also calls a method of that name through
-  reflection, and for a call that passes addresses (`ref` arguments), the overload is chosen by the values, as for an ordinary call
-  ([roadmap](roadmap.md#4-runtime-and-native-backend) 4.2).
+  `Show(any)` calls it with an int too); an override of that overload in the object's class is called.
 - **Default values:** a method whose last parameters have defaults fits a type with fewer parameters - the reference fills in the defaults. Such a
   reference is another function than one to the whole method: the two are not equal.
   **Generic methods** get their type parameters from the type (`int lambda<int> f = obj.Id` calls `Id<int>`); when the type does not give them all:
-  `TC038`. A method with a **`ref` parameter** cannot be used as a value yet (`TC038`; [roadmap](roadmap.md#2-language)).
+  `TC038`. A method with a **`ref` parameter** fits a type that writes `ref` there, with the same type:
+  `undefined lambda<ref int> f = counter.Bump` (see [below](#ref-parameters)).
 - An array and a string work as `obj` too, with the methods of their extensions and their own: `string lambda first = names.Head`,
   `int lambda<string> index = text.IndexOf`. So do a number, a `char`, a `bool`, a `word` and an enum value: `int lambda<> twice = 5.Twice` (with `class extends int`), `bool lambda<> digit = c.IsDigit`,
   `string lambda<> text = n.ToString`. The reference keeps the value it was made with, whatever the variable gets later; two are equal when the method, the value and its type are equal.

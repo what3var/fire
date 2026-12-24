@@ -1,0 +1,19 @@
+class Dog { }
+class M {
+    public static string Deep<T>(List<List<T>> l) { return l.Count.ToString() }
+    public static string Pair<K, V>(Dictionary<K, List<V>> d) { return d.Count.ToString() }
+    public static string Fixed<T>(List<List<T>> l, List<List<int>> k) { return "fixed" }
+}
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+any m = new M()
+List<List<Dog>> dogs = new List<List<Dog>>()
+dogs.Add(new List<Dog>())
+P.Try("nested", () => m.Deep(dogs)!string)
+P.Try("known", () => m.Deep<Dog>(dogs)!string)
+P.Try("known, wrong", () => m.Deep<int>(dogs)!string)
+P.Try("one level", () => m.Deep(new List<Dog>())!string)
+P.Try("pair", () => m.Pair(new Dictionary<int, List<Dog>>())!string)
+P.Try("pair, wrong", () => m.Pair(new Dictionary<int, Dog>())!string)
+P.Try("the other is checked", () => m.Fixed(dogs, dogs)!string)
+print(M.Deep(dogs))
+//# name: List<List<T>> through any: what the call does not know is not checked, the rest is

@@ -790,13 +790,14 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
             }
         }
         EmitLambdaParamChecks(cm, inner, typedParams, (FcStmt*)lambda->body, false);
+        EmitRefParamChecks(inner, typedParams);
         sigParams = typedParams;
     }
     for (i = 0; i < lambda->body->statements->count; i++) CompileStmt(inner, (FcStmt*)lambda->body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, lambda->params->count, ACC_Public, CompileParamDefaults(cm, cm->enclosingClass, lambda->params), false);
-    proto->paramTypes = OverloadTypesOf(inner, sigParams, cm->enclosingClass);   /* (what a lambda declaration it goes into checks: CheckLambdaTypes - TYPING phase 4) */
+    proto->paramTypes = LambdaTypesOf(inner, proto, sigParams, cm->enclosingClass);   /* (what a lambda declaration it goes into checks: CheckLambdaTypes - TYPING phase 4) */
     LambdaFullSignature(inner, proto, sigParams, cm->sh->rr->lambdaResults ? (FcTypeRef*)fcDictGet(cm->sh->rr->lambdaResults, lambda) : NULL, cm->enclosingClass);
     proto->paramNames = fcListNew(c);
     for (i = 0; i < lambda->params->count; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)lambda->params->items[i])->name);
@@ -901,6 +902,7 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     FcProto* proto;
     bool hasOn = !ref->isStatic;
     int i, n = ref->paramTypes->count, protoIdx;
+    uint64_t addresses = 0;
     inner->chunk->ownerClass = cm->enclosingClass;
     inner->topLevelSourceIndex = CurrentSourceIndex(cm);
     inner->methodTypeParams = cm->methodTypeParams;
@@ -924,12 +926,14 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
             type = element;
         }
         p->type = type;
+        p->byRef = i < 32 && ((ref->refs >> i) & 1u) != 0;
         fcListAdd(c, params, p);
         fcChunkMarkLocalName(c, inner->chunk, 0, i, p->name);
     }
     EmitLambdaParamChecks(cm, inner, params, NULL, true);
     if (!ref->isStatic && !ref->isBase) E_op(inner, OP_LoadThis);
-    for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); }
+    for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); if (i < 16 && ((ref->refs >> i) & 1u)) addresses |= (uint64_t)3 << (4 * i); }
+    EmitCopyArgsPrefix(inner, addresses);   /* (a `ref` parameter is handed on: the address) */
     if (!ref->builtin) {
         E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
         E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
@@ -959,7 +963,7 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     E_u8(inner, n);
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, n, ACC_Public, NULL, false);
-    proto->paramTypes = OverloadTypesOf(inner, params, cm->enclosingClass);   /* (CheckLambdaTypes - TYPING phase 4) */
+    proto->paramTypes = LambdaTypesOf(inner, proto, params, cm->enclosingClass);   /* (CheckLambdaTypes - TYPING phase 4) */
     {   /* (what the method gives: its declared type - nothing where it names a type parameter) */
         FcTypeRef* result = ref->method && !(ref->method->typeParams && ref->method->typeParams->count > 0) && !(ref->classTypeParams && ref->classTypeParams->count > 0)
             ? ref->method->returnType : NULL;
@@ -993,6 +997,25 @@ static void CompileRefArgument(FcComp* cm, FcExpr* arg, int index);
 static void EmitTakeToScope(FcComp* cm, int depth, bool tryTake);
 static bool IsSetterClaim(FcComp* cm, void* node) { return cm->setterClaims && fcDictHas(cm->setterClaims, node); }
 
+/* Which arguments of a call of a lambda are passed by `ref`: those the lambda type says where it is known (rr->lambdaCallRefs), else - a lambda that is `any` -
+ * those that some lambda or lambda type of the program with as many parameters declares `ref` (a lambda that does not gets the value), as a call of a method
+ * asks the methods of its name (SPEC 5.4.2). `method`: `obj.name(x)`, a method of that name or a field that holds a lambda. */
+static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
+    int argc = call->args->count, i;
+    FcBoolMask* m = method ? fcRpForMethod(cm, method, argc) : NULL;
+    void* known;
+    unsigned refs = 0;
+    FcBoolMask* r;
+    if (argc == 0 || argc > 32) return m;
+    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) refs = (unsigned)(FC_VALI(known) - 1);
+    else if (argc <= 16 && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
+    if (refs == 0) return m;
+    r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+    r->count = argc;
+    r->items = (bool*)fcAlloc(CC_, sizeof(bool) * (size_t)(argc + 1));
+    for (i = 0; i < argc; i++) r->items[i] = ((refs >> i) & 1u) != 0 || (m != NULL && i < m->count && m->items[i]);
+    return r;
+}
 static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBoolMask* refs) {
     uint64_t mask = 0;
     int i;
@@ -1177,7 +1200,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             if (resolved->kind == RR_StaticMember && fcRpIsStaticLambdaField(cm, resolved->className, calleeId->name)) {
                 /* (`Loader(a, b)` in the class of a static field `Loader` that holds a lambda: the lambda in it is called, SPEC 4.2) */
                 CompileExpr(cm, (FcExpr*)calleeId);
-                EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+                EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
                 RejectArgNames(cm, call, "a lambda");
                 E_op(cm, OP_Call);
                 E_u8(cm, call->args->count);
@@ -1196,7 +1219,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             }
             if (resolved->kind == RR_ImplicitThisMember && fcRpIsLambdaField(cm, calleeId->name)) {
                 CompileExpr(cm, (FcExpr*)calleeId);
-                EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+                EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
                 RejectArgNames(cm, call, "a lambda");
                 E_op(cm, OP_Call);
                 E_u8(cm, call->args->count);
@@ -1205,7 +1228,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             if (resolved->kind == RR_ImplicitThisMember) {
                 uint64_t callCopyMask;
                 E_op(cm, OP_LoadThis);
-                callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, calleeId->name, call->args->count));
+                callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, calleeId->name));
                 EmitCallTypeArgs(cm, call);
                 EmitCopyArgsPrefix(cm, callCopyMask);
                 EmitArgNames(cm, call->argNames);
@@ -1233,7 +1256,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
         if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember && fcRpIsStaticLambdaField(cm, calleeMemberRef->className, me->name)) {
             /* `I18n.Loader(a, b)`: a static field (or property) that holds a lambda - the lambda in it is called, as for `obj.cb(x)` (SPEC 4.2) */
             CompileExpr(cm, (FcExpr*)me);
-            EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+            EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
             RejectArgNames(cm, call, "a lambda");
             E_op(cm, OP_Call);
             E_u8(cm, call->args->count);
@@ -1266,7 +1289,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
         }
         if (fcRpIsLambdaField(cm, me->name)) {
             CompileExpr(cm, (FcExpr*)me);
-            EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+            EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
             RejectArgNames(cm, call, "a lambda");
             E_op(cm, OP_Call);
             E_u8(cm, call->args->count);
@@ -1282,7 +1305,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
-        callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+        callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, me->name));
         EmitCallTypeArgs(cm, call);
         if (call->awaited) E_op(cm, OP_AwaitReply);
         EmitCopyArgsPrefix(cm, callCopyMask);
@@ -1294,7 +1317,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
         return;
     }
     CompileExpr(cm, call->callee);
-    EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, NULL));
+    EmitCopyArgsPrefix(cm, CompileArgs(cm, call->args, true, LambdaRefs(cm, call, NULL)));
     RejectArgNames(cm, call, "a lambda");
     E_op(cm, OP_Call);
     E_u8(cm, call->args->count);

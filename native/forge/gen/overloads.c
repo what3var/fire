@@ -105,12 +105,12 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
             FcBuf fill = {0};
             bool anyKnown = false;
             int n = parsed->typeArgs->count;
-            around.callTArgs = generic ? "((TArgs)g_callTArgs)" : NULL;
+            around.open = false; around.callTArgs = generic ? "((TArgs)g_callTArgs)" : NULL;
             around.ownerObj = streq0(ownerObj, "NULL") ? "NULL" : "own";
             fcBufStr(&fill, "");
             for (i = 0; i < n; i++) {
                 const char* token = (const char*)parsed->typeArgs->items[i];
-                const char* w = streq0(token, "any") ? "FIRE_TARG_ANY" : TokenCExpr(g, token, DollarAround, &around);
+                const char* w = streq0(token, "any") ? "FIRE_TARG_ANY" : (around.open = token[0] != '$', TokenCExpr(g, token, DollarAround, &around));
                 if (!streq0(w, "NULL")) anyKnown = true;
                 if (strchr(token, '@') && !streq0(ownerObj, "NULL")) usesOwner = true;
                 fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", i, w, i, TArgOfExpr(g, declaredName, i, "objAt(ovc)"));
@@ -207,9 +207,10 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
 static const char* fgLamResultDesc(FgGen* g, const char* d) {
     FcBuf b = {0};
     const FcRtClass* r;
-    if (!d || d[0] != 'c' || d[1] != ':') return d ? d : "";
+    const char* name = d && d[0] == '&' ? d + 1 : d;   /* (a `ref` parameter: "&c:Dog", with the classes it derives from as well) */
+    if (!d || name[0] != 'c' || name[1] != ':') return d ? d : "";
     fcBufStr(&b, d);
-    for (r = fgClassOf(g, d + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
+    for (r = fgClassOf(g, name + 2); r && (r = r->base) != NULL; ) fcBufFmt(&b, ",c:%s", r->name);
     return fcBufDone(g->c, &b);
 }
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx) {
@@ -229,6 +230,7 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
             const char* alt = fcStrN(g->c, a, (size_t)(ae - a));
             const FcRtClass* r;
             if (a != s) fcBufChar(&b, ',');
+            if (alt[0] == '&' && alt[1] == 't') { fcBufChar(&b, '&'); alt++; }
             if (alt[0] == 't' && alt[1] == ':' && tparam) tparam(ctx, alt, &b);
             else {
                 fcBufStr(&b, alt);

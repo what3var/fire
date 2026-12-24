@@ -1,0 +1,25 @@
+class S { public int V[]; string k; int n; public undefined SetIndex(string k, defined int v[]) { this.k = k; this.n = v.Length } public int N() { return this.n } }
+class H { public Dictionary<string, defined int[]> d = new Dictionary<string, defined int[]>()
+  int[] Make() { int r[] = [1, 2, 3]; return r }
+  public undefined F() { this.d["x"] = this.Make(); int l[] = [5, 6]; try { any a = this.d; a["y"] = l } catch (e) { print(e.Message) }
+     any a = this.d; a["z"] = [7, 8] } }
+var s = new S()
+s["b"] = new int[2]
+print(s.N())
+Dictionary<string, defined int[]> m = new Dictionary<string, defined int[]>()
+m["a"] = new int[2]
+m["b"] = [1, 2]
+m["a"] = m["b"]
+print(m["a"][1])
+var h = new H()
+h.F()
+print(h.d["x"][2] + h.d["z"][1])
+List<int[]> plain = new List<int[]>()
+plain.Add([1])
+plain[0] = new int[3]
+print(plain[0].Length)
+Dictionary<int, any> dd = new Dictionary<int, any>()
+dd[1] = [new S(), new S()]
+s = dd[1][1]
+print(s.N())
+//# name: s[i] = new int[2] with SetIndex(..., defined int v[]) and Dictionary<string, defined int[]>

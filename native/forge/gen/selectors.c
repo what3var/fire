@@ -99,6 +99,20 @@ static FgHint* HintBefore(FgGen* g, FgFunc* f, const FgInstr* ins) {
     return i >= 0 && f->decoded.p[i].op == OP_OverloadHint ? fgHintParse(g->c, fgConstStr(f->chunk, f->decoded.p[i].a[0])) : NULL;
 }
 static FcProto* HintTarget(FgGen* g, const FgHint* hint, const FcRtClass* rc) { return fgHintFind(g, hint, rc); }
+/* a copy of a hint that lives for the whole generation (between fgPermIn and fgPermOut) */
+static FgHint* fgHintKeep(FgGen* g, const FgHint* hint) {
+    FgHint* h = (FgHint*)fcAlloc(g->c, sizeof *h);
+    int i;
+    *h = *hint;
+    h->declaringClass = fcStr(g->c, hint->declaringClass); h->method = fcStr(g->c, hint->method);
+    h->assumptions = fcListNew(g->c);
+    for (i = 0; i < hint->assumptions->count; i++) fcListAdd(g->c, h->assumptions, (void*)fcStr(g->c, (const char*)hint->assumptions->items[i]));
+    if (hint->types) {
+        h->types = fcListNew(g->c);
+        for (i = 0; i < hint->types->count; i++) fcListAdd(g->c, h->types, (void*)fcStr(g->c, (const char*)hint->types->items[i]));
+    }
+    return h;
+}
 static const char* ClassHolds(FgGen* g, const char* v, const char* name, bool isInterface) {
     const char* enumerable;
     fcSetAdd(g->isOfTypes, name);
@@ -179,18 +193,7 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
         selector->denied = (const char**)fcAlloc(g->c, sizeof(char*) * (size_t)(n + 1));
         for (i = 0; i < n; i++) { selector->candidates[i] = protos[i]; selector->declaring[i] = declaring[i]; selector->denied[i] = fcStr(g->c, deniedMessages[i]); }
         selector->addresses = addresses; selector->method = fcStr(g->c, name);
-        if (hint) {
-            FgHint* h = (FgHint*)fcAlloc(g->c, sizeof *h);
-            *h = *hint;
-            h->declaringClass = fcStr(g->c, hint->declaringClass); h->method = fcStr(g->c, hint->method);
-            h->assumptions = fcListNew(g->c);
-            for (i = 0; i < hint->assumptions->count; i++) fcListAdd(g->c, h->assumptions, (void*)fcStr(g->c, (const char*)hint->assumptions->items[i]));
-            if (hint->types) {
-                h->types = fcListNew(g->c);
-                for (i = 0; i < hint->types->count; i++) fcListAdd(g->c, h->types, (void*)fcStr(g->c, (const char*)hint->types->items[i]));
-            }
-            hint = h;
-        }
+        if (hint) hint = fgHintKeep(g, hint);
         selector->hint = hint;
         fcDictPut(g->overloadSelectors, k, selector);
         fgPermOut(g);
@@ -269,4 +272,55 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
     fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
+}
+
+/* A method reference calls exactly its overload (SPEC 4.2.2) also where the call is a message to an actor or a job of the main program: a dispatcher of its own
+ * for the reference, whose message runs that overload - the one of the method name chooses by the values. `addresses`: arguments by `ref` (bit i). */
+struct FgExactCall { int index; const char* name; int argc; const FgHint* hint; unsigned addresses; };
+static const char* ExactPrefix(FgGen* g, const FgExactCall* x, const char* prefix) { return fcFmt(g->c, "x%d%s", x->index, prefix); }
+static const FgExactCall* ExactCallOf(FgGen* g, const FgHint* hint, const char* name, int argc, unsigned addresses) {
+    const char* key = fcFmt(g->c, "%s/%d/%u/%d/%d/%s", name, argc, addresses, hint->paramCount, hint->typeParamCount, fgJoin(g->c, hint->types, ";"));
+    FgExactCall* x = (FgExactCall*)fcDictGet(g->exactCalls, key);
+    if (x) return x;
+    fgPermIn(g);
+    x = (FgExactCall*)fcAlloc(g->c, sizeof *x);
+    x->index = fcDictCount(g->exactCalls); x->name = fcStr(g->c, name); x->argc = argc; x->hint = fgHintKeep(g, hint); x->addresses = addresses;
+    fcDictPut(g->exactCalls, key, x);
+    fgPermOut(g);
+    return x;
+}
+static const char* ExactDispatcher(FgGen* g, const FgExactCall* x) {
+    FcBuf sb = {0};
+    FcList* protos = fcListNew(g->c);
+    const char* tail = DispatchTail(g, x->name, x->argc, "list", "caller");
+    int i, k;
+    fcBufFmt(&sb, "%s\n{\n    if (self.kind == K_Class && leafAlive(self)) switch (asObj(self)->cls) {\n", DispatcherSignature(g, x->name, x->argc, ExactPrefix(g, x, "direct_")));
+    for (i = 0; i < g->classList->count; i++) {
+        FcProto* p = HintTarget(g, x->hint, ((FgClassInfo*)g->classList->items[i])->rc);
+        if (p && !p->isStatic && fcDictHas(g->funcByProto, p)) {
+            for (k = 0; k < protos->count && protos->items[k] != p; k++) { }
+            if (k == protos->count) fcListAdd(g->c, protos, p);
+        }
+    }
+    for (k = 0; k < protos->count; k++) {
+        FcProto* p = (FcProto*)protos->items[k];
+        const char* defaults = "";
+        const char* pre = DefaultArgsPre(g, p, x->argc, "self", "list", &defaults);
+        for (i = 0; i < g->classList->count; i++) {
+            FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+            if (HintTarget(g, x->hint, c->rc) == p) fcBufFmt(&sb, "        case %d:\n", c->id);
+        }
+        fcBufFmt(&sb, "        { g_explicitTArgs = 0; %s%sreturn %s(self", ClearCallTArgs(p), pre, ((FgFunc*)fcDictGet(g->funcByProto, p))->name);
+        for (i = 0; i < x->argc; i++) fcBufFmt(&sb, i < 32 && ((x->addresses >> i) & 1) && !((p->refMask >> i) & 1) ? ", derefArg(a%d)" : ", a%d", i);
+        fcBufFmt(&sb, "%s); }\n", defaults);
+    }
+    fcBufFmt(&sb, "        default: break;\n    }\n    return %s(self", CallFn(g, x->name, x->argc, "direct_"));
+    for (i = 0; i < x->argc; i++) fcBufFmt(&sb, ", a%d", i);
+    fcBufFmt(&sb, "%s);\n}\n", tail);
+    fcBufStr(&sb, ActorWrapperOf(g, x->name, x->argc, ExactPrefix(g, x, "call_"), ExactPrefix(g, x, "direct_"), ExactPrefix(g, x, "msg_")));
+    return fcBufDone(g->c, &sb);
+}
+static const char* ExactPrototypes(FgGen* g, const FgExactCall* x) {
+    return fcFmt(g->c, "%s;\n%s;\nstatic Value %s(Value self, const Value* a, OwnList* list);\n", DispatcherSignature(g, x->name, x->argc, ExactPrefix(g, x, "call_")),
+        DispatcherSignature(g, x->name, x->argc, ExactPrefix(g, x, "direct_")), CallFn(g, x->name, x->argc, ExactPrefix(g, x, "msg_")));
 }

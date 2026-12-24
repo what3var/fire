@@ -1,1 +1,0 @@
-3275-an-array-of-defined-as-a-type-argument.fire(1): error E3000: 'defined int[]' cannot be a type argument: of an array 'defined' says that its elements are never undefined, which a type argument does not carry - write 'int[]', or a list 'List<defined int>'

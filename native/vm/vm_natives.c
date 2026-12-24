@@ -18,7 +18,7 @@ static Value vmTypeArgText(VmFrame* fr, Value ix, OwnList* list) {
     const char* d;
     const char* lt;
     if (!ta || ix.kind != K_Int || ix.i < 0 || (uint64_t)ix.i >= internedTArgsLen(ta) || !ta[ix.i] || !ta[ix.i]->display) return Undef();
-    d = vmPlainTArg(ta[ix.i]->display);   /* (`defined int` is int: what the type is) */
+    d = vmBareTArg(g_vmCur, ta[ix.i]->display);   /* (`defined int` is int: what the type is) */
     lt = strchr(d, '<');
     return newStrFromUtf8((const uint8_t*)d, lt ? (size_t)(lt - d) : strlen(d), list);
 }

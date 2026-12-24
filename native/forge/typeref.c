@@ -131,6 +131,12 @@ static int fcArrayElemOf(const FcTypeRef* t) {
     return AE_None;
 }
 
+/* the text of an array type whose elements `defined` can say something of: one rank ("int[]", "List<int>[]"), no buffer, no elements of `any`, no lambdas */
+static bool fcIsDefinableArrayText(const char* t) {
+    size_t n = strlen(t);
+    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || t[n - 3] == ']' && t[n - 4] == '[' || t[n - 3] == '!') return false;
+    return !(n == 6 && (!strncmp(t, "byte", 4) || !strncmp(t, "word", 4))) && !(n == 5 && !strncmp(t, "any", 3)) && !(n == 7 && !strncmp(t, "class", 5)) && strncmp(t, "lambda/", 7);
+}
 #define FC_WORD_WIDTH_CODE 0x400
 /* TypeRef.WidthCode */
 static int fcTrWidthCode(const FcTypeRef* t) {
@@ -206,6 +212,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
             for (i = 0; i < n; i++) {
                 const FcTypeRef* p = s->paramTypes && i < s->paramTypes->count ? (const FcTypeRef*)s->paramTypes->items[i] : NULL;
                 if (i) fcBufChar(b, ',');
+                if (p && p->byRef) fcBufStr(b, "ref ");
                 if (p) fcSigText(x, b, p, 0, rt, depth + 1);
                 else fcSigName(x, b, (const char*)s->paramTypeNames->items[i], s->namespaces, rt, depth + 1);
             }

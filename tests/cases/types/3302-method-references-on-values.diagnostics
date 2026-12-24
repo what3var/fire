@@ -3,6 +3,6 @@ error TC038: 'int.ToString' is a method: used as a value it needs a lambda type 
 error TC038: No overload of 'int.ToString' fits 'int lambda<int>': the target type chooses the method a reference refers to (its parameters, their types and the result) (line 7)
 error TC038: 'int.ToString' does not fit 'bool lambda': it gives 'string', the target 'bool' - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>') (line 8)
 error TC008: 'int' has no field, property or method 'Foo' (line 9)
-error TC038: 'int.Swap' has a 'ref' parameter: a lambda type cannot express 'ref' yet, so the method cannot be used as a value - call it with 'Swap(...)' in a lambda (line 10)
+error TC038: 'int.Swap' does not fit 'int lambda<int>': its parameter 'x' is 'ref int', the target's 'int' - 'ref' stands on both sides or on none (line 10)
 error TC008: 'bool' has no field, property or method 'IsDigit' (line 11)
 error TC038: 'int.Twice' is a method: used as a value it needs a lambda type to go to (a variable, a field, a parameter or a return value declared e.g. 'int lambda<int>'), which chooses the overload - call it with 'Twice(...)' (line 12)

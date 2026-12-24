@@ -1,0 +1,13 @@
+class Dog { }
+class M { public static string Map<T, R>(R lambda<T> f) where T is of Dog { return "map" }
+ public static string Deep<T>(List<List<T>> l) where T is of Dog { return "deep" }
+ public static string Two<T>(undefined lambda<T, int> f) where T is of Dog, is of string { return "two" } }
+any x = (Dog d) => 1
+any y = (string s, int i) => { }
+print(M.Map(x!(any lambda<Dog>)))
+print(M.Two(y!(undefined lambda<string, int>)))
+class Never { public static undefined Runs(any x, any y, List<List<any>> l) {
+    M.Map(x)
+    M.Two(y)
+    M.Deep(l) } }
+//# name: where: any for R lambda<T> and List<List<T>> asks for the cast that satisfies the condition

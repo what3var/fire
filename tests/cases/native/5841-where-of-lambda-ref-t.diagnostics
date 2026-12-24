@@ -1,0 +1,3 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'Each' of type 'undefined lambda<ref T>' ('where T is of Animal') without a cast - write 'u!(undefined lambda<ref Animal>)' where the value certainly is one (line 14)
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'Each' of type 'undefined lambda<ref T>' ('where T is of Animal') without a cast - write 's!(undefined lambda<ref Animal>)' where the value certainly is one (line 15)
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'Num' of type 'undefined lambda<ref T>' ('where T is of int') without a cast - write 'u!(undefined lambda<ref int>)' where the value certainly is one (line 16)

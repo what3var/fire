@@ -1125,6 +1125,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->provenLambdas) resolved->provenLambdas = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->arrayReceivers) resolved->arrayReceivers = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->discardedResults) resolved->discardedResults = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->lambdaCallRefs) resolved->lambdaCallRefs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaCasts) resolved->lambdaCasts = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaResults) resolved->lambdaResults = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->lambdaElementStores) resolved->lambdaElementStores = fcDictNew(c, FC_KEY_PTR);
@@ -1176,6 +1177,7 @@ static const char* LamRetText(FcCtx* c, const FcTypeRef* tr) {
     for (i = 0; i < sig->paramTypes->count; i++) {
         const FcTypeRef* p = (const FcTypeRef*)sig->paramTypes->items[i];
         if (i) fcBufStr(&b, ", ");
+        if (p && p->lambdaSignature && p->byRef) fcBufStr(&b, "ref ");
         fcBufStr(&b, p && p->lambdaSignature ? LamRetText(c, p) : (const char*)sig->paramTypeNames->items[i]);
     }
     fcBufChar(&b, '>');
@@ -1958,6 +1960,10 @@ static void DisqualifyFields(FcTC* t) {
                     }
                     if ((n = fcAccessName(call->callee)) != NULL && fcDictHas(refMethods, n))
                         for (j = 0; j < call->args->count; j++) { const char* passed = fcAccessName((FcExpr*)call->args->items[j]); if (passed) fcFieldBadByName(t, passed); }
+                    else if (call->args->count > 0) {
+                        unsigned refs = MayPassRefs(t, call);
+                        for (j = 0; refs != 0 && j < call->args->count && j < 32; j++) { const char* passed = (refs >> j) & 1u ? fcAccessName((FcExpr*)call->args->items[j]) : NULL; if (passed) fcFieldBadByName(t, passed); }
+                    }
                     break;
                 }
                 case EK_BinaryExpr: {
