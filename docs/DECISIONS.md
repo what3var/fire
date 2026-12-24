@@ -26,6 +26,9 @@ Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur d
 `undefined`, gibt es `false`, sonst `true`. Offen war, ob es nur löscht, was dem Aufrufer gehört, oder jedes Objekt wie `delete`. **Gebaut wird** (Lesart, vom Besitzer
 noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würde, und gibt `false`, wo es nichts zu löschen gibt.
 
+Umgesetzt (24.12.2026): `int.Parse`/`TryParse` (auch `float`, `word`; SPEC 8.12), `try delete x` (SPEC 2.5; es löscht, was dem Aufrufer gehört, nach derselben Regel wie `try take x` und `try x.TakeTo` - die Regel steht jetzt an
+einer Stelle, SPEC 2.2 "What belongs to the caller"), Methodenreferenzen auf Zahlen, `char`, `bool`, Enum-Werten und `word` (SPEC 4.2.2).
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die

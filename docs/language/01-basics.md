@@ -173,7 +173,7 @@ switch case default break continue fire taking handover operator sync flat copy 
 process true false undefined bool int float char string byte and or
 ```
 
-Some words are keywords only where they mean something, and names everywhere else - for example `delete` (in front of a name: `delete x`), `probe`,
+Some words are keywords only where they mean something, and names everywhere else - for example `delete` (in front of a name: `delete x`, `try delete x`), `probe`,
 `silence`, `warn`, `await`, `until`, `dedicated`, `defined`, `generic` (in front of a class name: `generic List`), `trust`, `unit`, `coerce`, `inline`, `flag`, and the words of the tests and constraints
 **`is`, `of`, `from`, `under`, `alive`, `temporary`, `local`, `where`**: `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `x is alive`, `x is temporary`, `x is local`, `where T is of A`, `coerce from m`. A variable, a
 parameter, a field or a lambda parameter may have such a name:
