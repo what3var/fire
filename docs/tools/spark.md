@@ -713,6 +713,8 @@ spark connected stays connected after a program ran, and the programs spark runs
   `gpio:sim` - a device that stands in under *GPIO (gpio)* while the program runs when spark has no such device of its own, and goes when the program ended; when spark has
   one (the driver of the package `gpio`), it shows the program's levels while the program runs and its own again after. Every change is a packet of the packet trace
   (`#` and the levels as a number, `>>` when the program set a line, `<<` when something else did - `Gpio.Sim.Drive`, a circuit that runs alongside).
+  A line with [software PWM](../devices/gpio.md#software-pwm) shows its duty behind its box (`17 ▮25%`, in the tooltip `17=25%`; the box is red unless the duty is 0): the program
+  reports it when it changes, not every edge (packet `#131072 17=25%`).
   A **real device** has the second line only while spark connected it (*Connect*, the terminal): a device that is not connected is never read, so no
   hardware is polled that nobody uses; the same limits of 200 ms and 100 ms hold.
 - **The strip:** *Search for Devices* (every driver looks again; every device is opened for a moment to see whether it can be - this runs on the thread of the window and
