@@ -1613,6 +1613,21 @@ namespace UI.Code {
             return n
         }
 
+        // Many replacements at once - one step of the history and one OnChange: at starts[i] (offsets in the text as it is now, ascending, not over each
+        // other) lengths[i] characters become values[i]. The selections and the marks of the lines go with their text (a formatter's edits).
+        public undefined ReplaceMany(List<int> starts, List<int> lengths, List<string> values) {
+            if (this.ReadOnly || starts.Count == 0) { return }
+            this.BeginGroup()
+            for (var k = starts.Count - 1; k >= 0; k = k - 1) {
+                var value = UI.TextBuffer.Normalize(values[k])
+                defined int start = starts[k] ?? 0
+                string removed = this.Apply(start, lengths[k] ?? 0, value)
+                this.History.Record(start, removed, value, 0, this.Now(), undefined, undefined)
+            }
+            this.EndGroup()
+            this.Changed()
+        }
+
         // ---- completion and hover ----
 
         // Shows the items of the completion for the word that starts at `start` (the caret is behind it); they are filtered by what is typed after

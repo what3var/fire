@@ -326,7 +326,7 @@ namespace UI {
         }
 
         // One further: -1 the previous choice, 1 the next.
-        undefined StepBy(defined int direction) {
+        public undefined StepBy(defined int direction) {
             if (!this.CanStep(direction)) { return }
             var n = this.items.Count
             var index = this.SelectedIndex + direction

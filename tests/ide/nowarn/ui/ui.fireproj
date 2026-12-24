@@ -1,0 +1,1 @@
+{ "name": "ui", "entry": "main.fire", "settings": { "noWarn": ["E8053"] } }

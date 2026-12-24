@@ -34,17 +34,18 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`). */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try`. */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
     bool r;
     size_t i;
     while (p >= 0 && svIsSpaceTab(s[p])) p--;
+    if (streq0(kw, "delete") && (p < 0 || s[p] == '\n' || s[p] == '\r' || s[p] == '{' || s[p] == '}' || s[p] == ';' || s[p] == ')')) return true;
     if (p < 0 || s[p] == '\n' || s[p] == '\r') return false;
     if (streq0(kw, "where")) return s[p] == '>' || s[p] == ')';
     if (!svIsWord(s[p])) return streq0(kw, "is") && (s[p] == ')' || s[p] == ']' || s[p] == '"' || s[p] == '\'');
@@ -60,6 +61,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
             if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
+    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;

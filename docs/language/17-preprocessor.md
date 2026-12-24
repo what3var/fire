@@ -65,6 +65,7 @@ The build defines these symbols:
 | `#nosync` | threads may change globals only at an explicit `sync globals` - see [Threads and actors](15-threads-and-actors.md#global-variables) |
 | `#noshadow` | threads do not see the globals of the main program |
 | `#noconsole` | a built program for Windows opens no console window |
+| `#nowarn TC022, W204` | switches these warnings off in the whole file - see [Switching warnings off](../tools/warnings.md) |
 
 ## Information about the program
 
@@ -88,6 +89,8 @@ new Old().Run()     // warning W204: Run is obsolete - use Start() (Old.Run)
 
 Where it stands decides where it is reported: in top-level code at that line; in a class body at every `new` and static use of the class; in a method,
 constructor or property at every call or access. The number is from 0 to 99999.
+
+`#nowarn W204` in a file, or `"noWarn": ["W204"]` in the settings of a project, switches a warning off ([Switching warnings off](../tools/warnings.md)).
 
 Errors of the compiler have codes too (`E4022: Unknown identifier 'x'`), as do the findings of the type checker (`TC001` ...).
 

@@ -1279,6 +1279,19 @@ static FgStep StepCore4(FgSC* x) {
             E("deleteValue(%s);", S(d - 1));
             Check();
             d--; return Next();
+        case OP_TryDelete: {
+            const char* decl;
+            const char* args;
+            const char* s;
+            Need(1);
+            s = S(d - 1);
+            args = xOwnedByCallArgs(x, &decl);
+            E("{ %s%s = Bool(tryDeleteValue(%s, %s)); }", decl, s, s, args);
+            Check();
+            SetR(d - 1, false);
+            SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true;
+            return Next();
+        }
         case OP_ReplaceOld: {
             bool replaceStatic = ins->a[0] == 1;
             int oldAt;

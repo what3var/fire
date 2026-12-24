@@ -1,0 +1,124 @@
+// Edit > Format Document and Format Selection (Spark.CodeFormat: the request `format` of forge serve): the menu rows and their keys, one step of undo,
+// the caret and a breakpoint stay with their text, a text with a syntax error stays, other documents have the rows disabled. Headless, the real forge.
+#import "testing"
+#import "filesystem"
+
+class FormatTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static undefined Wait(SparkApp.MainWindow w, Spark.CodeFormat f) {
+        Testing.Assert.IsTrue(f.Running, "no request was sent")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on f => { return !this.Running }, 60000), "no answer came")
+        w.Cycle()
+    }
+
+    static string Said(string key, string reason = "", defined int line = 0) { return I18n.Format("spark", "status.format." + key, "reason", reason, "line", line) }
+
+    [Test "Format Document: the blanks and the indentation of a script, one step of undo; the caret stays with its text; Shift+Alt+F is its key"]
+    undefined Document() {
+        var sln = Fixture.Solution("format-doc")
+        var w = Fixture.Opened("format-doc", sln)
+        var main = Fixture.Main(sln)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        var before = "class A{\nint x=1\n  int F(int a,int b){\nreturn a+b\n}\n}\nprint( new A().F(1,2) )   \n"
+        t.Code.SetText(before)
+        t.Code.SetCaret(before.IndexOf("a+b") + 3)
+        t.Code.InsertText("*2")
+        before = t.Code.Text
+        w.Cycle()
+        Testing.Assert.IsTrue(w.menuFormatDocument.Enabled)
+        Testing.Assert.IsFalse(w.menuFormatSelection.Enabled)
+        SparkShots.Settle(w)
+        w.UIRoot.SetFocus(t.Code)
+        w.UIRoot.KeyDown(102!UI.Keys, UI.KeyMods.LeftShift | UI.KeyMods.LeftAlt)
+        FormatTests.Wait(w, t.Format)
+        var after = "class A {\n    int x = 1\n    int F(int a, int b) {\n        return a + b * 2\n    }\n}\nprint(new A().F(1, 2))\n"
+        Testing.Assert.AreEqual(after, t.Code.Text)
+        Testing.Assert.AreEqual(after.IndexOf("b * 2") + 5, t.Code.Caret)
+        Testing.Assert.AreEqual(FormatTests.Said("formatted"), w.statusText.Text)
+        // again: nothing to do, no step of undo
+        w.FormatDocument(w)
+        FormatTests.Wait(w, t.Format)
+        Testing.Assert.AreEqual(FormatTests.Said("same"), w.statusText.Text)
+        w.Undo(w)
+        Testing.Assert.AreEqual(before, t.Code.Text)
+        Testing.Assert.AreEqual(before.IndexOf("a+b*2") + 5, t.Code.Caret)
+        w.Redo(w)
+        Testing.Assert.AreEqual(after, t.Code.Text)
+        // (serve has the new text: one edit for all of them)
+        Testing.Assert.AreEqual(after, w.Services.Serve.TextOf(main))
+    }
+
+    [Test "Format Selection: the lines of the selection only, which stays selected; the rows of the right click"]
+    undefined Selection() {
+        var sln = Fixture.Solution("format-sel")
+        var w = Fixture.Opened("format-sel", sln)
+        w.OpenPath(Fixture.Main(sln))
+        var t = Fixture.Editor(w)
+        t.Code.SetText("var a=1\nvar b=2\nvar c=3\n")
+        t.Code.Select(t.Code.OffsetOf(1, 0), 7)
+        w.Cycle()
+        Testing.Assert.IsTrue(w.menuFormatSelection.Enabled)
+        var holder = new UI.MenuItem("")
+        t.AddMenuRows(holder)
+        FindUi.Click(FindUi.RowWith(holder, "Ctrl+Shift+Alt+F"))
+        FormatTests.Wait(w, t.Format)
+        Testing.Assert.AreEqual("var a=1\nvar b = 2\nvar c=3\n", t.Code.Text)
+        Testing.Assert.AreEqual("var b = 2", t.Code.SelectedText)
+        FindUi.Click(FindUi.RowWith(holder, "Shift+Alt+F"))
+        FormatTests.Wait(w, t.Format)
+        Testing.Assert.AreEqual("var a = 1\nvar b = 2\nvar c = 3\n", t.Code.Text)
+    }
+
+    [Test "a text with a syntax error stays as it is (the status bar says why and where); a text edited while forge works stays as well"]
+    undefined Left() {
+        var sln = Fixture.Solution("format-left")
+        var w = Fixture.Opened("format-left", sln)
+        w.OpenPath(Fixture.Main(sln))
+        var t = Fixture.Editor(w)
+        t.Code.SetText("var a=1\nvar b = (2\n")
+        w.FormatDocument(w)
+        FormatTests.Wait(w, t.Format)
+        Testing.Assert.AreEqual("var a=1\nvar b = (2\n", t.Code.Text)
+        Testing.Assert.IsTrue(w.statusText.Text.Contains(I18n.Text("spark", "status.format.left").Split("{")[0]), w.statusText.Text)
+        t.Code.SetText("var a=1\n")
+        w.FormatDocument(w)
+        t.Code.SetCaret(0)
+        t.Code.InsertText("var z=2\n")
+        FormatTests.Wait(w, t.Format)
+        Testing.Assert.AreEqual("var z=2\nvar a=1\n", t.Code.Text)
+        Testing.Assert.AreEqual(FormatTests.Said("stale"), w.statusText.Text)
+    }
+
+    [Test "the markup editor formats its text; a Markdown document and a read-only file have both rows disabled"]
+    undefined Others() {
+        var w = SparkShots.Make("format-other")
+        SparkShots.BeginFull(w)
+        var path = SparkShots.Sample("FormatMe.fxml", "<Window Class=\"FormatMe\" Title=\"Demo\">\n<StackPanel>\n      <Label Text=\"Hi\"/>\n</StackPanel>\n</Window>\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+        m.SetMode(0)
+        w.Cycle()
+        Testing.Assert.IsTrue(w.menuFormatDocument.Enabled)
+        w.FormatDocument(w)
+        FormatTests.Wait(w, m.Format)
+        Testing.Assert.AreEqual("<Window Class=\"FormatMe\" Title=\"Demo\">\n  <StackPanel>\n    <Label Text=\"Hi\"/>\n  </StackPanel>\n</Window>\n", m.Code.Text)
+        // the design alone has no text to format
+        m.SetMode(2)
+        w.Cycle()
+        Testing.Assert.IsFalse(w.menuFormatDocument.Enabled)
+        Testing.Assert.IsTrue(w.OpenPath(SparkShots.Sample("FormatMe.md", "# a\n\n*  b\n")))
+        w.Cycle()
+        Testing.Assert.IsFalse(w.menuFormatDocument.Enabled)
+        Testing.Assert.IsFalse(w.menuFormatSelection.Enabled)
+        w.OpenPath(SparkShots.Sample("FormatMe.fire", "var a=1\n"))
+        var t = Fixture.Editor(w)
+        w.Cycle()
+        Testing.Assert.IsTrue(w.menuFormatDocument.Enabled)
+        t.Code.ReadOnly = true
+        w.Cycle()
+        Testing.Assert.IsFalse(w.menuFormatDocument.Enabled)
+    }
+}

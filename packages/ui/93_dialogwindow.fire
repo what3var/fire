@@ -75,6 +75,8 @@ namespace UI {
         public UI.TitleBar TitleBar
         // the answer so far (None while it is open)
         public UI.MessageResult Answer { get { return this.answer } }
+        // true once the dialog is finished (Finish)
+        public bool IsDone { get { return this.done } }
         // the window of the dialog
         public Window HostWindow { get { return this.window } }
         // The window the dialog belongs to (undefined: the window whose event opens it): it is centred over it and stays above it (Window.Owner).

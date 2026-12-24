@@ -16,6 +16,8 @@ namespace SparkApp {
         defined int watch = 0
         // the content is being put in by Reload (no change of the document)
         bool loading = false
+        // forge's formatter for a script (undefined: another kind of text)
+        public Spark.CodeFormat Format = undefined
         bool isScript = false
         // the file belongs to a project (a .fireproj in its folder or above): its strip has no tools of the run - Start, the steps and the configuration
         // are the Run tool strip's, which runs the project - only the breakpoint and the members; the small mode (no Run strip) shows them all
@@ -45,13 +47,14 @@ namespace SparkApp {
             this.MemberLevels = new List<int>()
             this.MemberColumns = new List<int>()
             this.inProject = this.isScript && doc.Path != "" && SparkApp.Generators.ProjectOf(doc.Path) != ""
+            if (this.isScript) { this.Format = new Spark.CodeFormat(host, this.Code, "fire") }
             this.tools = this.MakeTools()
             this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) }
         }
 
         // The rows spark adds to the right click of a text (after Undo ... Select All of the code editor; a right click outside the selection puts the
         // caret there first): in a code file Go to Definition, Find All References, Rename, Refactor (Move to Namespace, Split into Class Files),
-        // Toggle Comment, Toggle Breakpoint, the markup of a code-behind; in every text Find in Files - each with the key of its command in the menus.
+        // Toggle Comment, Toggle Breakpoint, Run to Cursor, the markup of a code-behind; in every text Find in Files - each with the key of its command in the menus.
         public undefined AddMenuRows(UI.MenuItem holder) {
             var editable = !this.Code.ReadOnly
             if (this.isScript) {
@@ -65,8 +68,13 @@ namespace SparkApp {
                 holder.Add(take refactor)
                 holder.Add(UI.MenuItem.Separator())
                 holder.Add(SparkApp.TextEditor.Row("menu.edit.toggleComment", "Ctrl+Shift+C", SparkApp.Icons.Comment(), editable, func () on this => { this.ToggleComment() }))
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.formatDocument", "Shift+Alt+F", undefined, this.CanEdit("formatDocument"), func () on this => { this.FormatCode(false) }))
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.formatSelection", "Ctrl+Shift+Alt+F", undefined, this.CanEdit("formatSelection"), func () on this => { this.FormatCode(true) }))
                 // (the breakpoints belong to files: a document without one has none)
-                if (this.Document.Path != "") { holder.Add(SparkApp.TextEditor.Row("menu.run.breakpoint", "F9", SparkApp.Icons.Breakpoint(), true, func () on this => { this.ToggleBreakpoint() })) }
+                if (this.Document.Path != "") {
+                    holder.Add(SparkApp.TextEditor.Row("menu.run.breakpoint", "F9", SparkApp.Icons.Breakpoint(), true, func () on this => { this.ToggleBreakpoint() }))
+                    holder.Add(SparkApp.TextEditor.Row("menu.run.runToCursor", "Ctrl+F10", undefined, this.CanRunToCursor, func () on this => { this.RunToCursor() }))
+                }
                 var markup = SparkApp.TextEditor.MarkupOf(this.Document.Path)
                 if (markup != "") {
                     holder.Add(UI.MenuItem.Separator())
@@ -103,6 +111,22 @@ namespace SparkApp {
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
                 h.Bench.ToggleBreakpoint(h.Bench)
+            }
+        }
+
+        // Ctrl+F10 from the right click: the program runs to the caret's line.
+        public undefined RunToCursor() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.RunToCursor(h.Bench)
+            }
+        }
+
+        bool CanRunToCursor {
+            get {
+                if (!(this.Host is of EditorHost)) { return false }
+                EditorHost h = this.Host!EditorHost
+                return h.Bench.menuRunToCursor.Enabled
             }
         }
 
@@ -547,6 +571,7 @@ namespace SparkApp {
             if (command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || command == "goToLine") { return true }
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.Code.ReadOnly }
             if (command == "toggleComment") { return !this.Code.ReadOnly && this.isScript }
+            if (command == "formatDocument" || command == "formatSelection") { return this.Format != undefined && this.Format.Can(command == "formatSelection") }
             if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
             if (command == "renameSymbol" || command == "moveToNamespace") { return this.isScript && !this.Code.ReadOnly }
             return false
@@ -564,12 +589,22 @@ namespace SparkApp {
             else if (command == "findNext") { c.FindNext() }
             else if (command == "findPrevious") { c.FindPrevious() }
             else if (command == "toggleComment") { this.ToggleComment() }
+            else if (command == "formatDocument") { this.FormatCode(false) }
+            else if (command == "formatSelection") { this.FormatCode(true) }
             else if (command == "goToDefinition") { this.GoToDefinition() }
             else if (command == "findReferences") { this.FindReferences() }
             else if (command == "renameSymbol") { this.RenameSymbol() }
             else if (command == "moveToNamespace") { this.MoveToNamespace() }
             else { return false }
             return true
+        }
+
+        // Format Document / Format Selection: forge puts the blanks and the indentation in order (Spark.CodeFormat); the status bar says how it went.
+        public undefined FormatCode(bool selection) {
+            if (this.Format == undefined) { return }
+            this.Format.Start(selection, func (string outcome, string reason, int line) on this => {
+                this.Host.Status(I18n.Format("spark", "status.format." + outcome, "reason", reason, "line", line))
+            })
         }
 
         // `//` in front of the lines of the selection, or away when all of them have it (one step of undo).

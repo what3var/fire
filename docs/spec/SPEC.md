@@ -274,6 +274,18 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
 
 ### 2.2 Ownership transfer (member functions on object instances)
 
+**What belongs to the caller.** `try x.Take...(...)`, `try take x` and `try delete x` (2.5) act only on what belongs to the **caller** - the code they stand in - at this moment. That is one rule for all of them:
+
+- The caller is the **running call**: a value that belongs to one of its scopes, from the innermost block to the body, with the arguments that were handed to it (given with `take`, or fresh: the result of a call, a new object) and its
+  statement temporaries.
+- In an **instance method** the caller is in every case also the **object** (`this`): a value that belongs to it directly. An instance method is also a constructor, a destructor, a getter or setter of an object, an operator, a method of
+  `class extends X` - and a lambda bound with `on`: its `this` is the object it is bound to.
+- A static method and a lambda without `on` have no object: only their own scopes count, not those of the code around the lambda. At the top level of the program the **global scope** belongs to the caller too.
+- Not the caller's: what a caller further out, another object (also one that belongs to `this`: a list in a field owns its items) or, in a method, the global scope owns. One exception, the same for all of them: a statement temporary of a
+  caller further out (a fresh receiver, `new X().M()`) counts as the caller's - nobody could miss it (below).
+
+The tests of the owner (6) are narrower: `x is from this` asks the object alone, `x is from local` the scopes of the running call alone.
+
 - `obj.TakeLocal()` – the owner becomes the **current scope** (the scope that contains the call).
 - `obj.TakeUpwards()` – the owner becomes the parent scope of the current owner scope (only meaningful if the current owner is a scope).
 - `obj.TakeGlobal()` – the owner becomes the global scope.
@@ -283,9 +295,7 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   `arr[i] = take x` the array (an array can own objects and arrays, 2.5), `v = take x` the scope of the variable `v`, `var a = take x` the current scope. For a native function or a built-in method, which have no call scope of their own, an argument
   `take x` goes to the current scope. A destroyed value throws a `DestroyedException`; moving it below itself is a run-time error (cycle). Anywhere else `take` is a compile error; it is a reserved word (not an identifier any more) - `Take`, `TakeTo` and the other methods are unaffected.
   `list.Add(take it)` therefore does not make the list the owner - `Add` only keeps a reference; use `it.TakeTo(list)` for that.
-- **`try take x`** - the same places and receivers as `take x`, but `x` only moves if the **running call owns it** at this moment, like `try x.Take...` below: it belongs to a scope of the
-  running call (a local, an argument the call was given with `take` or as the result of a call, a statement temporary), or to `this`; at the top level also to the global scope; or it is a statement
-  temporary of a caller (a fresh receiver - since 23 December 2026, see `try` below). Otherwise nothing
+- **`try take x`** - the same places and receivers as `take x`, but `x` only moves if it **belongs to the caller** at this moment (above), like `try x.Take...` below. Otherwise nothing
   changes - the value keeps its owner and is still passed or assigned as a reference. A destroyed value is not taken and does not throw (unlike `take`). A function can thereby keep
   what is handed to it without stealing from the caller: `undefined Keep(Item i) { this.held = try take i }` keeps `b.Keep(new Item())` and `b.Keep(take mine)`, but leaves `b.Keep(mine)` with the caller.
   Like `take` it is allowed only as an argument of a call and on the right of `=` / `var a =`. **As a value, `a = try take x` is a `bool`**: whether the
@@ -303,8 +313,7 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   - `Takes.All` - everything reachable, recursively, whoever owns it.
   
   Every thing is visited once (references can form cycles; the ownership stays a tree: what would end up below itself stays where it is). A destroyed object is never taken.
-- **`try`: only the owner moves it.** `try obj.Take...(...)` (also `try obj.TakeTo(other, Takes.X)`) moves the object only if the caller is its owner at this moment - it belongs to a scope of the running call or to the
-  current object (`this`) - and gives `true` if it moved it, else `false` (nothing changes). A library can thereby take what is handed to it without stealing what belongs to somebody else:
+- **`try`: only the owner moves it.** `try obj.Take...(...)` (also `try obj.TakeTo(other, Takes.X)`) moves the object only if it **belongs to the caller** at this moment (above) and gives `true` if it moved it, else `false` (nothing changes). A library can thereby take what is handed to it without stealing what belongs to somebody else:
   `construct(source) { this.source = source; try source.TakeTo(this) }` keeps a stream that is only the result of a call passed straight on (`new Reader(File.Open(p))`, 2.1) and leaves a stream of the caller alone.
   What travels along (`Takes`) only moves when the object itself moved.
   **`try` takes a statement temporary too** (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md) 5): a value that belongs to the statement temporaries of a scope - also a
@@ -413,6 +422,10 @@ does not pass on there (`TC018`: the value dies with the setter on that path). A
   it up to the block that declares the variable (2.1).
 - **`delete expression`** destroys an object, an array or a buffer at once and detaches it from its owner: for an object the destructor runs and everything it owns is destroyed (2.3), exactly as if its owner
   had been left. Variables that still refer to it see a destroyed object (see above). `delete` on anything else is a run-time error. `delete` is a word only in front of a name on the same line.
+- **`try delete expression`** (since 24 December 2026) deletes only what **belongs to the caller** (2.2) and says whether it did: a `defined bool`, an expression (`if (try delete x)`, `return !try delete x`) and a statement. `true`: `x` was an object, an array, a
+  buffer or a lambda of the caller, and it is destroyed now, as by `delete`. `false`, and nothing happens: `x` is `undefined`, a value that is no object (a number, a text), destroyed already, or it belongs to somebody else (a borrowed
+  parameter, an item of a list, a value given away with `take`). An exception of a destructor comes through as with `delete`. `delete` is the word here as above - in front of a name on the same line; `try { }` and `try Name(...)` stay what they are.
+  (Bytecode: `TryDelete`.)
 
 ```
 var a = new int[4]
@@ -857,7 +870,10 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
 - **On an array or a string** (since 24 December 2026): `names.Head`, `text.Half` name a method of `class extends T[]`, `class extends string` or an extended
   interface (5.5), `text.IndexOf` one of the string's own; bound to the array (dead with it) or to the text (it lives with the reference; two references
-  on equal texts are equal). In such an extension write `this.Head` - a bare name is no reference there. Not on a number, a `char` or a `bool`.
+  on equal texts are equal). In such an extension write `this.Head` - a bare name is no reference there.
+- **On a number, a `char`, a `bool`** (since 24 December 2026): `5.Twice`, `c.IsDigit`, `ok.Text` name a method of `class extends int`, `char`, `float`, `bool`; an enum value has the methods of `int` besides its own (`mode.ToString`, `flags.HasFlag`), a `word` and
+  every other value its built-in methods (`n.ToString`, `n.ToChar`, `text.ToBytes`, `buffer.Slice`). The method of an extension hides the built-in one, as in a call, where it takes the parameters of the target. The reference keeps the **value it was made with** - the variable may
+  change afterwards. Two references are equal when the methods and the values are equal and the values have the same type (`1.Twice` is not `1.0.Twice`).
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
   element (`List<any lambda<string>>.Add`, the index of `Dictionary<any lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
   overload with a lambda parameter at that position - with several, the one whose lambda type the method fits (5.4.3 "Lambda types": `TC056`
@@ -2711,6 +2727,12 @@ class's own code is not told about its own obsolete parts. As the language has n
 a variable declared with a class (`Cache c`) or with `new` (`var c = new Cache()`), a parameter with a class. A call on an object of unknown class (an untyped parameter, the result of a call) reports
 the declared warnings of every class that has a member of that name and that number of arguments - with the class in the message, so that it can be told.
 
+**Switching warnings off** ([Switching warnings off](../tools/warnings.md)): `#nowarn CODE, CODE ...` (codes separated by commas or blanks, case-insensitive) is a directive of the preprocessor: a line whose
+first character is `#`, in a branch of `#if` that is taken. It holds for the whole **file it stands in** - not for files it includes, except for the script of an included markup file - and for every
+warning of forge with that code, whichever part reports it. `settings.noWarn` of a project does the same for all its files; the lists of the solution and the project are added up. Only
+warnings are switched off: an error, also a finding of the type checker in strict mode, stays. A code that no warning has is the warning `E2025`. The sources of imported packages
+follow their own directives and settings only.
+
 Every **error** of the compiler has a code, too: `E` and four digits (`E4022: Unknown identifier 'x'`); [Error codes and warnings](../tools/errors.md) lists them. After a build, its errors and warnings are in the Error List
 until the next build replaces them; the Error List has a filter for the warnings.
 
@@ -3874,6 +3896,17 @@ foreach (p in "a,b,c".Split(",")) { print(p) }
 
 (`ToByte()` and `ToUnicode(n)` on `char`, `ToBytes()`/`ToUnicode(n)` on `string` and `ToChar()` on `int`
 remain the built-in conversions from 8.10.)
+
+**A number from a text** (since 24 December 2026). `int`, `float` and `word` have two static methods:
+
+| | |
+|---|---|
+| `int.Parse(text)`, `float.Parse(text)`, `word.Parse(text)` | the number, a `defined int` (`float`, `word`); an `ArgumentException` if the text is none (`'abc' is not a whole number.`) or `undefined` |
+| `int.TryParse(text)`, `float.TryParse(text)`, `word.TryParse(text)` | the number, or `undefined` if the text is none or `undefined` - no `ref`, no `out` |
+
+The **whole** text is the number: spaces, tabs and line breaks at its ends, a sign (`+`, `-`), `_` between two digits; `int` and `word` also `0x` and `0b`, `float` a fraction and an exponent (`2.5`, `.5`, `5.`, `1e3`). Anything behind the number makes it none - also a unit
+(`"5mm"`, which `ToInt()` reads). A number out of the range of the type is none (`int`: the width of the program's int, 8.2.2; `word`: from 0 on; `float`: `"1e999"`), nor is `nan` or an infinity. The language of the machine plays no part: `"1,5"` is no number.
+They are methods like others, so also values (4.2.2): `int lambda<string> f = int.Parse`. A type name in front of a dot has only these two members (`E4000`; `word.Bits` as before). `byte` has none.
 
 A position outside the permitted range throws `IndexOutOfBoundsException` (the text begins with
 "String index"). The result of `Split` is an array and can therefore be iterated with `foreach`.

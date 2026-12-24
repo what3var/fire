@@ -289,7 +289,7 @@ namespace Http {
             return output
         }
 
-        string ToString() { return this.Scheme + "://" + this.HostHeader() + this.Path }
+        public string ToString() { return this.Scheme + "://" + this.HostHeader() + this.Path }
     }
 
     // The header fields of a message: names are compared without regard to case, the order is kept.
@@ -586,7 +586,7 @@ namespace Http {
         // The body as text (UTF-8).
         public string Text() { return IO.Utf8.GetString(this.Body, 0, this.Body.length) }
 
-        string Header(string name) { return this.Headers.Get(name) }
+        public string Header(string name) { return this.Headers.Get(name) }
     }
 
     // Reads from a stream with a buffer of its own: lines, exact numbers of bytes, the rest.
@@ -1032,7 +1032,7 @@ namespace Http {
             return this.WithType("POST", url, body, contentType, headers)
         }
 
-        Http.Response Put(string url, any body, string contentType = undefined, Headers headers = undefined) {
+        public Http.Response Put(string url, any body, string contentType = undefined, Headers headers = undefined) {
             return this.WithType("PUT", url, body, contentType, headers)
         }
 
@@ -1623,15 +1623,15 @@ namespace Http {
         }
 
         // The answer to every request that no route matches (default: 404).
-        undefined Fallback(any lambda<Http.Request> handler) { this.fallback = take handler }
+        public undefined Fallback(any lambda<Http.Request> handler) { this.fallback = take handler }
 
         // Called with the exception when a route's lambda throws (the client gets a 500): `server.OnError((Exception e) => ...)`.
         public undefined OnError(any lambda<Exception> handler) { this.onError = take handler }
 
         // Serves HTTPS: the certificate (with its chain) and the private key as PEM text. Needs the tls package's support in this build (Tls.Support.Available()).
-        undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
+        public undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
 
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
 
         // Waits up to `timeout` for a connection and answers it; true if one was served, false when the time ran out.
         public bool ServeOne(any timeout = undefined) {
@@ -1650,7 +1650,7 @@ namespace Http {
         }
 
         // Serves until Stop() is called (from a route, or from another fire thread through its own channel - there is no shared state).
-        undefined Run() {
+        public undefined Run() {
             while (!this.stopped) { this.ServeOne(250) }
         }
 
@@ -1883,9 +1883,9 @@ namespace Http {
 
         // Serves HTTPS: the certificate (with its chain) and the private key as PEM text. The handshake runs in the task of the connection: a slow client
         // does not hold up the others.
-        undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
+        public undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
 
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
 
         // Waits up to `timeout` for a connection and starts its task; true if one came.
         public bool AcceptOne(any timeout = undefined) {
@@ -1926,7 +1926,7 @@ namespace Http {
         }
 
         // Accepts connections until Stop() or until the token of the running task is cancelled.
-        undefined Run() {
+        public undefined Run() {
             var token = CancellationToken.Current()
             while (!this.stopped && !token.IsCancelled) { this.AcceptOne(250) }
         }
@@ -2211,7 +2211,7 @@ namespace Http {
         }
 
         // Cache-Control: max-age for every file (seconds; -1: none).
-        Http.Files CacheFor(defined int seconds) {
+        public Http.Files CacheFor(defined int seconds) {
             this.maxAge = seconds
             return this
         }
@@ -2636,7 +2636,7 @@ namespace Http {
             bool ok = await h.Set(this.id, name, text)
         }
 
-        undefined Remove(string name) { this.Set(name, undefined) }
+        public undefined Remove(string name) { this.Set(name, undefined) }
 
         // A new id for the same values - after a login (the cookie is set again).
         public undefined Renew() {
@@ -3119,7 +3119,7 @@ namespace Http {
         }
 
         // permessage-deflate when the client offers it (the default; browsers do): false - the messages go as they are.
-        Http.WebSockets Compression(bool enabled) {
+        public Http.WebSockets Compression(bool enabled) {
             this.compress = enabled
             return this
         }

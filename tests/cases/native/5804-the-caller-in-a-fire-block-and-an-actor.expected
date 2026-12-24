@@ -1,0 +1,10 @@
+~block
+block TrueFalse
+~local
+~field
+method TrueFalseTrue
+~actor
+actor True
+actor False True
+~sent
+~global

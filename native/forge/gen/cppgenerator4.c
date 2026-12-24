@@ -196,18 +196,23 @@ static void xAccessCheck(FgSC* x, const FcRtClass* declaring, int access, const 
     Check();
 }
 static void xRequireSelf(FgSC* x) { if (!fgHasSelf(f) && f->kind != FK_Lambda) FG_NOTSUP("'this' outside of an instance member (%s at %d)", x->fn, ins->addr); }
-/* `try take x` (SPEC 2.2) */
-static const char* xTryTakeStmt(FgSC* x, const char* value, const char* take) {
+/* the arguments `lists, count, this, own argument list` of the ownership test of `try take x`, `try delete x` (`decl`: the declaration of the lists in front) */
+static const char* xOwnedByCallArgs(FgSC* x, const char** decl) {
     FcList* lists;
-    const char* decl;
     int i;
     if (!g->usesTryDepth) { g->usesTryDepth = true; g->version++; }
     f->usesTryTake = true;
     for (i = 0; i < st->scopeCount; i++) { fgISetAdd(g->c, f->needsList, st->scopes[i].id); fgISetAdd(g->c, f->needsList, TempOf(st->scopes[i].id)); }
     lists = CallLists(g, f, st);
-    decl = lists->count == 0 ? "" : CArray(g, "OwnList*", "TL_", lists);
+    *decl = lists->count == 0 ? "" : CArray(g, "OwnList*", "TL_", lists);
+    return fcFmt(g->c, "%s, %d, %s, MYARGS", lists->count == 0 ? "NULL" : "TL_", lists->count, fgCallerInstance(f));
+}
+/* `try take x` (SPEC 2.2) */
+static const char* xTryTakeStmt(FgSC* x, const char* value, const char* take) {
+    const char* decl;
+    const char* args = xOwnedByCallArgs(x, &decl);
     if (!fcDictHas(f->scalars, "took_")) fcDictPut(f->scalars, "took_", (void*)"bool");
-    return fcFmt(g->c, "{ %stook_ = tryTakeOwned(%s, %s, %d, %s, MYARGS); if (took_) %s }", decl, value, lists->count == 0 ? "NULL" : "TL_", lists->count, fgHasSelf(f) ? "self" : "Undef()", take);
+    return fcFmt(g->c, "{ %stook_ = tryTakeOwned(%s, %s); if (took_) %s }", decl, value, args, take);
 }
 
 /* the static types of the stack slots */

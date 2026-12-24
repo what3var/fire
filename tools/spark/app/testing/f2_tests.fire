@@ -34,6 +34,22 @@ class F2Tests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
+    [Test "the Runtime panel: a headline longer than the panel is wide goes on in a second line and moves the rest down, nothing is cut off"]
+    undefined RuntimeHeadline() {
+        var w = SparkShots.Make("runtime-headline")
+        w.Begin(new string[0])
+        w.panelRuntime.Activate()
+        w.runtimeState.Text = "Ended"
+        SparkShots.Settle(w)
+        var line = w.runtimeState.ActualHeight
+        var below = w.runtimeHint.Ay
+        w.runtimeState.Text = "Paused in the debugger.  VM, process 123456"
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(line * 2, w.runtimeState.ActualHeight)
+        Testing.Assert.AreEqual(below + line, w.runtimeHint.Ay)
+        Testing.Assert.IsTrue(w.runtimeState.Ax + w.runtimeState.ActualWidth <= w.panelRuntime.Ax + w.panelRuntime.ActualWidth)
+    }
+
     [Test "the debugger in the small mode: F9 sets a breakpoint, F5 stops there (the line of the debugger, threads, call stack, scope, watch), F10, Shift+F11, F5 to the end"]
     undefined DebugSession() {
         var w = SparkShots.Make("debug")
@@ -352,6 +368,7 @@ class F2Tests {
         Testing.Assert.AreEqual(1, d.Setting("mode").Choice.SelectedIndex)
         d.Setting("mode").Choice.SelectedIndex = 2
         d.Setting("defines").Field.Text = "A, B"
+        d.Setting("noWarn").Field.Text = "TC022, E6004"
         d.Setting("version").Field.Text = ""
         d.Setting("baud").Field.Text = "fast"
         d.Press("ok")
@@ -362,6 +379,7 @@ class F2Tests {
         var text = IO.File.ReadAllText(proj)
         Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"release\", // while it is new"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "\"defines\": [\"A\",\"B\"]"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"noWarn\": [\"TC022\",\"E6004\"]"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "\"baud\": 115200"), text)
         Testing.Assert.IsFalse(Fixture.Has(text, "version"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "// the program"), text)

@@ -1,0 +1,3 @@
+3372-nowarn-of-a-code-that-no-warning-has.fire(2): warning E2025: '#nowarn': 'E4022' is not the code of a warning - it switches nothing off (an error cannot be switched off)
+3372-nowarn-of-a-code-that-no-warning-has.fire(2): warning E2025: '#nowarn': 'TC999' is not the code of a warning - it switches nothing off (an error cannot be switched off)
+3372-nowarn-of-a-code-that-no-warning-has.fire(3): warning E2025: '#nowarn' expects the codes of the warnings it switches off, e.g. '#nowarn TC022, E6004'

@@ -137,6 +137,8 @@
           <MenuItem Header="{I18n spark:menu.edit.refactor.split}" ToolTip="{I18n spark:menu.edit.refactor.split.tip}" Icon="{Expr SparkApp.Icons.Refactor()}" OnClick="SplitIntoClasses"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.edit.toggleComment}" Icon="{Expr SparkApp.Icons.Comment()}" Shortcut="Ctrl+Shift+C" OnClick="ToggleComment"/>
+        <MenuItem Name="menuFormatDocument" Header="{I18n spark:menu.edit.formatDocument}" ToolTip="{I18n spark:menu.edit.formatDocument.tip}" Shortcut="Shift+Alt+F" OnClick="FormatDocument"/>
+        <MenuItem Name="menuFormatSelection" Header="{I18n spark:menu.edit.formatSelection}" ToolTip="{I18n spark:menu.edit.formatSelection.tip}" Shortcut="Ctrl+Shift+Alt+F" OnClick="FormatSelection"/>
       </Menu>
       <Menu Name="menuProject" Header="{I18n spark:menu.project}">
         <MenuItem Header="{I18n spark:menu.project.addNew}" Icon="{Expr SparkApp.Icons.Add()}">
@@ -208,6 +210,7 @@
         <MenuItem Header="{I18n spark:menu.run.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" Shortcut="Shift+F11" OnClick="StepOut"/>
         <MenuItem Header="{I18n spark:menu.run.continue}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F8" OnClick="Continue"/>
         <MenuItem Name="menuPause" Header="{I18n spark:menu.run.pause}" ToolTip="{I18n spark:menu.run.pause.tip}" Icon="{Expr SparkApp.Icons.Pause()}" Shortcut="F6" OnClick="PauseDebugging"/>
+        <MenuItem Name="menuRunToCursor" Header="{I18n spark:menu.run.runToCursor}" ToolTip="{I18n spark:menu.run.runToCursor.tip}" Shortcut="Ctrl+F10" OnClick="RunToCursor"/>
         <MenuItem Header="{I18n spark:menu.run.runToEnd}" ToolTip="{I18n spark:menu.run.runToEnd.tip}" OnClick="RunToEnd"/>
         <MenuItem Header="{I18n spark:menu.run.ignoreError}" ToolTip="{I18n spark:menu.run.ignoreError.tip}" Shortcut="Shift+F8" OnClick="IgnoreException"/>
         <MenuItem Header="{I18n spark:menu.run.stop}" Icon="{Expr SparkApp.Icons.Stop()}" Shortcut="Shift+F5" OnClick="Stop"/>
@@ -391,11 +394,11 @@
       </dock:ToolWindow>
       <dock:ToolWindow Name="panelRuntime" Title="{I18n spark:panel.runtime}" Side="Right" Group="right">
         <StackPanel Orientation="Vertical" Spacing="6" Padding="10">
-          <Label Name="runtimeState" Text="{I18n spark:panel.runtime.idle}" FontSize="17"/>
+          <Label Name="runtimeState" Text="{I18n spark:panel.runtime.idle}" FontSize="17" WordWrap="true"/>
           <FlowPanel Name="runtimeHint" Filled="false"><Run Text="{I18n spark:panel.runtime.hint}" Color="#A094A8"/></FlowPanel>
-          <Label Name="runtimeCpu" Text="{I18n spark:panel.runtime.cpu}" Color="#A094A8" Margin="0,8,0,0"/>
+          <Label Name="runtimeCpu" Text="{I18n spark:panel.runtime.cpu}" Color="#A094A8" WordWrap="true" Margin="0,8,0,0"/>
           <DrawingCanvas Name="cpuGraph" Width="-1" Height="70" OnPaint="PaintCpu"/>
-          <Label Name="runtimeMemory" Text="{I18n spark:panel.runtime.memory}" Color="#A094A8"/>
+          <Label Name="runtimeMemory" Text="{I18n spark:panel.runtime.memory}" Color="#A094A8" WordWrap="true"/>
           <DrawingCanvas Name="memoryGraph" Width="-1" Height="70" OnPaint="PaintMemory"/>
         </StackPanel>
       </dock:ToolWindow>

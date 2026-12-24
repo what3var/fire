@@ -1168,7 +1168,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     }
     for (k = 0; k < extensions->count; k++) {
         FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-        if (!fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
+        if (!c->oneFile && !fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
@@ -1239,6 +1239,7 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     bool argumentException = false;
     int i;
     fcRegisterLineMaps(c, sources, count);
+    fcNoWarnReport(c);
     m.sources = sources;
     m.count = count;
     m.tokenLists = (FcTokens*)fcAlloc(c, sizeof(FcTokens) * (size_t)count);
@@ -1461,6 +1462,13 @@ static FcStmt* ParseProcessStmt(FcParser* p);
 static int ParseLoopLevels(FcParser* p, const char* keyword);
 static FcStmt* ParseImplicitCatchTail(FcParser* p);
 
+/* `delete` is a word only in front of a name (`this`, `*p`) on the same line (SPEC 2.5) - also in `try delete x` */
+static bool IsDeleteAt(FcParser* p, int offset) {
+    FcTokenType next = PeekAt(p, offset + 1)->type;
+    return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, "delete") && !PeekAt(p, offset + 1)->newlineBefore
+        && (next == TT_Identifier || next == TT_This || next == TT_Star);
+}
+
 static FcStmt* ParseStatement(FcParser* p) {
     FcExpr* expr;
     if (TryParseWarn(p)) return (FcStmt*)mkBlock(p, Previous(p)->line, L(p));
@@ -1471,9 +1479,7 @@ static FcStmt* ParseStatement(FcParser* p) {
         ExpectStatementTerminator(p);
         return mkExprStmt(p, probeLine, probe);
     }
-    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "delete") && !PeekAt(p, 1)->newlineBefore
-        && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This || PeekAt(p, 1)->type == TT_Star))
-        return ParseDelete(p);
+    if (IsDeleteAt(p, 0)) return ParseDelete(p);
     if (IsUnitDeclStart(p)) Error(p, "A unit is declared at the top level of a file, not inside a block, a class or a namespace", Peek(p));
     if (Check(p, TT_Replace)) return ParseReplace(p);
     if (Check(p, TT_Var)) return ParseVarDecl(p);
@@ -2200,6 +2206,7 @@ static FcList* ParseArrayRanks(FcParser* p) {
 
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
+    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, 1)->type == TT_Dot) return false;   /* (`int.Parse(text)`) */
     if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
     if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
@@ -4917,6 +4924,13 @@ static FcExpr* ParseUnary(FcParser* p) {
         e = ParseUnary(p);
         return mkUnary(p, tryTok->line, UOP_TryTake, e);
     }
+    if (Check(p, TT_Try) && IsDeleteAt(p, 1)) {   /* (`try delete x`: a bool - SPEC 2.5) */
+        FcToken* tryTok = Advance(p);
+        FcExpr* e;
+        Advance(p);
+        e = ParseUnary(p);
+        return mkUnary(p, tryTok->line, UOP_TryDelete, e);
+    }
     if (Check(p, TT_Take)) {
         FcToken* takeTok = Advance(p);
         FcExpr* e = ParseUnary(p);
@@ -5231,6 +5245,8 @@ static FcExpr* ParsePrimary(FcParser* p) {
             Advance(p);
             return (FcExpr*)FC_NEW(C_, FcTypeBitsExpr, .h = {EK_TypeBitsExpr, tok->line}, .baseName = tok->lexeme, .width = width);
         }
+        /* (`int.Parse(text)`, `float.TryParse(text)`: the static methods of the number types; `word` is a name anyway) */
+        if (dot == 1 && (tok->type == TT_KwInt || tok->type == TT_KwFloat) && PeekAt(p, 2)->type == TT_Identifier) { Advance(p); return mkIdent(p, tok->line, tok->lexeme); }
     }
     switch (tok->type) {
         case TT_Sync: return ParseSyncExpr(p);

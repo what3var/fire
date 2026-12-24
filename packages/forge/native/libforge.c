@@ -262,7 +262,8 @@ typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 /* ---- diagnostics (Diagnostics.cs) ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
 typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */;
-    int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */; } FcDiagnostic;
+    int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */;
+    bool muted /* a warning that `#nowarn` of its file or `noWarn` of its project switches off (fcDiagAt): it is not collected */; } FcDiagnostic;
 typedef enum FcWarnTarget { FC_WARN_CLASS, FC_WARN_CONSTRUCTOR, FC_WARN_METHOD, FC_WARN_MEMBER } FcWarnTarget;
 typedef struct FcDeclaredWarning { const char* cls; FcWarnTarget target; const char* name; int minArity, maxArity; bool isStatic; int id; const char* text; int line; const char* file; } FcDeclaredWarning;
 typedef enum FcArea { FC_AREA_LEXER, FC_AREA_PREPROCESSOR, FC_AREA_PARSER, FC_AREA_RESOLVER, FC_AREA_COMPILER, FC_AREA_LINKER, FC_AREA_NATIVE } FcArea;
@@ -282,6 +283,12 @@ struct FcCtx {
     bool collecting;
     FcList* diags;      /* FcDiagnostic* */
     FcList* declared;   /* FcDeclaredWarning* */
+    /* the warnings that are switched off (docs/tools/warnings.md): noWarnNow - the codes of the project whose sources are read now (settings.noWarn; NULL: none),
+     * which fcPreprocess leaves on each source; heldWarnings - the warnings that come up while a source is preprocessed (the markup it includes, the
+     * resources it converts), kept back until every `#nowarn` of its files is known (preprocessor.c) */
+    bool oneFile;           /* a file is read on its own (the formatter): what another file of its program may give - the class of a `class extends`, a prefix of a markup - is no error */
+    FcList* noWarnNow;      /* const char* */
+    struct FcPreprocessor* heldWarnings;
     /* ErrorCatalog, made on first use */
     FcCatalogEntry* catalog;
     int catalogCount;
@@ -305,6 +312,10 @@ struct FcCtx {
     FcList* resourcePaths;
     FcList* resourceNames;   /* the names as written (ResourceEntry.Name), parallel to resourcePaths */
     bool resourcesNamedOnly; /* the table numbers the resources and says which file is missing, nothing is converted or read (the analysis of `forge serve`) */
+    /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
+     * fcSeen); NULL: nobody asks */
+    void (*fileSeen)(struct FcCtx* c, const char* path);
+    FcList* filesSeen;       /* (the list of `fileSeen`) */
     void* modelResources;    /* (Phase D 4, model/command.c) the model files of the model resources converted so far */
     /* Linker.TestDriver (`forge test`, Phase D 4, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
@@ -394,6 +405,7 @@ bool fcIsWhiteSpace(uint16_t c);
 
 /* a file as .NET's File.ReadAllText reads it (BOM, UTF-8 with U+FFFD for what is not) */
 bool fcReadText(const char* path, FcU16* out);
+void fcSeen(FcCtx* c, const char* path);   /* (FcCtx.fileSeen) `path` is about to be read or looked for */
 void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for bytes in memory */
 
 /* exceptions */
@@ -1290,6 +1302,7 @@ bool fcIsWhiteSpace(uint16_t c) {
         || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
 }
 
+void fcSeen(FcCtx* c, const char* path) { if (c->fileSeen) c->fileSeen(c, path); }
 bool fcReadText(const char* path, FcU16* out) {
     size_t n = 0;
     uint8_t* b = fbReadFile(path, &n);
@@ -1423,6 +1436,7 @@ FIRE_ERROR(E2021, PREPROCESSOR, "'#{*}' expects a name (line {*}).")
 FIRE_ERROR(E2022, PREPROCESSOR, "#error {*} (line {*})")
 FIRE_ERROR(E2023, PREPROCESSOR, "The '#if' of line {*} has no '#endif'.")
 FIRE_ERROR(E2024, PREPROCESSOR, "'#{*}' without '#if' (line {*}).")
+FIRE_ERROR(E2025, PREPROCESSOR, "{*}: '{*}' is not the code of a warning - it switches nothing off (an error cannot be switched off)")
 FIRE_ERROR(E3001, PARSER, "'class extends {*}' - class '{*}' is not known in the same program (extensions cannot create a new class).")
 FIRE_ERROR(E3002, PARSER, "{*}static method '{*}' is not allowed - extensions of base types consist of instance methods only.")
 FIRE_ERROR(E3003, PARSER, "{*}Operators cannot be overloaded for base types.")
@@ -1845,7 +1859,7 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
 
 static FcDiagnostic* fcDiagNew(FcCtx* c, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
-    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0;
+    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0; d->muted = false;
     return d;
 }
 
@@ -1900,9 +1914,52 @@ static void fcBgWriteLine(const FcBgItem* latest) {
     fflush(stderr);
 }
 
+/* ---- warnings switched off: `#nowarn TC022, E6004` in a source file, `"noWarn": [...]` in the settings of a project (docs/tools/warnings.md) ----
+ * The codes of the warnings of forge, beside W0 ... W99999 (`warn 204: "..."`): what a source may name. A code that is only ever an error is not in it.
+ * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
+static const char* const fcWarningCodes[] = {
+    "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TN05",
+    "E2025", "E6004", "E8053", "E8056", "GEN",
+};
+static bool fcIsWarningCode(const char* code) {
+    size_t i;
+    if (code[0] == 'W') {
+        for (i = 1; code[i]; i++) if (code[i] < '0' || code[i] > '9') return false;
+        return i > 1 && i <= 6 && (i == 2 || code[1] != '0');
+    }
+    for (i = 0; i < sizeof fcWarningCodes / sizeof fcWarningCodes[0]; i++) if (strcmp(fcWarningCodes[i], code) == 0) return true;
+    return false;
+}
+/* a code as it is written (any case) as forge writes it */
+static const char* fcWarningCodeOf(FcCtx* c, const char* text) {
+    char* d = (char*)fcStr(c, text);
+    char* p;
+    for (p = d; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+    return d;
+}
+static bool fcNoWarnHas(const FcList* codes, const char* code) {
+    int i;
+    if (!codes || !code) return false;
+    for (i = 0; i < codes->count; i++) {
+        const char* a = (const char*)codes->items[i];
+        const char* b = code;
+        if (!a) continue;
+        while (*a && (*a >= 'a' && *a <= 'z' ? *a - 'a' + 'A' : *a) == *b) { a++; b++; }
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+static bool fcMutedAt(const FcCtx* c, int source, int line, const char* code);   /* (preprocessor.c) */
+static void fcHoldWarning(FcCtx* c, FcDiagnostic* d);                            /* (preprocessor.c) */
+
 /* DiagnosticCollector.Add: the same message for the same place once */
 static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     int i;
+    if (d->severity == FC_SEV_WARNING) {
+        if (d->muted || fcNoWarnHas(c->noWarnNow, d->code)) return;
+        if (c->heldWarnings) { fcHoldWarning(c, d); return; }
+    }
     for (i = 0; i < c->diags->count; i++) {
         FcDiagnostic* o = (FcDiagnostic*)c->diags->items[i];
         if (o->line == d->line && o->severity == d->severity && o->column == d->column && fcSameText(o->message, d->message)
@@ -1924,6 +1981,7 @@ static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* messag
     int at = fcLineOrigin(c, source, line, NULL, &included);
     FcDiagnostic* d = fcDiagNew(c, at, message, severity, code, included ? included : file, column);
     d->origin = source >= 0 ? source + 1 : 0;
+    d->muted = severity == FC_SEV_WARNING && fcMutedAt(c, source, line, code);
     return d;
 }
 static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {
@@ -2992,6 +3050,7 @@ static void fcCondEnsureClosed(FcCtx* c, FcCondState* s) {
 typedef struct FcIncludedFile {
     const char* path;          /* full path */
     int includer;              /* the index of the source it is included into (set by fcParseMultiple) */
+    FcList* noWarn;            /* the codes of its `#nowarn` lines (NULL: none) */
 } FcIncludedFile;
 typedef struct FcLineMap {
     int count;
@@ -3008,11 +3067,17 @@ typedef struct FcProcessed {
     FcList* usings;           /* fc8 */
     FcList* importNamespaces; /* fc8 */
     const char* name;
+    FcList* noWarn;           /* the codes of the `#nowarn` lines of the file itself (an included file: FcIncludedFile.noWarn); NULL: none */
+    FcList* projectNoWarn;    /* settings.noWarn of its project (FcCtx.noWarnNow when it was preprocessed): for the source and what it includes; NULL: none */
+    FcList* noWarnProblems;   /* FcNoWarnProblem*: what its `#nowarn` lines name and no warning has (reported by fcParseMultiple); NULL: none */
     /* set by the linker (Phase C 3): ProcessedSource.NotSerializable, Module, Qualify */
     bool notSerializable;
     const char* module;
     const char* qualify;
 } FcProcessed;
+
+typedef struct FcNoWarnProblem { int line; /* of the text after the preprocessor */ const char* message; } FcNoWarnProblem;
+typedef struct FcHeldWarning { int slot; FcDiagnostic* d; } FcHeldWarning;
 
 typedef struct FcPreprocessor {
     FcCtx* ctx;
@@ -3027,6 +3092,9 @@ typedef struct FcPreprocessor {
     int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
     bool mapped;              /* an `#include` wrote lines */
     const uint16_t* hereText; int hereLen;   /* the text being read (the file that holds the `#include`): the markup it includes is bound against the classes declared in it */
+    FcList* noWarn;           /* `#nowarn` of the source itself (slot 0) */
+    FcList* noWarnProblems;   /* FcNoWarnProblem* */
+    FcList* held;             /* FcHeldWarning* (FcCtx.heldWarnings) */
 } FcPreprocessor;
 
 /* one line written to the output: line `line` of the file being read (1-based) */
@@ -3088,6 +3156,60 @@ static bool fcDirectiveLine(FcCtx* c, FcSlice line, const char** name, FcSlice* 
     }
     for (; i < line.n; i++) if (!fcIsWhiteSpace(line.p[i])) return false;
     return true;
+}
+
+/* the file whose text the preprocessor reads: 0 the source, k an included file (a generated script: the file that includes it) */
+static int fcPreSlot(const FcPreprocessor* pp) { return pp->genDepth ? pp->genSlot : pp->slot; }
+/* `#nowarn TC022, E6004`: the codes, separated by commas or blanks (a `//` comment ends them), for the whole file it stands in. What no warning has as
+ * its code - a typo, the code of an error - is the warning E2025, never an error. */
+static void fcNoWarnProblem(FcPreprocessor* pp, const char* message) {
+    FcCtx* c = pp->ctx;
+    FcNoWarnProblem* x = (FcNoWarnProblem*)fcAlloc(c, sizeof *x);
+    x->line = pp->mapCount + 1;
+    x->message = message;
+    if (!pp->noWarnProblems) pp->noWarnProblems = fcListNew(c);
+    fcListAdd(c, pp->noWarnProblems, x);
+}
+static const char* fcNoWarnMessage(FcCtx* c, const char* where, const char* code) {
+    return fcFmt(c, "%s: '%s' is not the code of a warning - it switches nothing off (an error cannot be switched off)", where, code);
+}
+static void fcNoWarnDirective(FcPreprocessor* pp, FcSlice argument) {
+    FcCtx* c = pp->ctx;
+    int slot = fcPreSlot(pp), i = 0;
+    FcList** codes = slot > 0 ? &((FcIncludedFile*)pp->mapFiles->items[slot - 1])->noWarn : &pp->noWarn;
+    bool any = false;
+    while (i < argument.n) {
+        uint16_t ch = argument.p[i];
+        int start = i;
+        const char* code;
+        if (ch == ',' || fcIsWhiteSpace(ch)) { i++; continue; }
+        if (ch == '/' && i + 1 < argument.n && argument.p[i + 1] == '/') break;
+        while (i < argument.n && argument.p[i] != ',' && !fcIsWhiteSpace(argument.p[i]) && !(argument.p[i] == '/' && i + 1 < argument.n && argument.p[i + 1] == '/')) i++;
+        any = true;
+        code = fcWarningCodeOf(c, fc8FromU16(c, argument.p + start, i - start));
+        if (!fcIsWarningCode(code)) { fcNoWarnProblem(pp, fcNoWarnMessage(c, "'#nowarn'", code)); continue; }
+        if (!*codes) *codes = fcListNew(c);
+        if (!fcListHasStr(*codes, code)) fcListAdd(c, *codes, (void*)code);
+    }
+    if (!any) fcNoWarnProblem(pp, "'#nowarn' expects the codes of the warnings it switches off, e.g. '#nowarn TC022, E6004'");
+}
+static void fcHoldWarning(FcCtx* c, FcDiagnostic* d) {
+    FcPreprocessor* pp = c->heldWarnings;
+    FcHeldWarning* h = (FcHeldWarning*)fcAlloc(c, sizeof *h);
+    h->slot = fcPreSlot(pp);
+    h->d = d;
+    if (!pp->held) pp->held = fcListNew(c);
+    fcListAdd(c, pp->held, h);
+}
+/* every `#nowarn` of the source is read (or it cannot be read further): the warnings held back are collected, unless the file they came up in switches them off */
+static void fcReleaseWarnings(FcPreprocessor* pp, struct FcPreprocessor* before) {
+    FcCtx* c = pp->ctx;
+    int i;
+    c->heldWarnings = before;
+    for (i = 0; pp->held && i < pp->held->count; i++) {
+        const FcHeldWarning* h = (const FcHeldWarning*)pp->held->items[i];
+        if (!fcNoWarnHas(h->slot > 0 ? ((const FcIncludedFile*)pp->mapFiles->items[h->slot - 1])->noWarn : pp->noWarn, h->d->code)) fcCollect(c, h->d);
+    }
 }
 
 /* `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$` */
@@ -3342,6 +3464,7 @@ static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* a
     fullPath = fcFullPath(c, basePath, relativePath);
     if (fcListHasIStr(pp->alreadyIncluded, fullPath)) return;   /* already inserted (anywhere in the whole composition) */
     fcListAdd(c, pp->alreadyIncluded, (void*)fullPath);
+    fcSeen(c, fullPath);
     if (!fcFileExists(fullPath))
         fcPreError(c, fcFmt(c, "'#include \"%s\"' - file not found: '%s' (line %d).", relativePath, fullPath, line));
     fcProcessFileRecursive(pp, fullPath, out, line);
@@ -3366,6 +3489,33 @@ static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const ch
         if (file) *file = ((const FcIncludedFile*)m->files->items[slot - 1])->path;
     }
     return r;
+}
+
+/* the warning `code` at line `line` of source `source` (as fcLineOrigin takes them) is switched off: by `#nowarn` in the file the line is of, or by the
+ * project the source belongs to */
+static bool fcMutedAt(const FcCtx* c, int source, int line, const char* code) {
+    const FcProcessed* p;
+    const FcLineMap* m;
+    int slot = 0;
+    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || !c->lineSources[source]) return false;
+    p = c->lineSources[source];
+    if (fcNoWarnHas(p->projectNoWarn, code)) return true;
+    m = p->lines;
+    if (m && m->count > 0 && line > 0) slot = m->slot[line <= m->count ? line - 1 : m->count - 1];
+    return fcNoWarnHas(slot > 0 ? ((const FcIncludedFile*)m->files->items[slot - 1])->noWarn : p->noWarn, code);
+}
+/* what the `#nowarn` lines of the program's own files name wrongly: E2025 (a package or a library says it when it is built itself) */
+static void fcNoWarnReport(FcCtx* c) {
+    int i, k;
+    if (!c->collecting) return;
+    for (i = 0; i < c->lineSourceTotal; i++) {
+        const FcProcessed* p = c->lineSources[i];
+        if (!p || p->module || !p->noWarnProblems) continue;
+        for (k = 0; k < p->noWarnProblems->count; k++) {
+            const FcNoWarnProblem* x = (const FcNoWarnProblem*)p->noWarnProblems->items[k];
+            fcCollect(c, fcDiagAt(c, i, x->line, x->message, FC_SEV_WARNING, "E2025", p->name, 0));
+        }
+    }
 }
 
 /* Preprocessor.IsCode: the index is not in a string or behind `//` */
@@ -3425,6 +3575,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
             rel = fc8FromU16(c, path.p, path.len);
             fcU16Free(&path);
             full = fcFullPath(c, basePath, rel);
+            fcSeen(c, full);
             if (!fcFileExists(full)) fcPreError(c, fcFmt(c, "Resource file not found: '%s' ('%s', line %d).", rel, full, lineNo));
             for (k = 0; k < c->resourcePaths->count; k++) if (strcmp((const char*)c->resourcePaths->items[k], full) == 0) id = k;
             if (id < 0) {
@@ -3488,6 +3639,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
             fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
+        if (fcAsciiIEq(name, "nowarn")) { fcNoWarnDirective(pp, argument); fcPreLine(pp, out, lineNo + 1); goto next; }
         {
             size_t k;
             const FcDirectiveDef* def = NULL;
@@ -3530,6 +3682,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     FcU16 out = {0};
     FcProcessed* r = (FcProcessed*)fcAlloc(c, sizeof *r);
     uint16_t* copy;
+    struct FcPreprocessor* heldBefore;
     int i;
     pp.ctx = c;
     pp.includeChain = fcListNew(c);
@@ -3541,13 +3694,21 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
     pp.mapped = false;
     pp.hereText = NULL; pp.hereLen = 0;
+    pp.noWarn = pp.noWarnProblems = pp.held = NULL;
+    heldBefore = c->heldWarnings;
+    c->heldWarnings = &pp;
     fcU16Put(&out, NULL, 0);
     FC_TRY(c) {
         fcProcessGuarded(&pp, source, length, basePath, &out);
     } FC_CATCH(c) {
         free(pp.mapSlot); free(pp.mapLine);
+        fcReleaseWarnings(&pp, heldBefore);
         fcRethrow(c);
     } FC_END_TRY;
+    fcReleaseWarnings(&pp, heldBefore);
+    r->noWarn = pp.noWarn;
+    r->projectNoWarn = c->noWarnNow;
+    r->noWarnProblems = pp.noWarnProblems;
     r->lines = NULL;
     if (pp.mapped) {
         FcLineMap* m = (FcLineMap*)fcAlloc(c, sizeof *m);
@@ -4274,7 +4435,7 @@ typedef struct FcStmt FcStmt;
 typedef struct FcBlockStmt FcBlockStmt;
 
 /* ---- enums of the tree (names printed as the C# enums) ---- */
-typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP__NONE } FcUnaryOp;
+typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
 /* the access of a member (SPEC 5.1 "Access"): a field, a property or a method without a modifier is private, a constructor without one public;
@@ -4467,7 +4628,7 @@ static const char* const fcStmtKindNames[] = {
     FC_STMT_KINDS(FC_SKN)
 #undef FC_SKN
 };
-static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake" };
+static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake", "TryDelete" };
 static const char* const fcBinaryOpNames[] = { "Add", "Sub", "Mul", "Div", "Mod", "Eq", "NotEq", "Lt", "LtEq", "Gt", "GtEq", "And", "Or", "BitAnd", "BitOr",
     "BitXor", "ShiftLeft", "ShiftRight", "Power", "ShiftRightLogical", "Coalesce" };
 static const char* const fcAccessNames[] = { "Public", "Private", "Protected" };
@@ -6267,7 +6428,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     }
     for (k = 0; k < extensions->count; k++) {
         FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-        if (!fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
+        if (!c->oneFile && !fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
@@ -6338,6 +6499,7 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     bool argumentException = false;
     int i;
     fcRegisterLineMaps(c, sources, count);
+    fcNoWarnReport(c);
     m.sources = sources;
     m.count = count;
     m.tokenLists = (FcTokens*)fcAlloc(c, sizeof(FcTokens) * (size_t)count);
@@ -6560,6 +6722,13 @@ static FcStmt* ParseProcessStmt(FcParser* p);
 static int ParseLoopLevels(FcParser* p, const char* keyword);
 static FcStmt* ParseImplicitCatchTail(FcParser* p);
 
+/* `delete` is a word only in front of a name (`this`, `*p`) on the same line (SPEC 2.5) - also in `try delete x` */
+static bool IsDeleteAt(FcParser* p, int offset) {
+    FcTokenType next = PeekAt(p, offset + 1)->type;
+    return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, "delete") && !PeekAt(p, offset + 1)->newlineBefore
+        && (next == TT_Identifier || next == TT_This || next == TT_Star);
+}
+
 static FcStmt* ParseStatement(FcParser* p) {
     FcExpr* expr;
     if (TryParseWarn(p)) return (FcStmt*)mkBlock(p, Previous(p)->line, L(p));
@@ -6570,9 +6739,7 @@ static FcStmt* ParseStatement(FcParser* p) {
         ExpectStatementTerminator(p);
         return mkExprStmt(p, probeLine, probe);
     }
-    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "delete") && !PeekAt(p, 1)->newlineBefore
-        && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This || PeekAt(p, 1)->type == TT_Star))
-        return ParseDelete(p);
+    if (IsDeleteAt(p, 0)) return ParseDelete(p);
     if (IsUnitDeclStart(p)) Error(p, "A unit is declared at the top level of a file, not inside a block, a class or a namespace", Peek(p));
     if (Check(p, TT_Replace)) return ParseReplace(p);
     if (Check(p, TT_Var)) return ParseVarDecl(p);
@@ -7299,6 +7466,7 @@ static FcList* ParseArrayRanks(FcParser* p) {
 
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
+    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, 1)->type == TT_Dot) return false;   /* (`int.Parse(text)`) */
     if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
     if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
@@ -10016,6 +10184,13 @@ static FcExpr* ParseUnary(FcParser* p) {
         e = ParseUnary(p);
         return mkUnary(p, tryTok->line, UOP_TryTake, e);
     }
+    if (Check(p, TT_Try) && IsDeleteAt(p, 1)) {   /* (`try delete x`: a bool - SPEC 2.5) */
+        FcToken* tryTok = Advance(p);
+        FcExpr* e;
+        Advance(p);
+        e = ParseUnary(p);
+        return mkUnary(p, tryTok->line, UOP_TryDelete, e);
+    }
     if (Check(p, TT_Take)) {
         FcToken* takeTok = Advance(p);
         FcExpr* e = ParseUnary(p);
@@ -10330,6 +10505,8 @@ static FcExpr* ParsePrimary(FcParser* p) {
             Advance(p);
             return (FcExpr*)FC_NEW(C_, FcTypeBitsExpr, .h = {EK_TypeBitsExpr, tok->line}, .baseName = tok->lexeme, .width = width);
         }
+        /* (`int.Parse(text)`, `float.TryParse(text)`: the static methods of the number types; `word` is a name anyway) */
+        if (dot == 1 && (tok->type == TT_KwInt || tok->type == TT_KwFloat) && PeekAt(p, 2)->type == TT_Identifier) { Advance(p); return mkIdent(p, tok->line, tok->lexeme); }
     }
     switch (tok->type) {
         case TT_Sync: return ParseSyncExpr(p);
@@ -11922,6 +12099,10 @@ static const char* fcPlainName(FcCtx* c, const char* name) {
     return q ? fcStrN(c, name, (size_t)(q - name)) : name;
 }
 
+/* `int.Parse`, `float.TryParse`, `word.Parse`: the class of the prelude with the static methods of a number type; NULL: another name */
+static const char* fcNumberClass(const char* type) { return streq0(type, "int") ? "__int" : streq0(type, "float") ? "__float" : streq0(type, "word") ? "__word" : NULL; }
+static const char* fcNumberClassShown(const char* name) { return name && name[0] == '_' && name[1] == '_' && fcNumberClass(name + 2) != NULL ? name + 2 : name; }   /* (__int is shown as `int`) */
+
 static bool fcTrIsInferred(const FcTypeRef* t) { return streq0(t->baseName, FC_INFERRED_MARKER); }
 static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL || streq0(t->unit, "any") ? NULL : t->unit; }
 FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
@@ -12288,7 +12469,8 @@ typedef struct FcMethodRef {
     const char* className; const char* name; bool isStatic; FcList* paramTypes; const char* origin;   /* paramTypes: FcTypeRef* or NULL each */
     bool isBase, throughObject;
     FcExpr* target;              /* the object or the class before the name; NULL: a bare name in the class (`this`, or the class of a static method) */
-    FcMethodDecl* method;        /* the overload the target type chose */
+    FcMethodDecl* method;        /* the overload the target type chose (builtin: a declaration made for it) */
+    bool builtin;                /* a method the kind of the value has built in (`n.ToString`, `bytes.Slice`): called by its name - there are no overloads to choose from */
     FcList* classTypeParams;     /* the type parameters of the class that declares it (NULL: none) */
     unsigned refs;               /* its `ref` parameters (bit i): the reference hands the address on */
     FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
@@ -12744,6 +12926,7 @@ typedef struct FcResolver {
     FcDict refs;                 /* Expr* -> FcResolvedRef* */
     FcDict classes;              /* name -> ClassDecl* */
     FcDict interfaces;           /* name -> InterfaceDecl* */
+    FcDict* readonlyFields;      /* the names of the readonly instance fields of the classes (IsReadonlyEverywhere); NULL: not made yet */
     FcDict externs;              /* name -> ExternDecl* */
     FcDict enums;                /* name -> FcDict* (member -> int64*) */
     FcDict enumTypes;            /* name -> name */
@@ -13682,9 +13865,7 @@ static void ReportUse(FcResolver* r, FcDeclaredWarning* w, int line) {
     if (r->currentClass != NULL && streq0(fcPlainName(R_, r->currentClass->name), w->cls)) return;
     where = w->name ? fcFmt(R_, "%s.%s", w->cls, w->name) : w->cls;
     if (R_->collecting) {
-        FcDiagnostic* d = fcDiagNew(R_, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0);
-        d->origin = r->currentSource >= 0 ? r->currentSource + 1 : 0;
-        fcCollect(R_, d);
+        fcCollect(R_, fcDiagAt(R_, r->currentSource, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0));
     }
 }
 static void WarnForNew(FcResolver* r, const char* className, int argumentCount, int line) {
@@ -13757,6 +13938,7 @@ static const char* TryResolveStaticMemberAccess(FcResolver* r, FcMemberExpr* me)
 
 static bool IsChainRoot(FcResolver* r, const char* name);
 static bool IsVariableName(FcResolver* r, const char* name);
+static const char* NumberClassOf(FcResolver* r, FcMemberExpr* me);
 static bool ColorColorRoot(FcResolver* r, const char* root, int line);
 /* a type as it is written, resolved to its full name - NULL: none to compare in "Color Color" (`var`, an array, a generic, a pointer, a lambda) */
 static const char* PlainTypeName(FcResolver* r, FcTypeRef* tr) {
@@ -13959,6 +14141,20 @@ static const char* ColorColorKeeps(FcResolver* r, FcMemberExpr* me, const char* 
     }
     if ((root = ChainRootIdentifier(me->target)) != NULL) fcSetAdd(&r->colorColor, root);
     return typeName;
+}
+/* `int.Parse`, `word.TryParse` (SPEC 8.12): the prelude's class of the number type - NULL: no number type (`word` may be a variable or a class) */
+static const char* NumberClassOf(FcResolver* r, FcMemberExpr* me) {
+    const char* type = ((FcIdentifierExpr*)me->target)->name;
+    const char* cls = fcNumberClass(type);
+    bool known = streq0(me->name, "Parse") || streq0(me->name, "TryParse");
+    if (cls == NULL || !IsKnownClassName(r, cls)) return NULL;
+    if (streq0(type, "word")) {
+        FcResolverScope* s;
+        if (!known || IsVariableName(r, type) || IsKnownClassName(r, type)) return NULL;
+        for (s = r->current; s != NULL; s = s->parent) if (fcDictHas(&s->slots, type)) return NULL;
+    }
+    if (!known) RERR(me->h.line, "'%s' has no static member '%s' - it has Parse and TryParse", type, me->name);
+    return cls;
 }
 static bool IsVariableName(FcResolver* r, const char* name) {
     FcResolverScope* s;
@@ -14982,6 +15178,12 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             FcDict* enumMembers;
             const char* staticClassName;
             const char* receiverClass;
+            if (me->target->kind == EK_IdentifierExpr && (staticClassName = NumberClassOf(r, me)) != NULL) {
+                FcResolvedRef* ref = fcRef(R_, RR_StaticMember);
+                ref->className = staticClassName;
+                fcDictPut(&r->refs, me, ref);
+                break;
+            }
             r->colorColorHit = false;
             enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
             enumName = ColorColorKeeps(r, me, enumName, true);
@@ -15194,6 +15396,18 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
 static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
     bool any = false;
     int i;
+    /* (every assignment to a member asks: nearly no name is one of a readonly field, and only for those the classes are looked through) */
+    if (!r->readonlyFields) {
+        r->readonlyFields = fcDictNew(R_, FC_KEY_STR);
+        FC_DICT_EACH(&r->classes, e) {
+            FcClassDecl* cd = (FcClassDecl*)e->value;
+            for (i = 0; i < cd->members->count; i++) {
+                FcFieldDecl* f = (FcFieldDecl*)cd->members->items[i];
+                if (f->h.kind == SK_FieldDecl && f->isReadonly && !f->isStatic) fcSetAdd(r->readonlyFields, f->name);
+            }
+        }
+    }
+    if (!fcDictHas(r->readonlyFields, fieldName)) return false;
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
         for (i = 0; i < cd->members->count; i++) {
@@ -16478,6 +16692,7 @@ static bool StIsGenericAny(FcTC* t, const FcST* s);
 static bool StGenericHook(void* self, const FcST* s) { return StIsGenericAny((FcTC*)self, s); }
 static const char* S_(FcTC* t, const FcST* s) {
     const char* text;
+    if (s->kind == STK_Class && fcNumberClassShown(s->cls) != s->cls) return fcNumberClassShown(s->cls);   /* (`int.Parse`: the class __int) */
     stGenericHook = StGenericHook; stGenericSelf = t;
     text = stStr(TC_, s);
     stGenericHook = NULL; stGenericSelf = NULL;
@@ -16503,6 +16718,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
         || streq0(code, "TC058") || streq0(code, "TC059");
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
+    if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
@@ -16569,7 +16785,9 @@ static bool IsInterface(FcTC* t, const char* name);
 static FcList* Chain(FcTC* t, const FcST* receiver);
 static FcList* InterfaceChain(FcTC* t, const FcST* receiver);
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName);
-static const char* PlainName(FcTC* t, const char* name) { return fcPlainName(TC_, name); }
+static const char* PlainName(FcTC* t, const char* name) {
+    return fcPlainName(TC_, fcNumberClassShown(name));
+}
 
 static void ReportOperator(FcTC* t, const char* text, int line);
 static const char* OperandText(FcExpr* e);
@@ -22081,7 +22299,11 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             return ST_DYNAMIC;
         }
         case EK_TryProcessExpr: Infer(t, ((FcTryProcessExpr*)expr)->target); return ST_DYNAMIC;
-        case EK_TryCallExpr: Infer(t, ((FcTryCallExpr*)expr)->call); return ST_DYNAMIC;
+        case EK_TryCallExpr: {   /* (`try x.TakeTo(o)`: whether the owner changed - like `try take x`) */
+            FcCallExpr* tried = (FcCallExpr*)((FcTryCallExpr*)expr)->call;
+            Infer(t, (FcExpr*)tried);
+            return tried->h.kind == EK_CallExpr && tried->callee->kind == EK_MemberExpr && fcIsOwnership(((FcMemberExpr*)tried->callee)->name) ? stWithNull(TC_, ST_BOOL, NUL_Defined) : ST_DYNAMIC;
+        }
         case EK_ConditionalAccessExpr: return InferConditionalAccess(t, (FcConditionalAccessExpr*)expr);
         case EK_WithExpr: return InferWith(t, (FcWithExpr*)expr);
         case EK_ConditionalTargetExpr: { void* v; return fcDictTry(&t->placeholderTypes, expr, &v) ? (const FcST*)v : ST_DYNAMIC; }
@@ -22263,6 +22485,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
+        case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
         default: return ST_DYNAMIC;
     }
 }
@@ -22901,6 +23124,7 @@ static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool IsKnownValueType(const FcST* t);
 static bool ValueHasMember(FcTC* t, const FcST* target, const char* name);
 static bool EnumHasMember(FcTC* t, const char* enumName, const char* name);
+static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name, int argc);
 static bool IsUniversalMember(const char* name) { return streq0(name, "TakeLocal") || streq0(name, "TakeUpwards") || streq0(name, "TakeGlobal") || streq0(name, "TakeTo"); }
 
 static FcProof ProveMember(FcTC* t, const FcST* ty, const char* name) {
@@ -23074,12 +23298,13 @@ static bool WordCrosses(const FcST* from, const FcST* to) {
 }
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
- * class written before the name (NULL: a bare name). */
-static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected) {
+ * class written before the name (NULL: a bare name). `builtin`: the declaration of a method built into the kind of the value (BuiltinRefMethod; NULL: a
+ * declared method). */
+static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected, FcMethodDecl* builtin) {
     bool staticOnly = how == MR_Class || how == MR_ImplicitStatic;
     const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name
         : TF(t, "%s.%s", target->cls == NULL || target->cls[0] != '$' ? S_(t, target) : streq0(target->cls, "$array") ? S_(t, stArrayOf(TC_, (const FcST*)target->args->items[0])) : target->cls + 1, name);
-    FcList* chain = Chain(t, target);
+    FcList* chain = builtin ? fcListNew(TC_) : Chain(t, target);
     FcList* cands;
     FcCand* best = NULL;
     FcDict* bestMap = NULL;
@@ -23111,7 +23336,12 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     n = expected->paramCount;
     /* (FindMethods: the methods `name` a call with n arguments reaches - also those whose further parameters have default values, which the reference
      * fills with them) */
-    cands = FindMethods(t, target, name, n);
+    if (builtin) {
+        FcCand* only = (FcCand*)fcAlloc(TC_, sizeof *only);
+        only->method = builtin; only->map = NULL;
+        cands = fcListNew(TC_);
+        fcListAdd(TC_, cands, only);
+    } else cands = FindMethods(t, target, name, n);
     for (i = 0; i < cands->count; i++) {
         FcCand* cand = (FcCand*)cands->items[i];
         FcMethodDecl* md = cand->method;
@@ -23119,6 +23349,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         bool fits = true, same = true, generic = md->typeParams && md->typeParams->count > 0;
         const FcST* ret;
         int rank;
+        if (builtin && md->params->count != n) continue;
         if (staticOnly && !md->isStatic) continue;
         if (how == MR_Base && md->isStatic) continue;
         {   /* (an override that spells a parameter type differently - `Point` in its namespace, `Geo.Point` outside - is no other overload) */
@@ -23202,7 +23433,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     t->methodRefRank = bestRank;
     isStatic = best->method->isStatic;
     if (how == MR_Base) CheckAccess(t, target, name, MU_Call, n, line, false, true);
-    else CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
+    else if (!builtin) CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
     declIndex = MethodRefChainIndex(chain, best->method);
     if (declIndex >= 0) declKey = MethodRefClassKey(t, ((FcChainEntry*)chain->items[declIndex])->decl);
     ref = (FcMethodRef*)fcAlloc(TC_, sizeof *ref);
@@ -23214,6 +23445,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     ref->throughObject = isStatic && how == MR_Object;
     ref->target = targetExpr;
     ref->method = best->method;
+    ref->builtin = builtin != NULL;
     ref->classTypeParams = declIndex >= 0 ? ((FcClassDecl*)((FcChainEntry*)chain->items[declIndex])->decl)->typeParams : NULL;
     ref->paramTypes = fcListNew(TC_);
     ref->refs = expected->refs;
@@ -23250,7 +23482,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, false, name), e->map, NULL));
         }
-        if (chain->count == 0) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
+        if (chain->count == 0 && !builtin) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
         for (i = 0; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
@@ -23307,22 +23539,57 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id) {
     else return NULL;
     fcDictRemove(t->rr->methodRefs, id);
     if (target->kind != STK_Class || target->cls == NULL || FindMember(t, target, id->name) != NULL || !HasMethodNamed(t, target, id->name)) return NULL;
-    return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected);
+    return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected, NULL);
 }
 
-/* `names.Head` of an array, `text.Shout` of a string: a method of `class extends T[]`, `class extends string` or an extended interface (SPEC 4.2.2) - the class
- * of the extension, with the element type of the array. NULL: no such method, or a built-in one of the name. */
-static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name) {
-    FcClassDecl* ext;
-    FcList* args = NULL;
+/* A method built into the kind of a value (`n.ToString`, `n.ToChar`, `flags.HasFlag`, `bytes.Slice`) as the declaration a method reference goes to: with as
+ * many parameters as the target type has (no names to choose by, so they are untyped), and the result a call has. NULL: it takes another number of arguments. */
+static FcMethodDecl* BuiltinRefMethod(FcTC* t, const FcST* target, const char* name, int n) {
+    FcMethodDecl* md;
+    const FcST* result;
     int min, max, gap, i;
-    if ((target->kind != STK_String && target->kind != STK_Array) || BuiltinValueMethod(target, name, &min, &max, &gap)
-        || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || (ext = ValueExtension(t, target)) == NULL) return NULL;
-    for (i = 0; i < ext->members->count; i++) {
-        const FcStmt* s = (const FcStmt*)ext->members->items[i];
-        if (s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name)) break;
+    if (!BuiltinValueMethod(target, name, &min, &max, &gap) || n < min || n > max || n == gap) return NULL;
+    result = BuiltinCallType(t, target, name, n);
+    if (result == NULL && streq0(name, "ToChar")) result = ST_CHAR;
+    if (result == NULL && streq0(name, "ToByte")) result = ST_INT;
+    md = (FcMethodDecl*)fcAlloc(TC_, sizeof *md);
+    memset(md, 0, sizeof *md);
+    md->h.kind = SK_MethodDecl; md->h.source = t->source;
+    md->name = name;
+    md->params = fcListNew(TC_);
+    for (i = 0; i < n; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)fcAlloc(TC_, sizeof *p);
+        memset(p, 0, sizeof *p);
+        p->name = TF(t, "arg%d", i);
+        p->arrayRanks = fcListNew(TC_);
+        fcListAdd(TC_, md->params, p);
     }
-    if (i == ext->members->count) return NULL;
+    md->returnType = result ? TypeRefOfST(t, result) : NULL;
+    return md;
+}
+/* `names.Head` of an array, `text.Shout` of a string, `n.Twice` of a number, `c.IsDigit`, `flag.Text`: a method of `class extends T[]`, `class extends string`,
+ * `class extends int`, ... or an extended interface (SPEC 4.2.2) - the class of the extension, with the element type of the array; or a method the kind has
+ * built in (*builtin, the type itself) - which of the two a call with as many arguments reaches. NULL: no such method. */
+static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name, const FcST* expected, FcMethodDecl** builtin) {
+    FcClassDecl* ext = NULL;
+    FcList* args = NULL;
+    int min, max, gap, i, n = expected != NULL && expected->kind == STK_Lambda ? expected->paramCount : -1;
+    bool declared = false, isBuiltin;
+    switch (target->kind) {
+        case STK_String: case STK_Array:
+            if (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count")) return NULL;
+            break;
+        case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Enum: case STK_Word: break;
+        default: return NULL;
+    }
+    if ((ext = ValueExtension(t, target)) != NULL)
+        for (i = 0; i < ext->members->count && !declared; i++) {
+            const FcStmt* s = (const FcStmt*)ext->members->items[i];
+            declared = s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name);
+        }
+    isBuiltin = BuiltinValueMethod(target, name, &min, &max, &gap);
+    if (isBuiltin && ((*builtin = BuiltinRefMethod(t, target, name, n)) != NULL || (!declared && (*builtin = BuiltinRefMethod(t, target, name, min)) != NULL))) return target;
+    if (!declared) return NULL;
     if (target->kind == STK_Array) { args = fcListNew(TC_); fcListAdd(TC_, args, (void*)(target->element != NULL ? stElementArg(TC_, target) : ST_DYNAMIC)); }
     return stClassOf(TC_, ext->name, args);
 }
@@ -23355,10 +23622,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         const FcST* refTarget = target;
         FcMethodRefHow how = isStatic ? MR_Class : MR_Object;
         const char* baseClass;
+        FcMethodDecl* builtin = NULL;
         if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) { refTarget = stClassOf(TC_, baseClass, NULL); how = MR_Base; }
         if (refTarget->kind == STK_Class && refTarget->cls != NULL && FindMember(t, refTarget, m->name) == NULL && HasMethodNamed(t, refTarget, m->name))
-            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
-        if ((refTarget = ValueMethodRefTarget(t, target, m->name)) != NULL) return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
+            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, NULL);
+        if (!isStatic && (refTarget = ValueMethodRefTarget(t, target, m->name, expected, &builtin)) != NULL)
+            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, builtin);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
@@ -24051,6 +24320,7 @@ static void CheckTreeRules(FcTC* t, FcExpr* e, int line) {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
             if (u->op == UOP_Negate || u->op == UOP_LogicalNot || u->op == UOP_BitNot) { CheckTreeRules(t, u->operand, line); return; }
             if (u->op == UOP_Take || u->op == UOP_TryTake) { NO("a 'take'"); return; }
+            if (u->op == UOP_TryDelete) { NO("a 'try delete'"); return; }
             break;
         }
         case EK_ConditionalExpr: CheckTreeRules(t, ((FcConditionalExpr*)e)->condition, line); CheckTreeRules(t, ((FcConditionalExpr*)e)->then, line); CheckTreeRules(t, ((FcConditionalExpr*)e)->otherwise, line); return;
@@ -24675,6 +24945,7 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     first = (FcIdentifierExpr*)root;
     if ((IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) && !IsColorColorRoot(t, (FcExpr*)first)) return NULL;
     name = target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : ((FcIdentifierExpr*)target)->name;
+    if (target == root && fcNumberClass(name) != NULL && !fcDictHas(t->classes, name)) return fcDictHas(t->classes, fcNumberClass(name)) ? fcNumberClass(name) : NULL;   /* (`int.Parse`) */
     dotted = fcDottedName(t, target);
     if (dotted && !streq0(dotted, name) && fcDictHas(t->classes, dotted)) return dotted;
     if (t->cls && (dot = strrchr(t->cls->name, '.')) != NULL && dot > t->cls->name) {
@@ -28939,6 +29210,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -28997,7 +29269,10 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`; a lambda's `ref` parameters: the mask of its proto, '&' before its descriptor and the declared one ('&k:int')")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29007,10 +29282,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29218,6 +29496,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -29272,7 +29551,10 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`; a lambda's `ref` parameters: the mask of its proto, '&' before its descriptor and the declared one ('&k:int')")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29282,10 +29564,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29364,7 +29649,10 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`; a lambda's `ref` parameters: the mask of its proto, '&' before its descriptor and the declared one ('&k:int')")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29374,10 +29662,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29450,7 +29741,10 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`; a lambda's `ref` parameters: the mask of its proto, '&' before its descriptor and the declared one ('&k:int')")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29460,10 +29754,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -29541,7 +29838,10 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`; a lambda's `ref` parameters: the mask of its proto, '&' before its descriptor and the declared one ('&k:int')")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29551,10 +29851,13 @@ FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library mod
 FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
 FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
 
-/* ---- runtime call ids and natives after level 1 (none yet; `__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
  * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
  * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 #ifdef FIRE_FEATURE_UNDEF_
 #undef FIRE_FEATURE
@@ -33500,7 +33803,7 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
             if (e->kind == EK_AssignExpr) target = ((FcAssignExpr*)e)->target;
             else if (e->kind == EK_IncDecExpr) target = ((FcIncDecExpr*)e)->target;
             if (target && !(target->kind == EK_IdentifierExpr && fcDictHas(locals, ((FcIdentifierExpr*)target)->name))) return false;
-            if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; if (op == UOP_Take || op == UOP_TryTake || op == UOP_AddressOf) return false; }
+            if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; if (op == UOP_Take || op == UOP_TryTake || op == UOP_TryDelete || op == UOP_AddressOf) return false; }
             if (e->kind == EK_ProbeExpr || e->kind == EK_SyncExpr || e->kind == EK_SyncGlobalsExpr || e->kind == EK_TryProcessExpr || e->kind == EK_AwaitOnExpr) return false;
         } else if (tag == FN_STMT) {
             FcStmtKind k = ((FcStmt*)nodes->items[i])->kind;
@@ -34450,8 +34753,10 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     if (!ref->isStatic && !ref->isBase) E_op(inner, OP_LoadThis);
     for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); if (i < 16 && ((ref->refs >> i) & 1u)) addresses |= (uint64_t)3 << (4 * i); }
     EmitCopyArgsPrefix(inner, addresses);   /* (a `ref` parameter is handed on: the address) */
-    E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
-    E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
+    if (!ref->builtin) {
+        E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
+        E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
+    }
     if (ref->typeArgTexts) {
         bool any = false;
         for (i = 0; i < ref->typeArgTexts->count; i++) if (((const char*)ref->typeArgTexts->items[i])[0]) any = true;
@@ -34615,7 +34920,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e) {
             return false;
         case EK_UnaryExpr: {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Take || u->op == UOP_TryTake) return false;
+            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_TryDelete) return false;
             if (u->op == UOP_Trust) return MayBeUnclaimed(cm, u->operand);
             return true;
         }
@@ -34636,7 +34941,7 @@ static bool MayLeaveTemps(FcComp* cm, FcExpr* e) {
         case EK_IncDecExpr: return ((FcIncDecExpr*)e)->target->kind != EK_IdentifierExpr;
         case EK_UnaryExpr: {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_Trust) return MayLeaveTemps(cm, u->operand);
+            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_TryDelete || u->op == UOP_Trust) return MayLeaveTemps(cm, u->operand);
             return true;
         }
         default: return true;
@@ -35437,6 +35742,7 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) { CompileAddressOf(cm, u->operand); return; }
     if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
+    if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
     if (u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) {
         CompileExpr(cm, u->operand);
@@ -37211,8 +37517,10 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
     store->imports = fcListNew(c);
     {
         /* (Windows: opendir of win32.h) */
-        DIR* d = opendir(store->root);
+        DIR* d;
         struct dirent* e;
+        fcSeen(c, store->root);
+        d = opendir(store->root);
         if (!d) return;
         while ((e = readdir(d)) != NULL) {
             if (e->d_name[0] == '.') continue;
@@ -37223,8 +37531,9 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
     if (dirs->count > 1) qsort(dirs->items, (size_t)dirs->count, sizeof(void*), fcCmpIgnoreCase);
     for (i = 0; i < dirs->count; i++) {
         const char* dir = (const char*)dirs->items[i];
+        const char* file = fcFmt(c, "%s/package.json", dir);
         size_t len = 0;
-        uint8_t* text = fbReadFile(fcFmt(c, "%s/package.json", dir), &len);
+        uint8_t* text = (fcSeen(c, file), fbReadFile(file, &len));
         FcJsonReader j;
         FcJson* manifest;
         FcJson* imports;
@@ -37431,6 +37740,7 @@ static void fcRegisterNative(FcLinker* L, const char* name) { fcSetAdd(&L->nativ
 static bool fcReadSource(FcCtx* c, const char* path, const uint16_t** source, int* length) {
     FcU16 text = {0};
     uint16_t* copy;
+    fcSeen(c, path);
     if (!fcReadText(path, &text)) return false;
     copy = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(text.len + 1));
     if (text.len) memcpy(copy, text.p, sizeof(uint16_t) * (size_t)text.len);
@@ -39124,6 +39434,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -39316,6 +39627,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -40609,6 +40921,9 @@ static void FgFuncTextDone(FgFunc* f) {
 }
 static bool fgIsTop(const FgFunc* f) { return f->kind == FK_Main || f->kind == FK_FireBody; }
 static bool fgHasSelf(const FgFunc* f) { return f->kind == FK_Method || f->kind == FK_Ctor || f->kind == FK_Init || f->kind == FK_Dtor; }
+/* the instance the running call belongs to besides its scopes - what `try take x`, `try x.Take...` and `try delete x` take as the caller's (SPEC 2.2): `this`,
+ * in a lambda what it is bound to with `on` (undefined without it) */
+static const char* fgCallerInstance(const FgFunc* f) { return fgHasSelf(f) || f->kind == FK_Lambda ? "self" : "Undef()"; }
 static int fgParamCount(const FgFunc* f) { return f->kind == FK_FireBody ? 0 : f->proto ? f->proto->paramCount : 0; }
 static int fgThreadArgs(const FgFunc* f) { return f->kind == FK_FireBody ? f->proto->paramCount - f->globalSlotCount : 0; }
 static int fgParamLike(const FgFunc* f) { return fgParamCount(f) + f->captureCount; }
@@ -47479,6 +47794,7 @@ static int RunsFireCode(const FgInstr* ins) {
         case OP_CallProtoWithThis: return ins->a[1] + 1;
         case OP_Call: return ins->a[0];
         case OP_FirstValue: return 0;
+        case OP_TryDelete: return 1;   /* (a destructor) */
         case OP_NewObject: return ins->a[1];
         case OP_NewObjectOwned: return ins->a[1] + 1;
         case OP_CallNative: case OP_CallExtern: return ins->a[1];
@@ -53713,18 +54029,23 @@ static void xAccessCheck(FgSC* x, const FcRtClass* declaring, int access, const 
     Check();
 }
 static void xRequireSelf(FgSC* x) { if (!fgHasSelf(f) && f->kind != FK_Lambda) FG_NOTSUP("'this' outside of an instance member (%s at %d)", x->fn, ins->addr); }
-/* `try take x` (SPEC 2.2) */
-static const char* xTryTakeStmt(FgSC* x, const char* value, const char* take) {
+/* the arguments `lists, count, this, own argument list` of the ownership test of `try take x`, `try delete x` (`decl`: the declaration of the lists in front) */
+static const char* xOwnedByCallArgs(FgSC* x, const char** decl) {
     FcList* lists;
-    const char* decl;
     int i;
     if (!g->usesTryDepth) { g->usesTryDepth = true; g->version++; }
     f->usesTryTake = true;
     for (i = 0; i < st->scopeCount; i++) { fgISetAdd(g->c, f->needsList, st->scopes[i].id); fgISetAdd(g->c, f->needsList, TempOf(st->scopes[i].id)); }
     lists = CallLists(g, f, st);
-    decl = lists->count == 0 ? "" : CArray(g, "OwnList*", "TL_", lists);
+    *decl = lists->count == 0 ? "" : CArray(g, "OwnList*", "TL_", lists);
+    return fcFmt(g->c, "%s, %d, %s, MYARGS", lists->count == 0 ? "NULL" : "TL_", lists->count, fgCallerInstance(f));
+}
+/* `try take x` (SPEC 2.2) */
+static const char* xTryTakeStmt(FgSC* x, const char* value, const char* take) {
+    const char* decl;
+    const char* args = xOwnedByCallArgs(x, &decl);
     if (!fcDictHas(f->scalars, "took_")) fcDictPut(f->scalars, "took_", (void*)"bool");
-    return fcFmt(g->c, "{ %stook_ = tryTakeOwned(%s, %s, %d, %s, MYARGS); if (took_) %s }", decl, value, lists->count == 0 ? "NULL" : "TL_", lists->count, fgHasSelf(f) ? "self" : "Undef()", take);
+    return fcFmt(g->c, "{ %stook_ = tryTakeOwned(%s, %s); if (took_) %s }", decl, value, args, take);
 }
 
 /* the static types of the stack slots */
@@ -56660,7 +56981,7 @@ static FgStep xCallOwnMethod(FgSC* x, const char* method, int argc, int slot, co
         if (argc > baseArgs && !g->usesTakeEnumerate) { g->usesTakeEnumerate = true; g->version++; }
         if (isTry) {
             const char* s = S(slot);
-            call = fcFmt(g->c, "%s = Bool(ownMethodTry(%s, %s, %s, %s, &%s, %s, %d, %s, MYARGS));", s, ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count, fgHasSelf(f) ? "self" : "Undef()");
+            call = fcFmt(g->c, "%s = Bool(ownMethodTry(%s, %s, %s, %s, &%s, %s, %d, %s, MYARGS));", s, ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count, fgCallerInstance(f));
         }
         else call = fcFmt(g->c, "ownMethodT(%s, %s, %s, %s, &%s, %s, %d);", ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count);
         E("{ %s%s }", localsDecl, call);
@@ -56953,6 +57274,7 @@ static FgStep xCallMethod(FgSC* x) {
             && (!WrapDispatchers || callHint->exact)) {   /* (an exact hint - a method reference - also with actors and threads: an actor object, and every call on a thread, still go through the dispatcher) */
             FcList* classes;
             FcList* hinted = fcListNew(g->c);
+            FcList* values = fcListNew(g->c);   /* (FgExtension) */
             int k;
             if (ObjSlot(slot)) classes = InstancesOf(g, ObjClass(g, Ty(slot)));
             else {
@@ -56975,7 +57297,20 @@ static FgStep xCallMethod(FgSC* x) {
                 t->cls = c; t->proto = p;
                 fcListAdd(g->c, hinted, t);
             }
-            if (hinted->count > 0) {
+            /* (a reference on a string, a number, a char, a bool or an array: the overload of `class extends string`, `class extends T[]`, ... it chose) */
+            if (callHint->exact && !ObjSlot(slot)) {
+                FcList* exts = ExtensionMethods(g, method, argc);
+                for (i = 0; i < exts->count; i++) {
+                    FgExtension* ext = (FgExtension*)exts->items[i];
+                    FgExtension* t;
+                    FcProto* p;
+                    if (!FG_OVERLOADED(ext->rc, method, argc) || !(p = HintTarget(g, callHint, ext->rc)) || p->isStatic) continue;
+                    t = (FgExtension*)fcAlloc(g->c, sizeof *t);
+                    t->cpp = ext->cpp; t->proto = p; t->rc = ext->rc;
+                    fcListAdd(g->c, values, t);
+                }
+            }
+            if (hinted->count > 0 || values->count > 0) {
                 const char* hextra;
                 int64_t hmask;
                 unsigned addresses = 0;
@@ -56994,7 +57329,15 @@ static FgStep xCallMethod(FgSC* x) {
                 }
                 if (reflected) ES(ReflectionCallerAssign(g, f));
                 dispatch = fcFmt(g->c, "%s(%s%s%s)", CallFn(g, method, argc, callHint->exact && WrapDispatchers ? ExactPrefix(g, ExactCallOf(g, callHint, method, argc, addresses), "call_") : "call_"), S(slot), hargs, hextra);
-                {
+                for (i = 0; i < values->count; i++) {
+                    FgExtension* t = (FgExtension*)values->items[i];
+                    const char* vdefaults = "";
+                    const char* self = S(slot);
+                    const char* vpre = DefaultArgsPre(g, t->proto, argc, self, xDefaultsList(x, t->proto, argc), &vdefaults);
+                    fcBufFmt(&line, "if (%s.kind == %s) { g_explicitTArgs = 0; %s%s%s = %s(%s%s%s); } else ", self, t->cpp, vpre, ClearCallTArgs(t->proto), self,
+                        GetFunc(g, t->proto, FK_Method, 0)->name, self, passesAddresses ? CallArgs(d - argc, argc, hmask, t->proto->refMask) : hargs, vdefaults);
+                }
+                if (hinted->count > 0) {
                     const char* s = S(slot);
                     const char* holds = HintHolds(g, callHint, xHintArg, x);
                     fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s%s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, fcFmt(g->c, "%s%s", g->usesActors ? fcFmt(g->c, " && !(asObj(%s)->h.flags & 8)", s) : "", g->usesThreads ? fcFmt(g->c, " && !(FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && sharedValue(%s))", s) : ""), s);
@@ -57018,7 +57361,8 @@ static FgStep xCallMethod(FgSC* x) {
                     for (i = 0; i < hinted->count; i++) if (((FgImpl*)hinted->items[i])->proto == proto) fcBufFmt(&line, "case %d: ", ((FgImpl*)hinted->items[i])->cls->id);
                     fcBufFmt(&line, "{ %s%s%s = %s(%s%s%s); break; } ", hpre, ClearCallTArgs(proto), S(slot), target->name, S(slot), passesAddresses ? CallArgs(d - argc, argc, hmask, proto->refMask) : hargs, hdefaults);
                 }
-                fcBufFmt(&line, "default: %s = %s; break; } } else %s = %s;", S(slot), dispatch, S(slot), dispatch);
+                if (hinted->count > 0) fcBufFmt(&line, "default: %s = %s; break; } } else ", S(slot), dispatch);
+                fcBufFmt(&line, "%s = %s;", S(slot), dispatch);
                 ES(fcBufDone(g->c, &line));
                 ArgsAfter(argc, hmask, S(slot));
                 Check();
@@ -58417,6 +58761,19 @@ static FgStep StepCore4(FgSC* x) {
             E("deleteValue(%s);", S(d - 1));
             Check();
             d--; return Next();
+        case OP_TryDelete: {
+            const char* decl;
+            const char* args;
+            const char* s;
+            Need(1);
+            s = S(d - 1);
+            args = xOwnedByCallArgs(x, &decl);
+            E("{ %s%s = Bool(tryDeleteValue(%s, %s)); }", decl, s, s, args);
+            Check();
+            SetR(d - 1, false);
+            SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true;
+            return Next();
+        }
         case OP_ReplaceOld: {
             bool replaceStatic = ins->a[0] == 1;
             int oldAt;
@@ -72080,6 +72437,8 @@ static FmDiag* fmDiagWarn(FcCtx* c, int code, int line, int col, const char* mes
     d->warning = true;
     return d;
 }
+/* a warning that the project whose files are read switches off (settings.noWarn: FcCtx.noWarnNow) */
+static bool fmMuted(FcCtx* c, const FmDiag* d) { return d->warning && c->noWarnNow && fcNoWarnHas(c->noWarnNow, fcFmt(c, "E%d", d->code)); }
 static bool fmDiagsHaveErrors(const FcList* list) {
     int i;
     for (i = 0; i < list->count; i++) if (!((const FmDiag*)list->items[i])->warning) return true;
@@ -74007,12 +74366,14 @@ static FcXNode* fcxElement(FcXReader* r) {
     /* the namespaces of the element and its attributes */
     fcxSplitName(c, e->name, &e->prefix, &e->local);
     e->ns = fcxLookupNs(r, e->prefix);
+    if (!e->ns && c->oneFile) e->ns = e->prefix;
     if (!e->ns) fcxFailAt(r, e->line, e->pos, fcFmt(c, "'%s' is an undeclared prefix.", e->prefix));
     for (k = 0; k < e->attrs->count; k++) {
         FcXAttr* a = (FcXAttr*)e->attrs->items[k];
         if (strcmp(a->name, "xmlns") == 0) { a->ns = FCX_XMLNS_NS; continue; }   /* (XNamespace.Xmlns of "xmlns" itself: its name is in no namespace) */
         if (!a->prefix[0]) { a->ns = ""; continue; }
         a->ns = fcxLookupNs(r, a->prefix);
+        if (!a->ns && c->oneFile) a->ns = a->prefix;
         if (!a->ns) fcxFailAt(r, a->line, a->pos, fcFmt(c, "'%s' is an undeclared prefix.", a->prefix));
         for (m = 0; m < k; m++) {
             FcXAttr* b = (FcXAttr*)e->attrs->items[m];
@@ -83566,6 +83927,7 @@ typedef struct PjSettings {
     const char* name; const char* codename; const char* description; const char* author; const char* license; const char* comments; const char* icon;
     const char* version; const char* fileVersion;
     FcList* defines;               /* NULL: not set */
+    FcList* noWarn;                /* the codes of the warnings that are not reported for the sources of the project (docs/tools/warnings.md); NULL: not set */
     const char* engine; const char* target; const char* toolchain; const char* linkage; const char* stripping; const char* optimize; const char* output;
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
     const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
@@ -83923,6 +84285,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->version = pjStr(j, v, "version", path);
     s->fileVersion = pjStr(j, v, "fileVersion", path);
     s->defines = pjStrList(j, v, "defines", path);
+    s->noWarn = pjStrList(j, v, "noWarn", path);
     s->engine = pjStr(j, v, "engine", path);
     s->target = pjStr(j, v, "target", path);
     s->toolchain = pjStr(j, v, "toolchain", path);
@@ -83950,7 +84313,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
-        && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
+        && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && (!s->noWarn || s->noWarn->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
         && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass && !s->markupBinding
         && !s->versionAutoIncrement && !s->defaultNamespace;
 }
@@ -83961,6 +84324,7 @@ static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
 static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSettings* low) {
     PjSettings* r = pjSettingsNew(c);
     FcList* defines = fcListNew(c);
+    FcList* noWarn = fcListNew(c);
     int k, i;
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
@@ -83969,8 +84333,10 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
+        if (s && s->noWarn) for (i = 0; i < s->noWarn->count; i++) if (s->noWarn->items[i] && !fcListHasStr(noWarn, (const char*)s->noWarn->items[i])) fcListAdd(c, noWarn, s->noWarn->items[i]);
     }
     r->defines = defines->count > 0 ? defines : NULL;
+    r->noWarn = noWarn->count > 0 ? noWarn : NULL;
     return r;
 }
 #undef PJ_PICK
@@ -84316,6 +84682,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
 static const char* pjReadAllText(FcCtx* c, const char* path) {
     FcU16 t = {0};
     const char* r;
+    fcSeen(c, path);
     if (!nbFileExists(path) || !fcReadText(path, &t)) return NULL;
     r = fc8FromU16(c, t.p, t.len);
     fcU16Free(&t);
@@ -84720,8 +85087,10 @@ static FcList* pgCompileGitignore(FcCtx* c, const char* pattern, bool anchored) 
 static bool pjIsDirectory(const char* path) { struct stat st; return stat(path, &st) == 0 && S_ISDIR(st.st_mode); }
 /* Directory.EnumerateFiles / EnumerateDirectories (the names, in the order of the directory) */
 static void pjEnumerate(FcCtx* c, const char* dir, FcList* files, FcList* folders) {
-    DIR* d = opendir(dir);
+    DIR* d;
     struct dirent* e;
+    fcSeen(c, dir);
+    d = opendir(dir);
     if (!d) return;
     while ((e = readdir(d)) != NULL) {
         const char* full;
@@ -86085,7 +86454,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
         if (fmbLastWarnings && fmbLastWarnings->count > 0 && pjIsMarkupFile(path)) {
             int w;
             x->warnings = fcListNew(c);
-            for (w = 0; w < fmbLastWarnings->count; w++) fcListAdd(c, x->warnings, fmbWarningDiagnostic(c, pjFull(c, path, "."), (const FmDiag*)fmbLastWarnings->items[w]));
+            for (w = 0; w < fmbLastWarnings->count; w++) if (!fmMuted(c, (const FmDiag*)fmbLastWarnings->items[w])) fcListAdd(c, x->warnings, fmbWarningDiagnostic(c, pjFull(c, path, "."), (const FmDiag*)fmbLastWarnings->items[w]));
         }
         s = x;
     } FC_CATCH(c) {
@@ -86093,7 +86462,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
         if (c->err.list && c->err.list->count > 0 && ((const FmDiag*)c->err.list->items[0])->code) {
             /* the problems of Bind: one error each, `file(line,column) E8034 message` */
             int i;
-            for (i = 0; i < c->err.list->count; i++) fcListAdd(c, errors, (void*)fcFmt(c, "%s%s%s", prefix, pjFileName(path), fmDiagText(c, (const FmDiag*)c->err.list->items[i])));
+            for (i = 0; i < c->err.list->count; i++) if (!fmMuted(c, (const FmDiag*)c->err.list->items[i])) fcListAdd(c, errors, (void*)fcFmt(c, "%s%s%s", prefix, pjFileName(path), fmDiagText(c, (const FmDiag*)c->err.list->items[i])));
         } else
         fcListAdd(c, errors, (void*)fcFmt(c, "%s%s: %s", prefix, pjFileName(path), c->err.message));
     } FC_END_TRY;
@@ -86155,14 +86524,18 @@ static FcList* pjPackageSpecs(FcCtx* c, const FcList* references, const FcList* 
 static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages);
 static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings, const FcList* packages) {
     int savedBinding = fmBindingDefault;
+    FcList* savedNoWarn = c->noWarnNow;
+    c->noWarnNow = settings ? settings->noWarn : NULL;   /* (the warnings of the markup and of the generators) */
     fmBindingDefault = pjMarkupBindingOf(settings);
     FC_TRY(c) {
         pjReadSourcesIn(c, errors, files, projectName, prefix, out, context, packages);
     } FC_CATCH(c) {
         fmBindingDefault = savedBinding;
+        c->noWarnNow = savedNoWarn;
         fcRethrow(c);
     } FC_END_TRY;
     fmBindingDefault = savedBinding;
+    c->noWarnNow = savedNoWarn;
 }
 static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
@@ -86571,6 +86944,14 @@ static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcL
     memset(&f, 0, sizeof f);
     f.c = c; f.done = fcDictNew(c, FC_KEY_STR); f.imports = imports; f.resourceKeys = resourceKeys; f.resourceValues = resourceValues; f.baseDirectory = baseDirectory;
     fcBufStr(&f.sb, "");
+    if (settings && settings->noWarn) {   /* (a package has no settings: its sources carry the project's `noWarn`) */
+        bool any = false;
+        for (i = 0; i < settings->noWarn->count; i++) if (fcIsWarningCode(fcWarningCodeOf(c, (const char*)settings->noWarn->items[i]))) {
+            fcBufFmt(&f.sb, "%s%s", any ? ", " : "#nowarn ", fcWarningCodeOf(c, (const char*)settings->noWarn->items[i]));
+            any = true;
+        }
+        if (any) fcBufChar(&f.sb, '\n');
+    }
     for (i = 0; i < files->count; i++) {
         const PjSource* s = (const PjSource*)files->items[i];
         FcList* chain = fcListNew(c);
@@ -87091,6 +87472,23 @@ typedef struct PjLinkIn {
     FcStore** storeOut;          /* gets the store of the link, with the overlay of the plan (the engine vm: the libraries of its packages, build/cvm.c); NULL: not wanted */
 } PjLinkIn;
 
+/* a code of settings.noWarn that no warning has: E2025 at its line in the project file (one of the solution: the project file without a line) */
+static FcDiagnostic* pjNoWarnProblem(FcCtx* c, const char* projectFile, const char* code) {
+    const char* text = pjReadAllText(c, projectFile);
+    const char* at = text ? strstr(text, "\"noWarn\"") : NULL;
+    int line = 0;
+    if (at) at = strstr(at, fcFmt(c, "\"%s\"", code));
+    if (at) for (line = 1; text < at; text++) if (*text == '\n') line++;
+    return fcDiagNew(c, line, fcNoWarnMessage(c, "settings.noWarn", code), FC_SEV_WARNING, "E2025", projectFile, 0);
+}
+static void pjNoWarnCheck(FcCtx* c, const PjPlan* plan) {
+    int i;
+    if (!c->collecting || plan->files || !plan->project || !plan->settings->noWarn) return;
+    for (i = 0; i < plan->settings->noWarn->count; i++) {
+        const char* code = (const char*)plan->settings->noWarn->items[i];
+        if (!fcIsWarningCode(fcWarningCodeOf(c, code))) fcCollect(c, pjNoWarnProblem(c, plan->project->project->filePath, code));
+    }
+}
 /* Linker.ProcessIntWidth: -i of a command whose links take no width of their own (publish: every link of the process) - 0: none */
 static int pjProcessIntWidth;
 /* Linker.CompileAndLink with the plan: the linked program; `registry` gets the NativeRegistry (the generator's names) */
@@ -87216,6 +87614,8 @@ FIRE_NATIVE(37, "__SbCall", 0)
         if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
         fcListAdd(c, processed, fcPreprocess(c, src, len, fcStr(c, cwd)));
     }
+    c->noWarnNow = plan->settings->noWarn;   /* (for its sources and what they include; pjReadSources has filtered the warnings of the markup) */
+    pjNoWarnCheck(c, plan);
     for (i = 0; i < plan->sources->count; i++) {
         const PjSource* s = (const PjSource*)plan->sources->items[i];
         const char* full = s->path ? pjFull(c, s->path, ".") : NULL;
@@ -87236,6 +87636,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
         fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
     }
+    c->noWarnNow = NULL;
     /* ProjectLibraries.Process: the libraries the sources import (and what they need, the needed ones first) - a file may import more */
     if (P->projectImports->count > 0) {
         FcDict* byImport = fcDictNew(c, FC_KEY_STR);   /* lower import name -> FcList* of (FcProcessed*, path) pairs */
@@ -87250,6 +87651,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
                 if (fcDictHas(byImport, pjLower(c, lib->importName))) continue;
                 more = true;
                 files = fcListNew(c);
+                c->noWarnNow = lib->settings ? lib->settings->noWarn : NULL;   /* (the library's own setting, not the program's) */
                 for (k = 0; k < lib->sources->count; k++) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
                     FcProcessed* p = pjPreprocessText(c, s->text, fcDirectoryName(c, pjFull(c, s->path, ".")));
@@ -87260,6 +87662,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
                     fcListAdd(c, files, p);
                     fcListAdd(c, files, (void*)s->path);
                 }
+                c->noWarnNow = NULL;
                 fcDictPut(byImport, pjLower(c, lib->importName), files);
             }
         }
@@ -90051,6 +90454,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
     PJS("Optimize", s->optimize); PJS("Output", s->output); PJS("TypeChecking", s->typeChecking); PJS("GlobalJobs", s->globalJobs); PJS("StackTrace", s->stackTrace); PJS("StackGuard", s->stackGuard); PJL("Arguments", s->arguments); PJS("Port", s->port);
     fcBufStr(&b, "\"Baud\":");
     if (s->baud != FC_NULL_INT) fcBufFmt(&b, "%d", s->baud); else fcBufStr(&b, "null");
+    if (s->noWarn) { fcBufChar(&b, ','); PJL("NoWarn", s->noWarn); b.p[--b.len] = 0; }   /* (only where it is set: the stamps of before stay valid) */
     fcBufStr(&b, "}");
 #undef PJS
 #undef PJI
@@ -90647,6 +91051,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
+    if (s->noWarn) for (i = 0; i < s->noWarn->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "noWarn=%s", (const char*)s->noWarn->items[i]));
     PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("markupBinding", s->markupBinding); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
@@ -90948,6 +91353,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
+    if (s->noWarn) pnStrs(o, "noWarn", s->noWarn);
     PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("markupBinding", s->markupBinding); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("defaultNamespace", s->defaultNamespace); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
@@ -93287,6 +93693,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -93476,6 +93883,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -93678,6 +94086,7 @@ static const char* const tcUsage =
     "  forge model <file.gltf|file.glb> [-o <file.f3d>] [--fps n]\n"
     "  forge install <package.fpk>|<project.fireproj>|<solution.firesln>|<folder> [-p <project>] [-o <folder>]\n"
     "  forge plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
+    "  forge format <file.fire>|<file.fxml>|<project.fireproj>|<solution.firesln>... [--check]\n"
     "  forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
     "  forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
     "  forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
@@ -93692,6 +94101,7 @@ static const char* const tcUsage =
     "        a self-contained executable that carries the VM (default: out.exe), or - with --engine native, or \"engine\": \"native\" in\n"
     "        fire.native.json - C (and the natives in C++) built with the toolchain of the configuration for the target (-o is the program; for a toolchain that only writes files, a folder).\n"
     "        A target other than this machine (-t esp32, wasm, another system) is always native: the VM exists only for this machine.\n"
+    "format  puts the indentation and the blanks of the files in order (docs/tools/formatter.md); --check only lists the files that would change (exit code 1).\n"
     "-m      Execution mode (default: whatever the script sets with #debug/#performance, otherwise RELEASE).\n"
     "native  translates the files into C (written next to fire_rt.h, the runtime it includes; default: out.c - and fire_natives.cpp with natives in C++)\n"
     "        - an experimental ahead-of-time backend, see docs/spec/NATIVE_BACKEND.md.\n"
@@ -95197,6 +95607,7 @@ FIRE_ERROR(E2021, PREPROCESSOR, "'#{*}' expects a name (line {*}).")
 FIRE_ERROR(E2022, PREPROCESSOR, "#error {*} (line {*})")
 FIRE_ERROR(E2023, PREPROCESSOR, "The '#if' of line {*} has no '#endif'.")
 FIRE_ERROR(E2024, PREPROCESSOR, "'#{*}' without '#if' (line {*}).")
+FIRE_ERROR(E2025, PREPROCESSOR, "{*}: '{*}' is not the code of a warning - it switches nothing off (an error cannot be switched off)")
 FIRE_ERROR(E3001, PARSER, "'class extends {*}' - class '{*}' is not known in the same program (extensions cannot create a new class).")
 FIRE_ERROR(E3002, PARSER, "{*}static method '{*}' is not allowed - extensions of base types consist of instance methods only.")
 FIRE_ERROR(E3003, PARSER, "{*}Operators cannot be overloaded for base types.")
@@ -95745,6 +96156,7 @@ FIRE_OP(CheckElementWidth, 176, "", CheckedElements)
 FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
+FIRE_OP(TryDelete, 180, "", TryDeletes)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };
@@ -101061,7 +101473,7 @@ static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* 
         const char* m = x->column > 0 ? fcFmt(c, "%s (column %d)", x->message, x->column) : x->message;
         if (streq0(x->severity, "error")) fcListAdd(c, errors, fmDiag(c, x->line, m));
         else if (c->collecting && streq0(x->severity, "warning")) fcCollect(c, fcDiagNew(c, x->line, m, FC_SEV_WARNING, "GEN", pjFull(c, path, "."), x->column));
-        else if (!gxQuiet && streq0(x->severity, "warning")) {
+        else if (!gxQuiet && streq0(x->severity, "warning") && !fcNoWarnHas(c->noWarnNow, "GEN")) {
             /* (a context that collects no warnings - the plan of a project reads its sources: the warning goes to the error output at once) */
             FcBuf b = {0};
             fcBufStr(&b, "");
@@ -101280,7 +101692,7 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         } FC_CATCH(c) {
             int i;
             if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&u); fcRethrow(c); }
-            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, "error", x->line, x->col, x->message); if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code); }
+            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, x->warning ? "warning" : "error", x->line, x->col, x->message); if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code); }
         } FC_END_TRY;
         fcU16Free(&u);
         if (script) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, script); r->data = (uint8_t*)fcStrN(c, b.p, b.len); r->n = b.len; r->ok = true; fcBufFree(&b); }
@@ -101486,7 +101898,7 @@ static int gxGeneratorsMain(int argc, char** argv, const char* prelude, const ch
  * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).
  *
  *   forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]
- *   forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json] [--root <folder>]... [--no-user] [--no-packages]
+ *   forge new <template> <folder> [--name <name>] [--project <name | file.fireproj>] [--solution] [--json] [--root <folder>]... [--no-user] [--no-packages]
  *
  * `new` with a code template makes its files in <folder> (the name default: the template's defaultName); with a project template the project
  * <folder>/<name>/<name>.fireproj (with --solution also <folder>/<name>.firesln, as File > New > Solution; the Empty template only so). */
@@ -102139,7 +102551,7 @@ static int tmNewMain(int argc, char** argv, const char* store) {
     rest = fcListNew(c);
     made = fcListNew(c);
     if (tmParseOptions(argc, argv, 2, &o, c, store, rest, &json, &name, &project, &solution) || rest->count != 2) {
-        if (rest->count != 2) fprintf(stderr, "usage: forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n");
+        if (rest->count != 2) fprintf(stderr, "usage: forge new <template> <folder> [--name <name>] [--project <name | file.fireproj>] [--solution] [--json]\n");
         fcCtxFree(c);
         return 2;
     }
@@ -102158,6 +102570,8 @@ static int tmNewMain(int argc, char** argv, const char* store) {
             const char* bad = tmCheckName(c, n);
             const char* ns = NULL;
             if (bad) pjThrow(c, bad);
+            /* --project with a file (spark gives the path): that project file, its name and its namespace - else the name of a project */
+            if (p && strlen(p) > 9 && gxIEq(p + strlen(p) - 9, ".fireproj")) { const char* pf = pjFull(c, p, "."); p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); }
             if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) { p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); } }
             if (!ns && p) ns = pjNamespaceOfName(c, p);   /* (--project NAME: the project is known by its name only) */
             tmValues(c, &v, n, p, ns);
@@ -102192,6 +102606,1124 @@ static int tmNewMain(int argc, char** argv, const char* store) {
     return 0;
 }
 /* ---- (native/forge/tools/templates.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/format.c ---- */
+/* native/forge/format.c - the formatter (docs/tools/formatter.md): `forge format`, the request `format` of serve. Fixed rules, no options. Only white space
+ * changes: the text is cut into pieces (tokens, comments, directives, line continuations), every piece is written as it stands, what is between two pieces
+ * is chosen anew. The line breaks stay where they are. Afterwards the result is checked against the source (fmtSame, fmtTrees): the same tokens, comments
+ * and directives and the same syntax tree, otherwise nothing is changed. A pass is repeated until it changes nothing, so formatting twice is formatting once. */
+
+typedef enum FtKind { FT_TOKEN, FT_LINE_COMMENT, FT_BLOCK_COMMENT, FT_CONTINUE /* `_` at the end of a line */, FT_DIRECTIVE } FtKind;
+enum { FT_GENERIC = 1 /* the `<` or `>` of type arguments */, FT_TERNARY = 2 /* `?` and `:` of a choice */, FT_SUFFIX = 4 /* `x!`, `x$`, `x++` */,
+       FT_UNARY = 8, FT_HEADER_END = 16 /* a statement without braces may follow on the next line */, FT_KEEP = 32 /* between `operator` and its `(` */,
+       FT_LIST = 64 /* a `{` of values, not of statements */ };
+typedef struct FtPiece {
+    FtKind kind;
+    FcTokenType type;
+    const char* word;          /* the lexeme of a token */
+    int start, end;            /* in the source */
+    int src, srcEnd;           /* the columns it starts and ends at (from 0, a tab: to the next multiple of 4) */
+    int line, endLine;
+    int gap;                   /* the width of the white space before it on its line (first: 0) */
+    int want;                  /* the one the rules want */
+    int out;                   /* the column it goes to */
+    int group;                 /* the aligned column it belongs to (-1: none) */
+    int flags;
+    bool first;                /* the first of its line */
+} FtPiece;
+typedef struct FtText { const uint16_t* s; int n; FtPiece* p; int count, cap; } FtText;
+
+#define FT_INDENT 4
+#define FT_MAX_BLANK 2      /* blank lines in a row */
+#define FT_MAX_PASSES 12
+
+static FtPiece* ftAdd(FcCtx* c, FtText* t, FtKind kind, int start, int end) {
+    FtPiece* p;
+    if (t->count == t->cap) {
+        int cap = t->cap ? t->cap * 2 : 1024;
+        FtPiece* items = (FtPiece*)fcAlloc(c, sizeof(FtPiece) * (size_t)cap);
+        if (t->count) memcpy(items, t->p, sizeof(FtPiece) * (size_t)t->count);
+        t->p = items; t->cap = cap;
+    }
+    p = &t->p[t->count++];
+    memset(p, 0, sizeof *p);
+    p->kind = kind; p->start = start; p->end = end; p->group = -1; p->type = TT__COUNT; p->word = "";
+    return p;
+}
+
+/* ---- the lines of a source: which are directives ---- */
+typedef struct FtLine { int start, end; /* without \r\n */ bool directive; const char* name; FcSlice argument; } FtLine;
+typedef struct FtLines { FtLine* l; int count; } FtLines;
+static FtLines ftLinesOf(FcCtx* c, const uint16_t* s, int n) {
+    FtLines r;
+    FcInlineCScan inlineC;
+    int i, at = 0;
+    memset(&inlineC, 0, sizeof inlineC);
+    r.count = 1;
+    for (i = 0; i < n; i++) if (s[i] == '\n') r.count++;
+    r.l = (FtLine*)fcAlloc(c, sizeof(FtLine) * (size_t)r.count);
+    for (i = 0; i < r.count; i++) {
+        FtLine* l = &r.l[i];
+        FcSlice line;
+        bool hasArgument;
+        l->start = at;
+        while (at < n && s[at] != '\n') at++;
+        l->end = at;
+        while (l->end > l->start && s[l->end - 1] == '\r') l->end--;
+        at++;
+        line.p = s + l->start; line.n = l->end - l->start;
+        l->directive = !fcInlineInBody(&inlineC) && fcDirectiveLine(c, line, &l->name, &l->argument, &hasArgument);   /* (as the preprocessor reads it) */
+        if (!l->directive) fcInlineFeed(&inlineC, line);
+    }
+    return r;
+}
+static bool ftIsCond(const char* name, int* change) {   /* 1 a condition opens, 0 its next branch, -1 it ends */
+    if (fcAsciiIEq(name, "if") || fcAsciiIEq(name, "ifdef") || fcAsciiIEq(name, "ifndef")) { *change = 1; return true; }
+    if (fcAsciiIEq(name, "elif") || fcAsciiIEq(name, "else")) { *change = 0; return true; }
+    if (fcAsciiIEq(name, "endif")) { *change = -1; return true; }
+    return false;
+}
+
+/* ---- the pieces ---- */
+static void ftScan(FcCtx* c, FtText* t) {
+    FtLines lines = ftLinesOf(c, t->s, t->n);
+    uint16_t* s = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(t->n + 1));
+    FcTokens tokens;
+    int i, k, pos = 0, line = 0;
+    if (t->n) memcpy(s, t->s, sizeof(uint16_t) * (size_t)t->n);
+    for (i = 0; i < lines.count; i++) if (lines.l[i].directive) for (k = lines.l[i].start; k < lines.l[i].end; k++) s[k] = ' ';
+    tokens = fcTokenize(c, s, t->n);
+    for (i = 0; i < tokens.count; i++) {
+        const FcToken* k2 = &tokens.items[i];
+        int start = k2->type == TT_Eof ? t->n : lines.l[k2->line - 1].start + k2->column - 1;
+        while (pos < start) {   /* what is between two tokens: blanks, comments, `_`, directives */
+            while (line + 1 < lines.count && lines.l[line + 1].start <= pos) line++;
+            if (pos == lines.l[line].start && lines.l[line].directive) {
+                int end = lines.l[line].end, from = pos;
+                while (end > from && fcIsWhiteSpace(t->s[end - 1])) end--;
+                while (from < end && fcIsWhiteSpace(t->s[from])) from++;
+                ftAdd(c, t, FT_DIRECTIVE, from, end)->word = lines.l[line].name;
+                pos = lines.l[line].end;
+            } else if (s[pos] == '/' && pos + 1 < t->n && s[pos + 1] == '/') {
+                int from = pos, end = lines.l[line].end;
+                pos = end;
+                while (fcIsWhiteSpace(t->s[end - 1])) end--;
+                ftAdd(c, t, FT_LINE_COMMENT, from, end);
+            } else if (s[pos] == '/' && pos + 1 < t->n && s[pos + 1] == '*') {
+                int from = pos;
+                pos += 2;
+                while (pos + 1 < t->n && !(s[pos] == '*' && s[pos + 1] == '/')) pos++;
+                pos += 2;
+                ftAdd(c, t, FT_BLOCK_COMMENT, from, pos);
+            } else if (s[pos] == '_') { ftAdd(c, t, FT_CONTINUE, pos, pos + 1); pos++; }
+            else pos++;
+        }
+        if (k2->type == TT_Eof) break;
+        {
+            FtPiece* p = ftAdd(c, t, FT_TOKEN, start, start + k2->length);
+            p->type = k2->type; p->word = k2->lexeme;
+        }
+        pos = start + k2->length;
+    }
+    /* the places: line, column, gap */
+    {
+        int at = 0, col = 0, ln = 0, lastLine = -1, lastCol = 0;
+        for (i = 0; i < t->count; i++) {
+            FtPiece* p = &t->p[i];
+#define FT_WALK(to) while (at < (to)) { if (t->s[at] == '\n') { ln++; col = 0; } else if (t->s[at] == '\t') col += 4 - col % 4; else if (t->s[at] != '\r') col++; at++; }
+            FT_WALK(p->start)
+            p->line = ln; p->src = col;
+            p->first = ln != lastLine;
+            p->gap = p->first ? 0 : col - lastCol;
+            FT_WALK(p->end)
+            p->endLine = ln; p->srcEnd = col;
+            lastLine = ln; lastCol = col;
+#undef FT_WALK
+        }
+    }
+}
+
+/* ---- what a token is ---- */
+/* the words that are a name elsewhere and that an expression may follow: whether one is meant decides the blank the author wrote */
+static bool ftContextWord(const FtPiece* p) {
+    static const char* const words[] = { "of", "on", "is", "from", "under", "where", "trust", "await", "select", "when", "using", "delete", "inline", "not",
+        "by", "orderby", "let", "join", "equals", "into", "group", "yield", "warn", "assert", "to", "out", "ref", "defined", "generic", "coerce", "get", "set",
+        "try", "sizeof", "typeof", "nameof", "spawn", "send", "ask", "every", "after", "until", "as", "changed", "changing", NULL };
+    int i;
+    if (!p || p->kind != FT_TOKEN || p->type != TT_Identifier) return false;
+    for (i = 0; words[i]; i++) if (strcmp(p->word, words[i]) == 0) return true;
+    return false;
+}
+static bool ftTypeWord(FcTokenType t) { return t == TT_KwBool || t == TT_KwInt || t == TT_KwFloat || t == TT_KwChar || t == TT_KwString || t == TT_KwByte || t == TT_KwWord; }
+static bool ftWordish(const FtPiece* p) {   /* a name, a keyword, a number */
+    return p && p->kind == FT_TOKEN && (p->type <= TT_Or || p->type == TT_KwWord) && p->type != TT_StringLiteral && p->type != TT_InterpolatedStringLiteral
+        && p->type != TT_CharLiteral && p->type != TT_InlineCode && strcmp(p->word, "&&") != 0 && strcmp(p->word, "||") != 0;
+}
+static bool ftLiteral(FcTokenType t) { return t >= TT_IntLiteral && t <= TT_CharLiteral; }
+/* a value may end with it: `-` after it is the difference */
+static bool ftOperandEnd(const FtPiece* p) {
+    if (!p || p->kind != FT_TOKEN) return false;
+    if (p->flags & FT_SUFFIX) return true;
+    if (p->flags & FT_GENERIC) return p->type == TT_Gt;
+    if (ftLiteral(p->type) || ftTypeWord(p->type)) return true;
+    switch (p->type) {
+        case TT_Identifier: case TT_RParen: case TT_RBracket: case TT_RBrace: case TT_This: case TT_Base: case TT_True: case TT_False: case TT_Undefined: return true;
+        default: return false;
+    }
+}
+static bool ftAssign(FcTokenType t) { return t == TT_Assign || (t >= TT_PlusAssign && t <= TT_UShrAssign) || t == TT_QuestionQuestionAssign; }
+/* an operator with a value on each side, whatever stands before it */
+static bool ftBinary(FcTokenType t) {
+    return ftAssign(t) || t == TT_And || t == TT_Or || t == TT_Slash || t == TT_Percent || t == TT_Caret || t == TT_Pipe || t == TT_Eq || t == TT_NotEq
+        || t == TT_LtEq || t == TT_GtEq || t == TT_Arrow || t == TT_QuestionQuestion;
+}
+static bool ftOpener(FcTokenType t) { return t == TT_LParen || t == TT_LBracket || t == TT_LBrace; }
+static bool ftCloser(FcTokenType t) { return t == TT_RParen || t == TT_RBracket || t == TT_RBrace; }
+
+/* the tokens in their order (`at[i]`: the piece); the flags that need a look ahead */
+static void ftClassify(FcCtx* c, FtText* t) {
+    int* at = (int*)fcAlloc(c, sizeof(int) * (size_t)(t->count + 1));
+    int* open = (int*)fcAlloc(c, sizeof(int) * (size_t)(t->count + 1));
+    int* comma = (int*)fcAlloc(c, sizeof(int) * (size_t)(t->count + 1));
+    int n = 0, i, k, depth = 0;
+#define TK(x) (&t->p[at[x]])
+    for (i = 0; i < t->count; i++) if (t->p[i].kind == FT_TOKEN) at[n++] = i;
+    for (i = 0; i < n; i++) {
+        FtPiece* p = TK(i);
+        FtPiece* before = i > 0 ? TK(i - 1) : NULL;
+        if (p->flags & (FT_GENERIC | FT_KEEP)) continue;
+        if (p->type == TT_Operator) {   /* `operator ==(`, `operator[](`: as written up to the parameters */
+            for (k = i + 1; k < n && k < i + 12; k++) {
+                if (TK(k)->type == TT_LParen && !(k == i + 1 && k + 1 < n && TK(k + 1)->type == TT_RParen && k + 2 < n && TK(k + 2)->type == TT_LParen)) break;
+                TK(k)->flags |= FT_KEEP;
+            }
+            continue;
+        }
+        if (p->type == TT_Lt && before && !(p->first && p->gap) && (ftWordish(before) || before->type == TT_Bang || before->type == TT_Dollar)) {
+            int level = 1;
+            FtPiece* after = i + 1 < n ? TK(i + 1) : NULL;
+            bool spaced = !p->first && p->gap > 0 && after && !after->first && after->gap > 0;
+            if (before->type == TT_IntLiteral || before->type == TT_FloatLiteral) spaced = true;
+            for (k = i + 1; !spaced && k < n && level > 0; k++) {
+                const FtPiece* q = TK(k);
+                FcTokenType y = q->type;
+                if (y == TT_Lt) level++;
+                else if (y == TT_Gt) level--;
+                else if (!(y == TT_Identifier || y == TT_Dot || y == TT_Comma || y == TT_LBracket || y == TT_RBracket || y == TT_Question || ftTypeWord(y)
+                    || y == TT_Undefined || y == TT_Class || y == TT_Slash || y == TT_Star || y == TT_Caret || y == TT_IntLiteral || y == TT_LParen || y == TT_RParen
+                    || y == TT_In || y == TT_Colon || y == TT_Minus || y == TT_Enum || y == TT_Interface || y == TT_Actor || y == TT_This)) break;
+            }
+            if (!spaced && level == 0) {
+                int end = k;
+                for (k = i; k < end; k++) TK(k)->flags |= FT_GENERIC;
+            }
+        }
+    }
+    for (i = 0; i < n; i++) {
+        FtPiece* p = TK(i);
+        FtPiece* before = i > 0 ? TK(i - 1) : NULL;
+        FtPiece* after = i + 1 < n ? TK(i + 1) : NULL;
+        if (p->flags & (FT_GENERIC | FT_KEEP)) continue;
+        if (p->type == TT_Star && before && before->type == TT_Dot) { p->flags |= FT_KEEP; continue; }   /* (`probe cfg.* changed`) */
+        switch (p->type) {
+            case TT_Bang: case TT_Dollar:
+                if (before && !p->first && p->gap == 0 && (ftOperandEnd(before) || before->type == TT_Copy || before->type == TT_Flat)) p->flags |= FT_SUFFIX;
+                else p->flags |= FT_UNARY;
+                break;
+            case TT_PlusPlus: case TT_MinusMinus:
+                if (ftOperandEnd(before) && !p->first) p->flags |= FT_SUFFIX; else p->flags |= FT_UNARY;
+                break;
+            case TT_Plus: case TT_Minus: case TT_Star: case TT_Amp: case TT_Hash:
+                if (before && before->type == TT_In && i > 1 && TK(i - 2)->type == TT_Colon) break;   /* (`3ft:in + x`: inch) */
+                if (!ftOperandEnd(before)) p->flags |= FT_UNARY;
+                else if (ftContextWord(before) && p->gap > 0 && after && !after->first && after->gap == 0) p->flags |= FT_UNARY;
+                break;
+            case TT_Tilde: p->flags |= FT_UNARY; break;
+            case TT_Colon:   /* `a: + b`: the value in its own unit (a cast behind the value), not `name: -1` */
+                if (p->flags & FT_TERNARY || p->first || p->gap > 0 || !after || after->first) break;
+                if (ftBinary(after->type) || after->type == TT_Lt || after->type == TT_Gt || (after->type == TT_Bang && after->gap == 0)
+                    || ((after->type == TT_Plus || after->type == TT_Minus || after->type == TT_Star || after->type == TT_Amp || after->type == TT_Hash) && after->gap > 0
+                        && i + 2 < n && !TK(i + 2)->first && TK(i + 2)->gap > 0)) p->flags |= FT_SUFFIX;
+                break;
+            case TT_Question: {
+                int level = 0, inner = 0;
+                for (k = i + 1; k < n && k < i + 4000; k++) {
+                    FcTokenType y = TK(k)->type;
+                    if (ftOpener(y)) level++;
+                    else if (ftCloser(y)) { if (--level < 0) break; }
+                    else if (level > 0) continue;
+                    else if (y == TT_Semicolon || y == TT_Comma) break;
+                    else if (y == TT_Question) inner++;
+                    else if (y == TT_Colon) { if (inner-- == 0) { p->flags |= FT_TERNARY; TK(k)->flags |= FT_TERNARY; break; } }
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+    /* a unit after `:` or `coerce`: `float v : m/s^2`, `coerce V/A => 1` (not the value of `name: a/b`) */
+    for (i = 0; i + 1 < n; i++) {
+        FtPiece* p = TK(i);
+        int from, end;
+        if (!(p->type == TT_Colon && !(p->flags & FT_TERNARY) && !(p->gap == 0 && TK(i + 1)->gap > 0)) && !(p->type == TT_Identifier && strcmp(p->word, "coerce") == 0)) continue;
+        for (from = i + 1; from + 1 < n && TK(from)->type == TT_Identifier && TK(from + 1)->type == TT_Identifier && !TK(from + 1)->first; from++) { }   /* (`any`, `to`, `from`) */
+        if (TK(from)->type != TT_Identifier) continue;
+        for (end = from; end + 2 < n; end += 2) {
+            const FtPiece* op = TK(end + 1);
+            const FtPiece* q = TK(end + 2);
+            if (!(op->type == TT_Slash || op->type == TT_Star || op->type == TT_Caret) || op->first || op->gap > 0 || q->first || q->gap > 0) break;
+            if (op->type == TT_Caret && q->type == TT_Minus && end + 3 < n && TK(end + 3)->type == TT_IntLiteral) { end++; continue; }
+            if (q->type != TT_Identifier && q->type != TT_IntLiteral && !ftWordish(q)) break;
+        }
+        if (end > from) for (k = from; k <= end; k++) TK(k)->flags = (TK(k)->flags & ~FT_UNARY) | FT_GENERIC;
+    }
+    /* a `{` of values: commas between its lines and nothing that ends a statement (an enum, an array, the fields of a `new`) */
+    for (i = 0; i < n; i++) {
+        FtPiece* p = TK(i);
+        if (depth > 0 && TK(open[depth - 1])->type == TT_LBrace && open[depth - 1] != i - 1) {
+            if (p->type == TT_Comma && comma[depth - 1] == 0) comma[depth - 1] = 1;
+            if (p->type == TT_Semicolon || (p->first && p->type != TT_RBrace && TK(i - 1)->type != TT_Comma && !ftBinary(p->type) && !ftBinary(TK(i - 1)->type)
+                && p->type != TT_Dot && p->type != TT_Plus)) comma[depth - 1] = -1;
+        }
+        if (ftOpener(p->type)) { open[depth] = i; comma[depth++] = 0; }
+        else if (ftCloser(p->type)) {
+            if (depth == 0) fcThrow(c, FC_ERR_PARSE, p->line + 1, 0, NULL, "the brackets do not match");
+            depth--;
+            if (p->type == TT_RBrace && comma[depth] == 1) TK(open[depth])->flags |= FT_LIST;
+        }
+    }
+#undef TK
+}
+
+/* the blanks between two pieces of a line (`a` before `b`): 0, 1, or -1: as written, but one at most */
+static int ftBetween(const FtPiece* a, const FtPiece* b, bool nested, bool caseLabel, bool decl) {
+    FcTokenType x = a->type, y = b->type;
+    if (b->kind == FT_LINE_COMMENT) return b->gap > 0 ? b->gap : 1;   /* (the distance of a comment is the author's) */
+    if (b->kind == FT_CONTINUE) return 1;
+    if (a->kind != FT_TOKEN || b->kind != FT_TOKEN) return -1;
+    if ((a->flags | b->flags) & FT_KEEP || x == TT_Operator) return -1;
+    if (y == TT_InlineCode) return 1;
+    if (x == TT_LParen || x == TT_LBracket) return 0;
+    if (y == TT_RParen || y == TT_RBracket || y == TT_Comma || y == TT_Semicolon) return 0;
+    if (x == TT_Comma || x == TT_Semicolon) return 1;
+    if (a->flags & b->flags & FT_GENERIC) {
+        if (x == TT_Lt || y == TT_Gt || y == TT_Lt || x == TT_Dot || y == TT_Dot || y == TT_LBracket) return 0;
+        if (x == TT_Colon || y == TT_Colon) return -1;
+        if (ftWordish(a) && ftWordish(b)) return 1;
+        if (x == TT_Slash || x == TT_Star || x == TT_Caret || x == TT_Minus || y == TT_Slash || y == TT_Star || y == TT_Caret || y == TT_Minus) return 0;
+        return -1;
+    }
+    if (b->flags & FT_GENERIC) return -1;                          /* (`List<`: touching it means the type arguments) */
+    if (x == TT_LBrace || y == TT_RBrace) return 1;
+    if (x == TT_Dot || y == TT_Dot || x == TT_QuestionDot || y == TT_QuestionDot || x == TT_QuestionQuestionDot || y == TT_QuestionQuestionDot) return 0;
+    if (x == TT_DotDot || y == TT_DotDot) return -1;
+    if (y == TT_LBrace) return a->flags & FT_SUFFIX ? -1 : 1;
+    if (b->flags & FT_SUFFIX) return 0;
+    if (a->flags & FT_UNARY) return 0;
+    if (decl && (x == TT_Colon || y == TT_Colon) && !((a->flags | b->flags) & FT_GENERIC)) return 1;   /* (`class A : B`) */
+    if (y == TT_Colon) return b->flags & FT_TERNARY ? 1 : caseLabel ? 0 : x == TT_RParen && !nested ? 1 : -1;   /* (`float:m`, `name:`, `A : B`) */
+    if (x == TT_Colon && !(a->flags & FT_SUFFIX)) return a->flags & FT_TERNARY || caseLabel ? 1 : -1;
+    if (y == TT_Question) return b->flags & FT_TERNARY ? 1 : -1;
+    if (x == TT_Question) return a->flags & FT_TERNARY ? 1 : -1;
+    if (ftBinary(x) || ftBinary(y)) return 1;
+    if ((x == TT_Lt && y == TT_Lt) || (x == TT_Gt && y == TT_Gt && !(a->flags & FT_GENERIC))) return b->gap == 0 ? 0 : 1;   /* `<<`, `>>`, `>>>` */
+    if (y == TT_Lt || y == TT_Gt || (x == TT_Lt || (x == TT_Gt && !(a->flags & FT_GENERIC)))) return 1;
+    if ((y == TT_Plus || y == TT_Minus || y == TT_Star || y == TT_Amp || y == TT_Hash) && !(b->flags & FT_UNARY)) return 1;
+    if (x == TT_Plus || x == TT_Minus || x == TT_Star || x == TT_Amp || x == TT_Hash) return 1;
+    if (a->flags & FT_SUFFIX) return -1;
+    if (y == TT_LParen && a->flags & FT_GENERIC) return 0;
+    if (x == TT_RBrace) return y == TT_LParen || y == TT_LBracket ? -1 : 1;
+    if (y == TT_LParen) {
+        switch (x) {
+            case TT_If: case TT_While: case TT_For: case TT_Foreach: case TT_Switch: case TT_Catch: case TT_Return: case TT_In: case TT_Throw: case TT_Extends:
+            case TT_Case: case TT_Else: case TT_Do: case TT_Func: case TT_With: return 1;
+            case TT_Identifier: return ftContextWord(a) ? -1 : 0;
+            case TT_Construct: case TT_Destruct: case TT_Base: case TT_This: return 0;
+            default: return -1;
+        }
+    }
+    if (y == TT_LBracket) return -1;
+    if (ftWordish(a) && (ftWordish(b) || ftLiteral(y) || (b->flags & FT_UNARY))) return 1;
+    if ((x == TT_RParen || x == TT_RBracket || (a->flags & FT_GENERIC) || ftLiteral(x)) && (ftWordish(b) || ftLiteral(y))) return 1;
+    return -1;
+}
+
+/* ---- the indentation: a stack of the open brackets ---- */
+typedef struct FtFrame {
+    FcTokenType type;          /* TT_LBrace, TT_LParen, TT_LBracket; the file itself: TT_LBrace */
+    bool list, hangs;          /* values, not statements; the content starts on a line of its own */
+    bool isSwitch, inCase, caseOpen, fresh, isDo, header, clause, decl /* the head of a class */;
+    int indent, close;         /* of its lines; of the line that closes it */
+    int openOut, openSrc;      /* the line it was opened in */
+    int contentOut, contentSrc;  /* the first piece of its content (on the line of the bracket; -1: none) */
+    int stmtOut, stmtSrc;      /* the first line of the statement (or value) that runs */
+    int headerOut;             /* the line of the last `if`, `while`, ... */
+    int ifs[24], nifs;         /* the lines of the `if`s an `else` may belong to */
+} FtFrame;
+typedef struct FtState { FtFrame* f; int depth, cap; int prev; /* the last token (-1: none) */ int lineOut, lineSrc, closedOut; bool closedDo, clause; /* the line is `: base(...)` or `where ...` of a declaration */ } FtState;
+static void ftStateCopy(FcCtx* c, FtState* to, const FtState* from) {
+    *to = *from;
+    to->f = (FtFrame*)fcAlloc(c, sizeof(FtFrame) * (size_t)from->cap);
+    memcpy(to->f, from->f, sizeof(FtFrame) * (size_t)from->depth);
+}
+static int ftKeepOffset(int src, int refSrc, int refOut, int least) { int o = refOut + src - refSrc; return o < refOut + least ? refOut + least : o; }
+/* the line goes on with the statement before it */
+static bool ftContinues(const FtPiece* a, const FtPiece* b, bool deeper) {
+    if (a->flags & FT_GENERIC ? a->type == TT_Comma : (!(a->flags & (FT_SUFFIX | FT_KEEP)) && (ftBinary(a->type) || a->type == TT_Comma || a->type == TT_Dot || a->type == TT_QuestionDot
+        || a->type == TT_Plus || a->type == TT_Minus || a->type == TT_Star || a->type == TT_Amp || a->type == TT_Hash || a->type == TT_Lt || a->type == TT_Gt
+        || a->type == TT_New || a->type == TT_In || a->type == TT_Colon || (a->type == TT_Question && (a->flags & FT_TERNARY)) || a->type == TT_Bang || a->type == TT_Tilde))) return true;
+    if (!(b->flags & FT_GENERIC) && (ftBinary(b->type) || b->type == TT_Dot || b->type == TT_QuestionDot || b->type == TT_QuestionQuestionDot || b->type == TT_Plus || b->type == TT_Gt
+        || b->type == TT_Lt || b->type == TT_Colon || b->type == TT_Question || b->type == TT_Comma)) return true;
+    return deeper && ((b->type == TT_Identifier && ftContextWord(b)) || b->type == TT_Extends || b->type == TT_On || b->type == TT_In || b->type == TT_Minus || b->type == TT_Star
+        || b->type == TT_Amp || b->type == TT_Taking || b->type == TT_With);
+}
+static void ftPush(FcCtx* c, FtState* st, FcTokenType type) {
+    FtFrame* f;
+    if (st->depth == st->cap) {
+        FtFrame* more = (FtFrame*)fcAlloc(c, sizeof(FtFrame) * (size_t)(st->cap * 2));
+        memcpy(more, st->f, sizeof(FtFrame) * (size_t)st->depth);
+        st->f = more; st->cap *= 2;
+    }
+    f = &st->f[st->depth++];
+    memset(f, 0, sizeof *f);
+    f->type = type;
+    f->clause = st->clause;
+    f->openOut = st->lineOut; f->openSrc = st->lineSrc;
+    f->indent = st->lineOut + FT_INDENT; f->close = st->lineOut;
+    f->stmtOut = f->indent; f->stmtSrc = 0;
+    f->contentSrc = -1;
+    f->fresh = true;
+}
+
+/* the column of the first token of a line; `*body`: where a comment before it goes (a `}` or `case` stands further out than the lines before it) */
+static int ftLineIndent(FtText* t, FtState* st, int i, int src, const FtFrame* closed, int* body) {
+    FtPiece* p = &t->p[i];
+    FtPiece* prev = st->prev >= 0 ? &t->p[st->prev] : NULL;
+    FtFrame* f = &st->f[st->depth - 1];
+    int out;
+    if (closed) {
+        *body = closed->type == TT_LBrace && !closed->list ? closed->indent + (closed->inCase ? FT_INDENT : 0) : closed->indent;
+        if (closed->type == TT_LBrace && !closed->list) return closed->close;
+        return closed->hangs ? closed->close : ftKeepOffset(src, closed->openSrc, closed->openOut, 0);
+    }
+    if (f->type != TT_LBrace || f->list) {
+        if (f->hangs || f->fresh) {
+            if (!prev || f->fresh || prev->type == TT_Comma || prev->type == TT_Semicolon) out = f->indent;
+            else { out = ftKeepOffset(src, f->stmtSrc, f->stmtOut, p->type == TT_LBrace || !ftContinues(prev, p, true) ? 0 : FT_INDENT); *body = out; return out; }
+        }
+        else if (src == f->contentSrc) out = f->contentOut;
+        else out = ftKeepOffset(src, f->openSrc, f->openOut, p->type == TT_LBrace ? 0 : FT_INDENT);
+        f->stmtOut = out; f->stmtSrc = src;
+        *body = out;
+        return out;
+    }
+    if (prev && !f->fresh && prev->flags & FT_HEADER_END) {   /* the body of an `if` without braces */
+        out = f->headerOut + (p->type == TT_LBrace ? 0 : FT_INDENT);
+        f->stmtOut = out; f->stmtSrc = src;
+    }
+    else if (!f->fresh && p->type == TT_Else && f->nifs > 0) { out = f->ifs[--f->nifs]; f->stmtOut = out; f->stmtSrc = src; }
+    else if (prev && !f->fresh && prev->type == TT_RBrace && (p->type == TT_Else || p->type == TT_Catch || p->type == TT_Finally)) { out = st->closedOut; f->stmtOut = out; f->stmtSrc = src; }
+    else if (prev && !f->fresh && p->type == TT_LBrace && !ftContinues(prev, p, false)) out = f->stmtOut;
+    else if (prev && !f->fresh && ((i > 0 && t->p[i - 1].kind == FT_CONTINUE) || ftContinues(prev, p, src > f->stmtSrc))) out = ftKeepOffset(src, f->stmtSrc, f->stmtOut, FT_INDENT);
+    else {
+        bool label = f->isSwitch && (p->type == TT_Case || p->type == TT_Default);
+        out = f->indent + (f->isSwitch && f->inCase && !label ? FT_INDENT : 0);
+        f->nifs = 0;
+        f->stmtOut = out; f->stmtSrc = src;
+        *body = label && f->inCase ? f->indent + FT_INDENT : out;
+        return out;
+    }
+    *body = out;
+    return out;
+}
+
+static void ftIndent(FcCtx* c, FtText* t) {
+    FtState st, *saved = NULL, *done = NULL;
+    bool* hasDone = NULL;
+    int nsaved = 0, cap = 0, i, k, wide = 0, comments = -1 /* the first of the comments that wait for the line after them */;
+    memset(&st, 0, sizeof st);
+    st.cap = 32; st.prev = -1;
+    st.f = (FtFrame*)fcAlloc(c, sizeof(FtFrame) * 32);
+    ftPush(c, &st, TT_LBrace);
+    st.f[0].indent = st.f[0].close = st.f[0].stmtOut = 0;
+    for (i = 0; i < t->count; i++) {
+        FtPiece* p = &t->p[i];
+        FtPiece* before = i > 0 ? &t->p[i - 1] : NULL;
+        if (p->first) {   /* (values in groups, `[1, 2,   3, 4,   5, 6]`: more than one comma of the line with a wider blank) */
+            wide = 0;
+            for (k = i + 1; k < t->count && t->p[k].line == p->line; k++) if (t->p[k].gap >= 2 && t->p[k - 1].type == TT_Comma && t->p[k].kind == FT_TOKEN) wide++;
+        }
+        if (p->kind == FT_DIRECTIVE) {
+            int change;
+            p->out = p->src;
+            if (ftIsCond(p->word, &change)) {
+                if (change == 1) {
+                    if (nsaved == cap) {
+                        int more = cap ? cap * 2 : 8;
+                        FtState* s2 = (FtState*)fcAlloc(c, sizeof(FtState) * (size_t)more);
+                        FtState* d2 = (FtState*)fcAlloc(c, sizeof(FtState) * (size_t)more);
+                        bool* h2 = (bool*)fcAlloc(c, sizeof(bool) * (size_t)more);
+                        if (nsaved) { memcpy(s2, saved, sizeof(FtState) * (size_t)nsaved); memcpy(d2, done, sizeof(FtState) * (size_t)nsaved); memcpy(h2, hasDone, sizeof(bool) * (size_t)nsaved); }
+                        saved = s2; done = d2; hasDone = h2; cap = more;
+                    }
+                    hasDone[nsaved] = false;
+                    ftStateCopy(c, &saved[nsaved++], &st);
+                } else if (nsaved > 0 && change == 0) {   /* every branch starts from the state before the `#if`; the text goes on with the one of the first branch */
+                    if (!hasDone[nsaved - 1]) { ftStateCopy(c, &done[nsaved - 1], &st); hasDone[nsaved - 1] = true; }
+                    ftStateCopy(c, &st, &saved[nsaved - 1]);
+                } else if (nsaved > 0) {
+                    nsaved--;
+                    if (hasDone[nsaved]) st = done[nsaved];
+                }
+            }
+            continue;
+        }
+        if (p->kind != FT_TOKEN) {
+            if (p->first) { if (comments < 0) comments = i; p->want = 0; }
+            else {
+                p->want = ftBetween(before, p, true, false, false);
+                if (p->want < 0) p->want = p->gap > 0;
+                p->out = before->out + before->srcEnd - before->src + p->want;
+            }
+            continue;
+        }
+        {
+            FtFrame closed;
+            bool isCloser = ftCloser(p->type), lineStart = p->first;
+            int src = p->src, firstOfLine = i;
+            FtFrame* f;
+            if (isCloser) {
+                if (st.depth < 2) fcThrow(c, FC_ERR_PARSE, p->line + 1, 0, NULL, "the brackets do not match");
+                closed = st.f[--st.depth];
+            }
+            /* (a block comment may stand before the first token of the line) */
+            for (k = i - 1; !lineStart && k >= 0 && t->p[k].kind == FT_BLOCK_COMMENT && t->p[k].endLine == p->line; k--) if (t->p[k].first && t->p[k].line == p->line) { lineStart = true; firstOfLine = k; src = t->p[k].src; }
+            if (lineStart) {
+                int body = 0, out = ftLineIndent(t, &st, i, src, isCloser ? &closed : NULL, &body);
+                if (comments >= 0) for (k = comments; k < firstOfLine; k++) {
+                    FtPiece* q = &t->p[k];
+                    if (q->kind == FT_DIRECTIVE || !q->first) continue;
+                    if (t->p[k + 1].kind == FT_DIRECTIVE && t->p[k + 1].src == q->src && q->src < body) { q->out = q->src; continue; }
+                    q->out = body;
+                    if (body != out && q->src <= src && !isCloser) q->out = out;   /* (before a `case`: as the author has it) */
+                    if (q->endLine > q->line) continue;
+                }
+                t->p[firstOfLine].out = out;
+                st.lineOut = out; st.lineSrc = src;
+                st.clause = p->type == TT_Colon || p->type == TT_Extends || (p->type == TT_Identifier && strcmp(p->word, "where") == 0);
+                if (firstOfLine != i) for (k = firstOfLine + 1; k <= i; k++) {
+                    t->p[k].want = t->p[k].gap > 0;
+                    t->p[k].out = t->p[k - 1].out + t->p[k - 1].srcEnd - t->p[k - 1].src + t->p[k].want;
+                }
+            }
+            comments = -1;
+            f = isCloser ? &closed : &st.f[st.depth - 1];
+            if (!lineStart) {
+                p->want = ftBetween(before, p, f->type != TT_LBrace || f->list, f->caseOpen || (before->type == TT_Colon && f->isSwitch && f->fresh), f->decl);
+                if (p->want < 0) p->want = p->gap > 0;
+                if (wide > 1 && before->type == TT_Comma && p->gap >= 2) p->want = p->gap;
+                if (before->endLine > before->line && before->kind == FT_BLOCK_COMMENT) p->out = before->srcEnd + before->out - before->src + p->want;
+                else p->out = before->out + before->srcEnd - before->src + p->want;
+                if (before->endLine > before->line) { st.lineOut = f->stmtOut; }
+            }
+            f = &st.f[st.depth - 1];
+            if (!isCloser && f->contentSrc < 0 && f->fresh) {
+                f->hangs = p->first && f->type != TT_Eof;
+                f->contentSrc = p->src; f->contentOut = p->out;
+            }
+            if (!isCloser && f->type == TT_LBrace && !f->list && !lineStart && (f->fresh || (before->type == TT_RBrace && p->type != TT_Else))) { f->stmtOut = st.lineOut; f->stmtSrc = st.lineSrc; }
+            if (f->type == TT_LBrace && !f->list) {
+                bool starts = f->fresh || p->first || before->type == TT_RBrace;
+                if (starts || p->type == TT_LBrace) f->decl = false;
+                if (p->type == TT_Class || p->type == TT_Interface || p->type == TT_Enum || p->type == TT_Actor || (starts && p->type == TT_Identifier && strcmp(p->word, "record") == 0)) f->decl = true;
+                f->fresh = false;
+                if (f->isSwitch && (p->type == TT_Case || p->type == TT_Default) && (starts || p->first)) f->inCase = f->caseOpen = true;
+                else if (p->type == TT_Colon && f->caseOpen && !(p->flags & FT_TERNARY)) { f->caseOpen = false; f->fresh = true; }
+                else if (p->type == TT_Semicolon) f->fresh = true;
+                else if (p->type == TT_If) {
+                    if (f->nifs < (int)(sizeof f->ifs / sizeof f->ifs[0])) f->ifs[f->nifs++] = st.lineOut;
+                    f->headerOut = st.lineOut;
+                }
+                else if (p->type == TT_Else) { f->headerOut = st.lineOut; p->flags |= FT_HEADER_END; if (!lineStart && f->nifs > 0) f->nifs--; }
+                else if (p->type == TT_Do) { f->headerOut = st.lineOut; p->flags |= FT_HEADER_END; }
+                else if (p->type == TT_For || p->type == TT_Foreach || p->type == TT_While) f->headerOut = st.lineOut;
+            } else if (!isCloser) f->fresh = false;
+            if (ftOpener(p->type)) {
+                FtPiece* prev = st.prev >= 0 ? &t->p[st.prev] : NULL;
+                bool statement = f->type == TT_LBrace && !f->list;
+                bool afterDo = prev && prev->type == TT_While && st.closedDo;
+                if (st.clause && statement && p->type == TT_LBrace) { st.lineOut = f->stmtOut; st.lineSrc = f->stmtSrc; }
+                ftPush(c, &st, p->type);
+                f = &st.f[st.depth - 1];
+                f->list = p->type == TT_LBrace && (p->flags & FT_LIST);
+                if (p->type == TT_LParen && prev && statement)
+                    f->header = (prev->type == TT_If || prev->type == TT_For || prev->type == TT_Foreach || prev->type == TT_While) && !afterDo;
+                if (p->type == TT_LParen && prev && prev->type == TT_Switch) f->isSwitch = true;
+                if (p->type == TT_LBrace && prev) {
+                    f->isDo = prev->type == TT_Do;
+                    f->isSwitch = prev->type == TT_RParen && st.closedOut == -2;
+                }
+            }
+            if (isCloser) {
+                if (st.lineOut != closed.openOut && !p->first) { st.lineOut = closed.openOut; st.lineSrc = closed.openSrc; st.clause = closed.clause; }   /* (what follows the bracket belongs to the line that opened it) */
+                if (closed.header) p->flags |= FT_HEADER_END;
+                st.closedOut = closed.type == TT_LParen && closed.isSwitch ? -2 : closed.close;   /* (-2: the value of a `switch`, its `{` follows) */
+            }
+            if (p->type != TT_While) st.closedDo = isCloser && closed.isDo;
+            st.prev = i;
+        }
+    }
+    /* the comments at the end of the file */
+    if (comments >= 0) for (k = comments; k < t->count; k++) if (t->p[k].first && t->p[k].kind != FT_DIRECTIVE) t->p[k].out = st.f[st.depth - 1].indent;
+}
+
+/* ---- aligned columns: pieces of consecutive lines that start (numbers: end) at the same column with more than one blank before one of them stay aligned ---- */
+typedef struct FtGroup { int key, parent; bool right; int extra; int* members; int count, cap; } FtGroup;
+static int ftGroupOf(FtGroup* g, int i) { while (g[i].parent != i) i = g[i].parent; return i; }
+static int ftGroupKeyCmp(const void* a, const void* b) { const FtGroup* x = *(FtGroup* const*)a; const FtGroup* y = *(FtGroup* const*)b; return x->key != y->key ? (x->key < y->key ? -1 : 1) : x->parent - y->parent; }
+static void ftAlign(FcCtx* c, FtText* t) {
+    int* firstOf;   /* the first piece of each line */
+    int lines = t->count ? t->p[t->count - 1].endLine + 1 : 0, i, k, n = 0, cap = 64, total = 0;
+    FtGroup* g = (FtGroup*)fcAlloc(c, sizeof(FtGroup) * 64);
+    FtGroup** order;
+    bool* fixed;
+    firstOf = (int*)fcAlloc(c, sizeof(int) * (size_t)(lines + 1));
+    for (i = 0; i <= lines; i++) firstOf[i] = -1;
+    for (i = t->count - 1; i >= 0; i--) firstOf[t->p[i].line] = i;
+    for (i = 0; i + 1 < lines; i++) {
+        int a = firstOf[i], b = firstOf[i + 1], pass;
+        if (a < 0 || b < 0) continue;
+        for (pass = 0; pass < 2; pass++) {   /* the starts, then the ends of numbers */
+            int x = a, y = b;
+            while (x < t->count && y < t->count && t->p[x].line == i && t->p[y].line == i + 1) {
+                FtPiece* p = &t->p[x];
+                FtPiece* q = &t->p[y];
+                int px = pass ? p->srcEnd : p->src, qx = pass ? q->srcEnd : q->src;
+                if (px < qx) { x++; continue; }
+                if (px > qx) { y++; continue; }
+                x++; y++;
+                if (p->first || p->kind == FT_DIRECTIVE || q->kind == FT_DIRECTIVE || p->line != p->endLine) continue;
+                if ((p->kind == FT_TOKEN) != (q->kind == FT_TOKEN)) continue;
+                if (q->first && q->kind == FT_TOKEN) continue;
+                if (!(p->gap >= 2 || (!q->first && q->gap >= 2) || (pass && ((p->gap > 0 && ftOpener(t->p[x - 2].type)) || (q->gap > 0 && ftOpener(t->p[y - 2].type)))))) continue;   /* (`[ 1, 20]`) */
+                if (pass && (p->src == q->src || q->first || p->group >= 0 || q->group >= 0
+                    || !(p->type == TT_IntLiteral || p->type == TT_FloatLiteral) || !(q->type == TT_IntLiteral || q->type == TT_FloatLiteral))) continue;
+                if (p->group < 0) {
+                    if (n == cap) { FtGroup* more = (FtGroup*)fcAlloc(c, sizeof(FtGroup) * (size_t)(cap * 2)); memcpy(more, g, sizeof(FtGroup) * (size_t)n); g = more; cap *= 2; }
+                    memset(&g[n], 0, sizeof g[n]);
+                    g[n].parent = n; g[n].right = pass == 1; g[n].key = p->src;
+                    p->group = n++;
+                }
+                if (q->group < 0) q->group = p->group;
+            }
+        }
+    }
+    if (n == 0) return;
+    for (i = 0; i < t->count; i++) if (t->p[i].group >= 0) { FtGroup* x = &g[ftGroupOf(g, t->p[i].group)]; x->cap++; total++; if (t->p[i].src > x->key) x->key = t->p[i].src; }
+    {
+        int* all = (int*)fcAlloc(c, sizeof(int) * (size_t)total);
+        int at = 0;
+        for (i = 0; i < n; i++) { g[i].members = all + at; at += g[i].cap; }
+    }
+    for (i = 0; i < t->count; i++) if (t->p[i].group >= 0) { FtGroup* x = &g[t->p[i].group]; x->members[x->count++] = i; }
+    order = (FtGroup**)fcAlloc(c, sizeof(FtGroup*) * (size_t)n);
+    for (i = 0; i < n; i++) order[i] = &g[i];
+    qsort(order, (size_t)n, sizeof(FtGroup*), ftGroupKeyCmp);
+    fixed = (bool*)fcAlloc(c, sizeof(bool) * (size_t)t->count);
+    for (i = 0; i < t->count; i++) fixed[i] = t->p[i].first;
+#define FT_WIDTH(q) ((q)->srcEnd - (q)->src)
+#define FT_SETTLE(m) { int s_ = (m), q_; while (!fixed[s_]) s_--; for (q_ = s_ + 1; q_ <= (m); q_++) { t->p[q_].out = t->p[q_ - 1].out + FT_WIDTH(&t->p[q_ - 1]) + t->p[q_].want; fixed[q_] = true; } }
+    for (i = 0; i < n; i++) {
+        FtGroup* x = order[i];
+        int extra = -1, target = 0;
+        for (k = 0; k < x->count; k++) {
+            FtPiece* p = &t->p[x->members[k]];
+            int more, want;
+            if (p->first) continue;
+            want = p->kind == FT_TOKEN ? p->want : 1;
+            p->want = want;
+            more = p->gap - want;
+            if (more < 0) more = 0;
+            if (extra < 0 || more < extra) extra = more;
+        }
+        if (extra < 0) extra = 0;
+        for (k = 0; k < x->count; k++) {
+            int m = x->members[k], end;
+            if (t->p[m].first) continue;
+            FT_SETTLE(m)
+            end = t->p[m].out + extra + (x->right ? FT_WIDTH(&t->p[m]) : 0);
+            if (end > target) target = end;
+        }
+        for (k = 0; k < x->count; k++) t->p[x->members[k]].out = target - (x->right ? FT_WIDTH(&t->p[x->members[k]]) : 0);
+    }
+    for (i = 0; i < t->count; i++) if (!fixed[i]) FT_SETTLE(i)
+#undef FT_SETTLE
+#undef FT_WIDTH
+}
+
+/* ---- the text ---- */
+static void ftSpaces(FcU16* o, int n) { while (n-- > 0) fcU16Unit(o, ' '); }
+/* the line breaks between two pieces, each as it is in the source (\n or \r\n); with `trim` at most FT_MAX_BLANK blank lines */
+static void ftBreaks(FcU16* o, const uint16_t* s, int from, int to, bool trim, bool fileStart) {
+    int i, n = 0;
+    for (i = from; i < to; i++) if (s[i] == '\n') {
+        if (trim && n >= FT_MAX_BLANK + (fileStart ? 0 : 1)) break;
+        if (i > 0 && s[i - 1] == '\r') fcU16Unit(o, '\r');
+        fcU16Unit(o, '\n');
+        n++;
+    }
+}
+static void ftWrite(const FtText* t, FcU16* o, bool trim) {
+    int i, k, at = 0;
+    for (i = 0; i < t->count; i++) {
+        const FtPiece* p = &t->p[i];
+        if (p->first) {
+            ftBreaks(o, t->s, at, p->start, trim, i == 0);
+            if (p->kind == FT_DIRECTIVE) {
+                for (k = p->start; k > at && t->s[k - 1] != '\n'; k--) { }
+                fcU16Put(o, t->s + k, p->start - k);
+            } else ftSpaces(o, p->out);
+        } else ftSpaces(o, p->out - (t->p[i - 1].out + t->p[i - 1].srcEnd - t->p[i - 1].src));
+        if (p->kind == FT_BLOCK_COMMENT && p->endLine > p->line) {   /* its lines move with it */
+            int from = p->start;
+            while (from < p->end) {
+                int end = from, last, width = 0;
+                while (end < p->end && t->s[end] != '\n') end++;
+                last = end;
+                if (end < p->end) while (last > from && fcIsWhiteSpace(t->s[last - 1])) last--;
+                if (from != p->start) {
+                    while (from < last && (t->s[from] == ' ' || t->s[from] == '\t')) { width += t->s[from] == '\t' ? 4 - width % 4 : 1; from++; }
+                    if (from < last) ftSpaces(o, width + p->out - p->src);
+                }
+                fcU16Put(o, t->s + from, last - from);
+                if (end < p->end) { if (end > 0 && t->s[end - 1] == '\r') fcU16Unit(o, '\r'); fcU16Unit(o, '\n'); }
+                from = end + 1;
+            }
+        } else fcU16Put(o, t->s + p->start, p->end - p->start);
+        at = p->end;
+    }
+    ftBreaks(o, t->s, at, t->n, false, false);
+}
+
+/* ---- the check: the same tokens, comments and directives, the same syntax tree ---- */
+static bool ftSameText(const uint16_t* a, int an, const uint16_t* b, int bn, bool loose) {   /* loose: without the blanks at both ends of each line */
+    int i = 0, k = 0;
+    if (!loose) return an == bn && memcmp(a, b, sizeof(uint16_t) * (size_t)an) == 0;
+    for (;;) {
+        int ie = i, ke = k, il, kl;
+        while (ie < an && a[ie] != '\n') ie++;
+        while (ke < bn && b[ke] != '\n') ke++;
+        il = ie; kl = ke;
+        while (i < il && fcIsWhiteSpace(a[i])) i++;
+        while (il > i && fcIsWhiteSpace(a[il - 1])) il--;
+        while (k < kl && fcIsWhiteSpace(b[k])) k++;
+        while (kl > k && fcIsWhiteSpace(b[kl - 1])) kl--;
+        if (il - i != kl - k || memcmp(a + i, b + k, sizeof(uint16_t) * (size_t)(il - i)) != 0) return false;
+        if (ie >= an || ke >= bn) return ie >= an && ke >= bn;
+        i = ie + 1; k = ke + 1;
+    }
+}
+static bool ftSame(const FtText* a, const FtText* b) {
+    int i;
+    if (a->count != b->count) return false;
+    for (i = 0; i < a->count; i++) {
+        const FtPiece* p = &a->p[i];
+        const FtPiece* q = &b->p[i];
+        if (p->kind != q->kind || p->type != q->type || p->first != q->first) return false;
+        if (!ftSameText(a->s + p->start, p->end - p->start, b->s + q->start, q->end - q->start, p->kind == FT_BLOCK_COMMENT)) return false;
+    }
+    return true;
+}
+/* the syntax tree of a source as text, with the first (`last`: the last) branch of every `#if`; NULL: it has an error (`*why`, `*line`) */
+static char* ftTree(const uint16_t* s, int n, bool last, char** why, int* line) {
+    FcCtx ctx;
+    char* volatile r = NULL;
+    fcCtxInit(&ctx);
+    FC_TRY(&ctx) {
+        FtLines lines = ftLinesOf(&ctx, s, n);
+        uint16_t* own = (uint16_t*)fcAlloc(&ctx, sizeof(uint16_t) * (size_t)(n + 1));
+        bool* off = (bool*)fcAlloc(&ctx, sizeof(bool) * (size_t)(lines.count + 1));
+        int depth = 0, i, k, change, dead = 0 /* the depth from which on nothing counts */;
+        FcProcessed* p = (FcProcessed*)fcAlloc(&ctx, sizeof *p);
+        FcList* program;
+        FcBuf tree = {0};
+        if (n) memcpy(own, s, sizeof(uint16_t) * (size_t)n);
+        memset(p, 0, sizeof *p);
+        p->usings = fcListNew(&ctx);
+        p->importNamespaces = fcListNew(&ctx);
+        p->name = "";
+        for (i = 0; i < lines.count; i++) {
+            FtLine* l = &lines.l[i];
+            bool blank = dead > 0;
+            if (l->directive) {
+                if (ftIsCond(l->name, &change)) {
+                    blank = true;
+                    if (change == 1) {
+                        depth++;
+                        if (!dead && last) {   /* (the last branch: dead until the next `#elif`/`#else` of this depth, unless there is none) */
+                            int d = 1;
+                            for (k = i + 1; k < lines.count && d > 0; k++) {
+                                int ch;
+                                if (!lines.l[k].directive || !ftIsCond(lines.l[k].name, &ch)) continue;
+                                d += ch;
+                                if (ch == 0 && d == 1) { dead = depth; break; }
+                            }
+                        }
+                    }
+                    else if (change == 0) {
+                        if (dead == depth) dead = last ? 0 : dead;
+                        else if (!dead && !last) dead = depth;
+                        if (last && !dead) {
+                            int d = 1;
+                            for (k = i + 1; k < lines.count && d > 0; k++) {
+                                int ch;
+                                if (!lines.l[k].directive || !ftIsCond(lines.l[k].name, &ch)) continue;
+                                d += ch;
+                                if (ch == 0 && d == 1) { dead = depth; break; }
+                            }
+                        }
+                    }
+                    else { if (dead == depth) dead = 0; depth--; }
+                } else if (!blank && fcAsciiIEq(l->name, "using")) { fcListAdd(&ctx, p->usings, (void*)fcSliceText(&ctx, fcSliceTrim(l->argument))); blank = true; }
+                else if (fcAsciiIEq(l->name, "define") || fcAsciiIEq(l->name, "undef") || fcAsciiIEq(l->name, "error") || fcAsciiIEq(l->name, "nowarn")) blank = true;
+                else for (k = 0; k < (int)(sizeof fcDirectives / sizeof fcDirectives[0]); k++) if (fcAsciiIEq(l->name, fcDirectives[k].name)) blank = true;
+            }
+            off[i] = blank;
+        }
+        for (i = 0; i < lines.count; i++) if (off[i]) for (k = lines.l[i].start; k < lines.l[i].end; k++) own[k] = ' ';
+        p->source = own; p->length = n;
+        ctx.collecting = ctx.oneFile = true;
+        program = fcParseMultiple(&ctx, &p, 1);
+        fcBufStr(&tree, "");
+        fcDumpProgram(&ctx, &tree, program);
+        r = tree.p;
+    } FC_CATCH(&ctx) {
+        if (why) { *why = ctx.err.message ? (char*)malloc(strlen(ctx.err.message) + 1) : NULL; if (*why) strcpy(*why, ctx.err.message); *line = ctx.err.line; }
+    } FC_END_TRY;
+    fcCtxFree(&ctx);
+    return r;
+}
+
+/* ---- .fxml: the indentation of the elements (2 blanks a level) and of attributes on lines of their own ---- */
+#define FT_MARKUP_INDENT 2
+static bool ftMarkupPass(const uint16_t* s, int n, FcU16* o, bool trim) {
+    int at = 0, depth = 0;
+    while (at < n) {
+        /* what is between two tags: text stays, white space with a line break becomes the line break and the indentation */
+        int from = at, end = at, i, breaks = 0;
+        bool blank = true;
+        while (end < n && s[end] != '<') { if (!fcxIsSpace(s[end])) blank = false; if (s[end] == '\n') breaks++; end++; }
+        if (end >= n) {   /* the end of the file */
+            if (blank) ftBreaks(o, s, from, end, false, false); else fcU16Put(o, s + from, end - from);
+            return true;
+        }
+        if (!blank) fcU16Put(o, s + from, end - from);
+        else if (breaks == 0 && from > 0) fcU16Put(o, s + from, end - from);
+        else {
+            bool closes = end + 1 < n && s[end + 1] == '/';
+            ftBreaks(o, s, from, end, trim, from == 0);
+            ftSpaces(o, FT_MARKUP_INDENT * (closes ? depth - 1 : depth));
+        }
+        at = end;
+        if (at + 3 < n && s[at + 1] == '!' && s[at + 2] == '-') {   /* a comment: as it is */
+            i = at + 4;
+            while (i + 2 < n && !(s[i] == '-' && s[i + 1] == '-' && s[i + 2] == '>')) i++;
+            i = i + 3 < n ? i + 3 : n;
+            fcU16Put(o, s + at, i - at);
+            at = i;
+        } else if (at + 1 < n && (s[at + 1] == '!' || s[at + 1] == '?')) {   /* CDATA, a processing instruction, a DOCTYPE */
+            bool cdata = s[at + 1] == '!' && at + 2 < n && s[at + 2] == '[';
+            i = at + 2;
+            while (i < n && !(s[i] == '>' && (!cdata || (s[i - 1] == ']' && s[i - 2] == ']')))) i++;
+            i = i < n ? i + 1 : n;
+            fcU16Put(o, s + at, i - at);
+            at = i;
+        } else {
+            bool closes = at + 1 < n && s[at + 1] == '/', self = false;
+            int column = 0, firstAttr = -1, k;
+            uint16_t quote = 0;
+            for (k = o->len; k > 0 && o->p[k - 1] != '\n'; k--) column++;
+            i = at;
+            while (i < n) {
+                uint16_t u = s[i];
+                if (quote) { if (u == quote) quote = 0; fcU16Unit(o, u); if (u == '\n') column = 0; else column++; i++; continue; }
+                if (u == '"' || u == '\'') quote = u;
+                if (u == '>') { self = i > at && s[i - 1] == '/'; fcU16Unit(o, u); i++; break; }
+                if (fcxIsSpace(u)) {
+                    int e = i;
+                    bool br = false;
+                    while (e < n && fcxIsSpace(s[e])) { if (s[e] == '\n') br = true; e++; }
+                    if (br) {
+                        bool ends = e < n && (s[e] == '>' || s[e] == '/');
+                        column = ends ? FT_MARKUP_INDENT * depth : firstAttr >= 0 ? firstAttr : FT_MARKUP_INDENT * (depth + 2);
+                        ftBreaks(o, s, i, e, true, false);
+                        ftSpaces(o, column);
+                    } else {
+                        if (firstAttr < 0 && e < n && s[e] != '>' && s[e] != '/') firstAttr = column + (e - i);
+                        fcU16Put(o, s + i, e - i);
+                        column += e - i;
+                    }
+                    if (br && firstAttr < 0) firstAttr = column;
+                    i = e;
+                    continue;
+                }
+                fcU16Unit(o, u); column++; i++;
+            }
+            if (closes) { if (--depth < 0) return false; }
+            else if (!self) depth++;
+            at = i;
+        }
+    }
+    return true;
+}
+
+/* ---- the formatter ---- */
+typedef struct FtResult { bool ok, changed; const char* why; int line; /* of the error, 0: none */ const uint16_t* text; int n; } FtResult;
+static bool ftIsMarkup(const char* path) { size_t n = strlen(path); return n > 5 && fcAsciiIEq(path + n - 5, ".fxml"); }
+static bool ftIsFire(const char* path) { size_t n = strlen(path); return n > 5 && fcAsciiIEq(path + n - 5, ".fire"); }
+static const uint16_t* ftKeep(FcCtx* c, FcU16* u) {
+    uint16_t* r = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(u->len + 1));
+    if (u->len) memcpy(r, u->p, sizeof(uint16_t) * (size_t)u->len);
+    fcU16Free(u);
+    return r;
+}
+/* one pass over a source of fire; `scanned`: the pieces of `s` */
+static void ftPass(FcCtx* c, const uint16_t* s, int n, bool trim, const uint16_t** out, int* outN) {
+    FtText t;
+    FcU16 o = {0};
+    memset(&t, 0, sizeof t);
+    t.s = s; t.n = n;
+    ftScan(c, &t);
+    ftClassify(c, &t);
+    ftIndent(c, &t);
+    ftAlign(c, &t);
+    ftWrite(&t, &o, trim);
+    *outN = o.len;
+    *out = ftKeep(c, &o);
+}
+static bool ftEqual(const uint16_t* a, int an, const uint16_t* b, int bn) { return an == bn && (an == 0 || memcmp(a, b, sizeof(uint16_t) * (size_t)an) == 0); }
+static void ftFail(FcCtx* c, FtResult* r, const char* why, int line, const uint16_t* s, int n) {
+    r->ok = r->changed = false; r->why = fcStr(c, why); r->line = line; r->text = s; r->n = n;
+}
+/* The text `s` formatted, in the arena of `c`. A text with a syntax error, or one the check finds changed in more than its white space, comes back as it is
+ * with `ok` false and the reason. */
+static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
+    FtResult r;
+    const uint16_t* at = s;
+    int atN = n, i, k;
+    const uint16_t* next;
+    int nextN;
+    memset(&r, 0, sizeof r);
+    if (n > 0 && s[0] == 0xFEFF) {   /* (a mark of the byte order stays) */
+        uint16_t* own;
+        r = ftFormat(c, s + 1, n - 1, markup);
+        own = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(r.n + 2));
+        own[0] = 0xFEFF;
+        if (r.n) memcpy(own + 1, r.text, sizeof(uint16_t) * (size_t)r.n);
+        r.text = own; r.n++;
+        return r;
+    }
+    if (markup) {
+        FcXmlError err;
+        memset(&err, 0, sizeof err);
+        c->oneFile = true;
+        if (!fcXmlParse(c, s, n, &err)) { ftFail(c, &r, err.message ? err.message : "the markup has a syntax error", err.line, s, n); return r; }
+        for (i = 0; i < FT_MAX_PASSES; i++) {
+            FcU16 o = {0};
+            bool good = ftMarkupPass(at, atN, &o, true);
+            nextN = o.len;
+            next = ftKeep(c, &o);
+            if (!good) { ftFail(c, &r, "the tags do not match", 0, s, n); return r; }
+            if (ftEqual(at, atN, next, nextN)) break;
+            at = next; atN = nextN;
+        }
+        /* only white space may differ */
+        for (i = k = 0;; i++, k++) {
+            while (i < n && fcxIsSpace(s[i])) i++;
+            while (k < atN && fcxIsSpace(at[k])) k++;
+            if (i >= n || k >= atN) break;
+            if (s[i] != at[k]) break;
+        }
+        if (i < n || k < atN || !fcXmlParse(c, at, atN, &err)) { ftFail(c, &r, "the formatter would have changed more than white space (please report it)", 0, s, n); return r; }
+    } else {
+        FtText before, after;
+        char* why = NULL;
+        int line = 0, variant;
+        char* trees[2] = { NULL, NULL };
+        bool good = true;
+        trees[0] = ftTree(s, n, false, &why, &line);
+        trees[1] = ftTree(s, n, true, NULL, NULL);
+        if (!trees[0] && !trees[1]) { ftFail(c, &r, why ? why : "a syntax error", line, s, n); free(why); return r; }
+        free(why);
+        memset(&before, 0, sizeof before);
+        memset(&after, 0, sizeof after);
+        FC_TRY(c) {
+            for (i = 0; i < FT_MAX_PASSES; i++) {
+                ftPass(c, at, atN, false, &next, &nextN);
+                if (ftEqual(at, atN, next, nextN)) break;
+                at = next; atN = nextN;
+            }
+            before.s = s; before.n = n;
+            after.s = at; after.n = atN;
+            ftScan(c, &before);
+            ftScan(c, &after);
+            good = ftSame(&before, &after);
+        } FC_CATCH(c) {
+            ftFail(c, &r, c->err.message ? c->err.message : "a syntax error", c->err.line, s, n);
+            free(trees[0]); free(trees[1]);
+            return r;
+        } FC_END_TRY;
+        for (variant = 0; variant < 2; variant++) if (trees[variant]) {
+            char* own = ftTree(at, atN, variant == 1, NULL, NULL);
+            if (!own || strcmp(own, trees[variant]) != 0) good = false;
+            free(own); free(trees[variant]);
+        }
+        if (!good) { ftFail(c, &r, "the formatter would have changed more than white space (please report it)", 0, s, n); return r; }
+        ftPass(c, at, atN, true, &next, &nextN);
+        at = next; atN = nextN;
+    }
+    r.ok = true;
+    r.text = at; r.n = atN;
+    r.changed = !ftEqual(s, n, at, atN);
+    return r;
+}
+
+/* The changes from `s` to the formatted text, each a run of white space ({"offset","removed","text"}, the offsets in `s`, in their order), those between
+ * `from` and `to`: both texts have the same characters but for white space. */
+static void ftEdits(FcBuf* b, const uint16_t* s, int n, const FtResult* r, int from, int to, void (*text)(FcBuf*, const uint16_t*, int)) {
+    int i = 0, k = 0;
+    bool first = true;
+    while (i < n || k < r->n) {
+        int is = i, ks = k, head = 0, tail = 0;
+        while (i < n && fcIsWhiteSpace(s[i])) i++;
+        while (k < r->n && fcIsWhiteSpace(r->text[k])) k++;
+        if (!ftEqual(s + is, i - is, r->text + ks, k - ks)) {
+            int a = i - is, z = k - ks;
+            while (head < a && head < z && s[is + head] == r->text[ks + head]) head++;
+            while (tail < a - head && tail < z - head && s[i - 1 - tail] == r->text[k - 1 - tail]) tail++;
+            if (is + head >= from && i - tail <= to) {
+                fcBufFmt(b, "%s{\"offset\":%d,\"removed\":%d,\"text\":", first ? "" : ",", is + head, a - head - tail);
+                text(b, r->text + ks + head, z - head - tail);
+                fcBufChar(b, '}');
+                first = false;
+            }
+        }
+        while (i < n && k < r->n && !fcIsWhiteSpace(s[i]) && !fcIsWhiteSpace(r->text[k])) { i++; k++; }
+        if (i == is && k == ks) break;   /* (cannot happen: the texts differ in white space alone) */
+    }
+}
+
+/* ---- `forge format <file.fire|file.fxml|project.fireproj|solution.firesln>... [--check]` ---- */
+static void ftProjectFiles(FcCtx* c, const char* file, FcList* into) {
+    PjWorkspace* ws;
+    int i, k, w;
+    const char* full = fcFullPath(c, ".", file);
+    pjPlanNoGenerate = true;   /* (the names of the files are enough: no generator runs) */
+    ws = pjWorkspaceOpen(c, file);
+    pjPlanNoGenerate = false;
+    for (i = 0; i < ws->members->count; i++) {
+        const PjLoaded* p = (const PjLoaded*)ws->members->items[i];
+        if (ws->solution ? !p->inSolution : !streq0(fcFullPath(c, ".", p->project->filePath), full)) continue;
+        for (w = 0; w < 2; w++) {
+            const FcList* files = w ? p->testFiles : p->files;
+            for (k = 0; files && k < files->count; k++) {
+                const char* f = (const char*)files->items[k];
+                if ((ftIsFire(f) || ftIsMarkup(f)) && !fcListHasStr(into, f)) fcListAdd(c, into, (void*)f);
+            }
+        }
+    }
+}
+/* one file: 0 as it should be, 1 changed (or, with `check`, would be), 2 left as it is */
+static int ftFormatFile(const char* path, bool check) {
+    FcCtx ctx;
+    FcU16 text = {0};
+    size_t n = 0;
+    uint8_t* bytes = fbReadFile(path, &n);
+    int result = 0;
+    if (!bytes) { fprintf(stderr, "%s: not formatted: the file cannot be read\n", path); return 2; }
+    fcCtxInit(&ctx);
+    fcDecodeText(bytes, n, &text);
+    {
+        bool bom = n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        FcBuf same = {0};
+        fcBufStr(&same, "");
+        if (bom) fcBufPut(&same, "\xEF\xBB\xBF", 3);
+        fcOut8(&same, fc8FromU16(&ctx, text.p, text.len));
+        if (same.len != n || memcmp(same.p, bytes, n) != 0) { fprintf(stderr, "%s: not formatted: the file is not UTF-8\n", path); result = 2; }
+        else {
+            FtResult r = ftFormat(&ctx, text.p, text.len, ftIsMarkup(path));
+            if (!r.ok) {
+                FcBuf m = {0};
+                fcBufStr(&m, path);
+                if (r.line > 0) fcBufFmt(&m, "(%d)", r.line);
+                fcBufStr(&m, ": not formatted: ");
+                fcOut8(&m, r.why);
+                fprintf(stderr, "%s\n", m.p);
+                fcBufFree(&m);
+                result = 2;
+            } else if (r.changed) {
+                result = 1;
+                if (!check) {
+                    FILE* f;
+                    FcBuf o = {0};
+                    fcBufStr(&o, "");
+                    if (bom) fcBufPut(&o, "\xEF\xBB\xBF", 3);
+                    fcOut8(&o, fc8FromU16(&ctx, r.text, r.n));
+                    f = fopen(path, "wb");
+                    if (!f) { fprintf(stderr, "%s: not formatted: the file cannot be written\n", path); result = 2; }
+                    else {
+                        bool good = fwrite(o.p, 1, o.len, f) == o.len;
+                        if (fclose(f) != 0) good = false;
+                        if (!good) { fprintf(stderr, "%s: the file cannot be written\n", path); result = 2; }
+                    }
+                    fcBufFree(&o);
+                }
+                if (result == 1) printf("%s %s\n", check ? "would format" : "formatted", path);
+            }
+        }
+        fcBufFree(&same);
+    }
+    fcU16Free(&text);
+    free(bytes);
+    fcCtxFree(&ctx);
+    return result;
+}
+/* exit code: 0 done, 1 a file was left as it is (with --check also: a file is not formatted), 2 a wrong command line */
+static int ftFormatMain(int argc, char** argv) {
+    FcCtx ctx;
+    FcCtx* c = &ctx;
+    FcList* files;
+    bool check = false;
+    int i, changed = 0, failed = 0;
+    volatile int result = 0;
+    fcCtxInit(c);
+    files = fcListNew(c);
+    for (i = 2; i < argc && result == 0; i++) {
+        const char* a = argv[i];
+        if (streq0(a, "--check")) check = true;
+        else if (a[0] == '-') { fprintf(stderr, "Unknown option '%s'.\n", a); result = 2; }
+        else if (ftIsFire(a) || ftIsMarkup(a)) { if (!fcListHasStr(files, a)) fcListAdd(c, files, (void*)fcStr(c, a)); }
+        else if (pjIsProjectFile(a)) {
+            FC_TRY(c) { ftProjectFiles(c, a, files); }
+            FC_CATCH(c) {
+                if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+                fprintf(stderr, "%s\n", c->err.message);
+                result = 2;
+            } FC_END_TRY;
+        }
+        else { fprintf(stderr, "%s: format takes .fire and .fxml files, projects (.fireproj) and solutions (.firesln).\n", a); result = 2; }
+    }
+    if (result == 0 && files->count == 0) {
+        if (argc < 3 || (argc == 3 && check)) { fprintf(stderr, "Usage: forge format <file.fire|file.fxml|project.fireproj|solution.firesln>... [--check]\n"); result = 2; }
+    }
+    if (result == 0) {
+        for (i = 0; i < files->count; i++) { int r = ftFormatFile((const char*)files->items[i], check); if (r == 1) changed++; else if (r == 2) failed++; }
+        printf("%d file%s, %d %s%s\n", files->count, files->count == 1 ? "" : "s", changed, check ? "not formatted" : "formatted", failed ? fcFmt(c, ", %d left as %s", failed, failed == 1 ? "it is" : "they are") : "");
+        if (failed || (check && changed)) result = 1;
+    }
+    fcCtxFree(c);
+    return result;
+}
+/* ---- (native/forge/format.c ends: native/forge/forge.c) ---- */
 
 /* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
  * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
@@ -102549,7 +104081,16 @@ typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMIT
 typedef struct SvIndex SvIndex;
 typedef struct SvLang SvLang;
 
-typedef struct SvParam { const char* name; const char* type; } SvParam;
+typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ } SvParam;
+/* a type as it is written: `Dictionary<string, List<defined int[]>>`, `undefined lambda<ref int>` - a blank only between two words and behind a comma */
+static void svTypeToken(FcBuf* b, const FcToken* t) {
+    char last = b->len > 0 ? b->p[b->len - 1] : 0;
+    const char* s = t->lexeme;
+    bool word = (s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= '0' && s[0] <= '9') || s[0] == '_' || (unsigned char)s[0] >= 0x80;
+    if (t->type == TT_Comma) { fcBufStr(b, ", "); return; }
+    if (last && word && last != '<' && last != '[' && last != '(' && last != '.' && last != ' ') fcBufChar(b, ' ');
+    fcBufStr(b, s);
+}
 
 typedef struct SvMember {
     const char* name;
@@ -103110,7 +104651,7 @@ static const char* svFormatSignature(FcCtx* c, FcList* parms) {
     for (i = 0; i < parms->count; i++) {
         SvParam* p = (SvParam*)parms->items[i];
         if (i) fcBufStr(&b, ", ");
-        if (p->type) { fcBufStr(&b, p->type); fcBufChar(&b, ' '); }
+        if (p->text || p->type) { fcBufStr(&b, p->text ? p->text : p->type); fcBufChar(&b, ' '); }
         fcBufStr(&b, p->name);
     }
     return fcBufDone(c, &b);
@@ -103380,12 +104921,7 @@ static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
     if (lambdaAt >= 0 && lambdaAt < nameIdx) {
         FcBuf b = {0};
         fcBufStr(&b, "");
-        for (k = 0; k < nameIdx; k++) {
-            const FcToken* tk = toks[k];
-            if (tk->type == TT_Lt || tk->type == TT_Gt) fcBufStr(&b, tk->lexeme);
-            else if (tk->type == TT_Comma) fcBufStr(&b, ", ");
-            else { if (b.len > 0 && b.p[b.len - 1] != '<' && b.p[b.len - 1] != ' ') fcBufChar(&b, ' '); fcBufStr(&b, tk->lexeme); }
-        }
+        for (k = 0; k < nameIdx; k++) svTypeToken(&b, toks[k]);
         p->type = fcBufDone(x->c, &b);
         fcListAdd(x->c, out, p);
         return;
@@ -103401,6 +104937,13 @@ static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
         while (t2 >= 2 && toks[t2 - 1]->type == TT_Dot && toks[t2 - 2]->type == TT_Identifier) { type = fcFmt(x->c, "%s.%s", toks[t2 - 2]->lexeme, type); t2 -= 2; }
     }
     p->type = type;
+    if (nameIdx > 0 && toks[nameIdx - 1]->type != TT_Star && (type == NULL || (strcmp(toks[0]->lexeme, "ref") == 0 && nameIdx > 1))) {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        for (k = 0; k < nameIdx; k++) svTypeToken(&b, toks[k]);
+        p->text = fcBufDone(x->c, &b);
+    }
+    if (type && nameIdx == 1 && strcmp(type, "ref") == 0) p->type = NULL, p->text = "ref";   /* (`ref x`: no type) */
     fcListAdd(x->c, out, p);
 }
 
@@ -104177,7 +105720,8 @@ static bool svTryParseChainBackward(SvIndex* x, int endIdx, FcList** segsOut, in
             isNew = k > 0 && SVTY(x, k - 1) == TT_New;
             seg = svSeg(t, isNew ? SG_NEW : SG_CALL, SVT(x, k)->lexeme);
             segStart = isNew ? k - 1 : k;
-        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base) {
+        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base
+                   || ((tk->type == TT_KwInt || tk->type == TT_KwFloat) && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot)) {   /* (`int.Parse`) */
             bool isNew = tk->type == TT_Identifier && j > 0 && SVTY(x, j - 1) == TT_New && !(j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot);
             seg = svSeg(t, isNew ? SG_NEW : SG_NAME, tk->lexeme);
             segStart = isNew ? j - 1 : j;
@@ -104337,6 +105881,8 @@ static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int dept
     int start;
     if (depth > SV_MAX_DEPTH || startIdx < 0 || startIdx > endIdx || endIdx >= x->ntok) return svUnknown;
     if (startIdx < endIdx && (SVTY(x, startIdx) == TT_Flat || SVTY(x, startIdx) == TT_Copy || SVTY(x, startIdx) == TT_Take)) return svEvalExprRangeCore(x, startIdx + 1, endIdx, depth + 1);
+    /* (`try delete x`, `try take x`: whether it went) */
+    if (startIdx + 1 < endIdx && SVTY(x, startIdx) == TT_Try && (svLex(x, startIdx + 1, "delete") || SVTY(x, startIdx + 1) == TT_Take)) return svT(TK_PRIMITIVE, "bool");
     if (startIdx == endIdx)
         switch (SVTY(x, startIdx)) {
             case TT_StringLiteral: case TT_InterpolatedStringLiteral: return svT(TK_PRIMITIVE, "string");
@@ -104751,6 +106297,8 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     if ((k = svDictKey(&x->classes, name)) != NULL) return svT(TK_STATIC, k);
     if ((k = svDictKey(&x->enumMembers, name)) != NULL) return svT(TK_ENUM, k);
     if ((k = svDictKey(&x->namespaces, name)) != NULL) return svT(TK_NAMESPACE, k);
+    /* (`int.Parse`: the static methods of the number types are those of the prelude's class __int, SPEC 8.12) */
+    if ((strcmp(name, "int") == 0 || strcmp(name, "float") == 0 || strcmp(name, "word") == 0) && (k = svDictKey(&x->classes, fcFmt(x->lang->tmp, "__%s", name))) != NULL) return svT(TK_STATIC, k);
     return svUnknown;
 }
 /* ---- (native/forge/serve_types.c ends: native/forge/serve.c) ---- */
@@ -104791,17 +106339,18 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`). */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try`. */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
     bool r;
     size_t i;
     while (p >= 0 && svIsSpaceTab(s[p])) p--;
+    if (streq0(kw, "delete") && (p < 0 || s[p] == '\n' || s[p] == '\r' || s[p] == '{' || s[p] == '}' || s[p] == ';' || s[p] == ')')) return true;
     if (p < 0 || s[p] == '\n' || s[p] == '\r') return false;
     if (streq0(kw, "where")) return s[p] == '>' || s[p] == ')';
     if (!svIsWord(s[p])) return streq0(kw, "is") && (s[p] == ')' || s[p] == ']' || s[p] == '"' || s[p] == '\'');
@@ -104817,6 +106366,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
             if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
+    else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;
@@ -105324,7 +106874,13 @@ typedef struct SvLib {
     SvFile* files;
     int nfiles;
     const char* projectFile;   /* its .fireproj (its C++ natives), NULL: not known */
+    FcList* noWarn;       /* settings.noWarn of the library, NULL: none */
 } SvLib;
+
+/* what an analysis read or looked for on the disk (the prelude, the packages, the project files, `#include`d files, resources) and how it was right before:
+ * its result is remembered while that did not change */
+typedef struct SvSeen { char** paths; int64_t* stamps; int n, cap; } SvSeen;
+static int64_t svSeenStamp(const char* path);
 
 typedef struct SvAnalysisIn {
     const uint16_t* text;     /* the document */
@@ -105341,6 +106897,8 @@ typedef struct SvAnalysisIn {
     const char* projectFile;  /* the project's .fireproj (its C++ natives), NULL: not known */
     char** defines;           /* the symbols of the project's settings (`#if`), as a build has them */
     int ndefines;
+    FcList* noWarn;           /* settings.noWarn of the project, NULL: none */
+    SvSeen* seen;             /* gets what the analysis read (NULL: not asked for) */
 } SvAnalysisIn;
 
 typedef struct SvAnalyzer {
@@ -105661,6 +107219,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                 if (!fcSetAdd(&done, svLowerAscii(c, lib->import))) continue;
                 more = true;
                 files = fcListNew(c);
+                c->noWarnNow = lib->noWarn;
                 for (f = 0; f < lib->nfiles; f++) {
                     FcProcessed* lp = svPreprocessText(c, lib->files[f].text, lib->files[f].len, svFolderOf(c, lib->files[f].path));
                     lp->name = fcFmt(c, "%s/%s", lib->name, fcBaseName(lib->files[f].path));
@@ -105669,6 +107228,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                     fcListAdd(c, files, lp);
                     fcListAdd(c, files, (void*)lib->files[f].path);
                 }
+                c->noWarnNow = NULL;
                 fcDictPut(&filesOf, svLowerAscii(c, lib->import), files);
             }
         }
@@ -105734,6 +107294,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         svAnalyzerStart(&A, extraImports, hasOthers);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        c->noWarnNow = in->noWarn;
         if (hasOthers)
             for (i = 0; i < in->nothers; i++) {
                 const SvFile* f = &in->others[i];
@@ -105755,6 +107316,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         L->ownSource = false;
         fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
+        c->noWarnNow = NULL;
         svAnalyzerLibraries(&A, processed, libraryPaths);
         documentSource = processed->count - 1;
         c->directiveHook = NULL;
@@ -105839,6 +107401,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         svAnalyzerStart(&A, extraImports, true);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        c->noWarnNow = in->noWarn;
         for (i = 0; i < in->nothers; i++) {
             const SvFile* f = &in->others[i];
             FcProcessed* o;
@@ -105851,6 +107414,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
             fcListAdd(c, processed, o);
             fcListAdd(c, own, o);
         }
+        c->noWarnNow = NULL;
         svAnalyzerLibraries(&A, processed, libraryPaths);
         c->directiveHook = NULL;
         fileOfSource = (int*)fcAlloc(c, sizeof(int) * (size_t)(processed->count + 1));
@@ -105999,12 +107563,51 @@ static FcDiagnostic* svCopyDiag(FcCtx* out, const FcDiagnostic* d) {
     return r;
 }
 
+/* FcCtx.fileSeen: the path with its stamp now */
+typedef struct SvSeenFile { const char* path; int64_t stamp; } SvSeenFile;
+static void svFileSeen(FcCtx* c, const char* path) {
+    SvSeenFile* f = (SvSeenFile*)fcAlloc(c, sizeof *f);
+    f->path = fcStr(c, path);
+    f->stamp = svSeenStamp(path);
+    fcListAdd(c, c->filesSeen, f);
+}
+static void svSeenAdd(SvSeen* seen, const FcList* files) {
+    int i;
+    for (i = 0; i < files->count; i++) {
+        const SvSeenFile* f = (const SvSeenFile*)files->items[i];
+        size_t n = strlen(f->path) + 1;
+        if (seen->n == seen->cap) {
+            seen->cap = seen->cap ? seen->cap * 2 : 64;
+            seen->paths = (char**)realloc(seen->paths, sizeof(char*) * (size_t)seen->cap);
+            seen->stamps = (int64_t*)realloc(seen->stamps, sizeof(int64_t) * (size_t)seen->cap);
+            if (!seen->paths || !seen->stamps) fbOutOfMemory();
+        }
+        if (!(seen->paths[seen->n] = (char*)malloc(n))) fbOutOfMemory();
+        memcpy(seen->paths[seen->n], f->path, n);
+        seen->stamps[seen->n++] = f->stamp;
+    }
+}
+static void svSeenFree(SvSeen* seen) {
+    int i;
+    for (i = 0; i < seen->n; i++) free(seen->paths[i]);
+    free(seen->paths); free(seen->stamps);
+    memset(seen, 0, sizeof *seen);
+}
+static bool svSeenSame(const SvSeen* seen) {
+    int i;
+    for (i = 0; i < seen->n; i++) if (svSeenStamp(seen->paths[i]) != seen->stamps[i]) return false;
+    return true;
+}
+
 /* one Analyze in a context of its own (the parser keeps state on the context); NULL: another file of the project cannot be read */
 static FcList* svAnalyzeOnce(FcCtx* out, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
     FcCtx* w = svNewCtx();
-    FcList* found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
+    FcList* found;
     FcList* r = NULL;
     int i;
+    if (in->seen) { w->filesSeen = fcListNew(w); w->fileSeen = svFileSeen; }
+    found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
+    if (in->seen) svSeenAdd(in->seen, w->filesSeen);
     if (found) {
         r = fcListNew(out);
         for (i = 0; i < found->count; i++) fcListAdd(out, r, svCopyDiag(out, (const FcDiagnostic*)found->items[i]));
@@ -106106,11 +107709,15 @@ static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = 
 /* ---- documents and projects ---- */
 typedef struct SvPFile { char* path; SvText* text; bool generated; /* a generator's source whose `text` is the script made of it already (the plan of `checkProject`) */
     bool fromDisk; int64_t stamp; /* the text was read from the file (no `text` in the list): it follows the file (svRefreshProjects), `stamp` its time and size then */ } SvPFile;
-typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
+typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; char** noWarn; int nnoWarn; /* (settings.noWarn of the library) */ } SvPLib;
 typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */
-    char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */ } SvProject;
+    char** defines; int ndefines; /* the symbols of its settings (`defines`; `windowclass_instance`): what `#if` sees, as in a build */
+    char** noWarn; int nnoWarn; /* the warnings that are not reported for its files (settings.noWarn) */ } SvProject;
 
 #define SV_REMEMBERED 4
+
+/* an analysis that was made: of what (`key`: the texts, the project - svTakeJobIn), its `items` JSON, what it read from the disk */
+typedef struct SvRemembered { uint64_t key; char* items; SvSeen seen; } SvRemembered;
 
 typedef struct SvDoc {
     char* path;
@@ -106131,8 +107738,7 @@ typedef struct SvDoc {
     int64_t deliveredSeq;   /* the request whose result was sent last */
     int64_t due;
     int64_t touched;
-    uint64_t rememberedKey[SV_REMEMBERED];
-    char* rememberedItems[SV_REMEMBERED];   /* the `items` JSON of the last analyses (newest first): a tab again, an undo back to a checked text */
+    SvRemembered remembered[SV_REMEMBERED];   /* the last analyses (newest first): a tab again, an undo back to a checked text */
 } SvDoc;
 
 typedef struct SvMsg { struct SvMsg* next; char* line; int64_t id; bool cancelled; bool eof; } SvMsg;
@@ -106159,6 +107765,8 @@ typedef struct SvServer {
     SvCond checkDone;    /* `shutdown` waits on it for the checks still to answer */
     struct SvCheck* cHead; struct SvCheck* cTail; struct SvCheck* cRunning;
     int checksBusy;      /* queued or running */
+    struct SvAsk* aHead; struct SvAsk* aTail;   /* `diagnose`: for the analysis thread */
+    int asksBusy;        /* queued or running */
     bool forgetW, forgetC;   /* `invalidate`: the imports each thread forgets before its next analysis */
     int64_t refreshed;   /* when the files of the projects were last compared with the disk (svRefreshProjects) */
     struct SvGen* gens;  /* the scripts made of the generators' sources of the projects (svJobGenerate; under the lock) */
@@ -106324,6 +107932,13 @@ static int64_t svFileStamp(const char* path) {
     return pjMtimeTicks(&st) * 31 + (int64_t)st.st_size;
 }
 
+/* (serve_diag.c SvSeen) the time and size of a file or a folder (-1: there is none) */
+static int64_t svSeenStamp(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return pjMtimeTicks(&st) * 31 + (int64_t)st.st_size;
+}
+
 /* ---- the analysis thread ---- */
 static void svFileList(FcCtx* c, FcJson* arr, SvPFile** out, int* n) {
     int i;
@@ -106376,6 +107991,7 @@ typedef struct SvJob {
     char** libPaths;
     char** packages; int npackages;   /* (the markup of the project is bound against their classes) */
     char** defines; int ndefines;
+    FcList* noWarn;              /* (in the job's context) */
     bool generated;              /* svJobGenerate ran */
     SvProject* project;          /* (only the scalar settings are read) */
     bool strict; char* ownImport; char* projectFile;
@@ -106384,7 +108000,43 @@ typedef struct SvJob {
     SvText** libTexts; int nlibTexts;
     FcCtx* c;
     uint64_t key;
+    SvSeen seen;                 /* what the analysis read (svRunJob) */
 } SvJob;
+
+/* the codes of settings.noWarn in a context (NULL: none); `key`: they are part of what an analysis is remembered by */
+static FcList* svCodeList(FcCtx* c, char** codes, int n, uint64_t* key) {
+    FcList* r = NULL;
+    int i;
+    for (i = 0; i < n; i++) {
+        const char* p;
+        if (!r) r = fcListNew(c);
+        fcListAdd(c, r, (void*)fcStr(c, codes[i]));
+        if (key) { for (p = codes[i]; *p; p++) *key = (*key * 1099511628211ULL) ^ (uint64_t)(unsigned char)*p; *key = (*key * 1099511628211ULL) ^ 0x5F; }
+    }
+    return r;
+}
+static char** svDupList(const FcList* l, int* n) {
+    char** r;
+    int i;
+    *n = 0;
+    r = (char**)calloc((size_t)(l ? l->count : 0) + 1, sizeof(char*));
+    if (!r) fbOutOfMemory();
+    for (i = 0; l && i < l->count; i++) if (l->items[i]) r[(*n)++] = svDup((const char*)l->items[i]);
+    return r;
+}
+static char** svDupStrs(char** from, int n) {
+    char** r = (char**)calloc((size_t)n + 1, sizeof(char*));
+    int i;
+    if (!r) fbOutOfMemory();
+    for (i = 0; i < n; i++) r[i] = svDup(from[i]);
+    return r;
+}
+/* a text into a key (NULL is another one than "") */
+static uint64_t svKeyText(uint64_t key, const char* s) {
+    if (!s) return key * 1099511628211ULL ^ 0x9E37;
+    for (; *s; s++) key = (key ^ (uint8_t)*s) * 1099511628211ULL;
+    return (key ^ 0x1F) * 1099511628211ULL;
+}
 
 /* the snapshot of an analysis, under the lock; `p`: its project, `snap`: the open documents (NULL: as they are now) */
 static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot* snap) {
@@ -106398,6 +108050,7 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
     j->path = svDup(d->path);
     j->base = svDup(d->base);
     j->text = svTextRef(d->text);
+    key = svKeyText(svKeyText(key, d->path), d->base);
     if (p) {
         j->strict = p->strict;
         j->ownImport = svDup(p->ownImport);
@@ -106406,9 +108059,10 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
         j->otherPaths = (char**)calloc((size_t)p->nfiles + 1, sizeof(char*));
         j->otherScript = (bool*)calloc((size_t)p->nfiles + 1, sizeof(bool));
         j->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
-        for (i = 0; i < p->npackages; i++) j->packages[j->npackages++] = svDup(p->packages[i]);
+        for (i = 0; i < p->npackages; i++) { j->packages[j->npackages++] = svDup(p->packages[i]); key = svKeyText(key, p->packages[i]); }
         j->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
-        for (i = 0; i < p->ndefines; i++) { j->defines[j->ndefines++] = svDup(p->defines[i]); key = (key * 1099511628211ULL) ^ svHash((const uint16_t*)p->defines[i], (int)(strlen(p->defines[i]) / 2)) ^ (uint64_t)strlen(p->defines[i]); }
+        for (i = 0; i < p->ndefines; i++) { j->defines[j->ndefines++] = svDup(p->defines[i]); key = svKeyText(key, p->defines[i]); }
+        j->noWarn = svCodeList(j->c, p->noWarn, p->nnoWarn, &key);
         for (i = 0; i < p->nfiles; i++) {
             SvText* t;
             if (svSamePath(p->files[i].path, d->path)) continue;
@@ -106417,7 +108071,7 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
             j->others[j->nothers] = svTextRef(t);
             j->otherPaths[j->nothers] = svDup(p->files[i].path);
             j->nothers++;
-            key = (key * 1099511628211ULL) ^ t->hash ^ svHash((const uint16_t*)p->files[i].path, (int)(strlen(p->files[i].path) / 2));
+            key = svKeyText((key * 1099511628211ULL) ^ t->hash, p->files[i].path) + (j->otherScript[j->nothers - 1] ? 1 : 0);
         }
         j->nlibs = p->nlibs;
         j->libs = (SvLib*)fcAlloc(j->c, sizeof(SvLib) * (size_t)(p->nlibs + 1));
@@ -106429,13 +108083,15 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
             SvPLib* pl = &p->libs[i];
             SvLib* l = &j->libs[i];
             l->names = fcListNew(j->c);
-            for (k = 0; k < pl->nnames; k++) fcListAdd(j->c, l->names, (void*)fcStr(j->c, pl->names[k]));
+            for (k = 0; k < pl->nnames; k++) { fcListAdd(j->c, l->names, (void*)fcStr(j->c, pl->names[k])); key = svKeyText(key, pl->names[k]); }
             l->import = fcStr(j->c, pl->import);
             l->name = fcStr(j->c, pl->name);
             l->ns = fcStr(j->c, pl->ns);
             l->requires = fcListNew(j->c);
-            for (k = 0; k < pl->nrequires; k++) fcListAdd(j->c, l->requires, (void*)fcStr(j->c, pl->requires[k]));
+            for (k = 0; k < pl->nrequires; k++) { fcListAdd(j->c, l->requires, (void*)fcStr(j->c, pl->requires[k])); key = svKeyText(key, pl->requires[k]); }
             l->projectFile = fcStr(j->c, pl->projectFile);
+            key = svKeyText(svKeyText(svKeyText(svKeyText(key, pl->import), pl->name), pl->ns), pl->projectFile);
+            l->noWarn = svCodeList(j->c, pl->noWarn, pl->nnoWarn, &key);
             l->nfiles = pl->nfiles;
             l->files = (SvFile*)fcAlloc(j->c, sizeof(SvFile) * (size_t)(pl->nfiles + 1));
             for (k = 0; k < pl->nfiles; k++) {
@@ -106446,11 +108102,11 @@ static SvJob* svTakeJobIn(SvServer* S, SvDoc* d, SvProject* p, const SvSnapshot*
                 l->files[k].path = fcStr(j->c, pl->files[k].path);
                 l->files[k].text = t->p;
                 l->files[k].len = t->len;
-                key = (key * 1099511628211ULL) ^ t->hash;
+                key = svKeyText((key * 1099511628211ULL) ^ t->hash, pl->files[k].path) + (j->libScript[j->nlibTexts - 1] ? 1 : 0);
             }
         }
-        key ^= (uint64_t)p->stamp * 0xC2B2AE3D27D4EB4FULL;
-        key ^= p->strict ? 0x5555 : 0;
+        key = svKeyText(svKeyText(key, p->ownImport), p->projectFile);
+        key = key * 1099511628211ULL ^ (p->strict ? 0x5555 : 0xAAAA);
     }
     j->key = key;
     return j;
@@ -106467,6 +108123,7 @@ static void svFreeJob(SvJob* j) {
     free(j->others); free(j->otherPaths); free(j->libTexts); free(j->otherScript); free(j->libScript); free(j->libPaths); free(j->packages);
     free(j->path); free(j->base); free(j->ownImport); free(j->projectFile);
     svFreeCtx(j->c);
+    svSeenFree(&j->seen);
     free(j);
 }
 
@@ -106505,6 +108162,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.len = j->text->len;
     in.base = j->base;
     in.path = j->path;
+    in.noWarn = j->noWarn;
     in.defines = j->defines;
     in.ndefines = j->ndefines;
     in.others = others;
@@ -106515,6 +108173,7 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
     in.strict = j->strict;
     in.ownImport = j->ownImport;
     in.projectFile = j->projectFile;
+    in.seen = &j->seen;
     saved = lang->tmp;   /* (the main thread's of the request, kept) */
     lang->tmp = svNewCtx();
     diags = svAnalyzeInProject(j->c, lang, S->preludePath, S->storeRoot, &in);
@@ -106531,31 +108190,70 @@ static char* svRunJob(SvServer* S, SvLang* lang, SvJob* j) {
 #define svGiveBack() ((void)0)
 #endif
 
+/* The `items` of an analysis of these texts that was made already (NULL: none): the same key, and what it read from the disk is as it was (under the lock). */
+static char* svRecall(SvServer* S, SvDoc* d, const SvJob* j) {
+    int i;
+    for (i = 0; d && i < SV_REMEMBERED; i++)
+        if (d->remembered[i].items && d->remembered[i].key == j->key && svSeenSame(&d->remembered[i].seen)) { S->remembered++; return svDup(d->remembered[i].items); }
+    return NULL;
+}
+static void svRememberedFree(SvRemembered* r) { free(r->items); r->items = NULL; svSeenFree(&r->seen); }
+/* (under the lock) the analysis of `j` is the newest one of `d`; it takes what `j` has seen */
+static void svRemember(SvDoc* d, SvJob* j, const char* items) {
+    int k;
+    svRememberedFree(&d->remembered[SV_REMEMBERED - 1]);
+    for (k = SV_REMEMBERED - 1; k > 0; k--) d->remembered[k] = d->remembered[k - 1];
+    d->remembered[0].key = j->key;
+    d->remembered[0].items = svDup(items);
+    d->remembered[0].seen = j->seen;
+    memset(&j->seen, 0, sizeof j->seen);
+}
+
+/* `diagnose` of texts that no remembered analysis has: the snapshot of the request, for the analysis thread */
+typedef struct SvAsk { struct SvAsk* next; int64_t id; SvJob* job; bool cancelled; } SvAsk;
+static void svReplyDiagnose(SvServer* S, int64_t id, int version, const char* items) {
+    FcBuf b = {0};
+    fcBufFmt(&b, "{\"version\":%d,\"items\":%s}", version, items);
+    svReply(S, id, b.p);
+    fcBufFree(&b);
+}
+
 SV_THREAD_FN(svAnalysisThread) {
     SvServer* S = (SvServer*)arg;
     svLock(&S->mu);
     while (!S->stopping) {
         int64_t now = svNowMs(), wait = -1;
         SvDoc* best = NULL;
+        SvAsk* ask = S->aHead;
         int i;
-        for (i = 0; i < S->ndocs; i++) {
+        for (i = 0; i < S->ndocs && !ask; i++) {
             SvDoc* d = S->docs[i];
             if (!d->pending || d->fxml) continue;
             if (d->due <= now) { if (!best || d->touched > best->touched) best = d; }
             else if (wait < 0 || d->due - now < wait) wait = d->due - now;
         }
-        if (!best) { svCondWait(&S->workCond, &S->mu, (long)wait); continue; }
+        if (!best && !ask) { svCondWait(&S->workCond, &S->mu, (long)wait); continue; }
         if (S->forgetW) { S->forgetW = false; svForgetImports(&S->wlang); }
         {
-            SvJob* j = svTakeJob(S, best);
+            SvJob* j;
+            SvDoc* d;
             int64_t started = svNowMs();
             char* items;
             bool fromMemory;
-            best->pending = false;
-            fromMemory = false;
-            items = NULL;
-            for (i = 0; i < SV_REMEMBERED && !fromMemory; i++) {
-                if (best->rememberedItems[i] && best->rememberedKey[i] == j->key) { items = svDup(best->rememberedItems[i]); fromMemory = true; S->remembered++; }
+            if (ask) {   /* (a request first: somebody waits for it) */
+                S->aHead = ask->next;
+                if (!S->aHead) S->aTail = NULL;
+                j = ask->job;
+                d = svFindDoc(S, j->path);
+            } else {
+                j = svTakeJob(S, best);
+                d = best;
+                best->pending = false;
+            }
+            if (ask && ask->cancelled) { items = NULL; fromMemory = true; }
+            else {
+                items = svRecall(S, d, j);
+                fromMemory = items != NULL;
             }
             if (!fromMemory) {
                 svUnlock(&S->mu);
@@ -106563,26 +108261,27 @@ SV_THREAD_FN(svAnalysisThread) {
                 svLock(&S->mu);
                 S->analyses++;
             }
-            /* the document may be closed meanwhile; a result older than the one sent is dropped */
-            for (i = 0; i < S->ndocs; i++) if (S->docs[i] == j->doc) break;
-            if (i < S->ndocs) {
-                SvDoc* d = j->doc;
-                if (!fromMemory) {
-                    int k;
-                    free(d->rememberedItems[SV_REMEMBERED - 1]);
-                    for (k = SV_REMEMBERED - 1; k > 0; k--) { d->rememberedItems[k] = d->rememberedItems[k - 1]; d->rememberedKey[k] = d->rememberedKey[k - 1]; }
-                    d->rememberedItems[0] = svDup(items);
-                    d->rememberedKey[0] = j->key;
-                }
-                if (j->seq > d->deliveredSeq) {
-                    FcBuf b = {0};
-                    d->deliveredSeq = j->seq;
-                    fcBufStr(&b, "{\"method\":\"diagnostics\",\"params\":{\"path\":");
-                    svJsonEsc(&b, d->path);
-                    fcBufFmt(&b, ",\"version\":%d,\"stale\":%s,\"ms\":%d,\"items\":%s}}", j->version, j->seq < d->seq ? "true" : "false", (int)(svNowMs() - started), items);
-                    svSend(S, &b);
-                    fcBufFree(&b);
-                }
+            /* the document may be closed meanwhile (and another one opened with its path); a result older than the one sent is dropped */
+            if (ask) d = svFindDoc(S, j->path);
+            else {
+                for (i = 0; i < S->ndocs; i++) if (S->docs[i] == j->doc) break;
+                d = i < S->ndocs ? j->doc : NULL;
+            }
+            if (d && !fromMemory) svRemember(d, j, items);
+            if (ask) {
+                if (items) svReplyDiagnose(S, ask->id, j->version, items);
+                else svReplyError(S, ask->id, "cancelled", "cancelled");
+                free(ask);
+                S->asksBusy--;
+                svCondSignal(&S->checkDone);
+            } else if (d && j->seq > d->deliveredSeq) {
+                FcBuf b = {0};
+                d->deliveredSeq = j->seq;
+                fcBufStr(&b, "{\"method\":\"diagnostics\",\"params\":{\"path\":");
+                svJsonEsc(&b, d->path);
+                fcBufFmt(&b, ",\"version\":%d,\"stale\":%s,\"ms\":%d,\"items\":%s}}", j->version, j->seq < d->seq ? "true" : "false", fromMemory ? 0 : (int)(svNowMs() - started), items);
+                svSend(S, &b);
+                fcBufFree(&b);
             }
             free(items);
             svFreeJob(j);
@@ -106729,7 +108428,7 @@ static void svDocFree(SvServer* S, SvDoc* d) {
     if (d->index) svIndexFree(&S->lang, d->index);
     svTextUnref(d->text);
     svFreeFiles(d->includes, d->nincludes);
-    { int k; for (k = 0; k < SV_REMEMBERED; k++) free(d->rememberedItems[k]); }
+    { int k; for (k = 0; k < SV_REMEMBERED; k++) svRememberedFree(&d->remembered[k]); }
     free(d->path); free(d->project); free(d->base);
     free(d);
 }
@@ -106741,6 +108440,8 @@ static void svProjectFree(SvProject* p) {
         SvPLib* l = &p->libs[i];
         for (k = 0; k < l->nnames; k++) free(l->names[k]);
         for (k = 0; k < l->nrequires; k++) free(l->requires[k]);
+        for (k = 0; k < l->nnoWarn; k++) free(l->noWarn[k]);
+        free(l->noWarn);
         free(l->names); free(l->requires); free(l->import); free(l->name); free(l->ns); free(l->projectFile);
         svFreeFiles(l->files, l->nfiles);
     }
@@ -106748,6 +108449,8 @@ static void svProjectFree(SvProject* p) {
     free(p->packages);
     for (i = 0; i < p->ndefines; i++) free(p->defines[i]);
     free(p->defines);
+    for (i = 0; i < p->nnoWarn; i++) free(p->noWarn[i]);
+    free(p->noWarn);
     free(p->libs); free(p->key); free(p->ownImport); free(p->projectFile);
     free(p);
 }
@@ -106895,7 +108598,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\",\"refactor\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"format\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\",\"refactor\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\",\"markupModel\",\"markupElements\"");
 #endif
@@ -107304,6 +109007,72 @@ static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_
     return r;
 }
 /* `generate` (docs/spec/GENERATORS.md): what the generator of a file makes of it - the open document's text, `text`, or the file - as `forge generate --json` */
+/* `format` (docs/tools/formatter.md): params `path`, `text?` (else the open document, else the file), `from?`, `to?` (offsets: the lines of the selection; none:
+ * the whole text). Result: {"path","version"?,"formatted":true,"changed":bool,"edits":[{"offset","removed","text"}]}, or "formatted":false with "reason" and "line"
+ * for a text with a syntax error (the edits are empty). */
+static void svFormatText(FcBuf* b, const uint16_t* s, int n) {
+    int i;
+    fcBufChar(b, '"');
+    for (i = 0; i < n; i++) if (s[i] == '\n') fcBufStr(b, "\\n"); else if (s[i] == '\r') fcBufStr(b, "\\r"); else if (s[i] == '\t') fcBufStr(b, "\\t"); else if (s[i] == ' ') fcBufChar(b, ' ');
+    fcBufChar(b, '"');
+}
+static void svFormatResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
+    const char* path = svJStr(params, "path");
+    const char* text = svJStr(params, "text");
+    size_t bytes = 0;
+    uint8_t* raw;
+    double num;
+    int from = 0, to;
+    SvDoc* d;
+    FcU16 u = {0};
+    FcCtx t;
+    FtResult r;
+    if (!path || !(ftIsFire(path) || ftIsMarkup(path))) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
+    raw = svBytesOf(S, path, text, &bytes);
+    if (!raw) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document");
+    fcDecodeText(raw, bytes, &u);
+    free(raw);
+    to = u.len;
+    if (svJNum(params, "from", &num)) from = num < 0 ? 0 : num > u.len ? u.len : (int)num;
+    if (svJNum(params, "to", &num)) to = num < 0 ? 0 : num > u.len ? u.len : (int)num;
+    if (to < from) { int x = to; to = from; from = x; }
+    if (to > from && to < u.len && u.p[to - 1] == '\n') to--;   /* (a selection that ends at the start of a line does not take that line) */
+    while (from > 0 && u.p[from - 1] != '\n') from--;
+    while (to < u.len && u.p[to] != '\n') to++;
+    fcCtxInit(&t);
+    r = ftFormat(&t, u.p, u.len, ftIsMarkup(path));
+    fcBufStr(b, "{\"path\":");
+    svJsonEsc(b, path);
+    d = text ? NULL : svFindDoc(S, path);
+    if (d) fcBufFmt(b, ",\"version\":%d", d->version);
+    fcBufFmt(b, ",\"formatted\":%s", r.ok ? "true" : "false");
+    if (!r.ok) {
+        fcBufStr(b, ",\"reason\":");
+        svJsonEsc(b, r.why);
+        fcBufFmt(b, ",\"line\":%d", r.line);
+    }
+    fcBufFmt(b, ",\"changed\":%s,\"edits\":[", r.changed ? "true" : "false");
+    if (r.changed) ftEdits(b, u.p, u.len, &r, from, to, svFormatText);
+    fcBufStr(b, "]}");
+    fcU16Free(&u);
+    fcCtxFree(&t);
+}
+
+/* the warnings of a generator without those the project switches off (settings.noWarn) */
+static void svGenMute(FcCtx* c, GxResult* r, const char* path, const SvProject* p) {
+    FcList* codes = p ? svCodeList(c, p->noWarn, p->nnoWarn, NULL) : NULL;
+    FcList* kept;
+    int i, k;
+    if (p) for (i = 0; i < p->nlibs; i++)   /* (a file of a library: the library's own setting) */
+        for (k = 0; k < p->libs[i].nfiles; k++) if (svSamePath(p->libs[i].files[k].path, path)) codes = svCodeList(c, p->libs[i].noWarn, p->libs[i].nnoWarn, NULL);
+    if (!codes || !r->diags) return;
+    kept = fcListNew(c);
+    for (i = 0; i < r->diags->count; i++) {
+        GxDiag* d = (GxDiag*)r->diags->items[i];
+        if (!(streq0(d->severity, "warning") && fcNoWarnHas(codes, d->code ? d->code : "GEN"))) fcListAdd(c, kept, d);
+    }
+    r->diags = kept;
+}
 static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -107325,6 +109094,7 @@ static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
 #endif
         svGenerateIn(&t, sources, path, bytes, n, &r);
 #ifdef SV_HAVE_MARKUP
+        svGenMute(&t, &r, path, svMarkupProjectOf(S, path, params));
         fcU16Free(&ownText);
 #endif
     }
@@ -107378,6 +109148,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
     r->defines = (char**)calloc((size_t)p->ndefines + 1, sizeof(char*));
     for (i = 0; i < p->ndefines; i++) r->defines[i] = svDup(p->defines[i]);
     r->ndefines = p->ndefines;
+    r->noWarn = svDupStrs(p->noWarn, p->nnoWarn); r->nnoWarn = p->nnoWarn;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); r->files[i].generated = p->files[i].generated; r->files[i].fromDisk = p->files[i].fromDisk; r->files[i].stamp = p->files[i].stamp; }
     r->nfiles = p->nfiles;
@@ -107386,6 +109157,7 @@ static SvProject* svProjectCopy(const SvProject* p) {
         const SvPLib* l = &p->libs[i];
         SvPLib* m = &r->libs[i];
         m->import = svDup(l->import); m->name = svDup(l->name); m->ns = svDup(l->ns); m->projectFile = svDup(l->projectFile);
+        m->noWarn = svDupStrs(l->noWarn, l->nnoWarn); m->nnoWarn = l->nnoWarn;
         m->names = (char**)calloc((size_t)l->nnames + 1, sizeof(char*));
         for (k = 0; k < l->nnames; k++) m->names[k] = svDup(l->names[k]);
         m->nnames = l->nnames;
@@ -107495,6 +109267,7 @@ static bool svCheckAll(SvServer* S, SvCheck* chk, SvProject* p, FcList* paths, F
     in.len = 0;
     in.base = j->base;
     in.path = j->path;
+    in.noWarn = j->noWarn;
     in.defines = j->defines;
     in.ndefines = j->ndefines;
     in.others = files;
@@ -107598,6 +109371,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             np->defines = (char**)calloc((size_t)(plan->settings->defines ? plan->settings->defines->count : 0) + 2, sizeof(char*));
             for (i = 0; plan->settings->defines && i < plan->settings->defines->count; i++) np->defines[np->ndefines++] = svDup((const char*)plan->settings->defines->items[i]);
             if (plan->settings->windowClass && svEqIC(plan->settings->windowClass, "instance")) np->defines[np->ndefines++] = svDup("windowclass_instance");
+            np->noWarn = svDupList(plan->settings->noWarn, &np->nnoWarn);
             np->files = (SvPFile*)calloc((size_t)plan->sources->count + 1, sizeof(SvPFile));
             for (i = 0; i < plan->sources->count; i++) {
                 const PjSource* s = (const PjSource*)plan->sources->items[i];
@@ -107621,6 +109395,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
                 pl->name = svDup(lib->project->project->name);
                 pl->ns = svDup(ns);
                 pl->projectFile = svDup(lib->project->project->filePath);
+                pl->noWarn = svDupList(lib->settings ? lib->settings->noWarn : NULL, &pl->nnoWarn);
                 pl->names = (char**)calloc(2, sizeof(char*));
                 pl->names[0] = svDup(lib->importName);
                 pl->nnames = 1;
@@ -107685,6 +109460,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             if (bytes) svGenerateIn(&t, markupSources, path, bytes, n, &r);
             else { memset(&r, 0, sizeof r); r.diags = fcListNew(&t); gxAddDiag(&t, &r, "error", 0, 0, "the file cannot be read"); }
             free(bytes);
+            svGenMute(&t, &r, path, p);
             svGenItems(b, path, &r);
             fcCtxFree(&t);
         } else if (whole) {
@@ -107716,6 +109492,23 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             free(d.base);
         }
         fcBufChar(b, '}');
+    }
+    if (done && p->projectFile) {   /* (settings.noWarn names a code that no warning has: a warning of the project file) */
+        FcList* bad = NULL;
+        FcList* codes = svCodeList(c, p->noWarn, p->nnoWarn, NULL);
+        for (i = 0; i < p->nnoWarn; i++)
+            if (!fcIsWarningCode(fcWarningCodeOf(c, p->noWarn[i])) && !fcNoWarnHas(codes, "E2025")) {
+                if (!bad) bad = fcListNew(c);
+                fcListAdd(c, bad, pjNoWarnProblem(c, p->projectFile, p->noWarn[i]));
+            }
+        if (bad) {
+            if (paths->count > 0) fcBufChar(b, ',');
+            fcBufStr(b, "{\"path\":");
+            svJsonEsc(b, p->projectFile);
+            fcBufStr(b, ",\"items\":");
+            svDiagItems(b, bad);
+            fcBufChar(b, '}');
+        }
     }
     fcBufFmt(b, "],\"ms\":%d}", (int)(svNowMs() - started));
     if (temp) {
@@ -107798,10 +109591,12 @@ static void svQueueCheck(SvServer* S, int64_t id, FcJson* params, FcCtx* mc) {
     svCondSignal(&S->checkCond);
     svUnlock(&S->mu);
 }
-/* `cancel` of a queued or running check (under the lock) */
+/* `cancel` of a queued or running check, or of a `diagnose` that waits for the analysis thread (under the lock) */
 static void svCancelCheck(SvServer* S, int64_t id) {
     SvCheck* k;
+    SvAsk* a;
     if (id < 0) return;
+    for (a = S->aHead; a; a = a->next) if (a->id == id) a->cancelled = true;
     for (k = S->cHead; k; k = k->next) if (k->id == id) k->cancelled = true;
     if (S->cRunning && S->cRunning->id == id) S->cRunning->cancelled = true;
 }
@@ -107852,7 +109647,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "move", "markupModel", "markupElements", NULL };
+            "folding", "declarations", "inactive", "markupCompletion", "generate", "format", "tests", "rename", "move", "markupModel", "markupElements", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -107865,8 +109660,8 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufFree(&b);
         } else if (strcmp(method, "shutdown") == 0) {
             S->shutdown = true;
-            svLock(&S->mu);   /* (after the checks of earlier requests: every request before `shutdown` is answered before it) */
-            while (S->checksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);
+            svLock(&S->mu);   /* (after the checks and analyses of earlier requests: every request before `shutdown` is answered before it) */
+            while (S->checksBusy > 0 || S->asksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);
             svUnlock(&S->mu);
             svReply(S, id, "null");
         } else if (strcmp(method, "exit") == 0) {
@@ -107974,6 +109769,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->ownImport = svJBool(params, "library") ? svDup(svJStr(params, "projectImport")) : NULL;
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 p->defines = svStrArray(fcJsonGet(params, "defines"), &p->ndefines);
+                p->noWarn = svStrArray(fcJsonGet(params, "noWarn"), &p->nnoWarn);
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
                 svAddPackages(p, fcJsonGet(params, "packages"));
@@ -107988,6 +109784,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         pl->ns = svDup(svJStr(l, "namespace"));
                         pl->projectFile = svDup(svJStr(l, "projectFile"));
                         pl->inSolution = svJBool(l, "inSolution");
+                        {   /* (as the plan writes a library: in its settings) */
+                            FcJson* own = fcJsonGet(l, "settings");
+                            FcJson* list = fcJsonGet(l, "noWarn");
+                            if (!list && own && own->kind == FJ_OBJ) list = fcJsonGet(own, "noWarn");
+                            pl->noWarn = svStrArray(list, &pl->nnoWarn);
+                        }
                         pl->names = svStrArray(fcJsonGet(l, "names"), &pl->nnames);
                         if (pl->nnames == 0) { free(pl->names); pl->names = (char**)calloc(2, sizeof(char*)); pl->names[0] = svDup(pl->import); pl->nnames = 1; }
                         pl->requires = svStrArray(fcJsonGet(l, "requires"), &pl->nrequires);
@@ -108006,26 +109808,31 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             svRescheduleProject(S, key);
             svUnlock(&S->mu);
         } else if (strcmp(method, "diagnose") == 0) {
+            /* (of texts an analysis was made of already: at once; else the analysis thread makes it, of the texts as they are now - an edit before the
+             * request counts, one after it does not -, and the requests after this one do not wait for it) */
             SvDoc* d;
             SvJob* j;
             char* items;
-            FcBuf b = {0};
-            int version;
+            if (id < 0) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
             svLock(&S->mu);
             d = svFindDoc(S, path);
             if (!d) { svUnlock(&S->mu); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
-            version = d->version;
-            {
-                j = svTakeJob(S, d);   /* (a scheduled analysis stays scheduled) */
+            j = svTakeJob(S, d);   /* (a scheduled analysis stays scheduled) */
+            items = svRecall(S, d, j);
+            if (items) {
+                svReplyDiagnose(S, id, j->version, items);
+                free(items);
+                svFreeJob(j);
+            } else {
+                SvAsk* ask = (SvAsk*)calloc(1, sizeof *ask);
+                if (!ask) fbOutOfMemory();
+                ask->id = id;
+                ask->job = j;
+                if (S->aTail) S->aTail->next = ask; else S->aHead = ask;
+                S->aTail = ask;
+                S->asksBusy++;
+                svCondSignal(&S->workCond);
             }
-            svUnlock(&S->mu);
-            items = svRunJob(S, &S->lang, j);
-            fcBufFmt(&b, "{\"version\":%d,\"items\":%s}", version, items);
-            svReply(S, id, b.p);
-            fcBufFree(&b);
-            free(items);
-            svLock(&S->mu);
-            svFreeJob(j);
             svUnlock(&S->mu);
 #ifdef SV_HAVE_MARKUP
         } else if (strcmp(method, "markupCompletion") == 0 && params && svJStr(params, "text") && !svFindDoc(S, path)) {
@@ -108084,6 +109891,12 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         } else if (strcmp(method, "checkProject") == 0) {
             if (id < 0) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
             svQueueCheck(S, id, params, &mc);   /* (answered by the check thread) */
+        } else if (strcmp(method, "format") == 0) {
+            FcBuf b = {0};
+            fcBufStr(&b, "");
+            svFormatResult(S, params, &b, &mc);
+            svReply(S, id, b.p);
+            fcBufFree(&b);
         } else if (strcmp(method, "generate") == 0) {
             FcBuf b = {0};
             fcBufStr(&b, "");
@@ -108180,6 +109993,7 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
         if (!go) break;
     }
     svLock(&S->mu);
+    while (S->asksBusy > 0) svCondWait(&S->checkDone, &S->mu, -1);   /* (the end of stdin without `shutdown`: a `diagnose` before it is answered) */
     S->stopping = true;
     svCondSignal(&S->workCond);
     svCondSignal(&S->checkCond);
@@ -108502,7 +110316,7 @@ static const char* svWrittenTypeBefore(SvIndex* x, int k) {
         FcBuf b = {0};
         if (lt < 1) return NULL;
         fcBufStr(&b, "");
-        for (q = lt - 1; q < k; q++) { if (q > lt && SVTY(x, q - 1) == TT_Comma) fcBufChar(&b, ' '); fcBufStr(&b, SVT(x, q)->lexeme); }
+        for (q = lt - 1; q < k; q++) svTypeToken(&b, SVT(x, q));
         return fcBufDone(t, &b);
     }
     return NULL;
@@ -108657,7 +110471,7 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->member) {
         const SvMember* m = r->member;
         const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
-        const char* owner = m->owner[0] ? fcFmt(t, "%s.", m->owner) : "";
+        const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
         switch (m->kind) {
             case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
             case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, m->signature ? m->signature : "");
@@ -112485,6 +114299,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
     if (argc >= 2 && strcmp(argv[1], "generators") == 0) return gxGeneratorsMain(argc, argv, prelude, store);
     if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */
+    if (argc >= 2 && strcmp(argv[1], "format") == 0) return ftFormatMain(argc, argv);   /* docs/tools/formatter.md */
     if (argc >= 2 && strcmp(argv[1], "new") == 0) return tmNewMain(argc, argv, store);
     { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
     /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */

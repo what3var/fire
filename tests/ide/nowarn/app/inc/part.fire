@@ -1,0 +1,6 @@
+// (its own #nowarn: not for main.fire; the project's list is for what it includes too)
+#nowarn W6
+warn 6: "part"
+warn 5: "part"
+warn 8: "part stays"
+new Tool().Old()

@@ -1,0 +1,119 @@
+#import "http.pages"
+[Page "/all"]
+class All {
+    public UI.StackPanel View
+    UI.Label said
+    UI.Slider slider
+    UI.TabControl tabs
+    construct() {
+        this.View = new UI.StackPanel(0, 0, 300, -1)                          // f0
+        var said = new UI.Label("-")                                          // f1
+        this.said = said
+        this.View.Add(take said)
+        var radio = new UI.RadioButtons()                             // f2
+        radio.Header = "Pay"
+        radio.Add("Card")
+        radio.Add("Cash")
+        radio.OnChange = func () on this => { this.said.Text = "radio" }
+        this.View.Add(take radio)
+        var combo = new UI.ComboBox()                                         // f3
+        combo.Add("S <small>")
+        combo.Add("M")
+        this.View.Add(take combo)
+        var slider = new UI.Slider(0, 0, 100)                                 // f4
+        slider.Maximum = 10
+        slider.Step = 1
+        slider.OnChange = func () on this => { this.said.Text = "slider " + this.slider.Value }
+        this.slider = slider
+        this.View.Add(take slider)
+        var area = new UI.TextArea("a\nb", 0, 0, 100, 60)                     // f5
+        this.View.Add(take area)
+        var secret = new UI.TextBox("pw")                                     // f6
+        secret.PasswordChar = "*"
+        secret.MaxLength = 4
+        this.View.Add(take secret)
+        var progress = new UI.ProgressBar()                                   // f7
+        progress.Value = 25
+        this.View.Add(take progress)
+        var stepper = new UI.Stepper()                                        // f8
+        stepper.Add("one")
+        stepper.Add("two")
+        this.View.Add(take stepper)
+        var tabs = new UI.TabControl(0, 0, 200, 80)                           // f9, the page f10
+        tabs.AddTab("First", new UI.Label("1st"))
+        tabs.AddTab("Second", new UI.Label("2nd"))
+        this.tabs = tabs
+        this.View.Add(take tabs)
+        var off = new UI.Button("Off")                                        // f11
+        off.Enabled = false
+        off.OnClick = func () on this => { this.said.Text = "BAD: a disabled button" }
+        this.View.Add(take off)
+        var hidden = new UI.Panel(0, 0, 10, 10)                               // f12
+        var inside = new UI.Button("In")                                      // f13
+        inside.OnClick = func () on this => { this.said.Text = "BAD: a hidden button" }
+        hidden.Add(take inside)
+        hidden.Visible = false
+        this.View.Add(take hidden)
+    }
+}
+// (one browser: the page over HTTP, its events over the WebSocket)
+class Talk {
+    public Http.WebSocket Ws
+    public string Html
+    public string Circuit
+    public string Cookie
+    int port
+    construct(int port, string path) {
+        this.port = port
+        var r = new Http.Client().Get("http://127.0.0.1:" + port + path)
+        this.Html = "" + r.Status + r.Text()
+        this.Cookie = ("" + r.Header("Set-Cookie")).Split(";")[0]
+        this.Circuit = this.Html.Substring(this.Html.IndexOf("data-circuit=\"") + 14, 32)
+        this.Connect(this.Cookie)
+    }
+    public undefined Connect(string cookie) {
+        var h = new Http.Headers()
+        h.Set("Cookie", cookie)
+        this.Ws = Http.WebSocket.Connect("ws://127.0.0.1:" + this.port + "/_fire/ws?c=" + this.Circuit, 5000, h)
+    }
+    // sends the event ' for " and gives back the answer (undefined after `wait` ms: none)
+    public string Ask(string event, defined int wait = 5000) {
+        this.Ws.Send(event.Replace("'", "\""))
+        return this.Ws.ReceiveText(wait)
+    }
+    // the part of the page from the id on, `length` characters
+    public string At(string id, int length) {
+        var at = this.Html.IndexOf("id=\"" + id + "\"")
+        return at < 0 ? "none" : this.Html.Substring(at, Math.Min(length, this.Html.Length - at))!string
+    }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.Settings.ShowErrors = true
+var pages = new Http.Pages("T")
+server.PushTo(new Http.Sessions()).PushTo(take pages)
+int port = server.Port
+int done = 0
+string log = ""
+fire taking port {
+    var out = ""
+    var t = new Talk(port, "/all")
+    out = out + t.At("f2", 150) + "\n" + t.At("f3", 160) + "\n" + t.At("f4", 130) + "\n" + t.At("f5", 80) + "\n" + t.At("f6", 60) + "\n" + t.At("f7", 90) + "\n"
+    out = out + "radio " + t.Ask("{'e': 2, 'k': 'choose', 'v': 1}") + "\n"
+    out = out + "combo " + t.Ask("{'e': 3, 'k': 'choose', 'v': 1}") + "\n"
+    out = out + "slider, too far " + t.Ask("{'e': 4, 'k': 'slide', 'v': 99}") + "\n"
+    out = out + "area " + t.Ask("{'e': 5, 'k': 'input', 'v': 'x\\ny', 'q': 3}") + "\n"
+    out = out + "text, too long " + t.Ask("{'e': 6, 'k': 'input', 'v': 'secret', 'q': 1}") + "\n"
+    out = out + "stepper " + t.Ask("{'e': 8, 'k': 'step', 'v': 1}") + "\n"
+    out = out + "tab " + (t.Ask("{'e': 9, 'k': 'tab', 'v': 1}").IndexOf("2nd") > 0) + "\n"
+    // nothing of this does anything: disabled, inside a hidden one, unknown, not a kind of the element, no number, no JSON
+    var bad = ["{'e': 11, 'k': 'click'}", "{'e': 13, 'k': 'click'}", "{'e': 999, 'k': 'click'}", "{'e': -5, 'k': 'click'}", "{'e': 'x', 'k': 'click'}", "{'e': 1, 'k': 'click'}", "{'e': 3, 'k': 'choose', 'v': 77}", "{'e': 9, 'k': 'tab', 'v': -3}", "{'e': 4, 'k': 'slide', 'v': 'a'}", "nonsense", "[1]"]
+    for (var i = 0; i < bad.length; i++) { t.Ws.Send(bad[i].Replace("'", "\"")) }
+    out = out + "ignored " + (t.Ws.ReceiveText(500) == undefined) + "\n"
+    out = out + "still there " + t.Ask("{'e': 4, 'k': 'slide', 'v': 2}") + "\n"
+    t.Ws.Close()
+    sync global { log = out; done = 1 }
+}
+while (done < 1) { server.AcceptOne(20ms); sync globals }
+print(log)
+server.Close()
+//# name: Http.Pages: die Bedienelemente als HTML (Auswahl, Regler, Textfeld, Reiter ...) und ihre Ereignisse; ein Ereignis fuer ein gesperrtes, verstecktes oder unbekanntes Element tut nichts

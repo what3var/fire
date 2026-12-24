@@ -10,6 +10,7 @@
 typedef struct FcIncludedFile {
     const char* path;          /* full path */
     int includer;              /* the index of the source it is included into (set by fcParseMultiple) */
+    FcList* noWarn;            /* the codes of its `#nowarn` lines (NULL: none) */
 } FcIncludedFile;
 typedef struct FcLineMap {
     int count;
@@ -26,11 +27,17 @@ typedef struct FcProcessed {
     FcList* usings;           /* fc8 */
     FcList* importNamespaces; /* fc8 */
     const char* name;
+    FcList* noWarn;           /* the codes of the `#nowarn` lines of the file itself (an included file: FcIncludedFile.noWarn); NULL: none */
+    FcList* projectNoWarn;    /* settings.noWarn of its project (FcCtx.noWarnNow when it was preprocessed): for the source and what it includes; NULL: none */
+    FcList* noWarnProblems;   /* FcNoWarnProblem*: what its `#nowarn` lines name and no warning has (reported by fcParseMultiple); NULL: none */
     /* set by the linker (Phase C 3): ProcessedSource.NotSerializable, Module, Qualify */
     bool notSerializable;
     const char* module;
     const char* qualify;
 } FcProcessed;
+
+typedef struct FcNoWarnProblem { int line; /* of the text after the preprocessor */ const char* message; } FcNoWarnProblem;
+typedef struct FcHeldWarning { int slot; FcDiagnostic* d; } FcHeldWarning;
 
 typedef struct FcPreprocessor {
     FcCtx* ctx;
@@ -45,6 +52,9 @@ typedef struct FcPreprocessor {
     int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
     bool mapped;              /* an `#include` wrote lines */
     const uint16_t* hereText; int hereLen;   /* the text being read (the file that holds the `#include`): the markup it includes is bound against the classes declared in it */
+    FcList* noWarn;           /* `#nowarn` of the source itself (slot 0) */
+    FcList* noWarnProblems;   /* FcNoWarnProblem* */
+    FcList* held;             /* FcHeldWarning* (FcCtx.heldWarnings) */
 } FcPreprocessor;
 
 /* one line written to the output: line `line` of the file being read (1-based) */
@@ -106,6 +116,60 @@ static bool fcDirectiveLine(FcCtx* c, FcSlice line, const char** name, FcSlice* 
     }
     for (; i < line.n; i++) if (!fcIsWhiteSpace(line.p[i])) return false;
     return true;
+}
+
+/* the file whose text the preprocessor reads: 0 the source, k an included file (a generated script: the file that includes it) */
+static int fcPreSlot(const FcPreprocessor* pp) { return pp->genDepth ? pp->genSlot : pp->slot; }
+/* `#nowarn TC022, E6004`: the codes, separated by commas or blanks (a `//` comment ends them), for the whole file it stands in. What no warning has as
+ * its code - a typo, the code of an error - is the warning E2025, never an error. */
+static void fcNoWarnProblem(FcPreprocessor* pp, const char* message) {
+    FcCtx* c = pp->ctx;
+    FcNoWarnProblem* x = (FcNoWarnProblem*)fcAlloc(c, sizeof *x);
+    x->line = pp->mapCount + 1;
+    x->message = message;
+    if (!pp->noWarnProblems) pp->noWarnProblems = fcListNew(c);
+    fcListAdd(c, pp->noWarnProblems, x);
+}
+static const char* fcNoWarnMessage(FcCtx* c, const char* where, const char* code) {
+    return fcFmt(c, "%s: '%s' is not the code of a warning - it switches nothing off (an error cannot be switched off)", where, code);
+}
+static void fcNoWarnDirective(FcPreprocessor* pp, FcSlice argument) {
+    FcCtx* c = pp->ctx;
+    int slot = fcPreSlot(pp), i = 0;
+    FcList** codes = slot > 0 ? &((FcIncludedFile*)pp->mapFiles->items[slot - 1])->noWarn : &pp->noWarn;
+    bool any = false;
+    while (i < argument.n) {
+        uint16_t ch = argument.p[i];
+        int start = i;
+        const char* code;
+        if (ch == ',' || fcIsWhiteSpace(ch)) { i++; continue; }
+        if (ch == '/' && i + 1 < argument.n && argument.p[i + 1] == '/') break;
+        while (i < argument.n && argument.p[i] != ',' && !fcIsWhiteSpace(argument.p[i]) && !(argument.p[i] == '/' && i + 1 < argument.n && argument.p[i + 1] == '/')) i++;
+        any = true;
+        code = fcWarningCodeOf(c, fc8FromU16(c, argument.p + start, i - start));
+        if (!fcIsWarningCode(code)) { fcNoWarnProblem(pp, fcNoWarnMessage(c, "'#nowarn'", code)); continue; }
+        if (!*codes) *codes = fcListNew(c);
+        if (!fcListHasStr(*codes, code)) fcListAdd(c, *codes, (void*)code);
+    }
+    if (!any) fcNoWarnProblem(pp, "'#nowarn' expects the codes of the warnings it switches off, e.g. '#nowarn TC022, E6004'");
+}
+static void fcHoldWarning(FcCtx* c, FcDiagnostic* d) {
+    FcPreprocessor* pp = c->heldWarnings;
+    FcHeldWarning* h = (FcHeldWarning*)fcAlloc(c, sizeof *h);
+    h->slot = fcPreSlot(pp);
+    h->d = d;
+    if (!pp->held) pp->held = fcListNew(c);
+    fcListAdd(c, pp->held, h);
+}
+/* every `#nowarn` of the source is read (or it cannot be read further): the warnings held back are collected, unless the file they came up in switches them off */
+static void fcReleaseWarnings(FcPreprocessor* pp, struct FcPreprocessor* before) {
+    FcCtx* c = pp->ctx;
+    int i;
+    c->heldWarnings = before;
+    for (i = 0; pp->held && i < pp->held->count; i++) {
+        const FcHeldWarning* h = (const FcHeldWarning*)pp->held->items[i];
+        if (!fcNoWarnHas(h->slot > 0 ? ((const FcIncludedFile*)pp->mapFiles->items[h->slot - 1])->noWarn : pp->noWarn, h->d->code)) fcCollect(c, h->d);
+    }
 }
 
 /* `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$` */
@@ -360,6 +424,7 @@ static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* a
     fullPath = fcFullPath(c, basePath, relativePath);
     if (fcListHasIStr(pp->alreadyIncluded, fullPath)) return;   /* already inserted (anywhere in the whole composition) */
     fcListAdd(c, pp->alreadyIncluded, (void*)fullPath);
+    fcSeen(c, fullPath);
     if (!fcFileExists(fullPath))
         fcPreError(c, fcFmt(c, "'#include \"%s\"' - file not found: '%s' (line %d).", relativePath, fullPath, line));
     fcProcessFileRecursive(pp, fullPath, out, line);
@@ -384,6 +449,33 @@ static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const ch
         if (file) *file = ((const FcIncludedFile*)m->files->items[slot - 1])->path;
     }
     return r;
+}
+
+/* the warning `code` at line `line` of source `source` (as fcLineOrigin takes them) is switched off: by `#nowarn` in the file the line is of, or by the
+ * project the source belongs to */
+static bool fcMutedAt(const FcCtx* c, int source, int line, const char* code) {
+    const FcProcessed* p;
+    const FcLineMap* m;
+    int slot = 0;
+    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || !c->lineSources[source]) return false;
+    p = c->lineSources[source];
+    if (fcNoWarnHas(p->projectNoWarn, code)) return true;
+    m = p->lines;
+    if (m && m->count > 0 && line > 0) slot = m->slot[line <= m->count ? line - 1 : m->count - 1];
+    return fcNoWarnHas(slot > 0 ? ((const FcIncludedFile*)m->files->items[slot - 1])->noWarn : p->noWarn, code);
+}
+/* what the `#nowarn` lines of the program's own files name wrongly: E2025 (a package or a library says it when it is built itself) */
+static void fcNoWarnReport(FcCtx* c) {
+    int i, k;
+    if (!c->collecting) return;
+    for (i = 0; i < c->lineSourceTotal; i++) {
+        const FcProcessed* p = c->lineSources[i];
+        if (!p || p->module || !p->noWarnProblems) continue;
+        for (k = 0; k < p->noWarnProblems->count; k++) {
+            const FcNoWarnProblem* x = (const FcNoWarnProblem*)p->noWarnProblems->items[k];
+            fcCollect(c, fcDiagAt(c, i, x->line, x->message, FC_SEV_WARNING, "E2025", p->name, 0));
+        }
+    }
 }
 
 /* Preprocessor.IsCode: the index is not in a string or behind `//` */
@@ -443,6 +535,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
             rel = fc8FromU16(c, path.p, path.len);
             fcU16Free(&path);
             full = fcFullPath(c, basePath, rel);
+            fcSeen(c, full);
             if (!fcFileExists(full)) fcPreError(c, fcFmt(c, "Resource file not found: '%s' ('%s', line %d).", rel, full, lineNo));
             for (k = 0; k < c->resourcePaths->count; k++) if (strcmp((const char*)c->resourcePaths->items[k], full) == 0) id = k;
             if (id < 0) {
@@ -506,6 +599,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
             fcPreLine(pp, out, lineNo + 1);
             goto next;
         }
+        if (fcAsciiIEq(name, "nowarn")) { fcNoWarnDirective(pp, argument); fcPreLine(pp, out, lineNo + 1); goto next; }
         {
             size_t k;
             const FcDirectiveDef* def = NULL;
@@ -548,6 +642,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     FcU16 out = {0};
     FcProcessed* r = (FcProcessed*)fcAlloc(c, sizeof *r);
     uint16_t* copy;
+    struct FcPreprocessor* heldBefore;
     int i;
     pp.ctx = c;
     pp.includeChain = fcListNew(c);
@@ -559,13 +654,21 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
     pp.mapped = false;
     pp.hereText = NULL; pp.hereLen = 0;
+    pp.noWarn = pp.noWarnProblems = pp.held = NULL;
+    heldBefore = c->heldWarnings;
+    c->heldWarnings = &pp;
     fcU16Put(&out, NULL, 0);
     FC_TRY(c) {
         fcProcessGuarded(&pp, source, length, basePath, &out);
     } FC_CATCH(c) {
         free(pp.mapSlot); free(pp.mapLine);
+        fcReleaseWarnings(&pp, heldBefore);
         fcRethrow(c);
     } FC_END_TRY;
+    fcReleaseWarnings(&pp, heldBefore);
+    r->noWarn = pp.noWarn;
+    r->projectNoWarn = c->noWarnNow;
+    r->noWarnProblems = pp.noWarnProblems;
     r->lines = NULL;
     if (pp.mapped) {
         FcLineMap* m = (FcLineMap*)fcAlloc(c, sizeof *m);

@@ -70,6 +70,8 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Refactor > Undo Refactoring |  | yes | erledigt | - |
 | Refactor > Split into Class Files... |  | yes | erledigt | SplitAppTests |
 | Toggle Comment | Ctrl+Shift+C | yes | erledigt | - |
+| Format Document | Shift+Alt+F | no (new in spark in fire) | erledigt | FormatTests |
+| Format Selection | Ctrl+Shift+Alt+F | no (new in spark in fire) | erledigt | FormatTests |
 
 ### Project
 
@@ -141,6 +143,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Step Out | Shift+F11 | yes | erledigt | - |
 | Continue (like F5) | F8 | yes | erledigt | F2Tests |
 | Break All |  | yes | erledigt | - |
+| Run to Cursor (new, not in the C# spark) | Ctrl+F10 | no | erledigt | F2DebugTests |
 | Run to End (ignore breakpoints) |  | yes | erledigt | - |
 | Ignore Error and Continue | Shift+F8 | yes | erledigt | F2Tests |
 | Stop | Shift+F5 | yes | erledigt | F2DebugTests |

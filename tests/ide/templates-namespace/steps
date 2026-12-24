@@ -48,3 +48,15 @@ contains "\"defaultNamespace\": \"my_shop.core\""
 sh mkdir -p $OUT/bad && printf '{ "format": 1, "type": "exe", "settings": { "defaultNamespace": "class.1x" } }\n' > $OUT/bad/bad.fireproj
 forge plan --json $OUT/bad/bad.fireproj
 contains "settings.defaultNamespace 'class.1x' is not a namespace"
+# --project mit dem Pfad der Projektdatei (so ruft spark): ihr Name und ihre Einstellung, nicht der Pfad als Name
+sh mkdir -p $OUT/plain/Models $OUT/set/Models
+forge new "Fire Class" $OUT/plain/Models --name Order --project $OUT/plain/Plain.fireproj
+sh cat $OUT/plain/Models/Order.fire
+expect-text "// Order\nnamespace Plain {\n    class Order {\n    }\n}\n"
+forge new "Fire Class" $OUT/set/Models --name Order --project $OUT/set/lib.fireproj
+sh cat $OUT/set/Models/Order.fire
+contains "namespace Acme.Shop {"
+# ... und mit einem Namen wie bisher
+forge new "Fire Class" $OUT/plain/Models --name Named --project my-shop
+sh cat $OUT/plain/Models/Named.fire
+contains "namespace my_shop {"

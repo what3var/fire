@@ -1,0 +1,1 @@
+error TC001: Cannot assign a value of type 'bool' to 'b' of type 'int' (line 5)

@@ -11,7 +11,7 @@ static const char* const fcStmtKindNames[] = {
     FC_STMT_KINDS(FC_SKN)
 #undef FC_SKN
 };
-static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake" };
+static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake", "TryDelete" };
 static const char* const fcBinaryOpNames[] = { "Add", "Sub", "Mul", "Div", "Mod", "Eq", "NotEq", "Lt", "LtEq", "Gt", "GtEq", "And", "Or", "BitAnd", "BitOr",
     "BitXor", "ShiftLeft", "ShiftRight", "Power", "ShiftRightLogical", "Coalesce" };
 static const char* const fcAccessNames[] = { "Public", "Private", "Protected" };

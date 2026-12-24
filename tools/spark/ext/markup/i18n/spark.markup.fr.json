@@ -57,6 +57,11 @@
     "none": "Le balisage contient des erreurs : il n'y a pas de script."
   },
   "status": {
+    "format.formatted": "Le document a été mis en forme.",
+    "format.same": "Il n'y a rien à mettre en forme.",
+    "format.left": "Non mis en forme : {reason} (ligne {line})",
+    "format.stale": "Le texte a changé entre-temps : non mis en forme.",
+    "format.failed": "La mise en forme a échoué : {reason}",
     "design": "Conception",
     "position": "Li {line}, Col {column}"
   },
@@ -96,6 +101,8 @@
     "spread.hspace": "Horizontalement",
     "spread.vspace": "Verticalement",
     "toggleComment": "Basculer le commentaire",
+    "formatDocument": "Mettre en forme le document",
+    "formatSelection": "Mettre en forme la sélection",
     "codeBehind": "Aller au code-behind",
     "script": "Afficher le script généré"
   }

@@ -1932,6 +1932,44 @@ class extends string {
     }
 }
 
+// `int.Parse(text)`, `float.TryParse(text)`, ... (SPEC 8.12): the static methods of the number types - the compiler reads `int` in front of a dot as the class __int
+class __int {
+    public static int TryParse(string text) {
+        if (text == undefined) { return undefined }
+        return __StringCall(25, text)
+    }
+    public static defined int Parse(string text) {
+        var number = __int.TryParse(text)
+        if (number != undefined) { return number }
+        if (text == undefined) { throw new ArgumentException("undefined is not a whole number.") }
+        throw new ArgumentException("'" + text + "' is not a whole number.")
+    }
+}
+class __float {
+    public static float TryParse(string text) {
+        if (text == undefined) { return undefined }
+        return __StringCall(26, text)
+    }
+    public static defined float Parse(string text) {
+        var number = __float.TryParse(text)
+        if (number != undefined) { return number }
+        if (text == undefined) { throw new ArgumentException("undefined is not a number.") }
+        throw new ArgumentException("'" + text + "' is not a number.")
+    }
+}
+class __word {
+    public static word TryParse(string text) {
+        if (text == undefined) { return undefined }
+        return __StringCall(27, text)
+    }
+    public static defined word Parse(string text) {
+        var number = __word.TryParse(text)
+        if (number != undefined) { return number }
+        if (text == undefined) { throw new ArgumentException("undefined is not a word (a whole number from 0 on).") }
+        throw new ArgumentException("'" + text + "' is not a word (a whole number from 0 on).")
+    }
+}
+
 /// Collects pieces of text in one growing buffer: `Append` is cheap, `ToString()` builds the text once.
 class StringBuilder {
     private any data

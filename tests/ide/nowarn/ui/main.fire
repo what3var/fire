@@ -1,0 +1,9 @@
+#using UI
+namespace App {
+    class Model {
+        public string Name = "model"
+    }
+}
+var w = new App.WinBase()
+w.SetDataContext(new App.Model())
+print("a=" + w.a.Text + " typo=[" + w.typo.Text + "] far=[" + w.far.Text + "] anc=[" + w.anc.Text + "]")

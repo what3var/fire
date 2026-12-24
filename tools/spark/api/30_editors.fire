@@ -20,7 +20,7 @@ namespace Spark {
         undefined Undo()
         undefined Redo()
         // the commands of the Edit menu: "cut", "copy", "paste", "delete", "selectAll", "find", "replace", "findNext", "findPrevious", "goToLine",
-        // "toggleComment", "goToDefinition"; "togglePreview" is View > Toggle Markdown / Design Preview (Ctrl+Shift+V): an editor with a text and a view of
+        // "toggleComment", "goToDefinition"; (1.13) "formatDocument", "formatSelection" (Spark.CodeFormat does them); "togglePreview" is View > Toggle Markdown / Design Preview (Ctrl+Shift+V): an editor with a text and a view of
         // it switches between them (the Markdown editor: the text and the preview; the markup editor: its design view hidden and shown again); false: the
         // editor does not have it
         bool CanEdit(string command)

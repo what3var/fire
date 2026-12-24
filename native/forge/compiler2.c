@@ -934,8 +934,10 @@ static void CompileMethodRef(FcComp* cm, FcExpr* site, const FcMethodRef* ref) {
     if (!ref->isStatic && !ref->isBase) E_op(inner, OP_LoadThis);
     for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); if (i < 16 && ((ref->refs >> i) & 1u)) addresses |= (uint64_t)3 << (4 * i); }
     EmitCopyArgsPrefix(inner, addresses);   /* (a `ref` parameter is handed on: the address) */
-    E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
-    E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
+    if (!ref->builtin) {
+        E_op(inner, OP_OverloadHint);   /* (binding: exactly this overload - not FIRE_NO_OVERLOAD_HINTS) */
+        E_u16(inner, E_str(inner, MethodRefSignature(cm, ref, n)));
+    }
     if (ref->typeArgTexts) {
         bool any = false;
         for (i = 0; i < ref->typeArgTexts->count; i++) if (((const char*)ref->typeArgTexts->items[i])[0]) any = true;
@@ -1099,7 +1101,7 @@ static bool MayBeUnclaimed(FcComp* cm, FcExpr* e) {
             return false;
         case EK_UnaryExpr: {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Take || u->op == UOP_TryTake) return false;
+            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_TryDelete) return false;
             if (u->op == UOP_Trust) return MayBeUnclaimed(cm, u->operand);
             return true;
         }
@@ -1120,7 +1122,7 @@ static bool MayLeaveTemps(FcComp* cm, FcExpr* e) {
         case EK_IncDecExpr: return ((FcIncDecExpr*)e)->target->kind != EK_IdentifierExpr;
         case EK_UnaryExpr: {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_Trust) return MayLeaveTemps(cm, u->operand);
+            if (u->op == UOP_Take || u->op == UOP_TryTake || u->op == UOP_TryDelete || u->op == UOP_Trust) return MayLeaveTemps(cm, u->operand);
             return true;
         }
         default: return true;
@@ -1921,6 +1923,7 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) { CompileAddressOf(cm, u->operand); return; }
     if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
+    if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
     if (u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) {
         CompileExpr(cm, u->operand);

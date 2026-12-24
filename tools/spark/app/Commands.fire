@@ -296,6 +296,8 @@ namespace SparkApp {
             if (why != "") { this.Status(why) }
         }
         public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
+        public override undefined FormatDocument(any sender) { this.EditCommand("formatDocument") }
+        public override undefined FormatSelection(any sender) { this.EditCommand("formatSelection") }
 
         // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient, DebugRun) ----
         public override undefined Start(any sender) { this.Runner.Start() }
@@ -315,6 +317,7 @@ namespace SparkApp {
         public override undefined Continue(any sender) {
             if (this.Debugger.IsPaused) { this.Debugger.Continue() } else { this.Runner.Start() }
         }
+        public override undefined RunToCursor(any sender) { this.Debugger.RunToCursor() }
         public override undefined PauseDebugging(any sender) { this.Debugger.Pause() }
         public override undefined RunToEnd(any sender) {
             if (this.Debugger.IsPaused) { this.Debugger.Run.Client.Continue(undefined, false) }

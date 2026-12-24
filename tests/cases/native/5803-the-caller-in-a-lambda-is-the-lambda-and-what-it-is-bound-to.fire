@@ -1,0 +1,35 @@
+// SPEC 2.2 "What belongs to the caller", 4.2: `this` of a lambda is the object it is bound to (`on`); without `on` a lambda has none, only its own scopes. (Native code
+// did not ask the bound object: `try x.TakeTo(other)` of a field gave false there.)
+class P { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class Box { public any kept }
+class Q {
+    public P f = new P("f")
+    public P g = new P("g")
+    public P h = new P("h")
+    public undefined On(Box box) {
+        undefined lambda<Box> give = func (Box to) on this => { P x = this.f; print("TakeTo " + (try x.TakeTo(to))) }
+        give(box)
+        undefined lambda<> drop = func () on this => { print("delete " + (try delete this.g)) }
+        drop()
+        undefined lambda<Box> move = func (Box to) on this => { to.kept = try take this.h; print("take " + (to.kept is alive)) }
+        move(box)
+        undefined lambda<> local = func () on this => { var o = new P("own"); print("own scope " + (try delete o)) }
+        local()
+    }
+    public undefined Off() {
+        undefined lambda<Q> drop = (Q q) => { print("without on " + (try delete q.f)) }
+        drop(this)
+        undefined lambda<> own = () => { var o = new P("own"); print("own scope " + (try delete o)) }
+        own()
+    }
+}
+class Main {
+    public static undefined Go() {
+        var box = new Box()
+        { var q = new Q(); q.On(box) }
+        { var r = new Q(); r.Off() }
+        { var s = new Q(); undefined lambda<> bound = func () on s => { print("bound outside " + (try delete this.f)) }; bound() }
+    }
+}
+Main.Go()
+//# name: Ownership: in a lambda the caller is its call and the object it is bound to

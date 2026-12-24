@@ -74,7 +74,8 @@ are repaired by `forge install-standard` ([forge](tools/forge.md)).
 | **forge** | every command of the compiler and runner, the report for tools | [forge.md](tools/forge.md) |
 | **Projects** | `.fireproj` and `.firesln`: files, references, settings, build actions, publish | [projects.md](tools/projects.md) |
 | **Testing** | `[Test]` methods, `forge test`, the Test Explorer | [testing.md](tools/testing.md) |
-| **Errors** | the codes `E`, `TC`, `W` and what to do | [errors.md](tools/errors.md) |
+| **Errors** | the codes `E`, `TC`, `W` and what to do; switching warnings off | [errors.md](tools/errors.md) · [warnings](tools/warnings.md) |
+| **Formatting** | `forge format`, *Edit > Format Document*: the rules | [formatter.md](tools/formatter.md) |
 | **Notes, git, templates** | todo lists and overviews, git in the editor, templates for new files and projects | [notes](tools/notes.md) · [git](tools/git.md) · [templates](tools/templates.md) |
 
 ### Inside fire
@@ -98,7 +99,7 @@ disagree, the code is right. Several are written in German.
 | **Standard library** | [files](stdlib/filesystem.md) · [streams](stdlib/io.md) · [console](stdlib/console.md) · [machine](stdlib/machine.md) · [DOS and XMS](stdlib/dos.md) · [x86](stdlib/x86.md) · [JSON](stdlib/json.md) · [hashes](stdlib/hash.md) · [compression](stdlib/compression.md) · [regular expressions](stdlib/regex.md) · [processes](stdlib/process.md) · [resources](stdlib/resources.md) · [random, Guid, LINQ](stdlib/more.md) · [setup and program stamp](stdlib/setup.md) |
 | **Packages** | [ember and the sources](packages/README.md) · [building a package](packages/building.md) · [forge as a package](packages/forge.md) · [script](packages/script.md) · [natives](packages/natives.md) · [generators](packages/generators.md) · [time](language/20-time.md) |
 | **User interface** | [controls](ui/controls.md) · [markup reference](ui/markup_reference.md) (generated from the code) · [code editor](ui/code.md) · [Markdown view](ui/markdown.md) · [workbench controls](ui/workbench.md) · [programs in a view](ui/host.md) |
-| **Tools** | [forge commands](tools/forge.md) · [ember commands](tools/ember.md) · [project files](tools/projects.md) · [error codes](tools/errors.md) |
+| **Tools** | [forge commands](tools/forge.md) · [ember commands](tools/ember.md) · [project files](tools/projects.md) · [error codes](tools/errors.md) · [switching warnings off](tools/warnings.md) · [formatting code](tools/formatter.md) |
 | **Specifications** | [Inside fire](#inside-fire) |
 
 ## Roadmaps and decisions

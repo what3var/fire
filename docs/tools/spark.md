@@ -27,7 +27,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   classes are offered (those of the libraries only after a first letter). All of it comes from `forge serve` (without a forge there is no completion and no
   live analysis - a build still reports the errors).
 - **Run and debug:** `F5` starts (and continues to the next breakpoint), `Ctrl+F5` starts without debugging (breakpoints are ignored), `Ctrl+Shift+F5`
-  compiles again and starts, `Shift+F5` stops; `F9` sets a breakpoint, `F10`/`F11` step; **`F6` (*Run > Break All*, the *Pause* button of the *Run*
+  compiles again and starts, `Shift+F5` stops; `F9` sets a breakpoint, `F10`/`F11` step, `Ctrl+F10` runs to the cursor ([below](#run-to-cursor)); **`F6` (*Run > Break All*, the *Pause* button of the *Run*
   tool strip) pauses** a program that runs under the debugger - each running thread stops in the line it is in, or when it comes to its next statement
   (one that waits in a call of the system, `Sleep` or a read, when the call returns), and the stop is like any other: the call stack, the variables,
   the steps, *Continue* (in the VM, natively, and on a remote target over its line - the same `pause` of the [protocol](../spec/NATIVE_DEBUG_PROTOCOL.md));
@@ -94,7 +94,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   ([the report](forge.md#the-report-for-tools)): what spark shows in the *Build log*, the build window, the status bar and the *Error list* is what
   forge reports, and *Cancel Build* asks forge to stop (it ends its compilers and deletes what it had begun and its temporary folders; a forge that has not
   ended after ten seconds is killed with its process tree). **Unsaved text is built as it is in the editor**, without saving: each changed document goes to
-  forge as an overlay (`--overlay <file>=<copy>`), a script that was never saved as a temporary file - the same as when spark built in its own process
+  forge as an overlay (`--overlay <file>=<copy>`; the copies are deleted as soon as the build - of a test run: the run - ended), a script that was never saved as a temporary file - the same as when spark built in its own process
   (Visual Studio saves first; spark leaves saving to you, so a build never writes your files). spark still decides what it decided before: the target of
   the tool strip (`-t`), the mode of the run (`-m`), where the program goes (`-o`), the statistics switch (`--stats`), the hare (`--quick`); a missing compiler is asked for
   in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
@@ -191,7 +191,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
   without a solution* - the folder of the project alone. Where: **`<home>/spark/<Name>`** (Windows: `%USERPROFILE%\spark\<Name>`; the folder spark has its templates
   and samples in). The folder **follows the name** as long as you have not written one of your own (emptying the field makes it follow again); a project that is added
-  to the open solution goes into the solution's folder, the field is fixed then. ***Browse...*** beside the field opens spark's folder dialog: the new folder
+  to the open solution goes into the solution's folder - into the folder of the solution that is selected in the Solution Explorer, when one is -, the field is fixed then. ***Browse...*** beside the field opens spark's folder dialog: the new folder
   is made in the one that is chosen, with the name, which it goes on following; a folder that has the name already is the location itself. The line below the field names the files that are made; missing folders are made. A
   name you wrote stays when another template is chosen.
 - **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
@@ -297,6 +297,9 @@ The document tabs that **belong to a solution or project close with it** (23.12.
   tick for each - *Save* saves the ticked ones and closes the others without saving, *Don't Save* saves none, *Cancel* closes nothing: the solution stays open (and the
   other one is not opened, the project not removed). Closing spark asks for all open documents in the same way.
 - The arrangement is kept **before** the documents close: opened again, the solution has its documents back (next section).
+- A solution (or a single project) whose **file is deleted** on the disk is closed too, without a question: its documents close, but one with unsaved changes
+  stays open, and for one whose own file is gone as well spark asks as always. A file that another program only writes anew (deletes and makes again) is no
+  deletion: spark looks a second time before it closes.
 - Switching between the small and the full mode closes nothing. A program that runs or is debugged is not touched.
 
 ## The workspace is restored
@@ -506,11 +509,14 @@ forge excludes it by itself, and the tree shows it always - pale, "Build output"
 
 | Node | Entries |
 | --- | --- |
-| Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
-| Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
-| Folder | *Add* >, *Add folder*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename* (F2), *Rename Namespace...* (only when the namespace of the folder is clear, else off with the reason), *Delete* (Del); *Copy Path*, *Open Folder in File Manager* |
+| Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Add folder...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties...* (the name, the file and the start project of the solution); *Show Excluded Folders*, *Refresh* |
+| Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder...*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties...*; *Show Excluded Folders*, *Refresh* |
+| Folder | *Add* >, *Add folder...*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename...* (F2), *Rename Namespace...* (only when the namespace of the folder is clear, else off with the reason), *Delete* (Del); *Copy Path*, *Open Folder in File Manager* |
 | Excluded folder (with the switch) | *Remove Exclusion* (only an exact entry in `excludedDirectories`; a pattern or a `.gitignore` line is not undone here) |
-| File | *Open*, *Open With...*, *Split into Class Files...*, *Move to Namespace...* and *Rename Class...* (code files with a class, see Rename and move), *Rename* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
+| File | *Open*, *Open With...*, *Split into Class Files...*, *Move to Namespace...* and *Rename Class...* (code files with a class, see Rename and move), *Rename...* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
+
+An entry with **"..."** asks for something in a dialog before anything happens, one with an **arrow** opens a submenu, every other one acts at once
+(*Delete* asks only whether you mean it).
 
 **Selecting several, dragging.** The tree takes several nodes: `Ctrl+click` adds or removes one, `Shift+click` takes the rows from the last clicked one,
 `Shift+Up/Down/Home/End` extend the selection, `Ctrl+A` (*Edit > Select All* while the tree has the focus) takes every visible row; a folder that is closed
@@ -519,7 +525,7 @@ selection (the menu is about the row under the mouse); on another row it selects
 
 | Command | Works on |
 | --- | --- |
-| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/markdown*, *Add folder*), *Add Reference...*, *Rename*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
+| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/markdown...*, *Add folder...*), *Add Reference...*, *Rename...*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
 | *Delete* (`Del`) | all selected files and folders, one question for all ("Delete 3 items (a.fire, b.fire, c)? ..."); disabled when a project, the solution or a reference is selected too; a file inside a selected folder is no extra item |
 | *Include in Project*, *Exclude from Project*, *Remove from Include List*, *Remove Exclusion* | every selected folder the entry fits (the project file of each changes, the plan is read once) |
 | *Copy Path* | the paths of all selected rows, one per line |
@@ -946,15 +952,32 @@ The menu has the built-in rows (*Undo*, *Redo*, *Cut*, *Copy*, *Paste*, *Select 
 | *Rename Symbol...* | `F2` |
 | *Refactor* > *Move to Namespace...*, *Split into Class Files* | |
 | *Toggle Comment* | `Ctrl+Shift+C` |
+| *Format Document* | `Shift+Alt+F` |
+| *Format Selection* (with a selection) | `Ctrl+Shift+Alt+F` |
 | *Toggle Breakpoint* (a saved file) | `F9` |
+| *Run to Cursor* (a saved file) | `Ctrl+F10` |
 | *Open Markup (Designer)* (a code-behind `X.fxml.fire` with its `X.fxml`) | |
 | *Find in Files...* | `Ctrl+Shift+F` |
 
-Other text files get *Find in Files...* only. There is no *Format Document* (forge has no formatter yet) and no *Run to Cursor* (the debugger has no such
-command yet); both are planned (ROADMAP_IDE, *Offen: spätere Punkte*).
+Other text files get *Find in Files...* only. *Format Document* and *Format Selection* put the indentation and the blanks in order
+([Formatting code](formatter.md)); a text with a syntax error stays as it is, and the status bar says why.
+
+### Run to Cursor
+
+*Run > Run to Cursor* (`Ctrl+F10`, also in the right-click menu of the code editor) runs the program up to the line of the caret and stops there, as in
+Visual Studio:
+
+- While the program is **paused** it runs on; while it **runs** under the debugger the stop is set and nothing else changes; when **none runs** the program
+  is started under the debugger (whatever the mode of the *Run* strip says) and stops there the first time it comes by.
+- A line **without code** (empty, a comment, a brace) stands for the next line of the file that has some.
+- It is a stop for once: it is not in the *Breakpoints* panel, and it is **gone as soon as the program stops anywhere** - there, at a breakpoint before it, at
+  an exception, by *Break All* - or ends. Another *Run to Cursor* takes the place of the last one.
+- A **breakpoint** that is on that line stays as it is. This one time the program stops whatever its condition or hit count says, and a tracepoint there
+  does not write its line.
+- It works the same in the virtual machine, natively and over a serial line (a board gets the stop with its breakpoints).
 
 **The text of the markup editor** has its own rows after the built-in ones: *Toggle Comment* (`Ctrl+Shift+C`, `<!-- ... -->` around each line, or taken off
-when all of them have it; also *Edit > Toggle Comment*), *Go to Code-Behind* (the `X.fxml.fire`, when it is there), *Show Generated Script*, *View* >
+when all of them have it; also *Edit > Toggle Comment*), *Format Document* and *Format Selection*, *Go to Code-Behind* (the `X.fxml.fire`, when it is there), *Show Generated Script*, *View* >
 *Text*, *Split*, *Design*, and *Properties*.
 
 ## Classes and members in the strip of the code editor

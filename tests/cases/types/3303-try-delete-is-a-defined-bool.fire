@@ -1,0 +1,11 @@
+// SPEC 2.5: `try delete x` is a `defined bool` - an expression and a statement; `delete` stays a name elsewhere
+class P { }
+var p = new P()
+defined bool a = try delete p
+int b = try delete p
+try delete p
+if (!try delete p) { }
+int delete = 5
+print(delete + 1)
+//# modes: Release
+//# name: types: try delete is a defined bool

@@ -660,7 +660,7 @@ static FgStep xCallOwnMethod(FgSC* x, const char* method, int argc, int slot, co
         if (argc > baseArgs && !g->usesTakeEnumerate) { g->usesTakeEnumerate = true; g->version++; }
         if (isTry) {
             const char* s = S(slot);
-            call = fcFmt(g->c, "%s = Bool(ownMethodTry(%s, %s, %s, %s, &%s, %s, %d, %s, MYARGS));", s, ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count, fgHasSelf(f) ? "self" : "Undef()");
+            call = fcFmt(g->c, "%s = Bool(ownMethodTry(%s, %s, %s, %s, &%s, %s, %d, %s, MYARGS));", s, ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count, fgCallerInstance(f));
         }
         else call = fcFmt(g->c, "ownMethodT(%s, %s, %s, %s, &%s, %s, %d);", ownMethodId, S(slot), targetArg, modeArg, owner, scopeLists->count == 0 ? "NULL" : "L_", scopeLists->count);
         E("{ %s%s }", localsDecl, call);
@@ -953,6 +953,7 @@ static FgStep xCallMethod(FgSC* x) {
             && (!WrapDispatchers || callHint->exact)) {   /* (an exact hint - a method reference - also with actors and threads: an actor object, and every call on a thread, still go through the dispatcher) */
             FcList* classes;
             FcList* hinted = fcListNew(g->c);
+            FcList* values = fcListNew(g->c);   /* (FgExtension) */
             int k;
             if (ObjSlot(slot)) classes = InstancesOf(g, ObjClass(g, Ty(slot)));
             else {
@@ -975,7 +976,20 @@ static FgStep xCallMethod(FgSC* x) {
                 t->cls = c; t->proto = p;
                 fcListAdd(g->c, hinted, t);
             }
-            if (hinted->count > 0) {
+            /* (a reference on a string, a number, a char, a bool or an array: the overload of `class extends string`, `class extends T[]`, ... it chose) */
+            if (callHint->exact && !ObjSlot(slot)) {
+                FcList* exts = ExtensionMethods(g, method, argc);
+                for (i = 0; i < exts->count; i++) {
+                    FgExtension* ext = (FgExtension*)exts->items[i];
+                    FgExtension* t;
+                    FcProto* p;
+                    if (!FG_OVERLOADED(ext->rc, method, argc) || !(p = HintTarget(g, callHint, ext->rc)) || p->isStatic) continue;
+                    t = (FgExtension*)fcAlloc(g->c, sizeof *t);
+                    t->cpp = ext->cpp; t->proto = p; t->rc = ext->rc;
+                    fcListAdd(g->c, values, t);
+                }
+            }
+            if (hinted->count > 0 || values->count > 0) {
                 const char* hextra;
                 int64_t hmask;
                 unsigned addresses = 0;
@@ -994,7 +1008,15 @@ static FgStep xCallMethod(FgSC* x) {
                 }
                 if (reflected) ES(ReflectionCallerAssign(g, f));
                 dispatch = fcFmt(g->c, "%s(%s%s%s)", CallFn(g, method, argc, callHint->exact && WrapDispatchers ? ExactPrefix(g, ExactCallOf(g, callHint, method, argc, addresses), "call_") : "call_"), S(slot), hargs, hextra);
-                {
+                for (i = 0; i < values->count; i++) {
+                    FgExtension* t = (FgExtension*)values->items[i];
+                    const char* vdefaults = "";
+                    const char* self = S(slot);
+                    const char* vpre = DefaultArgsPre(g, t->proto, argc, self, xDefaultsList(x, t->proto, argc), &vdefaults);
+                    fcBufFmt(&line, "if (%s.kind == %s) { g_explicitTArgs = 0; %s%s%s = %s(%s%s%s); } else ", self, t->cpp, vpre, ClearCallTArgs(t->proto), self,
+                        GetFunc(g, t->proto, FK_Method, 0)->name, self, passesAddresses ? CallArgs(d - argc, argc, hmask, t->proto->refMask) : hargs, vdefaults);
+                }
+                if (hinted->count > 0) {
                     const char* s = S(slot);
                     const char* holds = HintHolds(g, callHint, xHintArg, x);
                     fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s%s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, fcFmt(g->c, "%s%s", g->usesActors ? fcFmt(g->c, " && !(asObj(%s)->h.flags & 8)", s) : "", g->usesThreads ? fcFmt(g->c, " && !(FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && sharedValue(%s))", s) : ""), s);
@@ -1018,7 +1040,8 @@ static FgStep xCallMethod(FgSC* x) {
                     for (i = 0; i < hinted->count; i++) if (((FgImpl*)hinted->items[i])->proto == proto) fcBufFmt(&line, "case %d: ", ((FgImpl*)hinted->items[i])->cls->id);
                     fcBufFmt(&line, "{ %s%s%s = %s(%s%s%s); break; } ", hpre, ClearCallTArgs(proto), S(slot), target->name, S(slot), passesAddresses ? CallArgs(d - argc, argc, hmask, proto->refMask) : hargs, hdefaults);
                 }
-                fcBufFmt(&line, "default: %s = %s; break; } } else %s = %s;", S(slot), dispatch, S(slot), dispatch);
+                if (hinted->count > 0) fcBufFmt(&line, "default: %s = %s; break; } } else ", S(slot), dispatch);
+                fcBufFmt(&line, "%s = %s;", S(slot), dispatch);
                 ES(fcBufDone(g->c, &line));
                 ArgsAfter(argc, hmask, S(slot));
                 Check();

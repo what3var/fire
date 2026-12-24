@@ -892,6 +892,7 @@ namespace SparkApp {
             else if (key == UI.Keys.F5) { this.Start(this) }
             else if (key == UI.Keys.F9 && !shift && !ctrl) { this.ToggleBreakpoint(this) }
             else if (key == UI.Keys.F10 && !shift && !ctrl) { this.StepOver(this) }
+            else if (key == UI.Keys.F10 && !shift && ctrl) { this.RunToCursor(this) }
             else if (key == UI.Keys.F11 && shift) { this.StepOut(this) }
             else if (key == UI.Keys.F11 && !ctrl) { this.StepInto(this) }
             else if (key == UI.Keys.F12 && shift) { this.FindReferences(this) }
@@ -2112,6 +2113,8 @@ namespace SparkApp {
             bool canSave = d != undefined
             var canUndo = false
             var canRedo = false
+            var canFormat = false
+            var canFormatSelection = false
             if (d != undefined) {
                 // (calls into the editor of an extension: one that throws loses its editor - GuardFailed)
                 var pos = ""
@@ -2123,6 +2126,8 @@ namespace SparkApp {
                         canUndo = d.Doc.Undo.CanUndo
                         canRedo = d.Doc.Undo.CanRedo
                     }
+                    canFormat = d.Editor.CanEdit("formatDocument")
+                    canFormatSelection = canFormat && d.Editor.CanEdit("formatSelection")
                     pos = d.Editor.Position()
                 } catch (Exception e) {
                     this.GuardFailed(d, e.Message)
@@ -2132,6 +2137,9 @@ namespace SparkApp {
             } else if (this.statusPosition.Text != "") { this.statusPosition.Text = "" }
             this.menuSave.Enabled = canSave
             this.menuSaveAs.Enabled = canSave
+            // (only a script and a markup file can be formatted)
+            if (this.menuFormatDocument.Enabled != canFormat) { this.menuFormatDocument.Enabled = canFormat }
+            if (this.menuFormatSelection.Enabled != canFormatSelection) { this.menuFormatSelection.Enabled = canFormatSelection }
             if (this.menuUndo.Enabled != canUndo) {
                 this.menuUndo.Enabled = canUndo
                 this.toolUndo.Enabled = canUndo
@@ -2650,6 +2658,8 @@ namespace SparkApp {
             this.toolStop.Enabled = running
             this.toolPause.Enabled = canPause
             this.menuPause.Enabled = canPause
+            // (paused: on to the caret; running under the debugger: it stops there; no program: it starts and stops there)
+            this.menuRunToCursor.Enabled = paused || canPause || (!running && canStart)
             this.toolStart.Enabled = canStart || paused
             this.menuStart.Enabled = canStart || paused
             this.menuStartWithout.Enabled = canStart

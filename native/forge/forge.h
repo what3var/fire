@@ -43,7 +43,8 @@ typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 /* ---- diagnostics (Diagnostics.cs) ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
 typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */;
-    int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */; } FcDiagnostic;
+    int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */;
+    bool muted /* a warning that `#nowarn` of its file or `noWarn` of its project switches off (fcDiagAt): it is not collected */; } FcDiagnostic;
 typedef enum FcWarnTarget { FC_WARN_CLASS, FC_WARN_CONSTRUCTOR, FC_WARN_METHOD, FC_WARN_MEMBER } FcWarnTarget;
 typedef struct FcDeclaredWarning { const char* cls; FcWarnTarget target; const char* name; int minArity, maxArity; bool isStatic; int id; const char* text; int line; const char* file; } FcDeclaredWarning;
 typedef enum FcArea { FC_AREA_LEXER, FC_AREA_PREPROCESSOR, FC_AREA_PARSER, FC_AREA_RESOLVER, FC_AREA_COMPILER, FC_AREA_LINKER, FC_AREA_NATIVE } FcArea;
@@ -63,6 +64,12 @@ struct FcCtx {
     bool collecting;
     FcList* diags;      /* FcDiagnostic* */
     FcList* declared;   /* FcDeclaredWarning* */
+    /* the warnings that are switched off (docs/tools/warnings.md): noWarnNow - the codes of the project whose sources are read now (settings.noWarn; NULL: none),
+     * which fcPreprocess leaves on each source; heldWarnings - the warnings that come up while a source is preprocessed (the markup it includes, the
+     * resources it converts), kept back until every `#nowarn` of its files is known (preprocessor.c) */
+    bool oneFile;           /* a file is read on its own (the formatter): what another file of its program may give - the class of a `class extends`, a prefix of a markup - is no error */
+    FcList* noWarnNow;      /* const char* */
+    struct FcPreprocessor* heldWarnings;
     /* ErrorCatalog, made on first use */
     FcCatalogEntry* catalog;
     int catalogCount;
@@ -86,6 +93,10 @@ struct FcCtx {
     FcList* resourcePaths;
     FcList* resourceNames;   /* the names as written (ResourceEntry.Name), parallel to resourcePaths */
     bool resourcesNamedOnly; /* the table numbers the resources and says which file is missing, nothing is converted or read (the analysis of `forge serve`) */
+    /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
+     * fcSeen); NULL: nobody asks */
+    void (*fileSeen)(struct FcCtx* c, const char* path);
+    FcList* filesSeen;       /* (the list of `fileSeen`) */
     void* modelResources;    /* (Phase D 4, model/command.c) the model files of the model resources converted so far */
     /* Linker.TestDriver (`forge test`, Phase D 4, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
@@ -175,6 +186,7 @@ bool fcIsWhiteSpace(uint16_t c);
 
 /* a file as .NET's File.ReadAllText reads it (BOM, UTF-8 with U+FFFD for what is not) */
 bool fcReadText(const char* path, FcU16* out);
+void fcSeen(FcCtx* c, const char* path);   /* (FcCtx.fileSeen) `path` is about to be read or looked for */
 void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for bytes in memory */
 
 /* exceptions */

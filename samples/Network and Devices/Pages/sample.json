@@ -1,0 +1,6 @@
+{
+  "title": "Web pages from FXML",
+  "description": "A web application whose pages are FXML views with a code-behind: controls, a table, a tree, menus, a dialog, a page with a parameter in its path. Open http://127.0.0.1:8080/ in a browser.",
+  "open": [ "main.fire", "Index.fxml" ],
+  "order": 111
+}

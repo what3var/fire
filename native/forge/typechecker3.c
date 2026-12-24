@@ -10,6 +10,7 @@ static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool IsKnownValueType(const FcST* t);
 static bool ValueHasMember(FcTC* t, const FcST* target, const char* name);
 static bool EnumHasMember(FcTC* t, const char* enumName, const char* name);
+static const FcST* BuiltinCallType(FcTC* t, const FcST* target, const char* name, int argc);
 static bool IsUniversalMember(const char* name) { return streq0(name, "TakeLocal") || streq0(name, "TakeUpwards") || streq0(name, "TakeGlobal") || streq0(name, "TakeTo"); }
 
 static FcProof ProveMember(FcTC* t, const FcST* ty, const char* name) {
@@ -183,12 +184,13 @@ static bool WordCrosses(const FcST* from, const FcST* to) {
 }
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
- * class written before the name (NULL: a bare name). */
-static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected) {
+ * class written before the name (NULL: a bare name). `builtin`: the declaration of a method built into the kind of the value (BuiltinRefMethod; NULL: a
+ * declared method). */
+static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExpr* targetExpr, int line, const FcST* target, FcMethodRefHow how, const FcST* expected, FcMethodDecl* builtin) {
     bool staticOnly = how == MR_Class || how == MR_ImplicitStatic;
     const char* text = staticOnly ? TF(t, "%s.%s", PlainName(t, target->cls), name) : how == MR_Base ? TF(t, "base.%s", name) : how == MR_ImplicitThis ? name
         : TF(t, "%s.%s", target->cls == NULL || target->cls[0] != '$' ? S_(t, target) : streq0(target->cls, "$array") ? S_(t, stArrayOf(TC_, (const FcST*)target->args->items[0])) : target->cls + 1, name);
-    FcList* chain = Chain(t, target);
+    FcList* chain = builtin ? fcListNew(TC_) : Chain(t, target);
     FcList* cands;
     FcCand* best = NULL;
     FcDict* bestMap = NULL;
@@ -220,7 +222,12 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     n = expected->paramCount;
     /* (FindMethods: the methods `name` a call with n arguments reaches - also those whose further parameters have default values, which the reference
      * fills with them) */
-    cands = FindMethods(t, target, name, n);
+    if (builtin) {
+        FcCand* only = (FcCand*)fcAlloc(TC_, sizeof *only);
+        only->method = builtin; only->map = NULL;
+        cands = fcListNew(TC_);
+        fcListAdd(TC_, cands, only);
+    } else cands = FindMethods(t, target, name, n);
     for (i = 0; i < cands->count; i++) {
         FcCand* cand = (FcCand*)cands->items[i];
         FcMethodDecl* md = cand->method;
@@ -228,6 +235,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         bool fits = true, same = true, generic = md->typeParams && md->typeParams->count > 0;
         const FcST* ret;
         int rank;
+        if (builtin && md->params->count != n) continue;
         if (staticOnly && !md->isStatic) continue;
         if (how == MR_Base && md->isStatic) continue;
         {   /* (an override that spells a parameter type differently - `Point` in its namespace, `Geo.Point` outside - is no other overload) */
@@ -311,7 +319,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     t->methodRefRank = bestRank;
     isStatic = best->method->isStatic;
     if (how == MR_Base) CheckAccess(t, target, name, MU_Call, n, line, false, true);
-    else CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
+    else if (!builtin) CheckAccess(t, target, name, MU_Call, n, line, isStatic, false);
     declIndex = MethodRefChainIndex(chain, best->method);
     if (declIndex >= 0) declKey = MethodRefClassKey(t, ((FcChainEntry*)chain->items[declIndex])->decl);
     ref = (FcMethodRef*)fcAlloc(TC_, sizeof *ref);
@@ -323,6 +331,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
     ref->throughObject = isStatic && how == MR_Object;
     ref->target = targetExpr;
     ref->method = best->method;
+    ref->builtin = builtin != NULL;
     ref->classTypeParams = declIndex >= 0 ? ((FcClassDecl*)((FcChainEntry*)chain->items[declIndex])->decl)->typeParams : NULL;
     ref->paramTypes = fcListNew(TC_);
     ref->refs = expected->refs;
@@ -359,7 +368,7 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, false, name), e->map, NULL));
         }
-        if (chain->count == 0) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
+        if (chain->count == 0 && !builtin) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
         for (i = 0; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
@@ -416,22 +425,57 @@ static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id) {
     else return NULL;
     fcDictRemove(t->rr->methodRefs, id);
     if (target->kind != STK_Class || target->cls == NULL || FindMember(t, target, id->name) != NULL || !HasMethodNamed(t, target, id->name)) return NULL;
-    return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected);
+    return InferMethodRef(t, (FcExpr*)id, id->name, NULL, id->h.line, target, how, expected, NULL);
 }
 
-/* `names.Head` of an array, `text.Shout` of a string: a method of `class extends T[]`, `class extends string` or an extended interface (SPEC 4.2.2) - the class
- * of the extension, with the element type of the array. NULL: no such method, or a built-in one of the name. */
-static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name) {
-    FcClassDecl* ext;
-    FcList* args = NULL;
+/* A method built into the kind of a value (`n.ToString`, `n.ToChar`, `flags.HasFlag`, `bytes.Slice`) as the declaration a method reference goes to: with as
+ * many parameters as the target type has (no names to choose by, so they are untyped), and the result a call has. NULL: it takes another number of arguments. */
+static FcMethodDecl* BuiltinRefMethod(FcTC* t, const FcST* target, const char* name, int n) {
+    FcMethodDecl* md;
+    const FcST* result;
     int min, max, gap, i;
-    if ((target->kind != STK_String && target->kind != STK_Array) || BuiltinValueMethod(target, name, &min, &max, &gap)
-        || streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count") || (ext = ValueExtension(t, target)) == NULL) return NULL;
-    for (i = 0; i < ext->members->count; i++) {
-        const FcStmt* s = (const FcStmt*)ext->members->items[i];
-        if (s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name)) break;
+    if (!BuiltinValueMethod(target, name, &min, &max, &gap) || n < min || n > max || n == gap) return NULL;
+    result = BuiltinCallType(t, target, name, n);
+    if (result == NULL && streq0(name, "ToChar")) result = ST_CHAR;
+    if (result == NULL && streq0(name, "ToByte")) result = ST_INT;
+    md = (FcMethodDecl*)fcAlloc(TC_, sizeof *md);
+    memset(md, 0, sizeof *md);
+    md->h.kind = SK_MethodDecl; md->h.source = t->source;
+    md->name = name;
+    md->params = fcListNew(TC_);
+    for (i = 0; i < n; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)fcAlloc(TC_, sizeof *p);
+        memset(p, 0, sizeof *p);
+        p->name = TF(t, "arg%d", i);
+        p->arrayRanks = fcListNew(TC_);
+        fcListAdd(TC_, md->params, p);
     }
-    if (i == ext->members->count) return NULL;
+    md->returnType = result ? TypeRefOfST(t, result) : NULL;
+    return md;
+}
+/* `names.Head` of an array, `text.Shout` of a string, `n.Twice` of a number, `c.IsDigit`, `flag.Text`: a method of `class extends T[]`, `class extends string`,
+ * `class extends int`, ... or an extended interface (SPEC 4.2.2) - the class of the extension, with the element type of the array; or a method the kind has
+ * built in (*builtin, the type itself) - which of the two a call with as many arguments reaches. NULL: no such method. */
+static const FcST* ValueMethodRefTarget(FcTC* t, const FcST* target, const char* name, const FcST* expected, FcMethodDecl** builtin) {
+    FcClassDecl* ext = NULL;
+    FcList* args = NULL;
+    int min, max, gap, i, n = expected != NULL && expected->kind == STK_Lambda ? expected->paramCount : -1;
+    bool declared = false, isBuiltin;
+    switch (target->kind) {
+        case STK_String: case STK_Array:
+            if (streq0(name, "Length") || streq0(name, "length") || streq0(name, "Count")) return NULL;
+            break;
+        case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Enum: case STK_Word: break;
+        default: return NULL;
+    }
+    if ((ext = ValueExtension(t, target)) != NULL)
+        for (i = 0; i < ext->members->count && !declared; i++) {
+            const FcStmt* s = (const FcStmt*)ext->members->items[i];
+            declared = s->kind == SK_MethodDecl && !((const FcMethodDecl*)s)->isStatic && streq0(((const FcMethodDecl*)s)->name, name);
+        }
+    isBuiltin = BuiltinValueMethod(target, name, &min, &max, &gap);
+    if (isBuiltin && ((*builtin = BuiltinRefMethod(t, target, name, n)) != NULL || (!declared && (*builtin = BuiltinRefMethod(t, target, name, min)) != NULL))) return target;
+    if (!declared) return NULL;
     if (target->kind == STK_Array) { args = fcListNew(TC_); fcListAdd(TC_, args, (void*)(target->element != NULL ? stElementArg(TC_, target) : ST_DYNAMIC)); }
     return stClassOf(TC_, ext->name, args);
 }
@@ -464,10 +508,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         const FcST* refTarget = target;
         FcMethodRefHow how = isStatic ? MR_Class : MR_Object;
         const char* baseClass;
+        FcMethodDecl* builtin = NULL;
         if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) { refTarget = stClassOf(TC_, baseClass, NULL); how = MR_Base; }
         if (refTarget->kind == STK_Class && refTarget->cls != NULL && FindMember(t, refTarget, m->name) == NULL && HasMethodNamed(t, refTarget, m->name))
-            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
-        if ((refTarget = ValueMethodRefTarget(t, target, m->name)) != NULL) return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected);
+            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, NULL);
+        if (!isStatic && (refTarget = ValueMethodRefTarget(t, target, m->name, expected, &builtin)) != NULL)
+            return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, builtin);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
@@ -1160,6 +1206,7 @@ static void CheckTreeRules(FcTC* t, FcExpr* e, int line) {
             FcUnaryExpr* u = (FcUnaryExpr*)e;
             if (u->op == UOP_Negate || u->op == UOP_LogicalNot || u->op == UOP_BitNot) { CheckTreeRules(t, u->operand, line); return; }
             if (u->op == UOP_Take || u->op == UOP_TryTake) { NO("a 'take'"); return; }
+            if (u->op == UOP_TryDelete) { NO("a 'try delete'"); return; }
             break;
         }
         case EK_ConditionalExpr: CheckTreeRules(t, ((FcConditionalExpr*)e)->condition, line); CheckTreeRules(t, ((FcConditionalExpr*)e)->then, line); CheckTreeRules(t, ((FcConditionalExpr*)e)->otherwise, line); return;
@@ -1784,6 +1831,7 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     first = (FcIdentifierExpr*)root;
     if ((IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) && !IsColorColorRoot(t, (FcExpr*)first)) return NULL;
     name = target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : ((FcIdentifierExpr*)target)->name;
+    if (target == root && fcNumberClass(name) != NULL && !fcDictHas(t->classes, name)) return fcDictHas(t->classes, fcNumberClass(name)) ? fcNumberClass(name) : NULL;   /* (`int.Parse`) */
     dotted = fcDottedName(t, target);
     if (dotted && !streq0(dotted, name) && fcDictHas(t->classes, dotted)) return dotted;
     if (t->cls && (dot = strrchr(t->cls->name, '.')) != NULL && dot > t->cls->name) {

@@ -159,6 +159,13 @@ class DebugTests {
         agent.Send("{\"re\":" + Spark.Services.J.Int(s, "id") + ",\"ok\":false,\"error\":\"not a number\"}")
         Testing.Assert.IsTrue(client.Until(func () on got => { return Log.Count >= 11 }, 5000), "|".Join(got.Log))
         Testing.Assert.AreEqual("set False not a number", got.Log[10])
+        // run to cursor: the one-time breakpoint goes out first, with the option near; taken away again
+        client.SetRunTo(main, 5)
+        any near = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,5,{\"near\":true}],[1,3],[1,5]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(near, "breakpoints")))
+        client.SetRunTo(undefined)
+        any gone = agent.Expect(client, "breakpoints")
+        Testing.Assert.AreEqual("[[1,3],[1,5]]", Spark.Services.JsonWriter.ToJson(Spark.Services.J.Get(gone, "breakpoints")))
         // a breakpoint that changes goes out at once; one that does not, not again
         client.SetBreakpoints(main, [5])
         any bp2 = agent.Expect(client, "breakpoints")
@@ -776,7 +783,13 @@ class DebugTests {
         uart.Client.Evaluate(uart.Client.Main.Id, "a + b", func (Spark.Services.DebugReply x) on r => { Add(x.Ok ? x.Value().Display : x.ErrorMessage) })
         Testing.Assert.IsTrue(uart.Until(func () on r => { return Count > 0 }, 10000), "evaluate")
         Testing.Assert.AreEqual("0", r[0])
+        // run to cursor over the line: line 10 (a brace) has no code, the program takes the next line that has
         uart.Client.ClearBreakpoints()
+        uart.Client.SetRunTo(file, 10)
+        uart.Client.Continue()
+        Testing.Assert.IsTrue(uart.Until(func () on uart => { return Client.Main.IsPaused }, 30000), "|".Join(got.Log))
+        Testing.Assert.AreEqual(11, uart.Client.Main.Line)
+        uart.Client.SetRunTo(undefined)
         uart.Client.Continue()
         Testing.Assert.IsTrue(uart.Until(func () on uart => { return State == "ended" }, 30000), uart.State + " " + "|".Join(got.Log))
         Testing.Assert.IsTrue(got.Log.Contains("out total 3"), "|".Join(got.Log))

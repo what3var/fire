@@ -3352,6 +3352,7 @@ FIRE_FN bool ge(Value a, Value b) {
 /* Two method references (SPEC 4.2.2) are equal when they call the same method (their origin) on the same target - also when it is destroyed; a lambda
  * written as one is equal only to itself. (A method reference captures nothing - the VM keeps the code of its site as a hidden capture, which is not
  * compared: two sites that refer to one method are equal.) */
+FIRE_FN bool opEq(Value a, Value b);
 FIRE_FN bool lamSameRef(Value a, Value b) {
     const Lam* x = (const Lam*)a.p;
     const Lam* y = (const Lam*)b.p;
@@ -3362,6 +3363,7 @@ FIRE_FN bool lamSameRef(Value a, Value b) {
         const Str* z = strOf(y->on);
         return s == z || (s->length == z->length && memcmp(s->data, z->data, s->length * sizeof(fire_char16)) == 0);
     }
+    if (x->on.kind == K_Int || x->on.kind == K_Float || x->on.kind == K_Bool || x->on.kind == K_Char || x->on.kind == K_Word) return opEq(x->on, y->on);   /* (`n.Twice` of two equal numbers) */
     return x->on.kind == K_Class ? sameLeaf(x->on, y->on) : x->on.kind == K_Undefined || x->on.p == y->on.p;
 }
 /* Value.Equals: different kinds are never equal (1 != 1.0), units and widths are ignored. */
@@ -5771,15 +5773,13 @@ FIRE_FN void numBody(const fire_char16* s, uint32_t len, uint32_t* start, uint32
     if (i < e && (s[i] == '+' || s[i] == '-')) { *negative = s[i] == '-'; i++; }
     *start = i; *end = e;
 }
-FIRE_FN bool parseIntText(const fire_char16* s, uint32_t len, int64_t* out) {
-    uint32_t i, end, k;
-    bool negative;
-    uint64_t radix = 10, magnitude = 0, limit;
-    numBody(s, len, &i, &end, &negative);
+/* The digits of a whole number (`0x`, `0b` or decimal) in s[i..end) as a magnitude up to `limit`. */
+FIRE_FN bool parseMagnitude(const fire_char16* s, uint32_t i, uint32_t end, uint64_t limit, uint64_t* out) {
+    uint32_t k;
+    uint64_t radix = 10, magnitude = 0;
     if (end - i > 2 && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')) { radix = 16; i += 2; }
     else if (end - i > 2 && s[i] == '0' && (s[i + 1] == 'b' || s[i + 1] == 'B')) { radix = 2; i += 2; }
     if (i >= end) return false;
-    limit = negative ? 9223372036854775808ull : 9223372036854775807ull;
     for (k = i; k < end; k++) {
         fire_char16 c = s[k];
         uint64_t digit;
@@ -5789,8 +5789,24 @@ FIRE_FN bool parseIntText(const fire_char16* s, uint32_t len, int64_t* out) {
         if (magnitude > (limit - digit) / radix) return false;
         magnitude = magnitude * radix + digit;
     }
-    *out = negative ? (int64_t)(0ull - magnitude) : (int64_t)magnitude;
+    *out = magnitude;
     return true;
+}
+FIRE_FN bool parseIntText(const fire_char16* s, uint32_t len, int64_t* out) {
+    uint32_t i, end;
+    bool negative;
+    uint64_t magnitude;
+    numBody(s, len, &i, &end, &negative);
+    if (!parseMagnitude(s, i, end, negative ? 9223372036854775808ull : 9223372036854775807ull, &magnitude)) return false;
+    *out = negative ? (int64_t)(0ull - magnitude) : (int64_t)magnitude;
+    return FIRE_INT_CUT(*out) == *out;   /* (what no `int` of this program holds is no number) */
+}
+/* (`word.Parse`: no sign but `+`; up to the largest word of the machine) */
+FIRE_FN bool parseWordText(const fire_char16* s, uint32_t len, uint64_t* out) {
+    uint32_t i, end;
+    bool negative;
+    numBody(s, len, &i, &end, &negative);
+    return parseMagnitude(s, i, end, (uint64_t)FIRE_WORD_MASK, out) && !(negative && *out != 0);
 }
 FIRE_FN bool fire_isDigit16(fire_char16 c) { return c >= '0' && c <= '9'; }
 /* A run of digits (with `_` between two of them) from `*p` into `clean`. */
@@ -5985,6 +6001,21 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             if (splitNumberUnit(s, len, true, &ignored, &number, &unit)) return Float((Real)number, unit);
             if (method == 20) return Undef();
             return numberTextError(text, "' is not a number.");
+        }
+        /* `int.TryParse`, `float.TryParse`, `word.TryParse` (the prelude's __int, __float, __word): the number the whole text is - no unit, nothing out of
+         * range - or undefined */
+        case 25: {
+            int64_t whole;
+            return parseIntText(s, len, &whole) ? Int(whole) : Undef();
+        }
+        case 26: {
+            double number;
+            if (!parseFloatText(s, len, &number) || isinf((double)(Real)number)) return Undef();
+            return Float((Real)number);
+        }
+        case 27: {
+            uint64_t bits;
+            return parseWordText(s, len, &bits) ? WordV(bits) : Undef();
         }
         case 22: {  /* Join(texts) - the prelude passes an array of strings */
             Arr* items;
@@ -8002,7 +8033,7 @@ FIRE_FN const char* valueKindText(Value v) { return kindName(v); }
 /* May `x.M` be a method reference on this value: an object, or an array, a buffer or a string behind an interface (`IEnumerable<int> e`: the methods of
  * `class extends IEnumerable<T>` - SPEC 5.5.2); alive. */
 FIRE_FN bool methodTargetOk(Value v) {
-    if (v.kind == K_String) return true;
+    if (v.kind == K_String || v.kind == K_Int || v.kind == K_Float || v.kind == K_Bool || v.kind == K_Char || v.kind == K_Word) return true;
     return (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v);
 }
 
@@ -11896,6 +11927,13 @@ FIRE_FN void deleteValue(Value v) {
         Owned* o = ownedOf(v);
         if (o) destroyLeaf(o);
     } else kindError("'delete' expects an object, an array, a buffer or a lambda, not %s.", v.kind);
+}
+
+/* `try delete x` (SPEC 2.5): destroys x like `delete x` when the running call owns it (as `try take x`), and says whether it did. */
+FIRE_FN bool tryDeleteValue(Value v, OwnList* const* lists, int n, Value thisValue, OwnList* myArgs) {
+    if (!tryTakeOwned(v, lists, n, thisValue, myArgs)) return false;
+    deleteValue(v);
+    return true;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------

@@ -112,6 +112,33 @@ class CloseProjectTests {
         w.Services.Shutdown()
     }
 
+    [Test "a solution that is deleted on the disk closes without a question, with its documents; one with changes stays open; a file that is only written anew (deleted, made again) keeps it open"]
+    undefined DeletedSolution() {
+        var dir = ClosingFixture.Root("gone")
+        var sln = ClosingFixture.Solutions(dir)
+        var w = Fixture.Opened("close-gone", sln)
+        w.CloseWelcome()
+        foreach (f in ["App/main.fire", "App/other.fire", "free.txt"]) { Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, f)), f) }
+        ClosingFixture.Change(w, IO.Path.Combine(dir, "App", "other.fire"))
+        // the plan failed while the file was away: at the second look it is there again
+        var text = IO.File.ReadAllText(sln)
+        IO.File.Delete(sln)
+        w.Explorer.PlanFailed("no file")
+        IO.File.WriteAllText(sln, text)
+        var loads = w.Services.Plans.Loads
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Plans.Loads > (taking loads) && !this.Services.Plans.IsBusy }, 60000), "the second look")
+        Testing.Assert.AreEqual(sln, w.Explorer.Workspace)
+        // deleted
+        IO.File.Delete(sln)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Explorer.IsOpen }, 60000), "closed")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(0, w.solutionTree.Nodes.Count)
+        Testing.Assert.IsTrue(w.solutionHint.Visible)
+        Testing.Assert.AreEqual("other.fire,free.txt", ClosingFixture.Titles(w))
+        Testing.Assert.IsTrue(w.OpenOfPath(IO.Path.Combine(dir, "App", "other.fire")).Doc.IsDirty)
+        w.Services.Shutdown()
+    }
+
     [Test "another solution or project in place of the open one: what the new one has as well stays open (a project of both), the rest closes; the same one again keeps all"]
     undefined OpenAnother() {
         var dir = ClosingFixture.Root("next")

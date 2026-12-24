@@ -108,6 +108,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
     PJS("Optimize", s->optimize); PJS("Output", s->output); PJS("TypeChecking", s->typeChecking); PJS("GlobalJobs", s->globalJobs); PJS("StackTrace", s->stackTrace); PJS("StackGuard", s->stackGuard); PJL("Arguments", s->arguments); PJS("Port", s->port);
     fcBufStr(&b, "\"Baud\":");
     if (s->baud != FC_NULL_INT) fcBufFmt(&b, "%d", s->baud); else fcBufStr(&b, "null");
+    if (s->noWarn) { fcBufChar(&b, ','); PJL("NoWarn", s->noWarn); b.p[--b.len] = 0; }   /* (only where it is set: the stamps of before stay valid) */
     fcBufStr(&b, "}");
 #undef PJS
 #undef PJI

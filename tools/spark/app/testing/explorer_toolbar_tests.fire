@@ -205,7 +205,7 @@ class ExplorerToolbarTests {
         Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("lib.fire"), w.Explorer.Selected)
     }
 
-    [Test "Properties: a project, a folder of it and the solution open the dialog of the project properties; a file brings the Properties panel to the front"]
+    [Test "Properties: a project, a folder of it open the dialog of the project properties, the solution its own; a file brings the Properties panel to the front"]
     undefined Properties() {
         var sln = ExplorerMenuTests.Make("tb-props")
         var w = Fixture.Opened("expl-tb-props", sln)
@@ -224,10 +224,10 @@ class ExplorerToolbarTests {
         d = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.IsTrue(d.Path.EndsWith("App.fireproj"), d.Path)
         d.Press("cancel")
-        // the solution: as Properties of its menu (the start project)
+        // the solution: as Properties of its menu (its own dialog)
         tree.SelectNode(tree.Nodes[0])
         w.ExplorerProperties(undefined)
-        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ProjectSettingsDialog)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.SolutionDialog)
         w.OpenDialog.Press("cancel")
         // a file: no dialog, the Properties panel
         w.panelProperties.Hide()

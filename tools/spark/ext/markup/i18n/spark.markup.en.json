@@ -57,6 +57,11 @@
     "none": "The markup has problems: there is no script."
   },
   "status": {
+    "format.formatted": "The document was formatted.",
+    "format.same": "There is nothing to format.",
+    "format.left": "Not formatted: {reason} (line {line})",
+    "format.stale": "The text changed meanwhile: not formatted.",
+    "format.failed": "Formatting failed: {reason}",
     "design": "Design",
     "position": "Ln {line}, Col {column}"
   },
@@ -96,6 +101,8 @@
     "spread.hspace": "Horizontally",
     "spread.vspace": "Vertically",
     "toggleComment": "Toggle Comment",
+    "formatDocument": "Format Document",
+    "formatSelection": "Format Selection",
     "codeBehind": "Go to Code-Behind",
     "script": "Show Generated Script"
   }

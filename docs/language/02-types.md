@@ -451,7 +451,7 @@ try {
 if (c is of Dog) { print("never") }     // test first with `is of` when unsure
 ```
 
-Other conversions are methods: `'A'.ToInt()` (65), `65.ToChar()` (`'A'`), `"x".ToBytes()`, `value.ToString()`. A conversion that `!` cannot do
+Other conversions are methods: `'A'.ToInt()` (65), `65.ToChar()` (`'A'`), `"x".ToBytes()`, `value.ToString()`; a text becomes a number with `int.Parse(text)` or `int.TryParse(text)` ([Strings](06-strings.md#numbers-from-text)). A conversion that `!` cannot do
 (`"42"!int`) throws an `ArgumentException`. `!` makes no text: `5!string`, and `a! + "x"` next to a string, are that exception (the error `TC013` at compile
 time where the types are known) - write `"" + a` or `a.ToString()`. (A decision: `x!` next to a string stays an error, DECISIONS D15.)
 

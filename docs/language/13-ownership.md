@@ -98,7 +98,7 @@ class Voxelizer {
 ```
 
 `this.a = take p` is a plain assignment that takes the ownership on top, whoever owned `p`. `this.a = try take p` assigns as well, takes the ownership
-only when the running call owns `p` (a temporary it was given, something it made), and **gives whether it did** - a `bool`, not the value:
+only when `p` belongs to the caller ([below](#what-belongs-to-the-caller): something it was given or made, something `this` owns), and **gives whether it did** - a `bool`, not the value:
 
 ```fire
 class Box {
@@ -208,6 +208,32 @@ using it then throws a `DestroyedException`. Whoever wants to keep an object tak
 | `obj.TakeGlobal()` | the global scope of the main program - also in a fire thread (see below) |
 | `obj.TakeGlobal(true)` | the global scope of the running thread (`currentThread`; in the main program the same as `TakeGlobal()`) |
 | `try obj.TakeTo(other)` | only if the caller owns `obj` now, or `obj` is a statement temporary (a fresh receiver such as `[3, 1, 2].Keep()`, see [below](#testing-the-owner)); returns `True`/`False` (a number or a text has no `TakeTo`: `try x??.TakeTo(other)` skips it, see [Conditional access](03-operators.md#conditional-access--and-)) |
+
+### What belongs to the caller
+
+`try x.TakeTo(...)` (and the other `try x.Take...`), `try take x` and `try delete x` act only on what belongs to the **caller** - the code they stand in. It is the same rule for all of them:
+
+- the **running call**: everything its scopes own - its local variables, also those of inner blocks, and the arguments that were handed to it (`f(new X())`, `f(take x)`);
+- in an **instance method** always the **object** too: what `this` owns. Constructors, destructors, getters, setters, operators and methods of `class extends X` are instance methods, and in a lambda bound with `on` it is the object it is bound to;
+- a static method and a lambda without `on` have no object, only their own scopes. At the top level of the program the global scope belongs to the caller.
+
+What a parameter only borrows, what another object owns (an item of a list, also when the list is in a field of `this`) and what was given away does not belong to the caller. (A statement temporary, a fresh receiver such as `new X()` in `new X().M()`, counts as the caller's: nobody else could miss it.) The tests ask one half each: `x is from this` only the object,
+`x is from local` only the running call.
+
+```fire
+class Part { }
+class Machine {
+    Part part = new Part()
+    public undefined Show(Part borrowed) {
+        var local = new Part()
+        print(try delete local)         // True  - of the running call
+        print(try delete this.part)     // True  - of the object
+        print(try delete borrowed)      // False - of whoever called
+    }
+}
+var mine = new Part()
+new Machine().Show(mine)
+```
 
 The target of `TakeTo` is an object. Anything else - through `any`: `b.TakeTo(5)` - is the catchable `ArgumentException`
 `TakeTo on a value of type Int which is not an object.`; a number or a text has no `Take...` methods at all (`any n = 5; n.TakeLocal()` is the
@@ -508,6 +534,24 @@ try {
 } catch (DestroyedException e) {
     print("caught: " + e.Message)
 }
+```
+
+**`try delete x`** destroys `x` only when it [belongs to the caller](#what-belongs-to-the-caller), and gives whether it did - a `bool`, for an `if`, a `return`, or dropped as a statement. It gives `False` and does nothing for
+`undefined`, a value that is no object, an object that is destroyed already and one that belongs to somebody else; where `delete x` would throw for the first two, `try delete x` does not. An exception of the destructor comes through as with `delete`:
+
+```fire
+class Item { }
+class Cache {
+    Item last = new Item()
+    List<Item> all = new List<Item>()
+    construct() { this.all.Add(new Item()) }
+    public bool Forget() { return try delete this.last }          // the object owns it
+    public bool ForgetFirst() { return try delete this.all[0] }   // the list owns it
+}
+var cache = new Cache()
+print(cache.Forget())               // True
+print(cache.Forget())               // False - it is destroyed already
+print(cache.ForgetFirst())          // False
 ```
 
 A destroyed object has no class any more: `x is of Item`, `x!Item`, `throw x` and printing it (`print(x)`, `"" + x`, `$"{x}"`) throw the

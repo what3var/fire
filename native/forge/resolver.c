@@ -92,7 +92,8 @@ typedef struct FcMethodRef {
     const char* className; const char* name; bool isStatic; FcList* paramTypes; const char* origin;   /* paramTypes: FcTypeRef* or NULL each */
     bool isBase, throughObject;
     FcExpr* target;              /* the object or the class before the name; NULL: a bare name in the class (`this`, or the class of a static method) */
-    FcMethodDecl* method;        /* the overload the target type chose */
+    FcMethodDecl* method;        /* the overload the target type chose (builtin: a declaration made for it) */
+    bool builtin;                /* a method the kind of the value has built in (`n.ToString`, `bytes.Slice`): called by its name - there are no overloads to choose from */
     FcList* classTypeParams;     /* the type parameters of the class that declares it (NULL: none) */
     unsigned refs;               /* its `ref` parameters (bit i): the reference hands the address on */
     FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
@@ -548,6 +549,7 @@ typedef struct FcResolver {
     FcDict refs;                 /* Expr* -> FcResolvedRef* */
     FcDict classes;              /* name -> ClassDecl* */
     FcDict interfaces;           /* name -> InterfaceDecl* */
+    FcDict* readonlyFields;      /* the names of the readonly instance fields of the classes (IsReadonlyEverywhere); NULL: not made yet */
     FcDict externs;              /* name -> ExternDecl* */
     FcDict enums;                /* name -> FcDict* (member -> int64*) */
     FcDict enumTypes;            /* name -> name */
@@ -1486,9 +1488,7 @@ static void ReportUse(FcResolver* r, FcDeclaredWarning* w, int line) {
     if (r->currentClass != NULL && streq0(fcPlainName(R_, r->currentClass->name), w->cls)) return;
     where = w->name ? fcFmt(R_, "%s.%s", w->cls, w->name) : w->cls;
     if (R_->collecting) {
-        FcDiagnostic* d = fcDiagNew(R_, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0);
-        d->origin = r->currentSource >= 0 ? r->currentSource + 1 : 0;
-        fcCollect(R_, d);
+        fcCollect(R_, fcDiagAt(R_, r->currentSource, line, fcFmt(R_, "%s (%s)", w->text, where), FC_SEV_WARNING, fcFmt(R_, "W%d", w->id), NULL, 0));
     }
 }
 static void WarnForNew(FcResolver* r, const char* className, int argumentCount, int line) {
@@ -1561,6 +1561,7 @@ static const char* TryResolveStaticMemberAccess(FcResolver* r, FcMemberExpr* me)
 
 static bool IsChainRoot(FcResolver* r, const char* name);
 static bool IsVariableName(FcResolver* r, const char* name);
+static const char* NumberClassOf(FcResolver* r, FcMemberExpr* me);
 static bool ColorColorRoot(FcResolver* r, const char* root, int line);
 /* a type as it is written, resolved to its full name - NULL: none to compare in "Color Color" (`var`, an array, a generic, a pointer, a lambda) */
 static const char* PlainTypeName(FcResolver* r, FcTypeRef* tr) {
@@ -1763,6 +1764,20 @@ static const char* ColorColorKeeps(FcResolver* r, FcMemberExpr* me, const char* 
     }
     if ((root = ChainRootIdentifier(me->target)) != NULL) fcSetAdd(&r->colorColor, root);
     return typeName;
+}
+/* `int.Parse`, `word.TryParse` (SPEC 8.12): the prelude's class of the number type - NULL: no number type (`word` may be a variable or a class) */
+static const char* NumberClassOf(FcResolver* r, FcMemberExpr* me) {
+    const char* type = ((FcIdentifierExpr*)me->target)->name;
+    const char* cls = fcNumberClass(type);
+    bool known = streq0(me->name, "Parse") || streq0(me->name, "TryParse");
+    if (cls == NULL || !IsKnownClassName(r, cls)) return NULL;
+    if (streq0(type, "word")) {
+        FcResolverScope* s;
+        if (!known || IsVariableName(r, type) || IsKnownClassName(r, type)) return NULL;
+        for (s = r->current; s != NULL; s = s->parent) if (fcDictHas(&s->slots, type)) return NULL;
+    }
+    if (!known) RERR(me->h.line, "'%s' has no static member '%s' - it has Parse and TryParse", type, me->name);
+    return cls;
 }
 static bool IsVariableName(FcResolver* r, const char* name) {
     FcResolverScope* s;
@@ -2786,6 +2801,12 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             FcDict* enumMembers;
             const char* staticClassName;
             const char* receiverClass;
+            if (me->target->kind == EK_IdentifierExpr && (staticClassName = NumberClassOf(r, me)) != NULL) {
+                FcResolvedRef* ref = fcRef(R_, RR_StaticMember);
+                ref->className = staticClassName;
+                fcDictPut(&r->refs, me, ref);
+                break;
+            }
             r->colorColorHit = false;
             enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
             enumName = ColorColorKeeps(r, me, enumName, true);
@@ -2998,6 +3019,18 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
 static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
     bool any = false;
     int i;
+    /* (every assignment to a member asks: nearly no name is one of a readonly field, and only for those the classes are looked through) */
+    if (!r->readonlyFields) {
+        r->readonlyFields = fcDictNew(R_, FC_KEY_STR);
+        FC_DICT_EACH(&r->classes, e) {
+            FcClassDecl* cd = (FcClassDecl*)e->value;
+            for (i = 0; i < cd->members->count; i++) {
+                FcFieldDecl* f = (FcFieldDecl*)cd->members->items[i];
+                if (f->h.kind == SK_FieldDecl && f->isReadonly && !f->isStatic) fcSetAdd(r->readonlyFields, f->name);
+            }
+        }
+    }
+    if (!fcDictHas(r->readonlyFields, fieldName)) return false;
     FC_DICT_EACH(&r->classes, e) {
         FcClassDecl* cd = (FcClassDecl*)e->value;
         for (i = 0; i < cd->members->count; i++) {

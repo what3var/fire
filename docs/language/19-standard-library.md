@@ -20,6 +20,7 @@ Every program has, without an import:
 | `Expression`, `LambdaExpression`, `ExpressionVisitor`, `ExpressionRewriter` | expression trees (`lambda expression<T>`) - see [Lambdas](12-lambdas.md#expression-trees-lambda-expressiont) |
 | `Word` | `Word.Bits`, the width of the machine word - see [Types](02-types.md#the-machine-word-word) |
 | `ICommand`, `Command`, `ICommand<T>`, `Command<T>` | a command as an object: a lambda with `Execute()` |
+| `int.Parse`, `int.TryParse`, the same of `float` and `word` | the number a text is - see [Strings](06-strings.md#numbers-from-text) |
 | methods of `string`, `char`, `int` | `ToUpper`, `Split`, `ToInt`, `ToFloat`, `Join`, `ToChar`, ... - see [Strings](06-strings.md) |
 | `Resource` | `new Resource("file.png")` embeds a file of the project into the program at compile time |
 

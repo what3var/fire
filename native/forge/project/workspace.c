@@ -385,7 +385,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
         if (fmbLastWarnings && fmbLastWarnings->count > 0 && pjIsMarkupFile(path)) {
             int w;
             x->warnings = fcListNew(c);
-            for (w = 0; w < fmbLastWarnings->count; w++) fcListAdd(c, x->warnings, fmbWarningDiagnostic(c, pjFull(c, path, "."), (const FmDiag*)fmbLastWarnings->items[w]));
+            for (w = 0; w < fmbLastWarnings->count; w++) if (!fmMuted(c, (const FmDiag*)fmbLastWarnings->items[w])) fcListAdd(c, x->warnings, fmbWarningDiagnostic(c, pjFull(c, path, "."), (const FmDiag*)fmbLastWarnings->items[w]));
         }
         s = x;
     } FC_CATCH(c) {
@@ -393,7 +393,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
         if (c->err.list && c->err.list->count > 0 && ((const FmDiag*)c->err.list->items[0])->code) {
             /* the problems of Bind: one error each, `file(line,column) E8034 message` */
             int i;
-            for (i = 0; i < c->err.list->count; i++) fcListAdd(c, errors, (void*)fcFmt(c, "%s%s%s", prefix, pjFileName(path), fmDiagText(c, (const FmDiag*)c->err.list->items[i])));
+            for (i = 0; i < c->err.list->count; i++) if (!fmMuted(c, (const FmDiag*)c->err.list->items[i])) fcListAdd(c, errors, (void*)fcFmt(c, "%s%s%s", prefix, pjFileName(path), fmDiagText(c, (const FmDiag*)c->err.list->items[i])));
         } else
         fcListAdd(c, errors, (void*)fcFmt(c, "%s%s: %s", prefix, pjFileName(path), c->err.message));
     } FC_END_TRY;
@@ -455,14 +455,18 @@ static FcList* pjPackageSpecs(FcCtx* c, const FcList* references, const FcList* 
 static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages);
 static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings, const FcList* packages) {
     int savedBinding = fmBindingDefault;
+    FcList* savedNoWarn = c->noWarnNow;
+    c->noWarnNow = settings ? settings->noWarn : NULL;   /* (the warnings of the markup and of the generators) */
     fmBindingDefault = pjMarkupBindingOf(settings);
     FC_TRY(c) {
         pjReadSourcesIn(c, errors, files, projectName, prefix, out, context, packages);
     } FC_CATCH(c) {
         fmBindingDefault = savedBinding;
+        c->noWarnNow = savedNoWarn;
         fcRethrow(c);
     } FC_END_TRY;
     fmBindingDefault = savedBinding;
+    c->noWarnNow = savedNoWarn;
 }
 static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
@@ -871,6 +875,14 @@ static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcL
     memset(&f, 0, sizeof f);
     f.c = c; f.done = fcDictNew(c, FC_KEY_STR); f.imports = imports; f.resourceKeys = resourceKeys; f.resourceValues = resourceValues; f.baseDirectory = baseDirectory;
     fcBufStr(&f.sb, "");
+    if (settings && settings->noWarn) {   /* (a package has no settings: its sources carry the project's `noWarn`) */
+        bool any = false;
+        for (i = 0; i < settings->noWarn->count; i++) if (fcIsWarningCode(fcWarningCodeOf(c, (const char*)settings->noWarn->items[i]))) {
+            fcBufFmt(&f.sb, "%s%s", any ? ", " : "#nowarn ", fcWarningCodeOf(c, (const char*)settings->noWarn->items[i]));
+            any = true;
+        }
+        if (any) fcBufChar(&f.sb, '\n');
+    }
     for (i = 0; i < files->count; i++) {
         const PjSource* s = (const PjSource*)files->items[i];
         FcList* chain = fcListNew(c);

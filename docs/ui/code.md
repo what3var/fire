@@ -214,6 +214,7 @@ the caret is in the brackets of the call.
 | `Find(text, matchCase, wholeWord, useRegex)` | every place of the text (or of a pattern of the `regex` package, [regex](../stdlib/regex.md)): they are highlighted, the first at or after the caret is selected; the number of places (`SearchError`: why a pattern could not be read) |
 | `FindNext()`, `FindPrevious()` | F3 / Shift+F3: the next/previous place, around the end |
 | `ReplaceCurrent(replacement)` | replaces the selected place and goes to the next one |
+| `ReplaceMany(starts, lengths, values)` | many replacements at once (offsets in the text as it is, ascending) - one step of the history, one `OnChange`; the selections and the marks of the lines go with their text |
 | `ReplaceAll(replacement)` | every place - **one** step of the history; with a pattern `$0`/`$&`, `$1` ... `$99`, `${name}`, `$$` in the replacement |
 | `MatchCount`, `CurrentMatch`, `ClearSearch()` | |
 

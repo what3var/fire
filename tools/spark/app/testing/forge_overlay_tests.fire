@@ -1,6 +1,5 @@
 // The text of the editors for forge (docs/tools/forge.md, "Unsaved text"): a document with changes reaches a build as `--overlay <file>=<copy>` -
-// the copy holds the text of the editor, the file on the disk stays as it is -, and the copies are deleted (before the next build, and when the
-// window closes). Ported from the C# test program (fire.Testing/ForgeReportTests.cs "Overlays", commit 82101ed8): every check keeps its German
+// the copy holds the text of the editor, the file on the disk stays as it is -, and the copies are deleted as soon as the build ended. Ported from the C# test program (fire.Testing/ForgeReportTests.cs "Overlays", commit 82101ed8): every check keeps its German
 // title as the message. (An unsaved script - "Untitled 1.fire" - is no overlay in spark: it is written to the folder spark-untitled of the
 // temporary folder and is the source itself; f1_tests run one.)
 #import "testing"
@@ -31,5 +30,44 @@ class ForgeOverlayTests {
         Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty && IO.File.ReadAllText(path) == "print(1)\n", "Overlays: ein ungespeichertes Skript als Quelle")
         w.Runner.DropOverlays()
         Testing.Assert.IsFalse(IO.File.Exists(twin), "Overlays: nach dem Bauen geloescht")
+    }
+
+    // the copies of overlay-run.fire that lie in the folder of the overlays
+    static int Copies() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-overlay")
+        if (!IO.Directory.Exists(dir)) { return 0 }
+        defined int n = 0
+        foreach (f in IO.Directory.GetFiles(dir)) { if (f.EndsWith("-overlay-run.fire")) { n = n + 1 } }
+        return n
+    }
+
+    [Test "the copies go as soon as the build that reads them ended: the program with the unsaved text still runs (plain and under the debugger) and they are gone; so after a build that fails"]
+    undefined CopiesGoWithTheBuild() {
+        var w = SparkShots.Make("forge-overlay-copies")
+        var path = SparkShots.Sample("overlay-run.fire", "print(1)\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        foreach (debug in [false, true]) {
+            t.Code.SetText("#import \"io\"\nprint(\"unsaved\")\nvar line = IO.Stdio.ReadLine()\nprint(\"end\")\n")
+            t.Edited()
+            w.Runner.Mode = 0
+            w.Runner.Start(debug)
+            Testing.Assert.AreEqual(1, w.Runner.OverlaysUsed)
+            Testing.Assert.AreEqual(1, ForgeOverlayTests.Copies())
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(this.output.Text, "unsaved") }, 60000), w.output.Text)
+            Testing.Assert.AreEqual("running", w.Runner.State)
+            Testing.Assert.AreEqual(0, ForgeOverlayTests.Copies())
+            w.Runner.Stop()
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Runner.IsBusy }, 20000), "the program ends")
+        }
+        t.Code.SetText("print(nothing)\n")
+        t.Edited()
+        w.Runner.Start(false)
+        Testing.Assert.AreEqual(1, ForgeOverlayTests.Copies())
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "failed" }, 60000), w.Runner.State)
+        Testing.Assert.AreEqual(0, ForgeOverlayTests.Copies())
     }
 }

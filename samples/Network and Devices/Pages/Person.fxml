@@ -1,0 +1,8 @@
+<!-- The page of one person: /person/Ada -->
+<View Class="Person" Width="400" Height="160">
+  <StackPanel Margin="16" Spacing="12">
+    <Label Name="name" FontSize="24"/>
+    <Label Name="tab"/>
+    <Button Text="Back" Icon="Back" Width="100" OnClick="Back"/>
+  </StackPanel>
+</View>

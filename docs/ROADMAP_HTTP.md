@@ -1,6 +1,6 @@
 # HTTP serving - roadmap (brainstorm)
 
-Status: **design, nothing built** (revised for the tasks, `await` and the lambda rules of docs/ROADMAP_TASKS.md). Collected ideas for an application
+Status: **steps 0 to 6 built** (see [Steps](#steps); this page is the design behind them, revised for the tasks, `await` and the lambda rules of docs/ROADMAP_TASKS.md). Collected ideas for an application
 server on top of `fire-http` (docs/networking/http.md): a chain of routers, sessions,
 static files from `wwwroot`, RPC on classes and FXML pages that run on the server and show in the browser (in the spirit of Blazor, but simpler).
 Open points are marked **open**.
@@ -75,7 +75,8 @@ server.Start()
   skipped by hash, images cached by id.
 * JS from the server: `var r = await Js.Call("fn", args)` - the call sends the request and waits on a **`Completion`** (built, docs/ROADMAP_TASKS.md);
   the reading task sets it when the answer comes over the WebSocket (`c.Set(value)`); `until 5s` or the page's token end the wait.
-* A lost WebSocket keeps the instance for a grace period (reload, short loss of network).
+* A lost WebSocket keeps the instance for a grace period (short loss of network) - built: `Http.Pages.KeepFor`, 30 s. A reload of the page is a new page:
+  the browser says goodbye to the old one.
 
 ## 6. Session store
 
@@ -119,7 +120,7 @@ ran out or its token is cancelled. **Built** (poll()/WSAPoll, not yet epoll/kque
    compression (permessage-deflate without context takeover, tried with Chromium). Sending from another task: built - `ws.Outbox` (an end of a channel
    for another task) and `Receive(timeout, sendFrom)`; the owning task writes while it waits, one wait for "the socket or a channel" (`__fd_wait` with
    the node of a channel: poll in the VM, the keyed wait of the native runtime woken by the channel).
-6. FXML to HTML/CSS, `fire.js`, live updates - **first part built** (package `http.pages`, docs/networking/http.md): a circuit per page (an actor that owns the
+6. FXML to HTML/CSS, `fire.js`, live updates - **built** (package `http.pages`, docs/networking/http.md): a circuit per page (an actor that owns the
    UI root without a window), HTML with CSS layout (decided by the user: the browser lays out - flex, grid, nested flex for DockPanel, HTML text for the new
    `UI.FlowPanel`), events over the WebSocket, the changes found by comparing the properties. Tried in headless Chromium (Playwright).
    Built since: images, pushes without an event, lists with templates and the columns of a ListView (header, sorting), menus (MenuBar), trees.
@@ -130,18 +131,24 @@ ran out or its token is cancelled. **Built** (poll()/WSAPoll, not yet epoll/kque
    the handler has a thread of its own), without a handler as a line to standard error - built. An exception out of the constructor of a page
    (called through `Type.New`) ends only its request with a 500 and reaches OnError (phase "start"), in the VM too; the call of a value that is not a
    lambda is an `ArgumentException` natively as well - built.
-7. Canvas recording, JS calls - **first part built**: a `DrawingCanvas` paints on the server and goes as a PNG (exact, simpler than recording the calls;
+   Then: the other elements of `ui` as native HTML (TextArea, ComboBox, RadioButtons, Slider, Stepper, ProgressBar, AutoSuggestBox, TabControl, SplitPanel,
+   ScrollViewer, ToolBar, DataGrid with sorting and editing), everything else painted by the UI library as a transparent PNG; events only for elements that can be
+   reached; clicks inside item templates; `browser.OnPointer`; dialogs (`browser.ShowMessage`, `ShowDialog`); paths with parts (`/user/{id}`) and by the name of the
+   class, `Http.IPage`, `Route`, `Query`, `Title`, `Navigate`; the look of the theme as CSS variables, light and dark; the script and the style as files of
+   their own (cached); a lost connection comes back to the same page (section 5).
+   Open: a `.fxml` file in `wwwroot` without a class of its own (the compiler would have to collect the folder: today every page is included and has
+   its class), drag & drop, several selected rows, moving tabs, `ui.docking` and `ui.code` in the browser, the fonts of `Fonts.Add`.
+7. Canvas recording, JS calls - **built**: a `DrawingCanvas` paints on the server and goes as a PNG (exact, simpler than recording the calls;
    or - with `[Vector]` / `browser.Vector` - as its recorded drawing calls, replayed on a canvas 2D), its pointer events; pushes without an event (the circuit looks after a tenth of a second without one);
    `browser.Call(name, args, callback)` / `browser.Run(code)`; **the waiting form** `any v = browser.Call(name, args)` is built: the socket never waits for
    the circuit, the waiting call registers a `Completion` in the PageDirectory that the browser's answer sets (an answer that comes before the
    registration waits there for it).
    **Socket and circuit are joined by a `Channel.Pair`** (made by the socket, its other end handed to the circuit as an actor message): events in,
-   answers and pushes out, no actor round trip per event; the end of the socket ends the circuit. The socket waits for the WebSocket and the channel at
-   once (`ws.ReceiveText(-1, link)`, no 20 ms turns any more).
+   answers and pushes out, no actor round trip per event. The socket waits for the WebSocket and the channel at
+   once (`ws.ReceiveText(30000, link)`, no 20 ms turns any more).
 
 ## Open
 
 * Stage 2 of the waiting: a general `await any [...]` over sockets, channels and completions (built is the wait for one socket and one channel).
 
-* Which FXML elements the browser covers first.
 * Whether the copy of the router chain per connection is cheap enough (measure; else one per worker).

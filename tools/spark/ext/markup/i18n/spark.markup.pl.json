@@ -57,6 +57,11 @@
     "none": "Znaczniki zawierają błędy: nie ma skryptu."
   },
   "status": {
+    "format.formatted": "Dokument został sformatowany.",
+    "format.same": "Nie ma nic do sformatowania.",
+    "format.left": "Nie sformatowano: {reason} (wiersz {line})",
+    "format.stale": "Tekst zmienił się w międzyczasie: nie sformatowano.",
+    "format.failed": "Formatowanie nie powiodło się: {reason}",
     "design": "Projekt",
     "position": "Wrs {line}, Kol {column}"
   },
@@ -96,6 +101,8 @@
     "spread.hspace": "W poziomie",
     "spread.vspace": "W pionie",
     "toggleComment": "Przełącz komentarz",
+    "formatDocument": "Formatuj dokument",
+    "formatSelection": "Formatuj zaznaczenie",
     "codeBehind": "Przejdź do kodu zaplecza",
     "script": "Pokaż wygenerowany skrypt"
   }

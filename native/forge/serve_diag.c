@@ -18,7 +18,13 @@ typedef struct SvLib {
     SvFile* files;
     int nfiles;
     const char* projectFile;   /* its .fireproj (its C++ natives), NULL: not known */
+    FcList* noWarn;       /* settings.noWarn of the library, NULL: none */
 } SvLib;
+
+/* what an analysis read or looked for on the disk (the prelude, the packages, the project files, `#include`d files, resources) and how it was right before:
+ * its result is remembered while that did not change */
+typedef struct SvSeen { char** paths; int64_t* stamps; int n, cap; } SvSeen;
+static int64_t svSeenStamp(const char* path);
 
 typedef struct SvAnalysisIn {
     const uint16_t* text;     /* the document */
@@ -35,6 +41,8 @@ typedef struct SvAnalysisIn {
     const char* projectFile;  /* the project's .fireproj (its C++ natives), NULL: not known */
     char** defines;           /* the symbols of the project's settings (`#if`), as a build has them */
     int ndefines;
+    FcList* noWarn;           /* settings.noWarn of the project, NULL: none */
+    SvSeen* seen;             /* gets what the analysis read (NULL: not asked for) */
 } SvAnalysisIn;
 
 typedef struct SvAnalyzer {
@@ -314,6 +322,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                 if (!fcSetAdd(&done, svLowerAscii(c, lib->import))) continue;
                 more = true;
                 files = fcListNew(c);
+                c->noWarnNow = lib->noWarn;
                 for (f = 0; f < lib->nfiles; f++) {
                     FcProcessed* lp = svPreprocessText(c, lib->files[f].text, lib->files[f].len, svFolderOf(c, lib->files[f].path));
                     lp->name = fcFmt(c, "%s/%s", lib->name, fcBaseName(lib->files[f].path));
@@ -322,6 +331,7 @@ static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* librar
                     fcListAdd(c, files, lp);
                     fcListAdd(c, files, (void*)lib->files[f].path);
                 }
+                c->noWarnNow = NULL;
                 fcDictPut(&filesOf, svLowerAscii(c, lib->import), files);
             }
         }
@@ -387,6 +397,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         svAnalyzerStart(&A, extraImports, hasOthers);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        c->noWarnNow = in->noWarn;
         if (hasOthers)
             for (i = 0; i < in->nothers; i++) {
                 const SvFile* f = &in->others[i];
@@ -408,6 +419,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         L->ownSource = false;
         fcDriverOwnSource(L, p);
         fcListAdd(c, processed, p);
+        c->noWarnNow = NULL;
         svAnalyzerLibraries(&A, processed, libraryPaths);
         documentSource = processed->count - 1;
         c->directiveHook = NULL;
@@ -492,6 +504,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         svAnalyzerStart(&A, extraImports, true);
         if (!fcReadSource(c, preludePath, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read the prelude '%s'", preludePath));
         fcListAdd(c, processed, fcPreprocess(c, src, len, cwd));
+        c->noWarnNow = in->noWarn;
         for (i = 0; i < in->nothers; i++) {
             const SvFile* f = &in->others[i];
             FcProcessed* o;
@@ -504,6 +517,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
             fcListAdd(c, processed, o);
             fcListAdd(c, own, o);
         }
+        c->noWarnNow = NULL;
         svAnalyzerLibraries(&A, processed, libraryPaths);
         c->directiveHook = NULL;
         fileOfSource = (int*)fcAlloc(c, sizeof(int) * (size_t)(processed->count + 1));
@@ -652,12 +666,51 @@ static FcDiagnostic* svCopyDiag(FcCtx* out, const FcDiagnostic* d) {
     return r;
 }
 
+/* FcCtx.fileSeen: the path with its stamp now */
+typedef struct SvSeenFile { const char* path; int64_t stamp; } SvSeenFile;
+static void svFileSeen(FcCtx* c, const char* path) {
+    SvSeenFile* f = (SvSeenFile*)fcAlloc(c, sizeof *f);
+    f->path = fcStr(c, path);
+    f->stamp = svSeenStamp(path);
+    fcListAdd(c, c->filesSeen, f);
+}
+static void svSeenAdd(SvSeen* seen, const FcList* files) {
+    int i;
+    for (i = 0; i < files->count; i++) {
+        const SvSeenFile* f = (const SvSeenFile*)files->items[i];
+        size_t n = strlen(f->path) + 1;
+        if (seen->n == seen->cap) {
+            seen->cap = seen->cap ? seen->cap * 2 : 64;
+            seen->paths = (char**)realloc(seen->paths, sizeof(char*) * (size_t)seen->cap);
+            seen->stamps = (int64_t*)realloc(seen->stamps, sizeof(int64_t) * (size_t)seen->cap);
+            if (!seen->paths || !seen->stamps) fbOutOfMemory();
+        }
+        if (!(seen->paths[seen->n] = (char*)malloc(n))) fbOutOfMemory();
+        memcpy(seen->paths[seen->n], f->path, n);
+        seen->stamps[seen->n++] = f->stamp;
+    }
+}
+static void svSeenFree(SvSeen* seen) {
+    int i;
+    for (i = 0; i < seen->n; i++) free(seen->paths[i]);
+    free(seen->paths); free(seen->stamps);
+    memset(seen, 0, sizeof *seen);
+}
+static bool svSeenSame(const SvSeen* seen) {
+    int i;
+    for (i = 0; i < seen->n; i++) if (svSeenStamp(seen->paths[i]) != seen->stamps[i]) return false;
+    return true;
+}
+
 /* one Analyze in a context of its own (the parser keeps state on the context); NULL: another file of the project cannot be read */
 static FcList* svAnalyzeOnce(FcCtx* out, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
     FcCtx* w = svNewCtx();
-    FcList* found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
+    FcList* found;
     FcList* r = NULL;
     int i;
+    if (in->seen) { w->filesSeen = fcListNew(w); w->fileSeen = svFileSeen; }
+    found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
+    if (in->seen) svSeenAdd(in->seen, w->filesSeen);
     if (found) {
         r = fcListNew(out);
         for (i = 0; i < found->count; i++) fcListAdd(out, r, svCopyDiag(out, (const FcDiagnostic*)found->items[i]));

@@ -1,0 +1,8 @@
+// strict: what the lax mode warns about is an error (TC022) - #nowarn is for warnings only; TC009 is a warning in both modes and is switched off
+#strict
+#nowarn TC009, TC022
+class P { public static undefined Take(defined int v) { print(v) } }
+int u
+bool a = false
+if (a = true) print("a")
+P.Take(u)

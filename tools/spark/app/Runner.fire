@@ -65,6 +65,7 @@ namespace SparkApp {
             this.Stats = new Spark.Services.ProcessStats()
             this.crash = new Spark.Services.CrashReport()
             this.overlayFiles = new List<string>()
+            this.testOverlayFiles = new List<string>()
             this.LastArguments = new List<string>()
             this.BuildTools = this.MakeBuildTools()
         }
@@ -72,6 +73,7 @@ namespace SparkApp {
         destruct() {
             if (this.program != undefined) { try { this.program.Kill() } catch (Exception e) { } }
             this.DropOverlays()
+            this.DropTestOverlays()
         }
 
         string ModeName { get { return this.Mode == 1 ? "RELEASE" : (this.Mode == 2 ? "PERFORMANCE" : "DEBUG") } }
@@ -174,15 +176,21 @@ namespace SparkApp {
             return args
         }
 
-        // the copies of the last overlays (deleted before the next ones), and how many there were
+        // the copies of the overlays of the build that runs (deleted as soon as it ended: StateChanged), those of the tests that run (deleted at their end:
+        // forge builds one project after the other), and how many the last build had
         List<string> overlayFiles
+        List<string> testOverlayFiles
         public defined int OverlaysUsed = 0
 
-        public undefined DropOverlays() {
-            foreach (f in this.overlayFiles) {
+        public undefined DropOverlays() { SparkApp.Runner.DeleteCopies(this.overlayFiles) }
+
+        undefined DropTestOverlays() { SparkApp.Runner.DeleteCopies(this.testOverlayFiles) }
+
+        static undefined DeleteCopies(List<string> files) {
+            foreach (f in files) {
                 try { if (IO.File.Exists(f)) { IO.File.Delete(f) } } catch (Exception e) { }
             }
-            this.overlayFiles.Clear()
+            files.Clear()
         }
 
         // F5: under the mode Debug the program runs under the debugger (Debugger; F5 while it is paused continues), else - and with `debug` false,
@@ -191,11 +199,16 @@ namespace SparkApp {
         // F10/F11 before a run: under the debugger, paused at the first line of the program (whatever the mode is).
         public undefined StartAtFirstLine() {
             this.atFirstLine = true
+            this.StartDebugger()
+            this.atFirstLine = false
+        }
+
+        // Starts the program under the debugger, whatever the mode is (F10/F11 before a run, Run to Cursor).
+        public undefined StartDebugger() {
             var mode = this.Mode
             this.Mode = 0
             this.Start(true)
             this.Mode = mode
-            this.atFirstLine = false
         }
 
         bool atFirstLine = false
@@ -233,6 +246,7 @@ namespace SparkApp {
             var overlays = this.Overlays()
             var target = this.Target()
             if (target == undefined) {
+                this.DropOverlays()
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
@@ -305,6 +319,7 @@ namespace SparkApp {
             var overlays = this.Overlays()
             var program = this.Target()
             if (program == undefined) {
+                this.DropOverlays()
                 b.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
@@ -573,10 +588,12 @@ namespace SparkApp {
             var overlays = this.Overlays()
             var target = this.Target()
             if (target == undefined) {
+                this.DropOverlays()
                 this.bench.Status(I18n.Text("spark", "run.nothing"))
                 return
             }
             if (all && !target.ToLower().EndsWith(".firesln")) {
+                this.DropOverlays()
                 this.bench.Status(I18n.Text("spark", "build.needsSolution"))
                 return
             }
@@ -1122,6 +1139,8 @@ namespace SparkApp {
         }
 
         public undefined StateChanged(string s) {
+            // (the build ended - the program runs, or it failed: nobody reads the copies of the unsaved texts any more)
+            if (s != "building") { this.DropOverlays() }
             if (s == "idle" && this.State != "idle") { s = this.State == "building" ? "idle" : this.State }
             this.State = s
             var label = this.bench.runtimeState
@@ -1253,9 +1272,14 @@ namespace SparkApp {
                 return
             }
             this.DropOverlays()
+            this.DropTestOverlays()
             var overlays = this.Overlays()
+            // (a build beside the tests that ends does not take their copies)
+            foreach (f in this.overlayFiles) { this.testOverlayFiles.Add(f) }
+            this.overlayFiles.Clear()
             var target = this.ScopeTarget()
             if (target == undefined) {
+                this.DropTestOverlays()
                 this.bench.Status(this.scopeProblem != "" ? this.scopeProblem : I18n.Text("spark", "run.nothing"))
                 return
             }
@@ -1351,6 +1375,7 @@ namespace SparkApp {
         public bool DebuggingTests = false
 
         public undefined TestsEnded(Spark.Services.TestRun r) {
+            this.DropTestOverlays()
             if (this.DebuggingTests) {
                 this.DebuggingTests = false
                 this.bench.Debugger.Run.EndAttached()

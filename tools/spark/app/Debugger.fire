@@ -252,6 +252,48 @@ namespace SparkApp {
             this.Run.Client.Continue()
         }
 
+        // Run to Cursor (Ctrl+F10): the line of the caret gets a one-time breakpoint (no code there: the next line with code) and the program runs on; with
+        // no program under the debugger it starts and stops there. The next stop - there or anywhere else - and the end take it away again; a
+        // breakpoint the line has stays, but its condition is not asked this time.
+        public undefined RunToCursor() {
+            var d = this.bench.Active
+            if (d == undefined || !(d.Editor is of TextEditor) || d.Doc.Path == "") {
+                this.bench.Status(I18n.Text("spark", "debug.runToNoFile"))
+                return
+            }
+            TextEditor t = d.Editor!TextEditor
+            this.RunTo(d.Doc.Path, t.Code.CaretLine + 1)
+        }
+
+        public undefined RunTo(string path, defined int line) {
+            this.RunToFile = IO.Path.GetFullPath(path)
+            this.RunToLine = line
+            this.Run.Client.SetRunTo(this.RunToFile, line)
+            if (this.HasSession) {
+                this.Continue()
+                return
+            }
+            this.bench.Runner.StartDebugger()
+            // (it did not start: another program runs, nothing to run)
+            if (!this.HasSession) { this.ForgetRunTo() }
+        }
+
+        // where the program runs to ("" nowhere), the line from 1
+        public string RunToFile = ""
+        public defined int RunToLine = 0
+
+        undefined ForgetRunTo() {
+            if (this.RunToFile == "") { return }
+            this.RunToFile = ""
+            this.RunToLine = 0
+            this.Run.Client.SetRunTo(undefined)
+        }
+
+        // Whether the stop is the one of Run to Cursor (no breakpoint of the user is on the line).
+        bool IsRunTo(Spark.Services.DebugThread t) {
+            return this.RunToFile != "" && t.Reason == "breakpoint" && t.File != undefined && IO.Path.GetFullPath(t.File) == this.RunToFile && t.Line >= this.RunToLine && this.BreakpointAt(t.File, t.Line) == undefined
+        }
+
         // F10, F11, Shift+F11 on the current thread ("line", "into", "out").
         public bool Step(string kind) {
             var t = this.Thread
@@ -332,6 +374,7 @@ namespace SparkApp {
         undefined Ended(defined int code) {
             if (this.Profiling) { this.ShowProfile() }
             this.Active = false
+            this.ForgetRunTo()
             this.ClearMark()
             this.ClearPanels()
             if (this.testsAttached) {
@@ -378,12 +421,14 @@ namespace SparkApp {
                 this.bench.Output(t.Unhandled)
             }
             this.Stops = this.Stops + 1
+            var cursor = this.IsRunTo(t)
+            this.ForgetRunTo()
             if (t.ConditionError != undefined && t.ConditionError != "") {
                 var file0 = t.File == undefined ? "?" : IO.Path.GetFileName(t.File)
                 this.bench.Output(I18n.Format("spark", "debug.conditionFailed", "file", file0, "line", t.Line, "reason", t.ConditionError))
             }
             if (this.Current == undefined || this.Current == t.Id || this.Thread == t) { this.Current = t.Id }
-            var reason = I18n.Text("spark", "debug.reason." + (t.Reason == undefined ? "pause" : t.Reason))
+            var reason = I18n.Text("spark", "debug.reason." + (cursor ? "cursor" : t.Reason == undefined ? "pause" : t.Reason))
             var file = t.File == undefined ? "?" : IO.Path.GetFileName(t.File)
             this.bench.Status(I18n.Format("spark", "debug.stopped", "reason", reason, "file", file, "line", t.Line))
             if (t.Id == this.Current) {
