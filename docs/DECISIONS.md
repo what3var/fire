@@ -28,6 +28,11 @@ den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll test
 
 Stand: eingereiht. Der Grundstock der FXML-Seiten ist gebaut ([HTTP](networking/http.md)); es fehlen Elemente, Zeigerereignisse, das Wiederverbinden und Seiten aus `wwwroot`.
 
+Umgesetzt (http.pages): die Elemente von `ui` als HTML (was keines hat, malt die UI-Bibliothek als Bild), Zeigerereignisse, Knöpfe in Listenzeilen, Dialoge, Pfade mit Teilen
+(`/user/{id}`) und nach dem Klassennamen, Titel und Wechsel der Seite, helles und dunkles Aussehen, das Wiederverbinden (30 Sekunden, einstellbar);
+[HTTP](networking/http.md), Beispiel `samples/Network and Devices/Pages`. Nicht gebaut: eine `.fxml`-Datei in `wwwroot` ohne eigene Klasse - dafür müsste der Compiler den Ordner
+einsammeln. Offen ist, ob das gewünscht ist (Vorschlag: nein, `[Page]` ohne Pfad reicht).
+
 **Zu `try delete x`** (früher D2, offen): der Vorschlag des Besitzers: `try delete x` versucht, den Inhalt des Bezeichners zu löschen; ist er kein Objekt oder
 `undefined`, gibt es `false`, sonst `true`. **Frage:** löscht es jedes Objekt wie `delete`, oder nur, was dem Aufrufer gehört? (Empfehlung war: wie `delete`.)
 

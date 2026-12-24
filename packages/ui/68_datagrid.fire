@@ -149,7 +149,7 @@ namespace UI {
         }
 
         // Does the column show check boxes for this value?
-        static bool IsCheck(UI.DataGridColumn column, any value) {
+        public static bool IsCheck(UI.DataGridColumn column, any value) {
             if (column.Format != undefined || column.Icon != undefined) { return false }
             if (column.Kind == UI.ColumnKind.Bool) { return true }
             return column.Kind == UI.ColumnKind.Auto && value is of bool
@@ -180,9 +180,9 @@ namespace UI {
         public any SelectedItem { get { return this.RowAt(this.SelectedIndex) } }
 
         // The value of a cell and its text.
-        any CellValue(any row, UI.DataGridColumn column) { return UI.M.PathGet(row, column.Member) }
+        public any CellValue(any row, UI.DataGridColumn column) { return UI.M.PathGet(row, column.Member) }
 
-        string CellText(any row, UI.DataGridColumn column) {
+        public string CellText(any row, UI.DataGridColumn column) {
             any value = this.CellValue(row, column)
             var format = column.Format
             if (format != undefined) { return format(value) }
@@ -196,6 +196,10 @@ namespace UI {
         }
 
         // ---- order and sorting ----
+
+        // The index of the column the rows are sorted by (-1: as the list has them); SortDescending says which way.
+        [NoMarkup]
+        public defined int SortedColumn { get { return this.sorted ? this.sortColumn : -1 } }
 
         // The order of the rows, made anew when their number changed.
         undefined EnsureOrder() {
@@ -528,6 +532,12 @@ namespace UI {
         [NoMarkup]
         public bool IsEditing { get { return this.Editor != undefined } }
 
+        // The cell that is being edited (-1: none).
+        [NoMarkup]
+        public defined int EditRow { get { return this.editRow } }
+        [NoMarkup]
+        public defined int EditColumn { get { return this.editColumn } }
+
         // The text of the field as the value of the cell (a value of the kind the cell had); OnCommit may refuse it (the field closes all the same).
         public undefined CommitEdit() {
             var e = this.Editor
@@ -596,7 +606,7 @@ namespace UI {
         }
 
         // A truth value of a cell the other way (a click on a check box, Space).
-        undefined ToggleCell(defined int row, defined int columnIndex) {
+        public undefined ToggleCell(defined int row, defined int columnIndex) {
             var column = this.Column(columnIndex)
             any item = this.RowAt(row)
             if (column == undefined || item == undefined || column.ReadOnly) { return }

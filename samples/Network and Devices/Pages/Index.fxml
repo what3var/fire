@@ -1,0 +1,103 @@
+<!-- The start page. The compiler turns it into the base class IndexBase; main.fire (the code-behind) inherits from it. docs/networking/http.md, "Pages" -->
+<View Class="Index" Width="1000" Height="640">
+  <Resources>
+    <Style Key="Badge" Target="Button">
+      <Setter Property="Background" Value="#F7630C"/>
+      <Trigger Property="Hover" Value="true"><Setter Property="Background" Value="#D83B01"/></Trigger>
+    </Style>
+  </Resources>
+
+  <DockPanel Width="1000" Height="640">
+    <MenuBar DockPanel.Dock="Top">
+      <Menu Header="File">
+        <MenuItem Header="About..." OnClick="About"/>
+        <MenuSeparator/>
+        <MenuItem Header="Ada's page" OnClick="GoToAda"/>
+      </Menu>
+      <Menu Header="View">
+        <MenuItem Header="Dark" Checkable="true" OnClick="ToggleDark"/>
+      </Menu>
+    </MenuBar>
+    <Label Name="status" DockPanel.Dock="Bottom" Margin="8,4" Text="Ready"/>
+
+    <TabControl Name="tabs">
+      <TabItem Header="Controls">
+        <Grid Columns="*, *" Rows="*" Margin="12">
+          <StackPanel Grid.Column="0" Spacing="10" Margin="0,0,16,0">
+            <Label Text="Order" FontSize="20"/>
+            <TextBox Name="customer" Width="-1" Text="Ada Lovelace" OnChange="Typed"/>
+            <TextBox Name="secret" Width="-1" Text="hidden" ToolTip="A text box with a password character"/>
+            <TextArea Height="70" Width="-1" WordWrap="true" Text="A note that is long enough to wrap onto the next line."/>
+            <AutoSuggestBox Name="city" Width="-1" Text="Lo">
+              <Suggestion>London</Suggestion>
+              <Suggestion>Los Angeles</Suggestion>
+              <Suggestion>Lyon</Suggestion>
+            </AutoSuggestBox>
+            <ComboBox Name="size" Width="160" SelectedIndex="1">
+              <Item>Small</Item>
+              <Item>Medium</Item>
+              <Item>Large</Item>
+            </ComboBox>
+            <RadioButtons Header="Payment" Horizontal="true" SelectedIndex="1">
+              <Item>Card</Item>
+              <Item>Invoice</Item>
+              <Item>Cash</Item>
+            </RadioButtons>
+            <CheckBox Text="Gift wrap" IsChecked="true"/>
+            <CheckBox Text="Express" Enabled="false"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="10">
+            <Label Name="level" Text="Level: 40"/>
+            <Slider Name="slider" Width="-1" Minimum="0" Maximum="100" Value="40" ShowValue="true" OnChange="Slide"/>
+            <ProgressBar Name="progress" Width="-1" Height="18" Value="40" ShowText="true"/>
+            <ProgressBar Width="-1" Height="8" IsIndeterminate="true"/>
+            <Stepper Width="180" SelectedIndex="0">
+              <Item>Monday</Item>
+              <Item>Tuesday</Item>
+              <Item>Wednesday</Item>
+            </Stepper>
+            <Separator/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Text="Order" Icon="Check" OnClick="Order"/>
+              <Button Text="Disabled" Enabled="false"/>
+              <Button Text="Styled" Style="Badge" Width="90" Height="26"/>
+            </StackPanel>
+            <Border Padding="10" CornerRadius="8" Background="#30A46C">
+              <Label Name="card" Text="Move the pointer here" Color="#FFFFFF"/>
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Ellipse Width="40" Height="40" Fill="#FFB900"/>
+              <Path Width="40" Height="40" Data="M 0 30 L 40 30 L 20 0 Z" Fill="#0078D7"/>
+              <DrawingCanvas Name="chart" Width="200" Height="60" OnPaint="PaintChart"/>
+            </StackPanel>
+            <FlowPanel Width="-1">Text with an element in it: <Button Text="press" OnClick="Order"/> and more text behind it, which the browser breaks into lines.</FlowPanel>
+          </StackPanel>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Data">
+        <SplitPanel Orientation="Horizontal" Ratio="0.6" KeepRatio="true">
+          <DataGrid Name="people" OnCommit="Check">
+            <DataGridColumn Header="Name" Member="Name" Width="150"/>
+            <DataGridColumn Header="Born" Member="Born" Width="80" Type="Integer"/>
+            <DataGridColumn Header="Member" Member="Member" Width="80" Type="Bool"/>
+          </DataGrid>
+          <DockPanel>
+            <TreeView Name="tree" DockPanel.Dock="Top" Width="-1" Height="200">
+              <TreeNode Text="Computing" Expanded="true">
+                <TreeNode Text="fire"/>
+                <TreeNode Text="COBOL"/>
+              </TreeNode>
+              <TreeNode Text="Mathematics"/>
+            </TreeView>
+            <ListBox Name="tasks" Width="-1" Height="-1"/>
+          </DockPanel>
+        </SplitPanel>
+      </TabItem>
+      <TabItem Header="Notes" CanClose="true">
+        <ScrollViewer>
+          <Label WordWrap="true" Margin="12" Text="This tab can be closed."/>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</View>

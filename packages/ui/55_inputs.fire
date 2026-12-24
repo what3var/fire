@@ -36,7 +36,11 @@ namespace UI {
             return item
         }
 
-        string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
+        public string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
+
+        // The options (the list of the control: `Add` appends to it).
+        [NoMarkup]
+        public generic List Items { get { return this.items } }
 
         // A probe on it (a binding with ElementName) fires whenever the selection changes - by Select, a click, a key or SelectedIndex (SelectedChanged).
         [NoMarkup]

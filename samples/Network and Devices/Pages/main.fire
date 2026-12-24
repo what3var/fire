@@ -1,0 +1,94 @@
+#import "http.pages"
+#include "Index.fxml"
+#include "Person.fxml"
+// A web application: every page is an FXML view with this code-behind. The page lives on the server while a browser shows it; its events come over a
+// WebSocket, what changes goes back. Open http://127.0.0.1:8080/ in a browser (Ctrl+C ends the server).
+
+class Human {
+    public string Name
+    public int Born
+    public bool Member
+    construct(string name, int born, bool member) {
+        this.Name = name
+        this.Born = born
+        this.Member = member
+    }
+}
+
+class Task {
+    public string Title
+    construct(string title) { this.Title = title }
+}
+
+// [Page] without a path: the name of the class is the path, and Index is the start of the site - "/".
+[Page]
+class Index : IndexBase {
+    public Http.Browser browser              // (set when the page is made)
+
+    construct() {
+        this.secret.PasswordChar = "*"
+        // a row of the list made in code: a text and a button of its own
+        this.tasks.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
+            var task = item!Task
+            var row = new UI.StackPanel(0, 0, -1, -1, true, 8)
+            var done = new UI.Button("Done")
+            done.OnClick = func () on this => { this.Finish() }
+            row.Add(take done)
+            row.Add(new UI.Label(task.Title))
+            return row
+        })
+        this.tasks.Add(new Task("Write the program"))
+        this.tasks.Add(new Task("Read the documentation"))
+        this.tasks.Add(new Task("Drink tea"))
+        var rows = new List<Human>()
+        rows.Add(new Human("Ada", 1815, true))
+        rows.Add(new Human("Grace", 1906, true))
+        rows.Add(new Human("Konrad", 1910, false))
+        this.people.ItemsSource = take rows
+    }
+
+    public override undefined Typed(any sender) { this.status.Text = "Hello " + this.customer.Text }
+    public override undefined Slide(any sender) {
+        this.progress.Value = this.slider.Value
+        this.level.Text = "Level: " + this.slider.Value
+        this.chart.Invalidate()
+    }
+    public override undefined Order(any sender) {
+        // (waits until the browser answers; the page goes on showing what changes)
+        var answer = this.browser.ShowMessage("Order the size '" + this.size.SelectedItem + "'?", "Order", UI.MessageButtons.YesNo)
+        this.status.Text = answer == UI.MessageResult.Yes ? "Ordered" : "Not ordered"
+    }
+    public override undefined About(any sender) { this.browser.ShowMessage("Pages made of FXML views.", "About") }
+    public override undefined GoToAda(any sender) { this.browser.Navigate("/person/Ada?from=menu") }
+    public override undefined ToggleDark(any sender) { this.browser.Root.Dark = !this.browser.Root.Dark }
+    // (a button in a row of the list: its row is selected first)
+    undefined Finish() { this.tasks.Remove(this.tasks.SelectedItem) }
+    // (false: the value is refused, the cell stays open)
+    public override bool Check(any sender, any row, UI.DataGridColumn column, any value) { return ("" + value).Length > 0 }
+    public override undefined PaintChart(any sender, UI.DrawingCanvas canvas) {
+        var r = canvas.Renderer
+        r.ClearTo(0xFFFFFFFF)
+        var bar = new SolidBrush(UI.Color.Rgb(0, 120, 215))
+        for (var i = 0; i < 10; i++) {
+            defined int height = (i + 1) * Math.Round(this.slider.Value)!int * 6 / 100
+            r.FillRect(i * 20, 60 - height, 16, height, bar)
+        }
+    }
+}
+
+// A path with a parameter: /person/Ada
+[Page "/person/{name}"]
+class Person : PersonBase, Http.IPage {
+    public Http.Browser browser
+    public undefined Opened(Http.Browser browser) {
+        this.name.Text = browser.Route("name")
+        this.tab.Text = "from: " + browser.Query("from", "an address")
+        browser.Title = browser.Route("name")
+    }
+    public override undefined Back(any sender) { this.browser.Navigate("/") }
+}
+
+var server = new Http.AppServer("127.0.0.1", 8080)
+server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Pages from FXML"))
+print("http://127.0.0.1:" + server.Port + "/")
+server.Run()

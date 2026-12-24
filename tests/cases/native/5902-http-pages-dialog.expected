@@ -1,0 +1,7 @@
+dialog True True
+the page below is blocked True
+{"patches": [{"e": 2, "t": "yes True no False", "v": true, "n": true, "fg": "", "bg": ""}], "dialogs": ""}
+again True, the cross {"patches": [{"e": 2, "t": "yes False no True", "v": true, "n": true, "fg": "", "bg": ""}], "dialogs": ""}
+the page takes clicks again {"patches": [{"e": 2, "t": "other", "v": true, "n": true, "fg": "", "bg": ""}]}
+ended 4404
+
