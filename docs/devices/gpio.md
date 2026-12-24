@@ -34,6 +34,7 @@ button.Poll()                                              // hands every waitin
   reports a write of several lines once. A native program is not shown (it has no device host).
 * Errors are `Gpio.GpioException` (with a `Code`): `NotFoundException` (3: no such chip or line), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `gpio`) and `UnsupportedException` (6).
   Bad use (reading a pin that is not set up, writing an input, taking edges of an output) is code 1.
+* There is no PWM yet; the plan is [software PWM](../spec/GPIO_PWM.md).
 * Not tried on hardware yet: the Linux and ESP32 backends are written against the documented interfaces; the ESP32 file compiles against a stand-in of `driver/gpio.h`, the Linux one against the kernel headers.
 
 ## On the PC: the simulated chip

@@ -14,6 +14,16 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### Nachtrag 24.12.2026: SoftPWM im Paket `gpio` (Konzept, Fragen offen)
+
+**Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Kannst du ein konzept erstellen, wie wir da pwm rein bekommen? Es wäre schön, wenn man eine SoftPWM
+hätte. Hardware ist meistens zu eingeschränkt. Der Gedanke ist, dass man dem Eingang einfach einen Wert (int oder float) zuweist, und der in ein Verhältnis
+übersetzt wird. Die PWM-Frequenz müsste für das gpio device oder globaler anpassbar sein."**
+
+Stand: das Konzept ist [GPIO_PWM](spec/GPIO_PWM.md), nichts gebaut. **Offen:** (1) Der Bereich eines `int`: 0 bis 255 (Empfehlung) oder 0 bis 100?
+(2) Entscheidet bei `Value` der Typ, obwohl `1` dann 1/255 und `1.0` voll an ist? Empfehlung: ja, daneben `Duty` nur als Anteil. (3) Werte außerhalb des
+Bereichs begrenzen (Empfehlung) oder werfen? (4) 200 Hz als Anfangswert der Frequenz?
+
 ### Nachtrag 22.12.2026 (spark): Ablösung des C#-spark, Restpunkte, GPIO-Simulation
 
 **Fragen** (Stand der [Liste der Gleichheit](tools/spark-parity.md): alle Menüs erledigt, "teilweise" nur noch Git - einzelne Zeilen
