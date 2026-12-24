@@ -8544,6 +8544,33 @@ FIRE_FN ArrTyped* arrTypedNew(uint8_t elem, uint32_t unit, uint8_t flags, Value 
     return t;
 }
 
+/* Does the number `v` (one arrElemConvert takes) fit the width of the elements? `any a = [400]` into an `int[8] b[]` is a checked conversion, as of a single
+ * value (SPEC 8.4.2): the ArgumentException, not a cut. */
+FIRE_FN bool arrElemFits(const ArrTyped* t, Value v, uint32_t index) {
+    int bits;
+    bool real, ok;
+    ArrTyped wide;
+    char text[300], num[48], name[24], range[64], cut[24];
+    if ((t->flags & TU_CLASS) || t->elem == E_Bool || t->elem == E_Char || v.kind == K_Undefined || (bits = arrElemBits(t->elem)) >= 64) return true;
+    real = arrElemIsFloat(t->elem);
+    if (v.kind == K_Int && !real && !(t->flags & TU_UNIT) && fire_intFitsWidth(v.i, bits, t->elem == E_U8)) return true;
+    wide = *t;
+    wide.elem = real ? E_F64 : E_I64;
+    v = arrElemConvert(&wide, v, &ok);   /* (in the unit of the elements) */
+    if (!ok) return false;
+    if (real) {
+        double f = (double)v.f, max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : 464.0;   /* (convertWidthChecked) */
+        if (!(f - f == 0 && (f >= max || f <= -max))) return true;
+        num[formatReal(v.f, num)] = 0;
+    } else {
+        if (fire_intFitsWidth(v.i, bits, t->elem == E_U8)) return true;
+        snprintf(num, sizeof num, "%lld", (long long)v.i);
+    }
+    fire_widthTexts(bits, real, t->elem == E_U8, name, sizeof name, range, sizeof range, cut, sizeof cut);
+    snprintf(text, sizeof text, "Element %u of the array is %s - it does not fit '%s' (%s); 'copy%s[] x' cuts the elements.", (unsigned)index, num, name, range, cut + 1);
+    fireError("ArgumentException", text);
+    return false;
+}
 /* Makes the untyped array `a` typed: its elements are converted (false: one did not fit, the exception is thrown and `a` stays as it was). An array with a
  * unit demand of its own dimension only (`: any m`) keeps its Values (each keeps its unit); every other one is packed. */
 FIRE_FN bool arrMakeDefined(Arr* a);
@@ -8576,7 +8603,11 @@ FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Va
                 return false;
             }
     } else
-        for (i = 0; i < a->length; i++) { if (FIRE_ARR_PLAIN_UNDEF(items[i])) continue; arrElemConvert(&probe, items[i], &ok); if (!ok) return false; }
+        for (i = 0; i < a->length; i++) {
+            if (FIRE_ARR_PLAIN_UNDEF(items[i])) continue;
+            arrElemConvert(&probe, items[i], &ok);
+            if (!ok || !arrElemFits(&probe, items[i], i)) return false;
+        }
     t = arrTypedNew(elem, unit, flags, unitText);
     t->own |= AT_INLINE;
     a->typed = t;
@@ -8778,6 +8809,7 @@ FIRE_FN bool arrElemFitsQuiet(const ArrTyped* t, Value v) {
     if (t->elem == E_Bool) return v.kind == K_Bool;
     if (t->elem == E_Char) return v.kind == K_Char;
     if (!(v.kind == K_Int || (arrElemIsFloat(t->elem) && v.kind == K_Float))) return false;
+    if (v.kind == K_Int && !arrElemIsFloat(t->elem) && !fire_intFitsWidth(v.i, arrElemBits(t->elem), t->elem == E_U8)) return false;
     if (t->flags & TU_ANY) return true;
     if (t->flags & TU_UNIT) return v.unit == 0 || v.unit == t->unit;
     return v.unit == 0 || unitIsUnitless(v.unit);

@@ -2923,7 +2923,9 @@ every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a
 * the assignment yields the stored value (`print(a[0] = n$int[8])` prints 44 for an `int[8]` array and `n = 300`).
 
 It becomes typed where it is stored: the declaration's initializer, the automatic allocation (`int a[10]`), a later
-assignment to the variable or field. Its elements are converted then; one that does not fit is the exception. An array
+assignment to the variable or field. Its elements are converted then; one that does not fit is the exception (also a number that does not fit the width: `any a = [400]` into an
+`int[8] b[]` - "Element 0 of the array is 400 - it does not fit 'int[8]' ..."; in a literal, `int[8] b[] = [400]`
+or `[n]`, it is the error `TC001` of a single value). An array
 that is typed already stays as it is if the types agree; an array of another element type, width or unit is an `ArgumentException` (it is never retyped: `E4088` where the checker sees it).
 A parameter types what it receives the same way (`int a[]`: the array given to it becomes typed, in place - one with an element that does not fit
 is the exception, undefined passes; anything else but an array is the exception). A copy (`copy`, `flat`, `taking`, `sync`) of a typed array is typed.

@@ -1455,6 +1455,7 @@ static int LiteralValuesFit(FcTC* t, FcExpr* e, const FcST* v, const FcST* w, in
     const FcST* we = w->element;
     int i, all = 1;
     if (e == NULL || e->kind != EK_ArrayLiteralExpr || w->kind != STK_Array || we == NULL || RelOpen(we)) return -1;
+    if (stIsNumber(we) && !we->raw && we->bits == 0 && w->elemBits != 0 && w->elemBits != 64) { FcST* narrow = stCopy(TC_, we); narrow->bits = w->elemBits; we = narrow; }   /* (`int[8] a[]`) */
     els = ((FcArrayLiteralExpr*)e)->elements;
     for (i = 0; i < els->count; i++) {
         FcExpr* x = (FcExpr*)els->items[i];

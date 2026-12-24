@@ -46,7 +46,7 @@ float:cm w[] = [1cm, 2m]
 print(w[1])
 try { w[0] = 3s } catch (UnitMismatchException e) { print("U: " + e.Message) }
 try { any mixed = [1, "z"]; int bad[] = mixed } catch (ArgumentException e) { print("A: " + e.Message) }
-int[16] wide[] = [1, 2, 70000]
+int[16] wide[] = [1, 2, 70000$int[16]]
 print(wide[2])
 any wideAny = wide
 try { int[8] q[] = wideAny } catch (ArgumentException e) { print("A: " + e.Message) }
