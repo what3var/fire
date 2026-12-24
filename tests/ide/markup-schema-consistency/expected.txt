@@ -235,6 +235,7 @@ missing DockManager.LeftPanes
 missing DockManager.LeftStrips
 missing DockManager.Retired
 missing DockManager.RightPanes
+missing DockManager.SlidePane
 missing DockManager.StatusBar
 missing DockManager.TopStrips
 missing DockPanel.Children
@@ -343,11 +344,13 @@ missing ToolStrip.Pad
 missing ToolStripButton.InOverflow
 missing ToolStripLabel.InOverflow
 missing ToolStripSeparator.InOverflow
+missing ToolWindow.AutoGroup
 missing ToolWindow.DockSide
 missing ToolWindow.LastIndex
 missing ToolWindow.LastPane
 missing ToolWindow.LastSide
 missing ToolWindow.Manager
+missing ToolWindow.WasAutoHidden
 missing ToolWindow.WasFloating
 missing TreeNode.Children
 missing TreeNode.Mark

@@ -209,9 +209,17 @@ namespace SparkApp {
             } else if (verb == "output") {
                 foreach (l in w.output.Text.Split("\n")) { print("spark: output: " + l) }
             } else if (verb == "answer") {
-                // the text of the open question (rename, a new name) and OK
-                this.Wait("question", func () on w => { return OpenDialog is of InputDialog })
+                // the text of the open question (a new name) and OK; in the dialog of Rename and Move to Namespace the name and Preview, until the plan is there
+                this.Wait("question", func () on w => { return OpenDialog is of InputDialog || OpenDialog is of RefactorDialog })
                 if (this.failed) { return }
+                if (w.OpenDialog is of RefactorDialog) {
+                    RefactorDialog ask = w.OpenDialog!RefactorDialog
+                    ask.Field.Text = rest
+                    ask.Press("preview")
+                    this.Wait("preview", func () on ask => { return Planned || Problem.Text != "" })
+                    print("spark: answered " + rest + ": " + (ask.Problem.Text != "" ? ask.Problem.Text : "" + ask.FilePaths.Count + " files"))
+                    return
+                }
                 InputDialog d = w.OpenDialog!InputDialog
                 d.Field.Text = rest
                 d.Press("ok")
@@ -222,7 +230,7 @@ namespace SparkApp {
                 this.Wait("dialog", func () on w => { return OpenDialog != undefined })
                 if (this.failed) { return }
                 var d = w.OpenDialog
-                var kind = d is of ConfirmDialog ? "ConfirmDialog" : (d is of InputDialog ? "InputDialog" : "SparkDialog")
+                var kind = d is of ConfirmDialog ? "ConfirmDialog" : (d is of InputDialog ? "InputDialog" : (d is of RefactorDialog ? "RefactorDialog" : "SparkDialog"))
                 d.Press(rest)
                 this.Settle()
                 print("spark: pressed " + rest + " in " + kind)
