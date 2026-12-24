@@ -669,10 +669,12 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
     int i;
     fcBufStr(&b, "");
     for (i = 0; i < texts->count; i++) {
+        const char* text = (const char*)texts->items[i];
+        if (text[0] == '\x01') text = TypeArgText(cm, (const FcTypeRef*)cm->sh->rr->typeArgRefs->items[atoi(text + 1)], cm->enclosingClass, NULL, 0);
         if (i) fcBufChar(&b, '|');
-        fcBufStr(&b, MapTypeRef(cm, (const char*)texts->items[i]));
-        if (strchr((const char*)texts->items[i], '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
-        if (TArgTextHasWidth((const char*)texts->items[i])) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
+        fcBufStr(&b, MapTypeRef(cm, text));
+        if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
 }

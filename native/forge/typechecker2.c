@@ -1798,11 +1798,12 @@ static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* typ
         }
         fcDictPut(t->rr->literalArrays, al, lit);
     }
-    if (lit->own == NULL || RelOpen(joined)) return stArrayOf(TC_, joined);
+    if (lit->own == NULL || RelOpen(joined)) { r = (FcST*)stArrayOf(TC_, joined); r->literal = 2; return r; }
     element = stCopy(TC_, joined);
     element->nul = lit->defined ? NUL_Defined : NUL_Unknown;
     element->pin = NULL;
     r = (FcST*)stArrayOf(TC_, element);
+    r->literal = 1;
     return r;
 }
 

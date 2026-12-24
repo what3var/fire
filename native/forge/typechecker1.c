@@ -3056,8 +3056,95 @@ static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type
     return TF(t, "%s:%s%s", kind, type->unitIsDimension ? "any " : "", demand);
 }
 static const char* PlainTypeArgText(FcTC* t, const FcST* type);
+/* an array or a lambda type, or a class with one as a type argument: its text is made from a TypeRef */
+static bool TypeArgHasShape(const FcST* type) {
+    int i;
+    if (type == NULL) return false;
+    if (type->kind == STK_Array || type->kind == STK_Lambda) return true;
+    if (type->kind != STK_Class || type->args == NULL) return false;
+    for (i = 0; i < type->args->count; i++) if (TypeArgHasShape((const FcST*)type->args->items[i])) return true;
+    return false;
+}
+/* The TypeRef of an inferred type argument, as it is written out: `int[8][]`, `List<Dog[]>`, `int lambda<string>`. NULL: not known (an array of `any`, of a type
+ * parameter or of numbers with an unknown unit). */
+static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
+    FcTypeRef* r = NULL;
+    int i;
+    if (type == NULL || depth > 8) return NULL;
+    switch (type->kind) {
+        case STK_Int: case STK_Float: {
+            const char* text = NumberTypeArgText(t, type->kind == STK_Int ? "int" : "float", type);
+            const char* colon = strchr(text, ':');
+            if (type->kind == STK_Int && type->raw) { r = fcTcTypeRef(t, "int", 8); r->isUnsigned = true; break; }
+            r = fcTcTypeRef(t, type->kind == STK_Int ? "int" : "float", stArgWidth(type) ? stArgWidth(type) : FC_NULL_INT);
+            if (colon) r->unit = colon + 1;
+            break;
+        }
+        case STK_Bool: r = fcTcTypeRef(t, "bool", FC_NULL_INT); break;
+        case STK_Char: r = fcTcTypeRef(t, "char", FC_NULL_INT); break;
+        case STK_String: r = fcTcTypeRef(t, "string", FC_NULL_INT); break;
+        case STK_Word: r = fcTcTypeRef(t, "word", FC_NULL_INT); break;
+        case STK_Enum: r = type->cls ? fcTcTypeRef(t, type->cls, FC_NULL_INT) : NULL; break;
+        case STK_Class:
+            if (type->cls == NULL) return NULL;
+            r = fcTcTypeRef(t, type->cls, FC_NULL_INT);
+            if (type->args != NULL && type->args->count > 0) {
+                r->typeArgs = fcListNew(TC_);
+                r->typeArgCount = type->args->count;
+                for (i = 0; i < type->args->count; i++) {
+                    FcTypeRef* a = TypeArgRefOf(t, (const FcST*)type->args->items[i], depth + 1);
+                    fcListAdd(TC_, r->typeArgs, a ? a : fcTcTypeRef(t, "any", FC_NULL_INT));
+                }
+            }
+            break;
+        case STK_Array: {
+            const FcST* e = stElementArg(TC_, type);
+            if (e == NULL || e->kind == STK_Lambda) return NULL;
+            if (type->literal == 2 && e->kind != STK_Array) return NULL;
+            if (type->literal == 1 && stIsNumber(e) && (e->raw || e->bits)) { FcST* w = stCopy(TC_, e); if (w->raw) w->unit = FC_UNITLESS; w->raw = false; w->bits = 0; e = w; }
+            if (type->argBits && type->argBits != 64 && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
+            if (stIsNumber(e) && !e->raw && e->unit == NULL) {
+                if (!type->argBits || e->anyUnit) return NULL;
+                e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
+            }
+            r = TypeArgRefOf(t, e, depth + 1);
+            if (r != NULL) { r->arrayRank++; r->nonNull = false; }
+            return r;
+        }
+        case STK_Lambda: {
+            FcLambdaSignature* s;
+            if (type->paramCount < 0 || type->selector) return NULL;
+            s = (FcLambdaSignature*)fcAlloc(TC_, sizeof *s);
+            s->paramTypeNames = fcListNew(TC_);
+            s->paramTypes = fcListNew(TC_);
+            for (i = 0; i < type->paramCount; i++) {
+                FcTypeRef* p = type->params && i < type->params->count ? TypeArgRefOf(t, (const FcST*)type->params->items[i], depth + 1) : NULL;
+                fcListAdd(TC_, s->paramTypes, p);
+                fcListAdd(TC_, s->paramTypeNames, (void*)(p ? p->baseName : "any"));
+            }
+            if (type->ret) {
+                s->returnType = type->ret->kind == STK_Undefined ? fcTcTypeRef(t, "undefined", FC_NULL_INT) : TypeArgRefOf(t, type->ret, depth + 1);
+                s->returnTypeName = s->returnType ? s->returnType->baseName : NULL;
+            }
+            r = fcTcTypeRef(t, "lambda", FC_NULL_INT);
+            r->lambdaSignature = s;
+            break;
+        }
+        default: return NULL;
+    }
+    if (r != NULL && type->da) r->nonNull = true;
+    return r;
+}
 static const char* TypeArgTextOfType(FcTC* t, const FcST* type) {
-    const char* text = PlainTypeArgText(t, type);
+    const char* text;
+    if (TypeArgHasShape(type)) {
+        FcTypeRef* ref = TypeArgRefOf(t, type, 0);
+        if (ref == NULL) return "";
+        if (t->rr->typeArgRefs == NULL) t->rr->typeArgRefs = fcListNew(TC_);
+        fcListAdd(TC_, t->rr->typeArgRefs, ref);
+        return TF(t, "\x01%d", t->rr->typeArgRefs->count - 1);
+    }
+    text = PlainTypeArgText(t, type);
     return type->da && *text ? TF(t, "!%s", text) : text;
 }
 static const char* PlainTypeArgText(FcTC* t, const FcST* type) {

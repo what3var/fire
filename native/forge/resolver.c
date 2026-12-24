@@ -66,6 +66,8 @@ typedef struct FcResolveResult {
     FcDict* lambdaStores;          /* Expr* (the value of an assignment, a `with` set) -> FcTypeRef*: a store into a lambda declaration of a value not proven to fit it -
                                     * the compiler checks it as a declaration does (CheckLambdaSignature, CheckLambdaTypes; DECISIONS Nachtrag 21.12.2026 (5)) */
     FcDict* lambdaElementStores;   /* Expr* (set): a lambdaStores value stored into an element of an array - the array checks the number of parameters itself (its message) */
+    FcList* typeArgRefs;           /* FcTypeRef*: an inferred type argument that is an array or a lambda type, or has one in it - its text in methodTypeArgs (and in a
+                                    * method reference's typeArgTexts) is "\x01<index>", the compiler writes it as one that is written out (TypeArgText) */
     FcDict* lambdaResults;         /* LambdaExpr* -> FcTypeRef*: what the lambda gives where the checker knows it and the value carries it - a number, a bool, a char, a
                                     * string, an enum, an object of a class without type parameters; `undefined`: it gives nothing. The lambda carries it at run
                                     * time (its full signature - DECISIONS Nachtrag 22.12.2026 (3), typing point 1) */
