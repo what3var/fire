@@ -1218,11 +1218,11 @@ What a parameter receives depends on the kind of the argument:
 
 - **Objects and arrays (also byte buffers) are passed by reference.** The function works on the very same instance; nothing changes about its owner (2).
   Whoever wants a copy writes `flat x` or `copy x` in front of the argument (2.4).
-- **public Basic types (`bool`, `int`, `float`, `char`) and strings are copied.** Assigning to the parameter does not change the variable of the caller.
-- **public `ref`**: a parameter declared with a leading `ref` is passed by reference, whatever its type. The function reads and writes the variable of the caller itself.
+- **Basic types (`bool`, `int`, `float`, `char`) and strings are copied.** Assigning to the parameter does not change the variable of the caller.
+- **`ref`**: a parameter declared with a leading `ref` is passed by reference, whatever its type. The function reads and writes the variable of the caller itself.
 
 ```
-claspublic s Util {
+class Util {
     public static Swap(ref a, ref b) { var t = a; a = b; b = t }
     static Add10(ref int x) { x = x + 10 }
 }
@@ -1235,6 +1235,9 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 - The call needs **no marker**: when the parameter is declared `ref`, the passing is implicitly by reference. The argument has to be a **variable, a
   field or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
   is declared 'ref'", catchable in the VM and natively). A `ref` argument can be handed on to another `ref` parameter. `copy x`/`flat x` do not combine with `ref`.
+- A `ref` parameter with a type takes a variable of that type: another known one is the error `TC002` (nothing is converted: the method reads and writes the
+  variable itself). What it gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
+  int, not String."); a converted value (an int for a `ref float`, the text for a `ref string`) is written back into the variable.
 - `ref` is possible for the parameters of **methods and constructors** (not for lambdas, `extern` functions and operators), also with a unit
   (`ref int len : mm`, checked at the call and on every assignment), but a `ref` parameter **cannot have a default value**. The first 16 parameters of a call can be `ref`.
 - A lambda that is created inside the function captures the **value** of a `ref` parameter (4.2.1), not the reference.

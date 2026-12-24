@@ -2997,6 +2997,14 @@ static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* ar
         if (parameter && parameter->byRef) {   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
             const FcST* given = (const FcST*)args->items[i];
             if (given->pin != NULL) PinFlip(t, given->pin);
+            /* (the method reads and writes the variable itself: nothing is converted - a value of type `any` is checked by the called method) */
+            declared = Declared(t, parameter->type, parameter->arrayRanks->count, map);
+            if (declared && !stIsDynamic(declared) && !stIsDynamic(given) && given->kind != STK_Undefined) {
+                if (declared->kind != given->kind && declared->kind != STK_Class && declared->kind != STK_Object && declared->kind != STK_Lambda)
+                    ReportError(t, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to the 'ref' parameter '%s' of '%s': it must have the type '%s' - the method reads and writes the variable itself",
+                        stStr(TC_, given), parameter->name, callee, stStr(TC_, declared)), ae->line);
+                else CheckAssignable(t, stIsNumber(declared) && declared->unit == NULL && given->unit != NULL ? stWithUnit(TC_, given, NULL, false) : given, declared, ae->line, TF(t, "parameter '%s' of '%s'", parameter->name, callee), TC_ArgumentCode, ae);
+            }
         }
         if (!parameter || parameter->byRef) continue;
         if (parameter->type && parameter->type->lambdaSignature && parameter->type->lambdaSignature->isExpression) continue;

@@ -1822,6 +1822,60 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
+/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it can be of
+ * any type: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
+ * holds then what the parameter declares, as an array is typed in place. */
+static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
+    FcCtx* c = inner->sh->c;
+    FcResolvedRef local;
+    int kind, code;
+    const char* cls;
+    if (p->type == NULL || p->type->lambdaSignature != NULL) return;
+    if (p->arrayRanks->count > 0) {
+        const char* classText = NULL;
+        int classCode;
+        if (fcUnitDemandOf(c, p->type) != NULL) return;
+        classCode = ClassArrayCode(inner, p->type, p->arrayRanks->count, inner->enclosingClass, &classText);
+        code = fcTrArrayWidthCode(p->type, p->arrayRanks->count);
+        if (code == 0 && classCode == 0) return;
+        E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+        E_op(inner, OP_PtrRead);
+        EmitWidthIfNeeded(inner, (classCode != 0 ? classCode : code) | (p->arrayRanks->count == 1 ? TA_Param | TA_Keep : 0), classCode != 0 ? classText : NULL);
+        E_op(inner, OP_Pop);
+        return;
+    }
+    code = fcTrWidthCode(p->type);
+    kind = fcDkOf(p->type, NULL);
+    if (code != 0 || kind != 0) {
+        E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+        E_op(inner, OP_PtrRead);
+        EmitWidthIfNeeded(inner, code, NULL);   /* (a declared unit: EmitLambdaParamChecks; without one the variable keeps its own) */
+        if (kind != 0) {
+            E_op(inner, OP_GuardTop);
+            E_u8(inner, ((kind & 0x7F) - 1) & 0xFF);
+            E_u16(inner, E_str(inner, fcFmt(c, "Parameter '%s'", p->name)));
+        }
+        memset(&local, 0, sizeof local);
+        local.kind = RR_Local; local.slot = i; local.byRef = true;
+        EmitStoreVariable(inner, &local);
+        E_op(inner, OP_Pop);
+        return;
+    }
+    cls = DeclaredTypeOf(inner, p->type, inner->enclosingClass);
+    if (cls == NULL) return;
+    E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i);
+    E_op(inner, OP_PtrRead);
+    E_op(inner, OP_GuardTopType);
+    E_u16(inner, E_str(inner, cls));
+    E_u16(inner, E_str(inner, fcFmt(c, "Parameter '%s'", p->name)));
+    E_op(inner, OP_Pop);
+}
+
+static void EmitRefParamChecks(FcComp* inner, FcList* parms) {
+    int i;
+    for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) EmitRefParamCheck(inner, (FcLambdaParam*)parms->items[i], i);
+}
+
 /* body: the body the parameters belong to (fcArrayParamUse: an array parameter it only reads keeps a defined array, another one gets a copy); NULL: not
  * known - a copy; keepAll: a wrapper that only passes its arguments on (a method reference) */
 static void EmitLambdaParamChecks(FcComp* cm, FcComp* inner, FcList* parms, FcStmt* body, bool keepAll) {
@@ -2155,6 +2209,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
     EmitWhereChecks(inner, typeParams, parms, name, false);
     EmitWhereChecks(inner, receiverWhere, parms, name, true);
+    EmitRefParamChecks(inner, parms);
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
@@ -2365,6 +2420,7 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
     if (ctor) {
         for (i = 0; i < ctor->params->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)ctor->params->items[i])->name);
         EmitLambdaParamChecks(cm, inner, ctor->params, NULL, false);
+        EmitRefParamChecks(inner, ctor->params);
     }
     if (rc->base != NULL) {
         FcList* baseArgs = ctor ? ctor->baseArgs : NULL;
