@@ -57,6 +57,11 @@
     "none": "Das Markup hat Fehler: es gibt kein Skript."
   },
   "status": {
+    "format.formatted": "Das Dokument wurde formatiert.",
+    "format.same": "Es gibt nichts zu formatieren.",
+    "format.left": "Nicht formatiert: {reason} (Zeile {line})",
+    "format.stale": "Der Text hat sich inzwischen geändert: nicht formatiert.",
+    "format.failed": "Das Formatieren schlug fehl: {reason}",
     "design": "Entwurf",
     "position": "Z {line}, Sp {column}"
   },
@@ -96,6 +101,8 @@
     "spread.hspace": "Horizontal",
     "spread.vspace": "Vertikal",
     "toggleComment": "Kommentar umschalten",
+    "formatDocument": "Dokument formatieren",
+    "formatSelection": "Auswahl formatieren",
     "codeBehind": "Zum Code-Behind",
     "script": "Erzeugtes Skript anzeigen"
   }

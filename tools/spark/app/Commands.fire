@@ -296,6 +296,8 @@ namespace SparkApp {
             if (why != "") { this.Status(why) }
         }
         public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
+        public override undefined FormatDocument(any sender) { this.EditCommand("formatDocument") }
+        public override undefined FormatSelection(any sender) { this.EditCommand("formatSelection") }
 
         // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient, DebugRun) ----
         public override undefined Start(any sender) { this.Runner.Start() }

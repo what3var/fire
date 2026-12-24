@@ -90,6 +90,33 @@ class PlanTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the warnings a project switches off (settings.noWarn) go to forge serve, those of its library as well"]
+    undefined NoWarn() {
+        var dir = PlanTests.MakeSolution()
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ], \"settings\": { \"noWarn\": [\"TC009\"] } }")
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        var app = plan.Project("App")
+        Testing.Assert.AreEqual("TC009", ",".Join(app.NoWarn))
+        Testing.Assert.IsTrue(app.ServeParams("app").Contains("\"noWarn\":[\"TC009\"]"), app.ServeParams("app"))
+        Testing.Assert.IsFalse(plan.Project("Lib").ServeParams("lib").Contains("\"noWarn\""))
+        var s = ServeTests.Started()
+        s.Project("app", app.ServeParams("app"))
+        s.Project("lib", plan.Project("Lib").ServeParams("lib"))
+        var main = app.Files[0]
+        var warned = "bool done = false\nif (done = true) print(\"done\")\n"
+        s.Open(main, warned, undefined, "app")
+        Spark.Services.DocumentDiagnostics d = s.Answer(s.Diagnose(main), 30000)
+        Testing.Assert.IsTrue(d.Ok, d.ErrorMessage)
+        Testing.Assert.AreEqual(0, d.Items.Count, d.Items.Count > 0 ? d.Items[0].ToString() : "")
+        // (without the setting the warning is there)
+        s.Open(main, warned, undefined, "lib")
+        Spark.Services.DocumentDiagnostics e = s.Answer(s.Diagnose(main), 30000)
+        Testing.Assert.AreEqual(1, e.Items.Count)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "the symbols of a project (settings.defines) go to forge serve: a class under #if is known in the editor as in the build"]
     undefined Defines() {
         var dir = PlanTests.MakeSolution()

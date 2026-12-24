@@ -146,6 +146,13 @@ namespace Spark.Services {
             }
         }
 
+        /// The codes of the warnings its settings switch off (settings.noWarn, docs/tools/warnings.md).
+        public List<string> NoWarn {
+            get {
+                try { return J.Strings(Json.Parse(this.SettingsJson), "noWarn") } catch (Exception e) { return new List<string>() }
+            }
+        }
+
         public bool IsLibrary { get { return this.Type == "library" } }
         public bool IsProgram { get { return this.Type == "exe" } }
 
@@ -173,6 +180,13 @@ namespace Spark.Services {
             if (defines.Count > 0) {
                 w.Name("defines").BeginArray()
                 foreach (d in defines) { w.String(d) }
+                w.EndArray()
+            }
+            // the warnings that are switched off (of its libraries: in their settings, LibrariesJson)
+            var noWarn = this.NoWarn
+            if (noWarn.Count > 0) {
+                w.Name("noWarn").BeginArray()
+                foreach (n in noWarn) { w.String(n) }
                 w.EndArray()
             }
             if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
