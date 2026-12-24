@@ -3717,6 +3717,12 @@ typedef struct FcLitArray {
     bool ofVar;           /* the literal is what a `var` holds (`var a = [1, 2]`, `a = [3, 4]`): the array is typed by its values where it is made. A
                            * literal that goes anywhere else without a typed target (`any a = [1, 2]`, an argument of `any`) is the array without
                            * an element type it was before - ARRAY_OVERLOADS section 7 */
+    /* a literal of numbers in different units of one dimension takes the finest of them (`[1m, 50cm]` is `[100cm, 50cm]`, DEFINED_LITERALS section 7) */
+    FcList* types;        /* FcST*: what the elements are */
+    const struct FcU* unit;   /* the finest unit; NULL: the elements have one unit, or none is known */
+    bool floats;          /* its numbers are floats (one of them is) */
+    bool convert;         /* the literal is made in that unit; false: a target decides (its own unit, `any a[]`) */
+    int line, source;
 } FcLitArray;
 
 /* ---- What a method does with an array parameter (DEFINED_LITERALS, the rule for parameters: a defined array is copied into an `int[]` parameter;

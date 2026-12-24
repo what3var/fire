@@ -691,7 +691,8 @@ in it always happens in that dimension **and** factor:
 
 - A value of the **same dimension is converted** into the declared unit when it is stored: `int a : mm = 2m` holds `2000mm`, `bx.Set(2cm)` with `float v : mm` gets `20mm`.
   A method with a unit at its return type and the getter of a property with a unit convert their result the same way. If the converted number does not fit an `int`, that is an `OverflowException` (the factor is never raised for
-  a declared unit). A whole number converted into a coarser unit may lose its fraction (`int r : m = 5mm` is `0m`) - the compiler warns about that (`TC007`, a warning also in strict mode).
+  a declared unit). A whole number converted into a coarser unit may lose its fraction (`int r : m = 5mm` is `0m`) - the compiler warns about that (`TC007`, a warning also in strict mode; not for a constant that is a whole number there: `int r : m = 200cm`), for the elements of an array literal too (`int:m a[] = [1m, 50cm]`).
+- **An array literal without a target that has a unit** whose elements have different units of one dimension is made in the finest of them (`[1m, 50cm]` is `[100cm, 50cm]`, `int:cm`; [DEFINED_LITERALS 8](DEFINED_LITERALS.md#8-the-unit-of-a-literal)).
 - A value of **another dimension** (or a unitless number) is a `UnitMismatchException`; where the compiler knows both units it reports it already (`TC006`, a warning in lax mode,
   an error in strict mode). `:` and `::` coerce explicitly when that is really meant (`7:mm`, `x::mm`).
 - **Without a unit** a variable or field takes the unit of its **initializer** for good: `int a = 5mm` is in mm from then on (`a = 3cm` holds `30mm`, `a = 2kg` is `TC006`).

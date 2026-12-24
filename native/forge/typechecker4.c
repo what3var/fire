@@ -1005,6 +1005,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     t->pins = fcListNew(c);
+    t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
     fcDictInit(c, &t->otherFieldNames, FC_KEY_STR);
     fcDictInit(c, &t->fieldBad, FC_KEY_PTR);
@@ -1054,6 +1055,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
+    LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     TnFlushParserNotes(t);

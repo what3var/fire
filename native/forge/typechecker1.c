@@ -124,6 +124,7 @@ typedef struct FcTC {
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
+    FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
     FcDict placeholderTypes;      /* ConditionalTargetExpr* -> FcST* */
     FcDict reportedLambdas;
     FcDict* implicitCopies;
@@ -1383,6 +1384,17 @@ static int ParamArrayUse(FcTC* t, FcLambdaParam* p);
 #define TC_PlainToDefinedCode "TC057"
 #define TC_DefinedCopyCode "TC058"
 #define TC_DefinedArgCopyCode "TC059"
+/* (a literal for the same type - what a type parameter became for it - is converted like one without a target) */
+/* a target with a unit of its own (or `any a[]`, `int:any a[]`: every element keeps its unit) decides, not the finest unit of the elements */
+static void LiteralKeepsUnits(FcTC* t, FcExpr* e) {
+    FcLitArray* lit;
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr) return;
+    if ((lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, e)) != NULL) lit->convert = false;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) LiteralKeepsUnits(t, (FcExpr*)els->items[i]);
+}
 /* A literal that goes into a typed array is made for it (the declaration types it, as before): no array of its own type (FcLitArray.element) */
 static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
     FcLitArray* lit;
@@ -1576,7 +1588,15 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             return;
         }
     }
-    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) LiteralTakesTarget(t, valueExpr, target);
+    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) {
+        const FcST* leaf = target;
+        while (leaf != NULL && leaf->kind == STK_Array) leaf = leaf->element;
+        LiteralTakesTarget(t, valueExpr, target);
+        if (leaf == NULL || leaf->typeParam == NULL) {   /* (`T a[]`: the elements say what T is) */
+            const FcLitArray* lit = (const FcLitArray*)fcDictGet(t->rr->literalArrays, valueExpr);
+            if (leaf == NULL || lit == NULL || lit->unit == NULL || !stIsNumber(leaf) || (leaf->kind == STK_Float) != lit->floats || leaf->unit == NULL || leaf->unitIsDimension || !fcUEquals(leaf->unit, lit->unit)) LiteralKeepsUnits(t, valueExpr);
+        }
+    }
     CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (valueExpr != NULL && valueExpr->kind == EK_LambdaExpr && value->kind == STK_Lambda && target->kind == STK_Lambda && value->params != NULL) {
@@ -1597,7 +1617,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && (IsValueOrText(inner) || inner->kind == STK_Word)) {
             int fits = LiteralValuesFit(t, valueExpr, value, target, line, what, code, valueExpr);
             if (fits == 0) return;
-            if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, NULL); value = target; }   /* (the units of its elements: TC006, TC017) */
+            if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, valueExpr); value = target; }   /* (the units of its elements: TC006, TC017) */
         }
         /* (a literal whose elements have no common type - `[1, "z"]`, `[f, g]` of lambdas, a value of type `any` in it - is no `any[]` that goes
          * into a typed array: it is made for its target, and the run time checks each element where it is typed, as before) */
@@ -1635,9 +1655,47 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     CheckUnitAssignable(t, value, target, line, what, valueExpr);
 }
 
+/* what a whole number loses in a coarser unit: 0 nothing (`200cm` in m), 1 it is a constant and loses (`50cm` in m), 2 it may (its value is not known here) */
+static int UnitLoss(FcTC* t, const FcST* v, const FcU* to, FcExpr* e) {
+    const FcU* from = v->unit;
+    double lo, hi, factor;
+    bool constant;
+    if (v->kind != STK_Int || from == NULL || to == NULL || v->unitIsDimension || fcUEquals(from, to) || !fcUCompatible(from, to) || !fcUIsLinear(from) || !fcUIsLinear(to)) return 0;
+    factor = fcUConversionFactorTo(from, to);
+    constant = e != NULL && (e->kind == EK_LiteralExpr || e->kind == EK_UnaryExpr) && NumberRange(t, e, &lo, &hi, 0) && lo == hi;
+    if (constant) { double x = lo * factor; return fabs(x - round(x)) > 1e-9 * fmax(1.0, fabs(x)) ? 1 : 0; }
+    return factor < 1 ? 2 : 0;
+}
+static void ReportUnitLoss(FcTC* t, const FcU* from, const FcU* to, int element, int line) {
+    Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (%sdeclare a float or a finer unit)", UnitText(t, from), UnitText(t, to),
+        element > 0 ? TF(t, "element %d of the literal; ", element) : ""), line);
+}
+/* the elements of a literal for an array of whole numbers with a unit: `int:m a[] = [1m, 50cm]` (one report) */
+static bool LiteralUnitLoss(FcTC* t, FcExpr* e, const FcU* to, int line) {
+    FcList* els = ((FcArrayLiteralExpr*)e)->elements;
+    int i;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        const FcST* xt;
+        if (x->kind == EK_ArrayLiteralExpr) { if (LiteralUnitLoss(t, x, to, line)) return true; continue; }
+        xt = (const FcST*)fcDictGet(&t->numberTypes, x);
+        if (xt != NULL && stIsNumber(xt) && UnitLoss(t, xt, to, x)) { ReportUnitLoss(t, xt->unit, to, i + 1, line); return true; }
+    }
+    return false;
+}
 static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr) {
     const FcU* from;
     const FcU* to;
+    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) {
+        const FcST* leaf = target;
+        while (leaf->kind == STK_Array && leaf->element) leaf = leaf->element;
+        if (leaf->kind == STK_Int && !leaf->raw && leaf->unit && !leaf->unitIsDimension) {
+            const FcST* own = value;
+            LiteralUnitLoss(t, valueExpr, leaf->unit, line);
+            while (own->kind == STK_Array && own->element) own = own->element;
+            if (stIsNumber(own) && own->unit && fcUCompatible(own->unit, leaf->unit)) return;   /* (each element is checked, not the type they share) */
+        }
+    }
     if (value->kind == STK_Array && target->kind == STK_Array && value->element && target->element) {
         CheckUnitAssignable(t, value->element, target->element, line, streq0(what, "an element") ? what : TF(t, "an element of %s", what), NULL);
         return;
@@ -1664,8 +1722,7 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         Report(t, TC_UnitCode, TF(t, "A value in '%s' does not fit %s in '%s%s'", UnitText(t, from), what, target->unitIsDimension ? "any " : "", UnitText(t, to)), line);
         return;
     }
-    if (!target->unitIsDimension && value->kind == STK_Int && target->kind == STK_Int && !fcUEquals(from, to) && fcUIsLinear(from) && fcUIsLinear(to) && fcUConversionFactorTo(from, to) < 1)
-        Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (declare a float or a finer unit)", UnitText(t, from), UnitText(t, to)), line);
+    if (!target->unitIsDimension && target->kind == STK_Int && UnitLoss(t, value, to, valueExpr)) ReportUnitLoss(t, from, to, 0, line);
 }
 
 /* DemandText(Unit): the text when Unit.Parse reads the same unit back from it */

@@ -171,7 +171,11 @@ Empfehlung: (b), und eine Warnung, wo ein ganzzahliges Ziel mit Einheit einen We
 
 **Antwort des Besitzers, 24.12.2026** (wörtlich): **"Beides so umsetzen"**
 
-Stand: nicht gebaut, eingereiht nach `List<defined int>`.
+**Umgesetzt** (24.12.2026): ein Literal ohne Ziel mit eigener Einheit steht in der feinsten Einheit seiner Elemente, auch geschachtelt und als `float`
+([DEFINED_LITERALS](spec/DEFINED_LITERALS.md#8-the-unit-of-a-literal) Abschnitt 8); eine Konstante, die darin nicht in einen `int` passt, ist `TC001`. `TC007` meldet
+jetzt auch die Elemente eines Literals (`int:m a[] = [1m, 50cm]`), und nicht mehr eine Konstante, die aufgeht (`int:m x = 200cm`). Verschiedene
+Dimensionen, eine Zahl ohne Einheit oder eine erst zur Laufzeit bekannte Einheit im Literal: jedes Element behält seine Einheit, wie bisher. Im
+Repository warnt keine Stelle.
 
 **Nachfragen:** (1) Abhaken und Rückgängig einer Aufgabe, deren Datei offen ist und ungespeicherte Änderungen hat: spark verlangt erst das Speichern -
 stattdessen die Zeile im offenen Dokument ändern? (2) Angeheftete Tabs schließen mit ihrer Solution und kommen angeheftet zurück - so richtig?

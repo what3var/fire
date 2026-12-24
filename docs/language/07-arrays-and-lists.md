@@ -30,6 +30,8 @@ print(b[2])                 // undefined
   **typed array** (below).
 - A unit at the declaration (`float:km/h speeds[]`, `int sizes[3] : mm`) converts every element stored into the array (see
   [Units in declarations](05-units.md#units-in-declarations)).
+- A literal without such a declaration whose elements have **different units of one dimension** takes the finest one: `var a = [1m, 50cm]` is
+  `[100cm, 50cm]`, an array of `int:cm` ([Units](05-units.md#calculating-with-units)).
 
 ```fire
 try {

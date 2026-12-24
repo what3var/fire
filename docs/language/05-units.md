@@ -146,6 +146,10 @@ float:dB g = 2                // a plain number goes the other way: 6.0205999132
 
 - `+`, `-`, `%` and the comparisons need the **same dimension**. Different scales are converted automatically: two `int`s are converted into the **finer** unit
   (`2m + 500mm` is `2500mm`); with a `float` the result is a `float` in the unit of the left operand (`1.5mm + 1m` is `1001.5mm`).
+- An **array literal** without a declared unit takes the finest unit of its elements, nested literals included: `[1m, 50cm]` is `[100cm, 50cm]` and
+  `[1m, 50cm].Sum()` is `150cm`. A declared unit decides instead: `float:m a[] = [1m, 50cm]` is `[1m, 0.5m]`; with `int:m` the `50cm` lose their
+  fraction (`TC007`). With units of different dimensions, a number without a unit among them, or an element whose unit is known only at run time
+  (a value of type `any`), every element keeps its own unit, as in `any a[] = [1m, 50cm]`.
 - `*` and `/` combine the dimensions: `3m * 2m` is `6m^2`, `10m / 2s` is `5m/s`. With a number without a unit the unit stays: `20mm / 2` is `10mm`.
 - The **name** of a product or a quotient keeps the symbols of its operands: `5kg * 2m / 1s / 1s` is `10kg*m/s^2`, `2km / 1h` is `2km/h`,
   `1m * 1mm` is `1m*mm`; the same symbol is counted once (`3mm * 2mm` is `6mm^2`). Everything after the `/` divides, like in a declaration; a

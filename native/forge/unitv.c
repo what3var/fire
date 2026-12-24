@@ -373,6 +373,10 @@ static double fcUConversionFactorTo(const FcU* from, const FcU* to) {
     return fcNiceFactor(from->u.scale / to->u.scale);
 }
 
+/* the unit two whole numbers of one dimension are added in: the finer one (fire_rt.h alignUnits; a scale with an offset or conversion functions, `C` and `F`:
+ * the left one) - the type of `1m + 50cm` and of the literal `[1m, 50cm]` */
+static const FcU* fcUFiner(const FcU* l, const FcU* r) { return !fcUIsLinear(l) || !fcUIsLinear(r) || l->u.scale <= r->u.scale ? l : r; }
+
 /* Unit.DemandText (the text of a declaration's unit as the compiled program keeps it) */
 static const char* fcUnitDemandText(FcCtx* c, const char* unitText) {
     const unsigned char* p;

@@ -4222,6 +4222,10 @@ static double fcUConversionFactorTo(const FcU* from, const FcU* to) {
     return fcNiceFactor(from->u.scale / to->u.scale);
 }
 
+/* the unit two whole numbers of one dimension are added in: the finer one (fire_rt.h alignUnits; a scale with an offset or conversion functions, `C` and `F`:
+ * the left one) - the type of `1m + 50cm` and of the literal `[1m, 50cm]` */
+static const FcU* fcUFiner(const FcU* l, const FcU* r) { return !fcUIsLinear(l) || !fcUIsLinear(r) || l->u.scale <= r->u.scale ? l : r; }
+
 /* Unit.DemandText (the text of a declaration's unit as the compiled program keeps it) */
 static const char* fcUnitDemandText(FcCtx* c, const char* unitText) {
     const unsigned char* p;
@@ -15874,6 +15878,12 @@ typedef struct FcLitArray {
     bool ofVar;           /* the literal is what a `var` holds (`var a = [1, 2]`, `a = [3, 4]`): the array is typed by its values where it is made. A
                            * literal that goes anywhere else without a typed target (`any a = [1, 2]`, an argument of `any`) is the array without
                            * an element type it was before - ARRAY_OVERLOADS section 7 */
+    /* a literal of numbers in different units of one dimension takes the finest of them (`[1m, 50cm]` is `[100cm, 50cm]`, DEFINED_LITERALS section 7) */
+    FcList* types;        /* FcST*: what the elements are */
+    const struct FcU* unit;   /* the finest unit; NULL: the elements have one unit, or none is known */
+    bool floats;          /* its numbers are floats (one of them is) */
+    bool convert;         /* the literal is made in that unit; false: a target decides (its own unit, `any a[]`) */
+    int line, source;
 } FcLitArray;
 
 /* ---- What a method does with an array parameter (DEFINED_LITERALS, the rule for parameters: a defined array is copied into an `int[]` parameter;
@@ -16303,6 +16313,7 @@ typedef struct FcTC {
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
+    FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
     FcDict placeholderTypes;      /* ConditionalTargetExpr* -> FcST* */
     FcDict reportedLambdas;
     FcDict* implicitCopies;
@@ -17562,6 +17573,17 @@ static int ParamArrayUse(FcTC* t, FcLambdaParam* p);
 #define TC_PlainToDefinedCode "TC057"
 #define TC_DefinedCopyCode "TC058"
 #define TC_DefinedArgCopyCode "TC059"
+/* (a literal for the same type - what a type parameter became for it - is converted like one without a target) */
+/* a target with a unit of its own (or `any a[]`, `int:any a[]`: every element keeps its unit) decides, not the finest unit of the elements */
+static void LiteralKeepsUnits(FcTC* t, FcExpr* e) {
+    FcLitArray* lit;
+    FcList* els;
+    int i;
+    if (e == NULL || e->kind != EK_ArrayLiteralExpr) return;
+    if ((lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, e)) != NULL) lit->convert = false;
+    els = ((FcArrayLiteralExpr*)e)->elements;
+    for (i = 0; i < els->count; i++) LiteralKeepsUnits(t, (FcExpr*)els->items[i]);
+}
 /* A literal that goes into a typed array is made for it (the declaration types it, as before): no array of its own type (FcLitArray.element) */
 static void LiteralTakesTarget(FcTC* t, FcExpr* e, const FcST* target) {
     FcLitArray* lit;
@@ -17755,7 +17777,15 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             return;
         }
     }
-    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) LiteralTakesTarget(t, valueExpr, target);
+    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) {
+        const FcST* leaf = target;
+        while (leaf != NULL && leaf->kind == STK_Array) leaf = leaf->element;
+        LiteralTakesTarget(t, valueExpr, target);
+        if (leaf == NULL || leaf->typeParam == NULL) {   /* (`T a[]`: the elements say what T is) */
+            const FcLitArray* lit = (const FcLitArray*)fcDictGet(t->rr->literalArrays, valueExpr);
+            if (leaf == NULL || lit == NULL || lit->unit == NULL || !stIsNumber(leaf) || (leaf->kind == STK_Float) != lit->floats || leaf->unit == NULL || leaf->unitIsDimension || !fcUEquals(leaf->unit, lit->unit)) LiteralKeepsUnits(t, valueExpr);
+        }
+    }
     CheckDefinedArray(t, value, target, line, what, valueExpr, parameter);
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (valueExpr != NULL && valueExpr->kind == EK_LambdaExpr && value->kind == STK_Lambda && target->kind == STK_Lambda && value->params != NULL) {
@@ -17776,7 +17806,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         else if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && value->kind == STK_Array && target->kind == STK_Array && (IsValueOrText(inner) || inner->kind == STK_Word)) {
             int fits = LiteralValuesFit(t, valueExpr, value, target, line, what, code, valueExpr);
             if (fits == 0) return;
-            if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, NULL); value = target; }   /* (the units of its elements: TC006, TC017) */
+            if (fits > 0) { CheckUnitAssignable(t, value, target, line, what, valueExpr); value = target; }   /* (the units of its elements: TC006, TC017) */
         }
         /* (a literal whose elements have no common type - `[1, "z"]`, `[f, g]` of lambdas, a value of type `any` in it - is no `any[]` that goes
          * into a typed array: it is made for its target, and the run time checks each element where it is typed, as before) */
@@ -17814,9 +17844,47 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     CheckUnitAssignable(t, value, target, line, what, valueExpr);
 }
 
+/* what a whole number loses in a coarser unit: 0 nothing (`200cm` in m), 1 it is a constant and loses (`50cm` in m), 2 it may (its value is not known here) */
+static int UnitLoss(FcTC* t, const FcST* v, const FcU* to, FcExpr* e) {
+    const FcU* from = v->unit;
+    double lo, hi, factor;
+    bool constant;
+    if (v->kind != STK_Int || from == NULL || to == NULL || v->unitIsDimension || fcUEquals(from, to) || !fcUCompatible(from, to) || !fcUIsLinear(from) || !fcUIsLinear(to)) return 0;
+    factor = fcUConversionFactorTo(from, to);
+    constant = e != NULL && (e->kind == EK_LiteralExpr || e->kind == EK_UnaryExpr) && NumberRange(t, e, &lo, &hi, 0) && lo == hi;
+    if (constant) { double x = lo * factor; return fabs(x - round(x)) > 1e-9 * fmax(1.0, fabs(x)) ? 1 : 0; }
+    return factor < 1 ? 2 : 0;
+}
+static void ReportUnitLoss(FcTC* t, const FcU* from, const FcU* to, int element, int line) {
+    Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (%sdeclare a float or a finer unit)", UnitText(t, from), UnitText(t, to),
+        element > 0 ? TF(t, "element %d of the literal; ", element) : ""), line);
+}
+/* the elements of a literal for an array of whole numbers with a unit: `int:m a[] = [1m, 50cm]` (one report) */
+static bool LiteralUnitLoss(FcTC* t, FcExpr* e, const FcU* to, int line) {
+    FcList* els = ((FcArrayLiteralExpr*)e)->elements;
+    int i;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        const FcST* xt;
+        if (x->kind == EK_ArrayLiteralExpr) { if (LiteralUnitLoss(t, x, to, line)) return true; continue; }
+        xt = (const FcST*)fcDictGet(&t->numberTypes, x);
+        if (xt != NULL && stIsNumber(xt) && UnitLoss(t, xt, to, x)) { ReportUnitLoss(t, xt->unit, to, i + 1, line); return true; }
+    }
+    return false;
+}
 static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr) {
     const FcU* from;
     const FcU* to;
+    if (valueExpr != NULL && valueExpr->kind == EK_ArrayLiteralExpr && target->kind == STK_Array) {
+        const FcST* leaf = target;
+        while (leaf->kind == STK_Array && leaf->element) leaf = leaf->element;
+        if (leaf->kind == STK_Int && !leaf->raw && leaf->unit && !leaf->unitIsDimension) {
+            const FcST* own = value;
+            LiteralUnitLoss(t, valueExpr, leaf->unit, line);
+            while (own->kind == STK_Array && own->element) own = own->element;
+            if (stIsNumber(own) && own->unit && fcUCompatible(own->unit, leaf->unit)) return;   /* (each element is checked, not the type they share) */
+        }
+    }
     if (value->kind == STK_Array && target->kind == STK_Array && value->element && target->element) {
         CheckUnitAssignable(t, value->element, target->element, line, streq0(what, "an element") ? what : TF(t, "an element of %s", what), NULL);
         return;
@@ -17843,8 +17911,7 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         Report(t, TC_UnitCode, TF(t, "A value in '%s' does not fit %s in '%s%s'", UnitText(t, from), what, target->unitIsDimension ? "any " : "", UnitText(t, to)), line);
         return;
     }
-    if (!target->unitIsDimension && value->kind == STK_Int && target->kind == STK_Int && !fcUEquals(from, to) && fcUIsLinear(from) && fcUIsLinear(to) && fcUConversionFactorTo(from, to) < 1)
-        Report(t, TC_UnitLossCode, TF(t, "A whole number in '%s' converted into '%s' may lose its fraction (declare a float or a finer unit)", UnitText(t, from), UnitText(t, to)), line);
+    if (!target->unitIsDimension && target->kind == STK_Int && UnitLoss(t, value, to, valueExpr)) ReportUnitLoss(t, from, to, 0, line);
 }
 
 /* DemandText(Unit): the text when Unit.Parse reads the same unit back from it */
@@ -21357,6 +21424,78 @@ static FcTypeRef* LiteralElementRef(FcTC* t, const FcST* joined, FcList* types) 
         default: return NULL;
     }
 }
+static bool LeafIsFloat(const FcST* s) { while (s->kind == STK_Array && s->element) s = s->element; return s->kind == STK_Float; }
+/* The finest unit of the numbers of a literal, nested literals included: the unit `+` gives their sum (`Math.Sum`, `Sum()`). false: a number without a unit or
+ * of another dimension among them, one whose unit is known only at run time, an element that is no number - every element keeps its unit, as before */
+static bool LiteralUnitOf(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcU** unit, bool* differ) {
+    int i;
+    for (i = 0; i < types->count; i++) {
+        const FcST* x = (const FcST*)types->items[i];
+        FcExpr* e = (FcExpr*)al->elements->items[i];
+        if (x->kind == STK_Undefined) continue;
+        if (e->kind == EK_ArrayLiteralExpr) {
+            const FcLitArray* in = (const FcLitArray*)fcDictGet(t->rr->literalArrays, e);
+            if (in == NULL || in->types == NULL || !LiteralUnitOf(t, (FcArrayLiteralExpr*)e, in->types, unit, differ)) return false;
+            continue;
+        }
+        if (!stIsNumber(x) || x->raw || x->unit == NULL || x->unitIsDimension || x->anyUnit || fcUIsUnitless(x->unit)) return false;
+        if (*unit == NULL) *unit = x->unit;
+        else if (!fcUEquals(*unit, x->unit)) {
+            if (!fcUCompatible(*unit, x->unit)) return false;
+            *unit = fcUFiner(*unit, x->unit);
+            *differ = true;
+        }
+    }
+    return true;
+}
+static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcST* joined);
+/* the elements of a literal in the finest unit: their types */
+static FcList* LiteralTypesIn(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcU* unit) {
+    FcList* r = fcListNew(TC_);
+    int i;
+    for (i = 0; i < types->count; i++) {
+        const FcST* x = (const FcST*)types->items[i];
+        FcExpr* e = (FcExpr*)al->elements->items[i];
+        if (e->kind == EK_ArrayLiteralExpr) {
+            FcArrayLiteralExpr* inner = (FcArrayLiteralExpr*)e;
+            FcLitArray* in = (FcLitArray*)fcDictGet(t->rr->literalArrays, e);
+            FcList* own = LiteralTypesIn(t, inner, in->types, unit);
+            const FcST* j = Join(t, own, e);
+            if (in->unit == NULL) fcListAdd(TC_, t->unitLits, e);
+            in->unit = unit; in->floats = LeafIsFloat(j);
+            if (in->own != NULL) { FcTypeRef* ref = LiteralElementRef(t, j, own); if (in->element != NULL) in->element = ref; in->own = ref; }
+            x = LiteralArrayType(t, inner, own, stIsNumber(j) ? stWithUnit(TC_, j, unit, false) : j);
+        } else if (stIsNumber(x)) x = stWithUnit(TC_, x, unit, false);
+        fcListAdd(TC_, r, (void*)x);
+    }
+    return r;
+}
+/* the end of the check: a literal no target took over is made in the finest unit - each element is converted like a value for a declaration in that unit
+ * (rr->unitChecks: an OverflowException where a whole number does not fit). A constant is reported here: one that does not fit, one that loses its fraction. */
+static void LiteralUnitsFinish(FcTC* t) {
+    double max = t->programIntWidth > 0 && t->programIntWidth < 64 ? ldexp(1.0, t->programIntWidth - 1) - 1 : 9.2e18;   /* (fire_rt.h adaptToUnit) */
+    int i, k, previous = t->source;
+    for (i = 0; i < t->unitLits->count; i++) {
+        FcArrayLiteralExpr* al = (FcArrayLiteralExpr*)t->unitLits->items[i];
+        const FcLitArray* lit = (const FcLitArray*)fcDictGet(t->rr->literalArrays, al);
+        const char* demand;
+        if (lit == NULL || !lit->convert || lit->unit == NULL || (demand = DemandTextOf(t, lit->unit)) == NULL) continue;
+        t->source = lit->source;
+        for (k = 0; k < lit->types->count; k++) {   /* (a whole number beside a float is converted as a float: `[1.5m, 50cm]` is a float array) */
+            const FcST* x = (const FcST*)lit->types->items[k];
+            FcExpr* e = (FcExpr*)al->elements->items[k];
+            double lo, hi;
+            if (e->kind == EK_ArrayLiteralExpr || !stIsNumber(x) || fcUEquals(x->unit, lit->unit)) continue;
+            fcDictPut(t->rr->unitChecks, e, (void*)(lit->floats ? TF(t, "#%s", demand) : demand));
+            if (x->kind != STK_Int || lit->floats || !fcUIsLinear(x->unit) || !fcUIsLinear(lit->unit) || (e->kind != EK_LiteralExpr && e->kind != EK_UnaryExpr) || !NumberRange(t, e, &lo, &hi, 0) || lo != hi) continue;
+            if (fabs(lo * fcUConversionFactorTo(x->unit, lit->unit)) > max)
+                ReportError(t, TC_AssignCode, TF(t, "Element %d of the array literal does not fit an 'int' in '%s', the finest unit of the elements (it is in '%s'): write floats, or a type with a unit ('int:%s a[] = [...]')",
+                    k + 1, UnitText(t, lit->unit), UnitText(t, x->unit), UnitText(t, x->unit)), lit->line);
+            else if (UnitLoss(t, x, lit->unit, e) == 1) ReportUnitLoss(t, x->unit, lit->unit, k + 1, lit->line);
+        }
+    }
+    t->source = previous;
+}
 static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcST* joined) {
     FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, al);
     FcST* element;
@@ -21367,6 +21506,7 @@ static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* typ
         lit = (FcLitArray*)fcAlloc(TC_, sizeof *lit);
         memset(lit, 0, sizeof *lit);
         lit->own = ref; lit->element = ref; lit->defined = ref != NULL;
+        lit->types = types; lit->convert = true; lit->line = al->h.line; lit->source = t->source;
         for (i = 0; i < al->elements->count && lit->defined; i++) {
             FcVarPin* on;
             if (!CertainlyDefined((const FcST*)types->items[i], (FcExpr*)al->elements->items[i], &on)) lit->defined = false;
@@ -21527,6 +21667,19 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
             for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)Infer(t, (FcExpr*)els->items[i]));
+            {
+                const FcU* unit = NULL;
+                bool differ = false;
+                if (LiteralUnitOf(t, (FcArrayLiteralExpr*)expr, types, &unit, &differ) && differ) {
+                    FcList* same = LiteralTypesIn(t, (FcArrayLiteralExpr*)expr, types, unit);
+                    const FcST* joined = Join(t, same, expr);
+                    const FcST* r = LiteralArrayType(t, (FcArrayLiteralExpr*)expr, same, stIsNumber(joined) ? stWithUnit(TC_, joined, unit, false) : joined);
+                    FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, expr);
+                    if (lit->unit == NULL) { fcListAdd(TC_, t->unitLits, expr); lit->types = types; }
+                    lit->unit = unit; lit->floats = LeafIsFloat(joined);
+                    return r;
+                }
+            }
             return LiteralArrayType(t, (FcArrayLiteralExpr*)expr, types, Join(t, types, expr));
         }
         case EK_NewArrayExpr: {
@@ -22014,7 +22167,7 @@ static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const F
                 return NULL;
             }
             if (fcUEquals(l, r)) return l;
-            return left->kind == STK_Int && right->kind == STK_Int ? (l->u.scale <= r->u.scale ? l : r) : l;
+            return left->kind == STK_Int && right->kind == STK_Int ? fcUFiner(l, r) : l;
         case BOP_Mul: return fcUMultiply(TC_, l, r);
         case BOP_Div: return fcUDivide(TC_, l, r);
         case BOP_ShiftLeft: case BOP_ShiftRight: case BOP_ShiftRightLogical: return l;
@@ -24018,6 +24171,16 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
+    if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
+        FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
+        if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {
+            int i;
+            for (i = 0; i < lit->types->count; i++) {
+                const FcST* x = (const FcST*)lit->types->items[i];
+                if (stIsNumber(x) && x->unit != NULL && !fcUIsUnitless(x->unit)) lit->ofVar = true;
+            }
+        } else if (lit != NULL && lit->unit != NULL) lit->ofVar = true;
+    }
     return type;
 }
 
@@ -26847,6 +27010,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     t->pins = fcListNew(c);
+    t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
     fcDictInit(c, &t->otherFieldNames, FC_KEY_STR);
     fcDictInit(c, &t->fieldBad, FC_KEY_PTR);
@@ -26896,6 +27060,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);
     PinFinish(t, NULL, true);
+    LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
     TnFlushParserNotes(t);
