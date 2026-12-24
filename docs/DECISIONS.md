@@ -29,8 +29,12 @@ den ersten beiden kategorien durch sind, sollten wir natürlich einmal voll test
 Stand: eingereiht. Der Grundstock der FXML-Seiten ist gebaut ([HTTP](networking/http.md)); es fehlen Elemente, Zeigerereignisse, das Wiederverbinden und Seiten aus `wwwroot`.
 
 **Zu `try delete x`** (früher D2, offen): der Vorschlag des Besitzers: `try delete x` versucht, den Inhalt des Bezeichners zu löschen; ist er kein Objekt oder
-`undefined`, gibt es `false`, sonst `true`. Offen war, ob es nur löscht, was dem Aufrufer gehört, oder jedes Objekt wie `delete`. **Gebaut wird** (Lesart, vom Besitzer
-noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würde, und gibt `false`, wo es nichts zu löschen gibt.
+`undefined`, gibt es `false`, sonst `true`. **Frage:** löscht es jedes Objekt wie `delete`, oder nur, was dem Aufrufer gehört? (Empfehlung war: wie `delete`.)
+
+**Antwort des Besitzers, 24.12.2026** (wörtlich): **"ich würde es eher analog zu den anderen ownership-methoden halten. Das heißt, dass try delete nur löscht, was dem
+aufrufer gehört."**
+
+Stand: in Arbeit. Gehört das Objekt jemand anderem, gibt es `false` und nichts geschieht; `delete x` bleibt, wie es ist.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
