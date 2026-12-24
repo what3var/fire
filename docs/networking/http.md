@@ -332,19 +332,112 @@ server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("My site"))
 server.Run()
 ```
 
+The sample `samples/Network and Devices/Pages` shows most elements on one page, a dialog, and a page with a parameter in its path.
+
 * **A circuit per page view:** a GET of the path makes the page in a task of its own (an actor, `Http.PageCircuit`: the UI root without a window, the
   page, its elements, bindings and handlers) and answers with the HTML. The page belongs to the session of the request (`Http.Sessions` must come before).
-* **Layout in the browser, with CSS:** `StackPanel`/`Stack` become flex boxes (direction, `gap`, padding), `WrapPanel` `flex-wrap`, `Grid` a CSS grid (`auto`,
-  pixels, `*` as `fr`; row, column and spans), `DockPanel` nested flex boxes (the last child fills), `Border` a frame, `Panel`/`Canvas` the children at
-  their places (the size from the layout of the UI library), a `FlowPanel` HTML text (runs as spans, a `LineBreak` a `<br>`, elements inline) that the
-  browser breaks itself. Common to all: `Width`, `Height`, the min/max sizes, `Margin`, `Font`, `FontSize`, the colours of solid brushes, `Visible`,
-  `ToolTip`. `Label`, `Button`, `CheckBox`, `TextBox` are their HTML counterparts; an element the browser does not know yet is an empty box with its type.
-* **Events:** a small script (in the page) opens the WebSocket `/_fire/ws` of the circuit (with the session cookie of the page - another session is closed
-  with 4401, an unknown circuit with 4404) and sends clicks (`Button.Click()`), check boxes (`Toggle`) and text input (after 150 ms; `Text` and `OnChange` -
-  so TwoWay bindings follow). The circuit runs the handlers and answers with what changed: the properties of every element are compared with what the
-  browser has (text, checked, visible, enabled, colours); a changed tree (elements added or removed) sends the HTML anew.
-* A circuit ends when its WebSocket closes, one whose browser never connected after a minute, all with `Http.AppServer.Close()`. `[Page]` keeps the class
-  in a native build.
+  `[Page]` keeps the class in a native build.
+* **Events:** the script of the pages (`/_fire/fire.js`, its style is `/_fire/fire.css`) opens the WebSocket `/_fire/ws` of the circuit with the session
+  cookie of the page and sends what the user does; the circuit runs the handlers and answers with what changed: the properties of every element are
+  compared with what the browser has. An element whose structure changed is sent as HTML anew - only that one, the rest of the page (its focus, what is
+  typed, what is scrolled) stays. An event that changes nothing gets no answer. A tenth of a second without an event, the circuit looks itself what
+  changed (another task, a timer, a `Continuous` canvas).
+* **Nothing from the browser is trusted:** an event for an element that is unknown, not visible, disabled, below a dialog or of another kind does nothing, and
+  neither does a number out of range. A socket of another session is closed with 4401, one for a circuit that does not exist with 4404. All texts and
+  values of the page are escaped in HTML, CSS and JS.
+
+**Paths**
+
+| `[Page ...]` | Meaning |
+| --- | --- |
+| `[Page "/hello"]` | this path |
+| `[Page "/user/{id}"]` | a path with a part of its own: `browser.Route("id")` is its text (decoded; `/` in it only as `%2F`). A page with the exact path (`/user/me`) goes first, then the one with more fixed parts |
+| `[Page "/docs/{*rest}"]` | the last part takes the rest of the path, slashes too |
+| `[Page]` | the path is the name of the class: `Shop.Cart` is `/shop/cart` (and `/shop/cart.fxml`), a class `Index` is the start of its folder - `/` or `/shop` (and `/index.fxml`) |
+
+Two pages with the same path are an exception when `Http.Pages` is made. The classes are compiled with the project: a `.fxml` file in `wwwroot` is not read while
+the server runs (`Http.Files` never serves it), it has to be included like every other view.
+
+**The browser in the code of the page:** a page with a field `public Http.Browser browser` gets it set when it is made (after its constructor).
+
+| Member of `Http.Browser` | Meaning |
+| --- | --- |
+| `Path`, `Route(name, fallback)`, `Query(name, fallback)` | the path as it was asked for, a part of it, a parameter (`?tab=2`) |
+| `Title` | the title of the page: read and set |
+| `Navigate(url)` | goes to another page: a path of the server, `?...`, `#...` or an http(s) address (anything else is an `ArgumentException`) |
+| `Focus(element)`, `OnKey(handler)` | the focus from the server, the keys of the whole page (below) |
+| `OnPointer(element, handler)` | the pointer on an element (below) |
+| `ShowMessage(text, caption, buttons, icon)`, `ShowDialog(dialog)` | a dialog over the page (below) |
+| `Root` | the `UI.Root` of the page: `Root.Dark`, `Root.Accent`, `Root.Resources` |
+| `Call(name, args, callback, limit)`, `Run(code)`, `Vector(canvas)` | JS and drawing (below) |
+
+A page that implements `Http.IPage` gets `Opened(Http.Browser browser)` once, before its first HTML: the place to read the route and to set the title.
+
+```fire
+[Page "/user/{id}"]
+class UserPage : UserBase, Http.IPage {
+    public undefined Opened(Http.Browser browser) {
+        this.name.Text = browser.Route("id")
+        browser.Title = "User " + browser.Route("id")
+    }
+}
+```
+
+**The elements** - layout by the browser with CSS, the model (properties, events, bindings) is that of the UI library:
+
+| Element | In the browser |
+| --- | --- |
+| `StackPanel`/`Stack`, `ToolBar`, `WrapPanel` | flex boxes (direction, `gap`, padding, wrapping) |
+| `Grid` | a CSS grid (`auto`, pixels, `*` as `fr`; row, column and spans) |
+| `DockPanel` | nested flex boxes, the last child fills |
+| `Panel`/`Canvas` | the children at their places |
+| `Border`, `ScrollViewer`, `Separator` | a frame (thickness, corner radius, padding), a scrolling box, a line |
+| `SplitPanel` | two panes; the splitter follows the pointer, the server hears of its end (`Position` or `Ratio`, `OnSplitterMoved`) |
+| `TabControl` | the row of tabs (select, close - `OnClosing` may keep it -, pin) and the selected page |
+| `FlowPanel`, `Run`, `LineBreak` | HTML text, broken by the browser, with elements in it |
+| `Label`, `Button` (with `Icon`, `Image`, an accent button), `CheckBox` | text, `<button>`, a check box; with a `ControlTemplate` the HTML of the template |
+| `TextBox`, `TextArea` | `<input>` (`PasswordChar`: a password field; `MaxLength`, `ReadOnly`), `<textarea>`; the text comes 150 ms after the last key (`Text`, `OnChange`, TwoWay bindings), and before a click or Enter |
+| `AutoSuggestBox` | an `<input>`; its list floats below it (arrows, Enter, Escape, a click) |
+| `ComboBox`, `RadioButtons` | `<select>`, a group of radio buttons |
+| `Slider`, `Stepper`, `ProgressBar` | `<input type="range">` (sends while it is dragged), two buttons and a text, a bar (`IsIndeterminate`: moving) |
+| `ListBox`, `ListView`, `TreeView` | rows: a click selects, a double click activates; a `ListView` with columns has a header that sorts; the box of a node opens and closes it. All rows are there, the browser scrolls them |
+| `DataGrid` | a table: sorting, selection, check boxes, the width of the columns, editing a cell with a double click (Enter writes it - `OnCommit` may refuse -, Escape does not). It shows a window of 120 rows at a time and fetches more while scrolling |
+| `MenuBar`, `ContextMenu` | below |
+| `Image`, `DrawingCanvas` | a PNG (`Stretch` as `object-fit`), below |
+| everything else - `Ellipse`, `Rectangle`, `Line`, `Path`, `PropertyGrid`, an element of your own with `Draw` | painted by the UI library on the server and sent as a transparent PNG when it changed; pointer, wheel and keys go to it like on the desktop |
+
+A view inside a view is its elements (`Attach`). Common to all: `Width`, `Height`, the min/max sizes, `Margin`, the alignment, `Font`, `FontSize`, `Visible`,
+`Enabled`, `ToolTip` and the colours. An `ItemTemplate` makes the rows of a list; elements in it that take events (a button) have them, and the row is
+selected before its button is clicked.
+
+**The look**
+
+* The colours of the UI theme are CSS variables, light and dark. A page follows the setting of the browser; `pages.Look = Http.PageLook.Dark` (or `Light`) is
+  one look for all pages, `browser.Root.Dark = true` that of this page. `browser.Root.Accent` is the accent colour.
+* Hover, pressed, focused and disabled of the standard look are CSS, without a round trip. The elements have `Background`, `Foreground`, the colours and the
+  corners of a `Border`, and what a `Style` sets.
+* **Triggers of a style or template** go over the server: an element with a trigger on `Hover` or `Pressed` is marked, only those tell the browser's pointer, and
+  the values of the trigger come back as a change. Triggers on `Focused` and `IsChecked` follow the property.
+* Not in the model of `ui`, so not here: gradients, opacity, shadows. A font of `Fonts.Add` is not sent to the browser (its name is used when the
+  browser has it).
+
+**Pointer:** `browser.OnPointer(element, func (Http.PointerEvent e) => ...)` hears of `Enter`, `Leave`, `Down`, `Up`, `Move` (about 30 a second) and `Wheel`: `Kind`, `X` and
+`Y` in the element, `Button`, `Modifiers`, `Delta`. Only elements with a handler send them.
+
+**Dialogs:** `browser.ShowMessage("Delete it?", "Sure", UI.MessageButtons.YesNo)` shows a message over the page and waits for the answer, like
+`UI.Root.ShowMessage` on the desktop; `browser.ShowDialog(dialog)` does it with a `UI.DialogWindow` of your own. While it waits, the events of the dialog run and
+changes of the page are still sent; the page below takes no events. Escape and the cross give the cancel answer - so does a browser that leaves the page.
+`root.ShowMessage` of the page's root comes to the same; `dialog.RunModal()` would open a window on the server. Not possible in the constructor or in
+`Opened`: the browser does not have the page yet.
+
+**A lost connection:** the page stays on the server for `pages.KeepFor` milliseconds (default 30000) with its state. The script connects again (after 0.25 s, then with
+growing pauses up to 5 s; a bar says so from the second attempt on), and the browser gets the whole page anew, since what was on its way may be
+lost. When the page is gone meanwhile, the bar offers a reload. A second connection to a circuit takes it over, the older one is closed (1001). The
+script says something every 25 seconds: a connection that is silent for 100 seconds counts as lost. A browser that leaves the page or closes it (1000,
+1001) ends the circuit at once, one whose browser never connected ends after a minute, all end with `Http.AppServer.Close()`.
+
+**More**
+
 * **Errors of a page:** an exception that the code of a page does not catch - in an event handler, a timer or binding the circuit runs, a callback of
   `browser.Call`, a `TimeoutException` of a waiting `browser.Call` - ends **that circuit only**: its WebSocket is closed with **4500** ("page error" -
   the text of the exception stays on the server), the directory forgets it (a new socket for its id gets 4404), its thread ends and with it the page,
@@ -365,21 +458,12 @@ server.Run()
   wrong type, calling a value that is not a lambda) is an exception of the runtime (`ArgumentException`, `IndexOutOfBoundsException`, ...) and is
   treated the same, in the VM and in a native build - an exception out of the *constructor* of a page too (the page is made through reflection,
   `Type.New`: its exception reaches the request, which answers 500).
-* **Lists and pictures:** a `ListBox`/`ListView` shows the texts of its rows (`DisplayMember`) - a click selects a row (`Select`, `OnSelect`), a double click
-  activates it (`OnActivate`); changed rows or a changed selection go out as a patch. (Item templates and the columns of a ListView are not shown yet.) An
-  `Image` is its `Source` as a PNG (`Stretch` as `object-fit`); a new picture is sent when another framebuffer is set.
 * **Drawing:** a `DrawingCanvas` paints on the server (its `OnPaint`, its framebuffer) and goes to the browser as a PNG image (`<img>`); a new picture is sent
   when it changed (a checksum). Pointer down, move (at most every 30 ms while pressed) and up on it are its `OnMouseDown`, `OnMouseMove`, `OnMouseUp`.
   With `[Vector]` on the field of the canvas (or `browser.Vector(canvas)` later) it goes as its **drawing calls** instead: the renderer records them
   (`Renderer.Recording`, in pixels) and the browser replays them on a `<canvas>` - rectangles, ellipses and circles, lines, paths and polygons, rounded
   rectangles, points, text (in the browser's fonts: monospace for the console font), clipping. Less to send for a big canvas or one that changes often;
   a frame with a call the browser cannot replay (an image, a blur, a shadow, a material, a flood fill) goes as a PNG.
-* **The way between socket and circuit:** when the browser connects, its WebSocket makes a `Channel.Pair` and hands the circuit the other end
-  (an in-process channel - `Net.Channel` is the same between programs). The events go in on it, the circuit's answers and pushes come out on it; the
-  socket ends it when it closes, and the circuit ends with it. The socket waits for the browser and the channel at once (`ws.ReceiveText(-1, link)`):
-  what the circuit sends goes out without a delay.
-* **Changes without an event:** a tenth of a second without an event, the circuit looks itself what changed (another task changed the page, a
-  `Continuous` canvas, JS calls) and sends the changes on the channel.
 * **JS in the browser:** a page with a field `Http.Browser browser` gets it set. `any v = browser.Call("name", [args])` calls `window[name](...args)` (a
   Promise is waited for) and waits for the result (JSON: numbers, texts, bool, arrays, JsonObjects; undefined when the function threw; a TimeoutException
   after `limit`, 10 s by default: `browser.Call("name", [args], undefined, 2s)`). The call goes out on the channel at once; the socket keeps running meanwhile (it
@@ -387,13 +471,6 @@ server.Run()
   While it waits the circuit serves its messages: other events of the page can run in between (like the handlers of a window that waits). With a callback,
   `browser.Call("name", [args], func (any result) => ...)` does not wait: the call goes out with the next answer and the callback runs later, on the page's
   thread like an event. `browser.Run(code)` runs code (no result).
-* An event that changes nothing gets no answer.
-* **Lists:** a ListBox shows its rows (DisplayMember); a click selects, a double click activates. A ListView with columns has a header row and a cell per
-  column (the width of the column, -1 the rest); a click on a title sorts by that column, a second click reverses it (the arrow shows it). With an
-  `ItemTemplate` every row is the HTML of its template element - for display, like in the UI library (no ids: a click is one on the row). All the rows
-  are there (the browser scrolls them).
-* **Trees:** a TreeView shows its visible nodes as rows, indented by their depth; the box before a node with children opens and closes it, a click on
-  the row selects (OnSelect), a double click opens or closes it and activates it (OnActivate).
 * **Menus:** a MenuBar shows its titles; the browser opens and closes the popups itself (a click on a title, moving to another title while one is open,
   submenus on hover), only the choice of a row goes to the server - it runs the row's `Activate` (the check mark of a `Checkable` row, its `OnClick`).
   Separators, check marks, disabled rows and the `Shortcut` text are shown.
@@ -404,8 +481,12 @@ server.Run()
   browser's: Ctrl+S does not save the page). `browser.Focus(element)` gives an element the focus from the server, `browser.OnKey(func (UI.Keys key, UI.KeyMods mod)
   => ...)` gets every key of the page first (true: taken), e.g. for shortcuts:
   `this.browser.OnKey(func (UI.Keys key, UI.KeyMods mod) on this => { if (UI.Keyboard.Shortcut(mod) && key == UI.Keys.S) { this.Save(); return true }; return false })`.
-* **Hover:** an element whose style or template has a trigger on `Hover` (`new UI.Trigger("Hover", true)`) is marked; the browser says when the pointer
-  comes and goes (only for those), the server sets `Hover` and the trigger's values go out as a patch (a colour comes back when it ends).
 * **Context menus:** an element with a `contextMenu` (a list of `UI.MenuItem`) - or one inside it - gets its menu on a right click: the server sends the rows,
   the browser shows them where the pointer is (submenus on hover, Escape or a click elsewhere closes it), the choice runs the row's `Activate`.
-* Not yet: the pointer events of elements other than a DrawingCanvas.
+* **The way between socket and circuit:** when the browser connects, its WebSocket makes a `Channel.Pair` and hands the circuit the other end (an in-process
+  channel - `Net.Channel` is the same between programs). The events go in on it, the answers and pushes of the circuit come out on it. The socket
+  waits for the browser and the channel at once (`ws.ReceiveText(30000, link)`): what the circuit sends goes out without a delay.
+* **What belongs to the program, not to a page:** a page runs in a thread of its own, statics belong to the main program. The culture (`I18n.Culture`) is one for
+  the server: the buttons of a message speak its language, not that of the browser. Set `UI.PropertyGrid.AddEnumType` and the like before the server runs.
+* **Not there:** drag & drop, several selected rows, moving tabs with the pointer, check boxes in a tree, the text selection of a field on the server
+  (`SelectedText`), `ui.docking` (its elements are painted as one picture; the page does not import it) and `ui.code`.
