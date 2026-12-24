@@ -21,15 +21,15 @@ namespace UI.Code {
 
         public defined int StartState() { return 0 }
 
-        // `undefined` in front of a type (`undefined T TryReceive()`, `undefined int x`) or of a method's name: a letter follows on the line that begins no
-        // keyword (`x == undefined and y`).
+        // `undefined` in front of a type (`undefined T TryReceive()`, `undefined int x`): a word follows on the line that is no keyword (`x == undefined and y`)
+        // and no name of a method without a result (`undefined Close()`).
         bool IsTypeMark(string line, defined int end) {
             defined int p = end
             while (p < line.Length && line.CharAt(p).ToInt() == 32) { p = p + 1 }
             if (p == end || p >= line.Length || !UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt())) { return false }
             defined int q = p
             while (q < line.Length && (UI.Code.FireLexer.IsLetter(line.CharAt(q).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(q).ToInt()))) { q = q + 1 }
-            return !this.keywords.Contains(line.Substring(p, q - p))
+            return !(q < line.Length && line.CharAt(q).ToInt() == 40) && !this.keywords.Contains(line.Substring(p, q - p))
         }
 
         static bool IsLetter(defined int c) { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
