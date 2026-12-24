@@ -1,0 +1,49 @@
+'5' 5 5 5
+'-7' -7 -7 undefined
+'+3' 3 3 3
+'1_000' 1000 1000 1000
+'0xFF' 255 undefined 255
+'-0x10' -16 undefined undefined
+'0b101' 5 undefined 5
+'9223372036854775807' 9223372036854775807 9.223372036854776E+18 9223372036854775807
+'9223372036854775808' undefined 9.223372036854776E+18 9223372036854775808
+'-9223372036854775808' -9223372036854775808 -9.223372036854776E+18 undefined
+'18446744073709551615' undefined 1.8446744073709552E+19 18446744073709551615
+'18446744073709551616' undefined 1.8446744073709552E+19 undefined
+'5mm' undefined undefined undefined
+'5 x' undefined undefined undefined
+'' undefined undefined undefined
+'' undefined undefined undefined
+'1.5' undefined 1.5 undefined
+'1e3' undefined 1000 undefined
+'-2.5E-3' undefined -0.0025 undefined
+'.5' undefined 0.5 undefined
+'5.' undefined 5 undefined
+'.' undefined undefined undefined
+'1,5' undefined undefined undefined
+'1e999' undefined undefined undefined
+'nan' undefined undefined undefined
+'inf' undefined undefined undefined
+'-0' 0 -0 0
+'-1' -1 -1 undefined
+'0x' undefined undefined undefined
+'1__0' undefined undefined undefined
+'_1' undefined undefined undefined
+'1_' undefined undefined undefined
+'- 5' undefined undefined undefined
+'٣' undefined undefined undefined
+undefined
+undefined
+'abc' is not a whole number.
+undefined is not a whole number.
+'9223372036854775808' is not a whole number.
+'1e999' is not a number.
+undefined is not a number.
+'-1' is not a word (a whole number from 0 on).
+undefined is not a word (a whole number from 0 on).
+43
+10.5
+65535
+True
+3!
+12 1.5 undefined 7

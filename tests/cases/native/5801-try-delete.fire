@@ -1,0 +1,61 @@
+// SPEC 2.5: `try delete x` destroys what belongs to the caller - the scopes of the running call and, in an instance method, its object - and says whether it did;
+// undefined, a value that is no object, one that is destroyed already and one that belongs to somebody else: false, and nothing happens
+class P { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class Bad { destruct() { throw new ArgumentException("the destructor throws") } }
+class Box { public any kept }
+class Self { public bool Go() { return try delete this } }
+class Holder {
+    public P own = new P("own")
+    public List<P> list = new List<P>()
+    construct() { this.list.Add(new P("listed")) }
+    public bool DropOwn() { return try delete this.own }
+    public bool DropBare() { return try delete own }
+    public bool DropFirst() { return try delete this.list[0] }
+    public bool Drop(P t) { return try delete t }
+}
+class M {
+    public static bool Ret(P borrowed) { var o = new P("o"); return try delete o and !try delete borrowed }
+    public static undefined Go() {
+        var h = new Holder()
+        print("from outside " + (try delete h.own))
+        print("own field " + h.DropOwn() + " " + h.DropBare())
+        print("of a list " + h.DropFirst() + " " + h.list.Count)
+        print("handed over " + h.Drop(new P("given")))
+        var b = new P("b")
+        print("borrowed " + h.Drop(b))
+        print("taken " + h.Drop(take b) + " " + (b is alive))
+        var box = new Box()
+        var p = new P("moved"); P alias = p
+        box.kept = take p
+        print("moved away " + (try delete alias) + " " + (try delete p))
+        var a = new P("a")
+        if (try delete a) { print("gone") }
+        if (!try delete a) { print("twice") }
+        while (try delete a) { print("never") }
+        print(M.Ret(box.kept!P))
+        var c = new P("c")
+        bool ok = c is alive && try delete c || false
+        print(ok)
+        var bad = new Bad()
+        try { print(try delete bad) } catch (ArgumentException e) { print(e.Message) }
+        print("after it " + (bad is alive) + " " + (try delete bad))
+        var s = new Self()
+        print("itself " + s.Go() + " " + (s is alive))
+        var l = new List<P>(); l.Add(new P("li"))
+        try delete l[0]
+        print("" + l.Count + " " + (try delete l))
+        int n = 3; any z = 4; string t = "x"; P un
+        print("no object " + (try delete n) + " " + (try delete z) + " " + (try delete t) + " " + (try delete un))
+        int arr[] = [1]
+        print("array " + (try delete arr) + " " + (try delete arr))
+        int lambda<> f = () => 5
+        print("lambda " + (try delete f) + " " + (try delete f))
+    }
+}
+M.Go()
+var g = new P("global")
+class G { public static bool Of(P p) { return try delete p } }
+print(G.Of(g))
+{ print(try delete g) }
+try { print("block") } finally { print("a try block stays one") }
+//# name: try delete: destroys what belongs to the caller, says whether it did

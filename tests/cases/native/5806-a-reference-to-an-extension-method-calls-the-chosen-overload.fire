@@ -1,0 +1,15 @@
+// SPEC 4.2.2: a reference calls exactly the overload its target type chose - also of `class extends string`, `class extends int`, `class extends T[]` (native code chose by
+// the value of the argument there)
+class extends string { public string Show(any x) { return "any " + this + x } public string Show(int x) { return "int " + this + x } }
+class extends int { public string Show(any x) { return "any " + this + x } public string Show(int x) { return "int " + this + x } }
+class extends T[] { public string Show(any x) { return "any " + this.Length + x } public string Show(int x) { return "int " + this.Length + x } }
+class Own { public string Show(any x) { return "any own" + x } public string Show(int x) { return "int own" + x } }
+class Test { public static undefined Both(string lambda<any> a, string lambda<int> i) { print(a(1) + ", " + i(1)) } }
+string t = "t"
+Test.Both(t.Show, t.Show)
+Test.Both(5.Show, 5.Show)
+int arr[] = [1, 2, 3]
+Test.Both(arr.Show, arr.Show)
+var own = new Own()
+Test.Both(own.Show, own.Show)
+//# name: A reference to an extension method calls the overload its target type chose
