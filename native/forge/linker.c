@@ -156,8 +156,10 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
     store->imports = fcListNew(c);
     {
         /* (Windows: opendir of win32.h) */
-        DIR* d = opendir(store->root);
+        DIR* d;
         struct dirent* e;
+        fcSeen(c, store->root);
+        d = opendir(store->root);
         if (!d) return;
         while ((e = readdir(d)) != NULL) {
             if (e->d_name[0] == '.') continue;
@@ -168,8 +170,9 @@ static void fcStoreLoadCore(FcCtx* c, FcStore* store) {
     if (dirs->count > 1) qsort(dirs->items, (size_t)dirs->count, sizeof(void*), fcCmpIgnoreCase);
     for (i = 0; i < dirs->count; i++) {
         const char* dir = (const char*)dirs->items[i];
+        const char* file = fcFmt(c, "%s/package.json", dir);
         size_t len = 0;
-        uint8_t* text = fbReadFile(fcFmt(c, "%s/package.json", dir), &len);
+        uint8_t* text = (fcSeen(c, file), fbReadFile(file, &len));
         FcJsonReader j;
         FcJson* manifest;
         FcJson* imports;
@@ -376,6 +379,7 @@ static void fcRegisterNative(FcLinker* L, const char* name) { fcSetAdd(&L->nativ
 static bool fcReadSource(FcCtx* c, const char* path, const uint16_t** source, int* length) {
     FcU16 text = {0};
     uint16_t* copy;
+    fcSeen(c, path);
     if (!fcReadText(path, &text)) return false;
     copy = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(text.len + 1));
     if (text.len) memcpy(copy, text.p, sizeof(uint16_t) * (size_t)text.len);

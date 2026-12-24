@@ -45,9 +45,9 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 * **`checkProject` auf dem Prüffaden**: der Hauptfaden prüft die Parameter (`params`, unbekannter `key`: sofort beantwortet), nimmt eine Kopie des
   Projekts des Clients (`key`) und den Stand der offenen Dokumente (Text, Version, Ordner) und stellt die Prüfung in die Schlange des Prüffadens - dann
   die nächste Nachricht. Die Prüfung sieht genau die Änderungen **vor** ihrer Anfrage (eine danach zählt erst für die nächste Prüfung), und
-  `completion`, `hover`, `signature`, `definition`, ... an offenen Dokumenten werden beantwortet, während sie läuft. Ihre Antwort kommt darum
+  `completion`, `hover`, `signature`, `definition`, ... an offenen Dokumenten werden beantwortet, während sie läuft (ebenso bei `diagnose` auf dem Analysefaden). Ihre Antwort kommt darum
   **nach** denen späterer Anfragen, wenn die Prüfung dauert; jede Anfrage bekommt genau eine Antwort (die Antwort, `cancelled` oder einen Fehler).
-  Zwei `checkProject` laufen nacheinander. **`shutdown`** antwortet erst, wenn jede Prüfung einer früheren Anfrage beantwortet ist (nach `shutdown`
+  Zwei `checkProject` laufen nacheinander. **`shutdown`** antwortet erst, wenn jede Prüfung und jedes `diagnose` einer früheren Anfrage beantwortet ist (nach `shutdown`
   kommt also keine Antwort mehr, `exit` danach verliert keine). Der Prüffaden hat seinen eigenen Index der Preludes und Importe; `invalidate` lässt ihn
   (und den Analysefaden) die Importe vor der nächsten Prüfung vergessen.
 * Fehlercodes: `parse` (keine JSON-Zeile), `method` (unbekannte Methode; nach `shutdown` alles außer `exit`), `params` (Feld fehlt), `document`
@@ -152,8 +152,15 @@ Ergebnis kommt noch, mit `"stale":true`, solange kein neueres geschickt wurde - 
   `column` 0: unbekannt. Sortiert nach Datei, dann Zeile (stabil). `ms`: die Dauer der Analyse (0: gemerkt).
 * Warnungen in den aus Markup erzeugten Skripten (`.fxml`, `.biscuit`) zeigt nur der Build, nicht der Editor. Das ist so entschieden
   ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026 (6): "Das sollte erstmal im Build reichen.").
-* **`diagnose`** (Anfrage, `path`): dieselbe Analyse sofort, auf dem Hauptfaden, als Ergebnis `{"version","items"}`; eine geplante Analyse
-  bleibt geplant. spark benutzt sie aus seinen eigenen Hintergrundprüfungen (dort Entprellen, Tor, Prioritäten wie bisher).
+* **`diagnose`** (Anfrage, `path`): dieselbe Analyse als Ergebnis `{"version","items"}`, ohne Entprellen; eine geplante Analyse bleibt geplant. Gibt es
+  eine **gemerkte** Analyse dieser Texte, antwortet der Hauptfaden sofort; sonst macht sie der Analysefaden als Nächstes (vor geplanten), mit dem
+  Stand der Texte zur Zeit der Anfrage, und die Anfragen danach warten nicht auf sie (`completion`, `hover`, ... kommen vor ihr an). Das Ergebnis
+  wird gemerkt: die geplante Analyse derselben Texte ist dann fertig (`ms` 0) - und umgekehrt. Was eine
+  Analyse nebenbei macht (die Skripte der `.fxml` für den Index), kennt `definition` erst, wenn `diagnose` beantwortet ist.
+* **Gemerkte Analysen** (vier je Dokument, für `diagnostics` und `diagnose`): eine gilt nur, wenn sie dasselbe sagen würde wie eine neue. Der Schlüssel ist der
+  Inhalt von allem, was der Client und die Projektdatei beitragen (die Texte aller Dateien des Projekts und seiner Bibliotheken, Pfade, Konfiguration,
+  Pakete, `typeCheck`); dazu merkt sich jede Analyse die Dateien und Ordner, die sie **von der Platte** gelesen (oder nicht gefunden) hat - `#include`,
+  Ressourcen, Paketbeschreibungen, Projektdateien -, mit Änderungszeit und Größe, und gilt nicht mehr, wenn sich eine davon geändert hat. spark benutzt sie aus seinen eigenen Hintergrundprüfungen (dort Entprellen, Tor, Prioritäten wie bisher).
 
 ## Anfragen an ein Dokument
 

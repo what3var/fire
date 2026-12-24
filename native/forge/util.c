@@ -428,6 +428,7 @@ bool fcIsWhiteSpace(uint16_t c) {
         || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
 }
 
+void fcSeen(FcCtx* c, const char* path) { if (c->fileSeen) c->fileSeen(c, path); }
 bool fcReadText(const char* path, FcU16* out) {
     size_t n = 0;
     uint8_t* b = fbReadFile(path, &n);

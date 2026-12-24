@@ -360,6 +360,7 @@ static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* a
     fullPath = fcFullPath(c, basePath, relativePath);
     if (fcListHasIStr(pp->alreadyIncluded, fullPath)) return;   /* already inserted (anywhere in the whole composition) */
     fcListAdd(c, pp->alreadyIncluded, (void*)fullPath);
+    fcSeen(c, fullPath);
     if (!fcFileExists(fullPath))
         fcPreError(c, fcFmt(c, "'#include \"%s\"' - file not found: '%s' (line %d).", relativePath, fullPath, line));
     fcProcessFileRecursive(pp, fullPath, out, line);
@@ -443,6 +444,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
             rel = fc8FromU16(c, path.p, path.len);
             fcU16Free(&path);
             full = fcFullPath(c, basePath, rel);
+            fcSeen(c, full);
             if (!fcFileExists(full)) fcPreError(c, fcFmt(c, "Resource file not found: '%s' ('%s', line %d).", rel, full, lineNo));
             for (k = 0; k < c->resourcePaths->count; k++) if (strcmp((const char*)c->resourcePaths->items[k], full) == 0) id = k;
             if (id < 0) {
