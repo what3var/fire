@@ -6,13 +6,25 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Offen
 
-### D2. `try delete x` als Sprachmittel
-
-Vorschlag des Benutzers: `try delete x` versucht, den Inhalt des Bezeichners zu löschen; ist er kein Objekt oder undefined, gibt es `false`,
-sonst `true`. Für die Container wurde es nicht gebraucht (`x is from this` genügt, D3). Offen ist, ob es trotzdem kommt - und ob es nur löscht,
-was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
+(Zurzeit nichts; unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 
 ## Entschieden
+
+### Nachtrag 25.12.2026: Reihenfolge der offenen Punkte, `try delete x`
+
+**Frage:** was von der Liste der offenen Punkte zuerst? Schon entschieden und nicht gebaut: (1) `int.Parse`/`TryParse`, (2) statische und normale Methode gleichen
+Namens melden, (3) `#nowarn` im Skript und im Projekt, (4) Formatierer, (5) Bis Cursor ausführen, (6) Publish-Skript. Sprache: unveränderliche Typen, `try delete x`,
+Lambda-Typen mit `ref`-Parametern, `List<defined int[]>`, Methodenreferenzen auf Zahlen, `char` und `bool`, die Reste bei `where`. Dazu Kleinigkeiten in spark.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Mir sind zuerst die 5 ersten Punkte aus "Schon entschieden" und die teile der Sprache wichtig. Unveränderliche
+Typen würde ich erstmal weiter nach hinten schieben, aber try delete soll schonmal rein. Genauso die anderen 4 Sprachpunkte. Außerdem würde ich begrüßen, wenn wir
+parallel die Kleinigkeiten aus spark angehen."**
+
+Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur die Roadmap sagte es nicht.
+
+**Zu `try delete x`** (früher D2, offen): der Vorschlag des Besitzers: `try delete x` versucht, den Inhalt des Bezeichners zu löschen; ist er kein Objekt oder
+`undefined`, gibt es `false`, sonst `true`. Offen war, ob es nur löscht, was dem Aufrufer gehört, oder jedes Objekt wie `delete`. **Gebaut wird** (Lesart, vom Besitzer
+noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würde, und gibt `false`, wo es nichts zu löschen gibt.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 

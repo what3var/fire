@@ -24,9 +24,7 @@ Roadmap: fire in fire (`docs/ROADMAP.md`) of the repository.
 
 ## 3. Type checker
 
-| # | Task | Why |
-|---|---|---|
-| 3.1 | Report a class that declares a static and an instance method of the same name, in every case | decided: mixing static and instance overloads is forbidden (see [Classes](08-classes.md#parameters)); today the compiler still accepts it |
+(3.1, a static and an instance member of the same name, is built: `E4076`.)
 
 ## 4. Runtime and native backend
 
