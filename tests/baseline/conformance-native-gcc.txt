@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - extensions of interfaces, Sum/Average for numbers, Data.Group<K, T>, the whole group, Dec 24
+# run: conformance, native, gcc: the group native as native programs (release) - List<defined int>, undefined T, the finest unit of a literal, the whole group, Dec 24
 # command: forge conformance native --engine native --toolchain gcc --list -j 2
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 800 right, 3 skip
+# counts: 812 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -805,3 +805,15 @@ native/5697-linq-on-every-sequence [native] right
 native/5698-sum-and-average-ask-for-numbers [native] right
 native/5699-the-type-arguments-a-call-infers-enums-and-generic-classes [native] right
 native/5700-data-the-key-of-a-group-has-its-type [native] right
+native/5701-a-static-method-through-any [native] right
+native/5702-an-untyped-array-into-a-narrower-element-type [native] right
+native/5703-a-ref-parameter-through-any-is-checked [native] right
+native/5704-a-method-reference-on-an-interface-with-an-array [native] right
+native/5705-a-list-of-defined-int [native] right
+native/5706-defined-type-arguments-composed [native] right
+native/5707-json-with-defined-type-arguments [native] right
+native/5708-what-comes-out-of-a-defined-list [native] right
+native/5709-a-place-outside-a-defined-list-into-defined [native] right
+native/5710-undefined-in-front-of-a-type-parameter [native] right
+native/5711-the-examples-of-defined-type-arguments [native] right
+native/5712-defined-type-arguments-in-the-collections [native] right
