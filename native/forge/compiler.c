@@ -377,6 +377,10 @@ static const char* DeclaredTypeOf(FcComp* cm, const FcTypeRef* type, FcRtClass* 
         if (text == NULL && streq0(type->baseName, "string")) text = fcDtOfName(CC_, "string");
         if (text != NULL) text = fcDtNonNullOf(CC_, text);
     }
+    if (type && type->mayUndef && text != NULL && fcDtTypeParamIndex(CC_, text, NULL) >= 0) {   /* (`undefined T x`: undefined fits, whatever T is) */
+        fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        text = fcDtMayUndefOf(CC_, text);
+    }
     return text;
 }
 
@@ -444,6 +448,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             FcTypeRef* plain = fcTrCopy(CC_, type);
             const char* declared;
             plain->nonNull = false;
+            plain->mayUndef = false;
             declared = DeclaredTypeOf(cm, plain, owner);
             /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
              * parameter in them, `List<T> ls[]`, the class alone: the entry of the array has no object to read `T` from) */
@@ -517,7 +522,16 @@ static bool fcTpHasIsIn(FcTypeParam* tp) {
     return false;
 }
 
+/* The text of a type argument; `defined int` is "!int", `undefined T` "?$0@Box" (it takes the `!` off what T stands for) - feature level 10 */
+static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index) {
+    const char* text = BareTypeArgText(cm, tr, owner, target, index);
+    bool undef = tr->mayUndef && text[0] == '$';
+    if (!text[0] || (!tr->nonNull && !undef)) return text;
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+    return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
+}
+static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index) {
     int m, k;
     const char* name;
     FcKnown known;
@@ -620,7 +634,7 @@ static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
 }
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
-    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && strchr(text, '<')) {
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?')) {
         /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
         FcBuf b = {0};
         const char* s = text;
@@ -643,7 +657,7 @@ static const char* MapTypeRef(FcComp* cm, const char* text) {
 static bool TArgTextHasWidth(const char* t) {
     const char* s;
     for (s = t; *s; s++) {
-        bool start = s == t || s[-1] == '<' || s[-1] == ',';
+        bool start = s == t || s[-1] == '<' || s[-1] == ',' || s[-1] == '!';
         if (!start) continue;
         if (!strncmp(s, "byte", 4) && (!s[4] || s[4] == ':' || s[4] == ',' || s[4] == '>')) return true;
         if ((!strncmp(s, "int[", 4) && (s[4] == 'u' || (s[4] >= '0' && s[4] <= '9'))) || (!strncmp(s, "float[", 6) && s[6] >= '0' && s[6] <= '9')) return true;
@@ -657,6 +671,7 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
     for (i = 0; i < texts->count; i++) {
         if (i) fcBufChar(&b, '|');
         fcBufStr(&b, MapTypeRef(cm, (const char*)texts->items[i]));
+        if (strchr((const char*)texts->items[i], '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
         if (TArgTextHasWidth((const char*)texts->items[i])) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
@@ -1011,6 +1026,14 @@ static const char* AccessText(int access) { return access == ACC_Private ? "priv
 
 static bool fcKnownEnum(void* self, const char* n) { return EnumTypeNamed((FcComp*)self, n) != NULL; }
 
+static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner);
+/* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
+static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
+    const char* text = JsonTypeText(cm, type, 0, owner);
+    if (!text[0] || (!type->nonNull && !(type->mayUndef && text[0] == '$'))) return text;
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+    return fcFmt(CC_, "%c%s", type->nonNull ? '!' : '?', text);
+}
 /* JsonTypeText */
 static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArrayRank, FcClassDecl* owner) {
     FcCtx* c = CC_;
@@ -1048,7 +1071,7 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         FcBuf nb = {0};
         fcBufStr(&nb, fcPlainName(c, name));
         fcBufChar(&nb, '<');
-        for (i = 0; i < type->typeArgs->count; i++) { if (i) fcBufChar(&nb, ','); fcBufStr(&nb, JsonTypeText(cm, (const FcTypeRef*)type->typeArgs->items[i], 0, owner)); }
+        for (i = 0; i < type->typeArgs->count; i++) { if (i) fcBufChar(&nb, ','); fcBufStr(&nb, JsonTypeArgText(cm, (const FcTypeRef*)type->typeArgs->items[i], owner)); }
         fcBufChar(&nb, '>');
         name = fcBufDone(c, &nb);
     }
@@ -1515,7 +1538,7 @@ static FcDict* ComputeThisReads(FcComp* cm, FcClassDecl* decl) {
     return result;
 }
 
-static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks);
+static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks, bool paramFirst);
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
     int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere);
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access);
@@ -1561,7 +1584,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
                 fd->type = fcTrCopy(c, declaredField->type);
                 fd->type->nonNull = true;
             }
-            fieldInit = CompileFieldInitProto(cm, rc, fd->type, fd->initializer, fd->isStatic, fd->h.line, fd->arrayRanks);
+            fieldInit = CompileFieldInitProto(cm, rc, fd->type, fd->initializer, fd->isStatic, fd->h.line, fd->arrayRanks, fd->paramFirst);
             info = (FcFieldInfo*)fcAlloc(c, sizeof *info);
             info->access = fd->access;
             info->requiredUnit = fd->type ? fcUnitDemandOf(c, fd->type) : NULL;
@@ -1574,11 +1597,12 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
             info->requiredArrayType = ClassArrayCode(cm, fd->type, fd->arrayRanks->count, rc, &classArrayText) != 0 ? classArrayText : NULL;
             info->derivedDefined = fd != declaredField;
             if (!fd->isStatic && fd->arrayRanks->count == 1 && fd->type && fd->type->arrayRank == 0 && fd->type->pointerDepth == 0 && fd->type->typeArgs == NULL && fd->type->unit == NULL) {
-                const char* arrayParam = TypeArgText(cm, fd->type, rc, NULL, 0);
+                const char* arrayParam = BareTypeArgText(cm, fd->type, rc, NULL, 0);
                 if (arrayParam[0] == '$' && !fcEndsWith(arrayParam, "@")) info->arrayOfParam = arrayParam;
             }
             info->isStatic = fd->isStatic;
             info->typeText = JsonTypeText(cm, fd->type, fd->arrayRanks->count, rc->decl);
+            if (info->typeText[0] == '$' && fd->type->mayUndef && !fcEndsWith(info->typeText, "[]")) info->typeText = JsonTypeArgText(cm, fd->type, rc->decl);
             info->attributes = AttributeMetas(cm, fd->attributes);
             fcDictPut(rc->ownFieldInfo, fd->name, info);
             if (fd->isStatic) {
@@ -1780,7 +1804,17 @@ static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byt
 static bool IsByteBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
 static bool IsWordBuffer(const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
 
-static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks) {
+/* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "", `new Dog()`; the
+ * run time makes it, it knows the type argument. Not a `T`: undefined. owned: the object belongs to `this`. */
+static void EmitFirstValue(FcComp* cm, const FcTypeRef* type, bool owned) {
+    const char* text = type && !type->mayUndef && !type->nonNull && type->arrayRank == 0 && type->pointerDepth == 0 ? BareTypeArgText(cm, type, cm->enclosingClass, NULL, 0) : "";
+    if (text[0] != '$') { EmitLoadConst(cm, fcMakeUndefined(CC_)); return; }
+    if (owned) E_op(cm, OP_LoadThis);
+    E_op(cm, OP_FirstValue);
+    E_u16(cm, E_str(cm, MapTypeRef(cm, text)));
+    if (owned) E_op(cm, OP_ClaimToObject);
+}
+static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type, FcExpr* initializer, bool isStatic, int line, FcList* arrayRanks, bool paramFirst) {
     FcComp* inner = fcCompInner(cm, rc);
     FcConst* fieldZero;
     inner->chunk->ownerClass = rc;
@@ -1803,6 +1837,7 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
         if (!isStatic) E_op(inner, OP_ClaimToObject);
         else EmitClaimToScope(inner, 0xFFFF, true, false);
     } else if (!(arrayRanks && arrayRanks->count > 0) && (fieldZero = DefinedZeroOf(inner, type)) != NULL) EmitLoadConst(inner, fieldZero);
+    else if (paramFirst) EmitFirstValue(inner, type, !isStatic);
     else EmitLoadConst(inner, fcMakeUndefined(CC_));
     E_op(inner, OP_Return);
     return fcProtoNew(CC_, inner->chunk, 0, ACC_Private, NULL, false);
@@ -2181,6 +2216,11 @@ static void EmitWhereChecks(FcComp* inner, FcList* tps, FcList* parms, const cha
             ofReceiver ? "" : WherePlaces(inner, tp->name, parms, false, WhereGuarded(asked)))));
     }
 }
+/* the last statement leaves the method: what stands behind it is not reached */
+static bool EndsHere(const FcBlockStmt* body) {
+    const FcStmt* last = body->statements->count > 0 ? (const FcStmt*)body->statements->items[body->statements->count - 1] : NULL;
+    return last != NULL && (last->kind == SK_ReturnStmt || last->kind == SK_ThrowStmt);
+}
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
     int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere) {
     FcCtx* c = CC_;
@@ -2213,6 +2253,12 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
     for (i = 0; i < body->statements->count; i++) CompileStmt(inner, (FcStmt*)body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     EmitReturnGuard(inner);
+    if (inner->returnSpec == NULL && returnType && !returnType->mayUndef && !EndsHere(body) && (returnSpec = DeclaredTypeOf(inner, returnType, inner->enclosingClass)) != NULL && fcDtTypeParamIndex(c, returnSpec, NULL) >= 0) {
+        /* (a method with the result `T` that ends without a `return`: undefined - an exception when T is a `defined int`) */
+        E_op(inner, OP_GuardTopType);
+        E_u16(inner, E_str(inner, returnSpec));
+        E_u16(inner, E_str(inner, fcFmt(c, "The return value of '%s'", name)));
+    }
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, parms->count, access, CompileParamDefaults(cm, rc, parms), isStatic);
     proto->refMask = RefMaskOf(cm, parms);
@@ -2515,6 +2561,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
                 if (vd->arrayRanks->count == 0 && !LambdaProvenInit(cm, vd->initializer)) EmitCheckLambdaSignatureIfNeeded(cm, vd->type);
             } else if (autoArrayAlloc) CompileArrayAlloc(cm, vd->arrayRanks, 0, IsByteBuffer(vd->type, vd->arrayRanks->count));
             else if (vd->arrayRanks->count == 0 && (zero = DefinedZeroOf(cm, vd->type)) != NULL) EmitLoadConst(cm, zero);
+            else if (vd->arrayRanks->count == 0) EmitFirstValue(cm, vd->type, false);
             else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitCheckUnitIfNeeded(cm, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);

@@ -1,0 +1,31 @@
+add: Parameter 'value' is of type T (defined int) and never undefined.
+any add: Parameter 'value' is of type T (defined int) and never undefined.
+2
+5
+7
+cast: Cannot convert a value of type 'List<defined int>' to 'List<int>'.
+2
+cast2 ok
+cast3: Cannot convert a value of type 'List<int>' to 'List<defined int>'.
+decl: Variable 'x' is of type List<defined int>, not List<int>.
+True
+False
+False
+True
+False
+0
+undefined
+undefined
+0
+bad: Return value of 'Bad' is of type T (defined int) and never undefined.
+end: The return value of 'End' is of type T (defined int) and never undefined.
+0
+arr: Return value of 'Arr' is of type T (defined int) and never undefined.
+undefined
+undefined
+undefined
+undefined
+[]
+rex
+rex
+<object Box>

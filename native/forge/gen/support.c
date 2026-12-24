@@ -220,6 +220,7 @@ typedef struct FgSpec {
     int typeParamIndex;
     const char* typeParamClass;
     bool nonNull;
+    bool mayUndef;   /* (`undefined T x`: undefined fits, whatever T stands for) */
     FcList* typeArgs;   /* NULL: none */
 } FgSpec;
 
@@ -249,6 +250,8 @@ static bool fgTNumParse(const char* t, size_t len, FgTNum* n) {
     if (k < len) n->demand = t + k + 1;
     return true;
 }
+/* a type argument without its `defined` ("!int": "int") */
+static const char* fgPlainTArgText(const char* t) { return t[0] == '!' ? t + 1 : t; }
 static bool fgNumberWidth(const char* typeArg, int* bits, bool* isUnsigned, bool* isFloat) {
     FgTNum n;
     if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
@@ -300,6 +303,8 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
     spec->typeParamIndex = -1;
     spec->nonNull = t[0] == DT_NonNullMark;
     if (spec->nonNull) t++;
+    spec->mayUndef = t[0] == DT_MayUndefMark;
+    if (spec->mayUndef) t++;
     if ((marks = strchr(t, DT_TypeArgsMark)) != NULL) {
         spec->typeArgs = fgSplitStr(c, marks + 1, DT_TypeArgSep);
         t = fcStrN(c, t, (size_t)(marks - t));

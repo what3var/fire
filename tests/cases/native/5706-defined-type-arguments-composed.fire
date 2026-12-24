@@ -1,0 +1,85 @@
+#strict
+#import "linq"
+enum Col { Red, Green }
+class Dog { public string name = "rex" }
+class Pair<K, V> { public K k; public V v; public string Show() { return "" + this.k + "/" + this.v } }
+class P {
+  public static undefined Try(string what, undefined lambda<> f) { try { f()
+ print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
+class Shelf<T> {
+  public List<defined T> d = new List<defined T>()
+  public List<undefined T> o = new List<undefined T>()
+  public defined T First() { return trust this.d[0] }
+  public undefined T Opt(int i) { if (i < this.o.Count) { return this.o[i] }
+ return undefined }
+  public T prop { get; set; } }
+class Sp<T> {
+  public string Put(T x) { return "generic " + x }
+  public string Put<int>(int x) { return "int " + x } }
+class G {
+  public static T Id<T>(T x) { return x }
+  public static List<T> Mk<T>(T a) { List<T> l = new List<T>()
+ l.Add(a)
+ return l }
+  public static bool IsInt<T>() { return T is of int } }
+Shelf<int> s = new Shelf<int>()
+any sd = s.d
+any so = s.o
+print(sd is of List<defined int>)
+print(so is of List<int>)
+P.Try("d", () => { any u = undefined
+ s.d.Add(u!int) })
+s.o.Add(undefined)
+print(s.Opt(0)); print(s.Opt(5)); print(s.prop)
+Shelf<defined int> t = new Shelf<defined int>()
+any td = t.d
+any to = t.o
+print(td is of List<defined int>)
+print(to is of List<int>)
+t.o.Add(undefined)
+print(t.Opt(0))
+print(t.prop)
+Shelf<defined Col> tc = new Shelf<defined Col>()
+print(tc.prop)
+Shelf<defined float:m> tm = new Shelf<defined float:m>()
+print(tm.prop)
+Shelf<defined Pair<int, defined string>> tp = new Shelf<defined Pair<int, defined string>>()
+print(tp.prop.Show())
+any tpp = tp.prop
+print(tpp is of Pair<int, defined string>)
+print(tpp is of Pair<int, string>)
+print(new Sp<int>().Put(3)); print(new Sp<defined int>().Put(3)); print(new Sp<string>().Put("a"))
+any sps = new Sp<defined int>()
+print(sps.Put(4))
+List<defined int> l = G.Mk<defined int>(3)
+P.Try("id", () => { any q = undefined
+ print(G.Id<defined int>(q!int)) })
+print(G.IsInt<defined int>())
+Dictionary<string, defined int> d = new Dictionary<string, defined int>()
+d["a"] = 1
+P.Try("dict", () => { any q = undefined
+ d["b"] = q!int })
+foreach (kv in d) { defined int v = kv.Value
+ print(kv.Key + v) }
+List<int> pl = copy!List<int> l
+print(pl.Count)
+List<defined int> cl = copy!List<defined int> pl
+print(cl.Count)
+pl.Add(undefined)
+P.Try("copy", () => { List<defined int> c2 = copy!List<defined int> pl
+ print(c2.Count) })
+IReadOnlyList<int> ro = l
+IEnumerable<defined int> en = l
+defined int da[] = [1, 2]
+IEnumerable<defined int> ea = da
+P.Try("ea", () => { int a[] = [1, undefined]
+ any aa = a
+ IEnumerable<defined int> eb = aa!IEnumerable<defined int>
+ print("no") })
+print(l.Where((x) => x > 1).Count())
+print(l.Select((x) => x + 1).ToList().Count)
+List<List<defined int>> nn = new List<List<defined int>>()
+nn.Add(l)
+P.Try("nn", () => { any q = pl
+ nn.Add(q!List<defined int>) })
+//# name: defined type arguments composed: List<defined T>, List<undefined T>, first values of enums, units and classes, specializations, generic methods, copy!, IEnumerable, lambdas

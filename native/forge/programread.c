@@ -389,7 +389,7 @@ static FcTypeRef* prType(FcPfReader* r) {
         for (n = args - 1; n > 0; n--) { FcTypeRef* a = prType(r); if (!a) PR_FAIL(r, "The program file is damaged (a type argument is missing)."); fcListAdd(c, t->typeArgs, a); }
     }
     n = prU8(r);
-    t->isUnsigned = (n & 1) != 0; t->nonNull = (n & 2) != 0;
+    t->isUnsigned = (n & 1) != 0; t->nonNull = (n & 2) != 0; t->mayUndef = (n & 4) != 0;
     return t;
 }
 static FcExternSig* prExtern(FcPfReader* r) {

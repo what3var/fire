@@ -6,7 +6,7 @@ class H {
 class Lamp : Circuits.TwoTerminal {
     construct() : base("lamp") { }
     public override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
-    public override float CurrentRaw() { return this.VoltageRaw() / 50 }
+    public override defined float CurrentRaw() { return this.VoltageRaw() / 50 }
 }
 /// a current source written in fire: StampStep every step
 class Pump : Circuits.TwoTerminal {
@@ -18,7 +18,7 @@ class Pump : Circuits.TwoTerminal {
         solver.CurrentInto(this.B, this.amps)
     }
     public override undefined Commit(Circuits.Solver solver) { this.steps = this.steps + 1 }
-    public override float CurrentRaw() { return this.amps }
+    public override defined float CurrentRaw() { return this.amps }
 }
 var c = new Circuits.Circuit()
 var b = c.Add(new Circuits.VoltageSource(10V))

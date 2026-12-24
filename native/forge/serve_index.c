@@ -532,6 +532,8 @@ static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName,
     const char* baseName;
     *typeName = NULL;
     *isArray = false;
+    if (j + 2 < end && SVTY(x, j) == TT_Undefined && !SVT(x, j + 1)->newlineBefore && !(SVTY(x, j + 1) == TT_Identifier && svLex(x, j + 1, "lambda")))
+        return svReadTypeThenName(x, j + 1, end, typeName, isArray);   /* (`undefined T TryReceive()`; `undefined Name(...)` has no type: -1) */
     if (j + 1 < end && SVTY(x, j) == TT_Identifier && svLex(x, j, "defined") && (svIsTypeKeyword(SVTY(x, j + 1)) || SVTY(x, j + 1) == TT_Identifier) && !SVT(x, j + 1)->newlineBefore) j++;
     if (j >= end) return -1;
     if (svIsTypeKeyword(SVTY(x, j))) {

@@ -1,0 +1,25 @@
+#import "Reader"
+#import "reflection"
+var b = new Reader.Box<defined int>()
+print(b.v)
+print(b.Try())
+print(Type.Of(b).Name)
+int u
+try { b.Put(u) } catch (e) { print(e.Message) }
+var d = new Reader.Box<defined Reader.Dog>()
+print(d.Get().name)
+print(d.Try())
+var p = new Reader.Box<int>()
+print(p.v)
+List<defined int> l = Reader.Lists.Make()
+l.Add(4)
+try { l.Add(u) } catch (e) { print(e.Message) }
+print(Reader.Lists.Sum(l))
+print(Reader.Lists.IsDef(l))
+print(Reader.Lists.IsDef(new List<int>()))
+var o = Reader.Lists.Of<defined int>(3)
+print(Reader.Lists.IsDef(o))
+print(Type.Of(o).Name)
+defined int z = o[0]
+print(z)
+try { z = o[3] } catch (e) { print(e.Message) }

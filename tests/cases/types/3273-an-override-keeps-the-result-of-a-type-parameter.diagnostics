@@ -1,0 +1,5 @@
+warning TC014: The method 'F' of 'C' replaces the one of its base class 'B' - mark it 'override' (override undefined T F(T x)) (line 2)
+warning TC014: The method 'F' of 'D' replaces the one of its base class 'B' - mark it 'override' (override defined int F(defined int x)) (line 3)
+warning TC014: The method 'F' of 'E' replaces the one of its base class 'B' - mark it 'override' (override int F(int x)) (line 4)
+error TC041: The method 'F' of 'C' replaces the one of its base class 'B', whose result is never undefined ('T') - its own may be ('undefined T') (line 2)
+error TC041: The method 'F' of 'E' replaces the one of its base class 'B', whose result is never undefined ('T') - its own may be ('int') (line 4)

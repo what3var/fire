@@ -47,7 +47,7 @@ namespace Circuits {
             if (this.position < this.throws) { solver.Conductance(this.ports[0], this.ports[this.position + 1], 1000000.0) }
             return true
         }
-        public override float CurrentRaw() {
+        public override defined float CurrentRaw() {
             if (this.position >= this.throws) { return 0.0 }
             return (this.ports[0].Raw() - this.ports[this.position + 1].Raw()) * 1000000.0
         }

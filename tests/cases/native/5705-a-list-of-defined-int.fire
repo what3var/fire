@@ -1,0 +1,51 @@
+#import "linq"
+class Dog {
+  public string name = "rex" }
+class NoDef {
+  public int v; construct(int x) { this.v = x } }
+class Box<T> {
+  public T v;
+  public undefined T w;
+  public undefined T Try() { return undefined }
+ 
+  public T Bad() { return undefined }
+  public T End(bool b) { if (b) { return this.v } }
+  public T Loc() { T x; return x }
+  public T Arr() { T a[] = new T[2]; return a[0] } }
+class P {
+  public static undefined Try(string what, undefined lambda<> f) { try { f()
+ print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
+List<defined int> l = new List<defined int>()
+l.Add(5); l.Add(7)
+int u
+P.Try("add", () => l.Add(u))
+any al = l
+P.Try("any add", () => al.Add(undefined))
+print(l.Count)
+foreach (v in l) { defined int z = v; print(z) }
+IEnumerable<int> e = l
+P.Try("cast", () => { List<int> x = al!List<int>; print(x) })
+P.Try("cast2", () => { List<defined int> x = al!List<defined int>; print(x.Count) })
+List<int> pl = new List<int>()
+any ap = pl
+P.Try("cast3", () => { List<defined int> x = ap!List<defined int>; print(x.Count) })
+P.Try("decl", () => { List<defined int> x = ap; print(x.Count) })
+print(al is of List<defined int>)
+print(al is of List<int>)
+print(ap is of List<defined int>)
+print(al is of IEnumerable<int>)
+print(ap is of IEnumerable<defined int>)
+Box<defined int> b = new Box<defined int>()
+print(b.v); print(b.w); print(b.Try()); print(b.Loc())
+P.Try("bad", () => print(b.Bad()))
+P.Try("end", () => print(b.End(false)))
+print(b.End(true))
+P.Try("arr", () => print(b.Arr()))
+Box<int> bi = new Box<int>()
+print(bi.v); print(bi.Bad()); print(bi.Arr()); print(bi.Loc())
+Box<defined string> bs = new Box<defined string>()
+print("[" + bs.v + "]")
+Box<defined Dog> bd = new Box<defined Dog>()
+print(bd.v.name); print(bd.Loc().name)
+print(bd)
+//# name: a List<defined int>: what goes in is checked, the first value of a T that is defined

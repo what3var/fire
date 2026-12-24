@@ -170,7 +170,7 @@ static uint32_t CurrentFlags(FgGen* g) {
     b[MF_Exceptions] = g->usesExceptions; b[MF_Threads] = g->usesThreads; b[MF_Actors] = g->usesActors; b[MF_Reflection] = g->usesReflection; b[MF_Probes] = g->usesProbes;
     b[MF_ElementPointers] = g->usesElementPointers; b[MF_TryDepth] = g->usesTryDepth; b[MF_GlobalOwn] = g->usesGlobalOwn; b[MF_TakeUpwards] = g->usesTakeUpwards;
     b[MF_TakeEnumerate] = g->usesTakeEnumerate; b[MF_Json] = g->usesJson; b[MF_TimeObj] = g->needsTimeObj; b[MF_StringCall] = g->usesStringCall; b[MF_Graphics] = g->usesGraphics;
-    b[MF_Windows] = g->usesWindows;
+    b[MF_Windows] = g->usesWindows; b[MF_FirstValue] = g->usesFirstValue; b[MF_DefinedParts] = g->composesDefined;
     for (i = 0; i < MF_Count; i++) if (b[i]) f |= 1u << i;
     return f;
 }
@@ -196,6 +196,8 @@ static void ApplyForcedFlags(FgGen* g) {
     if (FG_FLAG(f, MF_Json)) UseJson(g);
     g->needsTimeObj |= FG_FLAG(f, MF_TimeObj);
     g->usesStringCall |= FG_FLAG(f, MF_StringCall);
+    g->usesFirstValue |= FG_FLAG(f, MF_FirstValue);
+    g->composesDefined |= FG_FLAG(f, MF_DefinedParts);
 }
 
 /* FIRE_MODULES=1 (tests, phase A of ROADMAP 9): every native build is made of modules, in one file. */

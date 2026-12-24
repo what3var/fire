@@ -958,6 +958,7 @@ static const char* OperatorText(FcTC* t, const char* name) {
 static const char* AccessText(FcAccess a) { return a == ACC_Private ? "private" : a == ACC_Protected ? "protected" : "public"; }
 static void TypeTextB(FcTC* t, FcBuf* b, const FcTypeRef* ty) {
     int i;
+    fcBufStr(b, ty->nonNull ? "defined " : ty->mayUndef ? "undefined " : "");
     fcBufStr(b, PlainName(t, ty->baseName));
     if (ty->typeArgs && ty->typeArgs->count > 0) {
         fcBufChar(b, '<');
@@ -1004,6 +1005,19 @@ static bool InterfaceHasMethod(FcTC* t, FcClassDecl* decl, const char* name) {
     }
     return false;
 }
+/* A result that is never undefined - `defined int`, the `T` of a method - replaced by one that may be: who calls the method through the interface or the base
+ * class takes it as defined, unchecked (as PropertyTypeConflict says it of a property) */
+static bool DefinedResultLost(const FcST* want, const FcST* have) {
+    if (want == NULL || have == NULL || have->kind == STK_Undefined) return false;
+    if (want->typeParam != NULL && want->nul != NUL_Defined) return want->nul != NUL_MayBeUndefined && have->typeParam != NULL && have->nul == NUL_MayBeUndefined;
+    return want->nul == NUL_Defined && have->nul != NUL_Defined && (!stIsDynamic(have) || have->typeParam != NULL);
+}
+static FcDict* MapOfBase(FcTC* t, const FcClassDecl* base) {
+    FcList* chain = Chain(t, ThisClass(t));
+    int i;
+    for (i = 0; i < chain->count; i++) if (((FcChainEntry*)chain->items[i])->decl == (const void*)base) return ((FcChainEntry*)chain->items[i])->map;
+    return NULL;
+}
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
     const char* plain = PlainName(t, decl->name);
@@ -1015,14 +1029,19 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
             bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
             const char* what = isOperator ? TF(t, "The operator '%s'", OperatorText(t, m->name)) : TF(t, "The method '%s'", m->name);
             FcClassDecl* replaced = NULL;
+            FcMethodDecl* replacedMethod = NULL;
             bool fromInterface = false;   /* (a method the base class has from `class extends IFoo<T>`: a method of a class itself comes first, no 'override') */
             for (b = 0; b < bases->count && !replaced; b++) {
                 FcClassDecl* bc = (FcClassDecl*)bases->items[b];
                 for (k = 0; k < bc->members->count && !replaced; k++) {
                     FcStmt* bm = (FcStmt*)bc->members->items[k];
-                    if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) { replaced = bc; fromInterface = ((FcMethodDecl*)bm)->ofInterface; }
+                    if (bm->kind == SK_MethodDecl && Replaces(t, m, decl, (FcMethodDecl*)bm, bc)) { replaced = bc; replacedMethod = (FcMethodDecl*)bm; fromInterface = replacedMethod->ofInterface; }
                 }
             }
+            if (replaced && !fromInterface && DefinedResultLost(Declared(t, replacedMethod->returnType, 0, MapOfBase(t, replaced)), Declared(t, m->returnType, 0, NULL)))
+                /* (`defined int` written: a warning in lax mode - the program ran before the rule; of a `T` an error) */
+                (replacedMethod->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "%s of '%s' replaces the one of its base class '%s', whose result is never undefined ('%s') - its own may be ('%s')", what, plain, PlainName(t, replaced->name),
+                    TypeText(t, replacedMethod->returnType), TypeText(t, m->returnType)), m->h.line);
             if (replaced && !m->isOverride && !fromInterface)
                 Report(t, TC_MissingOverrideCode, TF(t, "%s of '%s' replaces the one of its base class '%s' - mark it 'override' (%soverride %s%s(%s))", what, plain, PlainName(t, replaced->name),
                     m->access == ACC_Public ? "" : TF(t, "%s ", AccessText(m->access)),
@@ -1081,7 +1100,9 @@ static bool ImplParamFits(FcTC* t, const FcST* want, bool wantAny, const FcST* h
 }
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
  * derives from or implements the interface's; otherwise what can be assigned to it. */
+static bool DefinedResultLost(const FcST* want, const FcST* have);
 static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) {
+    if (DefinedResultLost(want, have)) return false;
     if (want == NULL || stIsDynamic(want) || want->kind == STK_Undefined || have == NULL || stIsDynamic(have)) return true;
     if (have->kind == STK_Undefined) return false;
     if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls))
@@ -1096,7 +1117,7 @@ static const char* ImplWantedText(FcTC* t, FcInterfaceMethodSig* sig, FcDict* ma
     FcBuf b = {0};
     const FcST* ret = sig->returnType && !fcTrIsInferred(sig->returnType) ? Declared(t, sig->returnType, 0, map) : NULL;
     int i;
-    if (ret) { fcBufStr(&b, S_(t, ret)); fcBufChar(&b, ' '); }
+    if (ret) { if (ret->nul == NUL_Defined) fcBufStr(&b, "defined "); fcBufStr(&b, S_(t, ret)); fcBufChar(&b, ' '); }
     fcBufStr(&b, sig->name);
     fcBufChar(&b, '(');
     for (i = 0; i < sig->params->count; i++) {
@@ -1135,7 +1156,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
             for (k = 0; k < iface->methods->count; k++) {
                 FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)iface->methods->items[k];
                 FcList* candidates = fcListNew(TC_);
-                bool paramsFit = false, fits = false;
+                bool paramsFit = false, fits = false, lost = false;   /* (lost: only the promise of a defined result is broken) */
                 for (j = 0; j < chain->count && !fits; j++) {
                     FcChainEntry* ce = (FcChainEntry*)chain->items[j];
                     FcClassDecl* owner = (FcClassDecl*)ce->decl;
@@ -1159,6 +1180,7 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         if (!all) continue;
                         paramsFit = true;
                         fits = ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                        lost = !fits && DefinedResultLost(Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
                     }
                 }
                 if (fits || candidates->count == 0) continue;
@@ -1171,7 +1193,10 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
                         if (c) fcBufStr(&have, ", ");
                         fcBufStr(&have, ImplSignatureText(t, m->name, m->params, m->returnType));
                     }
-                    if (paramsFit)
+                    if (lost)
+                        (sig->returnType->nonNull ? Report : ReportError)(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', whose '%s' is never undefined ('%s') - the result of its own method '%s' may be (it has %s): declare it '%s', or the interface's 'undefined %s'",
+                            PlainName(t, decl->name), iface->name, sig->name, TypeText(t, sig->returnType), sig->name, fcBufDone(TC_, &have), sig->returnType->nonNull ? TypeText(t, sig->returnType) : fcPlainName(TC_, sig->returnType->baseName), sig->returnType->nonNull ? sig->returnType->baseName : TypeText(t, sig->returnType)), decl->h.line);
+                    else if (paramsFit)
                         ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', but its method '%s' does not return what the interface's '%s' returns (it has %s): the result of an implementation is the interface's type, or a class derived from it",
                             PlainName(t, decl->name), S_(t, stClassOf(TC_, iface->name, ie->args)), sig->name, wanted, fcBufDone(TC_, &have)), decl->h.line);
                     else
@@ -1967,6 +1992,7 @@ static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s) {
                 for (i = 0; i < s->args->count; i++) {
                     FcTypeRef* a = TypeRefOfST(t, (const FcST*)s->args->items[i]);
                     if (a == NULL) return NULL;
+                    a->nonNull = ((const FcST*)s->args->items[i])->da;
                     fcListAdd(TC_, r->typeArgs, a);
                 }
                 r->typeArgCount = r->typeArgs->count;

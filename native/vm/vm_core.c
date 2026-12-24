@@ -513,11 +513,13 @@ static bool vmKindFits(Value v, uint8_t required) {
 /* A typed specialization written in the class (`Add<int>`, SPEC 5.8.1) runs instead of the generic method when the object's type arguments are its
  * own and the arguments fit (VM.SpecializationFor). */
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k);
+static const char* vmPlainTArg(const char* t);
 static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value* args, int argc) {
     uint32_t s;
     for (s = 0; s < p->nspecs; s++) {
         VmProto* sp = p->specs[s];
         bool fits = sp->specArgs != NULL && argc == sp->nparams;
+        bool defined = false;
         int i;
         uint32_t k;
         for (i = 0; fits && i < argc && i < 64; i++)
@@ -527,8 +529,10 @@ static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value*
             const char* have;
             if (want && !strcmp(want, "any")) continue;
             have = sp->specOwner ? vmTypeArgOf(vm, self, sp->specOwner, (int)k) : NULL;
+            if (have && have[0] == '!' && want && want[0] != '!') { have++; defined = true; }   /* (`Put<int>` is that of a `defined int` too) */
             fits = have && want && !strcmp(have, want);
         }
+        for (i = 0; fits && defined && i < argc; i++) if (args[i].kind == K_Undefined) fits = false;   /* (the general one refuses it: its parameter is the `T`) */
         if (fits) return sp;
     }
     return p;
@@ -1501,10 +1505,14 @@ static const TArg* vmTArgNamed(Vm* vm, const char* text) {
     t = (VmTArg*)vmAlloc(&vm->prog->arena, sizeof(VmTArg));
     t->text = text;
     t->ta.display = text;
+    if (text[0] == '!') {   /* ("!int": `defined int`) */
+        t->ta.plain = vmTArgNamed(vm, vmIntern(vm->prog, text + 1, strlen(text + 1)));
+        text++;
+    }
     t->ta.isFloat = !strcmp(text, "float");
     t->ta.kind = !strcmp(text, "int") ? K_Int : !strcmp(text, "float") ? K_Float : !strcmp(text, "bool") ? K_Bool : !strcmp(text, "string") ? K_String
         : !strcmp(text, "char") ? K_Char : K_Undefined;
-    t->cls = vmClassNamed(vm->prog, text);
+    t->cls = vmClassNamed(vm->prog, vmName(vm->prog, text));
     t->next = vm->top->targs;
     vm->top->targs = t;
     return &t->ta;

@@ -443,7 +443,7 @@ namespace Data {
             this.Fill(all, Type.Of<T>().Name, sql, args)
             return all
         }
-        public T QueryOne<T>(string sql, any args = undefined) { return this.QueryOne(Type.Of<T>().Name, sql, args) }
+        public undefined T QueryOne<T>(string sql, any args = undefined) { return this.QueryOne(Type.Of<T>().Name, sql, args) }
 
         // The first row as an object of `typeName` (undefined: no row).
         public any QueryOne(string typeName, string sql, any args = undefined) {
@@ -641,7 +641,7 @@ namespace Data {
 
         // A unit of work on this connection (docs/data/README.md "Sessions"): what it loads or gets it keeps (one object per row), Save writes the changes.
         public Data.Session Session() { return new Data.Session(this) }
-        public T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
+        public undefined T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
         public List<T> All<T>() {
             var all = new List<T>()
             string typeName = Type.Of<T>().Name
@@ -1126,7 +1126,7 @@ namespace Data {
             if (obj == undefined) { return undefined }
             return this.Track(take obj, typeName)
         }
-        public T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
+        public undefined T Find<T>(any key) { return this.Find(Type.Of<T>().Name, key) }
 
         // Loads a navigation field of objects of the session (`s.Load(p, "orders")`, also a list of them) - like Include of a query.
         public undefined Load(any objects, string field) {
@@ -1764,11 +1764,11 @@ namespace Data {
         }
         // The first object (Data.DataException when there is none) / undefined when there is none.
         public T First() {
-            T one = this.FirstOrDefault()
+            undefined T one = this.FirstOrDefault()
             if (one == undefined) { throw new Data.DataException("The query has no rows (" + this.TypeName + ").") }
             return one
         }
-        public T FirstOrDefault() {
+        public undefined T FirstOrDefault() {
             int before = this.Limited
             this.Limited = 1
             var q = this.Sql("SELECT *", true)
@@ -2155,8 +2155,8 @@ namespace Data {
     /// <summary>Two objects of a join (Data.Joined.ToList): the one of the query and its partner (undefined in a LeftJoin without one).</summary>
     class Pair<T, U> {
         public T First
-        public U Second
-        construct(T first, U second) {
+        public undefined U Second
+        construct(T first, undefined U second) {
             this.First = take first
             this.Second = take second
         }

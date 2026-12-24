@@ -715,7 +715,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         FcBuf b = {0};
         int k;
         fcBufStr(&b, "");
-        for (k = 0; k < argc; k++) { const char* v = S(d - argc + k); fcBufStr(&b, SpecArgTest(g, sc->spec, k, v, Ty(d - argc + k))); }
+        for (k = 0; k < argc; k++) { const char* v = S(d - argc + k); fcBufStr(&b, SpecArgTest(g, sc->spec, k, v, Ty(d - argc + k), SR(slot))); }
         definedTests[i] = fcBufDone(g->c, &b);
     }
     ArgsBefore(d - argc, argc, mask);

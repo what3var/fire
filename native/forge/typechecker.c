@@ -47,6 +47,7 @@ struct FcST {
     int argBits;        /* an array of int or float inside a type argument (`List<int[8][]>`): the width written for its elements, 64 the plain kind; 0: not known */
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
+    bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
@@ -104,9 +105,11 @@ static bool stListEq(const FcList* a, const FcList* b) {
     int i;
     if (!a || !b) return a == b;
     if (a->count != b->count) return false;
-    for (i = 0; i < a->count; i++) if (!stEq((const FcST*)a->items[i], (const FcST*)b->items[i])) return false;
+    for (i = 0; i < a->count; i++) if (((const FcST*)a->items[i])->da != ((const FcST*)b->items[i])->da || !stEq((const FcST*)a->items[i], (const FcST*)b->items[i])) return false;
     return true;
 }
+/* what a type parameter gets from a value (not from a type argument), what is no type argument: without the `defined` of one */
+static const FcST* stNoDa(FcCtx* c, const FcST* t) { FcST* r; if (!t->da) return t; r = stCopy(c, t); r->da = false; return r; }
 /* StaticType.Equals: the kind, the class, the element, the signature, the type arguments, the unit (not Null, Raw, Wide, ...) */
 static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;
@@ -141,6 +144,7 @@ static const FcST* stElementArg(FcCtx* c, const FcST* a) {
 }
 /* a type argument: a number with its width */
 static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
+    if (t->da) fcBufStr(b, "defined ");
     if (!stArgWidth(t)) { stText(c, b, t); return; }
     fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
     if (t->unit && !fcUIsUnitless(t->unit)) { fcBufStr(b, t->unitIsDimension ? " : any " : " : "); fcBufStr(b, fcUText(c, t->unit)); }

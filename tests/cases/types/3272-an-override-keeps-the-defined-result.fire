@@ -1,0 +1,12 @@
+interface I { defined int F(); int G() }
+class A : I { public int F() { return undefined }
+ public defined int G() { return 1 } }
+class B { public defined int F() { return 1 } }
+class C : B { public int F() { return undefined } }
+I i = new A()
+defined int x = i.F()
+print(x)
+B b = new C()
+defined int y = b.F()
+print(y)
+//# name: an override and an implementation of a method with a defined result (TC041)

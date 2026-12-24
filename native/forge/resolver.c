@@ -301,7 +301,8 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         by->arrayRank += t->arrayRank;
         by->pointerDepth += t->pointerDepth;
-        if (t->nonNull) by->nonNull = true;
+        if (t->nonNull) { by->nonNull = true; by->mayUndef = false; }
+        if (t->mayUndef) { by->nonNull = false; by->mayUndef = true; }
         if (t->unit) by->unit = t->unit;
         *t = *by;
         return;
@@ -1773,6 +1774,8 @@ static bool fcUnitsCompatible(FcCtx* c, const char* a, const char* b) {
 }
 
 /* (the `where` conditions of the class: the type checker, CheckWhere) */
+static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef* arg, int line);
+static FcTypeRef* fcTrCopy(FcCtx* c, const FcTypeRef* t);
 static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne) {
     FcList* typeParams = targetClass->typeParams;
     int tpCount = typeParams ? typeParams->count : 0;
@@ -1784,6 +1787,7 @@ static void CheckTypeArgs(FcResolver* r, FcClassDecl* targetClass, FcNewExpr* ne
     }
     typeArgs = ne->typeArgs;
     if (!typeArgs || typeArgs->count == 0) return;
+    if (ne->classRef->typeArgs) { int i; for (i = 0; i < ne->classRef->typeArgs->count; i++) CheckDefinedArg(r, targetClass, i, (FcTypeRef*)ne->classRef->typeArgs->items[i], ne->h.line); }
     if (typeArgs->count != tpCount)
         RERR(ne->h.line, "Class '%s' is generic with %d type parameter(s) - 'new %s<...>' needs explicit type arguments for it (got: %d)", className, tpCount, className, typeArgs->count);
 }
@@ -1826,6 +1830,11 @@ static bool fcIsPrimitiveTypeName(const char* n) {
 }
 static void ValidateTypeRef(FcResolver* r, FcTypeRef* type, int line);
 static void ValidateTypeArgs(FcResolver* r, FcTypeRef* tr, FcList* typeArgs, int line);
+static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef* arg, int line);
+static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks);
+static const char* NoFirstValue(FcResolver* r, FcTypeRef* type);
+static FcFieldDecl* UnsetParamField(FcResolver* r, FcClassDecl* cd, int index, int depth);
+static const char* ShownField(const FcFieldDecl* fd) { return fcStartsWith(fd->name, "_Auto") ? fd->name + 5 : fd->name; }
 static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
     int i;
     if (fcTrIsInferred(tr)) return;
@@ -1846,6 +1855,19 @@ static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
     if (!IsKnownClassName(r, ResolveTypeRef(r, tr)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, tr))) RERR(line, "Unknown type '%s'", tr->baseName);
     if (tr->typeArgs && tr->typeArgs->count > 0) ValidateTypeArgs(r, tr, tr->typeArgs, line);
 }
+/* `Box<defined N>`: `defined` needs a type that says what the value is; a class with a field `T v` that nothing sets gives it its first value - 0, "",
+ * `new N()` -, which N has to have (DECISIONS Nachtrag 23.12.2026, `List<defined int>`) */
+static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef* arg, int line) {
+    const char* b = arg->baseName;
+    const char* why;
+    FcFieldDecl* field;
+    if (!arg->nonNull) return;
+    if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
+        RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
+    if (cd == NULL || (field = UnsetParamField(r, cd, index, 0)) == NULL || !HasNoZero(r, arg, 0) || (why = NoFirstValue(r, arg)) == NULL) return;
+    RERR(line, "'%s<defined %s>': the field '%s %s' of '%s' starts with a value of 'defined %s', and %s - declare it 'undefined %s %s' or set it in every constructor of '%s'",
+        fcPlainName(R_, cd->name), b, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name), b, why, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name));
+}
 static void ValidateTypeArgs(FcResolver* r, FcTypeRef* tr, FcList* typeArgs, int line) {
     const char* name = ResolveTypeRef(r, tr);
     FcClassDecl* cd = (FcClassDecl*)fcDictGet(&r->classes, name);
@@ -1860,7 +1882,7 @@ static void ValidateTypeArgs(FcResolver* r, FcTypeRef* tr, FcList* typeArgs, int
     if (parameters != typeArgs->count) RERR(line, "'%s' is generic with %d type parameter(s), not %d", plain, parameters, typeArgs->count);
     for (i = 0; i < typeArgs->count; i++) {
         FcTypeRef* arg = (FcTypeRef*)typeArgs->items[i];
-        if (arg->nonNull) RERR(line, "'defined %s' cannot be a type argument - 'defined' belongs to variables, parameters, fields, properties and return types", arg->baseName);
+        CheckDefinedArg(r, cd, i, arg, line);
         ValidateTypeRef(r, arg, line);
     }
 }
@@ -1891,22 +1913,149 @@ static bool fcSetsField(FcExpr* e, const char* name) {
     if (a->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)a->target)->name, name)) return true;
     return a->target->kind == EK_MemberExpr && ((FcMemberExpr*)a->target)->target->kind == EK_ThisExpr && streq0(((FcMemberExpr*)a->target)->name, name);
 }
-static void CheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl* fd) {
-    const char* written = fcFmt(R_, "'defined %s %s'", fd->type->baseName, fd->name);
-    FcList* ctors = fcListNew(R_);
-    int i, k;
-    if (fd->isStatic) RERR(fd->h.line, "%s needs a value: an object has no zero to start with (write 'static defined %s %s = ...')", written, fd->type->baseName, fd->name);
-    for (i = 0; i < cd->members->count; i++) if (((FcStmt*)cd->members->items[i])->kind == SK_ConstructorDecl) fcListAdd(R_, ctors, cd->members->items[i]);
-    if (ctors->count == 0) RERR(fd->h.line, "%s needs a value: an object has no zero to start with - give it an initializer or set it in a constructor", written);
-    for (i = 0; i < ctors->count; i++) {
-        FcConstructorDecl* ctor = (FcConstructorDecl*)ctors->items[i];
+/* the first constructor of the class that does not set the field as one of its statements; *count: how many constructors it has */
+static FcConstructorDecl* CtorWithout(FcClassDecl* cd, const FcFieldDecl* fd, int* count) {
+    const char* names[2];
+    int i, k, n;
+    names[0] = fd->name; names[1] = ShownField(fd);   /* (`this.P = x` of a property sets its field) */
+    *count = 0;
+    for (i = 0; i < cd->members->count; i++) {
+        FcConstructorDecl* ctor = (FcConstructorDecl*)cd->members->items[i];
         bool any = false;
-        for (k = 0; k < ctor->body->statements->count && !any; k++) {
-            FcStmt* st = (FcStmt*)ctor->body->statements->items[k];
-            if (st->kind == SK_ExprStmt && fcSetsField(((FcExprStmt*)st)->expression, fd->name)) any = true;
-            else if (st->kind == SK_IfStmt && fcSetsField(((FcIfStmt*)st)->condition, fd->name)) any = true;
+        if (ctor->h.kind != SK_ConstructorDecl) continue;
+        (*count)++;
+        for (n = 0; n < 2; n++)
+            for (k = 0; k < ctor->body->statements->count && !any; k++) {
+                FcStmt* st = (FcStmt*)ctor->body->statements->items[k];
+                if (st->kind == SK_ExprStmt && fcSetsField(((FcExprStmt*)st)->expression, names[n])) any = true;
+                else if (st->kind == SK_IfStmt && fcSetsField(((FcIfStmt*)st)->condition, names[n])) any = true;
+            }
+        if (!any) return ctor;
+    }
+    return NULL;
+}
+/* no constructor sets it, or not every one: the field needs a first value */
+static bool FieldStartsUnset(FcClassDecl* cd, FcFieldDecl* fd) {
+    int count;
+    return fd->initializer == NULL && fd->arrayRanks->count == 0 && (CtorWithout(cd, fd, &count) != NULL || count == 0);
+}
+/* a `T v` that starts with the first value of its type argument */
+static bool ParamFieldUnset(FcClassDecl* cd, FcFieldDecl* fd) {
+    return fd->type != NULL && !fd->type->mayUndef && !fd->type->nonNull && fd->type->arrayRank == 0 && fd->type->pointerDepth == 0 && fcHasTypeParam(cd->typeParams, fd->type->baseName) && FieldStartsUnset(cd, fd);
+}
+/* the class a type names (NULL: an interface, a type parameter, ...) */
+static FcClassDecl* ClassOfRef(FcResolver* r, const FcTypeRef* type) {
+    if (r->currentClass && fcHasTypeParam(r->currentClass->typeParams, type->baseName)) return NULL;
+    return (FcClassDecl*)fcDictGet(&r->classes, ResolveTypeRef(r, type));
+}
+/* What keeps `defined K k` from starting with `new K()`: K has no constructor without parameters (a class without one is made as its base class is), it is
+ * an interface, a type parameter; NULL: nothing. The text goes on "..., and ". */
+static const char* NoFirstValue(FcResolver* r, FcTypeRef* type) {
+    FcClassDecl* cd = ClassOfRef(r, type);
+    FcClassDecl* c = cd;
+    int depth, i;
+    if (cd == NULL) return fcFmt(R_, "'%s' is %s", type->baseName, fcDictHas(&r->interfaces, ResolveBaseRef(r, type)) ? "an interface, nothing can be made of it" : "a type parameter, which class it stands for is not known here");
+    for (depth = 0; c != NULL && depth < 64; depth++) {
+        bool any = false;
+        const char* base;
+        for (i = 0; i < c->members->count; i++) {
+            FcConstructorDecl* ctor = (FcConstructorDecl*)c->members->items[i];
+            int k, required = 0;
+            if (ctor->h.kind != SK_ConstructorDecl) continue;
+            any = true;
+            for (k = 0; k < ctor->params->count; k++) if (((FcLambdaParam*)ctor->params->items[k])->defaultValue == NULL) required++;
+            if (required == 0 && (ctor->access == ACC_Public || c != cd || c == r->currentClass)) return NULL;
         }
-        if (!any) RERR(ctor->h.line, "%s has no zero to start with: the constructor in line %d must set it (this.%s = ...), or the field needs an initializer", written, ctor->h.line, fd->name);
+        if (any) return fcFmt(R_, "'%s' has no%s constructor without parameters", fcPlainName(R_, cd->name), c == cd ? " public" : "");
+        base = GetBaseClassName(r, c);
+        c = base ? (FcClassDecl*)fcDictGet(&r->classes, base) : NULL;
+    }
+    return NULL;
+}
+/* the field `T v` of the class (or of a base class it gives the type argument on) that starts unset, T its type parameter number `index`; NULL: none */
+static FcFieldDecl* UnsetParamField(FcResolver* r, FcClassDecl* cd, int index, int depth) {
+    const char* param;
+    int i, k;
+    if (cd->typeParams == NULL || index >= cd->typeParams->count || depth > 32) return NULL;
+    param = ((FcTypeParam*)cd->typeParams->items[index])->name;
+    for (i = 0; i < cd->members->count; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)cd->members->items[i];
+        if (fd->h.kind != SK_FieldDecl || fd->isStatic || fd->type == NULL || !streq0(fd->type->baseName, param)) continue;
+        if (ParamFieldUnset(cd, fd)) return fd;
+    }
+    if (cd->baseRefs)
+        for (i = 0; i < cd->baseRefs->count; i++) {
+            FcTypeRef* b = (FcTypeRef*)cd->baseRefs->items[i];
+            FcClassDecl* bc = b->typeArgs ? (FcClassDecl*)fcDictGet(&r->classes, ResolveTypeRef(r, b)) : NULL;
+            if (bc != NULL && bc != cd)
+                for (k = 0; k < b->typeArgs->count; k++) {
+                    FcTypeRef* a = (FcTypeRef*)b->typeArgs->items[k];
+                    FcFieldDecl* fd;
+                    if (!a->mayUndef && a->arrayRank == 0 && streq0(a->baseName, param) && (fd = UnsetParamField(r, bc, k, depth + 1)) != NULL) return fd;
+                }
+        }
+    return NULL;
+}
+/* Does making an object of `cd` make one of `target`: the fields that start with `new K()` - its own, those of its base classes, a `T v` of a
+ * `Box<defined K>` -, followed; the way for the message */
+static bool MakesItself(FcResolver* r, FcClassDecl* cd, FcClassDecl* target, FcDict* seen, FcBuf* way);
+static bool MakesByRef(FcResolver* r, FcTypeRef* type, FcClassDecl* target, FcDict* seen, FcBuf* way) {
+    FcClassDecl* k = ClassOfRef(r, type);
+    int i;
+    if (k == NULL) return false;
+    if (k == target || MakesItself(r, k, target, seen, way)) return true;
+    if (type->typeArgs)
+        for (i = 0; i < type->typeArgs->count; i++) {
+            FcTypeRef* a = (FcTypeRef*)type->typeArgs->items[i];
+            if (a->nonNull && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
+        }
+    return false;
+}
+static bool MakesItself(FcResolver* r, FcClassDecl* cd, FcClassDecl* target, FcDict* seen, FcBuf* way) {
+    const char* base;
+    int i;
+    if (!fcSetAdd(seen, cd->name)) return false;
+    for (i = 0; i < cd->members->count; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)cd->members->items[i];
+        if (fd->h.kind != SK_FieldDecl || fd->isStatic || !HasNoZero(r, fd->type, fd->arrayRanks->count)) continue;
+        if (!(fd->firstNew || FieldStartsUnset(cd, fd)) || !MakesByRef(r, fd->type, target, seen, way)) continue;
+        {
+            const char* rest = way->len ? fcFmt(R_, ", %s", fcBufDone(R_, way)) : "";
+            FcBuf b = {0};
+            fcBufFmt(&b, "'%s.%s' is of type '%s'%s", fcPlainName(R_, cd->name), ShownField(fd), fcTrString(R_, fd->type), rest);
+            *way = b;
+        }
+        return true;
+    }
+    base = GetBaseClassName(r, cd);
+    return base != NULL && fcDictHas(&r->classes, base) && MakesItself(r, (FcClassDecl*)fcDictGet(&r->classes, base), target, seen, way);
+}
+static void CheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl* fd) {
+    const char* written = fcFmt(R_, "'defined %s %s'", fd->type->baseName, ShownField(fd));
+    int count;
+    FcConstructorDecl* missing = fd->isStatic ? NULL : CtorWithout(cd, fd, &count);
+    const char* why;
+    if (ClassOfRef(r, fd->type) == NULL && !fcDictHas(&r->interfaces, ResolveBaseRef(r, fd->type)) && !fcHasTypeParam(cd->typeParams, fd->type->baseName)) return;   /* (`defined any`: said already) */
+    if (!fd->isStatic && count > 0 && missing == NULL) return;   /* (every constructor sets it: no object is made before) */
+    if ((why = NoFirstValue(r, fd->type)) != NULL) {
+        if (fd->isStatic) RERR(fd->h.line, "%s needs a value: %s (write 'static defined %s %s = ...')", written, why, fd->type->baseName, ShownField(fd));
+        if (count == 0) RERR(fd->h.line, "%s needs a value: %s - give it an initializer or set it in a constructor", written, why);
+        RERR(missing->h.line, "%s needs a value: %s - the constructor in line %d must set it (this.%s = ...), or the field needs an initializer", written, why, missing->h.line, ShownField(fd));
+    }
+    if (!fd->isStatic) {
+        FcBuf way = {0};
+        if (MakesItself(r, cd, cd, fcDictNew(R_, FC_KEY_STR), &way))
+            RERR(fd->h.line, "%s starts with 'new %s()', and that would never end: %s - set it in every constructor, or declare it without 'defined'", written, fd->type->baseName, fcBufDone(R_, &way));
+    }
+    {   /* (it starts with an object, as a `defined int` with 0) */
+        FcNewExpr* made = (FcNewExpr*)fcAlloc(R_, sizeof *made);
+        FcTypeRef* ref = fcTrCopy(R_, fd->type);
+        ref->nonNull = false;
+        made->h.kind = EK_NewExpr; made->h.line = fd->h.line;
+        made->classRef = ref; made->args = fcListNew(R_); made->typeArgs = fcListNew(R_); made->argNames = NULL;
+        if (ref->typeArgs) { int i; for (i = 0; i < ref->typeArgs->count; i++) fcListAdd(R_, made->typeArgs, (void*)((FcTypeRef*)ref->typeArgs->items[i])->baseName); }
+        fd->initializer = (FcExpr*)made;
+        fd->firstNew = true;
     }
 }
 static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks) {
@@ -2322,6 +2471,7 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
             else gValidateTypeRef(r, fd->type, fd->h.line);
             gValidateNonNull(r, fd->type, fd->arrayRanks->count, fd->h.line);
             if (fd->initializer == NULL && HasNoZero(r, fd->type, fd->arrayRanks->count)) gCheckDefinedObjectField(r, cd, fd);
+            fd->paramFirst = !fd->isStatic && ParamFieldUnset(cd, fd);
             ResolveArrayRanks(r, fd->arrayRanks);
             ResolveFieldInitializer(r, fd);
             break;
