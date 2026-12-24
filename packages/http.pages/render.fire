@@ -1,0 +1,1138 @@
+#import "http"
+#import "ui"
+#import "reflection"
+#import "json"
+#import "hash"
+
+// The HTML of a page (docs/networking/http.md, "Pages"): the element tree as HTML with CSS layout, the number of every element, and what the browser has of
+// it - the differences go to it as patches.
+namespace Http {
+    // What the browser has of an element.
+    class PageSlot {
+        public UI.Element Element
+        public defined int Id
+        // the parts of its HTML that a patch cannot change (its children, their places, the options of a choice): another text here makes its HTML anew
+        public string Frame = ""
+        // the members of its last patch, and the layout part of its style
+        public string Members = ""
+        public string Look = ""
+        // the walk that saw it last (an element that is no longer shown has an older one), and the layer it is in (0 the page, 1... the dialogs)
+        public defined int Round = 0
+        public defined int Layer = 0
+        // the number of the last text the browser sent for a text field (0: none)
+        public defined int Sent = 0
+        // a painted element: it must be painted again, its framebuffer and picture (the picture of an Image: `PictureOf` is the framebuffer it was made of)
+        public bool Stale = true
+        public Framebuffer Buffer
+        public Renderer Painter
+        public string Picture = ""
+        public defined int PictureOf = -1
+        // the rows of a DataGrid that the browser has (the first one)
+        public defined int First = 0
+
+        construct(UI.Element element, defined int id) {
+            this.Element = element
+            this.Id = id
+        }
+    }
+
+    // Colours and texts of the UI library as CSS and HTML.
+    class PageCss {
+        public static string Escape(string t) {
+            if (t == undefined) { return "" }
+            return t.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&#39;")
+        }
+
+        // "#rrggbb" of a solid brush ("rgba(...)" for a translucent one), undefined for none (the theme's colour).
+        public static string Color(any brush) {
+            if (brush == undefined || !(brush is of SolidBrush)) { return undefined }
+            SolidBrush b = brush
+            return Http.PageCss.Of(b.Color)
+        }
+
+        // (fire's colours are 0xAABBGGRR: red is the lowest byte; alpha 0 is transparent, a number without an alpha is taken as opaque)
+        public static string Of(int c) {
+            int alpha = (c >> 24) & 255
+            if (alpha == 0 && c > 255) { return "transparent" }
+            if (alpha > 0 && alpha < 255) { return "rgba(" + (c & 255) + "," + ((c >> 8) & 255) + "," + ((c >> 16) & 255) + "," + Http.PageCss.Part(alpha) + ")" }
+            var digits = "0123456789abcdef"
+            var t = "#"
+            for (var i = 0; i < 3; i++) {
+                int part = (c >> (8 * i)) & 255
+                t = t + digits.CharAt(part / 16) + digits.CharAt(part % 16)
+            }
+            return t
+        }
+
+        // (alpha as a fraction with three digits: the same text on every target)
+        static string Part(defined int alpha) {
+            var n = (alpha * 1000 + 127) / 255
+            var t = "" + n
+            while (t.Length < 3) { t = "0" + t }
+            return "0." + t
+        }
+
+        public static string PenColor(any pen) {
+            if (pen == undefined) { return undefined }
+            Pen p = pen
+            return Http.PageCss.Of(p.Color)
+        }
+
+        // The name of a font inside a style (letters, digits, blanks, "-", "_" and "."; anything else is left out).
+        public static string FontName(string name) {
+            var t = ""
+            for (var i = 0; i < name.Length; i++) {
+                var c = name.Substring(i, 1)
+                if ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == " " || c == "-" || c == "_" || c == ".") { t = t + c }
+            }
+            return t
+        }
+
+        // The theme as CSS variables (they are the whole look of the page: fire.css only refers to them).
+        public static string Variables(UI.Theme t) {
+            var s = "--back:" + Http.PageCss.Color(t.Back) + ";--panel:" + Http.PageCss.Color(t.Panel) + ";--face:" + Http.PageCss.Color(t.Face)
+            s = s + ";--face-hover:" + Http.PageCss.Color(t.FaceHover) + ";--face-pressed:" + Http.PageCss.Color(t.FacePressed) + ";--face-disabled:" + Http.PageCss.Color(t.FaceDisabled)
+            s = s + ";--input:" + Http.PageCss.Color(t.InputBack) + ";--accent:" + Http.PageCss.Color(t.Accent) + ";--accent-text:" + Http.PageCss.Color(t.AccentText)
+            s = s + ";--text:" + Http.PageCss.Color(t.Text) + ";--text-disabled:" + Http.PageCss.Color(t.TextDisabled) + ";--selection:" + Http.PageCss.Color(t.Selection)
+            s = s + ";--selection-text:" + Http.PageCss.Color(t.SelectionText) + ";--menu:" + Http.PageCss.Color(t.MenuBack) + ";--border:" + Http.PageCss.PenColor(t.Border)
+            return s + ";--focus:" + Http.PageCss.PenColor(t.BorderFocus) + ";--radius:" + t.Radius + "px;--popup-radius:" + t.PopupRadius + "px"
+        }
+
+        // The style element of the look: with `follow` light and dark by the setting of the browser (the accent and the shape are those of `root`), else
+        // the theme of `root` as it is.
+        public static string Theme(UI.Root root, bool follow) {
+            if (!follow) { return ":root{color-scheme:" + (root.Dark ? "dark" : "light") + ";" + Http.PageCss.Variables(root.Theme) + "}" }
+            var light = new UI.Theme()
+            light.SetColors(false, root.Accent)
+            var dark = new UI.Theme()
+            dark.SetColors(true, root.Accent)
+            return ":root{color-scheme:light dark;" + Http.PageCss.Variables(light) + "}@media(prefers-color-scheme:dark){:root{" + Http.PageCss.Variables(dark) + "}}"
+        }
+    }
+
+    // The tree of a page as HTML, and the numbers of its elements. An element keeps its number as long as it is shown; the first ones are given in the order
+    // of the tree.
+    class PageView {
+        public UI.Root Root
+        Dictionary<UI.Element, Http.PageSlot> byElement
+        public List<Http.PageSlot> Slots
+        defined int round = 0
+        // the layer that is being walked, and the elements with a handler for the pointer (Http.Browser.OnPointer)
+        defined int layer = 0
+        public List<Http.PagePointer> Pointers
+        // the rows of a DataGrid that go to the browser at once
+        static defined int Window = 120
+
+        construct(UI.Root root) {
+            this.Root = root
+            this.byElement = new Dictionary<UI.Element, Http.PageSlot>()
+            this.Slots = new List<Http.PageSlot>()
+            this.Pointers = new List<Http.PagePointer>()
+        }
+
+        // ---- numbers ----
+
+        // What the browser has of the element (made when it is seen for the first time).
+        public Http.PageSlot Of(UI.Element e) {
+            if (this.byElement.ContainsKey(e)) { return this.byElement[e] }
+            var s = new Http.PageSlot(e, this.Slots.Count)
+            s.TakeTo(this)
+            this.Slots.Add(s)
+            this.byElement[e] = s
+            return s
+        }
+
+        // The number of an element that is shown (-1: it is not).
+        public defined int IdOf(any e) {
+            if (e == undefined || !this.byElement.ContainsKey(e!UI.Element)) { return -1 }
+            Http.PageSlot s = this.byElement[e!UI.Element]
+            if (s.Round != this.round) { return -1 }
+            return s.Id
+        }
+
+        // The element with this number, when the browser may do something with it: shown at the last walk, in the topmost layer, it and everything around it
+        // visible and enabled. (The number comes from outside.)
+        public Http.PageSlot Reachable(any number, defined int top) {
+            if (!(number is of int) || number < 0 || number >= this.Slots.Count) { return undefined }
+            Http.PageSlot s = this.Slots[number]
+            if (s == undefined || s.Round != this.round || s.Layer != top || !(s.Element is alive)) { return undefined }
+            UI.Element e = s.Element
+            while (e != undefined) {
+                if (!e.Visible || !e.Enabled) { return undefined }
+                e = e.Parent
+            }
+            return s
+        }
+
+        // A walk over everything that is shown begins, a layer of it, and it ends: what no walk saw is forgotten.
+        public undefined Begin() { this.round = this.round + 1 }
+        public undefined Layer(defined int layer) { this.layer = layer }
+        public undefined End() {
+            var gone = false
+            for (var i = 0; i < this.Slots.Count; i++) {
+                Http.PageSlot s = this.Slots[i]
+                if (s != undefined && s.Round != this.round) {
+                    this.Slots[i] = undefined
+                    delete s
+                    gone = true
+                }
+            }
+            if (!gone) { return }
+            // (made anew: a destroyed element cannot be looked up to take it out)
+            var now = new Dictionary<UI.Element, Http.PageSlot>()
+            for (var i = 0; i < this.Slots.Count; i++) {
+                Http.PageSlot s = this.Slots[i]
+                if (s != undefined) { now[s.Element] = s }
+            }
+            replace this.byElement = take now
+        }
+
+        // Numbers for the element and everything inside it that has one, in the order of the tree.
+        public undefined Number(UI.Element e) {
+            this.Of(e)
+            var kids = Http.PageView.Kids(e)
+            for (var i = 0; i < kids.Count; i++) { this.Number(kids[i]) }
+        }
+
+        // The elements shown inside this one (in the order of the HTML).
+        public static List<UI.Element> Kids(UI.Element e) {
+            var list = new List<UI.Element>()
+            if (e.TemplateRoot != undefined) {
+                list.Add(e.TemplateRoot)
+                return list
+            }
+            if (e is of UI.Panel || e is of UI.Border || e is of UI.ScrollViewer) { return e.ContextChildren() }
+            if (e is of UI.SplitPanel) {
+                UI.SplitPanel sp = e
+                if (sp.First != undefined) { list.Add(sp.First) }
+                if (sp.Second != undefined) { list.Add(sp.Second) }
+            } else if (e is of UI.TabControl) {
+                UI.TabControl tc = e
+                var tab = tc.SelectedTab
+                if (tab != undefined && tab.Content != undefined) { list.Add(tab.Content) }
+            } else if (e is of UI.DataGrid) {
+                UI.DataGrid dg = e
+                if (dg.Editor != undefined) { list.Add(dg.Editor) }
+            }
+            return list
+        }
+
+        // Is it painted by the UI library and shown as a picture (nothing in HTML stands for it: shapes, a PropertyGrid, a control of the program)?
+        public static bool Painted(UI.Element e) {
+            if (e.TemplateRoot != undefined) { return false }
+            return !(e is of UI.Panel || e is of UI.Border || e is of UI.ScrollViewer || e is of UI.SplitPanel || e is of UI.TabControl || e is of UI.DataGrid ||
+                e is of UI.Label || e is of UI.Button || e is of UI.CheckBox || e is of UI.TextBox || e is of UI.TextArea || e is of UI.ItemsControl || e is of UI.TreeView ||
+                e is of UI.MenuBar || e is of UI.MenuPopup || e is of UI.Image || e is of UI.LineBreak || e is of UI.ComboBox || e is of UI.RadioButtons || e is of UI.Slider ||
+                e is of UI.Stepper || e is of UI.ProgressBar || e is of UI.Separator || e is of UI.DrawingCanvas)
+        }
+
+        // Something of the element or inside it changed: a painted one is painted again.
+        public undefined Touched(any source) {
+            if (source == undefined) {
+                for (var i = 0; i < this.Slots.Count; i++) { if (this.Slots[i] != undefined) { this.Slots[i].Stale = true } }
+                return
+            }
+            if (!(source is of UI.Element)) { return }
+            UI.Element e = source
+            while (e != undefined) {
+                if (this.byElement.ContainsKey(e)) { this.byElement[e].Stale = true }
+                e = e.Parent
+            }
+        }
+
+        // ---- differences ----
+
+        // The patches of the element and of everything inside it since the browser got the last state (each a JSON object).
+        public undefined Compare(UI.Element e, List<string> out) {
+            if (!this.byElement.ContainsKey(e)) {
+                // (not known yet - it is the root of a layer: with its HTML)
+                return
+            }
+            Http.PageSlot s = this.byElement[e]
+            s.Round = this.round
+            s.Layer = this.layer
+            if (this.FrameOf(e) != s.Frame) {
+                this.Number(e)
+                out.Add("{\"e\": " + s.Id + ", \"html\": " + Json.Serialize(this.Render(e)) + "}")
+                return
+            }
+            var members = this.Members(e, s)
+            var look = this.LookOf(e)
+            if (members != s.Members || look != s.Look) {
+                var p = "{\"e\": " + s.Id + ", " + members
+                if (look != s.Look) { p = p + ", \"s\": " + Json.Serialize(look) }
+                if (s.Sent > 0) { p = p + ", \"q\": " + s.Sent }
+                s.Members = members
+                s.Look = look
+                out.Add(p + "}")
+            }
+            var kids = Http.PageView.Kids(e)
+            for (var i = 0; i < kids.Count; i++) { this.Compare(kids[i], out) }
+        }
+
+        // The members of the patch of an element: all that changes without a new HTML.
+        string Members(UI.Element e, Http.PageSlot s) {
+            var t = ""
+            if (e is of UI.Label) { UI.Label l = e; t = l.Text }
+            else if (e is of UI.Button) { UI.Button b = e; t = b.Text }
+            else if (e is of UI.CheckBox) { UI.CheckBox cb = e; t = cb.Text }
+            else if (e is of UI.TextBox) { UI.TextBox tb = e; t = tb.Text }
+            else if (e is of UI.TextArea) { UI.TextArea ta = e; t = ta.Text }
+            else if (e is of UI.Stepper) { UI.Stepper st = e; t = st.Text }
+            if (t == undefined) { t = "" }
+            var p = "\"t\": " + Json.Serialize(t) + ", \"v\": " + Http.PageView.Bool(e.Visible) + ", \"n\": " + Http.PageView.Bool(e.Enabled)
+            if (Http.PageView.Painted(e)) { p = p + ", \"img\": " + Json.Serialize(this.Paint(e, s)) }
+            else if (e is of UI.CheckBox) { UI.CheckBox ch = e; p = p + ", \"c\": " + Http.PageView.Bool(ch.IsChecked) }
+            else if (e is of UI.DrawingCanvas) {
+                var ops = Http.PageView.Ops(e)
+                if (ops != undefined) { p = p + ", \"ops\": " + ops } else { p = p + ", \"img\": " + Json.Serialize(Http.PageView.CanvasPicture(e)) }
+            } else if (e is of UI.ItemsControl) {
+                UI.ItemsControl lc = e
+                p = p + ", \"rows\": " + this.RowsJson(lc) + ", \"sel\": " + lc.SelectedIndex
+                var head = Http.PageView.Head(lc)
+                if (head != "") { p = p + ", \"head\": " + Json.Serialize(head) }
+            } else if (e is of UI.TreeView) {
+                UI.TreeView tp = e
+                p = p + ", \"rows\": " + this.TreeRowsJson(tp) + ", \"sel\": " + Http.PageView.TreeSelected(tp)
+            } else if (e is of UI.DataGrid) {
+                UI.DataGrid dg = e
+                p = p + ", \"rows\": " + this.GridRowsJson(dg, s) + ", \"sel\": " + dg.SelectedIndex + ", \"head\": " + Json.Serialize(Http.PageView.GridHead(dg)) + ", \"first\": " + s.First + ", \"count\": " + dg.Count
+            } else if (e is of UI.MenuBar) { p = p + ", \"menu\": " + Json.Serialize(Http.PageView.Menus(e)) }
+            else if (e is of UI.Image) { UI.Image pic = e; p = p + ", \"img\": " + Json.Serialize(Http.PageView.ImageOf(pic, s)) }
+            else if (e is of UI.ComboBox) { UI.ComboBox co = e; p = p + ", \"sel\": " + co.SelectedIndex }
+            else if (e is of UI.RadioButtons) { UI.RadioButtons rb = e; p = p + ", \"sel\": " + rb.SelectedIndex }
+            else if (e is of UI.Slider) {
+                UI.Slider sl = e
+                p = p + ", \"val\": " + sl.Value + ", \"txt\": " + Json.Serialize(sl.ValueText(sl.Value))
+            } else if (e is of UI.Stepper) {
+                UI.Stepper sp = e
+                p = p + ", \"prev\": " + Http.PageView.Bool(sp.CanStep(-1)) + ", \"next\": " + Http.PageView.Bool(sp.CanStep(1))
+            } else if (e is of UI.ProgressBar) {
+                UI.ProgressBar pb = e
+                p = p + ", \"pct\": " + Http.PageView.Percent(pb) + ", \"txt\": " + Json.Serialize(pb.ShowText && !pb.IsIndeterminate ? pb.PercentText() : "")
+            }
+            var fg = Http.PageCss.Color(e.Foreground)
+            if (e is of UI.Label) { UI.Label lc = e; var own = Http.PageCss.Color(lc.Color); if (own != undefined) { fg = own } }
+            // (always both: "" takes a colour back - the end of a hover)
+            if (fg == undefined) { fg = "" }
+            var bg = Http.PageCss.Color(e.Background)
+            if (bg == undefined) { bg = "" }
+            return p + ", \"fg\": \"" + fg + "\", \"bg\": \"" + bg + "\""
+        }
+
+        // What its HTML is made for besides the members of a patch.
+        string FrameOf(UI.Element e) {
+            var f = e.ToolTip + "|" + (Http.PageView.HoverStyled(e) ? "h" : "") + (Http.PageView.PressStyled(e) ? "p" : "") + (this.HasPointer(e) ? "q" : "") + (e.ContextMenu != undefined && e.ContextMenu.Count > 0 ? "c" : "")
+            var kids = Http.PageView.Kids(e)
+            for (var i = 0; i < kids.Count; i++) {
+                UI.Element c = kids[i]
+                f = f + "|" + (this.byElement.ContainsKey(c) ? "" + this.byElement[c].Id : "new")
+                if (e is of UI.Grid) { f = f + ":" + c.GridRow + "," + c.GridColumn + "," + c.GridRowSpan + "," + c.GridColumnSpan }
+                else if (e is of UI.DockPanel) { f = f + ":" + c.Dock!int }
+                else if (Http.PageView.Places(e)) { f = f + ":" + this.PlaceOf(e, c) }
+                if (c.ZIndex != 0) { f = f + "z" + c.ZIndex }
+            }
+            if (e.TemplateRoot != undefined) { return f + "|t" }
+            if (e is of UI.DockPanel) { UI.DockPanel dp = e; return f + "|" + dp.LastChildFill }
+            if (e is of UI.Button) { UI.Button b = e; return f + "|" + this.Icon(b.Icon, b.IconSize) + (b.Image != undefined ? "i" + b.Image.Id : "") }
+            if (e is of UI.TextBox) { UI.TextBox tb = e; return f + "|" + tb.ReadOnly + tb.MaxLength + (tb.PasswordChar != "") + tb.Hint }
+            if (e is of UI.TextArea) { UI.TextArea ta = e; return f + "|" + ta.ReadOnly + ta.MaxLength + ta.WordWrap + ta.AcceptsReturn }
+            if (e is of UI.ComboBox) { return f + "|" + Http.PageView.ComboOptions(e, false) }
+            if (e is of UI.RadioButtons) { return f + "|" + Http.PageView.RadioOptions(e, "", false) }
+            if (e is of UI.Slider) { UI.Slider sl = e; return f + "|" + sl.Minimum + "," + sl.Maximum + "," + sl.Step + "," + sl.ShowValue }
+            if (e is of UI.TabControl) { return f + "|" + Http.PageView.TabRow(e) }
+            if (e is of UI.SplitPanel) { UI.SplitPanel sp = e; return f + "|" + sp.Horizontal + sp.SplitterSize + "," + sp.Position + "," + sp.Ratio + "," + sp.MinFirst + "," + sp.MinSecond }
+            if (e is of UI.MenuPopup) { UI.MenuPopup mp = e; return f + "|" + Http.PageView.MenuRows(mp.Entries, "p") }
+            return f
+        }
+
+        // ---- the parts of elements ----
+
+        // A framebuffer as a data URL (PNG; "" for none).
+        public static string Picture(Framebuffer fb) {
+            if (fb == undefined) { return "" }
+            return "data:image/png;base64," + Http.Base64.Encode(fb.ToPng())
+        }
+
+        // The picture of an Image (made once per framebuffer: another picture is another framebuffer - the pixels of the same one are not compared).
+        static string ImageOf(UI.Image im, Http.PageSlot s) {
+            if (im.Source == undefined) { return "" }
+            if (s == undefined) { return Http.PageView.Picture(im.Source) }
+            if (s.PictureOf != im.Source.Id) {
+                s.PictureOf = im.Source.Id
+                s.Picture = Http.PageView.Picture(im.Source)
+            }
+            return s.Picture
+        }
+
+        // The picture of a DrawingCanvas ("" before it painted).
+        static string CanvasPicture(UI.DrawingCanvas dc) { return Http.PageView.Picture(dc.Framebuffer) }
+
+        // The element painted by the UI library (twice as fine as its size, on nothing), as a data URL; painted again when something of it changed.
+        string Paint(UI.Element e, Http.PageSlot s) {
+            defined int w = e.ActualWidth
+            defined int h = e.ActualHeight
+            if (w <= 0 || h <= 0 || !e.Visible) { return "" }
+            defined int scale = w > 1000 || h > 1000 ? 1 : 2
+            if (s.Buffer == undefined || s.Buffer.Width() != w * scale || s.Buffer.Height() != h * scale) {
+                if (s.Buffer != undefined) { delete s.Painter; delete s.Buffer }
+                s.Buffer = new Framebuffer(w * scale, h * scale)
+                s.Painter = new Renderer(s.Buffer)
+                s.Painter.Scale = scale
+                s.Stale = true
+            }
+            if (!s.Stale) { return s.Picture }
+            s.Stale = false
+            s.Painter.ClearTo(0x00FFFFFF)
+            UI.Root root = e.Host != undefined ? e.Host : this.Root
+            root.PaintElement(e, s.Painter)
+            s.Picture = Http.PageView.Picture(s.Buffer)
+            return s.Picture
+        }
+
+        // A vector symbol as a mask (black on nothing: the browser fills it with the colour of the text), "" for none.
+        string Icon(UI.Geometry icon, defined int size) {
+            if (icon == undefined || size <= 0 || size > 512) { return "" }
+            for (var i = 0; i < this.icons.Count; i++) { if (this.icons[i] == icon && this.iconSizes[i] == size) { return this.iconPictures[i] } }
+            var fb = new Framebuffer(size * 2, size * 2)
+            var painter = new Renderer(fb)
+            painter.Scale = 2
+            painter.ClearTo(0x00000000 + 0x00FFFFFF)
+            var was = this.Root.Renderer
+            this.Root.Renderer = painter
+            icon.DrawSymbol(this.Root, 0, 0, size, new SolidBrush(0xFF000000))
+            this.Root.Renderer = was
+            var picture = Http.PageView.Picture(fb)
+            this.icons.Add(icon)
+            this.iconSizes.Add(size)
+            this.iconPictures.Add(picture)
+            return picture
+        }
+        List<any> icons = new List<any>()
+        List<int> iconSizes = new List<int>()
+        List<string> iconPictures = new List<string>()
+
+        string IconHtml(UI.Geometry icon, defined int size) {
+            var picture = this.Icon(icon, size)
+            if (picture == "") { return "" }
+            return "<span class=\"f-icon\" style=\"width:" + size + "px;height:" + size + "px;-webkit-mask-image:url(" + picture + ");mask-image:url(" + picture + ")\"></span>"
+        }
+
+        // The rows of a list as a JSON array of their HTML (inside the row).
+        string RowsJson(UI.ItemsControl ic) {
+            var rows = ic.Rows()
+            var t = "["
+            for (var i = 0; i < rows.Count; i++) {
+                if (i > 0) { t = t + "," }
+                t = t + Json.Serialize(this.Row(ic, i))
+            }
+            return t + "]"
+        }
+
+        // The HTML inside the row `index`: its template element, the cells of the columns of a ListView, or the text (DisplayMember). In a template only what
+        // the user operates (a button, a check box, a text field) has a number; the rest is a part of the row.
+        string Row(UI.ItemsControl ic, int index) {
+            var rows = ic.Rows()
+            if (ic.ItemTemplate != undefined && index < ic.RowElements.Count) {
+                var built = ic.RowElements[index]
+                if (built != undefined) {
+                    var was = this.inRow
+                    this.inRow = true
+                    var html = this.Render(built)
+                    this.inRow = was
+                    return html
+                }
+            }
+            if (ic.ItemTemplate == undefined && ic is of UI.ListView) {
+                UI.ListView lv = ic
+                if (lv.Columns.Count > 0) {
+                    var cells = ""
+                    for (var c = 0; c < lv.Columns.Count; c++) {
+                        UI.GridColumn column = lv.Columns[c]
+                        cells = cells + "<span class=\"f-cell\"" + Http.PageView.CellStyle(column.Width) + ">" + Http.PageCss.Escape(UI.M.Text(UI.M.Member(rows[index], column.Member))) + "</span>"
+                    }
+                    return cells
+                }
+            }
+            return Http.PageCss.Escape(ic.ItemText(rows[index]))
+        }
+        bool inRow = false
+
+        // (an element inside a row that gets a number)
+        static bool Operable(UI.Element e) {
+            return e is of UI.Button || e is of UI.CheckBox || e is of UI.TextBox || e is of UI.TextArea || e is of UI.ComboBox || e is of UI.RadioButtons || e is of UI.Slider || e is of UI.Stepper || e is of UI.DrawingCanvas
+        }
+
+        // The header of a ListView with columns (its titles, an arrow at the column it is sorted by; a click sorts); "" for other lists.
+        static string Head(UI.ItemsControl ic) {
+            if (ic.ItemTemplate != undefined || !(ic is of UI.ListView)) { return "" }
+            UI.ListView lv = ic
+            if (lv.Columns.Count == 0) { return "" }
+            var t = ""
+            for (var c = 0; c < lv.Columns.Count; c++) {
+                UI.GridColumn column = lv.Columns[c]
+                var arrow = ""
+                if (column.Member != "" && column.Member == lv.SortedBy) {
+                    arrow = " &#9650;"
+                    if (lv.SortDescending) { arrow = " &#9660;" }
+                }
+                t = t + "<span class=\"f-cell\" data-c=\"" + c + "\"" + Http.PageView.CellStyle(column.Width) + ">" + Http.PageCss.Escape(column.Header) + arrow + "</span>"
+            }
+            return t
+        }
+
+        // (the width of a column; -1: the rest)
+        static string CellStyle(defined int width) {
+            if (width < 0) { return " style=\"flex:1\"" }
+            return " style=\"width:" + width + "px\""
+        }
+
+        // ---- DataGrid: the header, and a window of its rows (the browser asks for another one when it scrolls) ----
+
+        static string GridHead(UI.DataGrid dg) {
+            var t = ""
+            for (var c = 0; c < dg.Columns.Count; c++) {
+                UI.DataGridColumn column = dg.Columns[c]
+                var arrow = ""
+                if (c == dg.SortedColumn) { arrow = dg.SortDescending ? " &#9660;" : " &#9650;" }
+                t = t + "<span class=\"f-cell\" data-c=\"" + c + "\" style=\"width:" + column.Width + "px\">" + Http.PageCss.Escape(column.Header) + arrow + "<i class=\"f-grip\"></i></span>"
+            }
+            return t
+        }
+
+        string GridRowsJson(UI.DataGrid dg, Http.PageSlot s) {
+            s.First = UI.M.Clamp(s.First, 0, UI.M.Max(0, dg.Count - Http.PageView.Window))
+            // (the cell that is edited stays in the window)
+            if (dg.EditRow >= 0 && (dg.EditRow < s.First || dg.EditRow >= s.First + Http.PageView.Window)) { s.First = UI.M.Clamp(dg.EditRow - Http.PageView.Window / 2, 0, UI.M.Max(0, dg.Count - Http.PageView.Window)) }
+            var last = UI.M.Min(dg.Count, s.First + Http.PageView.Window)
+            var t = "["
+            for (var i = s.First; i < last; i++) {
+                if (i > s.First) { t = t + "," }
+                t = t + Json.Serialize(this.GridRow(dg, i))
+            }
+            return t + "]"
+        }
+
+        string GridRow(UI.DataGrid dg, defined int index) {
+            any row = dg.RowAt(index)
+            var t = ""
+            for (var c = 0; c < dg.Columns.Count; c++) {
+                UI.DataGridColumn column = dg.Columns[c]
+                any value = dg.CellValue(row, column)
+                var cls = "f-cell"
+                if (index == dg.SelectedIndex && c == dg.CurrentColumn) { cls = "f-cell f-cur" }
+                var inner = ""
+                if (index == dg.EditRow && c == dg.EditColumn && dg.Editor != undefined) {
+                    cls = cls + " f-edit"
+                    inner = this.Render(dg.Editor)
+                } else if (UI.DataGrid.IsCheck(column, value)) {
+                    inner = "<span class=\"f-box" + (value == true ? " f-on" : "") + "\"></span>"
+                } else {
+                    UI.Geometry symbol = undefined
+                    var iconOf = column.Icon
+                    if (iconOf != undefined) { symbol = iconOf(value) }
+                    if (symbol != undefined) {
+                        var color = undefined
+                        var brushOf = column.IconBrush
+                        if (brushOf != undefined) { color = Http.PageCss.Color(brushOf(value)) }
+                        inner = (color != undefined ? "<span style=\"color:" + color + "\">" : "<span>") + this.IconHtml(symbol, 16) + "</span>"
+                    } else { inner = Http.PageCss.Escape(dg.CellText(row, column)) }
+                }
+                t = t + "<span class=\"" + cls + "\" data-c=\"" + c + "\" style=\"width:" + column.Width + "px\">" + inner + "</span>"
+            }
+            return t
+        }
+
+        // ---- trees and menus ----
+
+        // The visible nodes of a tree as rows (JSON array of their HTML): indented by the depth, a box that opens and closes the ones with children.
+        string TreeRowsJson(UI.TreeView tv) {
+            tv.Flatten()
+            var t = "["
+            for (var i = 0; i < tv.VisibleNodes.Count; i++) {
+                if (i > 0) { t = t + "," }
+                t = t + Json.Serialize(this.TreeRow(tv, i))
+            }
+            return t + "]"
+        }
+
+        string TreeRow(UI.TreeView tv, defined int index) {
+            UI.TreeNode node = tv.VisibleNodes[index]
+            var box = "&nbsp;"
+            if (node.HasChildren()) {
+                box = "&#9656;"
+                if (node.Expanded) { box = "&#9662;" }
+            }
+            var text = Http.PageCss.Escape(node.Text)
+            var icon = node.Expanded && node.IconOpen != undefined ? node.IconOpen : node.Icon
+            if (icon != undefined) { text = this.IconHtml(icon, 16) + " " + text }
+            var color = Http.PageCss.Color(node.Color)
+            if (node.Bold || node.Faded || color != undefined) {
+                text = "<span style=\"" + (node.Bold ? "font-weight:bold;" : "") + (node.Faded ? "opacity:.6;" : "") + (color != undefined ? "color:" + color + ";" : "") + "\">" + text + "</span>"
+            }
+            return "<span class=\"f-tog\" style=\"margin-left:" + (node.Depth() * tv.Indent) + "px\">" + box + "</span>" + text
+        }
+
+        // (the row of the selected node; -1: none or not visible)
+        static defined int TreeSelected(UI.TreeView tv) {
+            if (tv.Selected == undefined) { return -1 }
+            return tv.VisibleNodes.IndexOf(tv.Selected)
+        }
+
+        // The menus of a MenuBar: a title each, its rows in a popup (opened and closed by the browser itself); a row is found by its path ("0/2/1").
+        static string Menus(UI.MenuBar mb) {
+            var t = ""
+            for (var i = 0; i < mb.Menus.Count; i++) {
+                UI.MenuItem menu = mb.Menus[i]
+                t = t + "<div class=\"f-menu\"><span class=\"f-mtitle\">" + Http.PageCss.Escape(menu.Label()) + "</span><div class=\"f-pop\">" + Http.PageView.MenuRows(menu.Items, "" + i) + "</div></div>"
+            }
+            return t
+        }
+
+        public static string MenuRows(generic List items, string path) {
+            var t = ""
+            for (var i = 0; i < items.Count; i++) {
+                UI.MenuItem item = items[i]!UI.MenuItem
+                if (item.IsSeparator) {
+                    t = t + "<div class=\"f-sep\"></div>"
+                    continue
+                }
+                if (item.Heading) {
+                    t = t + "<div class=\"f-mhead\">" + Http.PageCss.Escape(item.Label()) + "</div>"
+                    continue
+                }
+                var cls = "f-mi"
+                if (!item.Enabled) { cls = "f-mi f-dis" }
+                var check = ""
+                if ((item.Checkable || item.Radio) && item.IsChecked) { check = "<span class=\"f-chk\">" + (item.Radio ? "&#9679;" : "&#10003;") + "</span>" }
+                var key = ""
+                if (item.Shortcut != "") { key = "<span class=\"f-key\">" + Http.PageCss.Escape(item.Shortcut) + "</span>" }
+                var sub = ""
+                if (item.HasSubmenu()) {
+                    cls = cls + " f-sub"
+                    sub = "<span class=\"f-key\">&#9656;</span><div class=\"f-pop\">" + Http.PageView.MenuRows(item.Items, path + "/" + i) + "</div>"
+                }
+                var tip = item.ToolTip != "" ? " title=\"" + Http.PageCss.Escape(item.ToolTip) + "\"" : ""
+                t = t + "<div class=\"" + cls + "\" data-p=\"" + path + "/" + i + "\"" + tip + ">" + check + "<span>" + Http.PageCss.Escape(item.Label()) + "</span>" + key + sub + "</div>"
+            }
+            return t
+        }
+
+        // ---- choices ----
+
+        static string ComboOptions(UI.ComboBox co, bool selected) {
+            var items = co.ItemsSource
+            // (nothing chosen: an empty entry that cannot be chosen)
+            var t = "<option value=\"-1\" hidden" + (selected && co.SelectedIndex < 0 ? " selected" : "") + "></option>"
+            for (var i = 0; i < items.Count; i++) {
+                t = t + "<option value=\"" + i + "\"" + (selected && i == co.SelectedIndex ? " selected" : "") + ">" + Http.PageCss.Escape(co.ItemText(items[i])) + "</option>"
+            }
+            return t
+        }
+
+        static string RadioOptions(UI.RadioButtons rb, string name, bool state) {
+            var t = ""
+            if (rb.Header != "") { t = "<div class=\"f-rhead\">" + Http.PageCss.Escape(rb.Header) + "</div>" }
+            t = t + "<div class=\"f-ropts\" style=\"flex-direction:" + (rb.Horizontal ? "row" : "column") + ";gap:" + (rb.Horizontal ? UI.M.Max(12, rb.Spacing) : rb.Spacing) + "px\">"
+            for (var i = 0; i < rb.Items.Count; i++) {
+                t = t + "<label class=\"f-check\"><input type=\"radio\" data-k=\"choose\" name=\"" + name + "\" value=\"" + i + "\"" + (state && i == rb.SelectedIndex ? " checked" : "") + (state && !rb.Enabled ? " disabled" : "") + "> <span>" + Http.PageCss.Escape(rb.ItemText(rb.Items[i])) + "</span></label>"
+            }
+            return t + "</div>"
+        }
+
+        // (0 to 100, with one decimal; -1: how far it is, is not known)
+        static string Percent(UI.ProgressBar pb) {
+            if (pb.IsIndeterminate) { return "-1" }
+            defined int tenth = Math.Round(pb.Fraction() * 1000.0)!int
+            return "" + (tenth / 10) + "." + (tenth % 10)
+        }
+
+        // The tabs of a TabControl: title, the mark of a changed one, pin and close button.
+        static string TabRow(UI.TabControl tc) {
+            var t = ""
+            for (var i = 0; i < tc.Tabs.Count; i++) {
+                UI.TabItem tab = tc.Tabs[i]
+                t = t + "<div class=\"f-tab" + (i == tc.SelectedIndex ? " f-on" : "") + "\" role=\"tab\" aria-selected=\"" + (i == tc.SelectedIndex ? "true" : "false") + "\" data-i=\"" + i + "\"" + (tab.ToolTip != "" ? " title=\"" + Http.PageCss.Escape(tab.ToolTip) + "\"" : "") + " style=\"max-width:" + tc.MaxTabWidth + "px\">"
+                t = t + "<span class=\"f-ttext\">" + Http.PageCss.Escape(tab.Header) + (tab.IsDirty ? " &#9679;" : "") + "</span>"
+                if (tc.AllowPin) { t = t + "<span class=\"f-tpin" + (tab.IsPinned ? " f-on" : "") + "\">&#128204;&#65038;</span>" }
+                if (tab.CanClose && !tab.IsPinned) { t = t + "<span class=\"f-tclose\">&#10005;</span>" }
+                t = t + "</div>"
+            }
+            return t
+        }
+
+        // The rows of the lists with a template are built (all of them: the browser scrolls itself; the UI library builds only the visible ones).
+        public static undefined BuildRows(UI.Element e, UI.Root root) {
+            if (e is of UI.ItemsControl) {
+                UI.ItemsControl ic = e
+                if (ic.ItemTemplate == undefined) { return }
+                var rows = ic.Rows()
+                ic.PrepareRows(rows)
+                for (var i = 0; i < rows.Count; i++) {
+                    bool fresh = ic.RowElements[i] == undefined
+                    UI.Element row = ic.MakeRow(i, rows[i])   // (its data context is its item)
+                    if (fresh) {
+                        row.Poll(root)
+                        row.Measure(root, -1, -1)
+                        row.Arrange(root, 0, 0, row.Dw, row.Dh)
+                    }
+                }
+                return
+            }
+            var kids = Http.PageView.Kids(e)
+            for (var i = 0; i < kids.Count; i++) { Http.PageView.BuildRows(kids[i], root) }
+        }
+
+        // The drawing calls of a canvas as a JSON array (browser.Vector: the browser replays them on its canvas), undefined when it has none to give or
+        // one of them cannot be replayed (an image, a blur - then the PNG goes).
+        static string Ops(UI.DrawingCanvas dc) {
+            if (dc.Renderer == undefined || dc.Renderer.Recording == undefined) { return undefined }
+            List<string> ops = dc.Renderer.Recording
+            if (ops.Count > 20000) { return undefined }
+            var t = "["
+            for (var i = 0; i < ops.Count; i++) {
+                string op = ops[i]
+                if (op == "[\"u\"]") { return undefined }
+                if (i > 0) { t = t + "," }
+                t = t + op
+            }
+            return t + "]"
+        }
+
+        public static string Bool(bool b) {
+            if (b) { return "true" }
+            return "false"
+        }
+
+        // ---- style ----
+
+        // Does the panel put its children at places (Panel, Canvas), not one after the other or into cells?
+        static bool Places(UI.Element e) {
+            return e is of UI.Panel && !(e is of UI.StackPanel || e is of UI.WrapPanel || e is of UI.FlowPanel || e is of UI.Grid || e is of UI.DockPanel)
+        }
+
+        // The place of a child in a Panel or Canvas: at Left/Top, or at the distances to the edges its Anchor names (from the layout of the UI library: they stay
+        // when the browser makes the panel bigger), or by HorizontalAlign/VerticalAlign.
+        string PlaceOf(UI.Element panel, UI.Element c) {
+            var t = ""
+            var a = c.Anchor
+            var right = panel.ActualWidth - c.Rx - c.ActualWidth
+            var bottom = panel.ActualHeight - c.Ry - c.ActualHeight
+            if (a == (UI.Anchor.Top | UI.Anchor.Left)) {
+                if (c.HorizontalAlign == UI.HAlign.Fill) { t = "left:" + c.Left + "px;right:0;" }
+                else if (c.HorizontalAlign == UI.HAlign.Center || c.HorizontalAlign == UI.HAlign.End) { t = "left:0;right:0;" }
+                else { t = "left:" + c.Left + "px;" }
+                if (c.VerticalAlign == UI.VAlign.Fill) { t = t + "top:" + c.Top + "px;bottom:0;" }
+                else if (c.VerticalAlign == UI.VAlign.Center || c.VerticalAlign == UI.VAlign.End) { t = t + "top:0;bottom:0;" }
+                else { t = t + "top:" + c.Top + "px" }
+                return t
+            }
+            var left = a.HasFlag(UI.Anchor.Left)
+            if (left) { t = "left:" + (c.Rx - c.Margin.Left) + "px;" }
+            if (a.HasFlag(UI.Anchor.Right)) { t = t + "right:" + (right - c.Margin.Right) + "px;" }
+            else if (!left) { t = "left:calc(50% + " + (c.Rx - c.Margin.Left - panel.ActualWidth / 2) + "px);" }
+            var top = a.HasFlag(UI.Anchor.Top)
+            if (top) { t = t + "top:" + (c.Ry - c.Margin.Top) + "px;" }
+            if (a.HasFlag(UI.Anchor.Bottom)) { t = t + "bottom:" + (bottom - c.Margin.Bottom) + "px;" }
+            else if (!top) { t = t + "top:calc(50% + " + (c.Ry - c.Margin.Top - panel.ActualHeight / 2) + "px);" }
+            return t
+        }
+
+        // How the element sits in the space its container gives it: along and across a flex box, or in a cell (a grid of one).
+        static string AlignOf(UI.Element e) {
+            UI.Element p = e.Parent
+            var h = e.HorizontalAlign
+            var v = e.VerticalAlign
+            if (p == undefined || (h == UI.HAlign.Auto && v == UI.VAlign.Auto)) { return "" }
+            var t = ""
+            if (p is of UI.StackPanel) {
+                UI.StackPanel sp = p
+                if (sp.Horizontal) {
+                    if (v != UI.VAlign.Auto) { t = "align-self:" + Http.PageView.Flex(v!int) + ";" }
+                    if (h == UI.HAlign.Fill && e.Width < 0) { t = t + "flex:1 1 0;min-width:0;" }
+                    if (h == UI.HAlign.Center) { t = t + "margin-left:auto;margin-right:auto;" }
+                    if (h == UI.HAlign.End) { t = t + "margin-left:auto;" }
+                } else {
+                    if (h != UI.HAlign.Auto) { t = "align-self:" + Http.PageView.Flex(h!int) + ";" }
+                    if (v == UI.VAlign.Fill && e.Height < 0) { t = t + "flex:1 1 0;min-height:0;" }
+                    if (v == UI.VAlign.Center) { t = t + "margin-top:auto;margin-bottom:auto;" }
+                    if (v == UI.VAlign.End) { t = t + "margin-top:auto;" }
+                }
+                return t
+            }
+            if (p is of UI.WrapPanel || p is of UI.FlowPanel) { return "" }
+            if (h != UI.HAlign.Auto) { t = "justify-self:" + Http.PageView.Flex(h!int) + ";" }
+            if (v != UI.VAlign.Auto) { t = t + "align-self:" + Http.PageView.Flex(v!int) + ";" }
+            return t
+        }
+
+        // (Start, Center, End, Fill have the same numbers in HAlign and VAlign)
+        static string Flex(defined int align) {
+            if (align == UI.HAlign.Center!int) { return "center" }
+            if (align == UI.HAlign.End!int) { return "end" }
+            if (align == UI.HAlign.Fill!int) { return "stretch" }
+            return "start"
+        }
+
+        // The layout part of the style of an element: what its kind says, its size, margin, place and font.
+        string LookOf(UI.Element e) {
+            var s = ""
+            if (e.TemplateRoot != undefined) { s = "" }
+            else if (e is of UI.Image) {
+                UI.Image im = e
+                var fit = "contain"
+                if (im.Stretch == UI.Stretch.None) { fit = "none" }
+                else if (im.Stretch == UI.Stretch.Fill) { fit = "fill" }
+                else if (im.Stretch == UI.Stretch.UniformToFill) { fit = "cover" }
+                s = "object-fit:" + fit + ";"
+            } else if (e is of UI.ItemsControl || e is of UI.TreeView) { s = "overflow:auto;" }
+            else if (e is of UI.Label && !(e is of UI.Run)) { UI.Label l = e; if (l.WordWrap) { s = "white-space:pre-wrap;overflow-wrap:break-word;" } }
+            else if (e is of UI.StackPanel) {
+                UI.StackPanel sp = e
+                s = "display:flex;flex-direction:" + (sp.Horizontal ? "row" : "column") + ";"
+                if (sp.Spacing > 0) { s = s + "gap:" + sp.Spacing + "px;" }
+                if (sp.Padding > 0) { s = s + "padding:" + sp.Padding + "px;" }
+            } else if (e is of UI.WrapPanel) {
+                UI.WrapPanel wp = e
+                s = "display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;flex-direction:" + (wp.Vertical ? "column" : "row") + ";"
+            } else if (e is of UI.Grid) {
+                UI.Grid g = e
+                s = "display:grid;grid-template-columns:" + Http.PageView.Tracks(g.Columns) + ";grid-template-rows:" + Http.PageView.Tracks(g.Rows) + ";"
+            } else if (e is of UI.DockPanel) { s = "display:flex;flex-direction:column;" }
+            else if (Http.PageView.Places(e)) {
+                s = "position:relative;"
+                if (e.Width < 0 && e.HorizontalAlign != UI.HAlign.Fill) { s = s + "width:" + e.Cw + "px;" }
+                if (e.Height < 0 && e.VerticalAlign != UI.VAlign.Fill) { s = s + "height:" + e.Ch + "px;" }
+            } else if (e is of UI.Border) {
+                UI.Border bo = e
+                s = "border-width:" + bo.Thickness + "px;"
+                if (bo.CornerRadius > 0) { s = s + "border-radius:" + bo.CornerRadius + "px;" }
+                var pad = bo.Padding
+                if (pad != undefined && (pad.Left != 0 || pad.Top != 0 || pad.Right != 0 || pad.Bottom != 0)) { s = s + "padding:" + pad.Top + "px " + pad.Right + "px " + pad.Bottom + "px " + pad.Left + "px;" }
+            } else if (e is of UI.ScrollViewer) {
+                UI.ScrollViewer sv = e
+                s = "overflow-x:" + Http.PageView.Overflow(sv.HorizontalScrollMode) + ";overflow-y:" + Http.PageView.Overflow(sv.VerticalScrollMode) + ";"
+            } else if (e is of UI.SplitPanel) { UI.SplitPanel sp = e; s = "flex-direction:" + (sp.Horizontal ? "row" : "column") + ";" }
+            else if (e is of UI.Button) { UI.Button b = e; if (b.ContentAlign == UI.HAlign.Start) { s = "justify-content:flex-start;" } }
+            else if (Http.PageView.Painted(e)) {
+                // (its size is that of the picture: the one the layout of the UI library gave it)
+                if (e.Width < 0) { s = "width:" + e.ActualWidth + "px;" }
+                if (e.Height < 0) { s = s + "height:" + e.ActualHeight + "px;" }
+            }
+            if (!e.AutoSize) {
+                if (e.Width >= 0) { s = s + "width:" + e.Width + "px;" }
+                if (e.Height >= 0) { s = s + "height:" + e.Height + "px;" }
+            }
+            if (e.MinWidth > 0) { s = s + "min-width:" + e.MinWidth + "px;" }
+            if (e.MinHeight > 0) { s = s + "min-height:" + e.MinHeight + "px;" }
+            if (e.MaxWidth >= 0) { s = s + "max-width:" + e.MaxWidth + "px;" }
+            if (e.MaxHeight >= 0) { s = s + "max-height:" + e.MaxHeight + "px;" }
+            if (e.Parent != undefined && e.Parent is of UI.WrapPanel) {
+                UI.WrapPanel around = e.Parent!UI.WrapPanel
+                if (around.ItemWidth > 0 && e.Width < 0) { s = s + "width:" + around.ItemWidth + "px;" }
+                if (around.ItemHeight > 0 && e.Height < 0) { s = s + "height:" + around.ItemHeight + "px;" }
+            }
+            var m = e.Margin
+            if (m != undefined && (m.Left != 0 || m.Top != 0 || m.Right != 0 || m.Bottom != 0)) { s = s + "margin:" + m.Top + "px " + m.Right + "px " + m.Bottom + "px " + m.Left + "px;" }
+            s = s + Http.PageView.AlignOf(e)
+            if (e.Font != "") { s = s + "font-family:'" + Http.PageCss.FontName(e.Font) + "';" }
+            if (e.FontSize > 0) { s = s + "font-size:" + e.FontSize + "px;" }
+            var line = Http.PageCss.PenColor(e.Pen)
+            if (line != undefined) { s = s + "border-color:" + line + ";" }
+            return s
+        }
+
+        static string Overflow(UI.ScrollMode mode) {
+            if (mode == UI.ScrollMode.Visible) { return "scroll" }
+            if (mode == UI.ScrollMode.Auto) { return "auto" }
+            return "hidden"
+        }
+
+        // grid-template of the tracks: auto, Npx, Nfr ("1fr" without any).
+        static string Tracks(generic List tracks) {
+            if (tracks == undefined || tracks.Count == 0) { return "1fr" }
+            var t = ""
+            for (var i = 0; i < tracks.Count; i++) {
+                UI.Track tr = tracks[i]!UI.Track
+                if (i > 0) { t = t + " " }
+                if (tr.Mode == 0) { t = t + "auto" }
+                else if (tr.Mode == 1) { t = t + tr.Value + "px" }
+                else { t = t + tr.Value + "fr" }
+            }
+            return t
+        }
+
+        // ---- HTML ----
+
+        // The attributes of an element (its number, class, style, state); what the browser has of it is what this HTML says.
+        string Attrs(UI.Element e, string cls) {
+            Http.PageSlot s = undefined
+            if (!this.inRow || Http.PageView.Operable(e)) {
+                s = this.Of(e)
+                s.Round = this.round
+                s.Layer = this.layer
+            }
+            var look = this.LookOf(e)
+            var style = look
+            var fg = Http.PageCss.Color(e.Foreground)
+            if (e is of UI.Label) { UI.Label l = e; var own = Http.PageCss.Color(l.Color); if (own != undefined) { fg = own } }
+            if (fg != undefined) { style = style + "color:" + fg + ";" }
+            var bg = Http.PageCss.Color(e.Background)
+            if (bg != undefined) { style = style + "background:" + bg + ";" }
+            var a = " class=\"" + cls + (e.Enabled ? "" : " f-off") + "\"" + (style != "" ? " style=\"" + style + "\"" : "")
+            if (s != undefined) { a = " id=\"f" + s.Id + "\"" + a }
+            if (!e.Visible) { a = a + " hidden" }
+            if (e.ToolTip != "") { a = a + " title=\"" + Http.PageCss.Escape(e.ToolTip) + "\"" }
+            if (s != undefined) {
+                if (Http.PageView.HoverStyled(e)) { a = a + " data-hv=\"1\"" }   // (the browser says when the pointer comes and goes)
+                if (Http.PageView.PressStyled(e)) { a = a + " data-pr=\"1\"" }
+                if (this.HasPointer(e)) { a = a + " data-pt=\"1\"" }
+                if (e.ContextMenu != undefined && e.ContextMenu.Count > 0) { a = a + " data-cm=\"1\"" }
+                s.Frame = this.FrameOf(e)
+                s.Look = look
+                s.Members = this.Members(e, s)
+            }
+            return a
+        }
+
+        bool HasPointer(UI.Element e) {
+            for (var i = 0; i < this.Pointers.Count; i++) { if (this.Pointers[i].Element == e) { return true } }
+            return false
+        }
+
+        // (does a trigger of the element's style or template ask for Hover - or Pressed? then the pointer's coming and going goes to the server)
+        static bool HoverStyled(UI.Element e) { return Http.PageView.Asks(e.StyleStates, "Hover") || Http.PageView.Asks(e.TemplateStates, "Hover") }
+        static bool PressStyled(UI.Element e) { return Http.PageView.Asks(e.StyleStates, "Pressed") || Http.PageView.Asks(e.TemplateStates, "Pressed") }
+        static bool Asks(generic List states, string property) {
+            if (states == undefined) { return false }
+            for (var i = 0; i < states.Count; i++) {
+                any state = states[i]
+                any trigger = state.Trigger
+                for (var c = 0; c < trigger.Conditions.Count; c++) {
+                    any condition = trigger.Conditions[c]
+                    if (condition.Property == property) { return true }
+                }
+            }
+            return false
+        }
+
+        // (what the last Attrs noted of the element: its last members hold what the HTML shows)
+        static string Rows(string cls, defined int sel, defined int index, string inner) {
+            return "<div class=\"" + (index == sel ? cls + " f-sel" : cls) + "\" data-i=\"" + index + "\">" + inner + "</div>"
+        }
+
+        // The HTML of an element and what is inside it.
+        public string Render(UI.Element e) {
+            var dis = e.Enabled ? "" : " disabled"
+            if (e.TemplateRoot != undefined) {
+                // (a control with a template: its parts inside what the browser operates)
+                if (e is of UI.Button) { return "<button data-k=\"click\"" + this.Attrs(e, "f-tpl") + dis + ">" + this.Render(e.TemplateRoot) + "</button>" }
+                if (e is of UI.CheckBox) { return "<button data-k=\"flip\"" + this.Attrs(e, "f-tpl") + dis + ">" + this.Render(e.TemplateRoot) + "</button>" }
+                return "<div" + this.Attrs(e, "f-tpl") + ">" + this.Render(e.TemplateRoot) + "</div>"
+            }
+            if (e is of UI.DrawingCanvas) {
+                UI.DrawingCanvas dc = e
+                var size = " width=\"" + dc.ActualWidth + "\" height=\"" + dc.ActualHeight + "\""
+                var ops = Http.PageView.Ops(dc)
+                if (ops != undefined) { return "<canvas data-k=\"draw\"" + this.Attrs(e, "f-draw") + size + " data-ops=\"" + Http.PageCss.Escape(ops) + "\"></canvas>" }
+                return "<img data-k=\"draw\" draggable=\"false\"" + this.Attrs(e, "f-draw") + size + " src=\"" + Http.PageView.CanvasPicture(dc) + "\">"
+            }
+            if (e is of UI.TreeView) {
+                // (the visible nodes as rows, like a list: a click selects, a click on the box opens or closes, a double click does both and activates)
+                UI.TreeView tv = e
+                tv.Flatten()
+                var sel = Http.PageView.TreeSelected(tv)
+                var html = ""
+                for (var i = 0; i < tv.VisibleNodes.Count; i++) { html = html + Http.PageView.Rows("f-row", sel, i, this.TreeRow(tv, i)) }
+                return "<div data-k=\"list\" tabindex=\"0\"" + this.Attrs(e, "f-list f-tree") + ">" + html + "</div>"
+            }
+            if (e is of UI.DataGrid) {
+                UI.DataGrid dg = e
+                var attrs = this.Attrs(e, "f-list f-cols f-grid2")
+                var s = this.Of(e)
+                var html = ""
+                var last = UI.M.Min(dg.Count, s.First + Http.PageView.Window)
+                for (var i = s.First; i < last; i++) { html = html + Http.PageView.Rows("f-row", dg.SelectedIndex, i, this.GridRow(dg, i)) }
+                return "<div data-k=\"grid\" tabindex=\"0\"" + attrs + "><div class=\"f-head\">" + Http.PageView.GridHead(dg) + "</div><div class=\"f-rows\" data-first=\"" + s.First + "\" data-count=\"" + dg.Count + "\">" + html + "</div></div>"
+            }
+            if (e is of UI.MenuBar) {
+                return "<div data-k=\"menu\"" + this.Attrs(e, "f-menubar") + ">" + Http.PageView.Menus(e) + "</div>"
+            }
+            if (e is of UI.MenuPopup) {
+                UI.MenuPopup mp = e
+                return "<div data-k=\"popmenu\"" + this.Attrs(e, "f-pop f-open") + ">" + Http.PageView.MenuRows(mp.Entries, "p") + "</div>"
+            }
+            if (e is of UI.ItemsControl) {
+                // (ListBox, ListView: the rows - text, cells of the columns or the template; a click selects, a double click activates, a click on a title
+                // of the columns sorts)
+                UI.ItemsControl ic = e
+                var html = ""
+                var head = Http.PageView.Head(ic)
+                var listClass = "f-list"
+                if (head != "") {
+                    html = "<div class=\"f-head\">" + head + "</div>"
+                    listClass = "f-list f-cols"
+                }
+                var attrs = this.Attrs(e, listClass)
+                var rows = ic.Rows()
+                for (var i = 0; i < rows.Count; i++) { html = html + Http.PageView.Rows("f-row", ic.SelectedIndex, i, this.Row(ic, i)) }
+                return "<div data-k=\"list\" tabindex=\"0\"" + attrs + ">" + html + "</div>"
+            }
+            if (e is of UI.Image) {
+                UI.Image im = e
+                var attrs = this.Attrs(e, "f-image")
+                return "<img" + attrs + " alt=\"\" src=\"" + Http.PageView.ImageOf(im, this.inRow ? undefined : this.Of(e)) + "\">"
+            }
+            if (e is of UI.Run) {
+                UI.Run r = e
+                return "<span" + this.Attrs(e, "f-run") + ">" + Http.PageCss.Escape(r.Text) + "</span>"
+            }
+            if (e is of UI.LineBreak) { return "<br" + this.Attrs(e, "f-br") + ">" }
+            if (e is of UI.Label) {
+                UI.Label l = e
+                return "<div" + this.Attrs(e, "f-label") + ">" + Http.PageCss.Escape(l.Text) + "</div>"
+            }
+            if (e is of UI.Button) {
+                UI.Button b = e
+                var cls = "f-button"
+                if (e is of UI.FluentButton) { UI.FluentButton fb = e; if (fb.Accent) { cls = "f-button f-accent" } }
+                var text = Http.PageCss.Escape(b.Text)
+                var symbol = ""
+                if (b.Image != undefined) { symbol = "<img class=\"f-icon2\" alt=\"\" style=\"width:" + b.IconSize + "px;height:" + b.IconSize + "px\" src=\"" + Http.PageView.Picture(b.Image) + "\">" }
+                else if (b.Icon != undefined) { symbol = this.IconHtml(b.Icon, b.IconSize) }
+                if (symbol != "") { text = symbol + "<span class=\"f-btext\">" + text + "</span>" }
+                if (b.WordWrap) { cls = cls + " f-wraps" }
+                return "<button data-k=\"click\"" + this.Attrs(e, cls) + dis + ">" + text + "</button>"
+            }
+            if (e is of UI.CheckBox) {
+                UI.CheckBox cb = e
+                var flags = ""
+                if (cb.IsChecked) { flags = " checked" }
+                return "<label data-kind=\"check\"" + this.Attrs(e, "f-check") + "><input type=\"checkbox\" data-k=\"check\"" + flags + dis + "> <span>" + Http.PageCss.Escape(cb.Text) + "</span></label>"
+            }
+            if (e is of UI.TextBox) {
+                UI.TextBox tb = e
+                var more = dis
+                if (tb.ReadOnly) { more = more + " readonly" }
+                if (tb.Hint != "") { more = more + " placeholder=\"" + Http.PageCss.Escape(tb.Hint) + "\"" }
+                if (tb.MaxLength > 0) { more = more + " maxlength=\"" + tb.MaxLength + "\"" }
+                if (e is of UI.AutoSuggestBox) { more = more + " autocomplete=\"off\"" }
+                return "<input type=\"" + (tb.PasswordChar != "" ? "password" : "text") + "\" data-k=\"input\"" + this.Attrs(e, "f-text") + " value=\"" + Http.PageCss.Escape(tb.Text) + "\"" + more + ">"
+            }
+            if (e is of UI.TextArea) {
+                UI.TextArea ta = e
+                var more = dis
+                if (ta.ReadOnly) { more = more + " readonly" }
+                if (ta.MaxLength > 0) { more = more + " maxlength=\"" + ta.MaxLength + "\"" }
+                if (!ta.WordWrap) { more = more + " wrap=\"off\"" }
+                if (!ta.AcceptsReturn) { more = more + " data-one=\"1\"" }
+                // (a line break right after the tag is not part of the text for the browser: one is put there)
+                return "<textarea data-k=\"input\"" + this.Attrs(e, "f-text f-area") + more + ">\n" + Http.PageCss.Escape(ta.Text) + "</textarea>"
+            }
+            if (e is of UI.ComboBox) { return "<select data-k=\"choose\"" + this.Attrs(e, "f-combo") + dis + ">" + Http.PageView.ComboOptions(e, true) + "</select>" }
+            if (e is of UI.RadioButtons) {
+                var attrs = this.Attrs(e, "f-radio")
+                return "<div data-kind=\"radio\" role=\"radiogroup\"" + attrs + ">" + Http.PageView.RadioOptions(e, "r" + this.Of(e).Id, true) + "</div>"
+            }
+            if (e is of UI.Slider) {
+                UI.Slider sl = e
+                var show = sl.ShowValue ? "<span class=\"f-val\">" + Http.PageCss.Escape(sl.ValueText(sl.Value)) + "</span>" : ""
+                return "<div data-kind=\"slider\"" + this.Attrs(e, "f-slider") + "><input type=\"range\" data-k=\"slide\" min=\"" + sl.Minimum + "\" max=\"" + sl.Maximum + "\" step=\"" + (sl.Step > 0.0 ? "" + sl.Step : "any") + "\" value=\"" + sl.Value + "\"" + dis + ">" + show + "</div>"
+            }
+            if (e is of UI.Stepper) {
+                UI.Stepper st = e
+                return "<div data-k=\"stepper\" tabindex=\"0\"" + this.Attrs(e, "f-stepper") + "><button tabindex=\"-1\" data-d=\"-1\"" + (st.CanStep(-1) && e.Enabled ? "" : " disabled") + ">&#9664;&#65038;</button><span>" + Http.PageCss.Escape(st.Text) + "</span><button tabindex=\"-1\" data-d=\"1\"" + (st.CanStep(1) && e.Enabled ? "" : " disabled") + ">&#9654;&#65038;</button></div>"
+            }
+            if (e is of UI.ProgressBar) {
+                UI.ProgressBar pb = e
+                return "<div data-kind=\"progress\" role=\"progressbar\"" + this.Attrs(e, "f-progress" + (pb.IsIndeterminate ? " f-busy" : "")) + "><i style=\"width:" + (pb.IsIndeterminate ? "" + pb.IndeterminateWidth : Http.PageView.Percent(pb)) + "%\"></i><span>" + (pb.ShowText && !pb.IsIndeterminate ? Http.PageCss.Escape(pb.PercentText()) : "") + "</span></div>"
+            }
+            if (e is of UI.Separator) { return "<div role=\"separator\"" + this.Attrs(e, "f-line") + "></div>" }
+            if (e is of UI.TabControl) {
+                UI.TabControl tc = e
+                var attrs = this.Attrs(e, "f-tabs" + (tc.ShowBorder ? " f-framed" : ""))
+                var tab = tc.SelectedTab
+                var page = ""
+                if (tab != undefined && tab.Content != undefined) { page = this.Render(tab.Content) }
+                return "<div data-k=\"tabs\" tabindex=\"0\"" + attrs + "><div class=\"f-tabrow\" role=\"tablist\">" + Http.PageView.TabRow(tc) + "</div><div class=\"f-tabpage\">" + page + "</div></div>"
+            }
+            if (e is of UI.SplitPanel) {
+                UI.SplitPanel sp = e
+                var attrs = this.Attrs(e, "f-split")
+                var side = sp.Horizontal ? "width" : "height"
+                var first = side + ":" + sp.Position + "px"
+                if (sp.Position < 0) {
+                    defined int tenth = Math.Round(UI.M.Clamp(Math.Round(sp.Ratio * 1000.0)!int, 0, 1000))!int
+                    first = side + ":calc((100% - " + sp.SplitterSize + "px) * " + tenth + " / 1000)"
+                }
+                first = first + ";min-" + side + ":" + sp.MinFirst + "px"
+                var a = ""
+                if (sp.First != undefined) { a = this.Render(sp.First) }
+                var b = ""
+                if (sp.Second != undefined) { b = this.Render(sp.Second) }
+                return "<div data-k=\"split\"" + attrs + "><div class=\"f-part\" style=\"flex:0 1 auto;" + first + "\">" + a + "</div><div class=\"f-splitter\" style=\"" + side + ":" + sp.SplitterSize + "px\"></div><div class=\"f-part\" style=\"flex:1 1 0;min-" + side + ":" + sp.MinSecond + "px\">" + b + "</div></div>"
+            }
+            if (e is of UI.ScrollViewer) { return "<div" + this.Attrs(e, "f-scroll") + ">" + this.Children(e) + "</div>" }
+            if (e is of UI.Border) { return "<div" + this.Attrs(e, "f-border") + ">" + this.Children(e) + "</div>" }
+            if (e is of UI.FlowPanel) { return "<div" + this.Attrs(e, "f-flow") + ">" + this.Children(e) + "</div>" }
+            if (e is of UI.Panel) { return this.PanelHtml(e) }
+            // (painted by the UI library: its picture, the pointer and the keys go to it)
+            var painted = this.Attrs(e, "f-paint")
+            var picture = this.inRow ? this.Paint(e, new Http.PageSlot(e, -1)) : this.Of(e).Picture
+            return "<img" + (e is of UI.Shape || e is of UI.DialogSymbol ? "" : " data-k=\"paint\"") + (e.Focusable() ? " tabindex=\"0\"" : "") + " draggable=\"false\" data-type=\"" + Http.PageCss.Escape(Type.Of(e).Name) + "\"" + painted + " alt=\"\" src=\"" + picture + "\">"
+        }
+
+        // (the frame and the background of a Panel; a panel of the UI library is transparent unless it says Filled)
+        static string PanelClass(UI.Panel p, string cls) { return cls + (p.Filled ? " f-filled" : "") + (p.ShowBorder ? " f-framed" : "") }
+
+        string PanelHtml(UI.Panel p) {
+            if (p is of UI.StackPanel) {
+                var cls = "f-stack"
+                if (p is of UI.ToolBar) { cls = "f-stack f-toolbar" }
+                return "<div" + this.Attrs(p, Http.PageView.PanelClass(p, cls)) + ">" + this.Children(p) + "</div>"
+            }
+            if (p is of UI.WrapPanel) { return "<div" + this.Attrs(p, Http.PageView.PanelClass(p, "f-wrap")) + ">" + this.Children(p) + "</div>" }
+            if (p is of UI.Grid) {
+                var attrs = this.Attrs(p, Http.PageView.PanelClass(p, "f-grid"))
+                var cells = ""
+                for (var i = 0; i < p.Children.Count; i++) {
+                    UI.Element c = p.Children[i]
+                    cells = cells + "<div class=\"f-in\" style=\"grid-row:" + (c.GridRow + 1) + " / span " + c.GridRowSpan + ";grid-column:" + (c.GridColumn + 1) + " / span " + c.GridColumnSpan + Http.PageView.Z(c) + "\">" + this.Render(c) + "</div>"
+                }
+                return "<div" + attrs + ">" + cells + "</div>"
+            }
+            if (p is of UI.DockPanel) { return "<div" + this.Attrs(p, Http.PageView.PanelClass(p, p is of UI.LayerPanel ? "f-dock f-layer" : "f-dock")) + ">" + this.Dock(p!UI.DockPanel, 0) + "</div>" }
+            // (Panel, Canvas: the children at their places)
+            var attrs = this.Attrs(p, Http.PageView.PanelClass(p, "f-panel"))
+            var kids = ""
+            for (var i = 0; i < p.Children.Count; i++) {
+                UI.Element c = p.Children[i]
+                kids = kids + "<div class=\"f-at\" style=\"" + this.PlaceOf(p, c) + Http.PageView.Z(c) + "\">" + this.Render(c) + "</div>"
+            }
+            return "<div" + attrs + ">" + kids + "</div>"
+        }
+
+        static string Z(UI.Element c) { return c.ZIndex != 0 ? ";z-index:" + c.ZIndex : "" }
+
+        string Children(UI.Element e) {
+            var kids = Http.PageView.Kids(e)
+            var t = ""
+            for (var i = 0; i < kids.Count; i++) { t = t + this.Render(kids[i]) }
+            return t
+        }
+
+        // A DockPanel as nested flex boxes: each child takes its side of what the ones before it left, the last one fills the rest (LastChildFill).
+        string Dock(UI.DockPanel dp, defined int index) {
+            if (index >= dp.Children.Count) { return "" }
+            UI.Element c = dp.Children[index]
+            var html = this.Render(c)
+            if (index == dp.Children.Count - 1 && dp.LastChildFill) { return "<div class=\"f-in\" style=\"flex:1\">" + html + "</div>" }
+            var side = "<div class=\"f-in\" style=\"flex:none\">" + html + "</div>"
+            var rest = "<div class=\"f-rest\">" + this.Dock(dp, index + 1) + "</div>"
+            if (c.Dock == UI.Dock.Left) { return "<div class=\"f-side\" style=\"flex-direction:row\">" + side + rest + "</div>" }
+            if (c.Dock == UI.Dock.Right) { return "<div class=\"f-side\" style=\"flex-direction:row\">" + rest + side + "</div>" }
+            if (c.Dock == UI.Dock.Bottom) { return "<div class=\"f-side\" style=\"flex-direction:column\">" + rest + side + "</div>" }
+            return "<div class=\"f-side\" style=\"flex-direction:column\">" + side + rest + "</div>"
+        }
+    }
+}

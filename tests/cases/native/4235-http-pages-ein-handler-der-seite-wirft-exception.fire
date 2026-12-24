@@ -48,7 +48,7 @@ fire taking port {
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)
     var ws2 = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit2, 5000, h)
     var ws3 = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit3, 5000, h)
-    var out = "script knows 4500 " + (html.IndexOf("ev.code!=4500") > 0) + "\n"
+    var out = "script knows 4500 " + (c.Get("http://127.0.0.1:" + port + "/_fire/fire.js").Text().IndexOf("ev.code == 4500") > 0) + "\n"
     ws.Send("{\"e\": 3, \"k\": \"click\"}")
     out = out + "ok " + ws.ReceiveText(5000) + "\n"
     ws.Send("{\"e\": 4, \"k\": \"click\"}")

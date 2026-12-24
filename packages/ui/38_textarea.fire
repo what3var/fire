@@ -142,7 +142,7 @@ namespace UI {
             return was
         }
 
-        undefined Changed() {
+        public undefined Changed() {
             this.ts.Changed = true
             var callback = Handler.Live(this.OnChange)
             if (callback != undefined) { callback() }

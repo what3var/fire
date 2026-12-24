@@ -1,0 +1,767 @@
+#import "http"
+#import "ui"
+#import "reflection"
+#import "json"
+
+// What a page is on the server while a browser shows it (docs/networking/http.md, "Pages"): its elements, the events of the browser for them, the
+// differences that go back - and `Http.Browser`, the browser as the code of the page sees it.
+namespace Http {
+    // Light or dark: by the setting of the browser (Auto), or always the one.
+    enum PageLook { Auto, Light, Dark }
+
+    // What the pointer did on an element with a handler of Http.Browser.OnPointer.
+    enum PointerKind { Enter, Leave, Down, Up, Move, Wheel }
+
+    class PointerEvent {
+        public Http.PointerKind Kind
+        // where, in pixels from the upper left corner of the element
+        public defined int X
+        public defined int Y
+        // the button of Down and Up (1 left, 2 middle, 3 right; else 0), what is held (UI.Keyboard.Shift(mod), ...), how far the wheel went (steps; up is positive)
+        public defined int Button
+        public UI.KeyMods Modifiers
+        public defined int Delta
+        construct(Http.PointerKind kind, defined int x, defined int y, defined int button, UI.KeyMods modifiers, defined int delta) {
+            this.Kind = kind
+            this.X = x
+            this.Y = y
+            this.Button = button
+            this.Modifiers = modifiers
+            this.Delta = delta
+        }
+    }
+
+    // (a handler of OnPointer and its element)
+    class PagePointer {
+        public any Element
+        public any Handler
+        construct(any element, any handler) {
+            this.Element = element
+            this.Handler = take handler
+        }
+    }
+
+    // A page that wants to know its request: `Opened` runs once after the page was made, before its first HTML (the route, the query, the title).
+    interface IPage {
+        undefined Opened(Http.Browser browser)
+    }
+
+    // The browser of a page, for the code of the page (a field `Http.Browser browser` of the page class is set when the page is made). The calls go out with
+    // the next answer of the circuit (at the latest after a tenth of a second) - they do not wait: `Call` gets its result later, in its callback (on the
+    // thread of the page, like an event).
+    class Browser {
+        Http.PageState state
+
+        construct(Http.PageState state) { this.state = state }
+
+        // ---- the request and the address ----
+
+        // The path of the page as it was asked for ("/user/7"), a part of it by the name in [Page "/user/{id}"], a parameter of its query ("?tab=2").
+        public string Path { get { return this.state.Start.Path } }
+        public string Route(string name, string fallback = "") { return this.state.Start.Value(name, fallback) }
+        public string Query(string name, string fallback = "") { return this.state.Start.Query(name, fallback) }
+
+        // The title of the page (of its tab in the browser).
+        public string Title {
+            get { return this.state.Title }
+            set { this.state.Title = value }
+        }
+
+        // Goes to another page: a path of this server ("/user/7", "?tab=2", "#top") or an http(s) address. This page ends.
+        public undefined Navigate(string url) {
+            var u = url.ToLower()
+            var local = (u.StartsWith("/") && !u.StartsWith("//") && !u.StartsWith("/\\")) || u.StartsWith("?") || u.StartsWith("#")
+            if (!local && !u.StartsWith("http://") && !u.StartsWith("https://")) { throw new ArgumentException("'" + url + "' is no address to go to (a path like \"/start\", or http://, https://).") }
+            this.state.Go = url
+        }
+
+        // ---- the look and the elements ----
+
+        // The UI root of the page: `Root.Dark` and `Root.Accent` choose its look (a page that sets Dark no longer follows the browser), `Root.Resources` its styles.
+        public UI.Root Root { get { return this.state.Root } }
+
+        // Gives the element the focus - in the UI root of the page (its keys go to it) and in the browser.
+        public undefined Focus(UI.Element element) { this.state.RootOf(element).SetFocus(element) }
+
+        // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
+        // returns true when it took the key.
+        public undefined OnKey(any lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.OnKeyPreview = take handler }
+
+        // The pointer on an element: `handler(Http.PointerEvent)` hears of enter, leave, down, up, move (at most about 30 a second) and wheel. Only elements
+        // with a handler send these events; a later handler of the same element replaces the one before.
+        public undefined OnPointer(UI.Element element, any lambda<Http.PointerEvent> handler) {
+            var list = this.state.View.Pointers
+            for (var i = 0; i < list.Count; i++) { if (list[i].Element == element) { list.RemoveAt(i); break } }
+            list.Add(new Http.PagePointer(element, take handler))
+        }
+
+        // The canvas goes to the browser as its drawing calls, replayed on a canvas of the browser (rectangles, ellipses, lines, paths, rounded
+        // rectangles, text in the browser's fonts) instead of a PNG of each frame: less to send for a big canvas or one that changes often. A frame with a
+        // call the browser cannot replay (an image, a blur, a material) goes as a PNG.
+        public undefined Vector(UI.DrawingCanvas canvas) { this.state.Vectors.Add(canvas) }
+
+        // ---- dialogs ----
+
+        // Shows the dialog over the page and waits until it is finished (its buttons, Escape, the cross); its answer. Meanwhile the events of the dialog
+        // run and the page goes on showing what changes; its own elements take no events. (A dialog's RunModal would open a window on the server.)
+        public UI.MessageResult ShowDialog(UI.DialogWindow dialog) { return this.state.RunDialog(dialog) }
+
+        // A message with buttons over the page (like UI.Root.ShowMessage); the answer.
+        public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) {
+            var dialog = UI.MessageBox.Build(text, caption, buttons, icon)
+            return this.state.RunDialog(dialog)
+        }
+
+        // ---- JS ----
+
+        // Calls the function `name` of the page's window (`window[name](...args)`; a Promise is waited for) with the arguments (a JSON value each); `callback`
+        // gets the result (JSON: numbers, texts, bool, arrays, JsonObjects; undefined when the function threw).
+        public any Call(string name, any args = undefined, any callback = undefined, any limit = 10s) {
+            if (args == undefined) { args = new any[0] }
+            var number = this.state.Callbacks.Count
+            var call = "{\"id\": " + number + ", \"fn\": " + Json.Serialize(name) + ", \"args\": " + Json.Serialize(args) + "}"
+            if (callback != undefined) {
+                this.state.Callbacks.Add(take callback)   // (the list keeps the lambda: it lives until its answer comes)
+                this.state.Outbox.Add(call)
+                return undefined
+            }
+            // (waiting: the call goes out on the page's channel at once, the answer comes back through the directory - the circuit itself is busy
+            // meanwhile)
+            this.state.Callbacks.Add(undefined)
+            var done = new Completion()
+            var d = this.state.Directory
+            d.Expect(this.state.Id + "/" + number, done.Share())   // (the answer may reach the directory first: it waits there for this)
+            if (this.state.Link == undefined) { this.state.Outbox.Add(call) }   // (not connected: with the first answer)
+            else { this.state.Link.Send("{\"patches\": [], \"js\": [" + call + "]}") }
+            return done.Wait(limit)
+        }
+
+        // Runs JS code in the page (no result).
+        public undefined Run(string code) {
+            this.state.Outbox.Add("{\"id\": -1, \"code\": " + Json.Serialize(code) + "}")
+        }
+    }
+
+    // What a page is in its circuit: the UI root, the page, its elements and what the browser has of them (the circuit owns one: a method of an actor
+    // that calls another method of the same actor would only post a message, so the work is done here).
+    class PageState {
+        public string Id
+        public string Session
+        public Http.PageStart Start
+        Framebuffer framebuffer
+        Window window
+        public UI.Root Root
+        any page
+        // the HTML of the page and what the browser has of it
+        public Http.PageView View
+        // what goes to the browser with the next answer (JS calls) and the callbacks of the calls by their number
+        public List<string> Outbox
+        public List<any> Callbacks        // the lambdas (undefined: a call that is waited for, or answered)
+        Http.Browser browser
+        public Http.PageDirectory Directory
+        // the circuit this is the state of (while a dialog waits, its messages are served)
+        public Http.PageCircuit Circuit
+        // the channel to the page's WebSocket (from the socket when the browser connects): the events come in, the answers and pushes go out. undefined
+        // before the browser connected and while the connection is lost
+        public ChannelEnd<string, string> Link
+        // the connection it is (the directory counts them), and since when it is lost (ticks; 0: it is not)
+        public defined int Generation = 0
+        public defined int LostAt = 0
+        // the element with the focus as the browser has it (its number; -1 none)
+        defined int seenFocus = -1
+        // the context menu to show with the next answer (JSON: the element, the place, the rows) and the element whose menu is open
+        string contextMenu = undefined
+        defined int menuOwner = -1
+        // the canvases that go as their drawing calls (browser.Vector)
+        public List<UI.DrawingCanvas> Vectors = new List<UI.DrawingCanvas>()
+        // the dialogs over the page (the last one on top), and what the browser has of them and of the floating elements (their HTML is sent when one comes or goes)
+        List<UI.DialogWindow> dialogs = new List<UI.DialogWindow>()
+        string seenDialogs = ""
+        string seenPopups = ""
+        // the title and where to go (Browser.Title, Browser.Navigate) and the look as the browser has them
+        public string Title = ""
+        string seenTitle = ""
+        public string Go = undefined
+        bool follow = true
+        bool dark = false
+        string seenLook = ""
+        // the size of the browser's window: the layout of the UI library uses it
+        defined int width = 1280
+        defined int height = 800
+        // the pressed element inside a painted one, and the one under the pointer there
+        any pressed = undefined
+        any hovered = undefined
+
+        construct(Http.PageStart start) {
+            this.Id = start.Id
+            this.Session = start.Session
+            this.Start = start
+            this.Title = start.Title
+            this.seenTitle = start.Title
+            this.framebuffer = new Framebuffer(1280, 800)
+            this.window = new Window(this.framebuffer, "page")
+            this.Root = new UI.Root(this.framebuffer, this.window, false)
+            // (the look of the page is that of the browser, not that of the machine the server runs on)
+            this.dark = start.Look == Http.PageLook.Dark
+            this.follow = start.Look == Http.PageLook.Auto
+            this.Root.Accent = 0x0078D7
+            this.Root.Dark = this.dark
+            this.Root.OnInvalidate = func (any source, string what) on this => { this.View?.Touched(source) }
+            this.Root.OnDialog = func (UI.DialogWindow dialog) on this => { return this.RunDialog(dialog) }
+            this.Outbox = new List<string>()
+            this.Callbacks = new List<any>()
+            this.View = new Http.PageView(this.Root)
+            this.browser = new Http.Browser(this)
+            Type t = Type.Named(start.TypeName)
+            this.page = t.New(new any[0])
+            UI.Element view = this.page.View!UI.Element
+            this.Root.Content.Add(view)
+            // (a page with a field `Http.Browser browser` gets the browser: browser.Call(...), browser.Run(...))
+            if (Type.Of(this.page).Has("browser")) { Reflect.Set(this.page, "browser", this.browser) }
+            // (the canvases of fields with [Vector]: as their drawing calls from the first frame on - browser.Vector does it later)
+            List<Member> fields = Type.Of(this.page).Fields()
+            for (var i = 0; i < fields.Count; i++) {
+                Member m = fields[i]
+                if (m.IsStatic || !m.HasAttribute("Vector")) { continue }
+                any canvas = Reflect.Get(this.page, m.Name)
+                if (canvas is of UI.DrawingCanvas) { this.Vectors.Add(canvas) }
+            }
+            if (this.page is of Http.IPage) {
+                Http.IPage opened = this.page
+                opened.Opened(this.browser)
+            }
+        }
+
+        // ---- the walk over what is shown ----
+
+        // (the layout of the UI library - the sizes of the panels with places and of what it paints - and the painting of the canvases)
+        undefined Layout() {
+            var content = this.Root.Content
+            content.Measure(this.Root, this.width, this.height)
+            content.Arrange(this.Root, 0, 0, this.width, this.height)
+            // (a canvas of browser.Vector records what its next painting draws: a new list for a frame that will be painted)
+            for (var i = 0; i < this.Vectors.Count; i++) {
+                UI.DrawingCanvas dc = this.Vectors[i]
+                if (dc.ActualWidth <= 0 || dc.ActualHeight <= 0) { continue }
+                dc.Ensure(dc.ActualWidth, dc.ActualHeight)
+                if (dc.Renderer == undefined) { continue }
+                if (dc.Renderer.Recording == undefined) { dc.Dirty = true }
+                if (dc.Dirty || dc.Continuous) { dc.Renderer.Recording = new List<string>() }
+            }
+            content.Poll(this.Root)
+            Http.PageView.BuildRows(content, this.Root)
+            Http.PageState.Floating(this.Root)
+            for (var i = 0; i < this.dialogs.Count; i++) {
+                UI.DialogWindow d = this.dialogs[i]
+                var root = d.Root
+                root.Content.Measure(root, root.Width, root.Height)
+                root.Content.Arrange(root, 0, 0, root.Width, root.Height)
+                root.Content.Poll(root)
+                Http.PageView.BuildRows(root.Content, root)
+                Http.PageState.Floating(root)
+            }
+        }
+
+        static undefined Floating(UI.Root root) {
+            for (var i = 0; i < root.Popups.Count; i++) {
+                UI.Element p = root.Popups[i]
+                p.Measure(root, -1, -1)
+                p.Arrange(root, p.Left, p.Top, p.Dw, p.Dh)
+                p.Poll(root)
+                Http.PageView.BuildRows(p, root)
+            }
+        }
+
+        // The root an element belongs to: that of the page, or of the dialog it is in.
+        public UI.Root RootOf(UI.Element e) {
+            if (e != undefined && e.Host != undefined) { return e.Host }
+            return this.Top()
+        }
+        UI.Root Top() {
+            if (this.dialogs.Count == 0) { return this.Root }
+            return this.dialogs[this.dialogs.Count - 1].Root
+        }
+
+        // The HTML of the page (its view), of the dialogs over it and of the floating elements: the first one, and all of it for a browser that comes back.
+        public string Html() {
+            this.Layout()
+            this.View.Begin()
+            this.View.Layer(0)
+            UI.Element view = this.page.View!UI.Element
+            this.View.Number(view)
+            var html = this.View.Render(view)
+            this.seenFocus = -1   // (the browser has lost its focus)
+            return html
+        }
+
+        // (the look for the document or an answer - the style of the CSS variables)
+        public string LookCss() {
+            var css = Http.PageCss.Theme(this.Root, this.follow)
+            this.seenLook = this.LookKey()
+            return css
+        }
+        string LookKey() {
+            if (this.follow) { return "auto " + this.Root.Accent }
+            return "" + this.Root.Dark + " " + this.Root.Accent + Http.PageCss.Variables(this.Root.Theme)
+        }
+
+        // Everything anew (the browser connected again): the answer with the whole page.
+        public string All() {
+            var html = this.Html()
+            this.seenDialogs = ""
+            this.seenPopups = ""
+            var more = this.Over()
+            this.View.End()
+            return "{\"html\": " + Json.Serialize(html) + ", \"look\": " + Json.Serialize(this.LookCss()) + more + this.Rest() + "}"
+        }
+
+        // ---- events ----
+
+        // (what comes from the browser is only trusted as far as its kind fits: a number, else -1; a text, else "")
+        static defined int Num(JsonObject o, string name) {
+            any v = o.Get(name)
+            if (v is of int) { return v }
+            if (v is of float && v > -1000000000.0 && v < 1000000000.0) { return Math.Round(v)!int }
+            return -1
+        }
+        static string Str(JsonObject o, string name) {
+            any v = o.Get(name)
+            if (v is of string) { return v }
+            return ""
+        }
+
+        // An event of the browser ({"e": id, "k": "click" | "check" | "input" ..., "v": value}); the answer: {"patches": [...]} with what changed.
+        public string OnEvent(string json) {
+            any ev = undefined
+            try { ev = Json.Parse(json) } catch (e) { ev = undefined }
+            if (ev is of JsonObject) { this.Do(ev) }
+            return this.Changes()
+        }
+
+        undefined Do(JsonObject o) {
+            string kind = Http.PageState.Str(o, "k")
+            any number = o.Get("e")
+            if (kind == "js") {
+                // (the answer of a browser.Call: its callback gets the result)
+                int call = Http.PageState.Num(o, "id")
+                if (call >= 0 && call < this.Callbacks.Count) {
+                    // (the list owns the lambda - Call took it -, and a list destroys what it owns when the place is overwritten: called first, then dropped)
+                    any callback = this.Callbacks[call]
+                    if (callback != undefined) {
+                        if (Handler.Alive(callback)) { callback(o.Get("v")) }   // (its `on` target destroyed: skipped, and dropped all the same)
+                        this.Callbacks[call] = undefined
+                    }
+                }
+                return
+            }
+            if (kind == "look") {
+                // (the browser: light or dark, the size of its window)
+                defined int w = Http.PageState.Num(o, "w")
+                defined int h = Http.PageState.Num(o, "h")
+                if (w >= 100 && w <= 10000 && h >= 100 && h <= 10000) { this.width = w; this.height = h }
+                if (this.follow && this.Root.Dark == this.dark) {
+                    this.dark = o.Get("dark") == true
+                    this.Root.Dark = this.dark
+                }
+                return
+            }
+            var s = this.View.Reachable(number, this.dialogs.Count)
+            if (kind == "focus") {
+                // (the browser moved the focus: the UI root follows)
+                var top = this.Top()
+                if (s != undefined) {
+                    if (top.FocusedElement == undefined || !top.Holds(top.FocusedElement, s.Element)) { top.SetFocus(s.Element) }
+                    this.seenFocus = s.Id
+                } else {
+                    top.SetFocus(undefined)
+                    this.seenFocus = -1
+                }
+                return
+            }
+            if (kind == "key" || kind == "text") {
+                // (a key: to the element with the focus - through the keys of the page, browser.OnKey - like on the desktop)
+                var top = this.Top()
+                if (s != undefined && (top.FocusedElement == undefined || !top.Holds(top.FocusedElement, s.Element))) {
+                    top.SetFocus(s.Element)
+                    this.seenFocus = s.Id
+                }
+                if (kind == "text") {
+                    var text = Http.PageState.Str(o, "v")
+                    if (s != undefined && text.Length <= 16) { top.TextInput(text) }
+                    return
+                }
+                int key = Http.PageState.Num(o, "key")
+                int mod = UI.M.Max(0, Http.PageState.Num(o, "mod"))
+                if (key > 0) { top.KeyDown(key!UI.Keys, mod!UI.KeyMods) }
+                return
+            }
+            if (kind == "outside") {
+                // (a click beside the floating elements, or Escape: they close)
+                this.Top().CloseAllPopups()
+                return
+            }
+            if (kind == "dclose") {
+                if (this.dialogs.Count > 0 && Http.PageState.Num(o, "v") == this.dialogs.Count) {
+                    UI.DialogWindow d = this.dialogs[this.dialogs.Count - 1]
+                    d.Finish(d.CancelAnswer)
+                }
+                return
+            }
+            if (s == undefined) { return }   // (unknown, hidden, disabled, under a dialog: nothing happens)
+            this.On(s, s.Element, kind, o)
+        }
+
+        // An event for an element that can be reached.
+        undefined On(Http.PageSlot s, UI.Element e, string kind, JsonObject o) {
+            defined int v = Http.PageState.Num(o, "v")
+            var root = this.RootOf(e)
+            if (kind == "hover") { e.Hover = o.Get("v") == true }
+            else if (kind == "press") { e.Pressed = o.Get("v") == true }
+            else if (kind == "ptr") { this.Pointer(e, o) }
+            else if (kind == "ctx") {
+                // (a right click: the menu of the element - the browser shows it where the pointer is)
+                if (e.ContextMenu == undefined) { return }
+                this.menuOwner = s.Id
+                this.contextMenu = "{\"e\": " + s.Id + ", \"x\": " + Http.PageState.Num(o, "x") + ", \"y\": " + Http.PageState.Num(o, "y") + ", \"html\": " + Json.Serialize(Http.PageView.MenuRows(e.ContextMenu, "c")) + "}"
+            } else if (kind == "cmenu") {
+                if (e.ContextMenu == undefined || s.Id != this.menuOwner) { return }
+                this.menuOwner = -1
+                this.Choose(e.ContextMenu, Http.PageState.Str(o, "v"), undefined)
+            } else if (kind == "click" && e is of UI.Button) {
+                UI.Button b = e
+                b.Click()
+            } else if (kind == "check" && e is of UI.CheckBox) {
+                UI.CheckBox cb = e
+                bool wanted = o.Get("v") == true
+                if (cb.IsChecked != wanted) { cb.Toggle() }
+            } else if (kind == "flip" && e is of UI.CheckBox) {
+                UI.CheckBox cf = e
+                cf.Toggle()
+            } else if (kind == "input" && e is of UI.TextBox) {
+                UI.TextBox tb = e
+                string text = Http.PageState.Str(o, "v").Replace("\r", "").Replace("\n", " ")
+                if (tb.MaxLength > 0 && text.Length > tb.MaxLength) { text = text.Substring(0, tb.MaxLength) }
+                s.Sent = UI.M.Max(0, Http.PageState.Num(o, "q"))
+                if (!tb.ReadOnly && tb.Text != text) {
+                    tb.Text = text
+                    tb.Changed()
+                }
+            } else if (kind == "input" && e is of UI.TextArea) {
+                UI.TextArea ta = e
+                string text = Http.PageState.Str(o, "v").Replace("\r", "")
+                if (!ta.AcceptsReturn) { text = text.Replace("\n", " ") }
+                if (ta.MaxLength > 0 && text.Length > ta.MaxLength) { text = text.Substring(0, ta.MaxLength) }
+                s.Sent = UI.M.Max(0, Http.PageState.Num(o, "q"))
+                if (!ta.ReadOnly && ta.Text != text) {
+                    ta.Text = text
+                    ta.Changed()
+                }
+            } else if (kind == "choose" && e is of UI.ComboBox) {
+                UI.ComboBox co = e
+                if (v >= 0 && v < co.Count) { co.Select(v) }
+            } else if (kind == "choose" && e is of UI.RadioButtons) {
+                UI.RadioButtons rb = e
+                if (v >= 0 && v < rb.Items.Count) { rb.Select(v) }
+            } else if (kind == "slide" && e is of UI.Slider) {
+                UI.Slider sl = e
+                any to = o.Get("v")
+                if (to is of int || to is of float) {
+                    defined float at = to * 1.0
+                    if (at < sl.Minimum) { at = sl.Minimum }
+                    if (at > sl.Maximum) { at = sl.Maximum }
+                    sl.SetValue(at)
+                }
+            } else if (kind == "step" && e is of UI.Stepper) {
+                UI.Stepper st = e
+                st.StepBy(v > 0 ? 1 : -1)
+            } else if (e is of UI.TabControl) {
+                UI.TabControl tc = e
+                if (v < 0 || v >= tc.Tabs.Count) { return }
+                if (kind == "tab") { tc.Select(v) }
+                else if (kind == "tabclose") { if (tc.Tabs[v].CanClose && !tc.Tabs[v].IsPinned) { tc.Close(v) } }
+                else if (kind == "tabpin" && tc.AllowPin) { tc.SetPinned(tc.Tabs[v], !tc.Tabs[v].IsPinned) }
+            } else if (kind == "split" && e is of UI.SplitPanel) {
+                UI.SplitPanel sp = e
+                defined int room = Http.PageState.Num(o, "of") - sp.SplitterSize
+                if (room <= 0 || room > 20000) { return }
+                defined int at = UI.M.Max(UI.M.Max(0, sp.MinFirst), UI.M.Min(v, room - UI.M.Max(0, sp.MinSecond)))
+                if (sp.KeepRatio) {
+                    sp.Position = -1
+                    sp.Ratio = UI.M.Min(at, room) * 1.0 / room
+                } else { sp.Position = UI.M.Min(at, room) }
+                var moved = Handler.Live(sp.OnSplitterMoved)
+                if (moved != undefined) { moved() }
+            } else if (e is of UI.DataGrid) { this.OnGrid(s, e, kind, v, o) }
+            else if ((kind == "select" || kind == "activate") && e is of UI.ItemsControl) {
+                UI.ItemsControl ic = e
+                ic.Select(v)
+                if (kind == "activate") {
+                    ic.Activated = true
+                    var act = Handler.Live(ic.OnActivate)
+                    if (act != undefined) { act() }
+                }
+            } else if ((kind == "select" || kind == "toggle" || kind == "activate") && e is of UI.TreeView) {
+                UI.TreeView tv = e
+                tv.Flatten()
+                if (v < 0 || v >= tv.VisibleNodes.Count) { return }
+                UI.TreeNode node = tv.VisibleNodes[v]
+                if (kind != "select" && node.HasChildren()) { node.Expanded = !node.Expanded }
+                if (kind != "toggle") { tv.SelectNode(node) }
+                if (kind == "activate") { tv.Activate() }
+            } else if (kind == "sort" && e is of UI.ListView) {
+                UI.ListView lv = e
+                if (v >= 0 && v < lv.Columns.Count) {
+                    UI.GridColumn gc = lv.Columns[v]
+                    lv.SortBy(gc.Member)
+                }
+            } else if (kind == "menu" && e is of UI.MenuBar) {
+                UI.MenuBar mb = e
+                this.Choose(mb.Menus, "m/" + Http.PageState.Str(o, "v"), undefined)
+            } else if (kind == "menu" && e is of UI.MenuPopup) {
+                UI.MenuPopup mp = e
+                this.Choose(mp.Entries, Http.PageState.Str(o, "v"), root)
+            } else if (kind == "mouse" && e is of UI.DrawingCanvas) {
+                UI.DrawingCanvas dc = e
+                string what = Http.PageState.Str(o, "t")
+                defined int x = Http.PageState.Num(o, "x")
+                defined int y = Http.PageState.Num(o, "y")
+                defined int button = Http.PageState.Num(o, "b")
+                if (what == "down") { var down = Handler.Live(dc.OnMouseDown); if (down != undefined) { down(x, y, button) } }
+                if (what == "move") { var move = Handler.Live(dc.OnMouseMove); if (move != undefined) { move(x, y) } }
+                if (what == "up") { var up = Handler.Live(dc.OnMouseUp); if (up != undefined) { up(x, y, button) } }
+            } else if (kind == "mouse" && Http.PageView.Painted(e)) { this.PaintedMouse(root, e, o) }
+        }
+
+        // The row of a menu at `path` ("c/0/2": the first part names the menu, the others are the rows): its action (rows that cannot be chosen: nothing).
+        undefined Choose(List<UI.MenuItem> rows, string path, UI.Root popups) {
+            var steps = path.Split("/")
+            List<UI.MenuItem> level = rows
+            List<UI.MenuItem> last = rows
+            UI.MenuItem item = undefined
+            for (var i = 1; i < steps.length; i++) {
+                string step = steps[i]
+                var at = step.TryToInt()
+                if (at == undefined || level == undefined || at < 0 || at >= level.Count) { return }
+                item = level[at]
+                if (!item.Enabled) { return }
+                last = level
+                level = item.Items
+            }
+            if (item == undefined || !item.Selectable() || item.HasSubmenu()) { return }
+            if (item.Radio) { UI.MenuItem.CheckRadio(last, item) }
+            if (popups != undefined) { popups.CloseAllPopups() }
+            item.Activate()
+        }
+
+        // A table: a click selects the cell (and toggles a check box), a double click or a second click on the header, a drag of a column's edge, scrolling.
+        undefined OnGrid(Http.PageSlot s, UI.DataGrid dg, string kind, defined int v, JsonObject o) {
+            defined int column = Http.PageState.Num(o, "c")
+            if (kind == "scroll") { s.First = UI.M.Clamp(v, 0, UI.M.Max(0, dg.Count - 1)); return }
+            if (kind == "sort") { dg.Sort(column); return }
+            if (kind == "width") {
+                var c = dg.Column(column)
+                if (c != undefined && v >= 0 && v <= 4000) { c.Width = UI.M.Max(c.MinWidth, v) }
+                return
+            }
+            if (kind != "select" && kind != "activate") { return }
+            if (v < 0 || v >= dg.Count) { return }
+            if (dg.EditRow == v && dg.EditColumn == column) { return }
+            dg.CommitEdit()
+            dg.Select(v)
+            if (dg.Column(column) == undefined) { return }
+            dg.CurrentColumn = column
+            any value = dg.CellValue(dg.RowAt(v), dg.Columns[column])
+            if (UI.DataGrid.IsCheck(dg.Columns[column], value)) { if (kind == "select") { dg.ToggleCell(v, column) } }
+            else if (kind == "activate") { dg.BeginEdit(v, column) }
+        }
+
+        // The pointer on an element with a handler (Browser.OnPointer).
+        undefined Pointer(UI.Element e, JsonObject o) {
+            var list = this.View.Pointers
+            any handler = undefined
+            for (var i = 0; i < list.Count; i++) { if (list[i].Element == e) { handler = list[i].Handler } }
+            var call = Handler.Live(handler)
+            if (call == undefined) { return }
+            string what = Http.PageState.Str(o, "t")
+            var kind = Http.PointerKind.Move
+            if (what == "enter") { kind = Http.PointerKind.Enter }
+            else if (what == "leave") { kind = Http.PointerKind.Leave }
+            else if (what == "down") { kind = Http.PointerKind.Down }
+            else if (what == "up") { kind = Http.PointerKind.Up }
+            else if (what == "wheel") { kind = Http.PointerKind.Wheel }
+            else if (what != "move") { return }
+            call(new Http.PointerEvent(kind, Http.PageState.Num(o, "x"), Http.PageState.Num(o, "y"), UI.M.Max(0, Http.PageState.Num(o, "b")), UI.M.Max(0, Http.PageState.Num(o, "mod"))!UI.KeyMods, kind == Http.PointerKind.Wheel ? Http.PageState.Num(o, "d") : 0))
+        }
+
+        // The pointer on a painted element: to the element inside it that is there, as UI.Root does it (its positions count from the painted element).
+        undefined PaintedMouse(UI.Root root, UI.Element e, JsonObject o) {
+            string what = Http.PageState.Str(o, "t")
+            defined int x = Http.PageState.Num(o, "x")
+            defined int y = Http.PageState.Num(o, "y")
+            root.MouseX = x
+            root.MouseY = y
+            UI.Element hit = e.HitTest(x, y)
+            if (what == "leave") { hit = undefined }
+            if (this.hovered != hit) {
+                if (this.hovered is alive && this.hovered != undefined) { this.hovered.Hover = false }
+                this.hovered = hit
+                if (hit != undefined) { hit.Hover = true }
+            }
+            if (what == "down" && hit != undefined && hit.Enabled) {
+                root.ClickCount = UI.M.Clamp(Http.PageState.Num(o, "n"), 1, 3)
+                if (hit.Focusable()) { root.SetFocus(hit) }
+                this.pressed = hit
+                hit.MouseDown(root, Http.PageState.Num(o, "b"), x, y)
+            } else if (what == "move") {
+                if (this.pressed != undefined && this.pressed is alive) { this.pressed.MouseMove(root, x, y) }
+                else if (hit != undefined) { hit.Hover(root, x, y) }
+            } else if (what == "up") {
+                any target = this.pressed
+                this.pressed = undefined
+                if (target != undefined && target is alive) { target.MouseUp(root, Http.PageState.Num(o, "b"), x, y) }
+            } else if (what == "wheel") {
+                UI.Element at = hit
+                while (at != undefined && !at.MouseWheel(root, 0, Http.PageState.Num(o, "d"))) { at = at == e ? undefined : at.Parent }
+            }
+        }
+
+        // ---- answers ----
+
+        // What changed since the browser got the last state.
+        string Changes() {
+            this.Layout()
+            this.View.Begin()
+            this.View.Layer(0)
+            UI.Element view = this.page.View!UI.Element
+            var patches = new List<string>()
+            this.View.Compare(view, patches)
+            var over = this.Over(patches)
+            this.View.End()
+            var out = ""
+            for (var i = 0; i < patches.Count; i++) { out = out + (i > 0 ? ", " : "") + patches[i] }
+            var menu = ""
+            if (this.contextMenu != undefined) {
+                menu = ", \"menu\": " + this.contextMenu
+                this.contextMenu = undefined
+            }
+            return "{\"patches\": [" + out + "]" + menu + over + this.Rest() + "}"
+        }
+
+        // The dialogs and the floating elements (`patches` gets what changed inside them): the members "dialogs" and "floats" when one came or went.
+        string Over(List<string> patches = undefined) {
+            var t = ""
+            var key = ""
+            for (var i = 0; i < this.dialogs.Count; i++) { key = key + this.View.Of(this.dialogs[i].Root.Content).Id + "," }
+            var html = ""
+            var fresh = key != this.seenDialogs
+            for (var i = 0; i < this.dialogs.Count; i++) {
+                UI.DialogWindow d = this.dialogs[i]
+                this.View.Layer(i + 1)
+                var body = d.Root.Content
+                if (!fresh && patches != undefined) { this.View.Compare(body, patches); continue }
+                this.View.Number(body)
+                html = html + "<div class=\"f-modal\"><div class=\"f-dialog\" role=\"dialog\" aria-modal=\"true\" style=\"width:" + d.Root.Width + "px\"><div class=\"f-dtitle\"><span>" + Http.PageCss.Escape(d.HostWindow.Title) + "</span><button data-dclose=\"" + (i + 1) + "\" aria-label=\"Close\">&#10005;</button></div><div class=\"f-dbody\" style=\"height:" + d.Root.Height + "px\">" + this.View.Render(body) + "</div></div></div>"
+            }
+            if (fresh) {
+                this.seenDialogs = key
+                t = ", \"dialogs\": " + Json.Serialize(html)
+            }
+            // (the floating elements of the topmost root)
+            this.View.Layer(this.dialogs.Count)
+            var root = this.Top()
+            var at = ""
+            for (var i = 0; i < root.Popups.Count; i++) {
+                UI.Element p = root.Popups[i]
+                at = at + this.View.Of(p).Id + ":" + p.Left + "," + p.Top + ";"
+            }
+            fresh = at != this.seenPopups
+            html = ""
+            for (var i = 0; i < root.Popups.Count; i++) {
+                UI.Element p = root.Popups[i]
+                if (!fresh && patches != undefined) { this.View.Compare(p, patches); continue }
+                // (its place counts from the element that opened it - from the picture that element is a part of)
+                defined int owner = -1
+                UI.Element o = p.Owner
+                while (o != undefined && owner < 0) {
+                    owner = this.View.IdOf(o)
+                    o = o.Parent != undefined ? o.Parent : o.Owner
+                }
+                this.View.Number(p)
+                html = html + "<div class=\"f-float\" data-o=\"" + owner + "\" data-x=\"" + p.Left + "\" data-y=\"" + p.Top + "\">" + this.View.Render(p) + "</div>"
+            }
+            if (fresh) {
+                this.seenPopups = at
+                t = t + ", \"floats\": " + Json.Serialize(html)
+            }
+            return t
+        }
+
+        // The other members of an answer: the look, the title, JS calls, the focus, where to go.
+        string Rest() {
+            var t = ""
+            if (this.follow && this.Root.Dark != this.dark) { this.follow = false }   // (the page chose its look itself)
+            if (this.LookKey() != this.seenLook) { t = ", \"look\": " + Json.Serialize(this.LookCss()) }
+            if (this.Title != this.seenTitle) {
+                this.seenTitle = this.Title
+                t = t + ", \"title\": " + Json.Serialize(this.Title)
+            }
+            t = t + this.TakeOutbox() + this.FocusChange()
+            if (this.Go != undefined) {
+                t = t + ", \"go\": " + Json.Serialize(this.Go)
+                this.Go = undefined
+            }
+            return t
+        }
+
+        // (the member "focus" of an answer when the code of the page moved the focus - browser.Focus, a key that moved it, the editor of a table)
+        string FocusChange() {
+            UI.Element focus = this.Top().FocusedElement
+            var id = -1
+            while (focus != undefined && id < 0) {
+                id = this.View.IdOf(focus)
+                focus = focus.Parent
+            }
+            if (id == this.seenFocus || id < 0) { return "" }
+            this.seenFocus = id
+            return ", \"focus\": " + id
+        }
+
+        // (the JS calls that wait for the browser, as the member "js" of an answer)
+        string TakeOutbox() {
+            if (this.Outbox.Count == 0) { return "" }
+            var t = ", \"js\": ["
+            for (var i = 0; i < this.Outbox.Count; i++) {
+                if (i > 0) { t = t + ", " }
+                t = t + this.Outbox[i]
+            }
+            this.Outbox = new List<string>()
+            return t + "]"
+        }
+
+        // What changed without an event of the browser (another task, a continuous canvas, JS calls): the answer, or "" when nothing did.
+        public string Poll() {
+            var answer = this.Changes()
+            if (answer == "{\"patches\": []}") { return "" }
+            return answer
+        }
+
+        // ---- dialogs ----
+
+        // Shows the dialog until it is finished: the events of the browser go on being handled here (those of the topmost dialog), and the messages of the
+        // circuit. A circuit that ends (the browser closed the page) finishes it with its cancel answer.
+        public UI.MessageResult RunDialog(UI.DialogWindow dialog) {
+            dialog.Root.Dark = this.Root.Dark
+            dialog.Root.Accent = this.Root.Accent
+            dialog.Root.OnInvalidate = func (any source, string what) on this => { this.View?.Touched(source) }
+            dialog.Root.OnDialog = func (UI.DialogWindow inner) on this => { return this.RunDialog(inner) }
+            this.dialogs.Add(dialog)
+            var c = this.Circuit
+            try {
+                while (!dialog.IsDone) { if (!Http.PageCircuit.Turn(c, this)) { break } }
+            } finally {
+                this.dialogs.RemoveAt(this.dialogs.Count - 1)
+            }
+            return dialog.IsDone ? dialog.Answer : dialog.CancelAnswer
+        }
+    }
+}

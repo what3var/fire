@@ -107,6 +107,9 @@ namespace UI {
         // Template for the appearance of controls (ControlTemplate); templateRoot is the subtree built from it
         public ControlTemplate Template
         Element templateRoot
+        // The subtree that stands for this control (undefined: it draws itself, or the template is not built yet)
+        [NoMarkup]
+        public Element TemplateRoot { get { return this.templateRoot } }
         [NoMarkup]
         public Root Host
         // State of style, template, bindings

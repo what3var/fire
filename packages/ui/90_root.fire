@@ -66,6 +66,9 @@ namespace UI {
         // the exception): the program goes on with the next event and the next cycle - an application with plugins (spark) closes what threw.
         // Without it an exception goes on to the caller, as before. Clips and the painting mark of the frame that threw are put back.
         public undefined lambda<Exception> OnFault
+        // Shows the message boxes of this root (ShowMessage) somewhere else than in a window of the desktop: it gets the dialog, runs it until it is
+        // finished and returns its answer (http.pages shows it in the browser). undefined: a window.
+        public any lambda<UI.DialogWindow> OnDialog
         // The key event being handed out now (KeyDown, KeyUp): its scancode (the position of the key on the keyboard, the same whatever the layout; 0 when
         // the event has none) and whether it repeats a held key. An element reads them in its KeyDown (`root.KeyScancode`), and so does onKeyPreview.
         public defined int KeyScancode = 0
@@ -1159,6 +1162,23 @@ namespace UI {
             this.drawDepth = this.drawDepth - 1
         }
 
+        // Paints one element, with what is inside it, with `painter` instead of the renderer of this root - its upper left corner at (0, 0) of that
+        // framebuffer; from then on its Ax/Ay count from there (http.pages shows the elements that HTML has no counterpart for as pictures).
+        public undefined PaintElement(Element e, Renderer painter) {
+            var renderer = this.Renderer
+            var full = this.fullRedraw
+            var painting = this.Painting
+            this.Renderer = painter
+            this.fullRedraw = true
+            this.Painting = true
+            try { this.DrawChild(e, 0, 0) }
+            finally {
+                this.Renderer = renderer
+                this.fullRedraw = full
+                this.Painting = painting
+            }
+        }
+
         // The border of an element (`pen`, with the corners of the theme for `radius` -1, or `radius`): drawn over its content - when the element is
         // done (Root.DrawChild), so that what it draws inside (its children, a view that reaches the edge, a frame of focus 2 pixels wide) never covers
         // it. Outside DrawChild it is drawn at once.
@@ -1432,6 +1452,11 @@ namespace UI {
 
         // A message box over this root's window (UI.Messages.Show: UI.MessageBox - centred over the window, a symbol of its kind, modal); the answer. A markup window has it too (window.ShowMessage: the same on its UIRoot).
         public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) {
+            var show = Handler.Live(this.OnDialog)
+            if (show != undefined) {
+                any answer = show(UI.MessageBox.Build(text, caption, buttons, icon))
+                return answer!UI.MessageResult
+            }
             return UI.Messages.Show(this.Window, text, caption, buttons, icon)
         }
 
