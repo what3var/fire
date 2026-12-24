@@ -1,5 +1,9 @@
 @echo off
 net file 1>nul 2>nul && goto :run
+powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%comspec%' -ArgumentList '/c \"%~fnx0\" %*'"
+exit /b
+
+:run
 cd /d "%~dp0"
 set "SRC=%~dp0out\spark"
 set "DST=C:\Program Files\spark"
