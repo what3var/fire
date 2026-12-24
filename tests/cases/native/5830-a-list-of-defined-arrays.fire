@@ -1,0 +1,101 @@
+#import "json"
+#import "reflection"
+class Dog { public string Name = "d" }
+class Box<T> {
+    T v
+    public T items[]
+    construct() { this.items = new T[2] }
+    public undefined Put(T x) { this.v = x; this.items[0] = x }
+    public T Get() { return this.v }
+    public bool Is(any x) { return x is of T }
+    public T Cast(any x) { return x!T }
+    public string Name() { return Type.Of<T>().Name }
+    public List<defined T> L() { return new List<defined T>() }
+    public List<undefined T> U() { return new List<undefined T>() }
+}
+List<defined int[]> l = new List<defined int[]>()
+l.Add([1, 2])
+l.Add(new int[3])
+defined int d[] = [4, 5]
+l.Add(d)
+print(l[1][2])
+print(l[2][0])
+defined int e[] = l[0]
+e[0] = 9
+print(l[0][0])
+try { any q = l[0]; q[0] = undefined; } catch (ex) { print(ex.Message) }
+int p[] = [7, 8]
+any al = l
+try { al.Add(p) } catch (ex) { print(ex.Message) }
+try { any z = [1, undefined]; al.Add(z) } catch (ex) { print(ex.Message) }
+al.Add(d)
+al.Add(undefined)
+print(l.Count)
+print(l[4])
+print(al is of List<defined int[]>)
+print(al is of List<int[]>)
+print(al is of IEnumerable<int[]>)
+print(al is of IEnumerable<defined int[]>)
+any pl = new List<int[]>()
+print(pl is of List<defined int[]>)
+print(pl is of List<int[]>)
+print(pl is of IEnumerable<defined int[]>)
+try { List<defined int[]> x = pl!List<defined int[]> } catch (ex) { print(ex.Message) }
+try { List<int[]> x = al!List<int[]> } catch (ex) { print(ex.Message) }
+var b = new Box<defined int[]>()
+print(b.Get())
+b.Put(d)
+print(b.Get()[0])
+print(b.Is(p))
+print(b.Is(d))
+print(b.Is("x"))
+try { b.Cast(p) } catch (ex) { print(ex.Message) }
+print(b.Cast(d)[1])
+any lt = b.L()
+print(lt is of List<defined int[]>)
+lt = b.U()
+print(lt is of List<defined int[]>)
+any li = new Box<int[]>().L()
+print(li is of List<defined int[]>)
+any lj = new Box<int[][]>().L()
+print(lj is of List<int[][]>)
+List<defined Dog[]> ds = new List<defined Dog[]>()
+ds.Add([new Dog()])
+any ads = ds
+Dog u[] = new Dog[2]
+try { ads.Add(u) } catch (ex) { print(ex.Message) }
+print(ds.Count)
+print(ds[0][0].Name)
+Dictionary<string, defined string[]> m = new Dictionary<string, defined string[]>()
+m["a"] = ["x", "y"]
+print(m.Get("a")[1])
+IEnumerable<int[]> en = l
+foreach (var v in en) { if (v != undefined) print(v.Length) }
+string js = Json.Serialize(l)
+print(js)
+class H { public List<defined int[]> Rows }
+H h = Json.Deserialize<H>("{\"Rows\":[[1,2],[3]]}")
+print(h.Rows[1][0])
+any hr = h.Rows
+print(hr is of List<defined int[]>)
+print(Json.Serialize(h))
+try { Json.Deserialize<H>("{\"Rows\":[[1,null],[3]]}") } catch (ex) { print(ex.Message) }
+any back = Json.Deserialize<any>("{\"$type\":\"List<defined int[]>\",\"$values\":[[1],[2]]}")
+print(back is of List<defined int[]>)
+List<int[]> pli = new List<int[]>()
+int w[] = [1, 2]
+pli.Add(w)
+var cl = copy!List<defined int[]> pli
+cl[0][0] = 5
+print(w[0])
+any acl = cl
+print(acl is of List<defined int[]>)
+int bad[] = new int[2]
+pli.Add(bad)
+try { var c2 = copy!List<defined int[]> pli; print(c2.Count) } catch (ex) { print(ex.Message) }
+var c3 = copy!List<int[]> cl
+any ac3 = c3
+print(ac3 is of List<int[]>)
+c3[0][0] = undefined
+print(c3[0][0])
+//# name: List<defined int[]>: what goes in, casts, is of, copy!, T of a generic class

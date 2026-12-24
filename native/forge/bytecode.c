@@ -416,10 +416,30 @@ static const char* fcDtWithTypeArgs(FcCtx* c, const char* text, FcList* typeArgs
 /* The text of a type argument with the type parameters in it (`$k`, `$k@Class`, `$k@`) replaced by `args[k]` (a text; NULL or "" or out of range: not known,
  * `any`) - `List<$0>` with "int" is "List<int>", with nothing "List<any>" (the raw form, as "List" is): every place that makes such a text (the compiler,
  * the VM, the runtime's fireTArgCompose) writes it the same. DECISIONS Nachtrag 19.12.2026 (3). */
+/* `defined T`, `undefined T` with the text of what T stands for: "!int", "int![]" (the elements of an array); a type nothing is known of, one that has it already: itself */
+static const char* fcTArgDefined(FcCtx* c, const char* t) {
+    size_t n = strlen(t);
+    if (!n || t[0] == '!' || !strcmp(t, "any")) return t;
+    if (n > 2 && t[n - 1] == ']' && t[n - 2] == '[') return fcIsDefinableArrayText(t) ? fcFmt(c, "%.*s![]", (int)(n - 2), t) : t;
+    return fcFmt(c, "!%s", t);
+}
+/* what `defined` stands before: "int" of "!int", "int[]" of "int![]"; NULL: `t` is no such type argument */
+static const char* fcTArgDefinedOf(FcCtx* c, const char* t) {
+    size_t n = strlen(t);
+    if (t[0] == '!') return t + 1;
+    return n > 3 && t[n - 1] == ']' && t[n - 2] == '[' && t[n - 3] == '!' ? fcFmt(c, "%.*s[]", (int)(n - 3), t) : NULL;
+}
+static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
 static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
     FcBuf b = {0};
     const char* p = *s;
+    if ((*p == '!' || *p == '?') && p[1] == '$') {   /* (`defined T`, `undefined T`) */
+        const char* t;
+        (*s)++;
+        t = fcTypeTextSubstAt(c, s, args, nested);
+        return *p == '!' ? fcTArgDefined(c, t) : t[0] == '!' ? t + 1 : t[0] == '$' ? fcFmt(c, "?%s", t) : t;
+    }
     fcBufStr(&b, "");
     if (*p == '$') {
         int k = atoi(p + 1);

@@ -1,0 +1,73 @@
+#import "linq"
+#import "json"
+class Dog { public string Name = "d" }
+class IL : List<defined int[]> { }
+class Row<K> : IEnumerable<defined K[]> {
+    List<defined K[]> rows = new List<defined K[]>()
+    public undefined Add(defined K r[]) { this.rows.Add(copy r) }
+    public IEnumerator<defined K[]> GetEnumerator() { return this.rows.GetEnumerator() } }
+class G {
+    public static List<T> Of<T>(T t) { List<T> r = new List<T>(); r.Add(t); return r }
+    public static bool Num<T>(T t) where T is of int[] { return true }
+    public static T Id<T>(T t) { return t } }
+class P {
+    public static undefined Try(string what, undefined lambda<> f) { try { f()
+        print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
+var il = new IL()
+il.Add([1])
+any ail = il
+int p[] = [1, 2]
+P.Try("derived", () => ail.Add(p))
+P.Try("strings", () => ail.Add(["a"]))
+P.Try("no array", () => ail.Add(3))
+print(ail is of List<defined int[]>)
+print(ail is of List<int[]>)
+print(ail is of IReadOnlyList<int[]>)
+defined int d[] = [4, 5]
+any o1 = G.Of(d)
+any o2 = G.Of<defined int[]>(d)
+print(o1 is of List<int[]>)
+print(o2 is of List<defined int[]>)
+print(G.Num<defined int[]>(d))
+defined int back[] = G.Id<defined int[]>(d)
+back[0] = 8
+print(d[0])
+Row<int> row = new Row<int>()
+row.Add([1, 2])
+any ar = row
+print(ar is of IEnumerable<defined int[]>)
+print(ar is of IEnumerable<int[]>)
+print(ar is of IEnumerable<defined string[]>)
+foreach (r in row) { defined int q[] = r; print(q.Length) }
+List<List<defined int[]>> nest = new List<List<defined int[]>>()
+nest.Add(new List<defined int[]>())
+nest[0].Add([7])
+print(nest[0][0][0])
+any an = nest
+print(an is of List<List<int[]>>)
+P.Try("nested", () => { an.Add(new List<int[]>()) })
+List<defined List<int>[]> ll = new List<defined List<int>[]>()
+any all = ll
+P.Try("list elements", () => { List<int> u[] = [undefined]; all.Add(u) })
+P.Try("list elements 2", () => { all.Add([new List<int>()]) })
+P.Try("list elements 3", () => { all.Add([new List<string>()]) })
+print(all is of List<List<int>[]>)
+List<defined int:m[]> um = new List<defined int:m[]>()
+um.Add([1:m, 2:m])
+print(um[0][1])
+List<defined float[]> fl = new List<defined float[]>()
+fl.Add([1.5])
+fl.Add([1, 2])
+print(fl[1][1])
+List<defined byte[]> by = new List<byte[]>()
+any aby = by
+print(aby is of List<byte[]>)
+defined int first[] = il.First()
+print(first[0])
+class H { public List<defined int[]> Rows; public Dictionary<string, defined Dog[]> Dogs }
+H h = Json.Deserialize<H>("{\"Rows\":[[1,2],[3]],\"Dogs\":{\"keys\":[],\"values\":[]}}")
+any hr = h.Rows
+print(hr is of List<defined int[]>)
+P.Try("plain into json's", () => hr.Add(p))
+P.Try("null in json", () => { Json.Deserialize<H>("{\"Rows\":[[1,null],[3]]}") })
+//# name: defined int[] as a type argument: base classes, interfaces, nested, units, JSON

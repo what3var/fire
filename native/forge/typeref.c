@@ -127,6 +127,12 @@ static int fcArrayElemOf(const FcTypeRef* t) {
     return AE_None;
 }
 
+/* the text of an array type whose elements `defined` can say something of: one rank ("int[]", "List<int>[]"), no buffer, no elements of `any`, no lambdas */
+static bool fcIsDefinableArrayText(const char* t) {
+    size_t n = strlen(t);
+    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || t[n - 3] == ']' && t[n - 4] == '[' || t[n - 3] == '!') return false;
+    return !(n == 6 && (!strncmp(t, "byte", 4) || !strncmp(t, "word", 4))) && !(n == 5 && !strncmp(t, "any", 3)) && !(n == 7 && !strncmp(t, "class", 5)) && strncmp(t, "lambda/", 7);
+}
 #define FC_WORD_WIDTH_CODE 0x400
 /* TypeRef.WidthCode */
 static int fcTrWidthCode(const FcTypeRef* t) {

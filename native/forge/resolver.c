@@ -301,11 +301,12 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     if (!t) return;
     if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
+        if (t->arrayRank > 0 && !(t->nonNull && by->arrayRank == 0)) by->nonNull = false;   /* (`T[]` of a `defined int` is a plain array, of a `defined int[]` one of plain arrays) */
         by->arrayRank += t->arrayRank;
         by->ofParam = true;
         by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
-        if (t->nonNull) { by->nonNull = true; by->mayUndef = false; }
+        if (t->nonNull && by->arrayRank < 2) { by->nonNull = true; by->mayUndef = false; }
         if (t->mayUndef) { by->nonNull = false; by->mayUndef = true; }
         if (t->unit) by->unit = t->unit;
         *t = *by;
@@ -1869,8 +1870,11 @@ static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef
     const char* why;
     FcFieldDecl* field;
     if (!arg->nonNull) return;
+    if (arg->arrayRank > 0 && fcArrayElemOf(arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
+        RERR(line, "'defined %s[]' is no type: an array of '%s' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]')", b, b);
     if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
+    if (arg->arrayRank > 0) return;   /* (`defined int[]`: of the elements - a field `T v` holds no array at first) */
     if (cd == NULL || (field = UnsetParamField(r, cd, index, 0)) == NULL || !HasNoZero(r, arg, 0) || (why = NoFirstValue(r, arg)) == NULL) return;
     RERR(line, "'%s<defined %s>': the field '%s %s' of '%s' starts with a value of 'defined %s', and %s - declare it 'undefined %s %s' or set it in every constructor of '%s'",
         fcPlainName(R_, cd->name), b, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name), b, why, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name));
@@ -1904,8 +1908,8 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
     classArray = arrayRanks > 0 && type->pointerDepth == 0 && ((type->lambdaSignature && !type->lambdaSignature->isSelector && !type->lambdaSignature->isExpression)
         || (type->lambdaSignature == NULL && !anyLike));
     /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
-     * the elements as for a declaration `defined int name[]`) */
-    if (arrayRanks < 0 && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+     * the elements as for a declaration `defined int name[]`; the `T` of code a class got from `class extends IFoo<T>` as `IFoo<defined int[]>`) */
+    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
     if (arrayRanks < 0) arrayRanks = 0;
     if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
@@ -2014,7 +2018,7 @@ static bool MakesByRef(FcResolver* r, FcTypeRef* type, FcClassDecl* target, FcDi
     if (type->typeArgs)
         for (i = 0; i < type->typeArgs->count; i++) {
             FcTypeRef* a = (FcTypeRef*)type->typeArgs->items[i];
-            if (a->nonNull && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
+            if (a->nonNull && a->arrayRank == 0 && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
         }
     return false;
 }

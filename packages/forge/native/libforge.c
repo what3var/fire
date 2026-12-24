@@ -7091,10 +7091,10 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
             if (ArgWordAhead(p, 0)) Error(p, S(p, "'%s %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", word->lexeme, Peek(p)->lexeme), word);
             arg = copyTypeRef(p, ParseTypeRefCore(p, true));
             if (word->type == TT_Undefined) arg->mayUndef = true;
-            else {
-                if (arg->arrayRank > 0)
-                    Error(p, S(p, "'defined %s[]' cannot be a type argument: of an array 'defined' says that its elements are never undefined, which a type argument does not carry - write '%s[]', or a list 'List<defined %s>'",
-                        TypeArgName(arg), TypeArgName(arg), TypeArgName(arg)), word);
+            else {   /* (`defined int[]`: an array whose elements are never undefined, as the return type of a method - of rank 1) */
+                if (arg->arrayRank > 1)
+                    Error(p, S(p, "'defined %s%s' cannot be a type argument: 'defined' says that the elements of an array are never undefined, and only an array of rank 1 carries that - write 'defined %s[]', or a list 'List<defined %s[]>' of them",
+                        TypeArgName(arg), arg->arrayRank == 2 ? "[][]" : "[][][]", TypeArgName(arg), TypeArgName(arg)), word);
                 arg->nonNull = true;
             }
         } else arg = ParseTypeRef(p, true);
@@ -12007,6 +12007,12 @@ static int fcArrayElemOf(const FcTypeRef* t) {
     return AE_None;
 }
 
+/* the text of an array type whose elements `defined` can say something of: one rank ("int[]", "List<int>[]"), no buffer, no elements of `any`, no lambdas */
+static bool fcIsDefinableArrayText(const char* t) {
+    size_t n = strlen(t);
+    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || t[n - 3] == ']' && t[n - 4] == '[' || t[n - 3] == '!') return false;
+    return !(n == 6 && (!strncmp(t, "byte", 4) || !strncmp(t, "word", 4))) && !(n == 5 && !strncmp(t, "any", 3)) && !(n == 7 && !strncmp(t, "class", 5)) && strncmp(t, "lambda/", 7);
+}
 #define FC_WORD_WIDTH_CODE 0x400
 /* TypeRef.WidthCode */
 static int fcTrWidthCode(const FcTypeRef* t) {
@@ -12463,11 +12469,12 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
     if (!t) return;
     if (k->types && (i = fcTpIndex(k, t->baseName)) >= 0) {   /* (`T[]` with `int[8]`: `int[8][]`) */
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
+        if (t->arrayRank > 0 && !(t->nonNull && by->arrayRank == 0)) by->nonNull = false;   /* (`T[]` of a `defined int` is a plain array, of a `defined int[]` one of plain arrays) */
         by->arrayRank += t->arrayRank;
         by->ofParam = true;
         by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
-        if (t->nonNull) { by->nonNull = true; by->mayUndef = false; }
+        if (t->nonNull && by->arrayRank < 2) { by->nonNull = true; by->mayUndef = false; }
         if (t->mayUndef) { by->nonNull = false; by->mayUndef = true; }
         if (t->unit) by->unit = t->unit;
         *t = *by;
@@ -14031,8 +14038,11 @@ static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef
     const char* why;
     FcFieldDecl* field;
     if (!arg->nonNull) return;
+    if (arg->arrayRank > 0 && fcArrayElemOf(arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
+        RERR(line, "'defined %s[]' is no type: an array of '%s' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]')", b, b);
     if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
+    if (arg->arrayRank > 0) return;   /* (`defined int[]`: of the elements - a field `T v` holds no array at first) */
     if (cd == NULL || (field = UnsetParamField(r, cd, index, 0)) == NULL || !HasNoZero(r, arg, 0) || (why = NoFirstValue(r, arg)) == NULL) return;
     RERR(line, "'%s<defined %s>': the field '%s %s' of '%s' starts with a value of 'defined %s', and %s - declare it 'undefined %s %s' or set it in every constructor of '%s'",
         fcPlainName(R_, cd->name), b, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name), b, why, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name));
@@ -14066,8 +14076,8 @@ static void ValidateNonNull(FcResolver* r, FcTypeRef* type, int arrayRanks, int 
     classArray = arrayRanks > 0 && type->pointerDepth == 0 && ((type->lambdaSignature && !type->lambdaSignature->isSelector && !type->lambdaSignature->isExpression)
         || (type->lambdaSignature == NULL && !anyLike));
     /* (the type of what a method or a property gives, arrayRanks -1: `defined int[]` is a defined array - there is no name to put the brackets after;
-     * the elements as for a declaration `defined int name[]`) */
-    if (arrayRanks < 0 && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
+     * the elements as for a declaration `defined int name[]`; the `T` of code a class got from `class extends IFoo<T>` as `IFoo<defined int[]>`) */
+    if ((arrayRanks < 0 || (arrayRanks == 0 && type->ofParam)) && type->arrayRank == 1 && type->pointerDepth == 0 && (fcArrayElemOf(type) != 0 || (type->lambdaSignature == NULL && !anyLike))) return;
     if (arrayRanks < 0) arrayRanks = 0;
     if (type->arrayRank > 0 || (arrayRanks > 0 && fcArrayElemOf(type) == 0 && !classArray))
         RERR(line, "'defined %s' is a value that is never undefined - an array of them is written 'defined %s name[]' (int, float, bool, char, byte, word)", b, b);
@@ -14176,7 +14186,7 @@ static bool MakesByRef(FcResolver* r, FcTypeRef* type, FcClassDecl* target, FcDi
     if (type->typeArgs)
         for (i = 0; i < type->typeArgs->count; i++) {
             FcTypeRef* a = (FcTypeRef*)type->typeArgs->items[i];
-            if (a->nonNull && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
+            if (a->nonNull && a->arrayRank == 0 && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
         }
     return false;
 }
@@ -16065,7 +16075,14 @@ static bool stListEq(const FcList* a, const FcList* b) {
     return true;
 }
 /* what a type parameter gets from a value (not from a type argument), what is no type argument: without the `defined` of one */
-static const FcST* stNoDa(FcCtx* c, const FcST* t) { FcST* r; if (!t->da) return t; r = stCopy(c, t); r->da = false; return r; }
+static const FcST* stNoDa(FcCtx* c, const FcST* t) {
+    FcST* r;
+    if (!t->da) return t;
+    r = stCopy(c, t);
+    r->da = false;
+    if (r->kind == STK_Array && r->element && r->element->nul == NUL_Defined) { FcST* e = stCopy(c, r->element); e->nul = NUL_Unknown; r->element = e; }   /* (an `int[]`: `defined` said it of its elements) */
+    return r;
+}
 /* StaticType.Equals: the kind, the class, the element, the signature, the type arguments, the unit (not Null, Raw, Wide, ...) */
 static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;
@@ -16859,6 +16876,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
         const char* inner = NULL;
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
+        if (want->da && want->kind == STK_Array && e->kind == STK_Array)
+            return RelNo(why, TF(t, "the elements of an array of '%s' may be arrays with undefined elements, those of an '%s' are not: a 'List<%s>' is one", ArgS_(t, e), S_(t, w), ArgS_(t, want)));
         /* (read as the plain kind every width fits, as an enumeration of a width only an array of that width - fireEnumFitsTA; the width of a literal is open) */
         if (want->da && v->kind == STK_Array && e->nul != NUL_Defined && !(e->nul == NUL_Inferred && PinLive(e) != NULL) && !e->raw && e->kind != STK_Word)
             return RelNo(why, TF(t, "an array of '%s' may have undefined elements, an '%s' has none: a defined array ('defined %s a[]') is one", ArgS_(t, e), S_(t, w), ArgS_(t, e)));
@@ -18005,11 +18024,31 @@ static FcDict* MapFor(FcTC* t, FcList* typeParams, FcList* args) {
         fcDictPut(map, ((FcTypeParam*)typeParams->items[i])->name, args && i < args->count ? args->items[i] : (void*)ST_DYNAMIC);
     return map;
 }
+/* `defined int[]`: the array type whose elements are never undefined, a type argument of its own - of one whose elements are a type that says what they are and
+ * can be undefined at all (`defined byte[]` is `byte[]`; a `defined T` with an `int[][]` for `T` the `int[][]`) */
+static const FcST* DefinedArrayArg(FcTC* t, const FcST* d) {
+    const FcST* e = d->element;
+    FcST* r;
+    if (e == NULL || e->raw || e->kind == STK_Word || e->kind == STK_Array || e->kind == STK_Lambda || e->kind == STK_Object || e->kind == STK_Undefined || (e->kind == STK_Dynamic && e->typeParam == NULL)) return d;
+    r = stCopy(TC_, d);
+    r->da = true;
+    if (stIsValueKind(e)) r->element = stWithNull(TC_, e, NUL_Defined);
+    return r;
+}
 /* a type argument as written: `defined int` is one of its own (`da`); of a plain one nothing says that a value of it is defined */
 static const FcST* TypeArgOf(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     const FcST* d = Declared(t, ref, 0, map);
     if (d == NULL) return ST_DYNAMIC;
     d = stOpenArray(TC_, d);
+    if (d->kind == STK_Array) {
+        if (ref->nonNull && !d->da) return DefinedArrayArg(t, d);
+        if (!d->da && d->element && d->element->nul == NUL_Defined) {   /* (`List<T>` with the `T` of a defined array given to `T a`: a list of `int[]`) */
+            FcST* r = stCopy(TC_, d);
+            r->da = true;
+            return stNoDa(TC_, r);
+        }
+        return d;
+    }
     if (ref->nonNull && !d->da) { FcST* r = stCopy(TC_, d); r->da = true; r->nul = NUL_Defined; return r; }
     return d->da || d->nul == NUL_Unknown ? d : stWithNull(TC_, d, NUL_Unknown);
 }
@@ -18316,7 +18355,9 @@ static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDi
     if (result->kind == STK_Int && streq0(type->baseName, "int") && (type->bitWidth == 32 || type->bitWidth == 64) && !type->isUnsigned) { FcST* r = stCopy(TC_, result); r->wide = type->bitWidth; result = r; }
     if ((result->kind == STK_Int || result->kind == STK_Float) && type->bitWidth != FC_NULL_INT && ranks == 0) { FcST* r = stCopy(TC_, result); r->bits = type->bitWidth & 0xFF; result = r; }
     /* (the `T[]` of `T` = `defined int` is an `int[]`: a defined array is no type argument; `undefined T`: the value may be undefined, whatever T is) */
-    if (result->da && (ranks > 0 || type->mayUndef)) { FcST* r = stCopy(TC_, result); r->da = false; r->nul = NUL_Unknown; result = r; }
+    if (result->da && result->kind == STK_Array) {   /* (`T` = `defined int[]`: also of an `undefined T` the elements stay defined) */
+        if (ranks > 0) result = stNoDa(TC_, result);
+    } else if (result->da && (ranks > 0 || type->mayUndef)) { FcST* r = stCopy(TC_, result); r->da = false; r->nul = NUL_Unknown; result = r; }
     if (type->mayUndef && ranks == 0 && (stIsValueKind(result) || HoldsUndefinedAsObject(result) || result->typeParam != NULL)) result = stWithNull(TC_, result, NUL_MayBeUndefined);
     if (type->nonNull && (ranks == 0 || stIsValueKind(result))) result = stWithNull(TC_, result, NUL_Defined);
     for (i = 0; i < ranks; i++) {
@@ -19307,7 +19348,7 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
                 e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
             }
             r = TypeArgRefOf(t, e, depth + 1);
-            if (r != NULL) { r->arrayRank++; r->nonNull = false; }
+            if (r != NULL) { r->arrayRank++; r->nonNull = type->da; }
             return r;
         }
         case STK_Lambda: {
@@ -24539,7 +24580,7 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
     if (fcDictHas(open, type->baseName) && type->typeArgs == NULL) {
         void* found;
         if (arg->kind == STK_Float && fcDictTry(map, type->baseName, &found) && ((const FcST*)found)->kind == STK_Int) fcDictPut(map, type->baseName, (void*)arg);
-        else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)(type->mayUndef && arg->da ? stWithNull(TC_, stNoDa(TC_, arg), NUL_Unknown) : arg));
+        else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)(type->mayUndef && arg->da && arg->kind != STK_Array ? stWithNull(TC_, stNoDa(TC_, arg), NUL_Unknown) : arg));
         return;
     }
     if (streq0(type->baseName, "lambda") && type->lambdaSignature && !type->lambdaSignature->isSelector && arg->kind == STK_Lambda) {
@@ -25183,7 +25224,7 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
         case STK_Enum: return arg->kind == STK_Enum && streq0(arg->cls, want->cls);
         case STK_Object: return arg->kind == STK_Object || arg->kind == STK_Class || arg->kind == STK_Array;
         case STK_Lambda: return arg->kind == STK_Lambda && TypeFits(t, arg, want);
-        case STK_Array: return arg->kind == STK_Array && SameTypeArg(t, arg, want, 0, NULL);
+        case STK_Array: return arg->kind == STK_Array && SameTypeArg(t, stNoDa(TC_, arg), stNoDa(TC_, want), 0, NULL);   /* (a `defined int[]` is of `int[]`) */
         case STK_Class: {
             FcList* params;
             if (arg->kind == STK_Array || arg->kind == STK_String) {
@@ -28720,7 +28761,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -28995,7 +29036,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29087,7 +29128,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29173,7 +29214,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29264,7 +29305,7 @@ FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORA
 FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
 FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
 FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
-FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29656,10 +29697,30 @@ static const char* fcDtWithTypeArgs(FcCtx* c, const char* text, FcList* typeArgs
 /* The text of a type argument with the type parameters in it (`$k`, `$k@Class`, `$k@`) replaced by `args[k]` (a text; NULL or "" or out of range: not known,
  * `any`) - `List<$0>` with "int" is "List<int>", with nothing "List<any>" (the raw form, as "List" is): every place that makes such a text (the compiler,
  * the VM, the runtime's fireTArgCompose) writes it the same. DECISIONS Nachtrag 19.12.2026 (3). */
+/* `defined T`, `undefined T` with the text of what T stands for: "!int", "int![]" (the elements of an array); a type nothing is known of, one that has it already: itself */
+static const char* fcTArgDefined(FcCtx* c, const char* t) {
+    size_t n = strlen(t);
+    if (!n || t[0] == '!' || !strcmp(t, "any")) return t;
+    if (n > 2 && t[n - 1] == ']' && t[n - 2] == '[') return fcIsDefinableArrayText(t) ? fcFmt(c, "%.*s![]", (int)(n - 2), t) : t;
+    return fcFmt(c, "!%s", t);
+}
+/* what `defined` stands before: "int" of "!int", "int[]" of "int![]"; NULL: `t` is no such type argument */
+static const char* fcTArgDefinedOf(FcCtx* c, const char* t) {
+    size_t n = strlen(t);
+    if (t[0] == '!') return t + 1;
+    return n > 3 && t[n - 1] == ']' && t[n - 2] == '[' && t[n - 3] == '!' ? fcFmt(c, "%.*s[]", (int)(n - 3), t) : NULL;
+}
+static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
 static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
     FcBuf b = {0};
     const char* p = *s;
+    if ((*p == '!' || *p == '?') && p[1] == '$') {   /* (`defined T`, `undefined T`) */
+        const char* t;
+        (*s)++;
+        t = fcTypeTextSubstAt(c, s, args, nested);
+        return *p == '!' ? fcTArgDefined(c, t) : t[0] == '!' ? t + 1 : t[0] == '$' ? fcFmt(c, "?%s", t) : t;
+    }
     fcBufStr(&b, "");
     if (*p == '$') {
         int k = atoi(p + 1);
@@ -30452,12 +30513,20 @@ static bool fcTpHasIsIn(FcTypeParam* tp) {
     return false;
 }
 
-/* The text of a type argument; `defined int` is "!int", `undefined T` "?$0@Box" (it takes the `!` off what T stands for) - feature level 10 */
+/* The text of a type argument; `defined int` is "!int", `undefined T` "?$0@Box" (it takes the `!` off what T stands for), `defined int[]` - an array whose
+ * elements are never undefined - "int![]" - feature level 10 */
+static const char* DefinedArrayText(FcComp* cm, const char* arrayText) {   /* ("int[]": "int![]"; a buffer, an array of arrays, one of lambdas: as it is) */
+    size_t n = strlen(arrayText);
+    if (!fcIsDefinableArrayText(arrayText)) return arrayText;
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+    return fcFmt(CC_, "%.*s![]", (int)(n - 2), arrayText);
+}
 static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index) {
     const char* text = BareTypeArgText(cm, tr, owner, target, index);
     bool undef = tr->mayUndef && text[0] == '$';
     if (!text[0] || (!tr->nonNull && !undef)) return text;
+    if (tr->arrayRank > 0) return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
 }
@@ -30476,6 +30545,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         FcBuf b = {0};
         int i, code;
         elem->arrayRank = 0;
+        elem->nonNull = elem->mayUndef = false;
         code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
         if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
             const char* demand = fcUnitDemandOf(CC_, elem);
@@ -30963,6 +31033,7 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
     const char* text = JsonTypeText(cm, type, 0, owner);
     if (!text[0] || (!type->nonNull && !(type->mayUndef && text[0] == '$'))) return text;
+    if (type->arrayRank > 0) return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", type->nonNull ? '!' : '?', text);
 }
@@ -38219,6 +38290,7 @@ struct FgGen {
     FcDict* probeTargets;       /* "(cls ptr)\x01member" -> FgProbeTarget* */
     bool probeAnything;
     bool definedTArgs;      /* a type argument `defined int` is named (or made of a `defined T`) */
+    const char* guardOwn;   /* the list of the running call, while the guard of a parameter is written (fitsTArgFresh); NULL */
     bool composesDefined;   /* a `defined T` is made at run time */
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
@@ -40666,7 +40738,7 @@ static const char* PlainTArgList(FgGen* g, const char* text) {
     int i;
     if (!strchr(text, '!')) return text;
     parts = fgSplit(g->c, text, '|');
-    for (i = 0; i < parts->count; i++) parts->items[i] = (void*)fgPlainTArgText((const char*)parts->items[i]);
+    for (i = 0; i < parts->count; i++) parts->items[i] = (void*)fcTArgBare(g->c, (const char*)parts->items[i]);
     return fgJoin(g->c, parts, "|");
 }
 static void NoteDefinedTArgs(FgGen* g) { if (!g->definedTArgs) { g->definedTArgs = true; g->version++; } }
@@ -40857,7 +40929,7 @@ static bool SpecKnownForSelf(FgGen* g, FgFunc* f, const FcProto* spec) {
     if (!spec->specOwner || !spec->specArgs || !(known = KnownSelfTypeArgs(g, f, spec->specOwner)) || known->count != spec->specArgs->count) return false;
     for (k = 0; k < spec->specArgs->count; k++) {
         const char* t = (const char*)spec->specArgs->items[k];
-        const char* kn = fgPlainTArgText((const char*)known->items[k]);
+        const char* kn = fcTArgBare(g->c, (const char*)known->items[k]);
         if (!(streq0(t, "any") || (streq0(t, kn) && !streq0(kn, "any")))) return false;
     }
     return true;
@@ -40867,7 +40939,7 @@ static bool SpecArgsFit(FgGen* g, FcList* specArgs, const char* known) {
     FcList* parts = fgSplit(g->c, known, '|');
     int k;
     if (parts->count != specArgs->count) return false;
-    for (k = 0; k < specArgs->count; k++) if (!(streq0((const char*)specArgs->items[k], "any") || streq0((const char*)specArgs->items[k], fgPlainTArgText((const char*)parts->items[k])))) return false;
+    for (k = 0; k < specArgs->count; k++) if (!(streq0((const char*)specArgs->items[k], "any") || streq0((const char*)specArgs->items[k], fcTArgBare(g->c, (const char*)parts->items[k])))) return false;
     return true;
 }
 
@@ -41402,7 +41474,7 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
     if (token[0] == '!' || token[0] == '?') {   /* (`defined T`, `undefined T`: of what T stands for) */
         NoteDefinedTArgs(g);
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
-        return fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targPlain(%s)", TokenCExpr(g, token + 1, dollar, ctx));
+        return fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targUndefined(%s)", TokenCExpr(g, token + 1, dollar, ctx));
     }
     lt = strchr(token, '<');
     parts = fcListNew(g->c);
@@ -41464,6 +41536,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     const char* typeArg;
     const char* param;
     const char* unlessUndef;
+    const char* fresh;
     int k;
     if (!ownerObj) ownerObj = "NULL";
     if (!afterText) afterText = "";
@@ -41537,12 +41610,14 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
     typeArg = TypeArgOfSpec(g, parsed, ownerObj, callTArgs);
     if (!typeArg) return altCheck;
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
+    /* (`T` = `defined int[]`: an argument made for this call becomes it - a program that knows no such type argument has no check for it) */
+    fresh = g->guardOwn && (g->definedTArgs || Modular) ? fcFmt(g->c, "if (!fitsTArgFresh(%s, tga, %s)) ", value, g->guardOwn) : "";
     unlessUndef = parsed->mayUndef ? fcFmt(g->c, " && %s.kind != K_Undefined", value) : "";   /* (`undefined T`) */
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
      * of it keeps and hands out what a generic container holds - an element destroyed after it went in passes, like in the VM's vmGuardDead) */
-    if (!fcStartsWith(what, "Field ") && !fcStartsWith(what, "Return value"))
-        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
-            typeArg, unlessUndef, value, value, value, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+    if ((!fcStartsWith(what, "Field ") && !fcStartsWith(what, "Return value")) || *fresh)
+        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else %sguardTArgFailed(%s, %s, tga, %s); } }%s }",
+            typeArg, unlessUndef, value, value, value, value, value, value, value, value, afterText, fresh, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
     return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
         typeArg, unlessUndef, value, value, value, value, value, afterText, value, CString(g, param), CString(g, what), *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
 }
@@ -41609,7 +41684,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head);
 static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char** text) {
     int code;
     const FcEnumType* et;
-    if (typeArg && typeArg[0] == '!') typeArg++;   /* (an array of `T` is a plain one: a defined array is no type argument) */
+    if (typeArg) typeArg = fcTArgBare(g->c, typeArg);   /* (an array of `T` is a plain one, of a `defined int[]` one of `int[]`) */
     if (!typeArg || !*typeArg || typeArg[0] == '$' || streq0(typeArg, "any") || fcStartsWith(typeArg, "in:")) return false;
     if (fgIsArrayText(typeArg)) {   /* (an array of arrays: the entry `[<code>]<text>` of the arrays that are its elements) */
         int inner;
@@ -41663,7 +41738,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
     return parts;
 }
 /* The text a TArg is tested and typed by: the head of a nested one ("List<int>": List - its type arguments are checked by objFitsTArgs) */
-static const char* TArgPlainText(FgGen* g, const char* text) { const char* head; return TArgNestedParts(g, text, &head) ? head : fgPlainTArgText(text); }
+static const char* TArgPlainText(FgGen* g, const char* text) { const char* head; return TArgNestedParts(g, text, &head) ? head : fcTArgBare(g->c, text); }
 
 /* The TArg of a type argument text (`&ta_N`; NULL for "": not known). A nested one registers its type arguments and its head first (DECISIONS Nachtrag
  * 19.12.2026 (3)), and the targOf_ functions of its class for its objArg. */
@@ -41678,7 +41753,8 @@ static const char* TArgRef(FgGen* g, const char* text) {
         const char* head = NULL;
         FcList* parts = TArgNestedParts(g, text, &head);
         const char* plain = parts ? head : text;
-        if (text[0] == '!') { NoteDefinedTArgs(g); TArgRef(g, text + 1); plain = parts ? head : text + 1; }   /* (`defined int`: beside the TArg of `int`) */
+        const char* of = fcTArgDefinedOf(g->c, text);
+        if (of) { NoteDefinedTArgs(g); TArgRef(g, of); plain = parts ? head : of; }   /* (`defined int`: beside the TArg of `int`) */
         else if (parts) {
             int k;
             TArgRef(g, head);
@@ -41832,7 +41908,9 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     FcList* parts = TArgNestedParts(g, text, &head);
     FcBuf b = {0};
     int k;
-    if (text[0] == '!') return fcFmt(g->c, "defined %s", fgDisplayNested(g, text + 1));
+    const char* definedOf = fcTArgDefinedOf(g->c, text);
+    if (definedOf) return fcFmt(g->c, "defined %s", fgDisplayNested(g, definedOf));
+    if (fgIsArrayText(text) && strchr(text, '<')) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
         return types ? fcLambdaTypesDisplay(g->c, types, fgLambdaParamsOf(text)) : fcFmt(g->c, "lambda with %d parameter(s)", fgLambdaParamsOf(text));
@@ -42135,7 +42213,8 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         const char* text = (const char*)e->key;
         const char* nestedHead = NULL;
         FcList* parts = TArgNestedParts(g, text, &nestedHead);
-        const char* plain = parts ? nestedHead : text;
+        const char* definedOf = fcTArgDefinedOf(g->c, text);
+        const char* plain = parts ? nestedHead : definedOf ? definedOf : text;
         const char* head = TArgHeadOf(g, text);
         int id = FC_VALI(e->value) - 1, arrElem = 0, arrClass = 0, elemOfArg;
         const FgCond* condition = fgConditionOf(g->c, g->condCache, plain);
@@ -42147,10 +42226,10 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         const char* elemText;
         const char* isA;
         const char* nestedFields;
-        if (text[0] == '!') {   /* (`defined int`: the TArg of `int` - of a smaller number, so written already - with another display) */
-            const char* rest = (const char*)fcDictGet(bodies, text + 1);
-            const char* first = TArgFirstFn(g, text + 1, id, &sb);
-            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s, %s, %s};\n", Px, id, CString(g, fgDisplayNested(g, text)), rest, TArgRef(g, text + 1), first);
+        if (definedOf) {   /* (`defined int`: the TArg of `int` - of a smaller number, so written already - with another display; `defined int[]`: `elems`) */
+            const char* rest = (const char*)fcDictGet(bodies, definedOf);
+            const char* first = TArgFirstFn(g, definedOf, id, &sb);
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s, %s, %s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), rest, TArgRef(g, definedOf), first, text[0] == '!' ? "" : ", true");
             continue;
         }
         if (fgNumberDemand(g->c, text, &nk, &nd)) {
@@ -44914,7 +44993,16 @@ static const char* IndexHelpers(FgGen* g) {
     fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
-        fcBufFmt(&sb, "    if (a.kind == K_Class) { claimToHolder(a, i, list); Value r = %s(a, i, v%s); adopt(r, list);%s return v; }\n", CallFn(g, "SetIndex", 2, "call_"), DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu"), secEnd);
+    {
+        const char* call = CallFn(g, "SetIndex", 2, "call_");
+        const char* tail = DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu");
+        fcBufStr(&sb, "    if (a.kind == K_Class) {\n        Value r;\n        claimToHolder(a, i, list);\n");
+        fcBufStr(&sb, "        if (v.kind == K_Array && list && ownedOf(v) && scopeListOf(ownedOf(v)) == list) {   /* (nobody holds it yet: see ClaimToArray) */\n");
+        fcBufFmt(&sb, "            OwnList al_ = {0}; reownArg(v, list, &al_); r = %s(a, i, v%s);\n", call, tail);
+        fcBufStr(&sb, "            if (leafAlive(v)) claimToHolder(a, v, &al_);\n            if (al_.head) leave(&al_);\n");
+        fcBufFmt(&sb, "        } else r = %s(a, i, v%s);\n", call, tail);
+        fcBufFmt(&sb, "        adopt(r, list);%s return v;\n    }\n", secEnd);
+    }
     else fcBufStr(&sb, "    (void)list;\n");
     fcBufFmt(&sb, "%s\n", g->usesThreads ? fcFmt(g->c, "    v = arraySet(a, i, v);%s\n    return v;", secEnd) : "    return arraySetQ(a, i, v);");
     fcBufStr(&sb, "}\n");
@@ -54420,7 +54508,7 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
 static const char* ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank) {
     FgDollarAround around;
     size_t n = strlen(text);
-    for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '['; n -= 2) ++*rank;
+    for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '[' && !(n > 2 && text[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
     around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
     around.ownerObj = fgHasSelf(fn) ? SelfObj(fn) : "NULL";
     text = fcStrN(gg->c, text, n);
@@ -57615,7 +57703,9 @@ static FgStep StepCore4(FgSC* x) {
                     break;
                 }
             }
+            g->guardOwn = fcFmt(g->c, "&%s", ScopeList());
             ES(ClassGuard(g, v, spec, Str(ins->a[2]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
+            g->guardOwn = NULL;
             Check();
             guardedRc = DeclaredClass(g, spec);
             it = guardedRc ? ObjType(g, guardedRc) | (FG_SPEC(spec)->nonNull ? 0 : NullableBit) : InterfaceType(g, spec);
@@ -57762,7 +57852,8 @@ static FgStep StepCore4(FgSC* x) {
             Need(3);
             if (IsScalar(d - 1) || IsPlainType(Ty(d - 1))) { g->kindsKept = true; return Next(); }
             a = S(d - 3); b = S(d - 1);
-            E("claimToHolder(%s, %s, &%s);", a, b, OwnerList());
+            /* (an array for the SetIndex of an object is claimed by `aset_g`, behind the call: until then nobody holds it - a `defined int v[]` takes it) */
+            E("if (%s.kind != K_Array || %s.kind != K_Class) claimToHolder(%s, %s, &%s);", b, a, a, b, OwnerList());
             return Next();
         }
         case OP_TakeToObject: {

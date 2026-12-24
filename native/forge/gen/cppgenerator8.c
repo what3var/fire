@@ -1027,7 +1027,9 @@ static FgStep StepCore4(FgSC* x) {
                     break;
                 }
             }
+            g->guardOwn = fcFmt(g->c, "&%s", ScopeList());
             ES(ClassGuard(g, v, spec, Str(ins->a[2]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
+            g->guardOwn = NULL;
             Check();
             guardedRc = DeclaredClass(g, spec);
             it = guardedRc ? ObjType(g, guardedRc) | (FG_SPEC(spec)->nonNull ? 0 : NullableBit) : InterfaceType(g, spec);
@@ -1174,7 +1176,8 @@ static FgStep StepCore4(FgSC* x) {
             Need(3);
             if (IsScalar(d - 1) || IsPlainType(Ty(d - 1))) { g->kindsKept = true; return Next(); }
             a = S(d - 3); b = S(d - 1);
-            E("claimToHolder(%s, %s, &%s);", a, b, OwnerList());
+            /* (an array for the SetIndex of an object is claimed by `aset_g`, behind the call: until then nobody holds it - a `defined int v[]` takes it) */
+            E("if (%s.kind != K_Array || %s.kind != K_Class) claimToHolder(%s, %s, &%s);", b, a, a, b, OwnerList());
             return Next();
         }
         case OP_TakeToObject: {

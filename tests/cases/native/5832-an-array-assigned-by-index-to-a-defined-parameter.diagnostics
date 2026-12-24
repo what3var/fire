@@ -1,0 +1,1 @@
+warning TC001: Cannot assign a value whose type is not known here ('any') to 's' of type 'S' without a cast - write 'x!S' where the value certainly is one (or test it: 'if (x is of S s)') (line 23)

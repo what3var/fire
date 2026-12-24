@@ -1875,7 +1875,16 @@ static const char* IndexHelpers(FgGen* g) {
     fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
-        fcBufFmt(&sb, "    if (a.kind == K_Class) { claimToHolder(a, i, list); Value r = %s(a, i, v%s); adopt(r, list);%s return v; }\n", CallFn(g, "SetIndex", 2, "call_"), DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu"), secEnd);
+    {
+        const char* call = CallFn(g, "SetIndex", 2, "call_");
+        const char* tail = DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu");
+        fcBufStr(&sb, "    if (a.kind == K_Class) {\n        Value r;\n        claimToHolder(a, i, list);\n");
+        fcBufStr(&sb, "        if (v.kind == K_Array && list && ownedOf(v) && scopeListOf(ownedOf(v)) == list) {   /* (nobody holds it yet: see ClaimToArray) */\n");
+        fcBufFmt(&sb, "            OwnList al_ = {0}; reownArg(v, list, &al_); r = %s(a, i, v%s);\n", call, tail);
+        fcBufStr(&sb, "            if (leafAlive(v)) claimToHolder(a, v, &al_);\n            if (al_.head) leave(&al_);\n");
+        fcBufFmt(&sb, "        } else r = %s(a, i, v%s);\n", call, tail);
+        fcBufFmt(&sb, "        adopt(r, list);%s return v;\n    }\n", secEnd);
+    }
     else fcBufStr(&sb, "    (void)list;\n");
     fcBufFmt(&sb, "%s\n", g->usesThreads ? fcFmt(g->c, "    v = arraySet(a, i, v);%s\n    return v;", secEnd) : "    return arraySetQ(a, i, v);");
     fcBufStr(&sb, "}\n");

@@ -660,6 +660,8 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
         const FcST* want = w->args && w->args->count == 1 ? (const FcST*)w->args->items[0] : NULL;
         const char* inner = NULL;
         if (want == NULL || e == NULL || RelOpen(want) || RelOpen(e)) return true;
+        if (want->da && want->kind == STK_Array && e->kind == STK_Array)
+            return RelNo(why, TF(t, "the elements of an array of '%s' may be arrays with undefined elements, those of an '%s' are not: a 'List<%s>' is one", ArgS_(t, e), S_(t, w), ArgS_(t, want)));
         /* (read as the plain kind every width fits, as an enumeration of a width only an array of that width - fireEnumFitsTA; the width of a literal is open) */
         if (want->da && v->kind == STK_Array && e->nul != NUL_Defined && !(e->nul == NUL_Inferred && PinLive(e) != NULL) && !e->raw && e->kind != STK_Word)
             return RelNo(why, TF(t, "an array of '%s' may have undefined elements, an '%s' has none: a defined array ('defined %s a[]') is one", ArgS_(t, e), S_(t, w), ArgS_(t, e)));
@@ -1806,11 +1808,31 @@ static FcDict* MapFor(FcTC* t, FcList* typeParams, FcList* args) {
         fcDictPut(map, ((FcTypeParam*)typeParams->items[i])->name, args && i < args->count ? args->items[i] : (void*)ST_DYNAMIC);
     return map;
 }
+/* `defined int[]`: the array type whose elements are never undefined, a type argument of its own - of one whose elements are a type that says what they are and
+ * can be undefined at all (`defined byte[]` is `byte[]`; a `defined T` with an `int[][]` for `T` the `int[][]`) */
+static const FcST* DefinedArrayArg(FcTC* t, const FcST* d) {
+    const FcST* e = d->element;
+    FcST* r;
+    if (e == NULL || e->raw || e->kind == STK_Word || e->kind == STK_Array || e->kind == STK_Lambda || e->kind == STK_Object || e->kind == STK_Undefined || (e->kind == STK_Dynamic && e->typeParam == NULL)) return d;
+    r = stCopy(TC_, d);
+    r->da = true;
+    if (stIsValueKind(e)) r->element = stWithNull(TC_, e, NUL_Defined);
+    return r;
+}
 /* a type argument as written: `defined int` is one of its own (`da`); of a plain one nothing says that a value of it is defined */
 static const FcST* TypeArgOf(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     const FcST* d = Declared(t, ref, 0, map);
     if (d == NULL) return ST_DYNAMIC;
     d = stOpenArray(TC_, d);
+    if (d->kind == STK_Array) {
+        if (ref->nonNull && !d->da) return DefinedArrayArg(t, d);
+        if (!d->da && d->element && d->element->nul == NUL_Defined) {   /* (`List<T>` with the `T` of a defined array given to `T a`: a list of `int[]`) */
+            FcST* r = stCopy(TC_, d);
+            r->da = true;
+            return stNoDa(TC_, r);
+        }
+        return d;
+    }
     if (ref->nonNull && !d->da) { FcST* r = stCopy(TC_, d); r->da = true; r->nul = NUL_Defined; return r; }
     return d->da || d->nul == NUL_Unknown ? d : stWithNull(TC_, d, NUL_Unknown);
 }
@@ -2117,7 +2139,9 @@ static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDi
     if (result->kind == STK_Int && streq0(type->baseName, "int") && (type->bitWidth == 32 || type->bitWidth == 64) && !type->isUnsigned) { FcST* r = stCopy(TC_, result); r->wide = type->bitWidth; result = r; }
     if ((result->kind == STK_Int || result->kind == STK_Float) && type->bitWidth != FC_NULL_INT && ranks == 0) { FcST* r = stCopy(TC_, result); r->bits = type->bitWidth & 0xFF; result = r; }
     /* (the `T[]` of `T` = `defined int` is an `int[]`: a defined array is no type argument; `undefined T`: the value may be undefined, whatever T is) */
-    if (result->da && (ranks > 0 || type->mayUndef)) { FcST* r = stCopy(TC_, result); r->da = false; r->nul = NUL_Unknown; result = r; }
+    if (result->da && result->kind == STK_Array) {   /* (`T` = `defined int[]`: also of an `undefined T` the elements stay defined) */
+        if (ranks > 0) result = stNoDa(TC_, result);
+    } else if (result->da && (ranks > 0 || type->mayUndef)) { FcST* r = stCopy(TC_, result); r->da = false; r->nul = NUL_Unknown; result = r; }
     if (type->mayUndef && ranks == 0 && (stIsValueKind(result) || HoldsUndefinedAsObject(result) || result->typeParam != NULL)) result = stWithNull(TC_, result, NUL_MayBeUndefined);
     if (type->nonNull && (ranks == 0 || stIsValueKind(result))) result = stWithNull(TC_, result, NUL_Defined);
     for (i = 0; i < ranks; i++) {
@@ -3108,7 +3132,7 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
                 e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
             }
             r = TypeArgRefOf(t, e, depth + 1);
-            if (r != NULL) { r->arrayRank++; r->nonNull = false; }
+            if (r != NULL) { r->arrayRank++; r->nonNull = type->da; }
             return r;
         }
         case STK_Lambda: {

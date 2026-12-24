@@ -2138,7 +2138,7 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   (Abschnitt 2) und die Marke `\x05` vor dem Text von `GuardTopType` (was eine Summe von `T`s ergibt: ein `int` aus schmaleren Zahlen bleibt einer). Stufe 9 (`TypeArgArrays`, 23.12.2026): die Zahlen
   eines Arrays in einem Typargument mit Breite und Einheit (`int[8][]`, `float:m[]`; bis dahin stand dort `int[]`, mit Einheit nichts) und die Einheit in der
   Probe `A...` eines Arrays von Arrays. Stufe 10 (`DefinedTypeArgs`, 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `defined` im Text eines
-  Typarguments - `!int` ist `defined int`, `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
+  Typarguments - `!int` ist `defined int`, `int![]` `defined int[]` (Elemente nie undefined, nur Rang 1), `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
   steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; die Texte `$k@Klasse`, `$k@` und `=Text` in `IsOfType` und `CastTo` (`x is of T`, `x!T`); dieselben Texte in den Typen
   der Felder für JSON. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es

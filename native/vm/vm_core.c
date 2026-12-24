@@ -514,6 +514,7 @@ static bool vmKindFits(Value v, uint8_t required) {
  * own and the arguments fit (VM.SpecializationFor). */
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k);
 static const char* vmPlainTArg(const char* t);
+static const char* vmBareTArg(Vm* vm, const char* t);
 static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value* args, int argc) {
     uint32_t s;
     for (s = 0; s < p->nspecs; s++) {

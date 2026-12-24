@@ -421,6 +421,19 @@ each other; a method that only reads takes both as an `IEnumerable<int>` or an `
 generic class a field `T v` without a value starts at the first value of the type: a `Box<defined int>` at 0, a `Box<defined Dog>` at `new Dog()` (`Dog` needs a
 constructor without parameters for that), a `Box<int>` at `undefined`.
 
+In front of an array type `defined` speaks of the elements, as in `defined int a[]`: a `List<defined int[]>` holds arrays without undefined elements.
+
+```fire
+var rows = new List<defined int[]>()
+rows.Add([1, 2])                      // a new array becomes a defined one
+int plain[] = [3, 4]
+rows.Add(copy plain)                  // rows.Add(plain) does not compile (TC057): 'plain' would change for everyone who holds it
+defined int row[] = rows[1]
+print(row[0])                         // 3
+```
+
+This works for one pair of brackets; `List<defined int[][]>` is an error.
+
 `undefined` in front of a `T` says the opposite: the value may be undefined, whatever `T` is - for a method that has nothing to give:
 
 ```fire

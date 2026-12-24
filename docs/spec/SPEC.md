@@ -1775,6 +1775,8 @@ goes, and `copy!List<defined int> l` converts (an undefined element throws). Wha
 run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
 starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
 (and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
+In front of an array it speaks of the elements, as in a return type: **`List<defined int[]>`** holds arrays whose elements are never undefined; what goes in follows the rules
+of a `defined int p[]` parameter (8.4.2: `TC057` for a plain array that someone holds). Only for one rank: `defined int[][]` as a type argument is `E3000`.
 
 **Type arguments in declarations.** The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
@@ -3045,8 +3047,8 @@ read is `defined` for the type checker; natively it is one load into a C number.
 - **Parameters**: a defined array is copied into an `int[]` parameter like into a variable. The copy is left out where the method is proven only to
   read the array (element reads, `Length`/`Count`/`length`, `foreach` - no store, no passing on); where the method writes into the parameter the call warns
   (`TC059`): the method changes its copy, not the caller's array. A method that is meant to change the caller's array declares `defined int p[]`.
-- **What a method or a property gives**: `defined int[] Made()` (also `defined Dog[]`, `defined float[32][]`) - the only place where the brackets
-  follow the type, there is no name to put them after. The elements of the result are `defined` for the type checker.
+- **What a method or a property gives**: `defined int[] Made()` (also `defined Dog[]`, `defined float[32][]`) - the brackets
+  follow the type, there is no name to put them after (as in a type argument, `List<defined int[]>`, 5.8). The elements of the result are `defined` for the type checker.
 
 Byte and word buffers have no `defined`; arrays of rank 2 and more keep the rule of before (an inner array that goes into a `defined` declaration
 becomes defined in place).

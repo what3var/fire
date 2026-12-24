@@ -522,12 +522,20 @@ static bool fcTpHasIsIn(FcTypeParam* tp) {
     return false;
 }
 
-/* The text of a type argument; `defined int` is "!int", `undefined T` "?$0@Box" (it takes the `!` off what T stands for) - feature level 10 */
+/* The text of a type argument; `defined int` is "!int", `undefined T` "?$0@Box" (it takes the `!` off what T stands for), `defined int[]` - an array whose
+ * elements are never undefined - "int![]" - feature level 10 */
+static const char* DefinedArrayText(FcComp* cm, const char* arrayText) {   /* ("int[]": "int![]"; a buffer, an array of arrays, one of lambdas: as it is) */
+    size_t n = strlen(arrayText);
+    if (!fcIsDefinableArrayText(arrayText)) return arrayText;
+    fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+    return fcFmt(CC_, "%.*s![]", (int)(n - 2), arrayText);
+}
 static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index) {
     const char* text = BareTypeArgText(cm, tr, owner, target, index);
     bool undef = tr->mayUndef && text[0] == '$';
     if (!text[0] || (!tr->nonNull && !undef)) return text;
+    if (tr->arrayRank > 0) return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
 }
@@ -546,6 +554,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         FcBuf b = {0};
         int i, code;
         elem->arrayRank = 0;
+        elem->nonNull = elem->mayUndef = false;
         code = elem->lambdaSignature == NULL ? fcArrayElemOf(elem) : 0;
         if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
             const char* demand = fcUnitDemandOf(CC_, elem);
@@ -1033,6 +1042,7 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
     const char* text = JsonTypeText(cm, type, 0, owner);
     if (!text[0] || (!type->nonNull && !(type->mayUndef && text[0] == '$'))) return text;
+    if (type->arrayRank > 0) return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", type->nonNull ? '!' : '?', text);
 }

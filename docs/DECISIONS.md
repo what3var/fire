@@ -26,6 +26,10 @@ Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur d
 `undefined`, gibt es `false`, sonst `true`. Offen war, ob es nur löscht, was dem Aufrufer gehört, oder jedes Objekt wie `delete`. **Gebaut wird** (Lesart, vom Besitzer
 noch nicht bestätigt): wie `delete` - es löscht, was `delete x` löschen würde, und gibt `false`, wo es nichts zu löschen gibt.
 
+**Umgesetzt: `List<defined int[]>`** (24.12.2026, [DEFINED_TYPE_ARGUMENTS](spec/DEFINED_TYPE_ARGUMENTS.md) 1a): ein `defined`-Array in jedem Typargument, VM und
+nativ, mit den Regeln eines Parameters `defined int p[]`. Dabei festgelegt: nur ein Rang (`defined int[][]` bleibt ein Fehler), ein `int[][]` ist kein
+`IEnumerable<defined int[]>`, aus Werten gefundene Typargumente bleiben ohne `defined`.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die

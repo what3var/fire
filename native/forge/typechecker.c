@@ -111,7 +111,14 @@ static bool stListEq(const FcList* a, const FcList* b) {
     return true;
 }
 /* what a type parameter gets from a value (not from a type argument), what is no type argument: without the `defined` of one */
-static const FcST* stNoDa(FcCtx* c, const FcST* t) { FcST* r; if (!t->da) return t; r = stCopy(c, t); r->da = false; return r; }
+static const FcST* stNoDa(FcCtx* c, const FcST* t) {
+    FcST* r;
+    if (!t->da) return t;
+    r = stCopy(c, t);
+    r->da = false;
+    if (r->kind == STK_Array && r->element && r->element->nul == NUL_Defined) { FcST* e = stCopy(c, r->element); e->nul = NUL_Unknown; r->element = e; }   /* (an `int[]`: `defined` said it of its elements) */
+    return r;
+}
 /* StaticType.Equals: the kind, the class, the element, the signature, the type arguments, the unit (not Null, Raw, Wide, ...) */
 static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;

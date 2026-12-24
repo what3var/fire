@@ -1994,10 +1994,10 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
             if (ArgWordAhead(p, 0)) Error(p, S(p, "'%s %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", word->lexeme, Peek(p)->lexeme), word);
             arg = copyTypeRef(p, ParseTypeRefCore(p, true));
             if (word->type == TT_Undefined) arg->mayUndef = true;
-            else {
-                if (arg->arrayRank > 0)
-                    Error(p, S(p, "'defined %s[]' cannot be a type argument: of an array 'defined' says that its elements are never undefined, which a type argument does not carry - write '%s[]', or a list 'List<defined %s>'",
-                        TypeArgName(arg), TypeArgName(arg), TypeArgName(arg)), word);
+            else {   /* (`defined int[]`: an array whose elements are never undefined, as the return type of a method - of rank 1) */
+                if (arg->arrayRank > 1)
+                    Error(p, S(p, "'defined %s%s' cannot be a type argument: 'defined' says that the elements of an array are never undefined, and only an array of rank 1 carries that - write 'defined %s[]', or a list 'List<defined %s[]>' of them",
+                        TypeArgName(arg), arg->arrayRank == 2 ? "[][]" : "[][][]", TypeArgName(arg), TypeArgName(arg)), word);
                 arg->nonNull = true;
             }
         } else arg = ParseTypeRef(p, true);
