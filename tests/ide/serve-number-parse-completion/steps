@@ -1,0 +1,8 @@
+title: forge serve - 'int.' and 'word.' offer the static methods Parse and TryParse (SPEC 8.12), 'try de' the word delete (SPEC 2.5)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"var p = \"x\"\nint a = int.Tr\nvar b = word.P\ntry de"}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":26}}' '{"id":3,"method":"completion","params":{"path":"$OUT/a.fire","offset":41}}' '{"id":4,"method":"completion","params":{"path":"$OUT/a.fire","offset":48}}' '{"id":5,"method":"hover","params":{"path":"$OUT/a.fire","offset":25}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":7,\"result\":null}"
+contains "{\"id\":2,\"result\":{\"replaceStart\":24,\"items\":[{\"text\":\"TryParse\",\"kind\":\"method\""
+contains "{\"id\":3,\"result\":{\"replaceStart\":40,\"items\":[{\"text\":\"Parse\",\"kind\":\"method\""
+contains "{\"id\":4,\"result\":{\"replaceStart\":46,\"items\":[{\"text\":\"delete\",\"kind\":\"keyword\""
