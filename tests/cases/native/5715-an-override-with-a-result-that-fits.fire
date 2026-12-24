@@ -15,11 +15,11 @@ class Kennel {
 class DogKennel : Kennel, IEnumerable<int> {
     public IEnumerator<int> GetEnumerator() { return new List<int>([1, 2]).GetEnumerator() }
     public override Dog First() { return new Dog() }
-    public override int Size() { return 5 }
+    public override float Size() { return 5 }
     public override string Free() { return "free" }
     public override Dog Best { get { return new Dog() } }
     public Dog Pet() { return new Dog() }
-    public int Half() { return 7 }
+    public float Half() { return 7 }
 }
 class Box<T> { T value
     public undefined Put(T v) { this.value = v }

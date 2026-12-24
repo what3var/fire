@@ -1,7 +1,7 @@
-# run: conformance, VM: every group of tests/cases except vm-life - the result of an override (TC041), x is of T and x!T with a type parameter, Dec 24
+# run: conformance, VM: every group of tests/cases except vm-life - the parameters and results of implementations (TC041), arguments of lambda calls (TC002), Dec 24
 # command: forge conformance --engine vm --list -j 2
 # env: Linux x86_64 (4 vCPU VM, under load of other runs), gcc 13.3, tcc 0.9.27; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless, LC_ALL=C
-# counts: 1739 right, 3 skip
+# counts: 1744 right, 3 skip
 diag/0010-warn-7-the-top-level right
 diag/0020-class-cache right
 diag/0030-class-cache right
@@ -858,6 +858,11 @@ native/5714-method-references-on-arrays-and-strings right
 native/5715-an-override-with-a-result-that-fits right
 native/5716-is-of-and-the-cast-with-a-type-parameter right
 native/5717-is-of-a-type-parameter-passed-on-or-not-known right
+native/5760-gpio-pwm-wert-typ-entscheidet-klemmen-fehler right
+native/5761-gpio-pwm-flanken-aus-der-uhr-draht right
+native/5762-gpio-pwm-frequenz-pin-chip-programm right
+native/5763-gpio-pwm-programmende-wirft-pins-offen right
+native/5764-units-electrical-gpio-and-circuits-share-them right
 sandbox/0010-the-design-policy-denies-sleep-with-a-sandbox-exception right
 sandbox/0020-the-design-policy-denies-writing-files-and-allows-reading right
 sandbox/0030-the-design-policy-denies-processes-and-the-network right

@@ -27,7 +27,7 @@ H.F = 3
 print(H.F / 2)
 var lam = (int v) => v + 1
 print(lam(1))
-try { print(lam("a")) } catch (ArgumentException e) { print(e.Message) }
+try { any la = "a"; print(lam(la)) } catch (ArgumentException e) { print(e.Message) }
 any meter = 5m
 try { P q3 = new P(meter, 1) } catch (UnitMismatchException e) { print(e.Message) }
 try { p.x = meter } catch (UnitMismatchException e) { print(e.Message) }

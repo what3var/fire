@@ -59,8 +59,9 @@ undefined lambda<any lambda> z1 = g => print(g())
 undefined lambda<any lambda> z2 = (any lambda g) => print(g())
 z1(() => 8)
 z2(() => 8)
-try { z1(x => 8) } catch (ArgumentException e) { print("z1 " + e.Message) }
-try { z2(x => 8) } catch (ArgumentException e) { print("z2 " + e.Message) }
+any takesOne = (any x) => 8
+try { z1(takesOne) } catch (ArgumentException e) { print("z1 " + e.Message) }
+try { z2(takesOne) } catch (ArgumentException e) { print("z2 " + e.Message) }
 // 2. arrays and generic classes
 undefined lambda<int[]> a1 = a => print(a.length)
 undefined lambda<int[]> a2 = (int a[]) => print(a.length)
