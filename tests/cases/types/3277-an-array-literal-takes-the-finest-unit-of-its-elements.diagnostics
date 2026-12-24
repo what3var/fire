@@ -1,5 +1,6 @@
 warning TC007: A whole number in 'cm' converted into 'm' may lose its fraction (element 2 of the literal; declare a float or a finer unit) (line 42)
 warning TC007: A whole number in 'cm' converted into 'm' may lose its fraction (element 2 of the literal; declare a float or a finer unit) (line 46)
 warning TC007: A whole number in 'cm' converted into 'm' may lose its fraction (element 2 of the literal; declare a float or a finer unit) (line 48)
+warning TC007: A whole number in 'cm' converted into 'm' may lose its fraction (element 2 of the literal; declare a float or a finer unit) (line 57)
 warning TC007: A whole number in 'cm' converted into 'm' may lose its fraction (declare a float or a finer unit) (line 61)
 warning TC020: The elements of 's' have unrelated types (int : m, int : cm, string): it becomes an 'any[]' - every element is wide and checked at run time; give them one type, or write 'any s[] = ...' if that is meant (line 76)

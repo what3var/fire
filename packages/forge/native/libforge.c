@@ -25490,6 +25490,15 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n) {
     if (!fcDictHas(&t->notedCalls, n) && type->kind == STK_Class && type->cls) fcSetAdd(&t->unseenCtors, type->cls);
     return type;
 }
+/* `new List<int:m>([1m, 50cm])`: the constructor takes `any` and adds the elements one by one, each is converted into the unit of T - what an `int:m a[]` says
+ * of them (TC007, TC006); the literal is not made in its own finest unit */
+static void CheckListElements(FcTC* t, FcNewExpr* n, const FcST* list, FcList* args) {
+    const FcST* e = list->args != NULL && list->args->count == 1 ? (const FcST*)list->args->items[0] : NULL;
+    const FcST* v = args->count == 1 ? (const FcST*)args->items[0] : NULL;
+    if (e == NULL || !stIsNumber(e) || e->unit == NULL || v == NULL || v->kind != STK_Array) return;
+    if (!fcUIsUnitless(e->unit)) LiteralKeepsUnits(t, (FcExpr*)n->args->items[0]);
+    CheckUnitAssignable(t, v, stArrayOf(TC_, e), n->h.line, TF(t, "'new %s'", S_(t, list)), (FcExpr*)n->args->items[0]);
+}
 static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     FcList* typeArgs = NULL;
     const char* plain;
@@ -25607,6 +25616,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         } else if (NoOverloadFits(t, asMethods, ctorArgs))
             (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode,
                 NoOverloadText(t, TF(t, "constructor of '%s'", PlainName(t, plain)), TF(t, "new %s", PlainName(t, plain)), asMethods, ctorArgs), n->h.line);
+        if (streq0(plain, "List")) CheckListElements(t, n, stClassOf(TC_, plain, typeArgs), ctorArgs);
         return stClassOf(TC_, plain, typeArgs);
     }
     args = fcListNew(TC_);
@@ -25625,6 +25635,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         NoteCallFull(t, (FcExpr*)n, CtorKey(t, plain, ctor->params->count), ctor->params, fcTakeParams(t, ctor->params, args->count), args, n->args, NULL);
         CheckStoredTemporaries(t, ctor, fcTakeParams(t, ctor->params, args->count), n->args, plain);
     }
+    if (streq0(plain, "List")) CheckListElements(t, n, stClassOf(TC_, plain, typeArgs), args);
     return stClassOf(TC_, plain, typeArgs);
 }
 

@@ -186,19 +186,19 @@ and declare `defined float r[] = new float[3]`. 14 new `TC022` warnings by the `
 ## 8. The unit of a literal
 
 Decided on 24 December 2026 (DECISIONS), built the same day: `LiteralUnitOf`, `LiteralTypesIn`, `LiteralUnitsFinish` in `native/forge/typechecker2.c`.
-Cases: `tests/cases/types/3277` to `3279`.
+Cases: `tests/cases/types/3277` to `3280`.
 
 - A literal whose numbers have **different units of one dimension** is made in the finest of them: `var a = [1m, 50cm]` is `[100cm, 50cm]`, an array of
   `int:cm`. The unit is the one `+` gives their sum (`fcUFiner`, the choice of `alignUnits` in the run time), so `[1m, 50cm].Sum()` and
   `Math.Sum([1m, 50cm])` agree. For scales with an offset (`C`, `F`) that is the unit of the first element. Floats are treated alike (`[1.5m, 50cm]` is
   `[150cm, 50cm]`; a whole number beside a float becomes a float). Nested literals share one unit: `[[1m], [50cm]]` is `[[100cm], [50cm]]`.
 - **It holds wherever no unit is declared**: a `var`, an argument of type `any` or `T a[]`, the receiver of a method. A declared unit decides
-  (`int:mm a[]`, a parameter, a return type), and in `any a[] = [1m, 50cm]` and `int : any a[]` every element keeps its unit.
+  (`int:mm a[]`, a parameter, a return type, the `T` of `new List<T>([...])`), and in `any a[] = [1m, 50cm]` and `int : any a[]` every element keeps its unit.
 - **Every element keeps its unit** too when units of different dimensions meet (`[1m, 2kg]`), when a number without a unit or another value is among them
   (`[1m, 2]`), and when the unit of an element is known only at run time (`any u = 50cm`, then `[1m, u]`). Nothing is converted then; `Sum()` of `[1m, 2kg]`
   throws the `UnitMismatchException` of `+`.
 - A **constant** that does not fit an `int` in the finest unit is the error `TC001`; a value that is no constant is an `OverflowException` when the literal
   is made. A constant that is no whole number in the finest unit (`[1ft, 1cm]`: 30.48cm) is the warning `TC007`.
-- `TC007` for a target looks at the elements: `int:m a[] = [1m, 50cm]` warns, `[1m, 200cm]` does not - nor does `int:m x = 200cm`.
+- `TC007` for a target looks at the elements: `int:m a[] = [1m, 50cm]` and `new List<int:m>([1m, 50cm])` warn, `[1m, 200cm]` does not - nor does `int:m x = 200cm`.
 - A literal with units that is the receiver of a method is typed by its elements (`FcLitArray.ofVar`): `[1m, 2m].Select(x => x * 2)` threw before, the lambda
   "takes 'int'", its declaration passed `any`.
