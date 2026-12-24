@@ -35,30 +35,41 @@ while (running) {
 
 ![A model of 434 blocks from the block editor in a scene: the software renderer and the lean one](../images/block-model-scene.png)
 
-spark builds models from **blocks** (*File > New > Block Model*, a `.fblocks` file; [spark](../tools/spark.md#the-block-editor)): a grid of cells (16 x 16 x 16 to start,
-up to 256 on a side; *Size...* also sets the edge of a block in meters), each empty or a block of a colour of the **palette**.
+spark builds models from **blocks** (*File > New > Block Model*, a `.fblocks` file; [spark](../tools/spark.md#the-block-editor)): a grid of cells (16 x 16 x 16 to
+start, up to 256 on a side), each empty or a block of a colour of the **palette**. One layer of the grid is on the left, the model in 3D in the middle, the preview
+on the right when it is switched on, the palette below.
 
 | | |
 | --- | --- |
-| 3D view | a click puts a block on the face under the pointer (or on the floor), the right button takes it away, Shift + click takes its colour; the middle button or Ctrl + drag turns the view, the wheel zooms, the arrow keys turn it too |
-| layer view | one layer from above (the one below shines through): the left button draws, the right one erases (a stroke is one step of undo), Shift takes the colour; Page Up / Page Down or the arrows of the tool bar change the layer |
-| Mirror X | every block is put and taken away on the other side of the middle as well |
-| palette | a click chooses a colour, a double click (or *Edit...*) changes it; *+ Colour*, *− Colour* (its blocks take the first colour) |
-| parts | blocks belong to the part chosen; *+* adds a part under it, *Pivot...* sets where it turns - the parts are the parts of the model file that animations move (below) |
-| tools of the layer view | *Draw* (left draws, right erases), *Fill* (a click fills the area of the same blocks - or of empty cells - in the layer with the colour), *Select* (a drag selects a box in the layer; *All layers*: through every layer) |
-| selection | Ctrl+C, Ctrl+X, Ctrl+V (the copied blocks with their corner at the cell under the pointer, on the layer shown; they join the part chosen), Delete, *Fill box*, Ctrl+A, Esc; the box shows in the 3D view as well |
-| Preview | scene3d itself draws the model as a program shows it - on a floor, in the sun, with an animation playing; the renderer (Software / Fast) and the side can be chosen |
-| Export .f3d... | writes the model file; Undo / Redo with Ctrl+Z / Ctrl+Y |
+| tools | **Pencil** puts a block of the colour chosen, **Paint** recolours a block that is there, **Fill layer** fills the area of the same colour - or of empty cells - in the layer, **Erase** takes a block away |
+| 3D view | a click uses the tool on the block under the pointer; the pencil puts the block on the face it points at, or on the floor. A right click takes a block away, the right button dragged turns the view, the arrow keys turn it too, the wheel zooms |
+| layer view | one layer from above, the blocks of the layer below small and dark: the left button uses the tool, the right one erases, both also dragged (a stroke is one step of undo). *Layer down* and *Layer up* change the layer; a frame in the 3D view shows it |
+| Mirror | every click also counts on the other side of the middle of x |
+| palette | a click chooses a colour, a double click changes it (`#RRGGBB`); *New colour* adds one |
+| Size of the grid | width, height and depth in blocks; what lies outside goes. *Block (m)* in the Properties panel is the edge of a block in meters |
+| parts | new blocks belong to the part chosen in the tool bar; *New part* adds one that hangs from it. The Properties panel has its name, its parent and its **pivot** (in cells), the point it turns around. The parts are the parts of the model file that animations move (below) |
+| Delete | empties the layer shown |
+| Preview | the model as a build makes it, drawn by scene3d on a floor; *Animation* above it chooses the clip it plays |
+| Export | writes the model file (`.f3d`) next to the document, the same bytes as `forge model` |
+
+Undo and redo are Ctrl+Z and Ctrl+Y. The preview takes the text as it is now, unsaved changes included; what forge finds wrong with it is in the error list.
 
 ### Animations
 
 ![The block editor with an animation chosen: its length and the key of the part at the time chosen in the Properties panel](../images/block-editor-animation.png)
 
-The second bar animates the parts: *Animation* chooses one (or the rest pose, where blocks are built), *+* adds one, *Edit...* sets its name and length,
-*Loop* lets it start again at its end. The **timeline** shows the keys of the part chosen (diamonds) and of the others (marks); a click or a drag chooses the time
-(on the frames of the model file, 1/30 s), ▶ plays it. **Turn** (degrees around x, y, z), **Move** (cells) and **Scale** show where the part is at that time; a change
-makes a **key** of the part there, *Delete key* takes it away. Between two keys of a part the numbers go linearly; a part turns around its pivot and takes its
-children with it. In the model file every animation becomes a clip that `obj.Play("name")` plays (a clip without Loop stops at its end).
+*New animation* adds one (a second long, looping), the selector in front of it chooses the one to work on. The Properties panel then has two more groups:
+
+- **Animation:** its *Length* in seconds, *Loop* (it starts again at its end) and *Time*, the moment the key below belongs to.
+- **Key of the part:** *Rotate* (degrees around x, y, z), *Move* (cells) and *Scale* of the part chosen at that time, each as three numbers. Writing one makes the
+  key. Without a key at that time the rows show `0 0 0`, `0 0 0` and `1 1 1` - also between two keys, and a new key starts with these values.
+
+So a nod of the head is two keys of the part `head`: at the time `0` *Rotate* `0,0,0`, at `0.5` *Rotate* `30 0 0`; *Loop* brings it back. (A row that already shows
+`0 0 0` takes the same text for no change: written with commas it makes the key.) The movement is seen in the preview; the editor's own 3D view shows the rest pose.
+A key, a part, a colour or an animation cannot be deleted in the editor yet - Undo takes back a new one, and the file is text.
+
+Between two keys of a part the numbers go linearly; with *Loop* they go from the last key back to the first. A part turns around its
+pivot and takes its children with it. In the model file every animation becomes a clip of 30 frames per second that `obj.Play("name")` plays (a clip without Loop stops at its end).
 
 The file is text (JSON, one block a line - it diffs well in git); a program takes it like a glTF file, as a resource: `Model.FromResource(new Resource("tree.fblocks"))`.
 forge builds only what can be seen: no face between two blocks of the same part, and neighbouring faces of one colour in a plane become one rectangle - the garden
@@ -71,36 +82,32 @@ model is the middle of the bottom of the grid.
 
 For models that are not made of blocks spark has a CAD editor (*File > New > Mesh Model (CAD)*, a `.fmesh` file; [spark](../tools/spark.md#the-cad-editor)): **corners**
 (in meters, y up) and **faces** between them - polygons of three or more corners, counter clockwise seen from the side they are seen from -, each of a colour of the
-palette and belonging to a part. A new model is a box of a meter standing on the origin.
+palette and belonging to a part. A new model is a box of a meter standing on the origin. You work on **faces**: choose some, then use a tool on them.
 
 | | |
 | --- | --- |
-| views | from above (x, -z), from the front (x, y), from the side (-z, y) - as wires on a grid - and in 3D (shaded; the back of a face is grey); *4 views* or one of them large. The middle button pans (3D: turns it, Shift + middle pans), the wheel zooms around the pointer, Home fits the model |
-| choosing | *Vertex*, *Edge*, *Face* (1, 2, 3): a click chooses what is under the pointer, Shift adds or takes away, a drag over empty space chooses what lies in the box, Esc or the right button lets go; changing the mode keeps what is chosen (faces become their corners, corners the faces between them) |
-| moving | a drag of what is chosen moves it - in a 2D view in its plane, on the grid (*Grid*: its step in meters); the arrow keys move by a step in the plane of the view clicked last, Page Up / Page Down along its depth; *Move...* takes numbers (`move 0, 0.5, 0`, `turn y 90`, `scale 2` or `scale 1, 2, 1`, around the middle of what is chosen) |
-| Draw | (D) a face in a 2D view: click its corners (on the grid), Enter or a click on the first corner closes it - it faces the view; then extrude it to a body |
-| Add | a box, a cylinder (12 sides), a sphere (12 x 8), a plane - at the origin, in the colour and part chosen |
-| Extrude... | (E: by the last distance, Shift + E inwards) the faces chosen go out along their normals and walls join them to where they were - each face of a region moves by the distance, so a corner of two faces goes diagonally; a negative distance pushes them in. A face on its own (a drawn shape, a plane) keeps a copy of itself turned round as its bottom: a closed body |
-| Mirror X / Y / Z | copies the faces chosen to the other side of the plane through the origin; the corners on the plane are shared (the halves stay joined), the copies are turned round so that they face out. *Copy* off: the faces themselves go to the other side |
-| Flip, Merge, Weld, Split, Face | turn faces round; put the corners chosen together at their middle (M); join corners closer than a millimeter; a corner in the middle of each edge chosen; a face through the corners chosen (F, turned to face away from the model) - two corners of one face cut it in two along them |
-| Delete, Ctrl+C / X / V / D | delete corners (with their faces), edges (the faces at them) or faces; copy, cut, paste (where they were, into the part chosen), duplicate the faces chosen |
-| palette, parts, animations | a click on a colour paints the faces chosen; *+* adds a part under the part chosen (its pivot the middle of what is chosen, the faces chosen join it), *Assign* gives faces to the part chosen, *Pivot...* in meters - the animations work as in the block editor (moves in meters) |
-| Preview, Export .f3d... | scene3d draws the model as a program shows it; the model file. Undo / Redo with Ctrl+Z / Ctrl+Y |
+| view | the model in 3D over a floor of half meters; the right button dragged or the arrow keys turn it, the wheel zooms |
+| choosing | a click chooses the face under the pointer, Shift + click adds or takes away one, a click beside the model lets go, *Edit > Select All* takes all. The faces chosen have a yellow frame |
+| Add... | a box, a cylinder (16 sides), a sphere (16 x 8) or a plane, a meter in size, on the floor beside the model, in the colour and part chosen; it is chosen then |
+| Extrude | a distance in meters: the faces chosen go out along their normals and walls join them to where they were - each face of a region moves by the distance, so a corner of two faces goes diagonally; a negative distance pushes them in. A face on its own (a plane) keeps a copy of itself turned round as its bottom: a closed body |
+| Move | by x y z in meters, like `0 0.5 0`. *Middle* in the Properties panel moves the faces chosen so that their middle is at that place |
+| Scale | factors for x y z, like `1 2 1`, around the middle of the faces chosen |
+| Rotate | an axis and degrees, like `y 90`, around the middle of the faces chosen |
+| Mirror | copies the faces chosen to the other side of x = 0; the corners on the plane are shared (the halves stay joined), the copies are turned round so that they face out |
+| Flip | turns the faces chosen round, so that they are seen from the other side |
+| Delete | deletes the faces chosen |
+| palette | a click colours the faces chosen, a double click changes the colour, *New colour* adds one |
+| parts, animations | choosing a part in the tool bar gives it the faces chosen - with none chosen it only becomes the part for new faces. *New part*, pivots and animations work as in the block editor, in meters |
+| Preview, Export | as in the block editor; Undo / Redo with Ctrl+Z / Ctrl+Y |
+
+A click on a face also makes its colour and its part the ones chosen.
 
 The file is text (JSON: `"vertices"` one corner a line, `"faces"` one face a line as `[colour, part, corner, corner, ...]`, palette, parts and animations as in
 `.fblocks`); a program takes it as a resource like the others: `Model.FromResource(new Resource("house.fmesh"))`, `forge model house.fmesh`. Each face gets its own
 normal (flat, low poly), a polygon becomes a fan of triangles; each part becomes a part of the model file at its pivot with one part under it for each colour. The
 origin of the model is the origin of the mesh.
 
-## In spark (fire)
-
-The spark written in fire has both editors as the extensions `spark.blocks` and `spark.mesh` ([API.md](../spark/API.md#the-extensions-of-spark);
-*File > New > Block Model / Mesh Model*). They read and write the files as the editors above do (byte for byte), and what they show of the model file is
-forge's own: the **preview** asks forge for the model file of the text as it is now - unsaved changes included (`forge serve`'s `generate`) - and
-`scene3d` draws it in spark's process on a floor, with the animation chosen playing; **Export .f3d** writes the same bytes as `forge model`. Forge's
-problems with the text are in the error list. The colour palette lies under the editor, across its width. What they do not have yet: the block editor
-has no selection (copy, paste, fill box) and no timeline (the keys of an animation are rows of the Properties panel at the time chosen there); the CAD
-editor has one turned view instead of four, chooses faces only (no corners or edges), and has no drawing of faces, merge, weld or split.
+Both editors are extensions of spark, `spark.blocks` and `spark.mesh` ([API.md](../spark/API.md#the-extensions-of-spark)).
 
 ## Playing
 

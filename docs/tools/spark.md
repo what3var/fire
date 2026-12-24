@@ -900,16 +900,16 @@ selected part on the right ([circuits](../circuits/README.md#the-circuit-editor-
 ![The block editor: one layer of the grid on the left, the model in 3D in the middle, the preview on the right, the palette below](../images/block-editor.png)
 
 `.fblocks` files (*File > New > Block Model*) open in the block editor: a model built from blocks of a palette, like a world of blocks
-([models](../graphics/models.md#the-block-editor)). In the 3D view a click puts a block on the face under the pointer, the right button takes one away; the
+([models](../graphics/models.md#the-block-editor)). In the 3D view a click puts a block on the face under the pointer, a right click takes one away; the
 layer view on the left draws one layer of the grid from above. A program uses the file as a resource - forge makes fire's model file of it.
 
 ## The CAD editor
 
 ![The CAD editor: the model in 3D with a face chosen, the preview on the right, the palette below](../images/mesh-editor.png)
 
-`.fmesh` files (*File > New > Mesh Model (CAD)*) open in the CAD editor: a model of corners and faces ([models](../graphics/models.md#the-cad-editor)). Four views - from
-above, from the front, from the side and in 3D - or one of them large; corners, edges or faces are chosen (1, 2, 3) and dragged on the grid. *Draw* makes a face of
-points clicked in a 2D view, *Extrude* pulls faces out to a body, *Mirror* copies them to the other side, and parts and animations work as in the block editor.
+`.fmesh` files (*File > New > Mesh Model (CAD)*) open in the CAD editor: a model of corners and faces ([models](../graphics/models.md#the-cad-editor)). A click in the
+3D view chooses a face, Shift + click one more; *Extrude* pulls the faces chosen out to a body, *Move*, *Scale* and *Rotate* take numbers, *Mirror* copies them to the
+other side, and parts and animations work as in the block editor.
 
 ## Find in Files
 
