@@ -410,6 +410,17 @@ class DevicesTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#771") }, 5000), DevShots.Rows(w))
         DevShots.Check(w, "devices-gpio-shades")
         Testing.Assert.AreEqual("8|10099507,12727119,4868682,6447714,10099507,12727119,6447714|12", DevShots.PinBoxes(w), "boxes")
+        // software PWM of a program: the duty of a line stands behind its box and in the tooltip (the lines 1 and 17); the boxes stay as they are
+        d.Report("gpio:sim", true, IO.Utf8.GetBytes("#131074 1=25% 17=7.5%"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#131074") }, 5000), DevShots.Rows(w))
+        at = w.Devices.View.IndexOf("gpio:sim")
+        Testing.Assert.AreEqual("Pins (pin=level): 0=0, 1=25%, 2=0, 3=0, 8=0, 9=0, 17=7.5%", w.Devices.View.TipOf(at + 1))
+        DevShots.Check(w, "devices-gpio-pwm")
+        Testing.Assert.AreEqual("8|4868682,12727119,4868682,6447714,4868682,6447714,12727119|12", DevShots.PinBoxes(w), "boxes")
+        // the program ends: the levels of spark's own port are back, without duties
+        d.EndReports()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#771") }, 5000), DevShots.Rows(w))
+        Testing.Assert.AreEqual("Pins (pin=level): 0=1, 1=1, 2=0, 3=0, 8=1, 9=1, 17=0", w.Devices.View.TipOf(w.Devices.View.IndexOf("gpio:sim") + 1))
         // scaled (125 %, 150 %, 175 %, 200 %): every box is still as wide as the next one - 8 times the scale is a whole number of pixels
         var scaled = new List<string>()
         foreach (scale in [1.25, 1.5, 1.75, 2.0]) {
