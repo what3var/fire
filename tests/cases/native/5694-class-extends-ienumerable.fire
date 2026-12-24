@@ -30,6 +30,6 @@ foreach (s in e.Map(x => x + "!")) { print($"{s}") }
 var hs = new HashSet<int>()
 hs.Add(3)
 print($"{hs.Num()}")
-class Own : Bag { public string Head() { return "own" } }
+class Own : Bag { public int Head() { return 77 } }
 print(new Own().Head())
 //# name: class extends an interface: IEnumerable<T>

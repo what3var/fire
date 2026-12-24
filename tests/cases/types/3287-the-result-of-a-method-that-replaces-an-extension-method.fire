@@ -1,0 +1,27 @@
+// TC041: a method of a class that stands in the place of one of 'class extends IFoo<T>' - its result fits the one of the extension; at the class where a base
+// class that does not implement the interface has the method; a condition of the extension the class does not meet says nothing
+class extends IEnumerable<T> {
+    public T FirstOne() { return undefined }
+    public int Kind(int a) { return 1 }
+    public defined int Sure() { return 1 }
+    public T Total() where T is of int { return undefined }
+}
+class Row : IEnumerable<int> {
+    public IEnumerator<int> GetEnumerator() { return undefined }
+    public string FirstOne() { return "" }
+    public int Kind(int b) { return 1 }
+    public int Sure() { return 1 }
+}
+class Names : IEnumerable<string> {
+    public IEnumerator<string> GetEnumerator() { return undefined }
+    public string FirstOne() { return "" }
+    public string Total() { return "" }
+    public string Kind(string a) { return "" }
+}
+class Below : Names {
+    public override int[] FirstOne() { return [1] }
+}
+class Loose { public string FirstOne() { return "" } }
+class Tied : Loose, IEnumerable<int> {
+    public IEnumerator<int> GetEnumerator() { return undefined }
+}

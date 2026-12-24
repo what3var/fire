@@ -1,0 +1,39 @@
+// a covariant result of an override, through the base class and through an interface whose extension method the class replaces
+class Animal { public string Say() { return "animal" } }
+class Dog : Animal { public override string Say() { return "dog" }
+    public int Legs() { return 4 } }
+class extends IEnumerable<T> {
+    public Animal Pet() { return new Animal() }
+    public float Half() { return 1.5 }
+}
+class Kennel {
+    public Animal First() { return new Animal() }
+    public float Size() { return 1.5 }
+    public any Free() { return 1 }
+    public Animal Best { get { return new Animal() } }
+}
+class DogKennel : Kennel, IEnumerable<int> {
+    public IEnumerator<int> GetEnumerator() { return new List<int>([1, 2]).GetEnumerator() }
+    public override Dog First() { return new Dog() }
+    public override int Size() { return 5 }
+    public override string Free() { return "free" }
+    public override Dog Best { get { return new Dog() } }
+    public Dog Pet() { return new Dog() }
+    public int Half() { return 7 }
+}
+class Box<T> { T value
+    public undefined Put(T v) { this.value = v }
+    public T Get() { return this.value } }
+class DogBox : Box<Animal> { public override Dog Get() { return new Dog() } }
+Kennel k = new DogKennel()
+print(k.First().Say())
+print(k.Best.Say())
+print(k.Size() + 0.5)
+print(k.Free())
+IEnumerable<int> e = new DogKennel()
+print(e.Pet().Say())
+print(e.Half() + 0.5)
+print(new DogKennel().Pet().Legs())
+Box<Animal> b = new DogBox()
+print(b.Get().Say())
+print(new DogBox().Get().Legs())

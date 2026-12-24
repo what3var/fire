@@ -1,0 +1,48 @@
+// TC041 (the owner, 24.12.2026: "Als Fehler melden"): the result of an override fits the one of the method it replaces, by the rule of the implementation of
+// an interface's method - the same type or a class derived from it; an int for a float; anything for 'undefined' or 'any'. In lax mode too.
+interface IShape { }
+class Animal { }
+class Dog : Animal, IShape { }
+class B {
+    public int Text() { return 1 }
+    public int Number() { return 1 }
+    public Dog Pet() { return new Dog() }
+    public int[] Row() { return [1] }
+    public int Given(int x) { return x }
+    public defined int Sure() { return 1 }
+    public IShape Shape() { return new Dog() }
+    // these fit
+    public Animal Any() { return new Animal() }
+    public float Half() { return 1.5 }
+    public undefined Nothing() { }
+    public any Free() { return 1 }
+    public IShape Form() { return new Dog() }
+    public Animal[] Rows() { return [] }
+    public int Open() { return 1 }
+    // not an override: another method (one more parameter), a private one
+    public int More() { return 1 }
+    public int operator[](int i) { return 1 }
+}
+class D : B {
+    public override string Text() { return "" }
+    public override float Number() { return 1 }
+    public override Animal Pet() { return new Animal() }
+    public override string[] Row() { return ["x"] }
+    public override undefined Given(int x) { }
+    public override string Sure() { return "" }
+    public override Animal Shape() { return new Dog() }
+    public override Dog Any() { return new Dog() }
+    public override int Half() { return 1 }
+    public override int Nothing() { return 1 }
+    public override string Free() { return "" }
+    public override Dog Form() { return new Dog() }
+    public override Dog[] Rows() { return [] }
+    public override Open() { return 1 }
+    public string More(int x) { return "" }
+    override string operator[](int i) { return "" }
+}
+// over a class between
+class E : D { }
+class F : E {
+    public override Animal Any() { return new Animal() }
+}

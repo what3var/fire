@@ -1,0 +1,4 @@
+error TC041: The method 'Get' of 'Ints' replaces the one of its base class 'Box', which gives 'int' - its own gives 'string': the result is the type of the method it replaces, or a class derived from it (line 10)
+error TC041: The method 'Same' of 'Ints' replaces the one of its base class 'Box', which gives 'int' - its own gives 'string': the result is the type of the method it replaces, or a class derived from it (line 11)
+error TC041: The method 'Get' of 'Dogs' replaces the one of its base class 'Box', which gives 'Dog' - its own gives 'Animal': the result is the type of the method it replaces, or a class derived from it (line 21)
+error TC041: The method 'Get' of 'Halves' replaces the one of its base class 'Middle', which gives 'int' - its own gives 'float': the result is the type of the method it replaces, or a class derived from it (line 27)

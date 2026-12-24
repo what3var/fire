@@ -1,7 +1,7 @@
-# run: conformance, native, gcc: the group native as native programs (release) - the rest of the typing work (inferred array and lambda type arguments, references on arrays and strings), Dec 24
-# command: forge conformance native --engine native --toolchain gcc --list -j 2 (in two parts: native/42-49 native/5, native/0-3 native/40 native/41)
+# run: conformance, native, gcc: the group native as native programs (release) - the result of an override (TC041), x is of T and x!T with a type parameter, Dec 24
+# command: forge conformance native/<nn> --engine native --toolchain gcc --list -j 2 (in parts: native/0-3, native/40-57)
 # env: Linux x86_64 (4 vCPU VM, under heavy load of other runs), gcc 13.3; the standard packages of the dist installed (native/forge/package-dist.sh); FIRE_MARKUP_SOURCES=<repo>/packages, FIRE_DISPLAY=headless
-# counts: 814 right, 3 skip
+# counts: 817 right, 3 skip
 native/0010-ueberladung-vorab-gewaehlt-overloadhint-statisch [native] right
 native/0020-ueberladung-vorab-gewaehlt-wechselnder-argumentt [native] right
 native/0030-ueberladung-nach-typ-ref-parameter-gleiche-param [native] right
@@ -819,3 +819,6 @@ native/5711-the-examples-of-defined-type-arguments [native] right
 native/5712-defined-type-arguments-in-the-collections [native] right
 native/5713-an-inferred-type-argument-that-is-an-array-or-a-lambda-type [native] right
 native/5714-method-references-on-arrays-and-strings [native] right
+native/5715-an-override-with-a-result-that-fits [native] right
+native/5716-is-of-and-the-cast-with-a-type-parameter [native] right
+native/5717-is-of-a-type-parameter-passed-on-or-not-known [native] right

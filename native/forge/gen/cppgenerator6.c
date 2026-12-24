@@ -6,6 +6,16 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
 
 /* ---- the local functions at the end of StepCore ---- */
 /* An operator overload runs only for an object on the left */
+/* the TArg of `x is of T`, `x!T[]` ("$0@Box", "$1@", "=int" with "[]" per rank: compiler2.c ParamTypeText); NULL where it is not known */
+static const char* ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank) {
+    FgDollarAround around;
+    size_t n = strlen(text);
+    for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '['; n -= 2) ++*rank;
+    around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
+    around.ownerObj = fgHasSelf(fn) ? SelfObj(fn) : "NULL";
+    text = fcStrN(gg->c, text, n);
+    return TokenCExpr(gg, text[0] == '=' ? text + 1 : text, DollarAround, &around);
+}
 static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k) {
     int type = Ty(k), baseKind, i;
     FcList* inst;
@@ -622,6 +632,16 @@ static FgStep StepCore2(FgSC* x) {
             const char* s;
             Need(1);
             castName = Str(ins->a[0]);
+            if (castName[0] == '$' || castName[0] == '=') {   /* (`x!T`, `x!T[]`: vmCastToParam of the VM) */
+                int rank;
+                const char* ta = ParamTArg(g, f, castName, &rank);
+                s = S(d - 1);
+                E("%s = fireCastToTArg(%s, %s, %d);", s, s, ta, rank);
+                Check();
+                SetR(d - 1, true);
+                g->kindsKept = true;
+                return Next();
+            }
             if (fcEndsWith(castName, "[]")) {
                 /* `x!int[]`, `x!Circle[][]` (SPEC 6): arrCastFits of the runtime - the element's `is of` function for a class, an interface or an enum */
                 size_t n = strlen(castName);
@@ -768,6 +788,15 @@ static FgStep StepCore2(FgSC* x) {
             const char* s;
             Need(1);
             typeName = Str(ins->a[0]);
+            if (typeName[0] == '$' || typeName[0] == '=') {   /* (`x is of T`, `x is of T[]`: vmIsOfParam of the VM) */
+                int rank;
+                const char* ta = ParamTArg(g, f, typeName, &rank);
+                s = S(d - 1);
+                E("%s = Bool(fireIsOfTArg(%s, %s, %d));", s, s, ta, rank);
+                SetR(d - 1, false);
+                Check();
+                return Next();
+            }
             test = streq0(typeName, "bool") ? "K_Bool" : streq0(typeName, "int") ? "K_Int" : streq0(typeName, "float") ? "K_Float" : streq0(typeName, "char") ? "K_Char"
                 : streq0(typeName, "word") ? "K_Word" : streq0(typeName, "string") ? "K_String" : streq0(typeName, "undefined") ? "K_Undefined" : streq0(typeName, "class") ? "K_Class"
                 : streq0(typeName, "lambda") ? "K_Lambda" : "";
