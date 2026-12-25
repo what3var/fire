@@ -55519,10 +55519,10 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
     else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */
         put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
     else
-        put = fcFmt(gg->c, "rawAddOwnerless(v_.kind) && (r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
-    return fcFmt(gg->c, "    if (self.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"
+        put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
+    return fcFmt(gg->c, "    if (%sself.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"
         "        if (rawAddFree(a_, n_)%s) {\n            Arr* r_ = arrOf(a_);\n            if (%s) { %s %sreturn %s; }\n        }\n    }\n",
-        value, FieldRead(gg, rc, items, "o_"), CFieldRead(gg, count, "o_"), there, put, CFieldWrite(gg, count, "o_", "(FireInt)(n_ + 1)"), gg->usesTryDepth ? "g_argIn = NULL; " : "", UndefReturnOf(fn->cabi));
+        fn->cabi && fn->cabi->paramType[0] != 0 ? "" : "rawAddOwnerless(P0.kind) && ", value, FieldRead(gg, rc, items, "o_"), CFieldRead(gg, count, "o_"), there, put, CFieldWrite(gg, count, "o_", "(FireInt)(n_ + 1)"), gg->usesTryDepth ? "g_argIn = NULL; " : "", UndefReturnOf(fn->cabi));
 }
 static bool CFieldTakes(int fieldType, int valueType) {
     switch (KindOfType(fieldType)) {

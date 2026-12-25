@@ -10830,7 +10830,7 @@ FIRE_FN bool rawAddValue(Arr* arr, uint32_t i, Value v) {   /* (of an array of V
     return true;
 }
 FIRE_FN bool rawAddByte(const TArg* t) { const char* d = (t->plain ? t->plain : t)->display; return (d[0] == '!' ? d[1] == 'b' && d[2] == 'y' : d[0] == 'b' && d[1] == 'y'); }
-FIRE_FN bool rawAddTyped(Arr* arr, uint32_t i, Value v, const TArg* t_) {
+FIRE_NOINLINE FIRE_FN bool rawAddTyped(Arr* arr, uint32_t i, Value v, const TArg* t_) {
     ArrTyped* t = arr->typed;
     if (t->packed) {
         if (t->real || (t->flags & (TU_DIMONLY | TU_ANY | TU_CLASS)) || v.unit != ((t->flags & TU_UNIT) ? t->unit : 0)) return false;
@@ -10867,7 +10867,7 @@ FIRE_FN bool rawAddTyped(Arr* arr, uint32_t i, Value v, const TArg* t_) {
     return false;
 }
 /* ... into an array without a type (native code): everything where the parameter takes every value, a number of exactly the unit where it demands one */
-FIRE_FN bool rawAddUntyped(Arr* arr, uint32_t i, Value v, const TArg* t) {
+FIRE_NOINLINE FIRE_FN bool rawAddUntyped(Arr* arr, uint32_t i, Value v, const TArg* t) {
     if (t && !((v.kind == K_Int || v.kind == K_Float) && v.kind == t->kind && v.reserved == 0 && v.wide == 0 && v.unit != 0 && t->holds && t->holds(v))) return false;
     return rawAddValue(arr, i, v);
 }
@@ -10891,7 +10891,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlain(Arr* arr, uint32_t i, Value v) {   /
     releaseQ(old);
     return true;
 }
-FIRE_ALWAYS_INLINE FIRE_FN bool rawAddOwnerless(uint8_t kind) { return kind == K_Int || kind == K_Float || kind == K_Bool || kind == K_String || kind == K_Undefined || kind == K_Word; }
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddOwnerless(uint8_t kind) { return ((((uint32_t)1 << K_Int) | ((uint32_t)1 << K_Float) | ((uint32_t)1 << K_Bool) | ((uint32_t)1 << K_String) | ((uint32_t)1 << K_Undefined) | ((uint32_t)1 << K_Word)) >> kind) & 1; }
 
 /* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ---- */
 /* Is `v` a living array (a buffer)? `n`: the number of its elements */
