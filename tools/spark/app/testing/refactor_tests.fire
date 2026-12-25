@@ -167,7 +167,7 @@ class RefactorUiTests {
         UI.TreeNode top = w.solutionTree.Nodes[0]
         UI.TreeNode shape = ExplorerMenuTests.Find(top.Children, "Shape.fire")
         var rows = ExplorerMenuTests.Rows(w, shape)
-        Testing.Assert.IsTrue(Fixture.Has(rows, "Split into Class Files...|Move to Namespace...|Rename|Delete"), rows)
+        Testing.Assert.IsTrue(Fixture.Has(rows, "Split into Class Files...|Move to Namespace...|Rename...|Delete"), rows)
         Testing.Assert.IsFalse(Fixture.Has(rows, "Rename Class..."), rows)
         UI.TreeNode models = ExplorerMenuTests.Find(top.Children, "Models")
         var folder = ExplorerMenuTests.Rows(w, models)

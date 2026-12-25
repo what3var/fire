@@ -238,7 +238,7 @@ class FindTests {
         var t = Fixture.Editor(w)
         var holder = new UI.MenuItem("")
         t.AddMenuRows(holder)
-        Testing.Assert.AreEqual("Go to Definition (Ctrl+Click) [F12]|Find References [Shift+F12]|-|Rename Symbol... [F2]|Refactor|-|Toggle Comment [Ctrl+Shift+C]|Format Document [Shift+Alt+F]|Format Selection [Ctrl+Shift+Alt+F]|Toggle Breakpoint (current line) [F9]|-|Find in Files... [Ctrl+Shift+F]", FindUi.Headers(holder))
+        Testing.Assert.AreEqual("Go to Definition (Ctrl+Click) [F12]|Find References [Shift+F12]|-|Rename Symbol... [F2]|Refactor|-|Toggle Comment [Ctrl+Shift+C]|Format Document [Shift+Alt+F]|Format Selection [Ctrl+Shift+Alt+F]|Toggle Breakpoint (current line) [F9]|Run to Cursor [Ctrl+F10]|-|Find in Files... [Ctrl+Shift+F]", FindUi.Headers(holder))
         Testing.Assert.AreEqual(2, holder.Items[4].Items.Count)
         // Toggle Comment and Toggle Breakpoint act on the caret's line
         t.Code.SetCaret(0)
