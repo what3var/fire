@@ -3423,6 +3423,7 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_Trust: break;
+        case OP_RawAdd: ip += 5; break;   /* (read by the call, before the method began: vmRawAdd) */
         case OP_FirstValue: {   /* (what a `T v` without a value starts with: undefined, a `defined` type argument with its first value - SPEC 5.8) */
             const char* param = KNAME(U16(ip));
             TArgs ta = vmTArgsOf(vm, fr, NULL, param);

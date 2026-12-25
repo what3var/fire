@@ -1637,6 +1637,11 @@ FIRE_ERROR(E3199, PARSER, "[RawList] stands twice before the same field")
 FIRE_ERROR(E3200, PARSER, "[RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property")
 FIRE_ERROR(E3201, PARSER, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '{*}' is none")
 FIRE_ERROR(E3202, PARSER, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count")
+FIRE_ERROR(E3203, PARSER, "[RawAdd] stands twice before the same method")
+FIRE_ERROR(E3204, PARSER, "[RawAdd] stands before a method of the object ('public undefined Add(T value)') - not before a class, a constructor, a field, a property, an operator, a static method or a specialization ('Add<int>': the attribute of 'Add' counts for it)")
+FIRE_ERROR(E3205, PARSER, "[RawAdd] takes nothing behind its name - the array and the number of elements are those of [RawList \"count\"]")
+FIRE_ERROR(E3206, PARSER, "[RawAdd] stands before a method with one parameter, the new element - '{*}' has {*}")
+FIRE_ERROR(E3207, PARSER, "[RawAdd] before '{*}': the parameter '{*}' is a reference - the new element is a value")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -9156,6 +9161,7 @@ static FcList* ParseClassMember(FcParser* p) {
 enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
 static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, const FcFieldDecl* field);
+static void CheckRawAddAttribute(FcParser* p, FcList* attributes, const FcMethodDecl* method);
 
 /* An error while the attributes are read means they are no attributes (the position goes back; what the
  * code in between would restore at its end is restored here) */
@@ -9180,7 +9186,7 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
     decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
-    CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL);
+    CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL); CheckRawAddAttribute(p, attributes, NULL);
     decl->attributes = attributes;
     return (FcStmt*)decl;
 }
@@ -9217,6 +9223,27 @@ static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, co
         ParseError(p, S(p, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '%s' is none", field->name), raw->line, raw->column);
     if (raw->args->count > 1 || (raw->args->count == 1 && (((FcExpr*)raw->args->items[0])->kind != EK_LiteralExpr || ((FcLiteralExpr*)raw->args->items[0])->value.kind != VK_String)))
         ParseError(p, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count", raw->line, raw->column);
+}
+
+/* `[RawAdd] public undefined Add(T value)` (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)): the run time puts an element without an owner behind the last one itself.
+ * Where it stands and what it is given is checked here (E3203 - E3207); the `[RawList "count"]` of its class and the types by the type checker (TC067, TC068).
+ * method: NULL before anything else. */
+static void CheckRawAddAttribute(FcParser* p, FcList* attributes, const FcMethodDecl* method) {
+    FcAttributeDecl* add = FindAttribute(attributes, "RawAdd");
+    int i;
+    if (!add) return;
+    if (!method || method->isStatic || method->specialization || strncmp(method->name, "operator", 8) == 0 || streq(method->name, "GetIndex") || streq(method->name, "SetIndex"))
+        ParseError(p, "[RawAdd] stands before a method of the object ('public undefined Add(T value)') - not before a class, a constructor, a field, a property, an operator, a static method or a specialization ('Add<int>': the attribute of 'Add' counts for it)", add->line, add->column);
+    for (i = 0; i < attributes->count; i++) {
+        FcAttributeDecl* other = (FcAttributeDecl*)attributes->items[i];
+        if (other != add && streq(other->name, "RawAdd")) ParseError(p, "[RawAdd] stands twice before the same method", other->line, other->column);
+    }
+    if (add->args->count > 0)
+        ParseError(p, "[RawAdd] takes nothing behind its name - the array and the number of elements are those of [RawList \"count\"]", add->line, add->column);
+    if (method->params->count != 1)
+        ParseError(p, S(p, "[RawAdd] stands before a method with one parameter, the new element - '%s' has %s", method->name, method->params->count == 0 ? "none" : S(p, "%d", method->params->count)), add->line, add->column);
+    if (((FcLambdaParam*)method->params->items[0])->byRef)
+        ParseError(p, S(p, "[RawAdd] before '%s': the parameter '%s' is a reference - the new element is a value", method->name, ((FcLambdaParam*)method->params->items[0])->name), add->line, add->column);
 }
 
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType) {
@@ -9417,7 +9444,7 @@ static FcList* ParseClassMemberCore(FcParser* p) {
         switch (m->kind) {
             case SK_MethodDecl: {
                 FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
-                CheckDesignAttributes(p, attributes, DA_Method, x->returnType); CheckRawListAttribute(p, attributes, DA_Method, NULL);
+                CheckDesignAttributes(p, attributes, DA_Method, x->returnType); CheckRawListAttribute(p, attributes, DA_Method, NULL); CheckRawAddAttribute(p, attributes, x);
                 x->attributes = attributes;
                 if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, x->returnType);
                 else if (FindAttribute(attributes, "DesignOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "DesignOnly")->line, true, x->returnType);
@@ -9426,14 +9453,14 @@ static FcList* ParseClassMemberCore(FcParser* p) {
             }
             case SK_ConstructorDecl: {
                 FcConstructorDecl* x = (FcConstructorDecl*)fcNodeDup(p->ctx, m, sizeof *x);
-                CheckDesignAttributes(p, attributes, DA_Constructor, NULL); CheckRawListAttribute(p, attributes, DA_Constructor, NULL);
+                CheckDesignAttributes(p, attributes, DA_Constructor, NULL); CheckRawListAttribute(p, attributes, DA_Constructor, NULL); CheckRawAddAttribute(p, attributes, NULL);
                 x->attributes = attributes;
                 if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, NULL);
                 m = (FcStmt*)x;
                 break;
             }
-            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); CheckRawListAttribute(p, attributes, DA_Field, x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); CheckRawListAttribute(p, attributes, DA_Property, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); CheckRawListAttribute(p, attributes, DA_Field, x); CheckRawAddAttribute(p, attributes, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); CheckRawListAttribute(p, attributes, DA_Property, NULL); CheckRawAddAttribute(p, attributes, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
             default: break;
         }
         LA(p, withAttributes, m);
@@ -21004,6 +21031,64 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
     }
 }
 
+/* ---- `[RawAdd]`: the run time appends an element without an owner itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)) ---- */
+#define TC_RawAddListCode "TC067"
+#define TC_RawAddTypeCode "TC068"
+static FcAttributeDecl* fcRawAddOf(const FcMethodDecl* m) {
+    int i;
+    if (m->attributes) for (i = 0; i < m->attributes->count; i++) if (streq0(((FcAttributeDecl*)m->attributes->items[i])->name, "RawAdd")) return (FcAttributeDecl*)m->attributes->items[i];
+    return NULL;
+}
+/* The array field with `[RawList "count"]` of the class itself, NULL: none (one of a base class does not count) */
+static FcFieldDecl* fcRawAddField(const FcClassDecl* decl) {
+    int i;
+    for (i = 0; i < decl->members->count; i++) {
+        FcAttributeDecl* raw = fcRawListOf((const FcStmt*)decl->members->items[i]);
+        if (raw) return fcRawListCount(raw) ? (FcFieldDecl*)decl->members->items[i] : NULL;
+    }
+    return NULL;
+}
+/* The method with the attribute that `m` is: itself, or - for a specialization `Add<int>` - its general method */
+static const FcMethodDecl* fcRawAddMethod(const FcClassDecl* decl, const FcMethodDecl* m) {
+    const char* lt = m->specialization ? strchr(m->name, '<') : NULL;
+    int i;
+    if (!lt) return fcRawAddOf(m) ? m : NULL;
+    for (i = 0; i < decl->members->count; i++) {
+        const FcMethodDecl* g = (const FcMethodDecl*)decl->members->items[i];
+        if (g->h.kind == SK_MethodDecl && !g->specialization && !g->isStatic && g->params->count == m->params->count && strlen(g->name) == (size_t)(lt - m->name)
+            && strncmp(g->name, m->name, (size_t)(lt - m->name)) == 0) return fcRawAddOf(g) ? g : NULL;
+    }
+    return NULL;
+}
+static void CheckRawAdd(FcTC* t, FcClassDecl* decl) {
+    int i;
+    for (i = 0; i < decl->members->count; i++) {
+        const FcMethodDecl* m = (const FcMethodDecl*)decl->members->items[i];
+        FcAttributeDecl* add = m->h.kind == SK_MethodDecl ? fcRawAddOf(m) : NULL;
+        FcFieldDecl* field;
+        FcLambdaParam* param;
+        const FcST* own;
+        const FcST* given;
+        bool same;
+        if (!add) continue;
+        if (!(field = fcRawAddField(decl))) {
+            ReportError(t, TC_RawAddListCode, TF(t, "[RawAdd] before '%s': '%s' has no array with [RawList \"count\"] - the run time stores the element there and counts the number up (the field of a base class does not count)",
+                m->name, PlainName(t, decl->name)), add->line);
+            continue;
+        }
+        if (m->returnType == NULL || fcTrIsInferred(m->returnType) || !streq0(m->returnType->baseName, "undefined") || m->returnType->arrayRank > 0)
+            ReportError(t, TC_RawAddTypeCode, TF(t, "[RawAdd] before '%s': the method returns something - an element the run time appends itself gives 'undefined' ('public undefined %s(...)')", m->name, m->name), add->line);
+        param = (FcLambdaParam*)m->params->items[0];
+        own = TypeArgOf(t, field->type, NULL);
+        given = param->arrayRanks->count > 0 ? NULL : TypeArgOf(t, param->type, NULL);
+        same = given != NULL && (param->type == NULL || !param->type->mayUndef || (field->type && field->type->mayUndef))
+            && (own->typeParam != NULL || given->typeParam != NULL ? own->typeParam && given->typeParam && streq0(own->typeParam, given->typeParam) && own->da == given->da : SameTypeArg(t, own, given, 0, NULL));
+        if (!same)
+            ReportError(t, TC_RawAddTypeCode, TF(t, "[RawAdd] before '%s': the parameter '%s' is '%s', the elements of '%s' are '%s' - both have to be the same type", m->name, param->name,
+                given ? RawListType(t, given) : ArgS_(t, Declared(t, param->type, param->arrayRanks->count, NULL)), field->name, RawListType(t, own)), add->line);
+    }
+}
+
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
 #define TC_NoOwnerCode "TC060"
@@ -21502,6 +21587,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     CheckImplementations(t, decl);
     CheckExceptionInterfaceImplementation(t, decl);
     CheckRawList(t, decl);
+    CheckRawAdd(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
@@ -29808,6 +29894,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -29877,6 +29964,8 @@ FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12
 
 FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
+
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30104,6 +30193,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -30169,6 +30259,8 @@ FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12
 
 FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
+
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30275,6 +30367,8 @@ FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12
 FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
 
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -30373,6 +30467,8 @@ FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12
 
 FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
+
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30477,6 +30573,8 @@ FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12
 
 FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
+
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -31279,6 +31377,7 @@ typedef struct FcComp {
     FcTypeRef* returnArray;
     int returnArrayRank;
     int accessor;
+    const FcMethodDecl* rawAdd;   /* the method with `[RawAdd]` whose body (or whose specialization) CompileMethodProto compiles next, NULL: none */
     int wideLiteral;
     FcDict* setterClaims;
     bool cutStores;   /* the store of a compound assignment (`b += x`) or of `++`/`--`: a width cuts there (the arithmetic of the width), every other store checks (TYPING 4.2.1) */
@@ -32954,9 +33053,11 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         }
         case SK_MethodDecl: {
             FcMethodDecl* md = (FcMethodDecl*)member;
-            FcProto* methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
-                md->returnType, md->name, md->receiverWhere);
+            FcProto* methodProto;
             FcPendingSpec* ps;
+            cm->rawAdd = fcRawAddMethod(rc->decl, md);
+            methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
+                md->returnType, md->name, md->receiverWhere);
             fcRtAddMethod(c, rc, md->name, methodProto);
             if (md->specialization) { ps = (FcPendingSpec*)fcAlloc(c, sizeof *ps); ps->decl = md; ps->proto = methodProto; fcListAdd(c, pendingSpecs, ps); }
             break;
@@ -33640,13 +33741,36 @@ static bool EndsHere(const FcBlockStmt* body) {
     const FcStmt* last = body->statements->count > 0 ? (const FcStmt*)body->statements->items[body->statements->count - 1] : NULL;
     return last != NULL && (last->kind == SK_ReturnStmt || last->kind == SK_ThrowStmt);
 }
+/* `[RawAdd]` (SPEC 8.5): the first instruction of the method says where the array and the number of elements are - RawAdd items, count, k. The call reads it before
+ * the method begins (a value without an owner that fits goes behind the last element, and the call is over); the instruction itself does nothing.
+ * k: the type parameter of the class the parameter is, RAWADD_ANY: it is `any`, RAWADD_TYPED: another type (then the array says what fits, else the method runs) */
+#define RAWADD_ANY 0xFF
+#define RAWADD_TYPED 0xFE
+static void EmitRawAdd(FcComp* cm, const FcRtClass* rc, const FcMethodDecl* add) {
+    const FcFieldDecl* items = rc->decl->isRecord ? NULL : fcRawAddField(rc->decl);
+    const FcLambdaParam* param = (const FcLambdaParam*)add->params->items[0];
+    const FcTypeRef* type = param->type;
+    int k = RAWADD_TYPED;
+    if (!items || param->defaultValue) return;   /* (a call without the argument has to find the default value first) */
+    if (type && type->arrayRank == 0 && type->pointerDepth == 0 && !type->lambdaSignature && !type->nonNull && !fcTrIsInferred(type)) {
+        int at = fcTypeParamIndex(rc->decl->typeParams, type->baseName);
+        if (at >= 0) { if (at < RAWADD_TYPED && fcTypeParamIndex(add->typeParams, type->baseName) < 0) k = at; }
+        else if (streq0(type->baseName, "any") && !type->unit) k = RAWADD_ANY;
+    }
+    E_op(cm, OP_RawAdd);
+    E_u16(cm, E_str(cm, items->name));
+    E_u16(cm, E_str(cm, fcRawListCount(fcRawListOf((const FcStmt*)items))));
+    E_u8(cm, k);
+}
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
     int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere) {
+    const FcMethodDecl* rawAdd = cm->rawAdd;
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
     int i, returnKind;
     const char* returnSpec;
+    cm->rawAdd = NULL;
     inner->accessor = isStatic ? 0 : accessor;
     if (accessor == 2 && !isStatic) inner->setterClaims = SetterClaimsSites(c, body);
     inner->methodTypeParams = typeParams;
@@ -33664,6 +33788,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
         inner->returnWhat = fcFmt(c, "The return value of '%s'", name);
     }
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
+    if (rawAdd) EmitRawAdd(inner, rc, rawAdd);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
     EmitWhereChecks(inner, typeParams, parms, name, false);
@@ -40383,6 +40508,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -40579,6 +40705,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -47825,6 +47952,7 @@ static bool InstructionComments(FgGen* g) {
     if (env < 0) { const char* v = getenv("FIRE_C_COMMENTS"); env = v && streq0(v, "1") ? 1 : 0; }
     return env == 1 || DebugBuild;
 }
+static const char* RawAddEntry(FgGen* g, FgFunc* f);   /* (cppgenerator4.c) */
 static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcChunk* chunk = f->chunk;
     FgCode code;
@@ -47909,7 +48037,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             && code.p[k + 2].op == OP_StoreLocal && code.p[k + 2].a[0] == 0 && code.p[k + 2].a[1] == code.p[k].a[1] && !fgIMapTry(f->guardAddr, code.p[k].a[1], NULL))) continue;
         for (m = 0; m < k; m++) {
             int op = code.p[m].op;
-            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_TakeCallTypeArgs || op == OP_ClaimToScope)) { prefix = false; break; }
+            if (!(op == OP_LoadLocal || op == OP_TypeArray || op == OP_StoreLocal || op == OP_Pop || op == OP_ConvertWidth || op == OP_CopyArgs || op == OP_RawAdd || op == OP_TakeCallTypeArgs || op == OP_ClaimToScope)) { prefix = false; break; }
         }
         if (prefix) fgIMapPut(g->c, f->guardAddr, code.p[k].a[1], FC_IVAL(code.p[k + 2].addr));
     }
@@ -48030,6 +48158,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (traceFiles && framed) fgMemberAdd(g, members, "FireTFrame", "TF", NULL);
 
     fcBufStr(&pre, ""); fcBufStr(&decl, ""); fcBufStr(&post, "");
+    fcBufStr(&pre, RawAddEntry(g, f));
     fcBufStr(&pre, Trampoline(g, f));
     if (fgHasSelf(f)) fcBufStr(&pre, "    (void)self;\n");
     if (IsSetterFunc(g, f)) {
@@ -55354,6 +55483,47 @@ static const char* CFieldWrite(FgGen* gg, FgCField field, const char* obj, const
     if (kind == KindBool) return fcFmt(gg->c, "nvPutI(&%s, %d, (%s) ? 1 : 0);", place, field.half, xv);
     return fcFmt(gg->c, "nvPutI(&%s, %d, (int32_t)(%s));", place, field.half, xv);
 }
+/* `[RawAdd]` (SPEC 8.5): a method that begins with the instruction RawAdd stores a value without an owner behind the last element at once - before its frame, its guards
+ * and its copies for a type argument - and is over: rawAddTyped of the runtime says whether the value fits as it is. "" for every other function. */
+static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
+    const FgInstr* add = fn->decoded.n > 0 && fn->decoded.p[0].op == OP_RawAdd ? &fn->decoded.p[0] : NULL;
+    const FcRtClass* rc = fn->chunk->ownerClass;
+    const char* itemsName;
+    const char* countName;
+    const char* value = "P0";
+    const char* targ;
+    const char* there;
+    const char* put;
+    const char* scalar = "P0";
+    FgCField count;
+    int items, n, kind;
+    if (!add || !rc || rc->isRecord || !fgHasSelf(fn) || fgParamCount(fn) != 1 || fn->hasCallTArgs) return "";
+    itemsName = fgConstStr(fn->chunk, add->a[0]);
+    countName = fgConstStr(fn->chunk, add->a[1]);
+    items = fgFieldIndexOf(gg, rc, itemsName);
+    n = fgFieldIndexOf(gg, rc, countName);
+    if (items < 0 || n < 0) return "";
+    memset(&count, 0, sizeof count);
+    FieldPlace(gg, rc, n, &count.slot, &count.half);
+    count.rc = rc; count.index = n; count.type = TypeOf(KindInt, 0) | NarrowBit; count.ok = true;
+    if (fn->cabi && fn->cabi->paramType[0] != 0) {
+        if (!ScalarVarOf(gg, fn, "P0")) scalar = "P0_c";
+        value = ScalarValueOf(gg, KindOfType(fn->cabi->paramType[0]), fn->numberCopy ? UnitOfType(fn->cabi->paramType[0]) : 0, scalar);
+    }
+    targ = add->a[2] >= 0xFE ? "NULL" : TArgOfExpr(gg, rc->name, add->a[2], "o_");
+    /* (a thread at an object of the globals, a probed field: the method) */
+    there = fcFmt(gg->c, "%s%s", gg->usesThreads ? " && !(FIRE_DOM_THREAD && sharedValue(self))" : "", MayBeProbed(gg, rc, itemsName) || MayBeProbed(gg, rc, countName) ? " && !(o_->h.flags & 2)" : "");
+    kind = fn->cabi && fn->cabi->paramType[0] != 0 && (!fn->numberCopy || UnitOfType(fn->cabi->paramType[0]) == 0) ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
+    if (fn->proto && fn->proto->specOwner && (kind == KindInt || kind == KindFloat))   /* (`Add<int>`: the type argument is known - an array of it, a narrower one the slow way) */
+        put = fcFmt(gg->c, "(%s(r_, (uint32_t)n_, %s) || (r_->typed && rawAddTyped(r_, (uint32_t)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
+    else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */
+        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
+    else
+        put = fcFmt(gg->c, "rawAddOwnerless(v_.kind) && (r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
+    return fcFmt(gg->c, "    if (self.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"
+        "        if (rawAddFree(a_, n_)%s) {\n            Arr* r_ = arrOf(a_);\n            if (%s) { %s %sreturn %s; }\n        }\n    }\n",
+        value, FieldRead(gg, rc, items, "o_"), CFieldRead(gg, count, "o_"), there, put, CFieldWrite(gg, count, "o_", "(FireInt)(n_ + 1)"), gg->usesTryDepth ? "g_argIn = NULL; " : "", UndefReturnOf(fn->cabi));
+}
 static bool CFieldTakes(int fieldType, int valueType) {
     switch (KindOfType(fieldType)) {
         case KindInt: return IsNarrowIntType(valueType) && UnitOfType(valueType) == UnitOfType(fieldType);
@@ -60518,6 +60688,7 @@ static FgStep StepCore4(FgSC* x) {
             return Next();
         }
         case OP_ArgNames: return Next();
+        case OP_RawAdd: g->kindsKept = true; return Next();   /* (RawAddEntry: at the head of the function) */
         case OP_TakeCallTypeArgs:
             if (f->kind == FK_Lambda) ES("TArgs ctargs = lamOf(lam)->targs; (void)ctargs;");
             else E("TArgs ctargs = %s; g_callTArgs = NULL; g_explicitTArgs = 0; (void)ctargs;", f->specTArgs ? TArgsExpr(g, f, f->specTArgs) : "((TArgs)g_callTArgs)");
@@ -95977,6 +96148,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -96170,6 +96342,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -98096,6 +98269,11 @@ FIRE_ERROR(E3199, PARSER, "[RawList] stands twice before the same field")
 FIRE_ERROR(E3200, PARSER, "[RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property")
 FIRE_ERROR(E3201, PARSER, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '{*}' is none")
 FIRE_ERROR(E3202, PARSER, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count")
+FIRE_ERROR(E3203, PARSER, "[RawAdd] stands twice before the same method")
+FIRE_ERROR(E3204, PARSER, "[RawAdd] stands before a method of the object ('public undefined Add(T value)') - not before a class, a constructor, a field, a property, an operator, a static method or a specialization ('Add<int>': the attribute of 'Add' counts for it)")
+FIRE_ERROR(E3205, PARSER, "[RawAdd] takes nothing behind its name - the array and the number of elements are those of [RawList \"count\"]")
+FIRE_ERROR(E3206, PARSER, "[RawAdd] stands before a method with one parameter, the new element - '{*}' has {*}")
+FIRE_ERROR(E3207, PARSER, "[RawAdd] before '{*}': the parameter '{*}' is a reference - the new element is a value")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -98450,6 +98628,7 @@ FIRE_OP(TryDelete, 180, "", TryDeletes)
 FIRE_OP(ForeachBegin, 181, "2222", RawLists)
 FIRE_OP(ForeachNext, 182, "22", RawLists)
 FIRE_OP(ForeachItem, 183, "2", RawLists)
+FIRE_OP(RawAdd, 184, "221", RawAdds)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };

@@ -3896,6 +3896,7 @@ static FcList* ParseClassMember(FcParser* p) {
 enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
 static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, const FcFieldDecl* field);
+static void CheckRawAddAttribute(FcParser* p, FcList* attributes, const FcMethodDecl* method);
 
 /* An error while the attributes are read means they are no attributes (the position goes back; what the
  * code in between would restore at its end is restored here) */
@@ -3920,7 +3921,7 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
     decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
-    CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL);
+    CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL); CheckRawAddAttribute(p, attributes, NULL);
     decl->attributes = attributes;
     return (FcStmt*)decl;
 }
@@ -3957,6 +3958,27 @@ static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, co
         ParseError(p, S(p, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '%s' is none", field->name), raw->line, raw->column);
     if (raw->args->count > 1 || (raw->args->count == 1 && (((FcExpr*)raw->args->items[0])->kind != EK_LiteralExpr || ((FcLiteralExpr*)raw->args->items[0])->value.kind != VK_String)))
         ParseError(p, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count", raw->line, raw->column);
+}
+
+/* `[RawAdd] public undefined Add(T value)` (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)): the run time puts an element without an owner behind the last one itself.
+ * Where it stands and what it is given is checked here (E3203 - E3207); the `[RawList "count"]` of its class and the types by the type checker (TC067, TC068).
+ * method: NULL before anything else. */
+static void CheckRawAddAttribute(FcParser* p, FcList* attributes, const FcMethodDecl* method) {
+    FcAttributeDecl* add = FindAttribute(attributes, "RawAdd");
+    int i;
+    if (!add) return;
+    if (!method || method->isStatic || method->specialization || strncmp(method->name, "operator", 8) == 0 || streq(method->name, "GetIndex") || streq(method->name, "SetIndex"))
+        ParseError(p, "[RawAdd] stands before a method of the object ('public undefined Add(T value)') - not before a class, a constructor, a field, a property, an operator, a static method or a specialization ('Add<int>': the attribute of 'Add' counts for it)", add->line, add->column);
+    for (i = 0; i < attributes->count; i++) {
+        FcAttributeDecl* other = (FcAttributeDecl*)attributes->items[i];
+        if (other != add && streq(other->name, "RawAdd")) ParseError(p, "[RawAdd] stands twice before the same method", other->line, other->column);
+    }
+    if (add->args->count > 0)
+        ParseError(p, "[RawAdd] takes nothing behind its name - the array and the number of elements are those of [RawList \"count\"]", add->line, add->column);
+    if (method->params->count != 1)
+        ParseError(p, S(p, "[RawAdd] stands before a method with one parameter, the new element - '%s' has %s", method->name, method->params->count == 0 ? "none" : S(p, "%d", method->params->count)), add->line, add->column);
+    if (((FcLambdaParam*)method->params->items[0])->byRef)
+        ParseError(p, S(p, "[RawAdd] before '%s': the parameter '%s' is a reference - the new element is a value", method->name, ((FcLambdaParam*)method->params->items[0])->name), add->line, add->column);
 }
 
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType) {
@@ -4157,7 +4179,7 @@ static FcList* ParseClassMemberCore(FcParser* p) {
         switch (m->kind) {
             case SK_MethodDecl: {
                 FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
-                CheckDesignAttributes(p, attributes, DA_Method, x->returnType); CheckRawListAttribute(p, attributes, DA_Method, NULL);
+                CheckDesignAttributes(p, attributes, DA_Method, x->returnType); CheckRawListAttribute(p, attributes, DA_Method, NULL); CheckRawAddAttribute(p, attributes, x);
                 x->attributes = attributes;
                 if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, x->returnType);
                 else if (FindAttribute(attributes, "DesignOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "DesignOnly")->line, true, x->returnType);
@@ -4166,14 +4188,14 @@ static FcList* ParseClassMemberCore(FcParser* p) {
             }
             case SK_ConstructorDecl: {
                 FcConstructorDecl* x = (FcConstructorDecl*)fcNodeDup(p->ctx, m, sizeof *x);
-                CheckDesignAttributes(p, attributes, DA_Constructor, NULL); CheckRawListAttribute(p, attributes, DA_Constructor, NULL);
+                CheckDesignAttributes(p, attributes, DA_Constructor, NULL); CheckRawListAttribute(p, attributes, DA_Constructor, NULL); CheckRawAddAttribute(p, attributes, NULL);
                 x->attributes = attributes;
                 if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, NULL);
                 m = (FcStmt*)x;
                 break;
             }
-            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); CheckRawListAttribute(p, attributes, DA_Field, x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); CheckRawListAttribute(p, attributes, DA_Property, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); CheckRawListAttribute(p, attributes, DA_Field, x); CheckRawAddAttribute(p, attributes, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); CheckRawListAttribute(p, attributes, DA_Property, NULL); CheckRawAddAttribute(p, attributes, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
             default: break;
         }
         LA(p, withAttributes, m);

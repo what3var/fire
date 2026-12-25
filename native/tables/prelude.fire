@@ -973,6 +973,11 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
         }
     }
 
+    // (`[RawAdd]`: a number, a bool, a string and `undefined` the runtime itself puts behind the last element where there is room - the body below, and its
+    // specializations, run for everything else: SPEC 8.5)
+#if !listgeneric
+    [RawAdd]
+#endif
     public undefined Add(T value) {
         if (this.count >= this.items.length) {
             this.Grow()

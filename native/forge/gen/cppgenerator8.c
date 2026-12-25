@@ -1321,6 +1321,7 @@ static FgStep StepCore4(FgSC* x) {
             return Next();
         }
         case OP_ArgNames: return Next();
+        case OP_RawAdd: g->kindsKept = true; return Next();   /* (RawAddEntry: at the head of the function) */
         case OP_TakeCallTypeArgs:
             if (f->kind == FK_Lambda) ES("TArgs ctargs = lamOf(lam)->targs; (void)ctargs;");
             else E("TArgs ctargs = %s; g_callTArgs = NULL; g_explicitTArgs = 0; (void)ctargs;", f->specTArgs ? TArgsExpr(g, f, f->specTArgs) : "((TArgs)g_callTArgs)");

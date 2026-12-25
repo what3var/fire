@@ -710,6 +710,64 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
     }
 }
 
+/* ---- `[RawAdd]`: the run time appends an element without an owner itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)) ---- */
+#define TC_RawAddListCode "TC067"
+#define TC_RawAddTypeCode "TC068"
+static FcAttributeDecl* fcRawAddOf(const FcMethodDecl* m) {
+    int i;
+    if (m->attributes) for (i = 0; i < m->attributes->count; i++) if (streq0(((FcAttributeDecl*)m->attributes->items[i])->name, "RawAdd")) return (FcAttributeDecl*)m->attributes->items[i];
+    return NULL;
+}
+/* The array field with `[RawList "count"]` of the class itself, NULL: none (one of a base class does not count) */
+static FcFieldDecl* fcRawAddField(const FcClassDecl* decl) {
+    int i;
+    for (i = 0; i < decl->members->count; i++) {
+        FcAttributeDecl* raw = fcRawListOf((const FcStmt*)decl->members->items[i]);
+        if (raw) return fcRawListCount(raw) ? (FcFieldDecl*)decl->members->items[i] : NULL;
+    }
+    return NULL;
+}
+/* The method with the attribute that `m` is: itself, or - for a specialization `Add<int>` - its general method */
+static const FcMethodDecl* fcRawAddMethod(const FcClassDecl* decl, const FcMethodDecl* m) {
+    const char* lt = m->specialization ? strchr(m->name, '<') : NULL;
+    int i;
+    if (!lt) return fcRawAddOf(m) ? m : NULL;
+    for (i = 0; i < decl->members->count; i++) {
+        const FcMethodDecl* g = (const FcMethodDecl*)decl->members->items[i];
+        if (g->h.kind == SK_MethodDecl && !g->specialization && !g->isStatic && g->params->count == m->params->count && strlen(g->name) == (size_t)(lt - m->name)
+            && strncmp(g->name, m->name, (size_t)(lt - m->name)) == 0) return fcRawAddOf(g) ? g : NULL;
+    }
+    return NULL;
+}
+static void CheckRawAdd(FcTC* t, FcClassDecl* decl) {
+    int i;
+    for (i = 0; i < decl->members->count; i++) {
+        const FcMethodDecl* m = (const FcMethodDecl*)decl->members->items[i];
+        FcAttributeDecl* add = m->h.kind == SK_MethodDecl ? fcRawAddOf(m) : NULL;
+        FcFieldDecl* field;
+        FcLambdaParam* param;
+        const FcST* own;
+        const FcST* given;
+        bool same;
+        if (!add) continue;
+        if (!(field = fcRawAddField(decl))) {
+            ReportError(t, TC_RawAddListCode, TF(t, "[RawAdd] before '%s': '%s' has no array with [RawList \"count\"] - the run time stores the element there and counts the number up (the field of a base class does not count)",
+                m->name, PlainName(t, decl->name)), add->line);
+            continue;
+        }
+        if (m->returnType == NULL || fcTrIsInferred(m->returnType) || !streq0(m->returnType->baseName, "undefined") || m->returnType->arrayRank > 0)
+            ReportError(t, TC_RawAddTypeCode, TF(t, "[RawAdd] before '%s': the method returns something - an element the run time appends itself gives 'undefined' ('public undefined %s(...)')", m->name, m->name), add->line);
+        param = (FcLambdaParam*)m->params->items[0];
+        own = TypeArgOf(t, field->type, NULL);
+        given = param->arrayRanks->count > 0 ? NULL : TypeArgOf(t, param->type, NULL);
+        same = given != NULL && (param->type == NULL || !param->type->mayUndef || (field->type && field->type->mayUndef))
+            && (own->typeParam != NULL || given->typeParam != NULL ? own->typeParam && given->typeParam && streq0(own->typeParam, given->typeParam) && own->da == given->da : SameTypeArg(t, own, given, 0, NULL));
+        if (!same)
+            ReportError(t, TC_RawAddTypeCode, TF(t, "[RawAdd] before '%s': the parameter '%s' is '%s', the elements of '%s' are '%s' - both have to be the same type", m->name, param->name,
+                given ? RawListType(t, given) : ArgS_(t, Declared(t, param->type, param->arrayRanks->count, NULL)), field->name, RawListType(t, own)), add->line);
+    }
+}
+
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
 #define TC_NoOwnerCode "TC060"
@@ -1208,6 +1266,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     CheckImplementations(t, decl);
     CheckExceptionInterfaceImplementation(t, decl);
     CheckRawList(t, decl);
+    CheckRawAdd(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;

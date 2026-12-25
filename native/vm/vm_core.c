@@ -2,12 +2,6 @@
  * choice of a method or constructor, access checks, calls (frames, arguments, default values, nested runs) and
  * the callbacks of the runtime (destructors, ToString, lambdas a native calls, the exceptions the runtime makes). */
 
-enum {
-#define FIRE_OP(name, number, operands, feature) OP_##name = number,
-#include "../tables/opcodes.def"
-#undef FIRE_OP
-    OP_COUNT_
-};
 static const char* const g_vmOpNames[] = {
 #define FIRE_OP(name, number, operands, feature) #name,
 #include "../tables/opcodes.def"
@@ -597,6 +591,7 @@ static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value*
     return p;
 }
 
+static bool vmRawAdd(Vm* vm, VmProto* p, int drop, Value self);
 /* ---- access: private only from the declaring class, protected from it and the classes derived from it ---- */
 static bool vmAccessAllowed(VmChunk* caller, VmClass* declaring, uint8_t access) {
     VmClass* rc = caller ? caller->owner : NULL;
@@ -779,7 +774,10 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     Value held[6];
     uint8_t nheld = 0;
     VmProto* asked = p;
-    if (FIRE_UNLIKELY(p->nspecs != 0) && self.kind == K_Class && !vm->pendingArgNames) p = vmSpecializationFor(vm, p, self, vm->stack + vm->sp - argc, argc);
+    if (FIRE_UNLIKELY(p->aside != 0)) {
+        if ((p->aside & 2) && argc == 1 && kind == FR_CALL && vmRawAdd(vm, p, drop, self)) return;
+        if (p->nspecs != 0 && self.kind == K_Class && !vm->pendingArgNames) p = vmSpecializationFor(vm, p, self, vm->stack + vm->sp - argc, argc);
+    }
     n = argc > p->nparams ? argc : p->nparams;
     VmScope* from = vm->nframes > 0 ? vm->frames[vm->nframes - 1].scope : NULL;
     /* the guards (vmGuardTrip): the frames, the operand stack, the C stack, a pending OutOfMemoryException - thrown once the frame is there */
@@ -1602,6 +1600,78 @@ static const TArg* vmTArgNamed(Vm* vm, const char* text) {
 static const TArg* vmTArgAt(TArgs ta, uint32_t k) { return ta && k < internedTArgsLen(ta) ? ta[k] : NULL; }
 /* ... its text; NULL: not known */
 static const char* vmTArgTextAt(TArgs ta, uint32_t k) { const TArg* t = vmTArgAt(ta, k); return t && t->display && t->display[0] ? t->display : NULL; }
+
+/* ... a number into an array without a type, `text` the type argument of the parameter ("int:cm"): of exactly the unit it demands (the text read last is kept) */
+static bool vmRawAddUnit(Vm* vm, VmProto* p, const char* text, Value v) {
+    TNum num;
+    const char* t = text[0] == '!' ? text + 1 : text;
+    if ((v.kind != K_Int && v.kind != K_Float) || v.reserved != 0 || v.wide != 0 || v.unit == 0) return false;
+    if (p->rawArg != text) {
+        p->rawNum = 0;
+        p->rawArg = text;
+        if (targNumParse(t, strlen(t), &num) && num.demand && num.bits == 0) {
+            char demand[200];
+            VmDemand* d;
+            snprintf(demand, sizeof demand, "%s%s", num.isFloat ? "#" : "", num.demand);
+            d = vmDemand(vm, vmName(vm->prog, demand));
+            if (!d->any && !d->dimensionOnly) { p->rawNum = num.isFloat ? K_Float : K_Int; p->rawUnit = d->unit; }
+        }
+    }
+    return p->rawNum != 0 && p->rawNum == v.kind && p->rawUnit == v.unit;
+}
+/* `[RawAdd]` (SPEC 8.5): the call of a method that begins with RawAdd. True: the runtime has put the argument behind the last element (rawAddTyped: a value without an
+ * owner that fits) and counted up - the call is over, its result (undefined) lies in the place of the arguments. False: nothing has happened, the method runs. */
+static bool vmRawAdd(Vm* vm, VmProto* p, int drop, Value self) {
+    Value* top = vm->stack + vm->sp - 1;
+    Value v = *top, a;
+    Value* count;
+    Obj* o;
+    Arr* arr;
+    if (!rawAddOwnerless(v.kind) || self.kind != K_Class || !leafAlive(self)) return false;
+    if (vm->pendingArgNames != NULL || vm->holdNext != NULL || vm->ovError != 0 || vm->pendingTArgsFor == 1) return false;
+    o = asObj(self);
+    /* (an actor; an object with a probed field; a thread at an object of the globals, in a section too: the method) */
+    if ((o->h.flags & (2 | 8)) || (g_isThread && sharedValue(self))) return false;
+    if (FIRE_UNLIKELY(!(p->aside & 4))) {   /* (the first time: the slots, by the class that declares the method) */
+        const uint8_t* at = p->chunk->code + 1;
+        VmClass* c = p->declaring ? p->declaring : p->owner;
+        int32_t items = c ? vmFieldIndex(c, p->chunk->kname[at[0] | (at[1] << 8)]) : -1, n = c ? vmFieldIndex(c, p->chunk->kname[at[2] | (at[3] << 8)]) : -1;
+        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_RECORD)) { p->aside &= (uint8_t)~2; return false; }
+        p->rawAt[0] = (uint16_t)items;
+        p->rawAt[1] = (uint16_t)n;
+        p->aside |= 4;
+    }
+    a = objFields(o)[p->rawAt[0]];
+    count = &objFields(o)[p->rawAt[1]];
+    if (count->kind != K_Int || !rawAddFree(a, count->i)) return false;
+    arr = arrOf(a);
+    {
+        uint8_t k = p->chunk->code[5];
+        const TArg* t = NULL;
+        TArg read;
+        if (k < 0xFE) {
+            VmClass* c = p->declaring ? p->declaring : p->owner;
+            if (o->cls == c->id) t = vmTArgAt(objTArgs(o), k);   /* (as nearly always: an object of the class that declares the method) */
+            else {
+                const char* text = vmTypeArgOf(vm, self, c->name, k);
+                if (text) { memset(&read, 0, sizeof read); read.display = text; if (text[0] == '!') read.plain = &read; t = &read; }
+            }
+            if (t && (!t->display || !t->display[0] || strcmp(t->display, "any") == 0)) t = NULL;
+        }
+        if (arr->typed) { if (!rawAddTyped(arr, (uint32_t)count->i, v, t)) return false; }
+        else {
+            if (k == 0xFE || (t && !vmRawAddUnit(vm, p, t->display, v))) return false;
+            rawAddValue(arr, (uint32_t)count->i, v);
+        }
+    }
+    count->i++;
+    vm->copyMask = 0;
+    vm->pendingExplicit = 0;
+    vm->sp -= (uint32_t)(1 + drop);
+    vm->stack[vm->sp++] = Undef();
+    return true;
+}
+
 static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const Value* sp, const char* s, size_t len);
 static const char* vmTTextSubst(Vm* vm, const char* t, size_t len, const char* const* args, uint32_t nargs);
 /* A text of SetTypeArgs with type parameters in it, nested (`List<$0@Box>`, DECISIONS Nachtrag 19.12.2026 (3)): each resolved, the text with them. */
