@@ -246,9 +246,11 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
 /* the signature text of a parameter (`rt`: as the run time tells it apart) */
 static const char* fcSigOfParam(const FcSigCtx* x, const FcLambdaParam* p, bool rt) {
     FcBuf b = {0};
-    if (p->byRef || p->type == NULL) return "any";
+    if (p->type == NULL) return "any";
     fcBufStr(&b, "");
     fcSigText(x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, rt, 0);
+    /* (`ref int` is another type than `int` and `ref string` - SPEC 5.4.3; `ref any`, `ref T` are told apart from nothing that takes every value) */
+    if (p->byRef && b.len > 0 && strcmp(b.p, "any") != 0 && strcmp(b.p, "$") != 0) return fcFmt(x->c, "&%s", fcBufDone(x->c, &b));
     return fcBufDone(x->c, &b);
 }
 /* Does the type name a type parameter (inside its type arguments, its element, its lambda type)? */

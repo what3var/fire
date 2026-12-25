@@ -953,7 +953,12 @@ static FgStep StepCore4(FgSC* x) {
             g->kindsKept = true;
             return Next();
         }
-        case OP_OverloadHint: return Next();
+        case OP_OverloadHint: {
+            const char* hint = fgConstStr(f->chunk, ins->a[0]);
+            if (hint[0] == '\x03' && d >= 1)   /* (the address on top carries the declared type of its variable: ovRefType) */
+                E("{ static uint8_t rt_; if (!rt_) rt_ = ovRefType(%s); %s.wide = rt_; }", CString(g, hint + 1), S(d - 1));
+            return Next();
+        }
         case OP_CancelPush: {
             int n, first;
             UseThreads(g);

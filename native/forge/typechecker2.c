@@ -959,7 +959,13 @@ static FcList* BaseClassesOf(FcTC* t, FcClassDecl* decl) {
 static const char* OverloadDescriptor(FcTC* t, FcLambdaParam* p, FcClassDecl* owner, FcList* methodTypeParams) {
     FcTypeRef* ty = p->type;
     const char* name;
-    if (p->byRef) return "";
+    if (p->byRef) {   /* (a type of its own: `M(ref int x)` beside the base class's `M(int x)` is another overload) */
+        FcLambdaParam value = *p;
+        const char* d;
+        value.byRef = false;
+        d = OverloadDescriptor(t, &value, owner, methodTypeParams);
+        return !d[0] || d[0] == 'g' ? d : fcFmt(TC_, "&%s", d);
+    }
     if (p->arrayRanks->count > 0 || (ty && ty->arrayRank > 0)) return "k:array";
     if (ty == NULL || fcTrIsInferred(ty) || ty->pointerDepth > 0) return "";
     if (ty->lambdaSignature && ty->lambdaSignature->isExpression) return "c:LambdaExpression";
@@ -1489,7 +1495,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
             && p->arrayRanks->count == 0 && !p->byRef)
             DeclareLocalType(t, p->name, p->type, -1);
     }
-    if (t->baseArgs) { FcList* baseArgs = t->baseArgs; t->baseArgs = NULL; CheckBaseArgs(t, baseArgs, t->baseArgsLine); }
+    if (t->baseArgs) { FcList* baseArgs = t->baseArgs; t->baseArgs = NULL; CheckBaseArgs(t, baseArgs, t->baseArgsLine); NoteRefArgs(t, "#new", baseArgs); }
     for (i = 0; i < body->statements->count; i++) { KillStmt(t, (FcStmt*)body->statements->items[i]); Check(t, (FcStmt*)body->statements->items[i]); }
     Pop(t);
     t->returnType = previousReturn;

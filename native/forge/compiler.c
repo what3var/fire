@@ -31,7 +31,7 @@ typedef struct FcRefParams {
     FcDict* enumNames;
     FcDict* classDecls;     /* name -> ClassDecl* */
 } FcRefParams;
-typedef struct FcBoolMask { int count; bool* items; } FcBoolMask;
+typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ } FcBoolMask;
 
 typedef struct FcCompShared {
     FcCtx* c;
@@ -244,6 +244,71 @@ static void fcRpRegister(FcCtx* c, FcDict* map, const char* key, FcList* parms) 
         }
     }
 }
+/* Two methods (constructors) a call with as many arguments may choose between: other types, `ref` on one side only, another number of parameters */
+static bool fcRpDiffer(FcCtx* c, FcList* a, FcList* b) {
+    int i;
+    if (a->count != b->count) return true;
+    for (i = 0; i < a->count; i++) {
+        const FcLambdaParam* x = (const FcLambdaParam*)a->items[i];
+        const FcLambdaParam* y = (const FcLambdaParam*)b->items[i];
+        if (x->byRef != y->byRef || (x->type == NULL) != (y->type == NULL) || x->arrayRanks->count != y->arrayRanks->count) return true;
+        if (x->type != NULL && !streq0(fcTrString(c, x->type), fcTrString(c, y->type))) return true;
+    }
+    return false;
+}
+static void fcRpNotePair(FcCtx* c, FcDict* map, const char* key, FcList* a, FcList* b) {
+    int argc, n = a->count > b->count ? a->count : b->count;
+    if (!fcRpDiffer(c, a, b)) return;
+    for (argc = 1; argc <= n; argc++) {
+        FcBoolMask* m = (FcBoolMask*)fcDictGet(map, fcRpKey(c, key, argc));
+        if (m) m->overloaded = true;
+    }
+}
+static bool fcRpHasRef(const FcList* parms) { int i; for (i = 0; i < parms->count; i++) if (((const FcLambdaParam*)parms->items[i])->byRef) return true; return false; }
+/* FcBoolMask.overloaded: the pairs of methods with a `ref` parameter in one class or a class and one it derives from (a base class by its simple name: a
+ * pair too many costs a byte in the call, no more) */
+static void fcRpNoteOverloads(FcCtx* c, FcRefParams* t, FcDict* classes) {
+    FcDict* names = fcDictNew(c, FC_KEY_STR);
+    int i, k, d;
+    FC_DICT_EACH(classes, e) {
+        FcClassDecl* cls = (FcClassDecl*)e->value;
+        for (i = 0; i < cls->members->count; i++) {
+            FcStmt* m = (FcStmt*)cls->members->items[i];
+            if (m->kind == SK_MethodDecl && fcRpHasRef(((FcMethodDecl*)m)->params)) fcSetAdd(names, ((FcMethodDecl*)m)->name);
+            if (m->kind == SK_ConstructorDecl && fcRpHasRef(((FcConstructorDecl*)m)->params))
+                for (k = 0; k < cls->members->count; k++) {
+                    FcStmt* o = (FcStmt*)cls->members->items[k];
+                    if (o != m && o->kind == SK_ConstructorDecl) fcRpNotePair(c, t->constructors, cls->name, ((FcConstructorDecl*)m)->params, ((FcConstructorDecl*)o)->params);
+                }
+        }
+    }
+    if (fcDictCount(names) == 0) return;
+    FC_DICT_EACH(classes, e) {
+        FcClassDecl* cls = (FcClassDecl*)e->value;
+        for (i = 0; i < cls->members->count; i++) {
+            FcMethodDecl* m = (FcMethodDecl*)cls->members->items[i];
+            FcClassDecl* up = cls;
+            if (m->h.kind != SK_MethodDecl || !fcDictHas(names, m->name)) continue;
+            for (d = 0; d < 32 && up != NULL; d++) {
+                FcClassDecl* next = NULL;
+                for (k = 0; k < up->members->count; k++) {
+                    FcMethodDecl* o = (FcMethodDecl*)up->members->items[k];
+                    if (o != m && o->h.kind == SK_MethodDecl && streq0(o->name, m->name) && (fcRpHasRef(m->params) || fcRpHasRef(o->params))) fcRpNotePair(c, t->methods, m->name, m->params, o->params);
+                }
+                for (k = 0; next == NULL && up->baseRefs != NULL && k < up->baseRefs->count; k++) {
+                    const char* base = ((FcTypeRef*)up->baseRefs->items[k])->baseName;
+                    const char* plain = strrchr(base, '.') ? strrchr(base, '.') + 1 : base;
+                    FC_DICT_EACH(classes, b) {
+                        FcClassDecl* cd = (FcClassDecl*)b->value;
+                        const char* own = strrchr(cd->name, '.') ? strrchr(cd->name, '.') + 1 : cd->name;
+                        if (cd != up && streq0(own, plain)) { next = cd; break; }
+                    }
+                }
+                up = next;
+            }
+        }
+    }
+}
 static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
     FcRefParams* t = (FcRefParams*)fcAlloc(c, sizeof *t);
     int i, k;
@@ -290,6 +355,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, cls->name, ((FcConstructorDecl*)member)->params);
         }
     }
+    fcRpNoteOverloads(c, t, classes);
     return t;
 }
 static FcBoolMask* fcRpAnyTrue(FcBoolMask* m) { int i; if (!m) return NULL; for (i = 0; i < m->count; i++) if (m->items[i]) return m; return NULL; }
@@ -2374,7 +2440,11 @@ static const char* OverloadTypeOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner
     bool methodParam, classParam;
     const char* name;
     FcKnown known;
-    if (p->byRef) return "";
+    if (p->byRef) {   /* (`&` and the descriptor of its type: ovRefKind of the run time) */
+        FcLambdaParam value = *p;
+        value.byRef = false;
+        return fcFmt(CC_, "&%s", OverloadTypeOf(cm, &value, owner));
+    }
     if (p->arrayRanks->count > 0 || (t && t->arrayRank > 0)) return "k:array";
     if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0) return "";
     if (t->lambdaSignature && t->lambdaSignature->isExpression) return "c:LambdaExpression";
@@ -2438,6 +2508,7 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
     const char* key;
     const char* op = NULL;
     int rank;
+    if (p->byRef) { FcLambdaParam value = *p; value.byRef = false; return OverloadSigOf(cm, &value, owner); }
     if (!fcSigIsFull(p)) return "";
     self.cm = cm; self.owner = owner;
     x.c = CC_; x.resolve = fcSigResolveC; x.isTypeParam = fcSigTypeParamC; x.self = &self;
@@ -2520,13 +2591,6 @@ static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner
 /* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */
 static FcList* LambdaTypesOf(FcComp* cm, FcProto* proto, FcList* parms, FcRtClass* owner) {
     FcList* types = OverloadTypesOf(cm, parms, owner);
-    int i;
-    for (i = 0; i < parms->count; i++) {
-        FcLambdaParam value = *(FcLambdaParam*)parms->items[i];
-        if (!value.byRef) continue;
-        value.byRef = false;
-        types->items[i] = (void*)fcFmt(CC_, "&%s", OverloadTypeOf(cm, &value, owner));
-    }
     proto->refMask = RefMaskOf(cm, parms);
     if (proto->refMask != 0) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);   /* (an older VM does not know a lambda's `ref` parameters) */
     return types;

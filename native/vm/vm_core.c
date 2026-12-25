@@ -183,7 +183,7 @@ static bool vmAllTrailingDefaults(VmProto* p, int supplied) {
 static const char* vmTypeAt(VmProto* p, int i) { return p->paramTypes && (uint32_t)i < p->nparamTypes ? p->paramTypes[i] : NULL; }
 static const char* vmSigAt(VmProto* p, int i) { const char* s = p->paramSigs && (uint32_t)i < p->nparamTypes ? p->paramSigs[i] : NULL; return s ? s : ""; }
 static const char* vmOpAt(VmProto* p, int i) { return p->paramOps && (uint32_t)i < p->nparamTypes ? p->paramOps[i] : NULL; }
-static bool vmLoose(const char* d) { return !d || !*d || d[0] == 'g'; }
+static bool vmLoose(const char* d) { if (d && *d == '&') d++; return !d || !*d || d[0] == 'g'; }
 static bool vmOverrides(VmProto* derived, VmProto* b) {
     int i;
     if (derived->nparams != b->nparams) return false;
@@ -348,6 +348,7 @@ static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value own
 static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args, int argc, Value owner, TArgs ctargs, int typeArgCount, const char* name) {
     int best = -1;
     int64_t bestScore = INT64_MIN;
+    bool refs = false;
     uint32_t c;
     int ties[8], nties = 0, k, i;
     bool untyped = false;
@@ -357,7 +358,12 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
         bool fits = true;
         if (typeArgCount > 0 && p->typeParamCount != typeArgCount) continue;   /* (`M<string>(x)`: a generic one is meant) */
         for (i = 0; i < argc && i < p->nparams; i++) {
-            int s = vmScoreFull(vm, args[i], vmTypeAt(p, i), vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL);
+            const char* d = vmTypeAt(p, i);
+            int s;
+            if (d && d[0] == '&') {   /* (`ref`: the type of the variable, SPEC 5.4.3) */
+                refs = true;
+                s = isPtr(args[i]) ? ovRefScore(args[i], d + 1, vmSigAt(p, i), vmScoreFull(vm, ptrRead(args[i]), d + 1, vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL)) : SC_NOMATCH;
+            } else s = vmScoreFull(vm, derefArg(args[i]), d, vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL);
             if (s < 0) { if (s == FIRE_OV_UNTYPED) untyped = true; fits = false; break; }
             total += s;
         }
@@ -367,6 +373,16 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
     }
     /* (no overload takes the call, and one refused an array without an element type: the exception asks for the cast) */
     if (best < 0 && untyped) { vm->ovError = 1; vm->ovErrorName = name; }
+    else if (best < 0 && refs) {   /* (the first whose `ref` parameters have the types of the variables says what does not fit) */
+        for (c = 0; c < n && best < 0; c++) {
+            VmProto* p = cands[c];
+            bool may = typeArgCount == 0 || p->typeParamCount == typeArgCount;
+            for (i = 0; may && i < argc && i < p->nparams; i++) { const char* d = vmTypeAt(p, i); if (d && d[0] == '&') may = ovRefMay(args[i], d + 1, vmSigAt(p, i)); }
+            if (may) best = (int)c;
+        }
+        if (best < 0) { vm->ovError = 3; vm->ovErrorName = name; }
+        return best;
+    }
     /* (two overloads that differ in the types of a lambda type take the lambda alike: the run time knows it by the number of its parameters) */
     for (k = 0; k < nties && best >= 0; k++) {
         VmProto* p = cands[best];
@@ -385,7 +401,8 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
 /* The candidate of the exact signature of a method reference (OverloadHint "\x02name\x1f argc\x1f params\x1f type params\x1f type...", SPEC 4.2.2):
  * the one with the same parameter count, type parameter count and descriptors - else one that overrides it (an untyped or generic parameter on either
  * side, vmOverrides); -1: none (the values choose as for any call). */
-static bool vmLooseType(const char* d) { return !d || !*d || d[0] == 'g'; }
+static bool vmLooseType(const char* d) { if (d && *d == '&') d++; return !d || !*d || d[0] == 'g'; }
+static bool vmGenericType(const char* d) { if (*d == '&') d++; return *d == 'g'; }
 static int vmExactCandidate(VmCands* c, const char* exact) {
     const char* types[64];
     char buf[1024];
@@ -414,7 +431,7 @@ static int vmExactCandidate(VmCands* c, const char* exact) {
                 bool equal;
                 if (!have) have = "";
                 equal = strlen(have) == wn && memcmp(have, want, wn) == 0 && strcmp(vmSigAt(p, i), wantSig ? wantSig + 1 : "") == 0;
-                if (pass == 0) same = equal || (have[0] == 'g' && want[0] == 'g');
+                if (pass == 0) same = equal || (vmGenericType(have) && vmGenericType(want) && (*have == '&') == (*want == '&'));
                 else same = equal || vmLooseType(have) || vmLooseType(want);
             }
             if (same) return (int)k;
@@ -762,7 +779,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
         vm->ovError = 0;
         if (asked == vm->ovErrorFor) {
             vm->traceSkip = 1;   /* (the call did not begin: its frame is not in the trace) */
-            if (why == 1) ovUntypedArrayError(vm->ovErrorName); else ovLambdaTieError(vm->ovErrorName);
+            if (why == 1) ovUntypedArrayError(vm->ovErrorName); else if (why == 3) ovRefError(vm->ovErrorName); else ovLambdaTieError(vm->ovErrorName);
             vm->traceSkip = 0;
             f->ip = g_vmUnwindStub;
             return;

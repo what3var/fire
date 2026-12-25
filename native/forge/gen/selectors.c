@@ -34,7 +34,8 @@ static FgHint* fgHintParse(FcCtx* c, const char* text) {
     return h;
 }
 /* The overload of the exact signature of a method reference on class `rc` (as the VM's vmExactCandidate): the same descriptors, else one that overrides it */
-static bool fgLooseType(const char* d) { return !d || !*d || d[0] == 'g'; }
+static bool fgGenericType(const char* d) { if (*d == '&') d++; return *d == 'g'; }
+static bool fgLooseType(const char* d) { if (d && *d == '&') d++; return !d || !*d || d[0] == 'g'; }
 static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
     FgCands* set;
     int pass, k, i;
@@ -56,7 +57,7 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
                 const char* want = (const char*)h->types->items[i];
                 /* (the full type: "<kind>\x07<signature>") */
                 bool equal = streq0(fcOverloadJoined(g->c, have, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))), want);
-                if (pass == 0) same = equal || (have[0] == 'g' && want[0] == 'g');
+                if (pass == 0) same = equal || (fgGenericType(have) && fgGenericType(want) && (*have == '&') == (*want == '&'));
                 else same = equal || fgLooseType(have) || fgLooseType(want);
             }
             if (same) return p;

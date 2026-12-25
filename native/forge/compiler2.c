@@ -865,7 +865,7 @@ static const char* MethodRefSignature(FcComp* cm, const FcMethodRef* ref, int ar
         FcLambdaParam* p = (FcLambdaParam*)md->params->items[i];
         bool typeParam = p->type != NULL && p->type->typeArgs == NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0
             && (fcTypeParamIndex(md->typeParams, p->type->baseName) >= 0 || fcTypeParamIndex(ref->classTypeParams, p->type->baseName) >= 0);
-        fcBufFmt(&b, "\x1f%s", typeParam ? "g:" : fcOverloadJoined(CC_, OverloadTypeOf(cm, p, NULL), fcSigKeyOnly(CC_, OverloadSigOf(cm, p, NULL))));
+        fcBufFmt(&b, "\x1f%s", typeParam ? (p->byRef ? "&g:" : "g:") : fcOverloadJoined(CC_, OverloadTypeOf(cm, p, NULL), fcSigKeyOnly(CC_, OverloadSigOf(cm, p, NULL))));
     }
     cm->methodTypeParams = savedTypeParams;
     return fcBufDone(CC_, &b);
@@ -879,10 +879,12 @@ static const char* ExactCallSignature(FcComp* cm, const char* name, int argc, Fc
     fcBufFmt(&b, "\x02%s\x1f%d\x1f%d\x1f%d", name, argc, md->params->count, md->typeParams ? md->typeParams->count : 0);
     for (i = 0; i < md->params->count; i++) {
         FcLambdaParam* p = (FcLambdaParam*)md->params->items[i];
-        bool typeParam = p->type != NULL && p->type->typeArgs == NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0 && p->type->lambdaSignature == NULL
-            && (fcTypeParamIndex(md->typeParams, p->type->baseName) >= 0 || (fcRpIsTypeParam(cm, p->type->baseName) && *OverloadTypeOf(cm, p, NULL) != 'c' && *OverloadTypeOf(cm, p, NULL) != 'i'
-                && *OverloadTypeOf(cm, p, NULL) != 'e' && *OverloadTypeOf(cm, p, NULL) != 'k'));
-        fcBufFmt(&b, "\x1f%s", typeParam ? "g:" : fcOverloadJoined(CC_, OverloadTypeOf(cm, p, NULL), fcSigKeyOnly(CC_, OverloadSigOf(cm, p, NULL))));
+        const char* kind = OverloadTypeOf(cm, p, NULL);
+        bool typeParam;
+        if (*kind == '&') kind++;
+        typeParam = p->type != NULL && p->type->typeArgs == NULL && p->arrayRanks->count == 0 && p->type->arrayRank == 0 && p->type->lambdaSignature == NULL
+            && (fcTypeParamIndex(md->typeParams, p->type->baseName) >= 0 || (fcRpIsTypeParam(cm, p->type->baseName) && *kind != 'c' && *kind != 'i' && *kind != 'e' && *kind != 'k'));
+        fcBufFmt(&b, "\x1f%s", typeParam ? (p->byRef ? "&g:" : "g:") : fcOverloadJoined(CC_, OverloadTypeOf(cm, p, NULL), fcSigKeyOnly(CC_, OverloadSigOf(cm, p, NULL))));
     }
     cm->methodTypeParams = savedTypeParams;
     return fcBufDone(CC_, &b);
@@ -1011,10 +1013,29 @@ static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) 
     else if (argc <= 16 && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
     if (refs == 0) return m;
     r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+    r->overloaded = m != NULL && m->overloaded;
     r->count = argc;
     r->items = (bool*)fcAlloc(CC_, sizeof(bool) * (size_t)(argc + 1));
     for (i = 0; i < argc; i++) r->items[i] = ((refs >> i) & 1u) != 0 || (m != NULL && i < m->count && m->items[i]);
     return r;
+}
+/* An address for a call whose overloads differ in `ref` parameters: it carries the type its variable is declared with (OverloadHint "\x03<descriptor>"), the
+ * run time takes only an overload with exactly that type (SPEC 5.4.3). Without one - an `any` variable, a type parameter, a lambda - the value decides. */
+static void EmitRefType(FcComp* cm, FcExpr* arg) {
+    FcTypeRef* type = cm->sh->rr->refArgTypes ? (FcTypeRef*)fcDictGet(cm->sh->rr->refArgTypes, arg) : NULL;
+    FcLambdaParam p;
+    const char* kind;
+    const char* sig;
+    fcChunkUseFeature(CH_, FC_LEVEL_RefOverloads);
+    if (type == NULL) return;
+    memset(&p, 0, sizeof p);
+    p.type = type;
+    p.arrayRanks = fcListNew(CC_);
+    kind = OverloadTypeOf(cm, &p, cm->enclosingClass);
+    if (!*kind || kind[0] == 'g') return;
+    sig = streq0(kind, "k:int") || streq0(kind, "k:float") ? "" : fcSigKeyOnly(CC_, OverloadSigOf(cm, &p, cm->enclosingClass));   /* (the unit of a number: its value has it) */
+    E_op(cm, OP_OverloadHint);
+    E_u16(cm, E_str(cm, fcFmt(CC_, "\x03%s", fcOverloadJoined(CC_, kind, sig))));
 }
 static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBoolMask* refs) {
     uint64_t mask = 0;
@@ -1024,6 +1045,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
         if (refs && i < refs->count && refs->items[i] && IsAddressable(cm, arg)) {
             if (i >= 16) fcCompNotSupported(cm, "A 'ref' argument is only possible for the first 16 arguments of a call.");
             CompileRefArgument(cm, arg, i);
+            if (refs->overloaded) EmitRefType(cm, arg);
             mask |= (uint64_t)3 << (4 * i);
         } else if (arg->kind == EK_UnaryExpr && ((FcUnaryExpr*)arg)->op == UOP_TryTake) {
             CompileExpr(cm, ((FcUnaryExpr*)arg)->operand);

@@ -1773,6 +1773,7 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
+    NoteRefArgs(t, name, c->args);
     if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
         FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
         if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {
@@ -3159,6 +3160,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
 static const FcST* InferNewCore(FcTC* t, FcNewExpr* n);
 static const FcST* InferNew(FcTC* t, FcNewExpr* n) {
     const FcST* type = InferNewCore(t, n);
+    NoteRefArgs(t, "#new", n->args);
     if (!fcDictHas(&t->notedCalls, n) && type->kind == STK_Class && type->cls) fcSetAdd(&t->unseenCtors, type->cls);
     return type;
 }

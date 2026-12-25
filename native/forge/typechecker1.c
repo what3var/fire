@@ -104,6 +104,7 @@ typedef struct FcTC {
     bool inLambda, inBoundLambda;
     int interpolationLine;   /* > 0: inside the expressions of an interpolated string of that line */
     FcDict* unusedCalls;     /* Expr* (set): the calls whose result nothing uses - a statement, `return f()` of a method that gives nothing (ReportNothingUsed) */
+    FcDict* refNames;        /* the names of the methods with a `ref` parameter ("#new": a constructor has one); NULL: not made yet (NoteRefArgs) */
     int inUntil;             /* inside `await ... until ...`: the wait may end before the awaited call does (TC062) */
     FcDict* nothingReported; /* Expr* (set): the calls ReportNothingUsed has reported (an expression is typed more than once) */
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
@@ -2678,7 +2679,7 @@ static const char* OverloadKey(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
     FcTypeRef* ty = p->type;
     const char* sig;
     FcKnown kn;
-    if (p->byRef || ty == NULL || fcTrIsInferred(ty) || (streq0(ty->baseName, "any") && p->arrayRanks->count == 0 && ty->arrayRank == 0)) return "";   /* (`any a[]` is an array) */
+    if (ty == NULL || fcTrIsInferred(ty) || (streq0(ty->baseName, "any") && p->arrayRanks->count == 0 && ty->arrayRank == 0)) return "";   /* (`any a[]` is an array) */
     if (fcHasTypeParamNamed(m->typeParams, ty->baseName) && ty->typeArgs == NULL && p->arrayRanks->count == 0 && ty->arrayRank == 0) return "";
     sig = ParamSig(t, p, m, true);
     if (!streq0(sig, "any")) return sig;
@@ -2892,8 +2893,19 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
     const FcST* declared;
     if (p->byRef) {   /* (a variable of another type is no argument of this one: no candidate) */
         const char* why;
-        if (!IsRefVariable(t->ovExpr) || (p->type != NULL && fcHasTypeParamNamed(m->typeParams, p->type->baseName) && p->type->typeArgs == NULL)) return OV_AnyScore;
-        return RefFits(t, RefVariableType(t, arg, t->ovExpr), Declared(t, p->type, p->arrayRanks->count, map), t->ovExpr, &why) ? OV_AnyScore : TC_NoMatch;
+        const FcST* given;
+        bool generic = p->type != NULL && p->type->typeArgs == NULL && (fcHasTypeParamNamed(m->typeParams, p->type->baseName) || (map && fcDictHas(map, p->type->baseName)));
+        if (!IsRefVariable(t->ovExpr)) return TC_NoMatch;   /* (a value is no variable) */
+        if (generic && fcHasTypeParamNamed(m->typeParams, p->type->baseName) && p->arrayRanks->count == 0 && p->type->arrayRank == 0) return OV_GenericScore;
+        given = RefVariableType(t, arg, t->ovExpr);
+        declared = Declared(t, p->type, p->arrayRanks->count, map);
+        if (!RefFits(t, given, declared, t->ovExpr, &why)) return TC_NoMatch;
+        if (declared == NULL || (declared->declaredAny && declared->typeParam == NULL)) return generic ? OV_GenericScore : OV_AnyScore;
+        if (generic) return OV_GenericScore;
+        if (given == NULL || (stIsDynamic(given) && given->typeParam == NULL)) return TC_Unknown;   /* (an `any` variable: its value decides at run time) */
+        /* (exactly its type: behind the same type without `ref`, before everything that converts - ovRefScore of the run time) */
+        if (declared->kind == STK_Int || declared->kind == STK_Float) { int s = WithUnit(t, OV_ExactKind, given, declared, p); return s > 0 ? s - 1 : s; }
+        return OV_ExactKind - 1;
     }
     key = OverloadKey(t, p, m);
     if (!key[0]) {
@@ -3415,6 +3427,35 @@ static bool IsActorClass(FcTC* t, const char* name) {
     return false;
 }
 /* (an expression may be typed more than once: one report) */
+/* The types of the variables given to a call by `ref`, for the choice of an overload at run time (compiler2.c EmitRefType): only where a method (a
+ * constructor: "#new") of that name has a `ref` parameter at all */
+static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
+static const FcLambdaParam* FirstRefParam(const FcList* params);
+static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
+    int i, k;
+    if (t->refNames == NULL) {
+        t->refNames = fcDictNew(TC_, FC_KEY_STR);
+        FC_DICT_EACH(t->classes, e) {
+            FcClassDecl* d = (FcClassDecl*)e->value;
+            for (i = 0; i < d->members->count; i++) {
+                FcStmt* m = (FcStmt*)d->members->items[i];
+                FcList* ps = m->kind == SK_MethodDecl ? ((FcMethodDecl*)m)->params : m->kind == SK_ConstructorDecl ? ((FcConstructorDecl*)m)->params : NULL;
+                if (FirstRefParam(ps) != NULL) fcSetAdd(t->refNames, m->kind == SK_MethodDecl ? ((FcMethodDecl*)m)->name : "#new");
+            }
+        }
+    }
+    if (args == NULL || args->count == 0 || fcDictCount(t->refNames) == 0 || name == NULL || !fcDictHas(t->refNames, name)) return;
+    for (k = 0; k < args->count; k++) {
+        FcExpr* a = (FcExpr*)args->items[k];
+        const FcST* type;
+        FcTypeRef* r;
+        if (!IsRefVariable(a)) continue;
+        type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
+        if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
+        r = type->kind == STK_Object ? fcTcTypeRef(t, "class", FC_NULL_INT) : ContextParamType(t, type);
+        if (r != NULL) fcDictPut(t->rr->refArgTypes, a, r); else fcDictRemove(t->rr->refArgTypes, a);
+    }
+}
 static void ReportOnce(FcTC* t, const char* code, const char* message, int line, bool error) {
     int i;
     for (i = t->diagnostics->count - 1; i >= 0; i--) {
