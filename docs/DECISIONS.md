@@ -8,7 +8,9 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 (Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 
-### `[RawAdd]`: das Anhängen an eine Liste als Schritt der Laufzeit (Entwurf, 25.12.2026)
+## Entschieden
+
+### Nachtrag 25.12.2026 (7): `[RawAdd]` - das Anhängen an eine Liste ist ein Schritt der Laufzeit
 
 **Frage:** Soll `List.Add` ein fest eingebauter Schritt der Laufzeit werden? Die VM führt den Rumpf von `Add` je Element als Bytecode aus (rund 4600 Instruktionen je Element mit `foreach`,
 [BENCHMARKS](BENCHMARKS.md) Teil 8).
@@ -40,9 +42,9 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
 * `sync`, `sync global` und zerstörte Listen verhalten sich wie beim Rumpf. Der Debugger springt nicht in ein `Add`, das die Laufzeit erledigt.
 * Es braucht eine neue Bytecode-Stufe (14). Erwartet (geschätzt, nicht gemessen): in der VM weniger als die halbe Zeit für `list`, nativ etwa 60 statt 227 Instruktionen je Element.
 
-**Offen:** ob der Entwurf so gebaut wird.
+**Antwort des Besitzers zum Entwurf, 25.12.2026** (wörtlich): **"RawAdd so bauen"**
 
-## Entschieden
+**Stand:** entschieden, in Arbeit.
 
 ### Nachtrag 25.12.2026 (6): auch das Lesen eines Globals wartet auf `sync global`
 
