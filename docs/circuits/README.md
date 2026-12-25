@@ -11,9 +11,9 @@ the kernel (see [Speed](#speed)): in the virtual machine a step of a circuit wit
 #import "circuits"
 
 var c = new Circuits.Circuit("rc")
-var source = c.Add(new Circuits.VoltageSource(5V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var cap = c.Add(new Circuits.Capacitor(1uF))
+any source = c.Add(new Circuits.VoltageSource(5V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any cap = c.Add(new Circuits.Capacitor(1uF))
 source.A.Connect(r.A)
 r.B.Connect(cap.A)
 cap.B.Connect(c.Ground)
@@ -126,11 +126,11 @@ The logic parts read their inputs after every step (high above half the supply) 
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var vcc = c.Add(new Circuits.VoltageSource(5V))
-var rb = c.Add(new Circuits.Resistor(10kOhm))
-var led = c.Add(new Circuits.Led("green"))
-var rc = c.Add(new Circuits.Resistor(220))
-var q = c.Add(new Circuits.Transistor("2N3904"))
+any vcc = c.Add(new Circuits.VoltageSource(5V))
+any rb = c.Add(new Circuits.Resistor(10kOhm))
+any led = c.Add(new Circuits.Led("green"))
+any rc = c.Add(new Circuits.Resistor(220))
+any q = c.Add(new Circuits.Transistor("2N3904"))
 vcc.A.Connect(rb.A)
 rb.B.Connect(q.B)
 vcc.A.Connect(rc.A)
@@ -180,9 +180,9 @@ in the virtual machine and in a native build.
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var source = c.Add(new Circuits.VoltageSource(5V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var diode = c.Add(new Circuits.Formula("Is*(exp(V/(n*Vt))-1)", "Is=1e-14 n=1"))
+any source = c.Add(new Circuits.VoltageSource(5V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any diode = c.Add(new Circuits.Formula("Is*(exp(V/(n*Vt))-1)", "Is=1e-14 n=1"))
 source.A.Connect(r.A)
 r.B.Connect(diode.A)
 diode.B.Connect(c.Ground)
@@ -220,8 +220,8 @@ The heater is not simulated. `Circuits.Model.Tube(name, kind, parameters)` makes
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var t = c.Add(new Circuits.Triode("12AT7"))
-var p = c.Add(new Circuits.Pentode("EL84", "kg1=650"))
+any t = c.Add(new Circuits.Triode("12AT7"))
+any p = c.Add(new Circuits.Pentode("EL84", "kg1=650"))
 Circuits.Models.Add(Circuits.Model.Tube("my6SN7", "TRIODE", "mu=20 ex=1.4 kg1=1260 kp=50 kvb=300 rgi=2000"))
 print(t.PlateCurrent)
 ```
@@ -371,12 +371,12 @@ frames, channels, rate, ...)` takes raw 16 bit samples; the circuit keeps its st
 #import "circuits"
 #import "audio"
 
-var tone = Audio.Sound.Tone(1000, 100, 0, 100, 22050)        // or Audio.Sound.FromWav(bytes of a .wav file)
+var tone = Audio.Sound.Tone(1000, 100, Audio.Wave.Sine, 100, 22050)        // or Audio.Sound.FromWav(bytes of a .wav file)
 var c = new Circuits.Circuit()
-var input = c.Add(new Circuits.AudioInput(3V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var d1 = c.Add(new Circuits.Diode("1N4148"))
-var d2 = c.Add(new Circuits.Diode("1N4148"))
+any input = c.Add(new Circuits.AudioInput(3V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any d1 = c.Add(new Circuits.Diode("1N4148"))
+any d2 = c.Add(new Circuits.Diode("1N4148"))
 input.A.Connect(r.A)
 input.B.Connect(c.Ground)
 r.B.Connect(d1.A)
@@ -476,8 +476,8 @@ class Blinker : Circuits.Attached {
 }
 
 var c = new Circuits.Circuit()
-var b = c.Add(new Blinker())
-var r = c.Add(new Circuits.Resistor(1kOhm))
+any b = c.Add(new Blinker())
+any r = c.Add(new Circuits.Resistor(1kOhm))
 b.Pin(0).Connect(r.A)
 r.B.Connect(c.Ground)
 c.Run(0.1ms)
@@ -505,9 +505,9 @@ change in the program when it later runs on the board.
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var line = c.Add(new Circuits.GpioLine(3))          // GPIO line 3 of the chip "sim"
-var r = c.Add(new Circuits.Resistor(100))
-var led = c.Add(new Circuits.Led("red"))
+any line = c.Add(new Circuits.GpioLine(3))          // GPIO line 3 of the chip "sim"
+any r = c.Add(new Circuits.Resistor(100))
+any led = c.Add(new Circuits.Led("red"))
 line.P.Connect(r.A)
 r.B.Connect(led.A)
 led.B.Connect(c.Ground)
@@ -636,10 +636,10 @@ more keeps a circuit with attached parts in real time in the virtual machine (a 
 ```fire
 var c = new Circuits.Circuit()
 c.TimeStep = 100us
-var out = c.Add(new Circuits.GpioLine(5))
-var back = c.Add(new Circuits.GpioLine(6))
-var r = c.Add(new Circuits.Resistor(10kOhm))
-var cap = c.Add(new Circuits.Capacitor(1uF))
+any out = c.Add(new Circuits.GpioLine(5))
+any back = c.Add(new Circuits.GpioLine(6))
+any r = c.Add(new Circuits.Resistor(10kOhm))
+any cap = c.Add(new Circuits.Capacitor(1uF))
 out.P.Connect(r.A)
 r.B.Connect(cap.A)
 cap.B.Connect(c.Ground)

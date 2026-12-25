@@ -36,7 +36,7 @@ A client sends `Authorization: Bearer <token>`; a request without it is answered
 #import "filesystem"
 
 any conn = Json.Parse(IO.File.ReadAllText("/home/me/.config/fire/spark-mcp.json"))   // (the file of the table above)
-var transport = new Mcp.HttpTransport(conn.Get("url"))
+var transport = new Mcp.HttpTransport(conn.Get("url")!string)
 transport.Headers.Set("Authorization", "Bearer " + conn.Get("token"))
 var spark = new Mcp.Client(transport)
 spark.Initialize("my-tool")

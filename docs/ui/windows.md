@@ -301,8 +301,9 @@ a window forward with the element focused).
 
 ```fire
 #import "ui"
-var window = new Window(new Framebuffer(320, 120), "Name")
-var ui = new UI.Root(window.framebuffer, window)
+var fb = new Framebuffer(320, 120)
+var window = new Window(fb, "Name")
+var ui = new UI.Root(fb, window)
 var name = new UI.TextBox("", 10, 10, 200, 24)
 name.HasFocus = true                  // the start focus
 ui.Add(name)
