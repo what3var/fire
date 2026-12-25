@@ -1,0 +1,38 @@
+class Box {
+    public int A
+    public int B
+    construct(int v) { this.A = v
+        this.B = v }
+}
+// `sync` waits while another thread is in the middle of a section: the section sees one state of the original from its start to its end
+var data = new Box(1)
+var held = new Completion()
+var asks = new Completion()
+var end = new Completion()
+var log = ""
+var held2 = held.Share()
+var asks2 = asks.Share()
+var end2 = end.Share()
+fire handover held2 handover asks {
+    sync global {
+        var before = data.A
+        held2.Set(1)
+        while (!asks.IsDone) { }                    // the other thread is about to sync ...
+        var n = 0
+        while (n < 200000) { n = n + 1 }            // ... and gets time for it here
+        log = log + "section " + before + " " + data.A + " " + data.B + ";"
+    }
+}
+fire taking data handover held handover asks2 handover end2 {
+    data.A = 2
+    data.B = 2
+    held.Wait()
+    asks2.Set(1)
+    var r = sync data
+    sync global { log = log + "sync " + r }
+    end2.Set(1)
+}
+end.Wait()
+print(log)
+print(data.A + " " + data.B)
+//# name: Threads: sync waits while another thread is in a section of the globals

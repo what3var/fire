@@ -1,0 +1,43 @@
+class Box {
+    public int V
+    construct(int v) { this.V = v }
+}
+var data = new Box(1)
+var seen = ""
+// inside its own section a thread does not wait for itself
+var a = new Completion()
+var a2 = a.Share()
+fire taking data handover a2 {
+    data.V = 2
+    sync global {
+        seen = "own " + (sync data)
+        data.V = 3
+        seen = seen + " " + (sync flat data) + " " + (try sync data)
+    }
+    a2.Set(1)
+}
+a.Wait()
+print(seen + " " + data.V)
+
+// a section around a sync into another fire thread, and that thread waits for a section
+var b = new Completion()
+var b2 = b.Share()
+var order = 0
+fire handover b2 {
+    var mine = new Box(1)
+    var c = new Completion()
+    var c2 = c.Share()
+    fire taking mine handover c2 {
+        mine.V = 5
+        foreach (var i in 1..50) { sync global { order = order + 1
+            sync mine } }
+        c2.Set(1)
+    }
+    foreach (var i in 1..50) { sync global { order = order + 1 } }
+    c.Wait()
+    print("mine " + mine.V)
+    b2.Set(1)
+}
+b.Wait()
+print("order " + order)
+//# name: Threads: sync inside a section of its own and into a thread that waits for one

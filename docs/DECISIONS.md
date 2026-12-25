@@ -60,7 +60,11 @@ einem Argument, einem Feld, einem `return` und einem Array-Literal. Eine unbekan
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, schließe die lücken bitte."**
 
-Stand: in Arbeit.
+**Umgesetzt (`sync`):** `sync` und `sync flat` sind auch mit GIL eine Sektion des Threads, dem das Original gehört: sie warten, bis ein anderer Thread sein `sync global { }` oder sein `sync` beendet hat,
+und schreiben am nächsten sicheren Punkt des Besitzers (THREADING_DESIGN 4.5). In der eigenen Sektion wartet ein Thread nicht auf sich selbst. `terminate`, ein abgebrochenes Token und ein Zeitlimit
+beenden das Warten, auch ohne GIL; vorher taten sie das nicht. Das Schreiben eines Globals und Aufrufe von Aktoren hatten die Lücke nicht: sie sind schon immer Sektionen oder Nachrichten.
+
+Stand (Einheiten hinter Typargumenten): in Arbeit.
 
 ### Nachtrag 25.12.2026 (3): `[RawList]` - `foreach` liest das Array einer Kollektion direkt
 

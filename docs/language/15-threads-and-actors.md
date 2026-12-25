@@ -67,6 +67,9 @@ print("main: " + counter.Value)             // main: 15
   `sync global { }` or by writing a global. `try sync` does not queue behind such a thread. When nobody is ahead of it, it waits like `sync` for the next
   safe point of the owner (the jump back of a loop, a `Sleep`, a wait) and writes; an owner that computes is no reason for `False`. Of two threads that
   try at the same moment at least one writes.
+- `sync` waits until the other thread has left its `sync global { }`: that thread sees the original unchanged from the start of its block to the end.
+  Inside a `sync global { }` of its own a thread does not wait for itself. `terminate`, a cancelled token and a time limit (`fire ... until 2s`) end the
+  wait, and nothing is written.
 
 ## Taking where it is used: `taking x`, `handover x` in the block
 

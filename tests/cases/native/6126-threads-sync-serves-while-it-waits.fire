@@ -1,0 +1,35 @@
+class Box {
+    public int V
+    construct(int v) { this.V = v }
+}
+// A thread that writes into its owner's original serves the thread that writes into its own meanwhile
+var stop = 0
+var results = ""
+fire {
+    var outer = new Box(0)
+    var ready = new Completion()
+    var ready2 = ready.Share()
+    fire taking outer handover ready2 {
+        var inner = new Box(0)
+        var back = new Completion()
+        var back2 = back.Share()
+        fire taking inner handover back2 {
+            var ok = true
+            foreach (var i in 1..100) { inner.V = i
+                if ((sync inner) != true) { ok = false } }
+            back2.Set(ok)
+        }
+        var ok = true
+        foreach (var i in 1..100) { outer.V = i
+            if ((sync outer) != true) { ok = false } }
+        any other = back.Wait()
+        ready2.Set("" + ok + " " + other + " " + inner.V)
+    }
+    var m = 0
+    while (!ready.IsDone) { m = m + 1 }
+    sync global { results = "" + ready.Wait() + " " + outer.V
+        stop = 1 }
+}
+while (stop == 0) { }
+print(results)
+//# name: Threads: a thread that waits for its sync serves the sync into its own object

@@ -188,16 +188,20 @@ elementweise angewendet.
 
 Kein Objekt hat eine eigene Sperre, und ein gewöhnlicher Zugriff auf eigene Objekte kostet nichts. Gesperrt wird der **Besitzer** des Originals, nicht das Original:
 
-- **Mit GIL** (die VM; native Builds mit GIL) läuft immer nur ein Thread. `sync` schreibt, während die anderen warten.
-- **Ohne GIL** läuft `sync` als **Sektion** des Threads, dem das Original gehört. Gehört es dem Hauptprogramm, ist es eine Sektion wie bei den Globals (Abschnitt 7): das Hauptprogramm hält an einem
-  sicheren Punkt an. Gehört es einem anderen Fire-Thread, wird dieser gefragt (`threadRecAsk`), hält an seinem sicheren Punkt an und wartet, bis geschrieben ist (`threadRecDone`). So liest niemand halb
-  geschriebene Daten, und der Besitzer braucht für seine eigenen Zugriffe keine Sperre.
+- `sync` läuft als **Sektion** des Threads, dem das Original gehört. Gehört es dem Hauptprogramm, ist es eine Sektion wie bei den Globals (Abschnitt 7): das Hauptprogramm hält an einem
+  sicheren Punkt an. Gehört es einem anderen Fire-Thread, wird dieser gefragt (`threadRecAsk`), hält an seinem sicheren Punkt an und wartet, bis geschrieben ist (`threadRecDone`), einer nach dem
+  anderen. So liest der Besitzer keine halb geschriebenen Daten und braucht für seine eigenen Zugriffe keine Sperre.
+- **Mit GIL** (die VM; native Builds mit GIL) gilt dasselbe. Das GIL allein genügt nicht: ein Thread gibt es auch mitten in einem `sync global { }` ab und in einem Destruktor, den ein `sync` ausführt.
+  `sync` wartet also auch dort, bis die Sektion des anderen zu Ende ist.
+- **Kein Warten auf sich selbst**: in einem eigenen `sync global { }` schreibt `sync` sofort in ein Original des Hauptprogramms; ebenso ein `sync` in einem Destruktor, den das eigene `sync` ausführt.
+- **`terminate` und Abbruch** (`until`: Token, Zeitlimit) beenden das Warten. Die Anfrage wird zurückgenommen (`sectionGiveUp`), nichts ist geschrieben. Ein Thread, der schon beim Verlassen ist (`finally`,
+  Destruktoren), wartet dagegen bis zum Ende.
 - **Keine Verklemmung durch Reihenfolge**: wer auf einen anderen Thread wartet, gibt eine gehaltene Sektion des Hauptprogramms vorher zurück (`sectionYieldBegin`/`sectionYieldEnd`) und bedient beim
   Warten selbst Anfragen anderer (`blockUntil`). Ein `sync` hält nie zwei Sektionen. Eine Reihenfolge haben nur die Sperren darunter: die der Globals vor der eines Packages (`DomLock` in fire_rt.h).
 - Endet der Besitzer vorher, gibt es das Original nicht mehr, und `sync` liefert `undefined`.
 - **`try sync`** fragt und nimmt in einem Schritt, damit von zwei Threads nie beide "frei" sehen. Beim Hauptprogramm zählt `g_sectBusy` die Threads, die eine Sektion halten oder auf eine warten
-  (auch `sync global { }` und das Schreiben eines Globals); `sectionTryAcquire` setzt ihn mit einem Compare-and-Swap von 0 auf 1. Bei einem Fire-Thread ist es `ThreadRec.asked` unter dessen Sperre. Mit
-  GIL genügt ein Blick, weil der Thread das GIL bis zum Schreiben behält; ein Destruktor, den das Schreiben ausführt, kann es mittendrin abgeben, darum steht das laufende `sync` in `g_syncWrites`.
+  (auch `sync global { }` und das Schreiben eines Globals); `sectionTryCount` setzt ihn mit einem Compare-and-Swap von 0 auf 1. Bei einem Fire-Thread ist es `ThreadRec.asked` unter dessen Sperre. Mit
+  GIL genügen ein Blick und das Zählen, dazwischen läuft kein anderer Thread.
 
 ## 5. Exceptions über Thread-Grenzen
 
