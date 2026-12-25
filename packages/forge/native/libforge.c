@@ -17770,7 +17770,7 @@ static const char* NumberRangeText(FcTC* t, const FcST* w) {
 }
 /* a float literal that a float of `bits` holds (TYPING 4.2: a literal in range) */
 static bool FloatLiteralFits(FcExpr* e, int bits) {
-    double v, max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : bits == 8 ? 464.0 : 1.8e308;   /* (what rounds to the largest value fits: the run time, convertWidthChecked) */
+    double v, max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : bits == 8 ? 464.0 : HUGE_VAL;   /* (what rounds to the largest value fits: the run time, convertWidthChecked) */
     if (e == NULL) return false;
     if (e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Negate) return FloatLiteralFits(((FcUnaryExpr*)e)->operand, bits);
     if (e->kind != EK_LiteralExpr) return false;
@@ -103251,7 +103251,7 @@ static const char* gxProjectFileOf(FcCtx* c, const char* path) {
 /* the declarations a markup file is bound against when the command line says which project it belongs to (`forge ui|generate <file.fxml> --project <file.fireproj>`,
  * docs/ROADMAP_FXML.md phase 7): the sources of the project and of its libraries, as the plan names them (serve hands the open project to Bind itself: svMarkupSources).
  * NULL: no project, a project that cannot be planned, or the markup of the packages only. The texts are kept in `held` until gxMarkupLeave. */
-static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, FcList** old) {
+static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList* volatile* held, FcList* volatile* old) {
     FcList* volatile sources = NULL;
     *held = fcListNew(c);
     *old = fmbContext;
