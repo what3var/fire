@@ -55,6 +55,13 @@ sonst warten sie wie `sync` auf den nächsten sicheren Punkt und schreiben. Prü
 GIL (THREADING_DESIGN 4.5). Ein Lambda, das dort steht, wo sein Typ steht, und eine bekannte Einheit liefert, die der Typ nicht nimmt, ist der Fehler `TC006`, auch im laxen Modus: in einer Deklaration,
 einem Argument, einem Feld, einem `return` und einem Array-Literal. Eine unbekannte Einheit prüft weiter der Aufruf. In den Projekten des Repositorys gab es keinen Fund.
 
+**Zwei Lücken dazu** (25.12.2026): Mit GIL (VM) schreibt `sync` auch dann sofort, wenn ein anderer Thread in einem `sync global { }` steckt; nativ wartet es. Vorschlag: überall warten. Und ein Lambda, das
+über `any` in ein `T lambda<int>` einer `Box<int:s>` kam, liefert unbemerkt `3m`. Vorschlag: der Aufruf wirft, wie bei `int lambda<int>`.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, schließe die lücken bitte."**
+
+Stand: in Arbeit.
+
 ### Nachtrag 25.12.2026 (3): `[RawList]` - `foreach` liest das Array einer Kollektion direkt
 
 **Wunsch des Besitzers, 25.12.2026** (wörtlich): **"Starte nach Runde 1 direkt mit Runde 2. Eine Idee zu R2: Wir führen ein [RawList]-Attribut ein, dass wir in kollektionen an das rohe
