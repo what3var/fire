@@ -707,7 +707,11 @@ static FgStep xForeachBegin(FgSC* x) {
     if (type == TypeNone) type = TypeUnknown;
     /* always: a value the program knows as an array, or a list it made itself (`new List<int>()`, whose array lives as long as it does) */
     always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL && !Modular);
-    if (ins->a[0] == 0xFFFF && !always && type != TypeUnknown) { g->kindsKept = true; return Next(); }
+    if (ins->a[0] == 0xFFFF && !always && type != TypeUnknown) {
+        E("%s = -1;", xForeachVar(x, ins, "n"));   /* (behind a `try` the type of the slot is not known any more: ForeachNext asks) */
+        g->kindsKept = true;
+        return Next();
+    }
     if (ins->a[0] != 0xFFFF && (raw = xForeachRaw(x, ins)) < 0) { g->kindsKept = true; return Next(); }
     xForeachSlots(x, d + 2);
     v = S(d - 1);
@@ -737,13 +741,16 @@ static void xForeachEnumerator(FgSC* x) {
     d++; st->depth = d;
 }
 static bool xForeachCounts(FgSC* x) { return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindWord; }
-static bool xForeachEnumerates(FgSC* x) { return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindInt; }
+static bool xForeachEnumerates(FgSC* x, const FgInstr* begin) {
+    if (begin->a[0] != 0xFFFF && xForeachRaw(x, begin) < 0) return true;   /* (as ForeachBegin decided) */
+    return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindInt;
+}
 static FgStep xForeachNext(FgSC* x) {
     const FgInstr* begin = xForeachOf(x);
     FgStep step;
     Need(3);
     g->kindsKept = true;
-    if (xForeachEnumerates(x)) { xForeachEnumerator(x); return Next(); }
+    if (xForeachEnumerates(x, begin)) { xForeachEnumerator(x); return Next(); }
     {
         const char* n = xForeachVar(x, begin, "n");
         const char* i = xForeachVar(x, begin, "i");
@@ -770,7 +777,7 @@ static FgStep xForeachItem(FgSC* x) {
     FgStep step, r;
     Need(3);
     g->kindsKept = true;
-    if (xForeachEnumerates(x)) { xForeachEnumerator(x); return Next(); }
+    if (xForeachEnumerates(x, begin)) { xForeachEnumerator(x); return Next(); }
     xForeachSlots(x, d + 2);
     counts = xForeachCounts(x);
     n = xForeachVar(x, begin, "n");

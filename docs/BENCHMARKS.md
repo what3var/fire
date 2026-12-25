@@ -492,6 +492,9 @@ Measured like Teil 6 (callgrind, `-m RELEASE`, gcc 13 `-O2`; the VM `-O2`). `lar
    the name with another result (`Area`, `Get`, `F`), and also when the calling method was translated before the called one; the variable the result went into stayed a `Value` for good. Now only the
    classes the receiver can be of count. `itf2` = `t = t + s[i].Area()` through an interface and `t = t + b.F(k)` on a base class, 100 000 each, in methods, with unrelated classes that have an `Area` and an `F`. A dispatcher that
    returns a C number instead of a `Value` was measured too and left out: nothing where gcc puts it into the loop, 2 of 84 instructions per call where it does not.
+3. *The result of an `int` or `float` lambda has no unit*: the guard at the call asks for it, so native code knows the unit of the result. `lamc` = calls of an `int lambda<int>` that came as a parameter.
+
+`Sleep` does not end early any more (40 times `Sleep(20ms)`, a loaded machine): the shortest 19.4 -> 20.1 ms, the mean 20.0 -> 20.3 ms, too short 19 of 40 -> 0.
 
 **Instructions (callgrind, millions), Teil 7: before -> after.**
 
@@ -501,8 +504,9 @@ Measured like Teil 6 (callgrind, `-m RELEASE`, gcc 13 `-O2`; the VM `-O2`). `lar
 | llist | 1 | 17.4 -> **7.0** | 399.6 -> **130.5** |
 | lldef | 1 | 21.8 -> **10.8** | 364.6 -> **95.7** |
 | lparam | 1 | 51.9 -> **18.9** | 479.6 -> **192.9** |
-| ldict | 1 | 46.8 -> 46.8 | 381.0 -> 379.9 |
+| ldict | 1, 2 | 46.8 -> 44.1 | 381.0 -> 380.0 |
 | itf2 | 2 | 15.0 -> **9.1** | |
+| lamc | 3 | 15.5 -> 14.5 | 90.9 -> 90.9 |
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 

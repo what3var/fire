@@ -4412,7 +4412,7 @@ FIRE_FN void adopt(Value v, OwnList* list) {
     if (o && !o->owner) ownLink(list, o);
     if (isRef(v)) {   /* (a string, a lambda) */
         Ref* r = refOf(v);
-        if (r->rc != IMMORTAL) poolPush(r);   /* the count that came with the value now belongs to the pool */
+        if (FIRE_REF_SHARED(r) || r->rc != IMMORTAL) poolPush(r);   /* (a shared count is read only atomically: retain) the count that came with the value now belongs to the pool */
     }
 }
 
@@ -11617,6 +11617,7 @@ FIRE_FN OwnList* accTakeHandOff(void) { OwnList* l = g_acc.handOff; g_acc.handOf
  * --------------------------------------------------------------------------------------------------------------------- */
 enum { TK_THIS = 0, TK_CHILDREN = 1, TK_LOCALS = 2, TK_ALL = 3 };   /* the values of the enum `Takes` */
 #define F_VISIT ((uint8_t)128)   /* (while walking the graph of references) */
+#define F_SHARED ((uint8_t)64)   /* (threads: belongs to the main program - sharedValue) */
 
 /* The scopes of the running call (their lists): what belongs to one of them - also through objects that belong to them - is "local". */
 typedef struct LocalScopes { OwnList* const* lists; int n; } LocalScopes;
@@ -11714,6 +11715,10 @@ FIRE_FN void fire_moveChild(Value v, fire_Carrier* carrier, int mode, const Loca
     Owned* child = ownedOf(v);
     bool move, descend;
     if (!child) return;
+#ifdef FIRE_THREADS
+    /* (a thread: what belongs to the main program is not of a scope of this call, and its flags are not the thread's to write - the array an enumerator reads) */
+    if (mode == TK_LOCALS && g_isThread && (FIRE_FLAGS_READ(child) & F_SHARED)) return;
+#endif
     if (child->flags & (1 | F_VISIT)) return;
     child->flags |= F_VISIT;
     ownedStackPush(seen, child);
@@ -15479,7 +15484,6 @@ FIRE_FN int processMsg(Value v, bool blocking, OwnList* list) {
  * is a fire thread. A thread reads it directly, but changes it only inside a *section*: it queues a request and waits until the main program grants it (at a
  * safe point, or at `sync globals` with `#nosync`); the main program then waits until the section ends, so there is one writer at a time. A method call on an
  * object of the domain is one section as a whole. */
-#define F_SHARED ((uint8_t)64)
 extern FIRE_RT_DATA OwnList* g_domainRoot;   /* the global scope of the main program */
 FIRE_FN void markOwnedShared(Owned* c);
 /* A buffer of the domain carries the flag too (docs/language/15-threads-and-actors.md "Global buffers: shared memory"): not for its elements - a thread
@@ -17074,7 +17078,7 @@ FIRE_FN Value fire_chan_receive(Value h, Value limit, Value wait, OwnList* list)
     if (o && o->owner == &n->hold) { ownUnlink(o); ownLink(list, o); }
     fire_mutex_unlock(&n->m);
     notifyEventAll();
-    if (isRef(v) && refOf(v)->rc != IMMORTAL) poolPush(refOf(v));   /* (its count goes to the statement) */
+    if (isRef(v) && (FIRE_REF_SHARED(refOf(v)) || refOf(v)->rc != IMMORTAL)) poolPush(refOf(v));   /* (its count goes to the statement) */
     return v;
 }
 
