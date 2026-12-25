@@ -430,6 +430,57 @@ owner. (2) A raw `List` fits a `List<int>` parameter, and `l[i]` gives the strin
 today (`Add`, `Insert` and `l[i] = ...` of a real `List<int>` check their argument already, in the VM and natively); the options are in DECISIONS 19.12.2026. Not built:
 it is a question of the design, not of a check.
 
+### Teil 6 (25 Dec 2026): what the type checker proves is no longer checked again
+
+Nothing here changes what a program does: the same exceptions with the same texts, the same bytecode format. **Measured** with callgrind on small programs that each do one
+thing (the machine was busy with other work, so there are no times); forge native `-m RELEASE`, gcc 13 `-O2`; the VM built with `-O2`. `cls` = methods of a class with fields,
+100 000 rounds; `itf` = two calls through an interface, 100 000; `lamc` = a method that takes an `int lambda<int>` and calls it twice, 20 000; `str` = two comparisons of
+strings in a method and a store into a string field, 100 000; `ldef` = `Add` and `foreach` of a `List<defined int>` with 100 000 elements; `darre` = `foreach` over a
+`defined int[]`, 100 x 1000; `dic` = a `Dictionary` and a `HashSet` with 20 000 int keys. An empty native program needs 0.4 (1.45 before item 5).
+
+1. *The guard of a returned value says that the number has no unit* (compiler2.c `EmitReturnGuard`). A declared `int` or `float` has none - the type checker or a
+   `CheckUnit` before the guard sees to it -, but the guard dropped that bit (`GuardTop` 33 instead of 161). So for the native code the result of every `defined int F()` whose value
+   comes out of a call or a sum was "a number with some unit": a `Value`, `addR`, scopes to clean up. Now it is a C number. For `lamc` alone this is slower (27.4 -> 32.3):
+   gcc then no longer inlines the check of the lambda's types with its constant text; item 3 takes that check away.
+2. *The VM checks a value going into a field or a class parameter without making texts* (vm_run.c). Every store into a typed field formatted "Field 'x'" for a
+   message that is almost never needed, and a class parameter compared names on every call. The text is made when the value does not fit; what a declaration asks is found by a
+   hash instead of a list, and it remembers the two classes that fitted last (forgotten when a plugin brings classes).
+3. *The check of a lambda's types remembers the lambda that passed last* (fire_rt.h `lamTypesSeen`; the VM in its inline cache). A method with a parameter `int lambda<int>`
+   compared the texts of both signatures at every call. Each place keeps one pointer, the types of the last lambda that fitted; another lambda is checked as before. A
+   declaration with a type parameter (`T lambda<T>`) and a lambda with a `ref` parameter are always checked.
+4. *Two strings are compared first of all* (fire_rt.h `opEq`): `==` asked for records, words, chars and numbers before.
+5. *The memory kept for an OutOfMemoryException is touched once per page* (fire_rt.h `fire_reserveTake`) instead of filled: 1 of the 1.45 million instructions of an empty program.
+   The megabyte belongs to the program as before.
+
+**Instructions (callgrind, millions), Teil 6: before -> after.**
+
+| Program | item | native | VM |
+|---|---|---:|---:|
+| cls | 1 | 16.6 -> **6.4** | |
+| itf | 1 | 22.3 -> **14.0** | |
+| cls | 2 | | 524.6 -> **393.4** |
+| itf | 2 | | 550.9 -> **377.9** |
+| str | 2 | | 709.6 -> 618.7 |
+| ldef | 2 | | 782.0 -> 686.2 |
+| darre | 2 | | 392.9 -> 344.6 |
+| dic | 2 | | 1569.2 -> 1476.0 |
+| lamc | 1 + 3 | 27.4 -> **17.1** | 117.4 -> 95.2 |
+| str | 4 | 37.0 -> 32.7 | |
+| an empty program | 5 | 1.45 -> **0.41** | |
+| all of it: cls | | 16.6 -> **5.3** | 524.6 -> **393.3** |
+| all of it: itf | | 22.3 -> **12.9** | 550.9 -> **378.2** |
+| all of it: lamc | | 27.4 -> **16.1** | 117.4 -> **95.2** |
+| all of it: str | | 37.0 -> **31.6** | 709.6 -> **611.4** |
+| all of it: dic | | 151.5 -> 148.8 | 1569.2 -> 1476.9 |
+
+The text of the native programs shrinks with item 1: cls 73.1 -> 56.3 KB, itf 69.8 -> 52.6 KB.
+
+**Tried and left out.** `defined` fields in the enumerators of the prelude (`ListEnumerator`, `ListIter`, `DictionaryIter`, `HashSetIter`): native `darre` 20.6 -> 15.6, `ldef` 37.5 -> 36.6,
+but the VM checks each store into a `defined` field and gets 0.3 to 1.8 % slower. Typed specialisations of `Dictionary` for string keys: native -9 %, the VM +22 %. A constructor writes the
+default value of a field and then the parameter: two C stores, and the default must be there when the constructor throws before it assigns.
+
+**Not touched** by this: `foreach` over an array goes through an enumerator (about six times what an index loop costs), see DECISIONS "Nachtrag 25.12.2026 (3)".
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are

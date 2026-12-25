@@ -91,7 +91,7 @@ static void EmitReturnGuard(FcComp* cm) {
     }
     if (cm->returnKind == 0) return;
     E_op(cm, OP_GuardTop);
-    E_u8(cm, ((cm->returnKind & 0x7F) - 1) & 0xFF);
+    E_u8(cm, (((cm->returnKind & 0x7F) - 1) | (cm->returnKind & DK_UnitlessBit)) & 0xFF);   /* (with "no unit": the checker or CheckUnit saw to it) */
     E_u16(cm, E_str(cm, cm->returnWhat));
 }
 

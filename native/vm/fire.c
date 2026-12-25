@@ -354,7 +354,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     free(vm);
     g_vmCur = NULL;
     g_vmDemands = NULL;
-    g_vmSpecs = NULL;
+    vmSpecsReset();
     g_vmArrCount = 0; g_arrClasses = NULL;
     vmUnload(p);
     vmPluginsEnd();                      /* (the programs of its fire plugins, the tables they made grow) */

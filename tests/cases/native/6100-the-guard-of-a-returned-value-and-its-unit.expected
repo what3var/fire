@@ -1,0 +1,72 @@
+int: 5
+float: 5
+lambda: 5
+generic: 5
+cm: Expected unit 'cm', got: (no unit).
+byte: 5
+bool: Return value of 'Is' is a bool, not Int.
+int: Expected unit 'unitless', got: m.
+float: Expected unit 'unitless', got: m.
+lambda: Expected unit 'unitless', got: m.
+generic: Expected unit 'unitless', got: m.
+cm: 500cm
+byte: Expected unit 'unitless', got: m.
+bool: Return value of 'Is' is a bool, not Int.
+int: Return value of 'Any' is an int, not Float.
+float: 2.5
+lambda: Return value of 'Of' is an int, not Float.
+generic: Return value of 'Gen' is an int, not Float.
+cm: Expected unit 'cm', got: (no unit).
+byte: Return value of 'Byte' is an int, not Float.
+bool: Return value of 'Is' is a bool, not Float.
+int: Expected unit 'unitless', got: m.
+float: Expected unit 'unitless', got: m.
+lambda: Expected unit 'unitless', got: m.
+generic: Expected unit 'unitless', got: m.
+cm: Return value of 'Cm' is an int, not Float.
+byte: Expected unit 'unitless', got: m.
+bool: Return value of 'Is' is a bool, not Float.
+int: 1
+float: 1
+lambda: 1
+generic: 1
+cm: Expected unit 'cm', got: (no unit).
+byte: 1
+bool: Return value of 'Is' is a bool, not Int.
+int: Return value of 'Any' is an int, not String.
+float: Return value of 'AnyF' is a float, not String.
+lambda: Return value of 'Of' is an int, not String.
+generic: Return value of 'Gen' is an int, not String.
+cm: Return value of 'Cm' is an int, not String.
+byte: Return value of 'Byte' is an int, not String.
+bool: Return value of 'Is' is a bool, not String.
+int: Return value of 'Any' is an int, not Bool.
+float: Return value of 'AnyF' is a float, not Bool.
+lambda: Return value of 'Of' is an int, not Bool.
+generic: Return value of 'Gen' is an int, not Bool.
+cm: Return value of 'Cm' is an int, not Bool.
+byte: Return value of 'Byte' is an int, not Bool.
+bool: True
+int: Return value of 'Any' is an int and never undefined.
+float: Return value of 'AnyF' is a float and never undefined.
+lambda: Return value of 'Of' is an int and never undefined.
+generic: Return value of 'Gen' is an int and never undefined.
+cm: Return value of 'Cm' is an int and never undefined.
+byte: Return value of 'Byte' is an int and never undefined.
+bool: Return value of 'Is' is a bool and never undefined.
+int: 3000000000
+float: 3000000000
+lambda: 3000000000
+generic: 3000000000
+cm: Expected unit 'cm', got: (no unit).
+byte: 3000000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+bool: Return value of 'Is' is a bool, not Int.
+int: Expected unit 'unitless', got: m.
+float: Expected unit 'unitless', got: m.
+lambda: Expected unit 'unitless', got: m.
+generic: Expected unit 'unitless', got: m.
+cm: 0cm
+byte: Expected unit 'unitless', got: m.
+bool: Return value of 'Is' is a bool, not Int.
+5m
+10.5

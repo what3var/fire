@@ -83,6 +83,10 @@ typedef struct FcPendingVar { FcDict* scope; const char* name; int line, source;
 /* (decl, map, args) of InterfaceChain / (decl, map) of Chain */
 typedef struct FcChainEntry { void* decl; FcDict* map; FcList* args; } FcChainEntry;
 
+/* NameOf asks for the same few names again and again (every step up a chain of base classes): what a written name with that many type arguments means under
+ * the namespaces of its file. The classes and interfaces of a run do not change once it checks. */
+typedef struct FcTcName { const char* written; const FcList* namespaces; int count; const char* name; } FcTcName;
+#define TC_NAMES 4096   /* (a power of two) */
 typedef struct FcTC {
     FcCtx* c;
     FcDict* classes;              /* name -> ClassDecl* (ResolveResult.Classes) */
@@ -124,9 +128,11 @@ typedef struct FcTC {
     const char* returnWhat;
     int source;
     FcList* collectedReturns;
+    struct FcTcName* names;       /* what NameOf found (TC_NAMES entries, by hash; NULL: not used yet) */
     FcDict interfaceClosures;
     FcDict derivedClasses;
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
+    FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
     FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
@@ -2017,12 +2023,20 @@ static const char* NameOf(FcTC* t, const FcTypeRef* baseRef) {
     FcTypeRef copy = *baseRef;
     FcTcKnown k;
     FcKnown kn;
-    const char* name;
+    FcTcName* seen;
+    const char* s;
+    uint32_t h = 2166136261u ^ (uint32_t)count ^ (uint32_t)((uintptr_t)baseRef->namespaces >> 4);
+    for (s = baseRef->baseName; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    if (!t->names) t->names = (FcTcName*)fcAlloc(TC_, TC_NAMES * sizeof *t->names);
+    seen = &t->names[(h ^ (h >> 15)) & (TC_NAMES - 1)];
+    if (seen->name && seen->namespaces == baseRef->namespaces && seen->count == count && streq0(seen->written, baseRef->baseName)) return seen->name;
     copy.baseName = PlainName(t, baseRef->baseName);
     k.t = t; k.count = count;
     kn.fn = kTcKnownMangled; kn.self = &k;
-    name = fcTrResolveBaseName(TC_, &copy, kn);
-    return count > 0 ? GenericName(t, name, count) : name;
+    seen->name = fcTrResolveBaseName(TC_, &copy, kn);
+    if (count > 0) seen->name = GenericName(t, seen->name, count);
+    seen->written = baseRef->baseName; seen->namespaces = baseRef->namespaces; seen->count = count;
+    return seen->name;
 }
 
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName) {

@@ -12124,12 +12124,21 @@ FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ?
 /* TypeRef.ResolveBaseName */
 /* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as
  * written, then the #usings; a dotted name (`Deep.Inner`) as written first) */
+/* "ns.name" (asked for with every name of a type: no printf) */
+static const char* fcTrDotted(FcCtx* c, const char* ns, const char* name) {
+    size_t n = strlen(ns), m = strlen(name);
+    char* r = (char*)fcAlloc(c, n + m + 2);
+    memcpy(r, ns, n);
+    r[n] = '.';
+    memcpy(r + n + 1, name, m + 1);
+    return r;
+}
 static const char* fcTrInEnclosing(FcCtx* c, const FcTypeRef* t, FcKnown known) {
     const char* ns;
     const char* dot;
     if (!(t->namespaces && t->namespaces->own)) return NULL;
     for (ns = (const char*)t->namespaces->items[0]; ns && ns[0]; ns = (dot = strrchr(ns, '.')) != NULL ? fcStrN(c, ns, (size_t)(dot - ns)) : NULL) {
-        const char* cand = fcFmt(c, "%s.%s", ns, t->baseName);
+        const char* cand = fcTrDotted(c, ns, t->baseName);
         if (fcKnows(known, cand)) return cand;
     }
     return NULL;
@@ -12142,7 +12151,7 @@ static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown kno
     if (fcKnows(known, t->baseName)) return t->baseName;
     if (t->namespaces)
         for (i = 0; i < t->namespaces->count; i++) {
-            cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+            cand = fcTrDotted(c, (const char*)t->namespaces->items[i], t->baseName);
             if (fcKnows(known, cand)) return cand;
         }
     if ((cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
@@ -12157,7 +12166,7 @@ static FcList* fcTrAmbiguousCandidates(FcCtx* c, const FcTypeRef* t, FcKnown kno
     if (ownNamespace != NULL && streq0((const char*)t->namespaces->items[0], ownNamespace) && fcKnows(known, fcFmt(c, "%s.%s", ownNamespace, t->baseName))) return matches;
     if (!strchr(t->baseName, '.') && fcTrInEnclosing(c, t, known) != NULL) return matches;   /* (a namespace around the code has it: that one) */
     for (i = 0; i < t->namespaces->count; i++) {
-        const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+        const char* cand = fcTrDotted(c, (const char*)t->namespaces->items[i], t->baseName);
         if (fcKnows(known, cand) && !fcListHasStr(matches, cand)) fcListAdd(c, matches, (void*)cand);
     }
     if (matches->count <= 1) matches->count = 0;
@@ -16583,6 +16592,10 @@ typedef struct FcPendingVar { FcDict* scope; const char* name; int line, source;
 /* (decl, map, args) of InterfaceChain / (decl, map) of Chain */
 typedef struct FcChainEntry { void* decl; FcDict* map; FcList* args; } FcChainEntry;
 
+/* NameOf asks for the same few names again and again (every step up a chain of base classes): what a written name with that many type arguments means under
+ * the namespaces of its file. The classes and interfaces of a run do not change once it checks. */
+typedef struct FcTcName { const char* written; const FcList* namespaces; int count; const char* name; } FcTcName;
+#define TC_NAMES 4096   /* (a power of two) */
 typedef struct FcTC {
     FcCtx* c;
     FcDict* classes;              /* name -> ClassDecl* (ResolveResult.Classes) */
@@ -16624,9 +16637,11 @@ typedef struct FcTC {
     const char* returnWhat;
     int source;
     FcList* collectedReturns;
+    struct FcTcName* names;       /* what NameOf found (TC_NAMES entries, by hash; NULL: not used yet) */
     FcDict interfaceClosures;
     FcDict derivedClasses;
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
+    FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
     FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
@@ -18517,12 +18532,20 @@ static const char* NameOf(FcTC* t, const FcTypeRef* baseRef) {
     FcTypeRef copy = *baseRef;
     FcTcKnown k;
     FcKnown kn;
-    const char* name;
+    FcTcName* seen;
+    const char* s;
+    uint32_t h = 2166136261u ^ (uint32_t)count ^ (uint32_t)((uintptr_t)baseRef->namespaces >> 4);
+    for (s = baseRef->baseName; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    if (!t->names) t->names = (FcTcName*)fcAlloc(TC_, TC_NAMES * sizeof *t->names);
+    seen = &t->names[(h ^ (h >> 15)) & (TC_NAMES - 1)];
+    if (seen->name && seen->namespaces == baseRef->namespaces && seen->count == count && streq0(seen->written, baseRef->baseName)) return seen->name;
     copy.baseName = PlainName(t, baseRef->baseName);
     k.t = t; k.count = count;
     kn.fn = kTcKnownMangled; kn.self = &k;
-    name = fcTrResolveBaseName(TC_, &copy, kn);
-    return count > 0 ? GenericName(t, name, count) : name;
+    seen->name = fcTrResolveBaseName(TC_, &copy, kn);
+    if (count > 0) seen->name = GenericName(t, seen->name, count);
+    seen->written = baseRef->baseName; seen->namespaces = baseRef->namespaces; seen->count = count;
+    return seen->name;
 }
 
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName) {
@@ -22735,6 +22758,15 @@ static bool FullyKnown(FcTC* t, const FcST* receiver);
  * interface of a package with an 'operator==') is not in the set when the package is checked alone; the type decides diagnostics only, the run time
  * calls the operator that is there (the VM and the native code look at the object, not at this type). */
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
+/* the classes of the run that have the operator, their own or an inherited one */
+static FcList* OperatorClasses(FcTC* t, const char* name) {
+    FcList* with = (FcList*)fcDictGet(&t->operatorClasses, name);
+    if (with) return with;
+    with = fcListNew(TC_);
+    FC_DICT_EACH(t->classes, e) if (HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) fcListAdd(TC_, with, (void*)e->key);
+    fcDictPut(&t->operatorClasses, name, with);
+    return with;
+}
 static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     const char* name = TF(t, "operator%s", OverloadableSymbol(op));
     bool anyLeft = left->kind == STK_Dynamic || left->kind == STK_Object;
@@ -22746,13 +22778,19 @@ static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     if (left->kind == STK_Class && (left->cls == NULL || !(isInterface ? InterfaceFullyKnown(t, left) : FullyKnown(t, left)))) return false;
     key = TF(t, "%s|%s", name, anyLeft ? "" : left->cls);
     if (fcDictTry(&t->plainOperators, key, &cached)) return cached != NULL;
-    if (isInterface && HasMethodNamed(t, left, name)) plain = false;
-    FC_DICT_EACH(t->classes, e) {
-        const FcST* candidate;
-        if (!plain) break;
-        candidate = stClassOf(TC_, (const char*)e->key, NULL);
-        if (!anyLeft && !DerivesFrom(t, (const char*)e->key, left->cls)) continue;
-        if (HasMethodNamed(t, candidate, name) || (isInterface && !FullyKnown(t, candidate))) plain = false;
+    if (isInterface) {
+        if (HasMethodNamed(t, left, name)) plain = false;
+        FC_DICT_EACH(t->classes, e) {
+            const FcST* candidate;
+            if (!plain) break;
+            if (!DerivesFrom(t, (const char*)e->key, left->cls)) continue;
+            candidate = stClassOf(TC_, (const char*)e->key, NULL);
+            if (HasMethodNamed(t, candidate, name) || !FullyKnown(t, candidate)) plain = false;
+        }
+    } else {   /* (few classes have the operator: only those are asked) */
+        FcList* with = OperatorClasses(t, name);
+        int i;
+        for (i = 0; i < with->count && plain; i++) if (anyLeft || DerivesFrom(t, (const char*)with->items[i], left->cls)) plain = false;
     }
     fcDictPut(&t->plainOperators, key, plain ? FC_IVAL(1) : NULL);
     return plain;
@@ -27863,6 +27901,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->interfaceClosures, FC_KEY_STR);
     fcDictInit(c, &t->derivedClasses, FC_KEY_STR);
     fcDictInit(c, &t->plainOperators, FC_KEY_STR);
+    fcDictInit(c, &t->operatorClasses, FC_KEY_STR);
     fcDictInit(c, &t->pendingVars, FC_KEY_STR);
     fcDictInit(c, &t->mixedJoins, FC_KEY_PTR);
     fcDictInit(c, &t->placeholderTypes, FC_KEY_PTR);
@@ -34111,7 +34150,7 @@ static void EmitReturnGuard(FcComp* cm) {
     }
     if (cm->returnKind == 0) return;
     E_op(cm, OP_GuardTop);
-    E_u8(cm, ((cm->returnKind & 0x7F) - 1) & 0xFF);
+    E_u8(cm, (((cm->returnKind & 0x7F) - 1) | (cm->returnKind & DK_UnitlessBit)) & 0xFF);   /* (with "no unit": the checker or CheckUnit saw to it) */
     E_u16(cm, E_str(cm, cm->returnWhat));
 }
 
@@ -58252,7 +58291,8 @@ static FgStep xMakeLambda(FgSC* x) {
                 fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount || (t && t[0] == '&') ? fgLamResultDesc(g, t) : t ? t : ""));
                 fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
             }
-            pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
+            /* (one array: its address stands for the types and the signature - lamTypesSeen) */
+            pt = fcFmt(g->c, " static const char* const pt[] = {%s, %s}; l->ptypes = pt; l->psigs = pt + %d;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "), proto->paramTypes->count);
         }
         if (proto->refMask != 0) dI = fcFmt(g->c, " l->refs = %uu;%s", (unsigned)proto->refMask, dI);
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
@@ -59117,7 +59157,7 @@ static FgStep StepCore4(FgSC* x) {
             int n;
             Need(1);
             text = xLamTypesText(x, fgConstStr(x->chunk, ins->a[0]), &fill, &n);
-            if (n == 0) E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, text));
+            if (n == 0) E("{ static const char* const* volatile ok_; if (FIRE_UNLIKELY(!lamTypesSeen(%s, FIRE_BUF_LD(&ok_)))) checkLambdaTypesAt(%s, %s, &ok_); }", S(d - 1), S(d - 1), CString(g, text));
             else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
             Check(); return Next();
         }
@@ -92313,18 +92353,27 @@ static void nsFilesOf(FcCtx* c, const char* dir, const char* rel, FcList* out) {
     }
     closedir(d);
 }
-static const char* nsHashOf(FcCtx* c, const PjLoaded* project) {
+static FcList* nsHashedFiles(FcCtx* c, const PjLoaded* project) {
     FcList* all = fcListNew(c);
-    FcSha256 h;
+    FcList* result = fcListNew(c);
     int i;
     nsFilesOf(c, project->project->directory, "", all);
     if (all->count > 1) qsort(all->items, (size_t)all->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < all->count; i++) {
+        const char* rel = (const char*)all->items[i];
+        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
+        fcListAdd(c, result, (void*)rel);
+    }
+    return result;
+}
+static const char* nsHashOfFiles(FcCtx* c, const PjLoaded* project, const FcList* all) {
+    FcSha256 h;
+    int i;
     fcShaInit(&h);
     for (i = 0; i < all->count; i++) {
         const char* rel = (const char*)all->items[i];
         size_t n = 0;
         uint8_t* data;
-        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
         fcShaUpdate(&h, (const uint8_t*)rel, strlen(rel));
         fcShaUpdate(&h, (const uint8_t*)"\n", 1);
         data = fbReadFile(nbCombine(c, project->project->directory, rel), &n);
@@ -92332,6 +92381,94 @@ static const char* nsHashOf(FcCtx* c, const PjLoaded* project) {
         free(data);
     }
     return nlUpper(c, fcShaHex(c, &h));
+}
+static const char* nsHashOf(FcCtx* c, const PjLoaded* project) { return nsHashOfFiles(c, project, nsHashedFiles(c, project)); }
+
+/* ---- what the files looked like when they were hashed last (`.source-files` in the store) ----
+ * Hashing every standard package at every start costs more than compiling a small program. So the store remembers per project the hash and the look of its
+ * files: for each its path, size, the time it was written and the time of its last change of any kind (st_ctime, which neither `cp -p` nor `git` nor `touch`
+ * sets), and its inode. The hash is taken from there only when all of it is the same AND no file has a time later than NS_LOOK_MARGIN seconds before that
+ * hashing began: a file written while or shortly before it was hashed may have changed again without its times showing it, a time in the future says nothing.
+ * Everything else - another folder, a clock that went back, a file that cannot be read - is hashed. It is a second file beside the stamps, which spark reads too.
+ * On Windows st_ctime is the time a file was made: nothing there tells of a file replaced by one of the same size and time, so every project is hashed.
+ * The first line names the format, then per project a line: name TAB look TAB time TAB hash. */
+#define NS_LOOK_HEAD "fire source files 1"
+#define NS_LOOK_MARGIN 4   /* (FAT keeps times in steps of 2 seconds) */
+typedef struct NsLooks { FcList* names; FcList* looks; FcList* times; FcList* hashes; bool changed; } NsLooks;
+static const char* nsLookFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".source-files"); }
+static NsLooks nsLoadLooks(FcCtx* c, const char* root) {
+    NsLooks l;
+    size_t n = 0;
+    char* text = (char*)fbReadFile(nsLookFile(c, root), &n);
+    FcList* lines;
+    int i;
+    l.names = fcListNew(c); l.looks = fcListNew(c); l.times = fcListNew(c); l.hashes = fcListNew(c); l.changed = false;
+    if (!text) return l;
+    lines = fgSplit(c, fcStrN(c, text, n), '\n');
+    free(text);
+    if (lines->count == 0 || !streq0((const char*)lines->items[0], NS_LOOK_HEAD)) return l;
+    for (i = 1; i < lines->count; i++) {
+        FcList* p = fgSplit(c, (const char*)lines->items[i], '\t');
+        if (p->count != 4 || strlen((const char*)p->items[1]) != 64 || strlen((const char*)p->items[3]) != 64) continue;
+        fcListAdd(c, l.names, p->items[0]); fcListAdd(c, l.looks, p->items[1]); fcListAdd(c, l.times, p->items[2]); fcListAdd(c, l.hashes, p->items[3]);
+    }
+    return l;
+}
+static void nsSaveLooks(FcCtx* c, const char* root, const NsLooks* l) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, NS_LOOK_HEAD "\n");
+    for (i = 0; i < l->names->count; i++)
+        fcBufFmt(&b, "%s\t%s\t%s\t%s\n", (const char*)l->names->items[i], (const char*)l->looks->items[i], (const char*)l->times->items[i], (const char*)l->hashes->items[i]);
+    nbWriteBytes(c, nsLookFile(c, root), b.p, b.len);
+    fcBufFree(&b);
+}
+/* the look of a project's files (NULL: one of them cannot be asked); *newest: the latest of their times, in seconds */
+static const char* nsLookOf(FcCtx* c, const PjLoaded* project, const FcList* files, long long* newest) {
+    FcSha256 h;
+    int i;
+    *newest = 0;
+    fcShaInit(&h);
+    fcShaUpdate(&h, (const uint8_t*)project->project->directory, strlen(project->project->directory) + 1);
+    for (i = 0; i < files->count; i++) {
+        const char* rel = (const char*)files->items[i];
+        struct stat st;
+        char line[160];
+        if (stat(nbCombine(c, project->project->directory, rel), &st) != 0) return NULL;
+        if ((long long)st.st_mtime > *newest) *newest = (long long)st.st_mtime;
+        if ((long long)st.st_ctime > *newest) *newest = (long long)st.st_ctime;
+        snprintf(line, sizeof line, "%lld %lld %lld %llu\n", (long long)st.st_size, (long long)pjMtimeTicks(&st), (long long)st.st_ctime, (unsigned long long)st.st_ino);
+        fcShaUpdate(&h, (const uint8_t*)rel, strlen(rel) + 1);
+        fcShaUpdate(&h, (const uint8_t*)line, strlen(line));
+    }
+    return fcShaHex(c, &h);
+}
+/* nsHashOf, from the looks where they prove that no file changed */
+static const char* nsHashKnown(FcCtx* c, const PjLoaded* project, NsLooks* l) {
+#ifdef _WIN32
+    (void)l;
+    return nsHashOf(c, project);
+#else
+    FcList* files = nsHashedFiles(c, project);
+    long long now = (long long)time(NULL), newest;
+    const char* look = nsLookOf(c, project, files, &newest);
+    const char* name = project->project->name;
+    const char* hash;
+    const char* at;
+    int i;
+    for (i = 0; i < l->names->count; i++) if (streq0((const char*)l->names->items[i], name)) break;
+    if (look && i < l->names->count && streq0((const char*)l->looks->items[i], look)) {
+        long long when = strtoll((const char*)l->times->items[i], NULL, 10);
+        if (when <= now && newest < when - NS_LOOK_MARGIN) return (const char*)l->hashes->items[i];
+    }
+    hash = nsHashOfFiles(c, project, files);
+    if (!look || strpbrk(name, "\t\n")) return hash;
+    at = fcFmt(c, "%lld", now);
+    l->changed = true;
+    if (i < l->names->count) { l->looks->items[i] = (void*)look; l->times->items[i] = (void*)at; l->hashes->items[i] = (void*)hash; }
+    else { fcListAdd(c, l->names, (void*)name); fcListAdd(c, l->looks, (void*)look); fcListAdd(c, l->times, (void*)at); fcListAdd(c, l->hashes, (void*)hash); }
+    return hash;
+#endif
 }
 
 /* ---- the stamps: Dictionary<string, string> as System.Text.Json reads and writes it (indented) ---- */
@@ -92354,6 +92491,14 @@ static const char* nsStampOf(const NsStamps* s, const char* name) {
     int i;
     for (i = 0; i < s->names->count; i++) if (streq0((const char*)s->names->items[i], name)) return (const char*)s->hashes->items[i];
     return NULL;
+}
+/* has the store the package with this hash? */
+static bool nsIsCurrent(const FcStore* store, const NsStamps* stamps, const PjLoaded* p, const char* hash) {
+    const char* known = nsStampOf(stamps, p->project->name);
+    int k;
+    if (!known || !streq0(known, hash)) return false;
+    for (k = 0; k < store->imports->count; k++) { const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[k]; if (pi->packageName && pjIEq(pi->packageName, p->project->name)) return true; }
+    return false;
 }
 static void nsSetStamp(FcCtx* c, NsStamps* s, const char* name, const char* hash) {
     int i;
@@ -92587,23 +92732,33 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
         NsStamps stamps;
         FcList* due = fcListNew(c);
         FcList* dueHash = fcListNew(c);
+        FcList* hashes = fcListNew(c);   /* (as w->members) */
+        NsLooks looks;
+        volatile bool anyDue = false;
         FcStore store;
         volatile int i;
         lockFd = nsLockStore(c, storeRoot);
         stamps = nsLoadStamps(c, storeRoot);
         w = pjWorkspaceOpen(c, solution);
-        projects = nsProjects(c, w);
         memset(&store, 0, sizeof store);
         store.root = storeRoot;
         fcStoreLoad(c, &store);
+        looks = nsLoadLooks(c, storeRoot);
+        for (i = 0; i < w->members->count; i++) {
+            PjLoaded* p = (PjLoaded*)w->members->items[i];
+            const char* hash = nsHashKnown(c, p, &looks);
+            fcListAdd(c, hashes, (void*)hash);
+            if (!nsIsCurrent(&store, &stamps, p, hash)) anyDue = true;
+        }
+        if (looks.changed) nsSaveLooks(c, storeRoot, &looks);
+        /* (the order they are packed in is asked only when there is something to pack: it reads every source for its imports) */
+        projects = anyDue ? nsProjects(c, w) : fcListNew(c);
         for (i = 0; i < projects->count; i++) {
             PjLoaded* p = (PjLoaded*)projects->items[i];
-            const char* hash = nsHashOf(c, p);
-            const char* known = nsStampOf(&stamps, p->project->name);
-            bool there = false;
+            const char* hash = NULL;
             int k;
-            for (k = 0; k < store.imports->count; k++) { const FcPkgImport* pi = (const FcPkgImport*)store.imports->items[k]; if (pi->packageName && pjIEq(pi->packageName, p->project->name)) there = true; }
-            if (there && known && streq0(known, hash)) continue;
+            for (k = 0; k < w->members->count; k++) if (w->members->items[k] == p) hash = (const char*)hashes->items[k];
+            if (nsIsCurrent(&store, &stamps, p, hash)) continue;
             fcListAdd(c, due, p);
             fcListAdd(c, dueHash, (void*)hash);
         }

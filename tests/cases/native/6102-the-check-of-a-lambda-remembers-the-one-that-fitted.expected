@@ -1,0 +1,33 @@
+use: 2
+use: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+use: 3
+use: 7
+use: 1
+use: The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.
+use: 2
+use: Expected a lambda with 1 parameter(s), got a value that is no lambda.
+use: Call of a value of type Undefined which is not a lambda.
+use: The lambda has 2 parameter(s), its declaration says 1.
+use: 2
+use: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+use: 3
+use: 7
+use: 1
+use: The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.
+use: 2
+use: Expected a lambda with 1 parameter(s), got a value that is no lambda.
+use: Call of a value of type Undefined which is not a lambda.
+use: The lambda has 2 parameter(s), its declaration says 1.
+pet: animal
+pet: animal!
+pet: The lambda takes 'string' as parameter 1, its declaration passes 'Dog' - a lambda must take every value its declaration passes.
+pet: animal
+T int: 5
+T string of an int lambda: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+T string: -1
+T int of a string lambda: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+T int: 5
+T string of an int lambda: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+T string: -1
+T int of a string lambda: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+5070

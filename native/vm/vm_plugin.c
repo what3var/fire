@@ -643,6 +643,7 @@ static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, co
 static void vmPlForget(VmProgram* hp) {
     VmLinked* l;
     uint32_t i;
+    vmSpecsForget();
     for (i = 0; i < hp->nclasses; i++) hp->classes[i]->cands = NULL;
     for (i = 0; i < hp->nchunks; i++) if (hp->chunks[i]->icCls) memset(hp->chunks[i]->icCls, 0xFF, (hp->chunks[i]->ncode + 1) * sizeof(uint32_t));
     for (l = g_vmPl.linked; l; l = l->next) {

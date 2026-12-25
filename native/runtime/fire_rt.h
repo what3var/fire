@@ -3406,6 +3406,11 @@ FIRE_FN bool lamSameRef(Value a, Value b) {
     return x->on.kind == K_Class ? sameLeaf(x->on, y->on) : x->on.kind == K_Undefined || x->on.p == y->on.p;
 }
 /* Value.Equals: different kinds are never equal (1 != 1.0), units and widths are ignored. */
+FIRE_FN bool strEq(Value a, Value b) {   /* (two strings) */
+    const Str* x = strOf(a);
+    const Str* y = strOf(b);
+    return x == y || (x->length == y->length && memcmp(x->data, y->data, x->length * sizeof(fire_char16)) == 0);
+}
 FIRE_FN bool eq(Value a, Value b) {
     if (a.kind != b.kind) return false;
     switch (a.kind) {
@@ -3413,11 +3418,7 @@ FIRE_FN bool eq(Value a, Value b) {
         case K_Word: return a.w == b.w;
         case K_Float: return isnan(a.f) ? isnan(b.f) : FIRE_CC_FEQ(a.f, b.f);
         case K_Undefined: return true;
-        case K_String: {
-            const Str* x = strOf(a);
-            const Str* y = strOf(b);
-            return x == y || (x->length == y->length && memcmp(x->data, y->data, x->length * sizeof(fire_char16)) == 0);
-        }
+        case K_String: return strEq(a, b);
         case K_PtrVar: return a.p == b.p && a.unit == b.unit;
         case K_PtrField: return a.p == b.p && a.reserved == b.reserved;
         case K_PtrByte: case K_PtrElem: return ptrAddr(a) == ptrAddr(b);
@@ -3430,6 +3431,7 @@ FIRE_FN bool recordEq(Value a, Value b);
 /* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two records by their
  * content (step 9). */
 FIRE_FN bool opEq(Value a, Value b) {
+    if (a.kind == K_String && b.kind == K_String) return strEq(a, b);   /* (nothing below asks for two strings) */
     if (a.kind == K_Class && b.kind == K_Class && recordEq(a, b)) return true;
     if (FIRE_UNLIKELY(a.kind != b.kind) && (fire_codeOperand(a) || fire_codeOperand(b))) charOperands(&a, &b);   /* (`c == 97`: the code, like `1 == 1.0`) */
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word) && (isNumeric(a) || a.kind == K_Word) && (isNumeric(b) || b.kind == K_Word)) {
@@ -5305,6 +5307,16 @@ FIRE_FN size_t lamTArgDesc(const char* display, const char* const* isA, char* ou
     }
 #undef FIRE_LTD_
     return n;
+}
+/* ... at one place of the program, whose text is always the same: `*seen` keeps the types of the lambda that passed there last (Lam.ptypes - the types and the
+ * full signature are one constant array per lambda in the code, which stays while the program runs; an unloaded plugin's too). One pointer, so that a thread
+ * reads all of it or none. Not a lambda with a `ref` parameter; one whose types are not known passes by itself. */
+FIRE_FN bool lamTypesSeen(Value v, const char* const* seen) {
+    return v.kind == K_Lambda && lamOf(v)->ptypes == seen && seen != NULL && lamOf(v)->refs == 0;
+}
+FIRE_FN void checkLambdaTypesAt(Value v, const char* declared, const char* const* volatile* seen) {
+    checkLambdaTypes(v, declared, NULL, NULL);
+    if (!g_unwind.active && v.kind == K_Lambda && lamOf(v)->refs == 0 && lamOf(v)->ptypes != NULL) FIRE_BUF_ST(seen, lamOf(v)->ptypes);
 }
 /* checkLambdaTypes (and its test) of a declaration with `t:<token>` parameters: each resolved by `res` (the VM: the token's text; the native code: the index
  * of a type argument it passes) */
@@ -19183,6 +19195,7 @@ static bool fire_reserveDrop(void) {
 /* Takes the reserve again (true: it is held). */
 static bool fire_reserveTake(void) {
     void* r;
+    size_t at;
     bool held;
     fire_oomLockTake();
     held = g_oomReserve != NULL;
@@ -19190,7 +19203,8 @@ static bool fire_reserveTake(void) {
     if (held) return true;
     r = malloc(FIRE_OOM_RESERVE);
     if (!r) return false;
-    memset(r, 0xA5, FIRE_OOM_RESERVE);   /* (touched: the pages are the program's, not only promised) */
+    /* (touched, a byte per page: the pages are the program's, not only promised) */
+    for (at = 0; at < FIRE_OOM_RESERVE; at += 4096u) ((volatile char*)r)[at] = (char)0xA5;
     fire_oomLockTake();
     if (!g_oomReserve) { g_oomReserve = r; r = NULL; }
     fire_oomLockGive();

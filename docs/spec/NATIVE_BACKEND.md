@@ -177,6 +177,13 @@ Der Generator arbeitet in jeder Runde auf einer Arena, die danach geleert wird (
 
 spark (rund 4 300 Funktionen) braucht 569 MB für das C, mit `--split on` 676 MB: 251 MB das Frontend, 114 MB die Runden, der Rest der Zusammenbau. Darunter ginge es nur mit einem Frontend, das seinen Speicher nach dem Compiler abgibt; dafür müsste der Compiler die Namen und Attribute kopieren, die er heute im Syntaxbaum lässt.
 
+### Rechenarbeit von forge beim Übersetzen
+
+In Befehlen gezählt (callgrind): `forge bytecode` von spark ohne das Prüfen der Standard-Packages 24,5 Milliarden vorher, 18,6 danach; die Typprüfung darin 10,5 vorher, 5,1 danach. Das Prüfen der Standard-Packages bei jedem Start: 2,2 Milliarden vorher, 0,2 danach (`.source-files`, [building.md](../packages/building.md)). Zwei Fragen stellte sie millionenfach neu:
+
+* **`NameOf`** (typechecker1.c) merkt sich im `FcTC`, wofür ein geschriebener Name unter den Namespaces seiner Datei steht.
+* **`PlainComparison`** (typechecker2.c) fragt nur die Klassen, die den Operator haben (`OperatorClasses`), nicht jede des Programms.
+
 ## Threads
 
 Entwurf und Regeln der Sprache: [THREADING_DESIGN.md](THREADING_DESIGN.md). Ein Programm mit `fire`, Aktoren, `sync`, `leave`, `terminate` oder `catch threads` bekommt `FIRE_THREADS`; alle anderen zahlen nichts.
