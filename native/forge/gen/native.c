@@ -104,7 +104,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -141,7 +141,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
-    resolved = fcResolve(c, program, &L->natives, NULL);
+    resolved = fcResolve(c, program, &L->natives);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */

@@ -5230,6 +5230,13 @@ static FcValue LiteralValue(FcParser* p, FcToken* tok) {
     return v;
 }
 
+/* `x.TakeTo(o)`, `x.TakeLocal()`, ...: the calls that `try` may stand in front of */
+static bool IsTakeCall(const FcExpr* e) {
+    const FcExpr* callee = e->kind == EK_CallExpr ? ((const FcCallExpr*)e)->callee : NULL;
+    const char* name = callee && callee->kind == EK_MemberExpr ? ((const FcMemberExpr*)callee)->name : "";
+    return streq(name, "TakeLocal") || streq(name, "TakeUpwards") || streq(name, "TakeGlobal") || streq(name, "TakeTo");
+}
+
 static FcExpr* ParsePrimary(FcParser* p) {
     bool noShortLambda = p->suppressShortLambda;
     FcToken* tok;
@@ -5278,12 +5285,12 @@ static FcExpr* ParsePrimary(FcParser* p) {
             if (PeekAt(p, 1)->type == TT_Sync) return ParseSyncExpr(p);
             Advance(p);
             innerCall = ParsePostfix(p);
-            if (innerCall->kind == EK_ConditionalAccessExpr && ((FcConditionalAccessExpr*)innerCall)->inner->kind == EK_CallExpr) {
+            if (innerCall->kind == EK_ConditionalAccessExpr && IsTakeCall(((FcConditionalAccessExpr*)innerCall)->inner)) {
                 FcConditionalAccessExpr* ca = (FcConditionalAccessExpr*)fcNodeDup(p->ctx, innerCall, sizeof(FcConditionalAccessExpr));
                 ca->inner = (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = ca->inner);
                 return (FcExpr*)ca;
             }
-            if (innerCall->kind != EK_CallExpr) Error(p, "Expected 'sync', 'process' or a function call after 'try'", tok);
+            if (!IsTakeCall(innerCall)) Error(p, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'", tok);
             return (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = innerCall);
         }
         case TT_Dot: {

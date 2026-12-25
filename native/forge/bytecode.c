@@ -686,8 +686,8 @@ static int fcArrayNumKindOf(const FcTypeRef* t) {
 }
 
 /* ---- NativeRegistry: the names in the order of their indexes ---- */
-typedef struct FcNatives { FcDict* index; FcList* names; FcDict* tryable; } FcNatives;   /* name -> index + 1 */
-static void fcNativesInit(FcCtx* c, FcNatives* n) { n->index = fcDictNew(c, FC_KEY_STR); n->names = fcListNew(c); n->tryable = fcDictNew(c, FC_KEY_STR); }
+typedef struct FcNatives { FcDict* index; FcList* names; } FcNatives;   /* name -> index + 1 */
+static void fcNativesInit(FcCtx* c, FcNatives* n) { n->index = fcDictNew(c, FC_KEY_STR); n->names = fcListNew(c); }
 static void fcNativesRegister(FcCtx* c, FcNatives* n, const char* name) {
     fcListAdd(c, n->names, (void*)name);
     fcDictPut(n->index, name, FC_IVAL(n->names->count));

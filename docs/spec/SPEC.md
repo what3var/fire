@@ -2502,21 +2502,13 @@ class of the code-behind with the elements, handlers and data bindings of the in
 
 The rule "only once" holds for the whole program, not per root file.
 
-### 8.1.3 Timeout-capable native APIs (`try Name(...)`)
+### 8.1.3 `try` in an expression
 
-```
-var value = try ReadSensor(500ms)
-if (value == undefined) { print("Timeout or failure") }
-```
+`try` followed by `{` is a try/catch block (statement); in front of these forms it is an expression, a `defined bool` or `bool` that says whether it
+happened, instead of an exception: `try sync x` (below), `try process x` ([Threads and actors](../language/15-threads-and-actors.md)), `try take x`,
+`try x.TakeTo(owner)`, `try x.TakeLocal()`, `try x.TakeUpwards()` and `try x.TakeGlobal()`, also after `?.` (2.2), and `try delete x` (2.5). In front of anything else, such as a call `try Name(...)`, it is an error (`E3036`).
 
-A native function can be marked **tryable** (the third column of `native/tables/natives.def`). It can ONLY be called via
-`try Name(...)`; a call without `try` is the error `E4020`. On success the expression is the result, on
-failure or timeout `undefined` - **no exception**. **No native is marked so today**, and a package cannot mark one of its own:
-a native that may fail throws, or returns a value that says so.
-
-`try Name(...)` is an expression like `try sync` and `try process`, not a try/catch block; the parser
-tells them apart by whether a `{` follows directly after `try`. `try sync`/`try process` return a `bool`,
-`try Name(...)` the result of the native. `try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
+`try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
 for the next safe point of the owner and writes (`undefined`: the original is gone; DECISIONS Nachtrag 25.12.2026 (4), THREADING_DESIGN 4.5).
 
 While a `fire` thread is inside `sync global { }`, another `fire` thread that reads a global variable, a static field or an object or array of the globals waits until that block is over (also when a method

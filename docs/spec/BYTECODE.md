@@ -91,7 +91,7 @@ nächste Index. Die Anzahl ist `-1`, wenn doch ein Enumerator läuft; dann liegt
 | `CallBaseMethod` | u16 Klasse, u16 Name, u8 Argumente | `base.M(...)`: ab der genannten Klasse |
 | `CallStaticMethod` | u16 Klasse, u16 Name, u8 Argumente | statische Methode |
 | `CallNative` | u16 Native, u8 Argumente | Native der Laufzeit oder eines Packages |
-| `CallTryableNative` | u16 Native, u8 Argumente | reserviert |
+| – | | die Nummer 43 (`CallTryableNative`, nie in einem Programm geschrieben) ist entfallen und wird nicht neu vergeben |
 | `CallExtern` | u16 Name, u8 Argumente | `extern`-Funktion (SPEC 8.1) |
 | `CallProtoWithThis` | u16 Funktion, u8 Argumente | ruft eine Funktion des Chunks mit `this` (Initialisierer eines Felds) |
 | `Return` | – | nimmt den Rückgabewert und kehrt zurück |

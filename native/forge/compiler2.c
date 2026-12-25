@@ -682,23 +682,10 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TryCallExpr: {
             FcTryCallExpr* tce = (FcTryCallExpr*)expr;
             FcCallExpr* innerCall = (FcCallExpr*)tce->call;
-            FcResolvedRef* takeRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, expr);
-            if (takeRef && takeRef->kind == RR_TryTake) {
-                FcMemberExpr* takeMember = (FcMemberExpr*)innerCall->callee;
-                FcCallExpr* call = FC_NEW(c, FcCallExpr, .h = { EK_CallExpr, innerCall->h.line },
-                    .callee = (FcExpr*)fcNewMember(c, takeMember->h.line, takeMember->target, fcFmt(c, "try%s", takeRef->name)), .args = innerCall->args);
-                CompileCall(cm, call);
-                break;
-            }
-            for (i = 0; i < innerCall->args->count; i++) CompileExpr(cm, (FcExpr*)innerCall->args->items[i]);
-            if (takeRef && takeRef->kind == RR_TryableNative) {
-                void* idx;
-                if (!fcDictTry(cm->sh->natives->tryable, takeRef->name, &idx)) fcCompNotSupported(cm, "No 'tryable' native function named '%s' is registered.", takeRef->name);
-                fcChunkUseFeature(CH_, fcNativeLevel(takeRef->name, -1));
-                E_op(cm, OP_CallTryableNative);
-                E_u16(cm, FC_VALI(idx) - 1);
-                E_u8(cm, innerCall->args->count);
-            } else fcCompNotSupported(cm, "TryCallExpr without a resolved TryableNative reference - the resolver should have caught this.");
+            FcMemberExpr* takeMember = (FcMemberExpr*)innerCall->callee;
+            FcCallExpr* call = FC_NEW(c, FcCallExpr, .h = { EK_CallExpr, innerCall->h.line },
+                .callee = (FcExpr*)fcNewMember(c, takeMember->h.line, takeMember->target, fcFmt(c, "try%s", takeMember->name)), .args = innerCall->args);
+            CompileCall(cm, call);
             break;
         }
         case EK_UntilExpr: {

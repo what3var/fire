@@ -1,5 +1,6 @@
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -44,7 +45,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)

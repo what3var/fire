@@ -1,0 +1,37 @@
+// SPEC 8.1.3: `try` in an expression - sync, process, take, delete and the calls of TakeTo, TakeLocal, TakeUpwards, TakeGlobal, also after `?.`
+class Part { public string name; construct(string n) { this.name = n } destruct() { print("~" + this.name) } }
+class Box {
+    public Part a
+    public Part b
+    public bool Keep(Part p) { this.a = p; return try p.TakeTo(this) }
+    public bool Maybe(Part p) { this.b = p; return (try p?.TakeTo(this)) == true }
+    public bool Put(Part p) { return this.b = try take p }
+}
+var Go = func () => {
+    var box = new Box()
+    var mine = new Part("mine")
+    print(box.Keep(mine))               // mine: the caller's
+    print(box.Keep(new Part("fresh")))
+    print(box.Maybe(undefined))
+    print(box.Maybe(new Part("maybe")))
+    print(box.Put(new Part("put")))
+    print(try delete mine)
+    var g = new Part("up")
+    print(try g.TakeUpwards())
+    var h = new Part("here")
+    print(try h.TakeLocal())
+    print("end of Go")
+}
+Go()
+var total = new Part("total")
+var done = false
+fire taking total {
+    total.name = "synced"
+    bool ok = try sync total
+    sync global { print(ok); done = true }
+}
+while (!done) { sync globals }
+print(total.name)
+try { throw new ArgumentException("caught") } catch (ArgumentException e) { print(e.Message) }
+print("end")
+//# name: try: the living forms in an expression

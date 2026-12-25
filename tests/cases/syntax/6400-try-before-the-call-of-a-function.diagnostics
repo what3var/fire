@@ -1,0 +1,1 @@
+6400-try-before-the-call-of-a-function.fire(1): error E3036: 'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'

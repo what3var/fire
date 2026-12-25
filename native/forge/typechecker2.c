@@ -2421,9 +2421,8 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         }
         case EK_TryProcessExpr: Infer(t, ((FcTryProcessExpr*)expr)->target); return ST_DYNAMIC;
         case EK_TryCallExpr: {   /* (`try x.TakeTo(o)`: whether the owner changed - like `try take x`) */
-            FcCallExpr* tried = (FcCallExpr*)((FcTryCallExpr*)expr)->call;
-            Infer(t, (FcExpr*)tried);
-            return tried->h.kind == EK_CallExpr && tried->callee->kind == EK_MemberExpr && fcIsOwnership(((FcMemberExpr*)tried->callee)->name) ? stWithNull(TC_, ST_BOOL, NUL_Defined) : ST_DYNAMIC;
+            Infer(t, ((FcTryCallExpr*)expr)->call);
+            return stWithNull(TC_, ST_BOOL, NUL_Defined);
         }
         case EK_ConditionalAccessExpr: return InferConditionalAccess(t, (FcConditionalAccessExpr*)expr);
         case EK_WithExpr: return InferWith(t, (FcWithExpr*)expr);

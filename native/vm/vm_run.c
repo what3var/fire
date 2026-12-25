@@ -2552,13 +2552,13 @@ static void vmRun(Vm* vm, int32_t base) {
         }
 
         /* ---- natives ---- */
-        case OP_CallNative: case OP_CallTryableNative: {
+        case OP_CallNative: {
             uint32_t idx = U16(ip), argc = ip[2];
             Value r;
             ip += 3;
             SYNC();
-            if (op == OP_CallTryableNative || (!vmCallNative(vm, fr, idx, argc, sp - argc, &r) && !vmThreadNative(vm, fr, idx, argc, sp - argc, &r)))
-                vmUnsupported(op == OP_CallTryableNative ? "the tryable native" : "the native", op == OP_CallTryableNative ? "?" : vmNativeName(idx));
+            if (!vmCallNative(vm, fr, idx, argc, sp - argc, &r) && !vmThreadNative(vm, fr, idx, argc, sp - argc, &r))
+                vmUnsupported("the native", vmNativeName(idx));
             sp -= argc;
             CHECK();
             PUSH(r);
@@ -3896,7 +3896,7 @@ static void vmRun(Vm* vm, int32_t base) {
 
         default:
             SYNC();
-            vmUnsupported("the opcode", op < sizeof g_vmOpNames / sizeof g_vmOpNames[0] ? g_vmOpNames[op] : "?");
+            vmUnsupported("the opcode", op < sizeof g_vmOpNames / sizeof g_vmOpNames[0] && g_vmOpNames[op] ? g_vmOpNames[op] : "?");
         }
         continue;
     afterReturn:

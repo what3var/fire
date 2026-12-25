@@ -1387,7 +1387,7 @@ static const FcCatalogSource fcCatalogSource[] = {
 #define FIRE_ERROR(code, area, text) { #code, FC_AREA_##area, text },
 /* ---- native/tables/errors.def ---- */
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
+ * First the general code of each area, then the messages in the order of the catalogue. A code is not used again (E4020, E4049 and E5005 are gone). Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")
@@ -1470,7 +1470,7 @@ FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
 FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
-FIRE_ERROR(E3036, PARSER, "Expected 'sync', 'process' or a function call after 'try'")
+FIRE_ERROR(E3036, PARSER, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")
 FIRE_ERROR(E3038, PARSER, "Expected '[' after 'byte' in 'new'")
 FIRE_ERROR(E3039, PARSER, "'new byte[...]' expects exactly ONE size (no multidimensional byte buffer, no unspecified size)")
@@ -1656,7 +1656,6 @@ FIRE_ERROR(E4016, RESOLVER, "Unknown type '{*}'")
 FIRE_ERROR(E4017, RESOLVER, "A bit width is only valid for 'int'/'float', not for '{*}'")
 FIRE_ERROR(E4018, RESOLVER, "Invalid bit width {*} (allowed: 8/16/32/64)")
 FIRE_ERROR(E4019, RESOLVER, "'{*}' is already declared in this scope")
-FIRE_ERROR(E4020, RESOLVER, "'{*}' is registered as 'tryable' - it can only be called with 'try {*}(...)', not as a direct call.")
 FIRE_ERROR(E4021, RESOLVER, "'{*}' is an instance member - it is not reachable in a static method or static field initializer without a bound 'this'")
 FIRE_ERROR(E4022, RESOLVER, "Unknown identifier '{*}'")
 FIRE_ERROR(E4023, RESOLVER, "'readonly {*}' needs an initializer (or an array size)")
@@ -1685,7 +1684,6 @@ FIRE_ERROR(E4045, RESOLVER, "'{*}' is not generic, so it does not accept type ar
 FIRE_ERROR(E4046, RESOLVER, "'new Type[...]' needs a size at least for the first dimension (e.g. 'new int[3]' or 'new int[3][]' - not 'new int[]').")
 FIRE_ERROR(E4047, RESOLVER, "Unknown expression type {*}")
 FIRE_ERROR(E4048, RESOLVER, "'try {*}(...)' expects {*}")
-FIRE_ERROR(E4049, RESOLVER, "'try' before a call expects a direct call of a registered function (no method call except obj.TakeLocal/TakeUpwards/TakeGlobal/TakeTo, no lambda call)")
 FIRE_ERROR(E4050, RESOLVER, "'{*}' is a COPY of the outer variable inside the lambda (capture) and cannot be assigned there (declare a new local variable with a different name)")
 FIRE_ERROR(E4051, RESOLVER, "'{*}' is 'readonly' and cannot be assigned after its declaration")
 FIRE_ERROR(E4052, RESOLVER, "'{*}.{*}' is 'readonly' and can only be assigned inside a constructor of the declaring class")
@@ -1729,7 +1727,6 @@ FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 're
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
 FIRE_ERROR(E5004, COMPILER, "'base' is only valid as 'base.Method(...)', not as a standalone value.")
-FIRE_ERROR(E5005, COMPILER, "TryCallExpr without a resolved TryableNative reference - the resolver should have caught this.")
 FIRE_ERROR(E5006, COMPILER, "Expression type {*} is not supported.")
 FIRE_ERROR(E5007, COMPILER, "A lambda can capture at most 255 outer variables.")
 FIRE_ERROR(E5008, COMPILER, "A 'ref' argument is only possible for the first 16 arguments of a call.")
@@ -10490,6 +10487,13 @@ static FcValue LiteralValue(FcParser* p, FcToken* tok) {
     return v;
 }
 
+/* `x.TakeTo(o)`, `x.TakeLocal()`, ...: the calls that `try` may stand in front of */
+static bool IsTakeCall(const FcExpr* e) {
+    const FcExpr* callee = e->kind == EK_CallExpr ? ((const FcCallExpr*)e)->callee : NULL;
+    const char* name = callee && callee->kind == EK_MemberExpr ? ((const FcMemberExpr*)callee)->name : "";
+    return streq(name, "TakeLocal") || streq(name, "TakeUpwards") || streq(name, "TakeGlobal") || streq(name, "TakeTo");
+}
+
 static FcExpr* ParsePrimary(FcParser* p) {
     bool noShortLambda = p->suppressShortLambda;
     FcToken* tok;
@@ -10538,12 +10542,12 @@ static FcExpr* ParsePrimary(FcParser* p) {
             if (PeekAt(p, 1)->type == TT_Sync) return ParseSyncExpr(p);
             Advance(p);
             innerCall = ParsePostfix(p);
-            if (innerCall->kind == EK_ConditionalAccessExpr && ((FcConditionalAccessExpr*)innerCall)->inner->kind == EK_CallExpr) {
+            if (innerCall->kind == EK_ConditionalAccessExpr && IsTakeCall(((FcConditionalAccessExpr*)innerCall)->inner)) {
                 FcConditionalAccessExpr* ca = (FcConditionalAccessExpr*)fcNodeDup(p->ctx, innerCall, sizeof(FcConditionalAccessExpr));
                 ca->inner = (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = ca->inner);
                 return (FcExpr*)ca;
             }
-            if (innerCall->kind != EK_CallExpr) Error(p, "Expected 'sync', 'process' or a function call after 'try'", tok);
+            if (!IsTakeCall(innerCall)) Error(p, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'", tok);
             return (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = innerCall);
         }
         case TT_Dot: {
@@ -12429,7 +12433,7 @@ static bool fcSigIsFull(const FcLambdaParam* p) {
  * gives the children of a node: the fields of every struct of the tree in their order. */
 
 /* ---- ResolvedRef ---- */
-typedef enum FcRefKind { RR_Local, RR_Global, RR_LambdaCaptures, RR_Native, RR_Extern, RR_TryableNative, RR_TryTake, RR_EnumMember, RR_StaticMember, RR_ImplicitThisMember } FcRefKind;
+typedef enum FcRefKind { RR_Local, RR_Global, RR_LambdaCaptures, RR_Native, RR_Extern, RR_EnumMember, RR_StaticMember, RR_ImplicitThisMember } FcRefKind;
 typedef struct FcResolvedRef {
     FcRefKind kind;
     int depth, slot;                 /* Local (depth), Local/Global (slot) */
@@ -12441,7 +12445,7 @@ typedef struct FcResolvedRef {
     FcList* variables;               /* LambdaCaptures: IdentifierExpr* */
     FcList* loads;                   /* LambdaCaptures: Expr* (NULL: none) */
     FcList* implicitNames;           /* LambdaCaptures: fc8 (NULL: none) */
-    const char* name;                /* Native, Extern, TryableNative, TryTake */
+    const char* name;                /* Native, Extern */
     int64_t value;                   /* EnumMember */
     const char* enumType;            /* EnumMember: the name of its enum (Values.EnumType), NULL: none */
     const char* className;           /* StaticMember */
@@ -12984,7 +12988,6 @@ typedef struct FcResolver {
     FcDict enums;                /* name -> FcDict* (member -> int64*) */
     FcDict enumTypes;            /* name -> name */
     FcDict* nativeNames;
-    FcDict* tryableNativeNames;
     FcResolverScope* globalScope;
     FcResolverScope* current;
     int functionDepth;
@@ -13119,7 +13122,7 @@ static void CollectClasses(FcResolver* r, FcList* statements);
 static void CollectExterns(FcResolver* r, FcList* statements);
 static void CollectEnums(FcResolver* r, FcList* statements);
 
-static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable, int finalGlobalCount) {
+static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, int finalGlobalCount) {
     FcResolver* r = (FcResolver*)fcAlloc(c, sizeof *r);
     r->c = c;
     fcDictInit(c, &r->refs, FC_KEY_PTR);
@@ -13129,7 +13132,6 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable,
     fcDictInit(c, &r->enums, FC_KEY_STR);
     fcDictInit(c, &r->enumTypes, FC_KEY_STR);
     r->nativeNames = nativeNames ? nativeNames : fcDictNew(c, FC_KEY_STR);
-    r->tryableNativeNames = tryable ? tryable : fcDictNew(c, FC_KEY_STR);
     r->globalScope = fcScopeNew(r, NULL, true);
     r->current = r->globalScope;
     r->errors = fcListNew(c);
@@ -13149,8 +13151,8 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable,
 static bool fcExprRecordEquals(const void* a, const void* b);
 static uint32_t fcExprRecordHash(const void* a);
 
-static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames, FcDict* tryable, int finalGlobalCount) {
-    FcResolver* r = fcResolverNew(c, nativeNames, tryable, finalGlobalCount);
+static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames, int finalGlobalCount) {
+    FcResolver* r = fcResolverNew(c, nativeNames, finalGlobalCount);
     int i;
     {
         FcDict* t = fcDictNewCustom(c, fcExprRecordEquals, fcExprRecordHash);
@@ -13169,10 +13171,10 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
 }
 
 /* Resolve: the result, or FC_ERR_RESOLVE with all errors in err.list */
-static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames, FcDict* tryable) {
-    FcResolver* r = fcResolverRun(c, program, nativeNames, tryable, FC_NULL_INT);
+static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames) {
+    FcResolver* r = fcResolverRun(c, program, nativeNames, FC_NULL_INT);
     FcResolveResult* res;
-    if (r->sawFire && r->errors->count == 0) r = fcResolverRun(c, program, nativeNames, tryable, fcDictCount(&r->globalScope->slots));
+    if (r->sawFire && r->errors->count == 0) r = fcResolverRun(c, program, nativeNames, fcDictCount(&r->globalScope->slots));
     OrderStaticInits(r);
     if (r->errors->count > 0) {
         FcError* first = (FcError*)r->errors->items[0];
@@ -14627,7 +14629,6 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
     if (global != NULL) return fcGlobalRef(r, global, globalSlot, name);
     if (fcDictHas(r->nativeNames, name)) { FcResolvedRef* ref = fcRef(R_, RR_Native); ref->name = name; return ref; }
     if (fcDictHas(&r->externs, name)) { FcResolvedRef* ref = fcRef(R_, RR_Extern); ref->name = name; return ref; }
-    if (fcDictHas(r->tryableNativeNames, name)) RERR(line, "'%s' is registered as 'tryable' - it can only be called with 'try %s(...)', not as a direct call.", name, name);
     if (r->inBoundLambda) return fcRef(R_, RR_ImplicitThisMember);
     RERR(line, "Unknown identifier '%s'", name);
 }
@@ -15356,37 +15357,16 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
     }
 }
 
+/* `try x.TakeTo(o)`, `try x.TakeLocal()`, ... (the parser takes no other call after `try`) */
 static void ResolveTryCallExpr(FcResolver* r, FcTryCallExpr* tc) {
-    FcCallExpr* innerCall;
-    FcIdentifierExpr* calleeIdent;
-    FcResolvedRef* ref;
+    FcCallExpr* takeCall = (FcCallExpr*)tc->call;
+    FcMemberExpr* takeMember = (FcMemberExpr*)takeCall->callee;
+    int baseArgs = streq0(takeMember->name, "TakeTo") ? 1 : 0;
     int i;
-    if (tc->call->kind == EK_CallExpr && ((FcCallExpr*)tc->call)->callee->kind == EK_MemberExpr) {
-        FcCallExpr* takeCall = (FcCallExpr*)tc->call;
-        FcMemberExpr* takeMember = (FcMemberExpr*)takeCall->callee;
-        if (streq0(takeMember->name, "TakeLocal") || streq0(takeMember->name, "TakeUpwards") || streq0(takeMember->name, "TakeGlobal") || streq0(takeMember->name, "TakeTo")) {
-            int baseArgs = streq0(takeMember->name, "TakeTo") ? 1 : 0;
-            if (takeCall->args->count != baseArgs && takeCall->args->count != baseArgs + 1)
-                RERR(tc->h.line, "'try %s(...)' expects %s", takeMember->name, baseArgs == 1 ? "the target object and optionally a Takes mode" : "optionally a Takes mode");
-            ResolveExpr(r, takeMember->target);
-            for (i = 0; i < takeCall->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)takeCall->args->items[i]);
-            ref = fcRef(R_, RR_TryTake); ref->name = takeMember->name;
-            fcDictPut(&r->refs, tc, ref);
-            return;
-        }
-    }
-    if (tc->call->kind != EK_CallExpr || ((FcCallExpr*)tc->call)->callee->kind != EK_IdentifierExpr)
-        RERR(tc->h.line, "'try' before a call expects a direct call of a registered function (no method call except obj.TakeLocal/TakeUpwards/TakeGlobal/TakeTo, no lambda call)");
-    innerCall = (FcCallExpr*)tc->call;
-    calleeIdent = (FcIdentifierExpr*)innerCall->callee;
-    if (!fcDictHas(r->tryableNativeNames, calleeIdent->name)) {
-        if (fcDictHas(r->nativeNames, calleeIdent->name) || fcDictHas(&r->externs, calleeIdent->name))
-            RERR(tc->h.line, "'%s' is not a function registered as 'tryable' - only APIs that can be called with 'try' may be called like this, ordinary native/extern functions may not.", calleeIdent->name);
-        RERR(tc->h.line, "'%s' is not a known native function registered as 'tryable'.", calleeIdent->name);
-    }
-    for (i = 0; i < innerCall->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)innerCall->args->items[i]);
-    ref = fcRef(R_, RR_TryableNative); ref->name = calleeIdent->name;
-    fcDictPut(&r->refs, tc, ref);
+    if (takeCall->args->count != baseArgs && takeCall->args->count != baseArgs + 1)
+        RERR(tc->h.line, "'try %s(...)' expects %s", takeMember->name, baseArgs == 1 ? "the target object and optionally a Takes mode" : "optionally a Takes mode");
+    ResolveExpr(r, takeMember->target);
+    for (i = 0; i < takeCall->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)takeCall->args->items[i]);
 }
 
 static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName);
@@ -22715,9 +22695,8 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         }
         case EK_TryProcessExpr: Infer(t, ((FcTryProcessExpr*)expr)->target); return ST_DYNAMIC;
         case EK_TryCallExpr: {   /* (`try x.TakeTo(o)`: whether the owner changed - like `try take x`) */
-            FcCallExpr* tried = (FcCallExpr*)((FcTryCallExpr*)expr)->call;
-            Infer(t, (FcExpr*)tried);
-            return tried->h.kind == EK_CallExpr && tried->callee->kind == EK_MemberExpr && fcIsOwnership(((FcMemberExpr*)tried->callee)->name) ? stWithNull(TC_, ST_BOOL, NUL_Defined) : ST_DYNAMIC;
+            Infer(t, ((FcTryCallExpr*)expr)->call);
+            return stWithNull(TC_, ST_BOOL, NUL_Defined);
         }
         case EK_ConditionalAccessExpr: return InferConditionalAccess(t, (FcConditionalAccessExpr*)expr);
         case EK_WithExpr: return InferWith(t, (FcWithExpr*)expr);
@@ -29623,6 +29602,7 @@ typedef enum FcOp {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -29667,7 +29647,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -29919,6 +29898,7 @@ static const uint16_t fcOpLevel[OP__COUNT] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -29963,7 +29943,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -31143,8 +31122,8 @@ static int fcArrayNumKindOf(const FcTypeRef* t) {
 }
 
 /* ---- NativeRegistry: the names in the order of their indexes ---- */
-typedef struct FcNatives { FcDict* index; FcList* names; FcDict* tryable; } FcNatives;   /* name -> index + 1 */
-static void fcNativesInit(FcCtx* c, FcNatives* n) { n->index = fcDictNew(c, FC_KEY_STR); n->names = fcListNew(c); n->tryable = fcDictNew(c, FC_KEY_STR); }
+typedef struct FcNatives { FcDict* index; FcList* names; } FcNatives;   /* name -> index + 1 */
+static void fcNativesInit(FcCtx* c, FcNatives* n) { n->index = fcDictNew(c, FC_KEY_STR); n->names = fcListNew(c); }
 static void fcNativesRegister(FcCtx* c, FcNatives* n, const char* name) {
     fcListAdd(c, n->names, (void*)name);
     fcDictPut(n->index, name, FC_IVAL(n->names->count));
@@ -34298,7 +34277,7 @@ static bool fcRefEquals(const FcResolvedRef* a, const FcResolvedRef* b) {
         case RR_Global: return a->slot == b->slot && streq0(a->requiredUnit, b->requiredUnit) && a->width == b->width && a->arrayElem == b->arrayElem && a->arrayRank == b->arrayRank;
         case RR_StaticMember: return streq0(a->className, b->className);
         case RR_ImplicitThisMember: return true;
-        case RR_Native: case RR_Extern: case RR_TryableNative: case RR_TryTake: return streq0(a->name, b->name);
+        case RR_Native: case RR_Extern: return streq0(a->name, b->name);
         case RR_EnumMember: return a->value == b->value && streq0(a->enumType, b->enumType);
         default: return false;
     }
@@ -35364,23 +35343,10 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TryCallExpr: {
             FcTryCallExpr* tce = (FcTryCallExpr*)expr;
             FcCallExpr* innerCall = (FcCallExpr*)tce->call;
-            FcResolvedRef* takeRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, expr);
-            if (takeRef && takeRef->kind == RR_TryTake) {
-                FcMemberExpr* takeMember = (FcMemberExpr*)innerCall->callee;
-                FcCallExpr* call = FC_NEW(c, FcCallExpr, .h = { EK_CallExpr, innerCall->h.line },
-                    .callee = (FcExpr*)fcNewMember(c, takeMember->h.line, takeMember->target, fcFmt(c, "try%s", takeRef->name)), .args = innerCall->args);
-                CompileCall(cm, call);
-                break;
-            }
-            for (i = 0; i < innerCall->args->count; i++) CompileExpr(cm, (FcExpr*)innerCall->args->items[i]);
-            if (takeRef && takeRef->kind == RR_TryableNative) {
-                void* idx;
-                if (!fcDictTry(cm->sh->natives->tryable, takeRef->name, &idx)) fcCompNotSupported(cm, "No 'tryable' native function named '%s' is registered.", takeRef->name);
-                fcChunkUseFeature(CH_, fcNativeLevel(takeRef->name, -1));
-                E_op(cm, OP_CallTryableNative);
-                E_u16(cm, FC_VALI(idx) - 1);
-                E_u8(cm, innerCall->args->count);
-            } else fcCompNotSupported(cm, "TryCallExpr without a resolved TryableNative reference - the resolver should have caught this.");
+            FcMemberExpr* takeMember = (FcMemberExpr*)innerCall->callee;
+            FcCallExpr* call = FC_NEW(c, FcCallExpr, .h = { EK_CallExpr, innerCall->h.line },
+                .callee = (FcExpr*)fcNewMember(c, takeMember->h.line, takeMember->target, fcFmt(c, "try%s", takeMember->name)), .args = innerCall->args);
+            CompileCall(cm, call);
             break;
         }
         case EK_UntilExpr: {
@@ -39018,48 +38984,48 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
     /* ("print" and the base natives: natives.def) */
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
-/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
+/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.
  * Written by `forge tables` from the table forge-c was compiled with. */
-FIRE_NATIVE(0, "print", 0)
-FIRE_NATIVE(1, "__StringCall", 0)
-FIRE_NATIVE(2, "__CharCall", 0)
-FIRE_NATIVE(3, "__ResourceCall", 0)
-FIRE_NATIVE(4, "__MathCall", 0)
-FIRE_NATIVE(5, "__JsonCall", 0)
-FIRE_NATIVE(6, "__EnvCall", 0)
-FIRE_NATIVE(7, "__LibCall", 0)
-FIRE_NATIVE(8, "__BitsCall", 0)
-FIRE_NATIVE(9, "__await_run", 0)
-FIRE_NATIVE(10, "__lambda_handover", 0)
-FIRE_NATIVE(11, "__array_copy", 0)
-FIRE_NATIVE(12, "__cancel_new", 0)
-FIRE_NATIVE(13, "__cancel_release", 0)
-FIRE_NATIVE(14, "__cancel_state", 0)
-FIRE_NATIVE(15, "__cancel_current", 0)
-FIRE_NATIVE(16, "__cancel_ref", 0)
-FIRE_NATIVE(17, "__cancel_cancel", 0)
-FIRE_NATIVE(18, "__cancel_after", 0)
-FIRE_NATIVE(19, "__cancel_time", 0)
-FIRE_NATIVE(20, "__fd_wait", 0)
-FIRE_NATIVE(21, "__type_arg", 0)
-FIRE_NATIVE(22, "__completion_new", 0)
-FIRE_NATIVE(23, "__completion_ref", 0)
-FIRE_NATIVE(24, "__completion_release", 0)
-FIRE_NATIVE(25, "__completion_done", 0)
-FIRE_NATIVE(26, "__completion_set", 0)
-FIRE_NATIVE(27, "__completion_wait", 0)
-FIRE_NATIVE(28, "__chan_new", 0)
-FIRE_NATIVE(29, "__chan_ref", 0)
-FIRE_NATIVE(30, "__chan_release", 0)
-FIRE_NATIVE(31, "__chan_close", 0)
-FIRE_NATIVE(32, "__chan_closed", 0)
-FIRE_NATIVE(33, "__chan_count", 0)
-FIRE_NATIVE(34, "__chan_send", 0)
-FIRE_NATIVE(35, "__chan_receive", 0)
-FIRE_NATIVE(36, "__chan_watch", 0)
-FIRE_NATIVE(37, "__SbCall", 0)
+FIRE_NATIVE(0, "print")
+FIRE_NATIVE(1, "__StringCall")
+FIRE_NATIVE(2, "__CharCall")
+FIRE_NATIVE(3, "__ResourceCall")
+FIRE_NATIVE(4, "__MathCall")
+FIRE_NATIVE(5, "__JsonCall")
+FIRE_NATIVE(6, "__EnvCall")
+FIRE_NATIVE(7, "__LibCall")
+FIRE_NATIVE(8, "__BitsCall")
+FIRE_NATIVE(9, "__await_run")
+FIRE_NATIVE(10, "__lambda_handover")
+FIRE_NATIVE(11, "__array_copy")
+FIRE_NATIVE(12, "__cancel_new")
+FIRE_NATIVE(13, "__cancel_release")
+FIRE_NATIVE(14, "__cancel_state")
+FIRE_NATIVE(15, "__cancel_current")
+FIRE_NATIVE(16, "__cancel_ref")
+FIRE_NATIVE(17, "__cancel_cancel")
+FIRE_NATIVE(18, "__cancel_after")
+FIRE_NATIVE(19, "__cancel_time")
+FIRE_NATIVE(20, "__fd_wait")
+FIRE_NATIVE(21, "__type_arg")
+FIRE_NATIVE(22, "__completion_new")
+FIRE_NATIVE(23, "__completion_ref")
+FIRE_NATIVE(24, "__completion_release")
+FIRE_NATIVE(25, "__completion_done")
+FIRE_NATIVE(26, "__completion_set")
+FIRE_NATIVE(27, "__completion_wait")
+FIRE_NATIVE(28, "__chan_new")
+FIRE_NATIVE(29, "__chan_ref")
+FIRE_NATIVE(30, "__chan_release")
+FIRE_NATIVE(31, "__chan_close")
+FIRE_NATIVE(32, "__chan_closed")
+FIRE_NATIVE(33, "__chan_count")
+FIRE_NATIVE(34, "__chan_send")
+FIRE_NATIVE(35, "__chan_receive")
+FIRE_NATIVE(36, "__chan_watch")
+FIRE_NATIVE(37, "__SbCall")
 /* ---- (native/tables/natives.def ends: native/forge/linker.c) ---- */
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -39090,7 +39056,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    fe->resolved = fcResolve(c, fe->program, &L->natives, NULL);
+    fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
     intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;
@@ -40198,6 +40164,7 @@ static const char* fgOperandSizes(int op) {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -40242,7 +40209,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -40394,6 +40360,7 @@ static const char* fgOpName(int op) {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -40438,7 +40405,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -65447,48 +65413,48 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
-/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
+/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.
  * Written by `forge tables` from the table forge-c was compiled with. */
-FIRE_NATIVE(0, "print", 0)
-FIRE_NATIVE(1, "__StringCall", 0)
-FIRE_NATIVE(2, "__CharCall", 0)
-FIRE_NATIVE(3, "__ResourceCall", 0)
-FIRE_NATIVE(4, "__MathCall", 0)
-FIRE_NATIVE(5, "__JsonCall", 0)
-FIRE_NATIVE(6, "__EnvCall", 0)
-FIRE_NATIVE(7, "__LibCall", 0)
-FIRE_NATIVE(8, "__BitsCall", 0)
-FIRE_NATIVE(9, "__await_run", 0)
-FIRE_NATIVE(10, "__lambda_handover", 0)
-FIRE_NATIVE(11, "__array_copy", 0)
-FIRE_NATIVE(12, "__cancel_new", 0)
-FIRE_NATIVE(13, "__cancel_release", 0)
-FIRE_NATIVE(14, "__cancel_state", 0)
-FIRE_NATIVE(15, "__cancel_current", 0)
-FIRE_NATIVE(16, "__cancel_ref", 0)
-FIRE_NATIVE(17, "__cancel_cancel", 0)
-FIRE_NATIVE(18, "__cancel_after", 0)
-FIRE_NATIVE(19, "__cancel_time", 0)
-FIRE_NATIVE(20, "__fd_wait", 0)
-FIRE_NATIVE(21, "__type_arg", 0)
-FIRE_NATIVE(22, "__completion_new", 0)
-FIRE_NATIVE(23, "__completion_ref", 0)
-FIRE_NATIVE(24, "__completion_release", 0)
-FIRE_NATIVE(25, "__completion_done", 0)
-FIRE_NATIVE(26, "__completion_set", 0)
-FIRE_NATIVE(27, "__completion_wait", 0)
-FIRE_NATIVE(28, "__chan_new", 0)
-FIRE_NATIVE(29, "__chan_ref", 0)
-FIRE_NATIVE(30, "__chan_release", 0)
-FIRE_NATIVE(31, "__chan_close", 0)
-FIRE_NATIVE(32, "__chan_closed", 0)
-FIRE_NATIVE(33, "__chan_count", 0)
-FIRE_NATIVE(34, "__chan_send", 0)
-FIRE_NATIVE(35, "__chan_receive", 0)
-FIRE_NATIVE(36, "__chan_watch", 0)
-FIRE_NATIVE(37, "__SbCall", 0)
+FIRE_NATIVE(0, "print")
+FIRE_NATIVE(1, "__StringCall")
+FIRE_NATIVE(2, "__CharCall")
+FIRE_NATIVE(3, "__ResourceCall")
+FIRE_NATIVE(4, "__MathCall")
+FIRE_NATIVE(5, "__JsonCall")
+FIRE_NATIVE(6, "__EnvCall")
+FIRE_NATIVE(7, "__LibCall")
+FIRE_NATIVE(8, "__BitsCall")
+FIRE_NATIVE(9, "__await_run")
+FIRE_NATIVE(10, "__lambda_handover")
+FIRE_NATIVE(11, "__array_copy")
+FIRE_NATIVE(12, "__cancel_new")
+FIRE_NATIVE(13, "__cancel_release")
+FIRE_NATIVE(14, "__cancel_state")
+FIRE_NATIVE(15, "__cancel_current")
+FIRE_NATIVE(16, "__cancel_ref")
+FIRE_NATIVE(17, "__cancel_cancel")
+FIRE_NATIVE(18, "__cancel_after")
+FIRE_NATIVE(19, "__cancel_time")
+FIRE_NATIVE(20, "__fd_wait")
+FIRE_NATIVE(21, "__type_arg")
+FIRE_NATIVE(22, "__completion_new")
+FIRE_NATIVE(23, "__completion_ref")
+FIRE_NATIVE(24, "__completion_release")
+FIRE_NATIVE(25, "__completion_done")
+FIRE_NATIVE(26, "__completion_set")
+FIRE_NATIVE(27, "__completion_wait")
+FIRE_NATIVE(28, "__chan_new")
+FIRE_NATIVE(29, "__chan_ref")
+FIRE_NATIVE(30, "__chan_release")
+FIRE_NATIVE(31, "__chan_close")
+FIRE_NATIVE(32, "__chan_closed")
+FIRE_NATIVE(33, "__chan_count")
+FIRE_NATIVE(34, "__chan_send")
+FIRE_NATIVE(35, "__chan_receive")
+FIRE_NATIVE(36, "__chan_watch")
+FIRE_NATIVE(37, "__SbCall")
 /* ---- (native/tables/natives.def ends: native/forge/gen/native.c) ---- */
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -65525,7 +65491,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
-    resolved = fcResolve(c, program, &L->natives, NULL);
+    resolved = fcResolve(c, program, &L->natives);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
@@ -89697,48 +89663,48 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     P->plan = plan;
     P->projectImports = fcListNew(c);
     P->ownBuiltIn = fcDictNew(c, FC_KEY_STR);
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
-/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
+/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.
  * Written by `forge tables` from the table forge-c was compiled with. */
-FIRE_NATIVE(0, "print", 0)
-FIRE_NATIVE(1, "__StringCall", 0)
-FIRE_NATIVE(2, "__CharCall", 0)
-FIRE_NATIVE(3, "__ResourceCall", 0)
-FIRE_NATIVE(4, "__MathCall", 0)
-FIRE_NATIVE(5, "__JsonCall", 0)
-FIRE_NATIVE(6, "__EnvCall", 0)
-FIRE_NATIVE(7, "__LibCall", 0)
-FIRE_NATIVE(8, "__BitsCall", 0)
-FIRE_NATIVE(9, "__await_run", 0)
-FIRE_NATIVE(10, "__lambda_handover", 0)
-FIRE_NATIVE(11, "__array_copy", 0)
-FIRE_NATIVE(12, "__cancel_new", 0)
-FIRE_NATIVE(13, "__cancel_release", 0)
-FIRE_NATIVE(14, "__cancel_state", 0)
-FIRE_NATIVE(15, "__cancel_current", 0)
-FIRE_NATIVE(16, "__cancel_ref", 0)
-FIRE_NATIVE(17, "__cancel_cancel", 0)
-FIRE_NATIVE(18, "__cancel_after", 0)
-FIRE_NATIVE(19, "__cancel_time", 0)
-FIRE_NATIVE(20, "__fd_wait", 0)
-FIRE_NATIVE(21, "__type_arg", 0)
-FIRE_NATIVE(22, "__completion_new", 0)
-FIRE_NATIVE(23, "__completion_ref", 0)
-FIRE_NATIVE(24, "__completion_release", 0)
-FIRE_NATIVE(25, "__completion_done", 0)
-FIRE_NATIVE(26, "__completion_set", 0)
-FIRE_NATIVE(27, "__completion_wait", 0)
-FIRE_NATIVE(28, "__chan_new", 0)
-FIRE_NATIVE(29, "__chan_ref", 0)
-FIRE_NATIVE(30, "__chan_release", 0)
-FIRE_NATIVE(31, "__chan_close", 0)
-FIRE_NATIVE(32, "__chan_closed", 0)
-FIRE_NATIVE(33, "__chan_count", 0)
-FIRE_NATIVE(34, "__chan_send", 0)
-FIRE_NATIVE(35, "__chan_receive", 0)
-FIRE_NATIVE(36, "__chan_watch", 0)
-FIRE_NATIVE(37, "__SbCall", 0)
+FIRE_NATIVE(0, "print")
+FIRE_NATIVE(1, "__StringCall")
+FIRE_NATIVE(2, "__CharCall")
+FIRE_NATIVE(3, "__ResourceCall")
+FIRE_NATIVE(4, "__MathCall")
+FIRE_NATIVE(5, "__JsonCall")
+FIRE_NATIVE(6, "__EnvCall")
+FIRE_NATIVE(7, "__LibCall")
+FIRE_NATIVE(8, "__BitsCall")
+FIRE_NATIVE(9, "__await_run")
+FIRE_NATIVE(10, "__lambda_handover")
+FIRE_NATIVE(11, "__array_copy")
+FIRE_NATIVE(12, "__cancel_new")
+FIRE_NATIVE(13, "__cancel_release")
+FIRE_NATIVE(14, "__cancel_state")
+FIRE_NATIVE(15, "__cancel_current")
+FIRE_NATIVE(16, "__cancel_ref")
+FIRE_NATIVE(17, "__cancel_cancel")
+FIRE_NATIVE(18, "__cancel_after")
+FIRE_NATIVE(19, "__cancel_time")
+FIRE_NATIVE(20, "__fd_wait")
+FIRE_NATIVE(21, "__type_arg")
+FIRE_NATIVE(22, "__completion_new")
+FIRE_NATIVE(23, "__completion_ref")
+FIRE_NATIVE(24, "__completion_release")
+FIRE_NATIVE(25, "__completion_done")
+FIRE_NATIVE(26, "__completion_set")
+FIRE_NATIVE(27, "__completion_wait")
+FIRE_NATIVE(28, "__chan_new")
+FIRE_NATIVE(29, "__chan_ref")
+FIRE_NATIVE(30, "__chan_release")
+FIRE_NATIVE(31, "__chan_close")
+FIRE_NATIVE(32, "__chan_closed")
+FIRE_NATIVE(33, "__chan_count")
+FIRE_NATIVE(34, "__chan_send")
+FIRE_NATIVE(35, "__chan_receive")
+FIRE_NATIVE(36, "__chan_watch")
+FIRE_NATIVE(37, "__SbCall")
 /* ---- (native/tables/natives.def ends: native/forge/project/linkplan.c) ---- */
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -89895,7 +89861,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
         if (errors->count > 0) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fgJoin(c, errors, "\n"));
     }
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    resolved = fcResolve(c, program, &L->natives, NULL);
+    resolved = fcResolve(c, program, &L->natives);
     intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     c->programWordWidth = t ? t->wordWidth : 64;
@@ -95792,6 +95758,7 @@ static const char* const tdOpNames[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -95836,7 +95803,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -95985,6 +95951,7 @@ static const char* const tdOpSizes[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -96029,7 +95996,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -97846,7 +97812,7 @@ static const TcErrorRow tcErrorRows[] = {
 #define FIRE_ERROR(code, area, text) { #code, #area, text },
 /* ---- native/tables/errors.def ---- */
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
+ * First the general code of each area, then the messages in the order of the catalogue. A code is not used again (E4020, E4049 and E5005 are gone). Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")
@@ -97929,7 +97895,7 @@ FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
 FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
 FIRE_ERROR(E3035, PARSER, "'try sync globals' does not exist")
-FIRE_ERROR(E3036, PARSER, "Expected 'sync', 'process' or a function call after 'try'")
+FIRE_ERROR(E3036, PARSER, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }'")
 FIRE_ERROR(E3037, PARSER, "'.' at the start of an expression is only valid inside a 'with' block")
 FIRE_ERROR(E3038, PARSER, "Expected '[' after 'byte' in 'new'")
 FIRE_ERROR(E3039, PARSER, "'new byte[...]' expects exactly ONE size (no multidimensional byte buffer, no unspecified size)")
@@ -98115,7 +98081,6 @@ FIRE_ERROR(E4016, RESOLVER, "Unknown type '{*}'")
 FIRE_ERROR(E4017, RESOLVER, "A bit width is only valid for 'int'/'float', not for '{*}'")
 FIRE_ERROR(E4018, RESOLVER, "Invalid bit width {*} (allowed: 8/16/32/64)")
 FIRE_ERROR(E4019, RESOLVER, "'{*}' is already declared in this scope")
-FIRE_ERROR(E4020, RESOLVER, "'{*}' is registered as 'tryable' - it can only be called with 'try {*}(...)', not as a direct call.")
 FIRE_ERROR(E4021, RESOLVER, "'{*}' is an instance member - it is not reachable in a static method or static field initializer without a bound 'this'")
 FIRE_ERROR(E4022, RESOLVER, "Unknown identifier '{*}'")
 FIRE_ERROR(E4023, RESOLVER, "'readonly {*}' needs an initializer (or an array size)")
@@ -98144,7 +98109,6 @@ FIRE_ERROR(E4045, RESOLVER, "'{*}' is not generic, so it does not accept type ar
 FIRE_ERROR(E4046, RESOLVER, "'new Type[...]' needs a size at least for the first dimension (e.g. 'new int[3]' or 'new int[3][]' - not 'new int[]').")
 FIRE_ERROR(E4047, RESOLVER, "Unknown expression type {*}")
 FIRE_ERROR(E4048, RESOLVER, "'try {*}(...)' expects {*}")
-FIRE_ERROR(E4049, RESOLVER, "'try' before a call expects a direct call of a registered function (no method call except obj.TakeLocal/TakeUpwards/TakeGlobal/TakeTo, no lambda call)")
 FIRE_ERROR(E4050, RESOLVER, "'{*}' is a COPY of the outer variable inside the lambda (capture) and cannot be assigned there (declare a new local variable with a different name)")
 FIRE_ERROR(E4051, RESOLVER, "'{*}' is 'readonly' and cannot be assigned after its declaration")
 FIRE_ERROR(E4052, RESOLVER, "'{*}.{*}' is 'readonly' and can only be assigned inside a constructor of the declaring class")
@@ -98188,7 +98152,6 @@ FIRE_ERROR(E5001, COMPILER, "Only the first 16 parameters of a method can be 're
 FIRE_ERROR(E5002, COMPILER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E5003, COMPILER, "Statement {*} is not supported.")
 FIRE_ERROR(E5004, COMPILER, "'base' is only valid as 'base.Method(...)', not as a standalone value.")
-FIRE_ERROR(E5005, COMPILER, "TryCallExpr without a resolved TryableNative reference - the resolver should have caught this.")
 FIRE_ERROR(E5006, COMPILER, "Expression type {*} is not supported.")
 FIRE_ERROR(E5007, COMPILER, "A lambda can capture at most 255 outer variables.")
 FIRE_ERROR(E5008, COMPILER, "A 'ref' argument is only possible for the first 16 arguments of a call.")
@@ -98212,50 +98175,50 @@ FIRE_ERROR(E6003, LINKER, "'{*}' {*} (module {*}){*} - {*}")
 /* ---- (native/tables/errors.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_ERROR
 };
-typedef struct TcNativeRow { int index; const char* name; int tryable; } TcNativeRow;
+typedef struct TcNativeRow { int index; const char* name; } TcNativeRow;
 static const TcNativeRow tcNativeRows[] = {
-#define FIRE_NATIVE(index, name, tryable) { index, name, tryable },
+#define FIRE_NATIVE(index, name) { index, name },
 /* ---- native/tables/natives.def ---- */
-/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
+/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.
  * Written by `forge tables` from the table forge-c was compiled with. */
-FIRE_NATIVE(0, "print", 0)
-FIRE_NATIVE(1, "__StringCall", 0)
-FIRE_NATIVE(2, "__CharCall", 0)
-FIRE_NATIVE(3, "__ResourceCall", 0)
-FIRE_NATIVE(4, "__MathCall", 0)
-FIRE_NATIVE(5, "__JsonCall", 0)
-FIRE_NATIVE(6, "__EnvCall", 0)
-FIRE_NATIVE(7, "__LibCall", 0)
-FIRE_NATIVE(8, "__BitsCall", 0)
-FIRE_NATIVE(9, "__await_run", 0)
-FIRE_NATIVE(10, "__lambda_handover", 0)
-FIRE_NATIVE(11, "__array_copy", 0)
-FIRE_NATIVE(12, "__cancel_new", 0)
-FIRE_NATIVE(13, "__cancel_release", 0)
-FIRE_NATIVE(14, "__cancel_state", 0)
-FIRE_NATIVE(15, "__cancel_current", 0)
-FIRE_NATIVE(16, "__cancel_ref", 0)
-FIRE_NATIVE(17, "__cancel_cancel", 0)
-FIRE_NATIVE(18, "__cancel_after", 0)
-FIRE_NATIVE(19, "__cancel_time", 0)
-FIRE_NATIVE(20, "__fd_wait", 0)
-FIRE_NATIVE(21, "__type_arg", 0)
-FIRE_NATIVE(22, "__completion_new", 0)
-FIRE_NATIVE(23, "__completion_ref", 0)
-FIRE_NATIVE(24, "__completion_release", 0)
-FIRE_NATIVE(25, "__completion_done", 0)
-FIRE_NATIVE(26, "__completion_set", 0)
-FIRE_NATIVE(27, "__completion_wait", 0)
-FIRE_NATIVE(28, "__chan_new", 0)
-FIRE_NATIVE(29, "__chan_ref", 0)
-FIRE_NATIVE(30, "__chan_release", 0)
-FIRE_NATIVE(31, "__chan_close", 0)
-FIRE_NATIVE(32, "__chan_closed", 0)
-FIRE_NATIVE(33, "__chan_count", 0)
-FIRE_NATIVE(34, "__chan_send", 0)
-FIRE_NATIVE(35, "__chan_receive", 0)
-FIRE_NATIVE(36, "__chan_watch", 0)
-FIRE_NATIVE(37, "__SbCall", 0)
+FIRE_NATIVE(0, "print")
+FIRE_NATIVE(1, "__StringCall")
+FIRE_NATIVE(2, "__CharCall")
+FIRE_NATIVE(3, "__ResourceCall")
+FIRE_NATIVE(4, "__MathCall")
+FIRE_NATIVE(5, "__JsonCall")
+FIRE_NATIVE(6, "__EnvCall")
+FIRE_NATIVE(7, "__LibCall")
+FIRE_NATIVE(8, "__BitsCall")
+FIRE_NATIVE(9, "__await_run")
+FIRE_NATIVE(10, "__lambda_handover")
+FIRE_NATIVE(11, "__array_copy")
+FIRE_NATIVE(12, "__cancel_new")
+FIRE_NATIVE(13, "__cancel_release")
+FIRE_NATIVE(14, "__cancel_state")
+FIRE_NATIVE(15, "__cancel_current")
+FIRE_NATIVE(16, "__cancel_ref")
+FIRE_NATIVE(17, "__cancel_cancel")
+FIRE_NATIVE(18, "__cancel_after")
+FIRE_NATIVE(19, "__cancel_time")
+FIRE_NATIVE(20, "__fd_wait")
+FIRE_NATIVE(21, "__type_arg")
+FIRE_NATIVE(22, "__completion_new")
+FIRE_NATIVE(23, "__completion_ref")
+FIRE_NATIVE(24, "__completion_release")
+FIRE_NATIVE(25, "__completion_done")
+FIRE_NATIVE(26, "__completion_set")
+FIRE_NATIVE(27, "__completion_wait")
+FIRE_NATIVE(28, "__chan_new")
+FIRE_NATIVE(29, "__chan_ref")
+FIRE_NATIVE(30, "__chan_release")
+FIRE_NATIVE(31, "__chan_close")
+FIRE_NATIVE(32, "__chan_closed")
+FIRE_NATIVE(33, "__chan_count")
+FIRE_NATIVE(34, "__chan_send")
+FIRE_NATIVE(35, "__chan_receive")
+FIRE_NATIVE(36, "__chan_watch")
+FIRE_NATIVE(37, "__SbCall")
 /* ---- (native/tables/natives.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_NATIVE
 };
@@ -98265,6 +98228,7 @@ static const TcOpRow tcOpRows[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
+ * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).
  * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
@@ -98309,7 +98273,6 @@ FIRE_OP(JumpIfTruePeek, 39, "2", Base)
 FIRE_OP(EnterScope, 40, "", Base)
 FIRE_OP(ExitScope, 41, "", Base)
 FIRE_OP(CallNative, 42, "21", Base)
-FIRE_OP(CallTryableNative, 43, "21", Base)
 FIRE_OP(CallExtern, 44, "21", Base)
 FIRE_OP(MakeLambda, 45, "21", Base)
 FIRE_OP(Call, 46, "1", Base)
@@ -98467,21 +98430,22 @@ static int tcTables(const char* folder, const char* prelude) {
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
     fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
     fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
+    fcBufStr(&texts[0], " * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).\n");
     fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
-    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */\n");
+    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. A code is not used again (E4020, E4049 and E5005 are gone). Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {
         fcBufFmt(&texts[1], "FIRE_ERROR(%s, %s, ", tcErrorRows[i].code, tcErrorRows[i].area);
         tcCString(&texts[1], tcErrorRows[i].text);
         fcBufStr(&texts[1], ")\n");
     }
-    fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.\n");
+    fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.\n");
     fcBufStr(&texts[2], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcNativeRows / sizeof tcNativeRows[0]; i++) {
         fcBufFmt(&texts[2], "FIRE_NATIVE(%d, ", tcNativeRows[i].index);
         tcCString(&texts[2], tcNativeRows[i].name);
-        fcBufFmt(&texts[2], ", %d)\n", tcNativeRows[i].tryable);
+        fcBufStr(&texts[2], ")\n");
     }
     source = fbReadFile(prelude, &n);
     if (!source) { fprintf(stderr, "forge-c: the prelude '%s' cannot be read\n", prelude); fcCtxFree(c); return 2; }
@@ -109445,48 +109409,48 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
-/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
+/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.
  * Written by `forge tables` from the table forge-c was compiled with. */
-FIRE_NATIVE(0, "print", 0)
-FIRE_NATIVE(1, "__StringCall", 0)
-FIRE_NATIVE(2, "__CharCall", 0)
-FIRE_NATIVE(3, "__ResourceCall", 0)
-FIRE_NATIVE(4, "__MathCall", 0)
-FIRE_NATIVE(5, "__JsonCall", 0)
-FIRE_NATIVE(6, "__EnvCall", 0)
-FIRE_NATIVE(7, "__LibCall", 0)
-FIRE_NATIVE(8, "__BitsCall", 0)
-FIRE_NATIVE(9, "__await_run", 0)
-FIRE_NATIVE(10, "__lambda_handover", 0)
-FIRE_NATIVE(11, "__array_copy", 0)
-FIRE_NATIVE(12, "__cancel_new", 0)
-FIRE_NATIVE(13, "__cancel_release", 0)
-FIRE_NATIVE(14, "__cancel_state", 0)
-FIRE_NATIVE(15, "__cancel_current", 0)
-FIRE_NATIVE(16, "__cancel_ref", 0)
-FIRE_NATIVE(17, "__cancel_cancel", 0)
-FIRE_NATIVE(18, "__cancel_after", 0)
-FIRE_NATIVE(19, "__cancel_time", 0)
-FIRE_NATIVE(20, "__fd_wait", 0)
-FIRE_NATIVE(21, "__type_arg", 0)
-FIRE_NATIVE(22, "__completion_new", 0)
-FIRE_NATIVE(23, "__completion_ref", 0)
-FIRE_NATIVE(24, "__completion_release", 0)
-FIRE_NATIVE(25, "__completion_done", 0)
-FIRE_NATIVE(26, "__completion_set", 0)
-FIRE_NATIVE(27, "__completion_wait", 0)
-FIRE_NATIVE(28, "__chan_new", 0)
-FIRE_NATIVE(29, "__chan_ref", 0)
-FIRE_NATIVE(30, "__chan_release", 0)
-FIRE_NATIVE(31, "__chan_close", 0)
-FIRE_NATIVE(32, "__chan_closed", 0)
-FIRE_NATIVE(33, "__chan_count", 0)
-FIRE_NATIVE(34, "__chan_send", 0)
-FIRE_NATIVE(35, "__chan_receive", 0)
-FIRE_NATIVE(36, "__chan_watch", 0)
-FIRE_NATIVE(37, "__SbCall", 0)
+FIRE_NATIVE(0, "print")
+FIRE_NATIVE(1, "__StringCall")
+FIRE_NATIVE(2, "__CharCall")
+FIRE_NATIVE(3, "__ResourceCall")
+FIRE_NATIVE(4, "__MathCall")
+FIRE_NATIVE(5, "__JsonCall")
+FIRE_NATIVE(6, "__EnvCall")
+FIRE_NATIVE(7, "__LibCall")
+FIRE_NATIVE(8, "__BitsCall")
+FIRE_NATIVE(9, "__await_run")
+FIRE_NATIVE(10, "__lambda_handover")
+FIRE_NATIVE(11, "__array_copy")
+FIRE_NATIVE(12, "__cancel_new")
+FIRE_NATIVE(13, "__cancel_release")
+FIRE_NATIVE(14, "__cancel_state")
+FIRE_NATIVE(15, "__cancel_current")
+FIRE_NATIVE(16, "__cancel_ref")
+FIRE_NATIVE(17, "__cancel_cancel")
+FIRE_NATIVE(18, "__cancel_after")
+FIRE_NATIVE(19, "__cancel_time")
+FIRE_NATIVE(20, "__fd_wait")
+FIRE_NATIVE(21, "__type_arg")
+FIRE_NATIVE(22, "__completion_new")
+FIRE_NATIVE(23, "__completion_ref")
+FIRE_NATIVE(24, "__completion_release")
+FIRE_NATIVE(25, "__completion_done")
+FIRE_NATIVE(26, "__completion_set")
+FIRE_NATIVE(27, "__completion_wait")
+FIRE_NATIVE(28, "__chan_new")
+FIRE_NATIVE(29, "__chan_ref")
+FIRE_NATIVE(30, "__chan_release")
+FIRE_NATIVE(31, "__chan_close")
+FIRE_NATIVE(32, "__chan_closed")
+FIRE_NATIVE(33, "__chan_count")
+FIRE_NATIVE(34, "__chan_send")
+FIRE_NATIVE(35, "__chan_receive")
+FIRE_NATIVE(36, "__chan_watch")
+FIRE_NATIVE(37, "__SbCall")
 /* ---- (native/tables/natives.def ends: native/forge/serve_diag.c) ---- */
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -109669,7 +109633,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             if (hasOthers && ((c->err.kind == FC_ERR_PARSE && c->err.file) || c->err.kind == FC_ERR_LEX)) { c->err.kind = FC_ERR_INTERNAL; c->err.source = SV_OTHER_FILE_BROKEN; }
             fcRethrow(c);
         } FC_END_TRY;
-        resolved = fcResolve(c, program, &L->natives, NULL);
+        resolved = fcResolve(c, program, &L->natives);
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
@@ -109771,7 +109735,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         SV_SAFE_POINT();
         program = fcParseMultiple(c, arr, processed->count);
         SV_SAFE_POINT();
-        resolved = fcResolve(c, program, &L->natives, NULL);
+        resolved = fcResolve(c, program, &L->natives);
         SV_SAFE_POINT();
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, 64, 64, fcNativeReturnTypes(L));

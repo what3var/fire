@@ -1,0 +1,3 @@
+var value = try ReadSensor(500)
+print(value)
+//# name: syntax: try before the call of a function

@@ -248,7 +248,7 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 #include "../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -431,7 +431,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             if (hasOthers && ((c->err.kind == FC_ERR_PARSE && c->err.file) || c->err.kind == FC_ERR_LEX)) { c->err.kind = FC_ERR_INTERNAL; c->err.source = SV_OTHER_FILE_BROKEN; }
             fcRethrow(c);
         } FC_END_TRY;
-        resolved = fcResolve(c, program, &L->natives, NULL);
+        resolved = fcResolve(c, program, &L->natives);
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
@@ -533,7 +533,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         SV_SAFE_POINT();
         program = fcParseMultiple(c, arr, processed->count);
         SV_SAFE_POINT();
-        resolved = fcResolve(c, program, &L->natives, NULL);
+        resolved = fcResolve(c, program, &L->natives);
         SV_SAFE_POINT();
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, 64, 64, fcNativeReturnTypes(L));

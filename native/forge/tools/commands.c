@@ -1416,9 +1416,9 @@ static const TcErrorRow tcErrorRows[] = {
 #include "../../tables/errors.def"
 #undef FIRE_ERROR
 };
-typedef struct TcNativeRow { int index; const char* name; int tryable; } TcNativeRow;
+typedef struct TcNativeRow { int index; const char* name; } TcNativeRow;
 static const TcNativeRow tcNativeRows[] = {
-#define FIRE_NATIVE(index, name, tryable) { index, name, tryable },
+#define FIRE_NATIVE(index, name) { index, name },
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
 };
@@ -1442,21 +1442,22 @@ static int tcTables(const char* folder, const char* prelude) {
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
     fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
     fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
+    fcBufStr(&texts[0], " * A number is not used again: 43 was CallTryableNative (removed 25.12.2026, never written into a program).\n");
     fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
-    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */\n");
+    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. A code is not used again (E4020, E4049 and E5005 are gone). Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {
         fcBufFmt(&texts[1], "FIRE_ERROR(%s, %s, ", tcErrorRows[i].code, tcErrorRows[i].area);
         tcCString(&texts[1], tcErrorRows[i].text);
         fcBufStr(&texts[1], ")\n");
     }
-    fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.\n");
+    fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name) - the index is the one `CallNative` uses; what a program imports follows.\n");
     fcBufStr(&texts[2], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcNativeRows / sizeof tcNativeRows[0]; i++) {
         fcBufFmt(&texts[2], "FIRE_NATIVE(%d, ", tcNativeRows[i].index);
         tcCString(&texts[2], tcNativeRows[i].name);
-        fcBufFmt(&texts[2], ", %d)\n", tcNativeRows[i].tryable);
+        fcBufStr(&texts[2], ")\n");
     }
     source = fbReadFile(prelude, &n);
     if (!source) { fprintf(stderr, "forge-c: the prelude '%s' cannot be read\n", prelude); fcCtxFree(c); return 2; }

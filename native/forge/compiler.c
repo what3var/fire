@@ -3104,7 +3104,7 @@ static bool fcRefEquals(const FcResolvedRef* a, const FcResolvedRef* b) {
         case RR_Global: return a->slot == b->slot && streq0(a->requiredUnit, b->requiredUnit) && a->width == b->width && a->arrayElem == b->arrayElem && a->arrayRank == b->arrayRank;
         case RR_StaticMember: return streq0(a->className, b->className);
         case RR_ImplicitThisMember: return true;
-        case RR_Native: case RR_Extern: case RR_TryableNative: case RR_TryTake: return streq0(a->name, b->name);
+        case RR_Native: case RR_Extern: return streq0(a->name, b->name);
         case RR_EnumMember: return a->value == b->value && streq0(a->enumType, b->enumType);
         default: return false;
     }

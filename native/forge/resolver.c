@@ -4,7 +4,7 @@
  * gives the children of a node: the fields of every struct of the tree in their order. */
 
 /* ---- ResolvedRef ---- */
-typedef enum FcRefKind { RR_Local, RR_Global, RR_LambdaCaptures, RR_Native, RR_Extern, RR_TryableNative, RR_TryTake, RR_EnumMember, RR_StaticMember, RR_ImplicitThisMember } FcRefKind;
+typedef enum FcRefKind { RR_Local, RR_Global, RR_LambdaCaptures, RR_Native, RR_Extern, RR_EnumMember, RR_StaticMember, RR_ImplicitThisMember } FcRefKind;
 typedef struct FcResolvedRef {
     FcRefKind kind;
     int depth, slot;                 /* Local (depth), Local/Global (slot) */
@@ -16,7 +16,7 @@ typedef struct FcResolvedRef {
     FcList* variables;               /* LambdaCaptures: IdentifierExpr* */
     FcList* loads;                   /* LambdaCaptures: Expr* (NULL: none) */
     FcList* implicitNames;           /* LambdaCaptures: fc8 (NULL: none) */
-    const char* name;                /* Native, Extern, TryableNative, TryTake */
+    const char* name;                /* Native, Extern */
     int64_t value;                   /* EnumMember */
     const char* enumType;            /* EnumMember: the name of its enum (Values.EnumType), NULL: none */
     const char* className;           /* StaticMember */
@@ -559,7 +559,6 @@ typedef struct FcResolver {
     FcDict enums;                /* name -> FcDict* (member -> int64*) */
     FcDict enumTypes;            /* name -> name */
     FcDict* nativeNames;
-    FcDict* tryableNativeNames;
     FcResolverScope* globalScope;
     FcResolverScope* current;
     int functionDepth;
@@ -694,7 +693,7 @@ static void CollectClasses(FcResolver* r, FcList* statements);
 static void CollectExterns(FcResolver* r, FcList* statements);
 static void CollectEnums(FcResolver* r, FcList* statements);
 
-static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable, int finalGlobalCount) {
+static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, int finalGlobalCount) {
     FcResolver* r = (FcResolver*)fcAlloc(c, sizeof *r);
     r->c = c;
     fcDictInit(c, &r->refs, FC_KEY_PTR);
@@ -704,7 +703,6 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable,
     fcDictInit(c, &r->enums, FC_KEY_STR);
     fcDictInit(c, &r->enumTypes, FC_KEY_STR);
     r->nativeNames = nativeNames ? nativeNames : fcDictNew(c, FC_KEY_STR);
-    r->tryableNativeNames = tryable ? tryable : fcDictNew(c, FC_KEY_STR);
     r->globalScope = fcScopeNew(r, NULL, true);
     r->current = r->globalScope;
     r->errors = fcListNew(c);
@@ -724,8 +722,8 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable,
 static bool fcExprRecordEquals(const void* a, const void* b);
 static uint32_t fcExprRecordHash(const void* a);
 
-static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames, FcDict* tryable, int finalGlobalCount) {
-    FcResolver* r = fcResolverNew(c, nativeNames, tryable, finalGlobalCount);
+static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames, int finalGlobalCount) {
+    FcResolver* r = fcResolverNew(c, nativeNames, finalGlobalCount);
     int i;
     {
         FcDict* t = fcDictNewCustom(c, fcExprRecordEquals, fcExprRecordHash);
@@ -744,10 +742,10 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
 }
 
 /* Resolve: the result, or FC_ERR_RESOLVE with all errors in err.list */
-static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames, FcDict* tryable) {
-    FcResolver* r = fcResolverRun(c, program, nativeNames, tryable, FC_NULL_INT);
+static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames) {
+    FcResolver* r = fcResolverRun(c, program, nativeNames, FC_NULL_INT);
     FcResolveResult* res;
-    if (r->sawFire && r->errors->count == 0) r = fcResolverRun(c, program, nativeNames, tryable, fcDictCount(&r->globalScope->slots));
+    if (r->sawFire && r->errors->count == 0) r = fcResolverRun(c, program, nativeNames, fcDictCount(&r->globalScope->slots));
     OrderStaticInits(r);
     if (r->errors->count > 0) {
         FcError* first = (FcError*)r->errors->items[0];
@@ -2202,7 +2200,6 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
     if (global != NULL) return fcGlobalRef(r, global, globalSlot, name);
     if (fcDictHas(r->nativeNames, name)) { FcResolvedRef* ref = fcRef(R_, RR_Native); ref->name = name; return ref; }
     if (fcDictHas(&r->externs, name)) { FcResolvedRef* ref = fcRef(R_, RR_Extern); ref->name = name; return ref; }
-    if (fcDictHas(r->tryableNativeNames, name)) RERR(line, "'%s' is registered as 'tryable' - it can only be called with 'try %s(...)', not as a direct call.", name, name);
     if (r->inBoundLambda) return fcRef(R_, RR_ImplicitThisMember);
     RERR(line, "Unknown identifier '%s'", name);
 }
@@ -2931,37 +2928,16 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
     }
 }
 
+/* `try x.TakeTo(o)`, `try x.TakeLocal()`, ... (the parser takes no other call after `try`) */
 static void ResolveTryCallExpr(FcResolver* r, FcTryCallExpr* tc) {
-    FcCallExpr* innerCall;
-    FcIdentifierExpr* calleeIdent;
-    FcResolvedRef* ref;
+    FcCallExpr* takeCall = (FcCallExpr*)tc->call;
+    FcMemberExpr* takeMember = (FcMemberExpr*)takeCall->callee;
+    int baseArgs = streq0(takeMember->name, "TakeTo") ? 1 : 0;
     int i;
-    if (tc->call->kind == EK_CallExpr && ((FcCallExpr*)tc->call)->callee->kind == EK_MemberExpr) {
-        FcCallExpr* takeCall = (FcCallExpr*)tc->call;
-        FcMemberExpr* takeMember = (FcMemberExpr*)takeCall->callee;
-        if (streq0(takeMember->name, "TakeLocal") || streq0(takeMember->name, "TakeUpwards") || streq0(takeMember->name, "TakeGlobal") || streq0(takeMember->name, "TakeTo")) {
-            int baseArgs = streq0(takeMember->name, "TakeTo") ? 1 : 0;
-            if (takeCall->args->count != baseArgs && takeCall->args->count != baseArgs + 1)
-                RERR(tc->h.line, "'try %s(...)' expects %s", takeMember->name, baseArgs == 1 ? "the target object and optionally a Takes mode" : "optionally a Takes mode");
-            ResolveExpr(r, takeMember->target);
-            for (i = 0; i < takeCall->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)takeCall->args->items[i]);
-            ref = fcRef(R_, RR_TryTake); ref->name = takeMember->name;
-            fcDictPut(&r->refs, tc, ref);
-            return;
-        }
-    }
-    if (tc->call->kind != EK_CallExpr || ((FcCallExpr*)tc->call)->callee->kind != EK_IdentifierExpr)
-        RERR(tc->h.line, "'try' before a call expects a direct call of a registered function (no method call except obj.TakeLocal/TakeUpwards/TakeGlobal/TakeTo, no lambda call)");
-    innerCall = (FcCallExpr*)tc->call;
-    calleeIdent = (FcIdentifierExpr*)innerCall->callee;
-    if (!fcDictHas(r->tryableNativeNames, calleeIdent->name)) {
-        if (fcDictHas(r->nativeNames, calleeIdent->name) || fcDictHas(&r->externs, calleeIdent->name))
-            RERR(tc->h.line, "'%s' is not a function registered as 'tryable' - only APIs that can be called with 'try' may be called like this, ordinary native/extern functions may not.", calleeIdent->name);
-        RERR(tc->h.line, "'%s' is not a known native function registered as 'tryable'.", calleeIdent->name);
-    }
-    for (i = 0; i < innerCall->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)innerCall->args->items[i]);
-    ref = fcRef(R_, RR_TryableNative); ref->name = calleeIdent->name;
-    fcDictPut(&r->refs, tc, ref);
+    if (takeCall->args->count != baseArgs && takeCall->args->count != baseArgs + 1)
+        RERR(tc->h.line, "'try %s(...)' expects %s", takeMember->name, baseArgs == 1 ? "the target object and optionally a Takes mode" : "optionally a Takes mode");
+    ResolveExpr(r, takeMember->target);
+    for (i = 0; i < takeCall->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)takeCall->args->items[i]);
 }
 
 static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName);

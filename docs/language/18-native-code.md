@@ -149,16 +149,6 @@ print(d.Name())                            // my driver
 - Not yet: named arguments in calls of a native program on objects of a plugin;
   in a native program `Reflect.Get`/`Set` of a plugin's own fields unless the plugin imports `reflection` itself.
 
-### Functions that can fail: `try Name(...)`
-
-Some functions of the host or of packages are registered as *tryable*: they can only be called with `try` and return `undefined` instead of
-throwing when they fail or time out:
-
-```
-var value = try ReadSensor(500ms)
-if (value == undefined) { print("timeout") }
-```
-
 ## C in the program: `inline c`
 
 A function can have a body in C. The body goes to the C compiler unchanged - also `#if`/`#define` of C and assembler in the dialect of the compiler:
