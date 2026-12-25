@@ -1,0 +1,67 @@
+class B {
+    public string I(ref int x) { x = x + 1; return "int" }
+    public string I(string x) { return "string " + x }
+    public static string J(ref int x) { x = x + 1; return "int" }
+    public static string J(string x) { return "string " + x }
+    public static string H(ref int x, int k) { x = x + k; return "ints" }
+    public static string H(ref string x, string k) { x = "new " + k; return "strings" }
+    public static string F(ref int x) { return "ref int" }
+    public static string F(ref string x) { return "ref string" }
+    public static string F(ref int x[]) { return "ref int[]" }
+    public static string F(ref Animal x) { return "ref Animal" }
+    public static string G(ref any x) { return "ref any" }
+    public static string G(ref int x) { return "ref int" }
+    public static string A(ref Animal x) { return "ref Animal" }
+    public static string A(Dog x) { return "Dog" }
+    public static string V(ref int x) { return "ref int" }
+    public static string V(int x) { return "int" }
+    public static string W(ref int x) { return "ref int" }
+    public static string W(float x) { return "float" }
+    public static string N<T>(ref T x) { return "ref T" }
+    public static string N(ref int x) { return "ref int" }
+}
+class Animal { public int legs = 4 }
+class Dog : Animal { }
+class C {
+    public string s
+    construct(ref int x) { x = x + 1; s = "ref int" }
+    construct(string x) { s = "string" }
+}
+class D2 : C { construct(string t) : base(t) { } }
+class D3 : C { construct(int n) : base(n) { } }
+class Pass {
+    public static string Go(ref string s, any k) { return B.H(s, k) }
+    public static string Any(any k) {
+        string s = "a"
+        int i = 1
+        string r = ""
+        try { r = r + B.H(s, k) } catch (Exception e) { r = r + e.Message }
+        r = r + " | "
+        try { r = r + B.H(i, k) } catch (Exception e) { r = r + e.Message }
+        return r + " | " + s + " " + i
+    }
+}
+class Holder { public int n = 1; public string t = "t"; public any a = "x" }
+int i = 1
+string s = "s"
+any o = new B()
+var b = new B()
+print(b.I(i)); print(b.I(s)); print(b.I("lit")); print(B.J(i)); print(B.J(s)); print(o.I(i)); print(o.I(s)); print(i)
+print(Pass.Any("k")); print(Pass.Any(1)); print(Pass.Any(true))
+print(Pass.Go(s, "z")); print(s)
+int arr[] = [1, 2]
+var h = new Holder()
+print(B.F(i)); print(B.F(s)); print(B.F(arr)); print(B.F(arr[0])); print(B.F(h.n)); print(B.F(h.t))
+Animal an = new Dog()
+Dog dog = new Dog()
+print(B.F(an))
+any av = 5
+any sv = "txt"
+print(B.F(av)); print(B.F(sv)); print(B.F(h.a)); print(B.G(av)); print(B.G(i))
+av = 1.5
+try { print(B.F(av)) } catch (Exception e) { print(e.Message) }
+print(B.A(an)); print(B.A(dog)); print(B.V(i)); print(B.V(3)); print(B.W(i)); print(B.W(2)); print(B.N(i)); print(B.N(s))
+print(new C(i).s); print(new C(s).s); print(new C("q").s); print(i); print(new D2("x").s); print(new D3(3).s)
+int u
+try { print(o.I(u)) } catch (Exception e) { print(e.Message) }
+//# name: ref: the declared type of the variable chooses the overload

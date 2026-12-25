@@ -1,0 +1,41 @@
+int
+string s
+string lit
+int
+string s
+int
+string s
+4
+strings | Parameter 'k' is an int, not String. | new k 1
+strings | ints | new 1 2
+strings | Parameter 'k' is an int, not Bool. | new True 1
+strings
+new z
+ref int
+ref string
+ref int[]
+ref int
+ref int
+ref string
+ref Animal
+ref int
+ref string
+ref string
+ref int
+ref int
+Parameter 'x' is an int, not Float.
+Dog
+Dog
+int
+int
+ref int
+float
+ref int
+ref T
+ref int
+string
+string
+5
+string
+ref int
+Type Undefined is not numeric.

@@ -1,0 +1,17 @@
+class B {
+    public string F(ref int x) { return "a" }
+    public string F(ref int x) { return "b" }
+    public string G(ref any x) { return "a" }
+    public string G(any x) { return "b" }
+    public string H(ref int[8] x) { return "a" }
+    public string H(ref int x) { return "b" }
+    public string K(ref int x) { return "a" }
+    public string K(ref string x) { return "b" }
+    public string L(ref int:mm x) { return "mm" }
+    public string L(ref int x) { return "plain" }
+    public string M(ref int x) { return "int" }
+    public string M(string x) { return "string" }
+}
+class A2 { public string F(ref int x) { return "a" } }
+class A3 : A2 { public override string F(int x) { return "a" } }
+//# name: ref overloads that stay E4000

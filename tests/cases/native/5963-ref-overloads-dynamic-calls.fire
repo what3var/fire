@@ -1,0 +1,66 @@
+class Base {
+    public string Put(ref int x) { x = 7; return "Base ref int" }
+    public string Put(string x) { return "Base string" }
+    public string Two(ref string x, string y) { x = "new"; return "strings" }
+    public string Two(ref int x, int y) { x = y; return "ints" }
+}
+class Sub : Base {
+    public override string Put(ref int x) { x = 8; return "Sub ref int" }
+    public string Put(ref string x) { x = "sub"; return "Sub ref string" }
+}
+class Mk {
+    public string s
+    construct(ref int x, int k) { x = k; s = "ints" }
+    construct(ref string x, string k) { x = k; s = "strings" }
+}
+class Mk2 : Mk {
+    construct(ref string t, any k) : base(t, k) { }
+}
+actor Act {
+    public string Put(ref int x, any k) { x = 5; return "actor int" }
+    public string Put(ref string x, any k) { x = "five"; return "actor string" }
+}
+interface IPut { string Put(ref int x); string Put(string x) }
+class Impl : IPut {
+    public string Put(ref int x) { x = 9; return "impl ref int" }
+    public string Put(string x) { return "impl string" }
+}
+class Try {
+    public static string New(any k) {
+        int i = 1
+        string t = "t"
+        string r = ""
+        try { r = new Mk(i, k).s } catch (Exception e) { r = e.Message }
+        try { r = r + " | " + new Mk(t, k).s } catch (Exception e) { r = r + " | " + e.Message }
+        try { r = r + " | " + new Mk2(t, k).s } catch (Exception e) { r = r + " | " + e.Message }
+        return r + " | " + i + " " + t
+    }
+    public static Dyn(any o, any k) {
+        int i = 1
+        string t = "t"
+        float f = 1.5
+        try { print(o.Two(i, k)) } catch (Exception e) { print(e.Message) }
+        try { print(o.Two(t, k)) } catch (Exception e) { print(e.Message) }
+        try { print(o.Two(f, k)) } catch (Exception e) { print(e.Message) }
+        try { print(o.Two(k, k)) } catch (Exception e) { print(e.Message) }
+        print("" + i + " " + t + " " + f + " " + k)
+    }
+}
+int i = 1
+string s = "s"
+Base b = new Sub()
+print(b.Put(i)); print(b.Put(s)); print(i); print(s)
+Sub u = new Sub()
+print(u.Put(s)); print(s); print(u.Put(i)); print(i)
+IPut ip = new Impl()
+print(ip.Put(i)); print(i); print(ip.Put(s))
+print(Try.New(4)); print(Try.New("four"))
+Try.Dyn(b, 3); Try.Dyn(b, "z")
+string lambda<ref int> r1 = b.Put
+string lambda<string> r2 = b.Put
+string lambda<ref string> r3 = u.Put
+print(r1(i)); print(i); print(r2(s)); print(r3(s)); print(s)
+Act a = new Act()
+print(await a.Put(i, 1)); print(await a.Put(s, 1)); print(i); print(s)
+any d = a
+//# name: ref overloads through any, base classes, interfaces, constructors, method references, actors
