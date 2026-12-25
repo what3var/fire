@@ -122,11 +122,23 @@ What is planned, and what has been decided. Several pages are written in German.
 
 ## About these pages
 
-Every code block on the pages of the language and the libraries is a complete program that you can copy into a new file in spark and run with `F5`, or run with
-`forge run file.fire`. `// 42` after a statement shows what it prints. Words in `this style` are code. The pictures are made from the examples of the pages
+A code block on the pages of the language and the libraries is a program that you can copy into a new file in spark and run with `F5`, or run with
+`forge run file.fire`; some go on from the blocks before them on the page, a few are only a piece or show what the compiler refuses. `// 42` after a statement shows what it prints. Words in `this style` are code. The pictures are made from the examples of the pages
 themselves ([how](images/README.md)). The pages are plain Markdown: spark shows them in the preview, and GitHub shows them as they are.
 
 **The links are checked.** Every relative link of these pages (and of `README.MD`) goes to a file that is there and, when it names a heading, to a heading that is there:
 `python3 tools/docs/linkcheck.py` prints each broken link as `file:line: missing file|anchor target` and the count (`146 files, 0 broken`; the exit code is 1 when one is broken;
 `--root <folder>` and paths narrow it). The conformance case `tests/ide/docs-links` (`forge conformance ide --filter docs-links`) runs it, so a renamed page or heading that a link
 still names fails the test suite. The anchor of a heading is the GitHub one - lower case, punctuation removed, spaces to `-`, the second heading of the same text gets `-1`. The preview of spark makes the same anchors (without the `-1`) and scrolls to them for a link inside a page (`[..](#anchor)`); a link to another page (`page.md#anchor`) opens that page at its top. A heading is not renamed without looking for its links (`grep -rn "#the-anchor" docs`).
+
+**The examples are compiled.** `python3 tools/docs/examples.py --forge <forge-c>` gives every `fire` block of these pages (not of `docs/spec`, the roadmaps and the decisions) to `forge diagnostics`,
+alone or after the blocks before it, with the packages of the repository. An error or a warning is printed as `file:line: message`, at the end stands the count (`495 examples, 0 wrong`; the exit code
+is 1 when one is wrong). `--store <folder>` keeps the installed packages for the next run, `--list` prints every block, paths narrow it. The conformance case `tests/ide/docs-examples` runs it. A block that is
+no program says so behind the word `fire`, where a reader does not see it:
+
+| The first line of the block | What it is |
+| --- | --- |
+| ```` ```fire ```` | a program: no error, no warning |
+| ```` ```fire fragment ```` | a piece of a program: names, files or libraries from elsewhere may be missing, everything else is checked (a fragment that is a program after all is reported) |
+| ```` ```fire outline ```` | signatures, or a sketch with `...`: not compiled |
+| ```` ```fire error E4027 TC012 ```` | it shows what the compiler says: exactly these errors and warnings must occur |

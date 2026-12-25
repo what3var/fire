@@ -89,6 +89,7 @@ class BlockTests {
         s.Check(" ```\n aaa\naaa\n```\n", "<pre><code>aaa\naaa\n</code></pre>\n")
         s.Check("  ```\naaa\n  aaa\naaa\n  ```\n", "<pre><code>aaa\naaa\naaa\n</code></pre>\n")
         s.Check("```ruby\ndef foo(x)\n  return 3\nend\n```\n", "<pre><code class=\"language-ruby\">def foo(x)\n  return 3\nend\n</code></pre>\n")
+        s.Check("```fire error E4027 TC012\nint n\n```\n", "<pre><code class=\"language-fire\">int n\n</code></pre>\n")   // the markers of the documentation: the language is the first word
         s.Check("``` aa ```\nfoo\n", "<p><code>aa</code>\nfoo</p>\n")
         s.Check("foo\n```\nbar\n```\nbaz\n", "<p>foo</p>\n<pre><code>bar\n</code></pre>\n<p>baz</p>\n")
         s.Check("```\nfoo\n  ```  \n", "<pre><code>foo\n</code></pre>\n")
