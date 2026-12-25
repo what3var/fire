@@ -17,22 +17,27 @@ class JsonReader {
     public static JsonNode Parse(string text) { return JsonNode.Parse(text, new JsonReadOptions(true)) }
 }
 
-/// <summary>Writes JSON like System.Text.Json with WriteIndented, and reads typed values the way it does.</summary>
+/// <summary>Writes indented JSON, and reads values of a type.</summary>
 class Json2 {
     public static string Quote(string s, bool relaxed) { return JsonTextWriter.Quote(s, relaxed ? JsonEscaping.Relaxed : JsonEscaping.Default) }
 
     public static string Write(JsonNode node, bool relaxed) { return node.ToJson(new JsonWriteOptions(true, relaxed ? JsonEscaping.Relaxed : JsonEscaping.Default)) }
 
-    // ---- reading typed values (System.Text.Json: a value of the wrong kind is an error; null is null) ----
+    // ---- reading values of a type (a value of another kind is an error; null is undefined) ----
 
-    static string Kind(JsonNode n) {
-        string names[] = ["Null", "True", "Number", "String", "StartArray", "StartObject", "Raw"]
-        if (n.Kind == JsonKind.Bool && !n.Flag) { return "False" }
-        return names[n.Kind!int]
+    // what the value is, for a message
+    static string Found(JsonNode n) {
+        if (n.Kind == JsonKind.Null) { return "null" }
+        if (n.Kind == JsonKind.Bool) { return n.Flag ? "true" : "false" }
+        if (n.Kind == JsonKind.Number) { return "the number " + n.Text }
+        if (n.Kind == JsonKind.String) { return "a string" }
+        return n.Kind == JsonKind.Array ? "a list" : "an object"
     }
 
-    public static JsonException Mismatch(JsonNode n, string type, string path) {
-        return new JsonException("The JSON value could not be converted to " + type + ". Path: " + path + ".")
+    /// <summary>"'imports[0].name' must be a string, not the number 5." - `expected`: what belongs there; `path`: where it stands ("$": the whole file).</summary>
+    public static JsonException Mismatch(JsonNode n, string expected, string path) {
+        string where = path == "$" ? "The file" : "'" + (path.StartsWith("$.") ? path.Substring(2) : path) + "'"
+        return new JsonException(where + " must be " + expected + ", not " + Json2.Found(n) + ".")
     }
 
     /// <summary>A string member: undefined when it is missing (then `fallback`) or null.</summary>
@@ -41,7 +46,7 @@ class Json2 {
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
         if (v.Kind == JsonKind.Null) { return undefined }
-        if (v.Kind != JsonKind.String) { throw Json2.Mismatch(v, "System.String", path + "." + key) }
+        if (v.Kind != JsonKind.String) { throw Json2.Mismatch(v, "a string", path + "." + key) }
         return v.Text
     }
 
@@ -51,9 +56,9 @@ class Json2 {
         if (v == undefined) { return fallback }
         if (v.Kind == JsonKind.Null) {
             if (fallback == undefined) { return undefined }
-            throw Json2.Mismatch(v, "System.Boolean", path + "." + key)
+            throw Json2.Mismatch(v, "true or false", path + "." + key)
         }
-        if (v.Kind != JsonKind.Bool) { throw Json2.Mismatch(v, "System.Boolean", path + "." + key) }
+        if (v.Kind != JsonKind.Bool) { throw Json2.Mismatch(v, "true or false", path + "." + key) }
         return v.Flag
     }
 
@@ -62,9 +67,9 @@ class Json2 {
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
         if (v.Kind == JsonKind.Null && fallback == undefined) { return undefined }
-        if (!v.IsWholeNumber()) { throw Json2.Mismatch(v, "System.Int32", path + "." + key) }
+        if (!v.IsWholeNumber()) { throw Json2.Mismatch(v, "a whole number", path + "." + key) }
         any parsed = v.Text.TryToInt()
-        if (parsed == undefined) { throw Json2.Mismatch(v, "System.Int32", path + "." + key) }
+        if (parsed == undefined) { throw Json2.Mismatch(v, "a whole number", path + "." + key) }
         return parsed
     }
 
@@ -73,12 +78,12 @@ class Json2 {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined || v.Kind == JsonKind.Null) { return undefined }
-        if (v.Kind != JsonKind.Array) { throw Json2.Mismatch(v, "System.Collections.Generic.List`1[System.String]", path + "." + key) }
+        if (v.Kind != JsonKind.Array) { throw Json2.Mismatch(v, "a list of strings", path + "." + key) }
         var list = new List<string>()
         for (int i = 0; i < v.Items.Count; i++) {
             var item = v.Items[i]
             if (item.Kind == JsonKind.Null) { list.Add(undefined) }
-            else if (item.Kind != JsonKind.String) { throw Json2.Mismatch(item, "System.String", path + "." + key + "[" + i + "]") }
+            else if (item.Kind != JsonKind.String) { throw Json2.Mismatch(item, "a string", path + "." + key + "[" + i + "]") }
             else { list.Add(item.Text) }
         }
         return list
@@ -88,12 +93,12 @@ class Json2 {
     public static Dictionary<string, string> StrMap(JsonNode obj, string key, string path) {
         var v = obj.Get(key)
         if (v == undefined || v.Kind == JsonKind.Null) { return undefined }
-        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "System.Collections.Generic.Dictionary`2[System.String,System.String]", path + "." + key) }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object whose members are strings", path + "." + key) }
         var map = new Dictionary<string, string>()
         for (int i = 0; i < v.Items.Count; i++) {
             var item = v.Items[i]
             if (item.Kind == JsonKind.Null) { map[v.Keys[i]] = undefined }
-            else if (item.Kind != JsonKind.String) { throw Json2.Mismatch(item, "System.String", path + "." + key + "." + v.Keys[i]) }
+            else if (item.Kind != JsonKind.String) { throw Json2.Mismatch(item, "a string", path + "." + key + "." + v.Keys[i]) }
             else { map[v.Keys[i]] = item.Text }
         }
         return map
