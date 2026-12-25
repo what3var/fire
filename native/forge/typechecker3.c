@@ -1160,7 +1160,7 @@ static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line
     if (operand->kind != STK_Class || target->kind != STK_Class) return;
     if (CastPossible(t, operand->cls, target->cls)) {
         /* (the classes may meet, the type arguments not: `IGA<int>` to `IGA<string>` - an invariant type argument is the same type in every object, an `out` or
-         * `in` one of a value type too; classes without a relation never meet - TYPING 3, S9 of the inventory) */
+         * `in` one of a value type too; classes without a relation never meet - TYPING 3) */
         const FcST* low = NULL;
         const FcST* high = NULL;
         const FcST* view;
@@ -1873,7 +1873,7 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
     }
     if (lambda->paramCount >= 0 || lambda->params != NULL) fcDictPut(t->rr->lambdaCallRefs, c, FC_IVAL((int)lambda->refs + 1)); else fcDictRemove(t->rr->lambdaCallRefs, c);
     /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
-     * the lambda type's result, `out` - TYPING phase 4, R4) */
+     * the lambda type's result, `out` - TYPING phase 4) */
     if (t->treeTypes == NULL && lambda->ret) {
         const FcST* r = lambda->ret;
         const char* base = r->kind == STK_Int ? "int" : r->kind == STK_Float ? "float" : r->kind == STK_Bool ? "bool" : r->kind == STK_Char ? "char"

@@ -820,7 +820,7 @@ class T {
 }
 ```
 
-- The **value** is copied, not the variable: later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
+- The **value** is copied, not the variable and not a scope: a lambda that outlives its place depends on nothing that is destroyed there. Later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
   no loop-variable trap: `for (...) { fs.Add(() => i) }` captures the current value on each iteration).
 - A declaration of its own with the same name (`var limit = 100`) hides a capture. (The rule that an assignment to a capture is an error was removed:
   see [Lambdas - captured values](../language/12-lambdas.md#captured-values) for `taking`, `handover` and the warning `TC023`.)
@@ -3757,8 +3757,8 @@ suggests them, and the types of the results (`Trim()` → string, `Split()` → 
 
 ### 8.13 Reflection (`#import "reflection"`)
 
-Claspublic ses and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
-(`fire.Standard.ReflectionPrelude`; the natives in the VM in C: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
+Classes and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
+(`packages/reflection`; the natives of the VM: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
 when it needs it.
 
 ```
@@ -3800,6 +3800,9 @@ class Watch {
 Watch.Show(c => c.radius, myCircle)
 ```
 
+A selector is an ordinary lambda instead of a name as text (`"radius"`), so that the compiler checks the name and the editor finds and renames it. The kind stands at the parameter;
+the conversion into the `Selector` happens on entry into the function.
+
 Five kinds, depending on what the lambda may select:
 
 | Type | allowed |
@@ -3834,11 +3837,11 @@ silence cfg.volume       // all probes of this member
 silence cfg.*            // all probes of the object (likewise: silence cfg)
 ```
 
-- **Target:** `probe a.b.c ...` evaluates `a.b` **once**; the probe is attached to **this object**, not to the slot (if `a.b` is replaced later, it stays on the old object). The member must exist (field, property or method),
+- **Target:** `probe a.b.c ...` evaluates `a.b` **once**; the probe is attached to **this object**, not to the variable or the slot (if `a.b` is replaced later, it stays on the old object). The member must exist (field, property or method),
   otherwise it is an error when registering. `probe ...` is an expression and returns the handle (`int`), as a statement it is discarded. `silence x` with an object removes all of its probes; an already removed handle is not an error.
 - **Handler:** the block and `=> expression` receive the four names `sender` (the object), `name` (the member), `old`, `value`; a lambda with a parameter list receives, depending on the **number**, 0 nothing, 1 `(new)`, 2 `(old, new)`,
   3 `(object, old, new)`, 4 `(object, name, old, new)` (more than 4 is an error). It may capture local values (4.2.1).
-- **When:** `changing` runs **before** the write; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
+- **When:** `changing` runs **before** the write, so that it can stop it; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
   write and only if the value has really changed (comparison like `==`, objects by reference). Several probes run in the order of their registration.
 - **What is observed:** write accesses to the member (`=`, `++`, `+=`, via reflection) - for properties before/after the call of the setter (old value = result of the getter, if there is one); if the setter itself writes fields, their
   probes fire as well. **Not** observed: changes *inside* an object (`obj.list.Add(...)`, array elements) and write accesses from `sync` write-backs.
@@ -3848,7 +3851,7 @@ silence cfg.*            // all probes of the object (likewise: silence cfg)
   error (`ArgumentException`: there is no write to stop); a probe on a member that does not exist is a `MissingMemberException`.
 - **Flow:** synchronously on the thread of the writer (for objects of the globals inside the section). If a handler writes the same member of the same object, nothing fires again for it. An exception in the handler runs to
   the writer: with `changing` the value stays unchanged, with `changed` it has already been written. Probes live with the object (its end removes them).
-- **Cost:** only objects with a probe take the slow write path; all others keep the fast paths unchanged.
+- **Cost:** only objects with a probe take the slow write path (their mark switches the fast paths of the fields off); all others keep the fast paths unchanged.
 - **Keywords:** `probe`, `silence`, `changed`, `changing` are context-dependent (`probe`/`silence` only if an identifier or `this` follows directly) - they remain usable as variable names.
 - **With reflection** (`#import "reflection"`, 8.13): `Reflect.Probe(obj, "name", "changed"|"changing", handler)`, `Reflect.ProbeAll`, `Reflect.Silence(obj, "name")`, `Reflect.SilenceAll(obj)`, `Reflect.SilenceHandle(h)`, `Member.Probe(obj, kind, handler)`
   and `Selector.Probe(obj, kind, handler)`/`Selector.Silence(obj)` - e.g. `Watch(c => c.volume, cfg)` with `lambda member<Cfg> sel` and `sel.Probe(cfg, "changed", ...)`.

@@ -526,7 +526,7 @@ static void rdUnits(VmReader* r) {
             u->scale = rdF64(r);
             u->display = rdStr(r);
             u->offset = rdF64(r);
-            {   /* the conversion functions (the static To/From of a hidden class): their index in the VM's trampolines (vm_core.c, VM_SPIKE point 1) */
+            {   /* the conversion functions (the static To/From of a hidden class): their index in the VM's trampolines (vm_core.c, vmUnitConv) */
                 const char* cv = rdStr(r);
                 const char* ucv = rdStr(r);
                 const char* names[2];
