@@ -7140,10 +7140,10 @@ FIRE_FN bool fireIsEnumViewName(const char* n) {
 /* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
 /* `any` written as a type argument of a declaration (`List<any> l`): a declared type argument that is NULL is one not known there (a type parameter without
  * a type argument) and is not checked; this one is - only an object whose type argument is `any` fits (DECISIONS Nachtrag 22.12.2026 (4)). */
-FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false };
+FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, 0, NULL, 0 };
 #define FIRE_TARG_ANY (&g_targAny)
 /* A type parameter of the call inside a declared type argument, `List<List<T>> l`, where the call does not know its type argument: not checked, as in `List<T> l` (vm_run.c VM_TARG_OPEN). */
-FIRE_MAYBE_UNUSED static const TArg g_targOpen = { "any", NULL, false, 0xFE, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false };
+FIRE_MAYBE_UNUSED static const TArg g_targOpen = { "any", NULL, false, 0xFE, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, 0, NULL, 0 };
 #define FIRE_TARG_IS_OPEN(t) ((t) != NULL && (t)->kind == 0xFE)
 FIRE_FN const TArg* fireTArgOr(const TArg* t) { return t ? t : &g_targOpen; }
 FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }

@@ -203,6 +203,7 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#if defined(__GNUC__) || defined(__clang__)\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
+    fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n");
     fcBufStr(&sb, "#endif\n");
     /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with DLLs or the calls through pointers) */
     marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !g->dll && !PointerCallsOn;
@@ -743,7 +744,7 @@ static const char* LibraryHeadOf(FgGen* g, const char* prelude) {
     fcBufFmt(&head, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
     if (g->dll) fcBufStr(&head, DllHead(g));
     fcBufStr(&head, "#include \"fire_rt.h\"\n");
-    fcBufStr(&head, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n#endif\n");
+    fcBufStr(&head, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n#endif\n");
     if (g->usesJson) fcBufStr(&head, "#include \"fire_json.h\"\n");
     return fcBufDone(g->c, &head);
 }

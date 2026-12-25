@@ -45188,6 +45188,7 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#if defined(__GNUC__) || defined(__clang__)\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
+    fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n");
     fcBufStr(&sb, "#endif\n");
     /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with DLLs or the calls through pointers) */
     marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !g->dll && !PointerCallsOn;
@@ -45728,7 +45729,7 @@ static const char* LibraryHeadOf(FgGen* g, const char* prelude) {
     fcBufFmt(&head, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
     if (g->dll) fcBufStr(&head, DllHead(g));
     fcBufStr(&head, "#include \"fire_rt.h\"\n");
-    fcBufStr(&head, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n#endif\n");
+    fcBufStr(&head, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n#endif\n");
     if (g->usesJson) fcBufStr(&head, "#include \"fire_json.h\"\n");
     return fcBufDone(g->c, &head);
 }
@@ -54789,7 +54790,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     fcBufStr(&h, headText);
     if (!fcEndsWith(headText, "\n")) fcBufChar(&h, '\n');
     fcBufStr(&h, "/* a symbol of the program that other units of it use: visible in the program, not exported (also not with -rdynamic) */\n");
-    fcBufStr(&h, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wmisleading-indentation\"\n#endif\n");
+    fcBufStr(&h, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wmisleading-indentation\"\n#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n#endif\n");
     fcBufStr(&h, "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__CYGWIN__)\n#define FIRE_PS __attribute__((visibility(\"hidden\")))\n#else\n#define FIRE_PS\n#endif\n");
     /* (msvc says nothing about its optimisation: the builder defines FIRE_SPLIT_OPTIMIZE for the units of an optimising build) */
     fcBufStr(&h, "#if (defined(__OPTIMIZE__) || defined(FIRE_SPLIT_OPTIMIZE)) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
