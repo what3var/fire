@@ -16,7 +16,9 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, genau."**
 
-Stand: in Arbeit.
+**Umgesetzt:** Liest ein Fire-Thread ein Global, ein statisches Feld oder ein Objekt oder Array der Globals, während ein anderer Thread in `sync global { }` ist, wartet er bis zu dessen Ende - in der VM
+und in nativen Builds mit GIL wie bisher schon nativ ohne GIL, auch in Methoden und Lambdas, die der Thread aufruft. Die eigene Sektion liest sofort. `terminate`, Token und Zeitlimit beenden das Warten.
+Programme ohne Threads zahlen nichts. Einzelheiten: [THREADING_DESIGN](spec/THREADING_DESIGN.md) 4.5.
 
 ### Nachtrag 25.12.2026 (5): die Einheit eines abgeleiteten Typs kommt vom Wert
 

@@ -56,7 +56,9 @@ struct DbgFrame {
     uint8_t hidden;   /* called the way the VM runs it nested (a getter, a destructor, ...): no stops inside */
 };
 
+#ifndef FIRE_VM   /* (the VM: a byte of g_vmLook, fire_rt.h) */
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached: the hooks look at the position */
+#endif
 extern FIRE_RT_DATA volatile int g_dbgThrown;    /* the debugger stops at every `throw`, also one a catch takes (command `exceptions`, `thrown`) */
 extern FIRE_RT_DATA int32_t g_dbgGlobalCount;    /* the global variables declared so far */
 /* The program's standard input comes from the agent (a framed transport owns the input, docs/spec/NATIVE_DEBUG_PROTOCOL.md "Transport"): IO reads it with
@@ -111,7 +113,11 @@ FIRE_FN void fire_dbgLeave(DbgFrame* f) {
 #define FIRE_DBG_NESTED(...) do { g_dbgNest++; __VA_ARGS__; g_dbgNest--; } while (0)
 
 #if defined(FIRE_RT_IMPLEMENTATION) && !defined(__cplusplus)
+#ifdef FIRE_VM
+VmLook g_vmLook = { 0 };
+#else
 volatile int g_dbgArmed = 0;
+#endif
 volatile int g_dbgThrown = 0;
 int32_t g_dbgGlobalCount = 0;
 volatile int g_dbgStdin = 0;

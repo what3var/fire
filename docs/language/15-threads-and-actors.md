@@ -70,6 +70,8 @@ print("main: " + counter.Value)             // main: 15
 - `sync` waits until the other thread has left its `sync global { }`: that thread sees the original unchanged from the start of its block to the end.
   Inside a `sync global { }` of its own a thread does not wait for itself. `terminate`, a cancelled token and a time limit (`fire ... until 2s`) end the
   wait, and nothing is written.
+- Reading waits too: a thread that reads a global variable, a static field or an object of the globals while another thread is in its `sync global { }`
+  goes on when that block is over ([Global variables](#global-variables)).
 
 ## Taking where it is used: `taking x`, `handover x` in the block
 
@@ -184,7 +186,8 @@ Demo.Run()
 ## Global variables
 
 A thread can **read** the global variables of the main program. A **change** goes through the main program: the thread waits until the main program
-lets it in, one writer at a time. `sync global { ... }` makes several changes one atomic step:
+lets it in, one writer at a time. `sync global { ... }` makes several changes one atomic step. A thread that reads a global variable meanwhile waits until
+the block is over, so it sees all of the changes or none:
 
 ```fire
 #import "time"

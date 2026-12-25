@@ -55137,6 +55137,8 @@ static void xForgetArray(FgSC* x, const char* v) {
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
+/* (after FIRE_DOM_LOAD: with the GIL the read waits for a section of another thread, and terminate or the token of the thread ends that) */
+static void xCheckRead(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_DOM_ENDED) FIRE_UW(%s);", ExitLabel(g, f, st, locals)); }
 static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
@@ -55794,7 +55796,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 d++; return Next();
             }
             /* (a function, a method or a lambda too: a thread may call it - the main program pays one test of a byte) */
-            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
+            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') { E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); xCheckRead(x); } else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
         case OP_StoreGlobal:
@@ -55992,7 +55994,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             if ((constant = ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1]))) != NULL) { xPushConstant(x, constant); d++; return Next(); }
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
-            if (g->usesThreads) E("FIRE_DOM_LOAD(%s, %s);", S(d), sfVar); else E("%s = %s;", S(d), sfVar);
+            if (g->usesThreads) { E("FIRE_DOM_LOAD(%s, %s);", S(d), sfVar); xCheckRead(x); } else E("%s = %s;", S(d), sfVar);
             SetR(d, VarRef(g, sfVar));
             d++; return Next();
         }
@@ -99647,6 +99649,7 @@ typedef struct CfCase {
     const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
     char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TEST_PROGRAM_LEVEL=max); env[0] NULL: none */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
+    bool vmOnly;             /* `//# engine: vm`: a case of the VM only (what holds with the GIL) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
 } CfCase;
@@ -99973,6 +99976,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
         else if (strncmp(line, "//# sandbox: ", 13) == 0) k->sandbox = cfDup(line + 13);
         else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
+        else if (strcmp(line, "//# engine: vm") == 0) k->vmOnly = true;
         else if (strncmp(line, "//# env: ", 9) == 0 && strchr(line + 9, '=') != NULL) { k->env[0] = cfDup(line + 9); k->env[1] = NULL; }
         else if (strncmp(line, "//# build: ", 11) == 0) {
             char* p = line + 11;
@@ -101495,7 +101499,7 @@ static const char* const cfUsage =
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there, `//# env: NAME=VALUE` sets a variable for its compiler, `//# sandbox: <spec>` runs it in the VM\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there (`vm`: only in the VM), `//# env: NAME=VALUE` sets a variable for its compiler, `//# sandbox: <spec>` runs it in the VM\n"
     "under that policy (fire --sandbox=<spec>).\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"
@@ -101761,7 +101765,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             /* (ThreadSanitizer: the cases of threads - "Threads:", "[NoCopy] Threads:" - only) */
             if (R.sanitize && streq0(R.sanitize, "thread") && !(strncmp(k->title, "Threads:", 8) == 0 || strncmp(k->title, "[NoCopy] Threads:", 17) == 0)) continue;
             if (vm && !k->nativeOnly) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
-            if (native && streq0(group, "native") && !k->sandbox) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
+            if (native && streq0(group, "native") && !k->sandbox && !k->vmOnly) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
             if (k->cgen && !R.sanitize && !R.werror && !wine) fcListAdd(c, jobs, cfNewJob(k, CF_CGEN));
         }
         for (f = 0; f < n; f++) free(files[f]);

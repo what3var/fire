@@ -2104,7 +2104,11 @@ static void vmRun(Vm* vm, int32_t base) {
     RELOAD();
     for (;;) {
         uint32_t op;
-        if (FIRE_UNLIKELY(g_dbgArmed)) { SYNC(); vmDbgStep(vm); RELOAD(); }   /* (the debugger, vm_debug.c) */
+        if (FIRE_UNLIKELY(g_vmLook.any)) {
+            if (g_dbgArmed) { SYNC(); vmDbgStep(vm); RELOAD(); }   /* (the debugger, vm_debug.c) */
+            /* (another thread is inside a section of the globals: a fire thread that reads them waits until it is over - vm_threads.c) */
+            if (!g_curSection && vmSectReads(vm, ip, sp)) { SYNC(); sectReadWait(); CHECK(); }
+        }
         op = *ip++;
         switch (op) {
         case OP_LoadConst: PUSH(fr->chunk->k[U16(ip)]); ip += 2; break;
