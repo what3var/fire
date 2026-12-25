@@ -6,7 +6,8 @@
 // A method that returns a list gives it to its caller (the way `OpenFileDialog.ShowMultiple` does with the copy of `FileNames`). Each choice also left a list of the dialog behind
 // (`this.FileNames = new List<string>()` with `=` never destroys the one before).
 // 50 rounds to warm up, then 300 dialogs that are built, choose files, are copied from and destroyed: the resident memory may not grow by 64 KB or more in each
-// third of them (a leak grows in each; the system backs the heap with a page of 2 MB at some moment, which is a step that comes once).
+// third of them (a leak grows in each; the picture of a dialog, 920 x 580 x 4 bytes = 2 MB, stays with the heap or goes back to the system when it is
+// freed: a step up or down by its size, not a growth).
 class Frames {
     public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
 }
