@@ -1,7 +1,7 @@
-/* native/forge/project/publisher.c - Publish (Phase D 3, commit de45e7e4): src/fire.Compiler/ProjectPublisher.cs (Publish, PublishOne, Companions, the stamps
- * of what was built - StampKey, IsUpToDate, WriteStamp -, CleanProblem, EmptyFolder; PublishResult.Summary) and CommandLine.Publish. The engines `native`
- * and `vm` (a program that carries the VM in C, build/cvm.c) and the packages of libraries. The key of a stamp hashes
- * forge-c itself where C# hashes its two assemblies: a program published by one forge is built again by the other. */
+/* native/forge/project/publisher.c - `publish`: every project of a solution that has publish settings (or the named one) built and put into its folder with its
+ * content and companions, the stamps of what was built (a program whose stamp fits is up to date and not built again), the checks before a folder is
+ * emptied, the summary. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
+ * forge itself: another forge builds the program again. */
 
 typedef struct PjPublishOptions { const char* toolchain; bool includeDisabled; int quick; bool rebuild; } PjPublishOptions;
 typedef struct PjPublishResult {
@@ -10,7 +10,7 @@ typedef struct PjPublishResult {
 } PjPublishResult;
 
 static const char* pjPublishSummary;   /* the summary of the last pjPublish */
-/* PublishOptions.TextOf: the overlays of the command line (`--overlay`) put into each plan after it is made (tools/commands.c); NULL: the files */
+/* tcTextOf: the overlays of the command line (`--overlay`) put into each plan after it is made (tools/commands.c); NULL: the files */
 static void (*pjPublishPlanHook)(FcCtx* c, const void* state, PjPlan* plan);
 static const void* pjPublishHookState;
 static const char* nsDescribe(FcCtx* c);   /* (project/standard.c: CompileErrors.Describe) */
@@ -475,7 +475,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     r->folders = folders; r->filesCopied = copied; r->diagnostics = diagnostics;
     return r;
 }
-/* ProjectPublisher.Publish; `projects` NULL: the members that have publishing on */
+/* pjPublish; `projects` NULL: the members that have publishing on */
 static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, const PjPublishOptions* options, const char* prelude, const char* storeRoot, bool* ok) {
     FcList* order = pjBuildOrder(w);
     FcList* asked = fcListNew(c);
@@ -519,7 +519,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         if (!one->ok) fcListAdd(c, failed, project);
         fcListAdd(c, results, one);
     }
-    /* PublishResult.Summary */
+    /* the summary */
     *ok = true;
     for (i = 0; i < results->count; i++) {
         PjPublishResult* r = (PjPublishResult*)results->items[i];
@@ -540,7 +540,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     if (skipped > 0) fcBufFmt(&summary, ", %d skipped", skipped);
     if (options->quick >= 0 && anyNative) fcBufFmt(&summary, " - %s, not for release", nbQuickLabel(c, options->quick, NULL));
     fcBufChar(&summary, '.');
-    pjPublishSummary = fcBufDone(c, &summary);   /* (PublishResult.Summary: the end of the report, tools/report.c) */
+    pjPublishSummary = fcBufDone(c, &summary);   /* (the end of the report, tools/report.c) */
     pjLog(fcFmt(c, "========== Publish: %s ==========", pjPublishSummary));
     return results;
 }

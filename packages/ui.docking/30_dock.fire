@@ -944,10 +944,12 @@ namespace UI.Docking {
         public UI.Element Content
         [NoMarkup]
         public UI.Docking.ToolStripPanel TopStrips
-        UI.Docking.ToolStripPanel bottomStrips
+        [NoMarkup]
+        public UI.Docking.ToolStripPanel BottomStrips
         [NoMarkup]
         public UI.Docking.ToolStripPanel LeftStrips
-        UI.Docking.ToolStripPanel rightStrips
+        [NoMarkup]
+        public UI.Docking.ToolStripPanel RightStrips
         [NoMarkup]
         public UI.Docking.StatusBar StatusBar
         [NoMarkup]
@@ -1085,21 +1087,21 @@ namespace UI.Docking {
             this.Retired = new List<UI.Docking.FloatHost>()
             this.sideRects = new int[16]
             this.TopStrips = new UI.Docking.ToolStripPanel(UI.Dock.Top)
-            this.bottomStrips = new UI.Docking.ToolStripPanel(UI.Dock.Bottom)
+            this.BottomStrips = new UI.Docking.ToolStripPanel(UI.Dock.Bottom)
             this.LeftStrips = new UI.Docking.ToolStripPanel(UI.Dock.Left)
-            this.rightStrips = new UI.Docking.ToolStripPanel(UI.Dock.Right)
+            this.RightStrips = new UI.Docking.ToolStripPanel(UI.Dock.Right)
             this.TopStrips.Manager = this
-            this.bottomStrips.Manager = this
+            this.BottomStrips.Manager = this
             this.LeftStrips.Manager = this
-            this.rightStrips.Manager = this
+            this.RightStrips.Manager = this
             this.TopStrips.Parent = this
             this.TopStrips.ParentChanged()
-            this.bottomStrips.Parent = this
-            this.bottomStrips.ParentChanged()
+            this.BottomStrips.Parent = this
+            this.BottomStrips.ParentChanged()
             this.LeftStrips.Parent = this
             this.LeftStrips.ParentChanged()
-            this.rightStrips.Parent = this
-            this.rightStrips.ParentChanged()
+            this.RightStrips.Parent = this
+            this.RightStrips.ParentChanged()
         }
 
         public override string StyleKey() { return "DockManager" }
@@ -1110,9 +1112,9 @@ namespace UI.Docking {
             if (this.Content != undefined) { list.Add(this.Content) }
             if (this.StatusBar != undefined) { list.Add(this.StatusBar) }
             list.Add(this.TopStrips)
-            list.Add(this.bottomStrips)
+            list.Add(this.BottomStrips)
             list.Add(this.LeftStrips)
-            list.Add(this.rightStrips)
+            list.Add(this.RightStrips)
             this.AddPanes(list, this.LeftPanes)
             this.AddPanes(list, this.topPanes)
             this.AddPanes(list, this.RightPanes)
@@ -1189,9 +1191,9 @@ namespace UI.Docking {
 
         UI.Docking.ToolStripPanel PanelOf(UI.Dock side) {
             if (side == UI.Dock.Top) { return this.TopStrips }
-            if (side == UI.Dock.Bottom) { return this.bottomStrips }
+            if (side == UI.Dock.Bottom) { return this.BottomStrips }
             if (side == UI.Dock.Left) { return this.LeftStrips }
-            return this.rightStrips
+            return this.RightStrips
         }
 
         // Docks the strip at an edge (row: -1 a new row; offset -1: after the strips of the row).
@@ -2208,7 +2210,7 @@ namespace UI.Docking {
             tp.Measure(root, w, -1)
             tp.Arrange(root, 0, 0, w, tp.Dh)
             var top = tp.Dh
-            var bp = this.bottomStrips
+            var bp = this.BottomStrips
             bp.Measure(root, w, -1)
             bp.Arrange(root, 0, bottom - bp.Dh, w, bp.Dh)
             bottom = bottom - bp.Dh
@@ -2216,7 +2218,7 @@ namespace UI.Docking {
             var lp = this.LeftStrips
             lp.Measure(root, -1, mid)
             lp.Arrange(root, 0, top, lp.Dw, mid)
-            var rp = this.rightStrips
+            var rp = this.RightStrips
             rp.Measure(root, -1, mid)
             rp.Arrange(root, w - rp.Dw, top, rp.Dw, mid)
             this.areaX = lp.Dw
@@ -2351,9 +2353,9 @@ namespace UI.Docking {
             }
             if (this.Content != undefined) { this.Content.Poll(root) }
             this.TopStrips.Poll(root)
-            this.bottomStrips.Poll(root)
+            this.BottomStrips.Poll(root)
             this.LeftStrips.Poll(root)
-            this.rightStrips.Poll(root)
+            this.RightStrips.Poll(root)
             if (this.StatusBar != undefined) { this.StatusBar.Poll(root) }
             foreach (side in UI.Dock.Values()) {
                 var panes = this.PanesOf(side!UI.Dock)
@@ -2385,9 +2387,9 @@ namespace UI.Docking {
             // (the background of the window: with a material behind the window - acrylic - the root has filled it translucent already)
             if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight) && !root.BackdropShown()) { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Back) }
             this.DrawChild(root, this.TopStrips)
-            this.DrawChild(root, this.bottomStrips)
+            this.DrawChild(root, this.BottomStrips)
             this.DrawChild(root, this.LeftStrips)
-            this.DrawChild(root, this.rightStrips)
+            this.DrawChild(root, this.RightStrips)
             if (this.StatusBar != undefined) { this.DrawChild(root, this.StatusBar) }
             foreach (side in UI.Dock.Values()) {
                 var panes = this.PanesOf(side!UI.Dock)
@@ -2457,8 +2459,8 @@ namespace UI.Docking {
                 for (var i = 0; i < panes.Count; i = i + 1) { panes[i].Collect(list) }
             }
             if (this.Content != undefined) { this.Content.Collect(list) }
-            this.rightStrips.Collect(list)
-            this.bottomStrips.Collect(list)
+            this.RightStrips.Collect(list)
+            this.BottomStrips.Collect(list)
             if (this.StatusBar != undefined) { this.StatusBar.Collect(list) }
             if (this.slideWindow != undefined) { this.SlidePane.Collect(list) }
             for (var i = 0; i < this.Floats.Count; i = i + 1) { this.Floats[i].Collect(list) }

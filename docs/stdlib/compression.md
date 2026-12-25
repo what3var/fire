@@ -32,7 +32,7 @@ Zip.Archive.CreateFromDirectory("folder", "folder.zip")
 
 | Member | Meaning |
 |---|---|
-| `Compression.Deflate`, `Compression.ZLib`, `Compression.GZip` | `static byte[] Compress(data, level = 6)` (`data`: bytes or a string as UTF-8), `static byte[] Decompress(bytes)`, `static string DecompressText(bytes)` |
+| `Compression.Deflate`, `Compression.ZLib`, `Compression.GZip` | `static byte[] Compress(data, level = 6)` (`data`: bytes or a string as UTF-8), `static byte[] Decompress(data)`, `static string DecompressText(data)` |
 | `Compression.DeflateStream(inner, mode, level = 6, leaveOpen = false, format = Raw)` | an `IO.Stream`: `Mode.Compress` compresses what is written into `inner`, `Mode.Decompress` decompresses what it reads from `inner`; `Flush()` (compressing) is a sync flush - a reader can decompress everything written so far; `Close()` finishes the data and closes `inner` unless `leaveOpen` |
 | `Compression.GZipStream`, `Compression.ZLibStream` | the same with the gzip / zlib framing (`inner`, `mode`, `level`, `leaveOpen`) |
 | `Compression.Format` | `Raw`, `ZLib`, `GZip` |

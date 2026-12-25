@@ -383,7 +383,7 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(text, "\"baud\": 115200"), text)
         Testing.Assert.IsFalse(Fixture.Has(text, "version"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "// the program"), text)
-        // the pages of the C# dialog: icon, references, publish, folders, notes; the tool definitions of fire.native.json
+        // the pages of the dialog: icon, references, publish, folders, notes; the tool definitions of fire.native.json
         w.ProjectProperties(w)
         SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual("A, B", e.Setting("defines").Field.Text)

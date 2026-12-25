@@ -1,11 +1,11 @@
-/* native/base: what the tools in C (the VM, later forge) need besides the runtime (docs/ROADMAP_C_PORT.md, "Aufbau im Repository", L3):
+/* native/base: what the tools in C (the VM, forge) need besides the runtime:
  *
  *   FbArena      memory of one translation or one loaded program - many small allocations, freed at once (no single free)
  *   fbIntern     names: every text once in an arena, so that a name compares by its pointer
- *   FbMap        an ordered map text -> pointer: lookups by hash, iteration in the order of insertion (the C# code's Dictionary)
+ *   FbMap        an ordered map text -> pointer: lookups by hash, iteration in the order of insertion
  *   fbReadFile   a whole file into memory
  *
- * C11, no global state (everything hangs on a context the caller owns, L6), errors as results - an allocation that fails calls the handler of the
+ * C11, no global state (everything hangs on a context the caller owns), errors as results - an allocation that fails calls the handler of the
  * caller (`fbOutOfMemory`, which the program that includes this file defines). Header-only: `#define FIRE_BASE_IMPLEMENTATION` in one file. */
 #ifndef FIRE_BASE_H
 #define FIRE_BASE_H

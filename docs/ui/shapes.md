@@ -106,7 +106,7 @@ A surface with a framebuffer of its own, as large as the element:
 | `framebuffer`, `renderer` | what to paint on, and with |
 | `Continuous` | paint in every cycle (an animation, a live picture) |
 | `Invalidate()` | paint again at the next cycle |
-| `SetSource(framebuffer)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
+| `SetSource(source)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
 | `OnMouseDown(x, y, button)`, `OnMouseMove(x, y)`, `OnMouseUp(x, y, button)` | the mouse, relative to the surface |
 
 A small paint program in code:
@@ -120,8 +120,8 @@ var ui = new UI.Root(fb, win)
 var canvas = new UI.DrawingCanvas(0, 0, 320, 240)
 var down = false
 var pen = new Pen(UI.Color.Rgb(30, 30, 30), 3)
-var lastX = 0
-var lastY = 0
+defined int lastX = 0
+defined int lastY = 0
 canvas.OnPaint = func (UI.DrawingCanvas c) => { c.Renderer.ClearTo(UI.Color.Rgb(255, 255, 255)) }
 canvas.OnMouseDown = func (int x, int y, int button) => { down = true; lastX = x; lastY = y }
 canvas.OnMouseMove = func (int x, int y) => {

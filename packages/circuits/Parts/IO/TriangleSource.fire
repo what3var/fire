@@ -10,7 +10,7 @@ namespace Circuits {
             this.P3 = phase
         }
 
-        defined float:any Frequency {
+        public defined float:any Frequency {
             get { return this.P1 * 1Hz }
             set {
                 this.P1 = Circuits.Units.Hertz(value)

@@ -1,9 +1,5 @@
 # The sandbox: code that must not have effects
 
-Status (14.12.2026): the mechanism is built **in the VM in C** (phase 9, steps 1-3 of [ROADMAP_FXML.md](../ROADMAP_FXML.md#phase-9-code-at-design-time-and-at-run-time)); the
-native backend has no check yet (deliberately: later); the designer of spark uses it, with a time limit for a class that never returns and a skip list that starts anew when the
-files of the project change. What is built and what is not is listed under "Stand" at the end.
-
 A program normally does what it says. Some hosts run code that nobody asked to have effects: the **design view** of spark runs the constructors and
 initializers of the classes of a project to draw them, and the project does not always keep productive code (a database, a file, a network call in a
 constructor) apart from design code. The **sandbox** is the mechanism that lets such a host run the code anyway: the natives that have side effects
@@ -138,8 +134,6 @@ with `--sandbox` (no cost without it). **This is not built** ("Stand"): a native
   where a class of the project reads it at design time (`[RuntimeOnly]`, `UI.Design.Active`).
 * **Native enforcement** (a policy in a native build): **later** (owner, 14.12.2026), see "The native backend".
 
-Closed (14.12.2026): **hangs** - see the next section.
-
 ## A class that never returns
 
 The sandbox has no clock of its own: a constructor that waits on a channel or a task for ever, or loops, blocks the program although `sleep` is denied. The **host** limits the time. spark's
@@ -158,7 +152,7 @@ design view runs the script of the preview as a process of its own and stops it 
   too the note under the picture says "did not end within N s and was stopped";
 * the limit is checked in the tick of the editor (the `Poll` of its view): a design view whose tab is not polled (not shown) is stopped when it is polled again.
 
-Measured on the development machine (4 cores, VM, forge-c): compile and start of the script of a design view with three classes, 0.5 s unloaded, 0.9 to 2.1 s with six busy loops on the
+Measured on the development machine (4 cores, VM): compile and start of the script of a design view with three classes, 0.5 s unloaded, 0.9 to 2.1 s with six busy loops on the
 four cores (load 4 to 5); from `@start` to the end of the program 14 ms unloaded and 50 to 70 ms loaded - 5 s is some 70 times that. The first run in a fresh store took 16 s before
 `@start` (the native libraries of `graphics`, `io`, `filesystem`, `time` were built); that is what the 60 seconds are for.
 
@@ -168,7 +162,7 @@ branches are compiled, not run in this environment.
 
 ## Stand
 
-Built (14.12.2026, VM in C):
+Built, in the VM:
 
 * the categories, the policy text (`fireSandboxSet` in `fire_rt.h`) and the check on the call path of the natives of packages, of the window bridge (`__GRPHWinCreate` counted
   against `window=N`, the clipboard bridges), of the host's `Sleep`, of `fire` (threads) and of `Library.Load`/`Get`/`Call`; files through `io_allow` (`vm_pkg.c`);
@@ -176,7 +170,7 @@ Built (14.12.2026, VM in C):
 * the `capability` of the manifests of the 28 standard packages with natives, carried through `package.json` into the program file (header flag `16`);
 * the conformance directive `//# sandbox: <spec>` and the cases `tests/cases/sandbox`;
 * the designer (phase 9 step 3, [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-9-14122026)): `markupModel` `real`/`skip` and `previewSandbox`, `HostView.Sandbox`, `[DesignAllow]` on `Circuits.Circuit` and `UI.CircuitView`; test `tests/ide/serve-design-sandbox`;
-* the limits of the designer: the time limit for a class that never returns and the skip list that starts anew with the files of the project (below; `F4SandboxTests`);
+* the limits of the designer: the time limit for a class that never returns and the skip list that starts anew with the files of the project (`F4SandboxTests`);
 * the stop of a class that never returns ends the VM too, on every system (spark owns the processes it starts: `Process.KillTree` by the recorded pids, the lifeline `FIRE_OWNER_PID`;
   `F4SandboxTests.HangEndsTheVm`, `tests/ide/lifeline-owner`).
 

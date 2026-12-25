@@ -11,9 +11,9 @@ the kernel (see [Speed](#speed)): in the virtual machine a step of a circuit wit
 #import "circuits"
 
 var c = new Circuits.Circuit("rc")
-var source = c.Add(new Circuits.VoltageSource(5V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var cap = c.Add(new Circuits.Capacitor(1uF))
+any source = c.Add(new Circuits.VoltageSource(5V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any cap = c.Add(new Circuits.Capacitor(1uF))
 source.A.Connect(r.A)
 r.B.Connect(cap.A)
 cap.B.Connect(c.Ground)
@@ -126,11 +126,11 @@ The logic parts read their inputs after every step (high above half the supply) 
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var vcc = c.Add(new Circuits.VoltageSource(5V))
-var rb = c.Add(new Circuits.Resistor(10kOhm))
-var led = c.Add(new Circuits.Led("green"))
-var rc = c.Add(new Circuits.Resistor(220))
-var q = c.Add(new Circuits.Transistor("2N3904"))
+any vcc = c.Add(new Circuits.VoltageSource(5V))
+any rb = c.Add(new Circuits.Resistor(10kOhm))
+any led = c.Add(new Circuits.Led("green"))
+any rc = c.Add(new Circuits.Resistor(220))
+any q = c.Add(new Circuits.Transistor("2N3904"))
 vcc.A.Connect(rb.A)
 rb.B.Connect(q.B)
 vcc.A.Connect(rc.A)
@@ -165,8 +165,8 @@ print(Circuits.Models.Names("NPN").Count)
 
 ### Parts given by a formula
 
-`Formula(current, parameters)` is a part with two terminals whose current (from A through the part to B) is a formula of `V` = V(A) - V(B);
-`Formula3(current1, current2, parameters)` has three terminals X, Y, Ref with the currents into X and Y as formulas of `V1` = V(X) - V(Ref) and
+`Formula(formula, parameters)` is a part with two terminals whose current (from A through the part to B) is a formula of `V` = V(A) - V(B);
+`Formula3(formula1, formula2, parameters)` has three terminals X, Y, Ref with the currents into X and Y as formulas of `V1` = V(X) - V(Ref) and
 `V2` = V(Y) - V(Ref). The kernel compiles a formula once and derives it by itself (dual numbers): it runs as fast as a part of the package, the same
 in the virtual machine and in a native build.
 
@@ -180,9 +180,9 @@ in the virtual machine and in a native build.
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var source = c.Add(new Circuits.VoltageSource(5V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var diode = c.Add(new Circuits.Formula("Is*(exp(V/(n*Vt))-1)", "Is=1e-14 n=1"))
+any source = c.Add(new Circuits.VoltageSource(5V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any diode = c.Add(new Circuits.Formula("Is*(exp(V/(n*Vt))-1)", "Is=1e-14 n=1"))
 source.A.Connect(r.A)
 r.B.Connect(diode.A)
 diode.B.Connect(c.Ground)
@@ -193,7 +193,7 @@ diode.Set("n=2")                   // other parameters: the circuit compiles aga
 ```
 
 A formula can also be a **model**: `Circuits.Model.Formula(name, current, parameters)` and `Circuits.Model.Formula3(...)`, kind `"FORMULA"` and
-`"FORMULA3"`. `new Circuits.Formula("tunnel", "Ip=8m")` takes the model and changes some of its parameters; `model.Evaluate(v)` gives the value
+`"FORMULA3"`. `new Circuits.Formula("tunnel", "Ip=8m")` takes the model and changes some of its parameters; `model.Evaluate(v1)` gives the value
 of its formula, to look at its curve. The library has `tunnel` (a tunnel diode with its negative resistance), `varistor` and `lamp` (a filament
 that grows hotter with its voltage).
 
@@ -220,8 +220,8 @@ The heater is not simulated. `Circuits.Model.Tube(name, kind, parameters)` makes
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var t = c.Add(new Circuits.Triode("12AT7"))
-var p = c.Add(new Circuits.Pentode("EL84", "kg1=650"))
+any t = c.Add(new Circuits.Triode("12AT7"))
+any p = c.Add(new Circuits.Pentode("EL84", "kg1=650"))
 Circuits.Models.Add(Circuits.Model.Tube("my6SN7", "TRIODE", "mu=20 ex=1.4 kg1=1260 kp=50 kvb=300 rgi=2000"))
 print(t.PlateCurrent)
 ```
@@ -295,13 +295,13 @@ same name. `Bind(c => ...)` runs now and every time a parameter changes - it set
 #import "circuits"
 
 class LowPass : Circuits.Circuit {
-    construct(float r : any, float cap : any) : base("lowpass") {
+    construct(defined float r : any, defined float cap : any) : base("lowpass") {
         this.Parameter("R", r)
         this.Parameter("C", cap)
-        var input = this.AddPort("in")
-        var output = this.AddPort("out")
-        var res = this.Add(new Circuits.Resistor(1))
-        var c = this.Add(new Circuits.Capacitor(1))
+        any input = this.AddPort("in")
+        any output = this.AddPort("out")
+        any res = this.Add(new Circuits.Resistor(1))
+        any c = this.Add(new Circuits.Capacitor(1))
         input.Connect(res.A)
         res.B.Connect(c.A)
         c.B.Connect(this.Ground)
@@ -371,12 +371,12 @@ frames, channels, rate, ...)` takes raw 16 bit samples; the circuit keeps its st
 #import "circuits"
 #import "audio"
 
-var tone = Audio.Sound.Tone(1000, 100, 0, 100, 22050)        // or Audio.Sound.FromWav(bytes of a .wav file)
+var tone = Audio.Sound.Tone(1000, 100, Audio.Wave.Sine, 100, 22050)        // or Audio.Sound.FromWav(bytes of a .wav file)
 var c = new Circuits.Circuit()
-var input = c.Add(new Circuits.AudioInput(3V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var d1 = c.Add(new Circuits.Diode("1N4148"))
-var d2 = c.Add(new Circuits.Diode("1N4148"))
+any input = c.Add(new Circuits.AudioInput(3V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any d1 = c.Add(new Circuits.Diode("1N4148"))
+any d2 = c.Add(new Circuits.Diode("1N4148"))
 input.A.Connect(r.A)
 input.B.Connect(c.Ground)
 r.B.Connect(d1.A)
@@ -433,7 +433,7 @@ Derive from `Circuits.TwoTerminal` (or `Circuits.Part` with `AddPort`) and put t
 | Method of the part | When | Solver calls |
 |---|---|---|
 | `Stamp(solver)` | when the circuit is compiled | `Conductance(p, q, g)`, `VoltageBranch(k, plus, minus)` |
-| `StampStep(solver)` | every step | `CurrentInto(port, amps)`, `BranchValue(k, volts)` |
+| `StampStep(solver)` | every step | `CurrentInto(p, amps)`, `BranchValue(k, volts)` |
 | `Commit(solver)` | after every step | `BranchCurrent(k)`, `NodeVoltage(node)`; `solver.StepTime`, `solver.Dt` |
 | `Branches()` | | the number of extra unknowns (1 for a voltage source; its index is `Branch`) |
 | `Reset()`, `CurrentRaw()` | | back to time 0; the current of the part |
@@ -476,8 +476,8 @@ class Blinker : Circuits.Attached {
 }
 
 var c = new Circuits.Circuit()
-var b = c.Add(new Blinker())
-var r = c.Add(new Circuits.Resistor(1kOhm))
+any b = c.Add(new Blinker())
+any r = c.Add(new Circuits.Resistor(1kOhm))
 b.Pin(0).Connect(r.A)
 r.B.Connect(c.Ground)
 c.Run(0.1ms)
@@ -496,8 +496,8 @@ change in the program when it later runs on the board.
 | Part | Pins | |
 |---|---|---|
 | `GpioLine(line, supply = 3.3V, outputResistance = 25 Ohm)` | `P` | a line of the simulated GPIO chip: while the program has the line as an output, the pin drives the circuit with 0 V or the supply; otherwise the line follows the circuit (high above half the supply) - a button, a sensor, a signal for the program |
-| `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(k)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
-| `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(k)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
+| `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(channel)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
+| `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(channel)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
 | `SpiShiftOut(supply = 5V)` | `Q(0..7)` | a shift register with outputs (like a 74HC595): the last byte the program sent over SPI |
 | `SpiShiftIn(supply = 5V)` | `D(0..7)` | a shift register with inputs (like a 74HC165): the program reads the levels as the first byte of every transfer |
 
@@ -505,9 +505,9 @@ change in the program when it later runs on the board.
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var line = c.Add(new Circuits.GpioLine(3))          // GPIO line 3 of the chip "sim"
-var r = c.Add(new Circuits.Resistor(100))
-var led = c.Add(new Circuits.Led("red"))
+any line = c.Add(new Circuits.GpioLine(3))          // GPIO line 3 of the chip "sim"
+any r = c.Add(new Circuits.Resistor(100))
+any led = c.Add(new Circuits.Led("red"))
 line.P.Connect(r.A)
 r.B.Connect(led.A)
 led.B.Connect(c.Ground)
@@ -597,7 +597,7 @@ c.AdvanceRealTime()                                // (or the circuit view) - th
 `circuit.PlayTo(plus, minus = ground, device = "default", fullScale = 1V, rate = 44100Hz)` and `circuit.RecordFrom(source, device = "default", fullScale = 1V, rate = 44100Hz)` make the
 stream and attach it; on a stream of `Output` or `Input` the same is `stream.PlayTo(device, fullScale = 1V, latency = 50ms)` and `stream.RecordFrom(device, fullScale, latency)`,
 `StopDevice()` ends it. The names are those of `Audio.Output` and `Audio.Input` ("default", "pulse", "alsa:<pcm>", ...); `"sim"` is a simulated device of the kernel: it keeps what it
-played (`stream.SimPlayed()`, volts) and records what the program gives it (`stream.SimInput(bytes)`, 16 bit mono). `Playing`, `Recording`, `FramesPlayed`, `FramesRecorded` tell
+played (`stream.SimPlayed()`, volts) and records what the program gives it (`stream.SimInput(data)`, 16 bit mono). `Playing`, `Recording`, `FramesPlayed`, `FramesRecorded` tell
 how it goes. Louder samples than full scale are clipped; a stereo input is mixed to one.
 
 * **Latency.** An output starts when `latency` of sound is there and keeps about that much between the circuit and the speaker; more means fewer dropouts and later sound.
@@ -636,10 +636,10 @@ more keeps a circuit with attached parts in real time in the virtual machine (a 
 ```fire
 var c = new Circuits.Circuit()
 c.TimeStep = 100us
-var out = c.Add(new Circuits.GpioLine(5))
-var back = c.Add(new Circuits.GpioLine(6))
-var r = c.Add(new Circuits.Resistor(10kOhm))
-var cap = c.Add(new Circuits.Capacitor(1uF))
+any out = c.Add(new Circuits.GpioLine(5))
+any back = c.Add(new Circuits.GpioLine(6))
+any r = c.Add(new Circuits.Resistor(10kOhm))
+any cap = c.Add(new Circuits.Capacitor(1uF))
 out.P.Connect(r.A)
 r.B.Connect(cap.A)
 cap.B.Connect(c.Ground)
@@ -813,12 +813,12 @@ A click toggles switches (a `momentary` one while it is held) and logic inputs -
 | move, stretch | drag the selection; drag an end of a selected element |
 | rotate, flip, duplicate, delete | R (Shift+R counterclockwise), F, Ctrl+D, Del (or `RotateSelection(ccw)`, `MirrorSelection(horizontal)`, ...) |
 | copy, paste | `SelectionText()` gives the selection as JSON (the format of the file), `PasteText(text)` inserts it a little offset and selects it; names stay when they are free |
-| find, replace | `FindNext(text, backwards)` selects and shows the next element whose name or value contains the text; `ReplaceAll(find, replace, selectionOnly)` |
+| find, replace | `FindNext(text, backwards)` selects and shows the next element whose name or value contains the text; `ReplaceAll(find, replacement, selectionOnly)` |
 | undo, redo | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (`Undo()`, `Redo()`) |
 | properties | double click or Enter: the view's own editor, or `OnEdit` of the program |
 | the circuit | `SetCircuitProperty("class" / "namespace" / "timeStep", text)` and `CircuitProperty(key)` (with undo); `Positions()` lists what can be operated while it runs (potentiometers - a group once -, switches, push buttons, selector switches, logic inputs) and `Operate(index, value)` operates it; `Ports()` lists the Pin elements and the parts bound to devices; `PortLines()` the inputs and outputs (`index|name|direction|pin|color|error`), `AddPort(direction, pin)`, `SetPort(index, key, value)`, `RemovePort(index)` change them with undo |
 | zoom, pan | the wheel zooms at the pointer, the middle or right button pans; `FitToView()` |
-| context menu | a right click without dragging: on an element Attach Scope (voltage, current, power), an XY scope, Attach FFT Analyzer; on a pin a scope for that pin; properties, rotate, flip, duplicate, delete; on a scope time, spectrum or XY; on empty space run, reset, select all, fit, grid, values, current. `AttachScope(element, quantity, display)` does the same from a program |
+| context menu | a right click without dragging: on an element Attach Scope (voltage, current, power), an XY scope, Attach FFT Analyzer; on a pin a scope for that pin; properties, rotate, flip, duplicate, delete; on a scope time, spectrum or XY; on empty space run, reset, select all, fit, grid, values, current. `AttachScope(e, quantity, display)` does the same from a program |
 
 The view draws at the full resolution of the screen (a UI.Root with `Scaling` above 1): lines and text are sharp, not stretched. Changes that keep the connections
 (moving a scope, a text, or a group as a whole) do not compile the circuit again - the simulation and the scopes go on.
@@ -826,7 +826,7 @@ The view draws at the full resolution of the screen (a UI.Root with `Scaling` ab
 **Info box.** While exactly one element is selected, a box at the top right shows its values, like the one at the bottom right of Falstad's simulator: its kind
 and name, its properties with a unit, the voltage across it, the current through it and the power (a part with more pins: the voltage of each pin). For a scope
 (also as FFT analyzer or XY) and a probe it shows what was recorded: max, min, peak to peak, average, rms, frequency and period, the time it covers - and for a
-spectrum the strongest line and the width of a bin. `InfoLines(element)` gives the lines.
+spectrum the strongest line and the width of a bin. `InfoLines(e)` gives the lines.
 
 `OnChange` (or `TakeChanged()`) reports every change - `view.Schematic.ToText()` is the file to save.
 
@@ -875,17 +875,17 @@ linked there (`li`) get a common `group`, the scopes look at the first value of 
 
 **In the spark written in fire** the editor is the extension `spark.circuit` (`tools/spark/ext/circuit`): the CircuitView runs **in spark's own
 process** (circuits.ui is fire; the kernel of the simulation runs in its thread) and pauses while another document is shown. The palette of
-`Circuits.Symbols.Catalog()` - each part with the picture of its symbol, the paths of the C# `CircuitIcons` - with a filter (a row starts placing
+`Circuits.Symbols.Catalog()` - each part with the picture of its symbol - with a filter (a row starts placing
 that part) is the panel **Toolbox** of spark (docked at the left, View > Toolbox shows it again); it places the parts in the circuit editor that
 is active. In the strip of the document run/pause, reset, the speed, rotate both ways, mirror both ways, fit, *Ports...* (the panel of the inputs
 and outputs: a row each with its colour - a click on it offers the palette of colours and a field for `#RRGGBB` -, its name, input or output, its pin
-and remove; *Add input*, *Add output*), *Samples...* (the ten examples of the C# spark; Undo brings the circuit back), *Import* (a Falstad file named
+and remove; *Add input*, *Add output*), *Samples...* (ten examples; Undo brings the circuit back), *Import* (a Falstad file named
 in the bar, or the clipboard, through `forge falstad`) and *Script* (the problems and the class forge makes of the file, from `generate` of forge serve). The selected element - name, the
 properties of its kind with their unit and default, its values now - or, with nothing selected, the circuit - class, namespace, time step, speed,
 the positions to operate - a potentiometer as a slider, a push button as a button that is closed while it is held, switches and logic inputs on or
 off, a selector switch as a choice - and the pins of the inputs and outputs - are rows of spark's Properties panel (`Spark.PropertySet`). Undo, copy
-and paste (the JSON of the file), find and replace go through the view. An example or an import replaces the circuit without a question
-(unlike the C# spark): Undo brings it back.
+and paste (the JSON of the file), find and replace go through the view. An example or an import asks before it replaces a drawn circuit
+(an empty one is replaced at once); Undo brings the old one back.
 
 **Help > Samples > Circuits** has two projects that use a drawn circuit in a program: *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
 program, driven at its input `In`, read at `Out`, a part changed while it runs) and *AudioFuzz* (tones through a diode clipper with a tone filter,

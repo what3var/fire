@@ -1,4 +1,4 @@
-/* fire VM in C: libfirevm - the VM behind native/abi/fire_embed.h (docs/spec/EMBED.md, ROADMAP_C_PORT L6, Phase D 7).
+/* fire VM in C: libfirevm - the VM behind native/abi/fire_embed.h (docs/spec/EMBED.md).
  *
  * fire.c with FIRE_VM_LIBRARY is the library (no main); in the program `fire` this file only gives vmEmbedUnhandled (nothing is recorded there). A run is
  * vmRunProgram - the same as `fire run`: load, register, run, take everything down again - with the streams of the run (g_vmOut, g_vmErr in fire.c), the

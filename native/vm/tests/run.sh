@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The spike of the VM in C (docs/spec/VM_SPIKE.md): compiles each script here with forge to a program file, runs it with the C VM and with
-# `forge run` and compares what they print and their exit code (the spike compared with the C# VM, which is gone: today `forge run` runs the VM in C
+# A small check of the VM in C (docs/spec/VM_C.md): compiles each script here with forge to a program file, runs it with the C VM and with
+# `forge run` and compares what they print and their exit code (`forge run` runs the VM in C
 # too, so this checks the VM given here against the one forge finds); then runs all program files one after the other in ONE process of the C VM
-# (L6: a script that fails ends only itself) and checks that nothing of a script is left alive afterwards.
+# (a script that fails ends only itself) and checks that nothing of a script is left alive afterwards.
 #
 #   native/vm/tests/run.sh <forge> [<fire>]      (<fire>: the C VM; default: built here with cc into a temporary folder)
 set -u
@@ -16,16 +16,11 @@ for f in "$here"/*.fire; do
     n=$(basename "$f" .fire)
     "$forge" bytecode "$f" -o "$tmp/$n.fbc" > /dev/null 2>&1 || { echo "FAIL $n: does not compile"; bad=1; continue; }
     "$fire" "$tmp/$n.fbc" > "$tmp/$n.c.out" 2> "$tmp/$n.c.err"; c=$?
-    if grep -q '^//# vm-spike: fails' "$f"; then
-        # (a script the spike cannot run to its end: it must fail with an error of the runtime, after printing what it printed before)
-        if [ $c -ne 1 ] || ! grep -q 'fire runtime error' "$tmp/$n.c.err"; then echo "FAIL $n: expected an error of the runtime (exit $c)"; bad=1; else echo "ok   $n (ends with: $(head -1 "$tmp/$n.c.err"))"; fi
-        continue
-    fi
-    "$forge" run "$f" > "$tmp/$n.cs.out" 2> "$tmp/$n.cs.err"; s=$?
-    if [ $c -ne $s ] || ! cmp -s "$tmp/$n.c.out" "$tmp/$n.cs.out"; then
-        echo "FAIL $n: exit $c (fire) / $s (forge run)"; diff "$tmp/$n.c.out" "$tmp/$n.cs.out" | head -20; bad=1
-    elif [ $c -ne 0 ] && ! cmp -s <(grep -v '^warning' "$tmp/$n.c.err") <(grep -v '^warning' "$tmp/$n.cs.err"); then
-        echo "FAIL $n: the error output differs"; diff <(grep -v '^warning' "$tmp/$n.c.err") <(grep -v '^warning' "$tmp/$n.cs.err") | head; bad=1
+    "$forge" run "$f" > "$tmp/$n.run.out" 2> "$tmp/$n.run.err"; s=$?
+    if [ $c -ne $s ] || ! cmp -s "$tmp/$n.c.out" "$tmp/$n.run.out"; then
+        echo "FAIL $n: exit $c (fire) / $s (forge run)"; diff "$tmp/$n.c.out" "$tmp/$n.run.out" | head -20; bad=1
+    elif [ $c -ne 0 ] && ! cmp -s <(grep -v '^warning' "$tmp/$n.c.err") <(grep -v '^warning' "$tmp/$n.run.err"); then
+        echo "FAIL $n: the error output differs"; diff <(grep -v '^warning' "$tmp/$n.c.err") <(grep -v '^warning' "$tmp/$n.run.err") | head; bad=1
     else echo "ok   $n (exit $c)"; fi
 done
 # all of them in one process, twice: the failing ones end only themselves, nothing stays alive

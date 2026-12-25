@@ -1,4 +1,4 @@
-// ember: packages straight from a GitHub repository - GitHubSource.cs of the C# ember: the spec, the settings, the REST API (releases, commits,
+// ember: packages straight from a GitHub repository: the spec, the settings, the REST API (releases, commits,
 // assets, tarballs), the checksums, the source snapshot unpacked and packed.
 
 /// <summary>`github:owner/repo[@ref][#name]`.</summary>
@@ -152,7 +152,7 @@ class GitHubSource {
                 headers.Set("X-GitHub-Api-Version", "2022-11-28")
                 if (this.settings.Token != undefined) { headers.Set("Authorization", "Bearer " + this.settings.Token) }
             }
-            // (streamed: the body comes from response.stream - SaveLimited, ReadAll - and the size limit is the caller's, as in the C# ember)
+            // (streamed: the body comes from response.stream - SaveLimited, ReadAll - and the size limit is the caller's)
             Http.Response response = undefined
             try {
                 response = Web.Send(current, headers, false, 120000)

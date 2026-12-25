@@ -1,8 +1,7 @@
-/* native/forge/unitv.c - the unit as a value of the type checker: src/fire/Values/Unit.cs (commit c7f13d97) - Parse with the name of the unit
- * (ParseWith, ParseCombined, the names of combined units: TermsOfText, MergeTerms, SimplifyTerms, RenderTerms, CombinedName), Multiply, Divide,
- * Equals, IsCompatibleWith, IsLinear, ConversionFactorTo, ToString, DemandText. The dimensions, the factor and the conversions are a FcUnit of
- * units.c; Unit.Unitless is fcUnitlessU (the same object every time, as in C#). Not ported: DecodeDemand (a demand text is no source text), the
- * caches of the last product and quotient (they only save work). */
+/* native/forge/unitv.c - the unit as a value of the type checker: parsing with the name of the unit
+ * (the names of combined units are sorted out and written as terms), multiplying, dividing,
+ * comparing, whether two are compatible or linear, the factor between them, the text of a unit and of a demand. The dimensions, the factor and the
+ * conversions are a FcUnit of units.c; no unit is fcUnitlessU (always the same object). */
 
 typedef struct FcTerm { const char* sym; int exp; } FcTerm;
 typedef struct FcTerms { FcTerm* items; int count, cap; } FcTerms;
@@ -309,7 +308,7 @@ static const FcU* fcUParse(FcCtx* c, const char* symbol) {
     return fcUParseWith(c, fcCaretExponents(c, symbol));
 }
 
-/* .NET's shortest round-trip text of a double ("R", and "G" since .NET Core 3): the fewest digits that read back as the value, in plain notation
+/* The shortest round-trip text of a double: the fewest digits that read back as the value, in plain notation
  * for a decimal exponent from -5 to 14, otherwise as d.dddE+xx */
 static const char* fcDoubleR(FcCtx* c, double v) {
     char t[64], digits[32];

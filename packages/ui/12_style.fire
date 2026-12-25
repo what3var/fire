@@ -62,7 +62,7 @@ namespace UI {
             this.And(property, value, source)
         }
 
-        undefined And(string property, any value, string source = "") {
+        public undefined And(string property, any value, string source = "") {
             var condition = new Condition(property, value, source)
             condition.TakeTo(this)
             this.Conditions.Add(condition)
@@ -408,7 +408,7 @@ namespace UI {
         }
 
         // Takes over the entries and styles of another dictionary (it must live as long as this one).
-        undefined Merge(any other) {
+        public undefined Merge(any other) {
             for (var i = 0; i < other.keys.Count; i = i + 1) {
                 any key = other.keys[i]
                 var at = this.IndexOf(key)

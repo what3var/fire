@@ -20,10 +20,10 @@ namespace Circuits {
             this.closer = a
         }
 
-        Port Common { get { return this.ports[0] } }
-        Port NormallyOpen { get { return this.ports[1] } }
-        Port NormallyClosed { get { return this.ports[2] } }
-        Port Control { get { return this.ports[3] } }
+        public Port Common { get { return this.ports[0] } }
+        public Port NormallyOpen { get { return this.ports[1] } }
+        public Port NormallyClosed { get { return this.ports[2] } }
+        public Port Control { get { return this.ports[3] } }
         /// <summary>Is Common on NormallyOpen?</summary>
         public bool IsOn { get { return this.closer.IsOn } }
     }

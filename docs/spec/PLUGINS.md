@@ -1,18 +1,12 @@
 # Der Scope eines Plugins
 
-> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
-> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
-> fire (`tools/spark`, `tools/ember`). Die C#-VM (`VM.Plugins.cs`) und der C#-Generator (`CppGenerator.Plugins.cs`) unten sind Geschichte; es gelten
-> die C-VM (`native/vm/vm_plugin.c`) und `native/forge/gen/plugins.c`.
-
-Entwurf und Stand (22.11.): jedes fire-Plugin, das ein Programm mit `Library.Load` lädt, hat **seinen eigenen globalen Scope** - unabhängig davon, welcher
-Thread es lädt. Gilt gleich für die C-VM (`native/vm/vm_plugin.c`) und native Plugins (der Generator
-`native/forge/gen/plugins.c`, die Runtime `fire_rt.h`); bis M1/M3 auch für die C#-VM (`VM.Plugins.cs`) und den C#-Generator. Was ein Plugin sonst ist (Prüfungen, Klassen,
-Einheiten, Natives): [NATIVE_BACKEND.md](NATIVE_BACKEND.md#plugins-phase-d-b), [VM_C.md](VM_C.md#plugins), für Benutzer
+Jedes fire-Plugin, das ein Programm mit `Library.Load` lädt, hat **seinen eigenen globalen Scope** - unabhängig davon, welcher Thread es lädt. Das gilt gleich
+in der VM (`native/vm/vm_plugin.c`) und für native Plugins (der Generator `native/forge/gen/plugins.c`, die Runtime `fire_rt.h`). Was ein Plugin sonst ist
+(Prüfungen, Klassen, Einheiten, Natives): [NATIVE_BACKEND.md](NATIVE_BACKEND.md#plugins-phase-d-b), [VM_C.md](VM_C.md#plugins), für Benutzer
 [18-native-code.md](../language/18-native-code.md#fire-plugins).
 
-Anlass: ein Plugin, das in einem fire-Thread geladen wurde, legte die Objekte seiner statischen Felder in den globalen Scope **des Threads** - in allen drei
-Engines; das Ende des Threads zerstörte sie, das Hauptprogramm bekam die `DestroyedException`.
+Ohne eigenen Scope lägen die Objekte der statischen Felder eines Plugins, das ein fire-Thread lädt, im globalen Scope **des Threads**: sein Ende zerstörte sie,
+und das Hauptprogramm bekäme die `DestroyedException`.
 
 ## (a) Wem gehört was
 
@@ -27,22 +21,19 @@ Engines; das Ende des Threads zerstörte sie, das Hauptprogramm bekam die `Destr
   dem Ort - beim Programm dessen globaler Scope, beim Plugin dessen eigener.
 * **Über Reflection** gilt dasselbe, denn es ist der Code des Plugins, der speichert: `Reflect.Set(obj, "P", v)` auf eine Property, deren Setter ein
   statisches Feld schreibt, `Reflect.Call` einer Methode, die es tut - auch aus einem fire-Thread. Ein statisches Feld oder eine statische Property selbst
-  erreicht Reflection nicht (wie [16-probes-and-reflection.md](../language/16-probes-and-reflection.md) sagt): bis 22.11.2026 fanden die beiden VMs eine
-  statische Property über das Objekt (`Reflect.Set(st, "Cur", x)` rief ihren Setter), und der Wert ging an das Objekt (`try value??.TakeTo(obj)` des
-  Preludes), nicht in den Scope des Plugins - nativ war es "left out of the build". Jetzt ist es in allen drei Engines die `ReflectionException`
-  `'Cur' is a static property - Reflect.Set only sets members of objects.` (`Reflect.Get`: `... only reads members of objects.`; VM.Reflection.cs,
-  vm_reflect.c, `rf_get`/`rf_set` beider Generatoren), wie `Reflect.Call` für eine statische Methode. LinkageTests (UKit/UHost) prüft beides nativ, in der VM und
-  der C-VM.
+  erreicht Reflection nicht (wie [16-probes-and-reflection.md](../language/16-probes-and-reflection.md) sagt): es ist die `ReflectionException`
+  `'Cur' is a static property - Reflect.Set only sets members of objects.` (`Reflect.Get`: `... only reads members of objects.`), wie `Reflect.Call` für eine
+  statische Methode.
 
 ## (b) Entladen: `lib.Unload()`
 
-* Neu: die Methode `Unload()` des `Library`-Objekts (`__LibCall(8, handle)`, `LibraryMethod.Unload`). Eine C-Bibliothek: die `LibraryException`
+* Die Methode `Unload()` des `Library`-Objekts (`__LibCall(8, handle)`). Eine C-Bibliothek: die `LibraryException`
   ("only a fire plugin can be unloaded").
 * Der Scope des Plugins wird zerstört - in seiner Reihenfolge wie jeder Scope von fire (die Objekte in der Reihenfolge, in der sie hineinkamen; ihre
   Destruktoren laufen), danach sind seine statischen Felder `undefined`. Eine Referenz des Programms auf ein Objekt aus dem Scope ist danach die eines
   zerstörten Objekts (die `DestroyedException` wie bei jedem). Laufen gerade seine Initialisierer in einem anderen Thread, wartet `Unload` auf sie.
-* **Der Code bleibt**: Klassen, Methoden, Lambdas, `class extends`, Einheiten, Enums, Natives in C++ des Plugins bleiben registriert, bis das Programm endet
-  (wie bisher: ein Plugin wird nie aus dem Prozess entfernt). Objekte von Klassen des Plugins, die das Programm besitzt, leben weiter und funktionieren -
+* **Der Code bleibt**: Klassen, Methoden, Lambdas, `class extends`, Einheiten, Enums, Natives in C des Plugins bleiben registriert, bis das Programm endet (ein Plugin
+  wird nie aus dem Prozess entfernt). Objekte von Klassen des Plugins, die das Programm besitzt, leben weiter und funktionieren -
   ihr Code ist noch da; was sie von den statischen Feldern lesen, ist `undefined`. Deshalb muss `Unload` nichts verweigern oder aufschieben.
 * Threads, die gerade Code des Plugins ausführen, laufen weiter; das Entladen ist eine Sektion (sie sehen den Scope ganz oder gar nicht zerstört).
 * Ein `Library.Load` danach lädt es wieder: dieselben Klassen, die statischen Initialisierer laufen noch einmal, in einen neuen Scope. Ein zweites `Unload`
@@ -57,13 +48,13 @@ gilt dieselbe Reihenfolge wie in einem Scope (wer zuerst kam, geht zuerst).
 ## (d) Threads
 
 Die Scopes der Plugins gehören zur Domäne der Globals: ab dem ersten `fire` (oder ab dem Link, wenn es schon Threads gibt) sind ihre Objekte geteilt wie die
-Globals des Programms (C-VM: `ownLink` + `markOwnedShared`, `vmPluginsShare` beim ersten `fire`; C#: `ShareValue`; nativ: `fire_pl_share` über
+Globals des Programms (VM: `ownLink` + `markOwnedShared`, `vmPluginsShare` beim ersten `fire`; nativ: `fire_pl_share` über
 `firePluginShareGlobals`); ein Thread schreibt ein statisches Feld eines Plugins in einer Sektion, ein frisches Objekt zieht dabei in den Scope des
 Plugins (`toMainGlobals` mit dem Scope des Plugins als Ziel).
 
 ## (e) Bibliotheken mit `#import`
 
-Keine eigenen Scopes. Ihre statischen Felder setzt das Hauptprogramm an seinem Anfang, bevor ein Thread läuft (der Fehler, um den es hier geht, kann nicht
+Keine eigenen Scopes. Ihre statischen Felder setzt das Hauptprogramm an seinem Anfang, bevor ein Thread läuft (der Fehler oben kann nicht
 auftreten); sie sind Teil des Programms (in seine Programmdatei, statisch oder als gemeinsame Bibliothek gelinkt) und werden nie entladen. Ein eigener Scope
-je Modul würde nur die Reihenfolge am Ende ändern (die Objekte einer Bibliothek nach denen des Programms) und verlangte in beiden Generatoren und beiden VMs
-eine eigene Zuordnung jedes `ClaimToScope` zum globalen Scope - ohne einen Gewinn. Nicht umgesetzt.
+je Modul würde nur die Reihenfolge am Ende ändern (die Objekte einer Bibliothek nach denen des Programms) und verlangte im Generator und in der VM
+eine eigene Zuordnung jedes `ClaimToScope` zum globalen Scope - ohne einen Gewinn.

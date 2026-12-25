@@ -25,7 +25,7 @@ while (running) {
 * **A resource:** `new Resource("x.gltf")` or `new Resource("x.glb")` is converted to `.f3d` when the program is compiled (in the VM, a packed program and a
   native build alike); a file that is not glTF 2.0 is a compile error with the reason. `.gltf` may keep its buffers next to it or inside (data URIs).
 * **From spark's editors:** `x.fblocks` ([the block editor](#the-block-editor)) and `x.fmesh` ([the CAD editor](#the-cad-editor)) are resources the same way.
-* **By hand:** `forge model x.gltf [-o x.f3d] [--fps 30]` writes the file (also of `.fblocks` and `.fmesh`); `Model.FromBytes(bytes)` reads it (`IO.File.ReadAllBytes`).
+* **By hand:** `forge model x.gltf [-o x.f3d] [--fps 30]` writes the file (also of `.fblocks` and `.fmesh`); `Model.FromBytes(data)` reads it (`IO.File.ReadAllBytes`).
 * What is read from glTF: the nodes of the scene become the **parts** (a node's translation, rotation and scale - or its matrix - is the part's rest pose,
   its children are child parts); a node's mesh (all primitives of triangles; positions, normals, texture coordinates) is the part's mesh, the base colour of its
   first material the part's colour. **Animations** become clips: translation, rotation and scale of the nodes, sampled at 30 frames per second (linear, step

@@ -1,5 +1,5 @@
-// ember: the installed packages (Packages/<name>/ next to the program) and the lock file of the packages from GitHub - PackageStore.cs and
-// PackageLock.cs of the C# ember.
+// ember: the installed packages (Packages/<name>/ next to the program) and the lock file of the packages from GitHub
+// (ember-lock.json).
 
 class InstalledPackage {
     public PackageManifest Manifest
@@ -12,13 +12,13 @@ class InstalledPackage {
     public string Version { get { return this.Manifest.Version } }
 }
 
-/// <summary>The folder of the program (AppContext.BaseDirectory of the C# ember): the store, the sources and forge are found next to it.</summary>
+/// <summary>The folder of the program: the store, the sources and forge are found next to it.</summary>
 class Here {
     public static string Folder() {
         string program = Environment.ProgramPath
         return IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))
     }
-    /// <summary>A file next to the program, as Path.Combine(AppContext.BaseDirectory, name) gives it.</summary>
+    /// <summary>A file next to the program (a rooted name stays as it is).</summary>
     public static string File(string name) { return IO.Path.Combine(Here.Folder(), name) }
 }
 

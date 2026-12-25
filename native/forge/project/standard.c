@@ -1,10 +1,9 @@
-/* native/forge/project/standard.c - the standard packages (Phase D 3, commit de45e7e4): src/fire.Compiler/StandardSources.cs (Projects, ImportsOf, HashOf,
- * the stamps `.source-stamps.json`, EnsureInstalled, Install, UsePrebuilt) and PackageStore.Install (src/fire.Package.Manager): what forge does when it starts -
- * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since, are packed (ProjectBuilder.PackLibrary) and
- * installed into the store, with a library from Prebuilt/ when it belongs to their C. The same stamps as the C# forge: what the one installed, the other does
- * not install again. `forge-c install-standard` does it on its own (Program.cs). ember stays the C# program (installing from the sources, from GitHub). */
+/* native/forge/project/standard.c - the standard packages: what forge does when it starts -
+ * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since (the stamps `.source-stamps.json`), are packed and
+ * installed into the store, with a library from Prebuilt/ when it belongs to their C. `forge-c install-standard` does it on its own.
+ * Installing other packages: project/install.c, and ember (tools/ember) from an index or from GitHub. */
 
-static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: ImportedPreludes.FindImportNames) */
+static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: svFindImportNames) */
 
 /* ImportsOf: the names the files of a project import (`#import "name"`), not its tests */
 static FcList* nsImportsOf(FcCtx* c, const PjLoaded* project) {
@@ -156,7 +155,7 @@ static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* pack
     return note;
 }
 
-/* PackageStore.Install: the package file into the store (in place of an installed package of the same name); an import of another package is an error */
+/* the package file into the store (in place of an installed package of the same name); an import of another package is an error */
 static void nsStoreInstall(FcCtx* c, const char* root, const char* fpk) {
     PkManifest* m = pkReadManifest(c, fpk);
     FcStore store;
@@ -302,7 +301,7 @@ static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8) {
     if (logHook) logHook(fc8);
     else if (log) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, fc8); fprintf(log, "%s\n", u.p); fcBufFree(&u); }
 }
-/* one installation at a time per store: a lock file (the C# forge took a named mutex, they did not see each other's); -1: it could not be made. `forge install` takes it too. */
+/* one installation at a time per store: a lock file; -1: it could not be made. `forge install` takes it too. */
 static int nsLockStore(FcCtx* c, const char* storeRoot) {
     int fd;
     nbMkdirs(c, storeRoot);

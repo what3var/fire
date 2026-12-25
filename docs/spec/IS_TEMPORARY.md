@@ -1,7 +1,7 @@
 # `x is temporary`, `x is local`, `x is global`
 
 **Status: built on 23 December 2026 as decided in section 5 (section 6 says how); sections 1 to 4 are the proposal of 22 December 2026.** The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026
-(3): "Dann sollten wir aber is temporary einbauen, um andere fälle abfangen zu können."). The points in section 4 are for the owner to decide.
+(3): "Dann sollten wir aber is temporary einbauen, um andere fälle abfangen zu können."). Section 4 holds the questions, section 5 the decisions.
 
 ## 1. Today
 

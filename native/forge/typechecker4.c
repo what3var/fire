@@ -1,5 +1,6 @@
-/* native/forge/typechecker4.c - TypeChecker.cs, last part: TC031 (what a call owns that the callee keeps without taking it), AstNodes; then
- * TypeChecker.TakeLocal.cs (TC035), SetterClaims.cs, CollectInterfaces and Check/Run (included by typechecker3.c). */
+/* native/forge/typechecker4.c - last part: TC031 (what a call owns that the callee keeps without taking it), the walk over the nodes of the tree;
+ * TC035/TC036 (locals that own what is stored elsewhere), the claims of setters, the interfaces of a program and the entry
+ * (Check/Run) (included by typechecker3.c). */
 
 /* AstNodes / AllNodes: every node below `root` in preorder, by the properties of the records - Expr and Stmt values and the Expr/Stmt items of
  * lists (`catches`: also a CatchClause, AllNodes of TakeLocal; `intoLambdas` false: a lambda's own nodes are left out) */
@@ -522,7 +523,7 @@ static void ReportStoredTemporaries(FcTC* t) {
     t->source = savedSource;
 }
 
-/* ---- TypeChecker.TakeLocal.cs (TC035) ---- */
+/* ---- a TakeLocal that ends too early (TC035) ---- */
 typedef struct FcTLFrame { FcList* statements; int index; struct FcTLFrame* outer; FcList* declared; } FcTLFrame;
 static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList* declared);
 static void TakeLocalBody(FcTC* t, FcList* statements) { TakeLocalWalk(t, statements, NULL, fcListNew(TC_)); }
@@ -654,7 +655,7 @@ static void CheckBlockTakeLocal(FcTC* t, const char* name, FcTLFrame* frame, int
         if (declaredThere) return;
     }
 }
-/* TC036 (TypeChecker.TakeLocal.cs CheckStoredLocal): the new value of `name` (declared by the statement at frame->index) stored plainly in a field that
+/* TC036: the new value of `name` (declared by the statement at frame->index) stored plainly in a field that
  * outlives the block */
 static const char* fcSLRoot(FcExpr* e) {
     if (e->kind == EK_IdentifierExpr) return ((FcIdentifierExpr*)e)->name;
@@ -956,7 +957,7 @@ static void CollectInterfaces(FcTC* t, FcList* statements) {
     }
 }
 
-/* TypeChecker.Check: the conflicts found */
+/* The conflicts found */
 static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt);
 static void CheckTypeArguments(FcTC* t, FcStmt* stmt);
 /* A method of a class that stands in the place of one of `class extends IFoo<T>` (it takes the same number of arguments - SPEC 5.5.2): its result fits the
@@ -1405,7 +1406,7 @@ static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
     t->cls = cls; t->bodyTypeParams = bodyTypeParams; t->bodyReceiverWhere = bodyReceiverWhere;
 }
 
-/* TypeChecker.Run: the warnings to the collector, the errors as a TypeCheckException */
+/* The warnings to the collector, the errors thrown as one (FC_ERR_TYPECHECK) */
 static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcList* found = fcTypeCheck(c, program, resolved, strict, firstUserSource, reportFrom, intWidth, floatWidth, nativeReturns);
     FcList* errors = fcListNew(c);
@@ -1428,7 +1429,7 @@ static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
 }
 
-/* ---- deriving `defined` for the parameters, returns and fields of the program (TypeChecker.cs: NoteCall, NoteReturn, DeriveReturns,
+/* ---- deriving `defined` for the parameters, returns and fields of the program (NoteCall, NoteReturn, DeriveReturns,
  * DerivationCandidates, FieldCandidates, SetBeforeRead, BaseConstructionSafe, FieldsOf, FieldNeed, NoteFieldWrite, DisqualifyFields, Derive) ---- */
 
 typedef struct FcCallInfo { bool* defined; int count; int calls; FcList** needs; } FcCallInfo;
@@ -1437,8 +1438,8 @@ typedef struct FcRetNote { bool ok; const char* needs; } FcRetNote;
 struct FcReturns { FcList* notes; bool ends; };
 static FcReturns* fcReturnsNew(FcTC* t, FcList* notes, bool ends) { FcReturns* r = (FcReturns*)fcAlloc(TC_, sizeof *r); r->notes = notes; r->ends = ends; return r; }
 
-/* Linker.ClassMeta (a plugin, `--linkage plugin`): the links of this process write the reflection metadata of every class, and the type checker derives no
- * `defined` (TypeChecker.DeriveDefinedOverride = false: a program that loads the plugin may call its methods with anything) */
+/* A plugin (`--linkage plugin`): the links of this process write the reflection metadata of every class, and the type checker derives no
+ * `defined` (a program that loads the plugin may call its methods with anything) */
 static bool fcLinkClassMeta = false;
 static bool fcDeriveDefined(void) { const char* v = getenv("FIRE_NO_DERIVE"); return !fcLinkClassMeta && !(v && strcmp(v, "1") == 0); }
 static bool fcInferUninitializedDefined(void) { const char* v = getenv("FIRE_INFER_UNINITIALIZED_DEFINED"); return !(v && strcmp(v, "0") == 0); }

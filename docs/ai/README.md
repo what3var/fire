@@ -51,7 +51,7 @@ that left out its oldest turns) does not compute the instructions again.
 | `Take()` | the text written since the last call (whole characters only) |
 | `State`, `Busy` | `Idle`, `Prompt` (reading the prompt), `Generating`, `Done`, `Failed` (`Error`), `Cancelled` |
 | `Cancel()` | stops the job after the token it is working on |
-| `StartChoice(prompt, options, perToken)`, `Choice`, `Score(i)` | weighs the options as continuations of the prompt: `Choice` is the most likely, `Score` its log-probability |
+| `StartChoice(prompt, options, perToken)`, `Choice`, `Score(index)` | weighs the options as continuations of the prompt: `Choice` is the most likely, `Score` its log-probability |
 | `Complete(prompt, settings)`, `Ask(system, question, settings)`, `Choose(prompt, options)` | the same, waiting for the result |
 | `PromptTokens`, `PromptDone`, `PromptReused`, `Generated`, `PromptMilliseconds`, `GenerateMilliseconds`, `TokensPerSecond` | for a progress bar and statistics - also while the job runs (`PromptDone` grows while the prompt is read; `PromptReused`: the tokens that came from the cache) |
 | `EndReason` | why the text ended: `AI.End.Model` (the model ended it), `MaxTokens`, `Context` (the context was full), `StopText`, `Cancelled`, `Failed` |

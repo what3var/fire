@@ -17,5 +17,5 @@ var r = new Runner()
 r.Classify(5)
 r.Classify(1)
 r.Classify(2)
-//# note: what the test program said to expect (for a reader, it was not checked): gross / klein / zwei
+//# note: what to expect, for a reader (not checked): gross / klein / zwei
 //# name: Bytecode-Test: switch mit Operatoren und case default

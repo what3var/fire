@@ -19,7 +19,7 @@ namespace Circuits {
             Circuits.Model.Check(this.current, this.parameters, false)
         }
 
-        string Text { get { return this.current } }
+        public string Text { get { return this.current } }
 
         /// <summary>Changes parameters ("n=2"): the circuit compiles again.</summary>
         public undefined Set(string parameters) {

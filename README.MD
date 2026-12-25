@@ -27,7 +27,7 @@ You should study the other documentation available if youre interested in detail
 
 Or just download it, compile it and have a look.
 
-[Building fire](docs/BUILDING.md) - `build.bat` (Windows, with w64devkit) or `make` (Linux, macOS): forge-c, then forge, the VM and ember, then spark into `out/spark/` - no .NET
+[Building fire](docs/BUILDING.md) - `build.bat` (Windows, with w64devkit) or `make` (Linux, macOS): forge-c, then forge, the VM and ember, then spark into `out/spark/`
 
 [The documentation](docs/README.md) - the language, the libraries (UI, graphics, networking, audio, circuits, devices), packages, libraries and targets
 

@@ -1,10 +1,8 @@
-/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/ScriptSymbolIndex.cs and
- * ScriptSymbolIndex.Types.cs (commit 1c549476), method for method (L3). Token based on the real lexer, not the parser (which fails exactly where the user
- * types); the type derivation of expressions for the completion. Differences to the C#: the caches of the preludes, the imports and the other files of
- * the project hang on SvLang (the server), not on statics; a class that another index shares and that this index completes (a `class extends X`
- * placeholder) is copied first instead of changed in place; `AllDeclaredNames` is not collected (nothing reads it any more).
- *
- * Memory: every index has its own context (its arena: tokens, classes, members, the lazily made caches); what a question computes on the way (the
+/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the classes, members and enums of a document and of what it
+ * uses. Token based on the real lexer, not the parser (which fails exactly where the user
+ * types); the type derivation of expressions for the completion: serve_types.c. The caches of the preludes, the imports and the other files of
+ * the project hang on SvLang (the server); a class that another index shares and that this index completes (a `class extends X`
+ * placeholder) is copied first instead of changed in place.
  * chains of an expression, the lists of a scan) goes to the scratch context of the language state, emptied after every request. */
 
 typedef enum SvMemberKind { SM_FIELD, SM_METHOD, SM_PROPERTY, SM_CONSTRUCTOR } SvMemberKind;
@@ -102,7 +100,7 @@ struct SvIndex {
     bool retired;
 };
 
-/* ---- the language state: what C# keeps in statics ---- */
+/* ---- the language state: what stays between the requests ---- */
 typedef struct SvProjFile { const char* path; uint64_t hash; int len; uint16_t* text; SvIndex* index; FcList* imports; } SvProjFile;
 
 struct SvLang {
@@ -243,7 +241,7 @@ static void svIndexRelease(SvLang* S, SvIndex* x) {
     svIndexFree(S, x);
 }
 
-/* ---- regular expressions of the C#, by hand ---- */
+/* ---- lines found by a pattern ---- */
 
 /* UsingLine: ^[ \t]*#using[ \t]+(Name(\.Name)*)[ \t]*\r?$ (multiline, ignore case), distinct */
 static void svFindUsings(SvIndex* x) {
@@ -313,8 +311,8 @@ static void svHarvestIncludes(SvIndex* x) {
     }
 }
 
-/* ImportedPreludes.FindImportNames: `^[ \t]*#import[ \t]+"([^"\r\n]+)"` over the text with the inactive branches of `#if` blanked
- * (ConditionalSymbols.Apply with the symbols of the host), distinct ignoring case */
+/* svFindImportNames: `^[ \t]*#import[ \t]+"([^"\r\n]+)"` over the text with the inactive branches of `#if` blanked
+ * (with the symbols of the host), distinct ignoring case */
 static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n) {
     FcList* names = fcListNew(c);
     FcList* symbols = fcListNew(c);
@@ -956,7 +954,7 @@ static SvIndex* svPreludeIndex(SvLang* S) {
     return S->prelude;
 }
 
-/* ImportedPreludes.TrySourceFor: the prelude of an import key (`graphics`, `pkg:name`) - NULL: none */
+/* the prelude of an import key (`graphics`, `pkg:name`) - NULL: none */
 static bool svPreludeSourceOfImport(SvLang* S, const char* key, FcU16* out) {
     FcPkgImport* pi = fcStartsWith(key, "pkg:") ? fcStoreFindKey(&S->pctx, &S->L->store, key) : fcStoreFindImport(&S->pctx, &S->L->store, key);
     if (!pi || !pi->prelude || !pi->prelude[0]) return false;
@@ -1042,7 +1040,7 @@ static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
     }
 }
 
-/* a class of another index that this one is about to change: a copy of its own (the C# changed the shared one) */
+/* a class of another index that this one is about to change: a copy of its own (the other index keeps its class) */
 static void svCloneClassIfShared(SvIndex* x, SvClass** slot) {
     SvClass* k = *slot;
     SvClass* copy;
@@ -1324,7 +1322,7 @@ static const char* svEnclosingClassAt(SvIndex* x, int offset) {
     return best;
 }
 
-/* the `///` lines above `declLine` of this index's source (DocComments.ExtractRaw), NULL: none */
+/* the `///` lines above `declLine` of this index's source, NULL: none */
 static const char* svDocAt(SvIndex* x, FcCtx* out, int declLine) {
     FcList* lines = fcListNew(out);
     int line, i;

@@ -1,4 +1,4 @@
-/* fire package ABI (version 1): the C interface between the fire virtual machine (C#) and the natives of a package.
+/* fire package ABI (version 1): the C interface between the fire virtual machine (native/vm) and the natives of a package.
  *
  * A package that brings natives as C++ source (the way they are written for the native backend, see docs/packages/natives.md) is built by the compiler into a shared
  * library (.dll, .so, .dylib) with a generated wrapper around the functions. The wrapper exports the functions below; the virtual machine loads the library and calls

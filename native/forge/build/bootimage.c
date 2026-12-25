@@ -1,8 +1,7 @@
-/* native/forge/build/bootimage.c - the boot image of the targets without an operating system (Phase D 2, commit de45e7e4): src/fire.Native/Toolchains/Fat12Image.cs
- * (a FAT12 floppy of 1.44 MB: the boot sector, two FATs, the root directory, FIRE.EXE first and in one piece, then the files and folders of `disk`),
- * Toolchains/BiosBootSectors.cs (the boot sector of bios16, assembled from native/platform/bios16/fire_bios16_boot.asm) and WatcomToolchain.AfterLink
- * (after the link of a bios16 program: <name>.img next to it). `forge-c bootimage <exe>` is the measure (FrontendDump.DumpBootImage of the C# forge):
- * AfterLink on a file of one's own - Open Watcom is not needed for it. */
+/* native/forge/build/bootimage.c - the boot image of the targets without an operating system: a FAT12 floppy of 1.44 MB (the boot sector, two FATs, the root
+ * directory, FIRE.EXE first and in one piece, then the files and folders of `disk`), the boot sector of bios16 (assembled from
+ * native/platform/bios16/fire_bios16_boot.asm) and nbAfterLink (after the link of a bios16 program: <name>.img next to it).
+ * `forge-c bootimage <exe>` runs nbAfterLink on a file of one's own - Open Watcom is not needed for it. */
 
 static const uint8_t nbBios16BootSector[512] = {
     0xEB, 0x3C, 0x90, 0x46, 0x49, 0x52, 0x45, 0x20, 0x20, 0x20, 0x20, 0x00, 0x02, 0x01, 0x01, 0x00, 0x02, 0xE0, 0x00, 0x40, 0x0B, 0xF0, 0x09,
@@ -38,7 +37,7 @@ static const uint8_t nbBios16BootSector[512] = {
 #define NB_FAT_ROOT_SECTOR (1 + 2 * NB_FAT_FAT_SECTORS)
 #define NB_FAT_DATA_SECTOR (NB_FAT_ROOT_SECTOR + NB_FAT_ROOT_ENTRIES * 32 / NB_FAT_SECTOR_BYTES)
 #define NB_FAT_CLUSTERS (NB_FAT_SECTORS - NB_FAT_DATA_SECTOR)
-/* A file or folder on the disk: a folder has children, a file data. time: the local time (DateTime of .NET without a kind). */
+/* A file or folder on the disk: a folder has children, a file data. time: the local time . */
 typedef struct NbFatEntry {
     const char* name;
     const uint8_t* data; int size; bool isFolder;
@@ -207,7 +206,7 @@ static FcList* nbFat12FromFolder(FcCtx* c, const char* folder) {
     }
     return list;
 }
-/* WatcomToolchain.AfterLink: a bios16 program gets its disk image next to it (<name>.img: the boot sector, FIRE.EXE, the files and folders of `disk` next to the
+/* nbAfterLink: a bios16 program gets its disk image next to it (<name>.img: the boot sector, FIRE.EXE, the files and folders of `disk` next to the
  * program). The line of the log; NULL for every other platform. */
 static const char* nbAfterLink(FcCtx* c, const NbToolchain* toolchain, const FgTarget* target, const char* exe) {
     const char* image;

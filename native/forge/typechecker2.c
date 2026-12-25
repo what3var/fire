@@ -1,4 +1,4 @@
-/* native/forge/typechecker2.c - TypeChecker.cs, second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
+/* native/forge/typechecker2.c - second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
 
 static void Check(FcTC* t, FcStmt* stmt);
 static void CheckScoped(FcTC* t, FcStmt* stmt);
@@ -1568,7 +1568,8 @@ static const FcST* ExplicitUnitResult(FcTC* t, const FcST* operand, const char* 
     return UnitResult(t, operand, target, relabel);
 }
 static const FcST* ExplicitTypeResult(FcTC* t, const FcST* operand, int keyword, bool isUnsigned) {
-    const FcU* operandUnit = stIsNumber(operand) ? operand->unit : NULL;
+    /* (the number of a char, a bool or an enum has no unit) */
+    const FcU* operandUnit = stIsNumber(operand) ? operand->unit : operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum ? FC_UNITLESS : NULL;
     switch (keyword) {
         case TT_KwWord: return ST_WORD;
         case TT_KwInt: return isUnsigned ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : stWithUnit(TC_, ST_INT, operandUnit, false);
@@ -2304,12 +2305,14 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
-        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
+        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : ST_DYNAMIC;
         /* (`!undefined` is undefined: the result is as defined as the operand - DECISIONS Nachtrag 14.12.2026 (5)) */
         case UOP_LogicalNot: return LogicNull(t, operand, operand);
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
+            if (operand->kind == STK_Int) return stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);   /* (`~` keeps the unit) */
+            if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
@@ -2910,7 +2913,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     return ST_DYNAMIC;
 }
 
-/* CheckSwitchOverEnum: the members of the enum as Resolver.EnumTypeOf has them */
+/* CheckSwitchOverEnum: the members of the enum as fcEnumTypeOf has them */
 static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValues, int line) {
     FcEnumDecl* type = NULL;
     FcDict* covered = fcDictNew(TC_, FC_KEY_STR);

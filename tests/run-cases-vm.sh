@@ -41,7 +41,7 @@ fi
 # the libraries of the packages' natives: those forge built (its package store, Packages/) or brought (Prebuilt/), next to it
 FIRE_PKG_PATH="${FIRE_PKG_PATH:+$FIRE_PKG_PATH:}$(dirname "$forge")"
 export forge root fire cache FIRE_PKG_PATH
-# the look of the desktop stays out (like the test program, Program.cs): the font of GNOME/KDE would be the UI's font - native/3210, 4110 measured
+# the look of the desktop stays out (as in `forge conformance`): the font of GNOME/KDE would be the UI's font - native/3210, 4110 measured
 # their text with Cantarell where the cases expect the console font
 export FIRE_SYSTEM_THEME=off
 
@@ -50,7 +50,7 @@ one() {   # <group> <case file>
     dir=$(dirname "$f"); n=$(basename "$f" .fire)
     tail -n 12 "$f" | grep -q -e '^//# skip: forge run' -e '^//# output: varies' && { echo "SKIP $group/$n"; return; }
     modes=$(tail -n 12 "$f" | sed -n 's|^//# modes: ||p' | tr 'a-z' 'A-Z')
-    [ -z "$modes" ] && [ "$group" = native ] && modes=RELEASE   # (the test program runs these in release, whatever the source asks for)
+    [ -z "$modes" ] && [ "$group" = native ] && modes=RELEASE   # (these run in release, whatever the source asks for - as in `forge conformance`)
     types=$(tail -n 12 "$f" | sed -n 's|^//# types: ||p'); extra=(); [ -n "$types" ] && extra=(--types "$types")
     cd "$dir" || return
     mkdir -p "$cache/$group"

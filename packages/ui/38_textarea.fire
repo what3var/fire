@@ -136,7 +136,7 @@ namespace UI {
 
         public override string StyleKey() { return "TextArea" }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.ts.Changed
             this.ts.Changed = false
             return was
@@ -180,8 +180,9 @@ namespace UI {
         // selection and drops are steps of their own. Text, SetText and AppendText from the program clear the history. ReadOnly: nothing is undone. ----
         [NoMarkup]
         public bool CanUndo { get { return !this.ReadOnly && this.history.CanUndo } }
-        bool CanRedo { get { return !this.ReadOnly && this.history.CanRedo } }
-        undefined ClearUndo() {
+        [NoMarkup]
+        public bool CanRedo { get { return !this.ReadOnly && this.history.CanRedo } }
+        public undefined ClearUndo() {
             // (the history does not keep the text: setting Text clears it here, see the property)
             this.history.Clear()
             this.history.Applied("")
@@ -252,7 +253,7 @@ namespace UI {
         public defined int LineCount { get { return this.Buffer.LineCount } }
         defined int lineCount { get { return this.Buffer.LineCount } }
         public string GetLine(defined int index) { return this.Buffer.GetLine(index) }
-        defined int LineOf(defined int offset) { return this.Buffer.LineOf(offset) }
+        public defined int LineOf(defined int offset) { return this.Buffer.LineOf(offset) }
         // An entry of an index (the starts of the rows): the index is complete up to its count - a missing entry is a fault of the index.
         static defined int At(int index[], defined int i) {
             var v = index[i]
@@ -307,7 +308,7 @@ namespace UI {
             if (this.Wrapped()) { return UI.TextArea.At(this.rowStart, row) }
             return this.Buffer.LineStart(row)
         }
-        defined int RowOf(defined int offset) {
+        public defined int RowOf(defined int offset) {
             if (!this.Wrapped()) { return this.LineOf(offset) }
             return UI.TextArea.Search(this.rowStart, this.rowCount, offset)
         }
@@ -344,7 +345,7 @@ namespace UI {
         // ---- measuring (tabs reach the next multiple of TabSize columns, counted from the start of the row) ----
 
         // The column of `offset` in the row that starts at `rs`.
-        defined int ColumnOf(defined int rs, defined int offset) {
+        public defined int ColumnOf(defined int rs, defined int offset) {
             if (!this.hasTabs || offset <= rs) { return offset - rs }
             any piece = this.Buffer.Sub(rs, offset - rs)
             var column = 0
@@ -672,7 +673,7 @@ namespace UI {
         public undefined SelectAll() { this.Select(0, this.Buffer.Length) }
 
         // Replaces the selection (or inserts at the caret) with `value`; MaxLength cuts what does not fit. The caret goes behind it.
-        undefined ReplaceSelection(string value) {
+        public undefined ReplaceSelection(string value) {
             this.Clamp()
             value = UI.TextArea.Normalize(value)
             var start = this.SelectionStart

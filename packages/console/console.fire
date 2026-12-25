@@ -22,14 +22,14 @@ class ConsoleKeyInfo {
     }
 
     // Which key.
-    ConsoleKey Key { get { return this.key } }
+    public ConsoleKey Key { get { return this.key } }
     // The character it gives: the letter, digit or sign; '\n' for Enter, '\t' for Tab, '\b' for Backspace, '\x1b' for Escape; '\0' for the others.
-    char Char { get { return this.ch } }
-    bool Shift { get { return (this.mods & 1) != 0 } }
-    bool Control { get { return (this.mods & 2) != 0 } }
-    bool Alt { get { return (this.mods & 4) != 0 } }
+    public char Char { get { return this.ch } }
+    public bool Shift { get { return (this.mods & 1) != 0 } }
+    public bool Control { get { return (this.mods & 2) != 0 } }
+    public bool Alt { get { return (this.mods & 4) != 0 } }
 
-    string ToString() {
+    public string ToString() {
         var text = this.key == ConsoleKey.Character ? "" + this.ch : "" + this.key
         if (this.Alt) { text = "Alt+" + text }
         if (this.Shift && this.key != ConsoleKey.Character) { text = "Shift+" + text }
@@ -40,43 +40,43 @@ class ConsoleKeyInfo {
 
 class Console {
     // Is there a console (a screen and a keyboard)? false: output and input are redirected, or the program runs in the VM.
-    static bool IsConsole() { return __ConIsConsole() }
+    public static bool IsConsole() { return __ConIsConsole() }
 
     // Text at the cursor in the current colours.
-    static undefined Write(any value) { __ConWrite("" + value) }
-    static undefined WriteLine(any value = "") { __ConWrite("" + value + "\n") }
+    public static undefined Write(any value) { __ConWrite("" + value) }
+    public static undefined WriteLine(any value = "") { __ConWrite("" + value + "\n") }
     // Text at a place: column `column`, row `row` (0-based); the cursor stays after it.
-    static undefined WriteAt(defined int column, defined int row, any value) {
+    public static undefined WriteAt(defined int column, defined int row, any value) {
         __ConSetCursor(column, row)
         __ConWrite("" + value)
     }
-    static undefined Flush() { __ConFlush() }
+    public static undefined Flush() { __ConFlush() }
 
     // The size of the visible console (80 x 25 without one).
-    static defined int Width() { return __ConWidth() }
-    static defined int Height() { return __ConHeight() }
+    public static defined int Width() { return __ConWidth() }
+    public static defined int Height() { return __ConHeight() }
 
     // The cursor (0-based; 0 without a console).
-    static defined int Column() { return __ConColumn() }
-    static defined int Row() { return __ConRow() }
-    static undefined SetCursor(defined int column, defined int row) { __ConSetCursor(column, row) }
-    static undefined ShowCursor(bool show = true) { __ConShowCursor(show) }
+    public static defined int Column() { return __ConColumn() }
+    public static defined int Row() { return __ConRow() }
+    public static undefined SetCursor(defined int column, defined int row) { __ConSetCursor(column, row) }
+    public static undefined ShowCursor(bool show = true) { __ConShowCursor(show) }
 
     // The colours of what is written from now on; `background` left out: the one the console had at the start.
-    static undefined SetColor(ConsoleColor foreground, ConsoleColor background = (-1)!ConsoleColor) {
+    public static undefined SetColor(ConsoleColor foreground, ConsoleColor background = (-1)!ConsoleColor) {
         var bg = background! < 0 ? undefined : background!
         __ConSetColor(foreground!, bg)
     }
     // The colours the console had at the start.
-    static undefined ResetColor() { __ConSetColor(undefined, undefined) }
+    public static undefined ResetColor() { __ConSetColor(undefined, undefined) }
 
     // The visible console empty in the current colours, the cursor at the top left.
-    static undefined Clear() { __ConClear() }
+    public static undefined Clear() { __ConClear() }
 
     // Is a key waiting? (Never waits; without a console: is there more input?)
-    static bool KeyAvailable() { return __ConKeyAvailable() }
+    public static bool KeyAvailable() { return __ConKeyAvailable() }
     // The next key, without showing it (waits for it); undefined when no more keys can come (the end of a redirected input).
-    static ConsoleKeyInfo ReadKey() {
+    public static ConsoleKeyInfo ReadKey() {
         var code = __ConReadKey()
         if (code < 0) { return undefined }
         return new ConsoleKeyInfo(code)

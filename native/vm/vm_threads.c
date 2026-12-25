@@ -1,5 +1,5 @@
-/* fire VM in C: threads, tasks, actors, `sync globals`, cancellation (docs/spec/VM_C.md "Threads", phase B step 3) - on the thread model of the runtime
- * (L1): fire threads hold the GIL while they run fire code (FIRE_GIL - one system thread per fire thread, the model of a debug build); the interpreter
+/* fire VM in C: threads, tasks, actors, `sync globals`, cancellation (docs/spec/VM_C.md "Threads") - on the thread model of the runtime
+ *: fire threads hold the GIL while they run fire code (FIRE_GIL - one system thread per fire thread, the model of a debug build); the interpreter
  * gives it up where the generated code does (the safe points: the entry of a function - pollSignals - and a loop's jump back - pollLoop) and in the
  * waits of the runtime. Everything else is the runtime's: sections, jobs of the main program, mailboxes, channels, completions, cancellation, rule 10
  * (toMainGlobals), the end of the program (mainFinish).
@@ -7,9 +7,9 @@
  * Every strand that runs code of the program has a Vm of its own (a fire thread, the home of an actor that is a thread; vmStrandNew): its operand stack,
  * frames, scopes. What belongs to the program - its classes, descriptors, interned type arguments - stays the main program's (`top`). g_vmCur is the
  * strand's (thread-local). A fire thread's global scope holds its own slots; the slots below `sharedCount` are the main program's globals, which the
- * thread reads directly and writes in a section (VM.cs LoadSharedGlobal/StoreSharedGlobal; the generator: G<slot> with sectionScopeEnter).
+ * thread reads directly and writes in a section (the generator: G<slot> with sectionScopeEnter).
  *
- * The callbacks of the runtime that have no context (VM_SPIKE point 1): the body of a thread (`void (*)(const Value*)`) and the function of a message
+ * The callbacks of the runtime that have no context (docs/spec/VM_C.md: callbacks without context): the body of a thread (`void (*)(const Value*)`) and the function of a message
  * (MsgFn) get what the VM needs in the values they are given - the function to run and the number of arguments as two numbers in front of the arguments
  * (inert values: the runtime copies, counts and releases them like any number); `catch threads`/`catch terminate` handlers are a fixed pool of
  * trampolines (VM_CATCHES), each with the function of its index. */
@@ -165,7 +165,7 @@ static void vmThreadBody(const Value* args) {
     g_globalOwn = NULL;
 }
 
-/* `fire [dedicated] [taking ...] [with ...] { body }` (VM.cs OpCode.Fire, CppGenerator OpCode.Fire): the values on the stack - the `taking` ones
+/* `fire [dedicated] [taking ...] [with ...] { body }` : the values on the stack - the `taking` ones
  * (the last `handover` ones moved, the others copied), then the `with` ones (a channel: an end of its own). False: an exception (a [NoCopy] value). */
 static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uint32_t taking, uint32_t flags, uint32_t handover) {
     uint32_t with = (flags & 1) == 0 ? 0 : ((flags >> 2) > 1 ? (flags >> 2) : 1);
@@ -208,7 +208,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     if (flags & 2) fireThreadDedicated(vmThreadBody, av, argc + 3, travel);
     else fireThread(vmThreadBody, av, argc + 3, travel);
     /* (the thread gets the GIL once before the one that started it goes on: what it does first does not race against how fast the starter runs - a
-     * `terminate` at its start stops a short loop of the starter, as in the C# VM, whose threads begin while the interpreter is slower) */
+     * `terminate` at its start stops a short loop of the starter) */
     gilRelease();
     while (!fire_atomic_loadAcquire(&start.started)) fire_plat_sleepMs(0);
     gilAcquire();
@@ -313,7 +313,7 @@ static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const cha
     av[1] = Int((int64_t)argc);
     if ((asObj(recv)->h.flags & 8) && leafAlive(recv)) {
         if (aw && actorAtHome(recv)) return 0;
-        if (vm->pendingArgNames) {   /* (VM.RejectArgNames) */
+        if (vm->pendingArgNames) {   /* */
             vm->pendingArgNames = NULL;
             fireError("ArgumentException", "Named arguments are not possible for a method of an actor.");
             return -1;

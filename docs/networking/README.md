@@ -65,14 +65,14 @@ platform       fire_net_*            connect/listen/accept/send/recv/poll/resolv
 
 * **Handles, not objects:** a socket is an integer handle in a table of the bridge, like the streams of `io`. The fire classes own the handle (`Close()`, destructor closes it).
 * **Streams:** a connected TCP socket is an `IO.Stream` (`Read`, `Write`, `ReadByte`, ..., not seekable) so everything that works with streams works with the network
-  (`IO.Stdio`, text readers, a future HTTP package). `UdpSocket` is message based: `SendTo(address, buffer)`, `ReceiveFrom(buffer)` returns the sender.
+  (`IO.Stdio`, text readers, a future HTTP package). `UdpSocket` is message based: `SendTo(buffer, host, port)`; `ReceiveFrom(buffer, offset, count)` gives the size, the sender is `FromHost`/`FromPort`.
 * **Blocking with a timeout, and waiting:** every call that waits takes an optional `TimeSpan` (`Read`, `Accept`, `Connect`, `ReceiveFrom`); `Available()` / `Poll(read, write, timeout)` ask without
   waiting. Waiting is **not deaf** like `Sleep`: the natives are only asked (a timeout of 0), never made to wait. Between two attempts the fire code waits with `__fd_wait` of the runtime: in a
   program with fire threads a **poller thread** of the runtime (poll()/WSAPoll) wakes the task when the socket is ready - nobody polls, an idle connection costs nothing (docs/ROADMAP_HTTP.md step 0);
   the wait follows the task's token (`until`, cancelling) and gives the worker to other tasks. Without fire threads, with TinyCC and on the boards it sleeps 1 to 10 ms between the attempts as before.
   Either way `terminate`, threads and the main queue keep working (THREADING_DESIGN.md section 7). No hidden background threads on small targets.
 * **Errors:** `NetException` with a `Code` (`Refused`, `TimedOut`, `Unreachable`, `AddressInUse`, `Closed`, `Unsupported`, ...), never a crash; an error text from the OS goes into `Message`.
-* **Addresses:** `NetAddress` (IPv4 and IPv6, `Parse("10.0.0.5:80")`, `Dns.Resolve("example.org")` returns a list), and `"host:port"` strings accepted where an address is expected.
+* **Addresses:** a host - a name or an IPv4 or IPv6 address as text - and a port, always two arguments; `Net.Dns.Resolve("example.org")` returns the addresses of a name as a list.
 * **Policy:** like `IoPolicy` for files, the host can restrict the network (allow nothing, allow loopback only, an allow list of hosts/ports); the editor and `forge` pass it. Default for a
   program started by hand: everything allowed; `DenyAll` for scripts that are only run from a package source.
 * **Tests:** loopback only (a listener and a client in the same program, in threads) - no real network in the test suite. UDP: loopback datagrams. DNS: `localhost` and literal addresses.
@@ -88,7 +88,7 @@ Everything is in `namespace Net`. The package needs `io` and `time` (they come w
 | `Net.TcpListener(host, port, backlog = 16)` | host `""` listens on every interface (see *Every interface* below), port 0 takes a free port: `Port`, `Host`; `Accept(timeout = undefined)` returns a `TcpClient` (`Net.TimeoutException` when the limit runs out), `TryAccept(timeout)` returns undefined instead, `Pending(timeout = 0)`, `Close()` |
 | `Net.UdpSocket(host = "", port = 0)` | `SendTo(buffer, offset, count, host, port)`, `SendTo(buffer, host, port)`, `SendString(text, host, port)`, `ReceiveFrom(buffer, offset, count, timeout = undefined)` returns the size of the datagram (a longer one is cut), the sender is `FromHost`/`FromPort`; `Port`, `Available` (size of the next datagram), `WaitReadable(timeout = 0)`, `Broadcast`, `Close()` |
 | `Net.SecureRandom` | random bytes of the operating system, for keys and tokens (not the `random` package): `Fill(buffer, offset = 0, count = -1)`, `Bytes(count)`, `Hex(count)` (2 * count hex digits). Linux and the other Unixes `/dev/urandom`, macOS `arc4random_buf`, Windows `RtlGenRandom`, ESP32 `esp_fill_random`; a `Net.NetException` (`Net.NetCodes.Unsupported`) without a source |
-| `Net.Dns` | `Resolve(name)` returns a list of the addresses as text (IPv4 and IPv6; a literal address gives itself), `First(name)` |
+| `Net.Dns` | `Resolve(host)` returns a list of the addresses as text (IPv4 and IPv6; a literal address gives itself), `First(host)` |
 
 **Every interface:** host `""` (`Net.TcpListener`, `Net.UdpSocket`, `Http.Server`) listens on IPv6 with IPv4 in it (dual stack, `::`) where the system has IPv6, and on IPv4 alone
 (`0.0.0.0`) where it has none - a container or a machine with IPv6 switched off (the IPv6 socket fails with "Address family not supported", or no IPv6 address can be bound): the
@@ -98,7 +98,7 @@ listener works either way, `Host` says which. Only a port that is taken or not a
 Errors: `Net.NetException` (`Message`, `Code`) and its subclasses `RefusedException` (`Refused`), `TimeoutException` (`TimedOut`), `ClosedException` (`InvalidHandle` handle closed, `Closed` reset or ended, `NotConnected`), `PermissionException` (`Denied` the host's policy, `Permission` the operating system), `ResolveException` (`ResolveFailed`);
 the other codes (`InvalidArgument`, `Unreachable`, `AddressInUse`, `Unsupported`, `Other`) come as a plain `NetException`. `Code` is a value of the enum `Net.NetCodes` (`e.Code == Net.NetCodes.TimedOut`; printed it shows its name, `e.Code!int` is the number of the bridge: 1 `InvalidArgument` to 15 `Certificate`, `Tls` 14 and `Certificate` 15 are those of `Tls.TlsException`). A destructor closes what is left open, and so does the end of the program.
 
-The host decides: the library asks through `fire_host.net_allow` (native/abi/fire_pkg_abi.h); `fire`, the VM in C, allows everything (the C# VM's `NetPolicy` - `AllowAll`, `DenyAll`, `LoopbackOnly`, `Hosts(rules, allowListen)` - went with it at M1). A native build is
+The host decides: the library asks through `fire_host.net_allow` (native/abi/fire_pkg_abi.h); `fire`, the VM in C, allows everything. A native build is
 unrestricted unless the target defines `FIRE_NET_POLICY` (a C function `int(const char* host, int port, int access, char* reason, size_t size)`, 1 allowed). A platform without a network (`freertos` until a board package provides one) throws `NetException` with `Net.NetCodes.Unsupported` on the first call.
 
 **Byte buffers:** the methods that take `byte[]` need a byte buffer (`new byte[n]`, `"text".ToBytes()`, `IO.Utf8.GetBytes(text)`, what `Read` and

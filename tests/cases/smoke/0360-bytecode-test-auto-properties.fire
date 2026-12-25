@@ -13,5 +13,5 @@ print(p.Name)
 print(p.Age)
 p.Name = "Bob"
 print(p.Name)
-//# note: what the test program said to expect (for a reader, it was not checked): Alice / 30 / Bob
+//# note: what to expect, for a reader (not checked): Alice / 30 / Bob
 //# name: Bytecode-Test: Auto-Properties

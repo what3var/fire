@@ -132,7 +132,7 @@ class FrameTests {
         SparkShots.Settle(w)
         var dock = w.dock
         Testing.Assert.AreEqual(4, dock.TopStrips.Strips.Count)
-        // the picture of the window (Assets/spark-64.png, from the icon of the C# spark)
+        // the picture of the window (Assets/spark-64.png)
         var icon = SparkApp.MainWindow.Icon()
         Testing.Assert.AreEqual(64, icon.Width())
         Testing.Assert.AreEqual(64, icon.Height())

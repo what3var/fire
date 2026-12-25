@@ -64,13 +64,13 @@
         </StackPanel>
       </Border>
     </TitleBar>
-    <!-- the full mode: spark's own title bar (as the C# spark: the flame and the title, the buttons of the window) on the surface of the menu bar below it -
+    <!-- the full mode: spark's own title bar (the flame and the title, the buttons of the window) on the surface of the menu bar below it -
          the two are one surface; the window keeps the desktop's frame around it (resizing, snapping, maximized into the work area: KeepDesktopFrame) -->
     <TitleBar Name="captionBar" DockPanel.Dock="Top" BarHeight="34" KeepDesktopFrame="true" OnClose="CloseRequested">
       <Image Name="captionIcon" DockPanel.Dock="Left" Width="20" Height="20" Margin="10,0,8,0" VerticalAlign="Center"/>
       <Label Name="captionTitle" Text="spark" VerticalAlign="Center"/>
     </TitleBar>
-    <!-- the full mode: the menus of the C# spark (same structure and keys; the new order is still to be decided) -->
+    <!-- the full mode: the menus -->
     <MenuBar Name="menu" DockPanel.Dock="Top">
       <Menu Name="menuFile" Header="{I18n spark:menu.file}">
         <MenuItem Header="{I18n spark:menu.file.new}" Icon="{Expr SparkApp.Icons.NewFile()}">

@@ -1,8 +1,8 @@
-/* native/forge/gen/cppgenerator8.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 8: StepCore from MakeLambda on - lambdas, the guards of
+/* native/forge/gen/cppgenerator8.c - the generator, part 8: StepCore from MakeLambda on - lambdas, the guards of
  * the prologue, the type arguments, strings, arrays and buffers, ownership, pointers, exceptions and the fire threads; the end of the switch.
  * The probes and the selectors of lambdas with their reflection (gen/reflection.c). */
 
-/* ArrayElem.Bits */
+/* ---- the instructions from MakeLambda on ---- */
 
 /* The helper that an element access calls when its own test at the place failed: the out-of-line part of aget_g/aset_g where IndexHelpers splits them
  * (gen/cppgenerator2.c) - their inline test would only repeat the one that failed. */
@@ -152,7 +152,7 @@ static FgStep xCheckWhere(FgSC* x) {
     return xNext(x);
 }
 
-/* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
+/* The text of CheckLambdaTypes for the C (TYPING phase 4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
  * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
  * Nachtrag 21.12.2026 (5); `*count` of them) */
 typedef struct FgLamT { FgSC* x; FcBuf fb; int n; FgDollarAround around; } FgLamT;
@@ -468,7 +468,7 @@ static FgStep xMakeArrayLiteral(FgSC* x, uint32_t partsMask, bool parts) {
     d = first + 1; SetR(first, true); return Next();
 }
 
-/* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator (the cases with `when` of the C#) */
+/* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator */
 static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     const char* isBuf;
     bool wordsGet;
@@ -1104,7 +1104,7 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
-        case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
+        case OP_CheckLambdaTypes: {   /* (TYPING phase 4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
             const char* fill;
             const char* text;
             int n;

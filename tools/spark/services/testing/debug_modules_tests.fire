@@ -2,8 +2,8 @@
 // of a program with linkage shared loads the debug build of the plugin Kit, natively and in `fire` (the VM with the bytecode of the plugin); the
 // event `sources` gives its file the next index, the breakpoints by file reach it, Step Into goes into its method (scopes, `this` with the field
 // names of the plugin's own table), Step Out comes back. A breakpoint in a static library of a project (linkage static). The agent of a native
-// debug build: `profile` counts the lines, `pause` holds an endless loop, the end of the session ends the program. Ported from the C# test
-// program (fire.Testing/DebuggerTests.Plugin.cs, commit 82101ed8): every check keeps its German title as the message. Linux with a C compiler
+// debug build: `profile` counts the lines, `pause` holds an endless loop, the end of the session ends the program. Every check has a German
+// title as the message. Linux with a C compiler
 // only (the plugins and libraries of the checks are built natively), skipped otherwise.
 #import "testing"
 #import "filesystem"

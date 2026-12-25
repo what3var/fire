@@ -37,8 +37,8 @@ print(sensor.ReadRegister(0))                   // 21
 | `Name` | the name within the driver |
 | `Read()` / `Write(data)` | the raw data: a byte buffer, or the levels of a GPIO port as an `int`. If the device cannot do it, it throws `NotSupportedException` |
 | `ReadString()` / `WriteString(text)` | text, one character per byte (Latin1) |
-| `DoCommand(command)` / `DoCommands(list)` | a text goes out as a line. A command object (`Command<IDevice>`, or anything with `Execute(device)`) is executed |
-| `WaitFor(bytes, timeout)` / `WaitForString(text, timeout)` | waits until the data arrives and cuts what was received behind it (what came after stays) |
+| `DoCommand(command)` / `DoCommands(commands)` | a text goes out as a line. A command object (`Command<IDevice>`, or anything with `Execute(device)`) is executed |
+| `WaitFor(data, timeout)` / `WaitForString(text, timeout)` | waits until the data arrives and cuts what was received behind it (what came after stays) |
 | `HasData()` | is received data waiting? |
 | `Connect()`, `Disconnect()`, `IsConnected`, `EnsureConnected()` | the connection (a GPIO port is always connected) |
 | `IsShared`, `PortName()`, `Availability()`, `TestAvailability()` | as before ([fire – Language Specification (v0.1)](../spec/SPEC.md) 8.16) |
@@ -48,10 +48,10 @@ print(sensor.ReadRegister(0))                   // 21
 | Driver | Import | Devices |
 |---|---|---|
 | `SerialDriver` | `devices` | the serial ports of the platform and `loopback:echo` (on DOS: `COM1`..`COM4` - the UART at 115200 baud 8N1, received through its interrupt into a buffer of 2 KB - and the printer ports `LPT1`..`LPT3`, output only). In the editor these are the editor's devices: they stay connected after the run and the editor traces their packets. Without any `AddDriver` the program gets this driver the first time it asks. |
-| `GpioDriver(width = 32)` | `gpio` | a port per GPIO chip: `gpioa`, `gpiob`, ... in the order of `Gpio.Board.Chips()`. `sim` (`gpio:sim`) is the simulated chip, called as the chip itself (`Gpio.Board.DefaultChip()`). `Read()` gives all lines as an `int` (bit n = line n) and `Write(int)` sets them. A port that cannot be read or written as a whole (a missing or busy line) throws `NotSupportedException`. `PinAt(n)` gives one line as a `Gpio.Pin`. |
-| `I2cDriver(speed = 100000)` | `i2c` | the buses (`i2c-1`, `sim`). A bus has no data of its own, so its `Read`/`Write` are `NotSupported`. `bus.At(0x48)` or `DeviceManager.Get("i2c:i2c-1/0x48")` gives an `I2c.Target`, whose `Read()` reads `ReadSize` bytes and whose `Read(n)` reads n. It also has `Write(bytes)`, `WriteRead(bytes, n)`, `ReadRegister`, `WriteRegister`. |
+| `GpioDriver(width = 32)` | `gpio` | a port per GPIO chip: `gpioa`, `gpiob`, ... in the order of `Gpio.Board.Chips()`. `sim` (`gpio:sim`) is the simulated chip, called as the chip itself (`Gpio.Board.DefaultChip()`). `Read()` gives all lines as an `int` (bit n = line n) and `Write(int)` sets them. A port that cannot be read or written as a whole (a missing or busy line) throws `NotSupportedException`. `PinAt(line)` gives one line as a `Gpio.Pin`. |
+| `I2cDriver(speed = 100000)` | `i2c` | the buses (`i2c-1`, `sim`). A bus has no data of its own, so its `Read`/`Write` are `NotSupported`. `bus.At(0x48)` or `DeviceManager.Get("i2c:i2c-1/0x48")` gives an `I2c.Target`, whose `Read()` reads `ReadSize` bytes and whose `Read(count)` reads `count`. It also has `Write(bytes)`, `WriteRead(data, inCount)`, `ReadRegister`, `WriteRegister`. |
 | `UsbDriver()` | `usb` | the USB devices of the bus (`usb:sim` - the simulated echo device -, `usb:001:004`) as `Usb.Port`. `Connect()` opens the device and takes the first interface with bulk endpoints; `Write(bytes)` sends to its bulk OUT endpoint, `Read()` returns what came on its bulk IN endpoint (an empty buffer when nothing came, after about a millisecond). `Description()` gives vendor:product and the product name; `Opened` the `Usb.Device` for control and interrupt transfers. See [USB devices](usb.md). |
-| `SpiDriver()` | `spi` | the SPI devices (`spidev0.0`, `sim`) as `SpiDevice`. `Read()`/`Read(n)` read while sending zeros, and there are `Write(bytes)`, `Transfer(bytes)`, `WriteRead(bytes, n)`. `Mode`, `Speed` and `LsbFirst` can be set before the device is opened on first use. |
+| `SpiDriver()` | `spi` | the SPI devices (`spidev0.0`, `sim`) as `SpiDevice`. `Read()`/`Read(count)` read while sending zeros, and there are `Write(bytes)`, `Transfer(data)`, `WriteRead(data, inCount)`. `Mode`, `Speed` and `LsbFirst` can be set before the device is opened on first use. |
 
 ## Drivers of your own
 
@@ -94,23 +94,8 @@ is not warned (its program adds the driver), nor a program that gets the package
 The list goes into the package (`drivers` of the import in `package.json`). **spark in fire** loads the drivers of all installed packages when it starts and with
 *Devices > Reload Package Drivers*: it writes a small program (the driver agent of `tools/spark/services/58_packagedrivers.fire`: a project that imports the packages and
 adds each driver), builds it with forge, runs it in the VM and talks to it over standard input and output; a driver that does not compile or cannot be made is left out
-(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). What follows described the **C# spark** (removed on 22.12.2026; spark in fire took its agent and its protocol, the code names are the C# ones):
-spark loaded the drivers of all installed packages when it starts: a fire program of its
-own (the *driver agent*, `fire.Tooling.PackageDriverAgent`, compiled by forge) imports the packages, adds every driver to its `DeviceManager` and answers the device manager of spark,
-whose tree then shows their devices next to the serial ports - connect, disconnect, check availability, packet trace and terminal work as for those. A driver that
-cannot be made (a class that is not there, a constructor that throws) is left out and reported in the status bar; the others go on. After installing or removing a
-package, **Reload Package Drivers** (the button with the circular arrow in the device panel, or its context menu) loads them again. The standard libraries `gpio`,
-`i2c`, `spi` and `usb` list their drivers.
-
-The drivers of a package come to the agent as a **fire plugin** ([Native code](../language/18-native-code.md) "fire plugins"): the prelude of the import is compiled once, for
-the VM, as a plugin of its own (`NativeBuilder.WriteVmPlugin`; its natives - C or C++ - are those of the package's library for the VM, named in the plugin by their
-path) and kept in the user-wide cache (`<cache>/driver-plugins/<key>/`, `ember cache clean` empties it). The key covers the build of fire, the package and its version,
-its prelude, the preludes it imports (and theirs) and the path of its library - a changed package is a new plugin. The agent imports the modules the plugin was built
-against (`devices`, `time`, ...), loads it with `Library.Load` and makes each driver with `Reflect.New` (a class the manifest names without its namespace is found by
-its last part). A plugin that does not load (another interface of a module, a native the agent cannot have) is reported (`note: ...` on the agent's messages): the
-agent starts again and imports that package the old way (`#import`), as it does when the plugin cannot be built. `FIRE_DRIVER_PLUGINS=0` (or `UsePlugins = false`)
-always takes the old way. Tested without a window: `FIRE_TESTS_ONLY=drivers` (the plugin of `usb` in the cache, the agent with plugins and with `#import` -
-the same drivers and devices, `usb:sim` with connect/send/echo, a driver that is not there -, all drivers of the standard packages, a cached plugin that no longer fits).
+(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). After installing or removing a
+package, *Reload Package Drivers* loads them again. The standard libraries `gpio`, `i2c`, `spi` and `usb` list their drivers.
 
 The agent is a program of its own: a device it holds open is busy for a program that runs at the same time (disconnect it in the device manager first).
 
@@ -133,7 +118,7 @@ connected is connected first. `Show sent` hides what was sent, `Follow` keeps th
   are bytes, a text, or an `int` - the levels of a GPIO port, sent as the text `#` and the number. It does something only when `DeviceHost.TakesReports()` is true - the
   program runs in the VM under an editor with a device host (spark) - and does not wait for an answer; the editor shows the report in its packet trace and in its
   device list under that identifier. The simulated GPIO chip reports itself this way (`Gpio.SimLink`, as `gpio:sim`, [GPIO](gpio.md)).
-- `DevicesChanged(list)`: the device list after `AddDriver`/`Refresh`.
+- `DevicesChanged(devices)`: the device list after `AddDriver`/`Refresh`.
 
 `Device.Default` and `DeviceManager.Default` give the device with the default identifier. A program (or a test) may set a host of its own:
 `DeviceManager.Host = new MyHost()`.

@@ -1,16 +1,14 @@
-/* native/forge/build/cvm.c - the engine `vm` of `forge-c build` (Phase D 3, commit 7aa797f7): src/fire.Compiler/CVm.cs (VariantName, ParseVariant, SourceKey,
- * Current, CacheFolder, Locate, WriteSources, Build, BuildCommand - `forge-c build-vm` -, Pack), src/fire.Runtime/CVmPayload.cs (Append) and the part of
- * Linker.CompileAndLink that only a program with a file of its own does (PackageImports.EnsureLibraries, GraphicsLibrary.Locate: the libraries of its packages
- * and of graphics/windows, the natives of graphics bound to that library), CommandLine.Build with the engine vm (`<file> (<n> bytes)`).
- * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built as the former C# forge did - the same key
- * (`fire.key`), the same cache folder. `fire` is the only engine of a packed program. */
+/* native/forge/build/cvm.c - the engine `vm` of `forge-c build`: the VM `fire` (native/vm/fire.c) found or built - its variants for the widths of a
+ * program, the key of its sources (`fire.key`), the cache folder, `forge-c build-vm` - and a program packed with it: `fire` with the program file and the
+ * libraries of its natives behind it. Also the part of the link that only a program with a file of its own needs: the libraries of its packages and of
+ * graphics/windows, and the natives of graphics bound to that library. */
 
 #ifdef _WIN32
-#define NV_EXTENSION ".exe"   /* (CVm.VariantName with the program's extension: fire.exe) */
+#define NV_EXTENSION ".exe"   /* (nvVariantName with the program's extension: fire.exe) */
 #else
 #define NV_EXTENSION ""
 #endif
-/* the store whose headers go with the runtime of the VM (NativeRuntimeFiles.WriteTo: PackageHeaders) - set by the commands */
+/* the store whose headers go with the runtime of the VM (nbRuntimeFilesWriteTo) - set by the commands */
 static const char* nvStoreRoot = "Packages";
 /* VariantName: fire, fire-i32, fire-f32, fire-i32-f32, fire-i16, fire-i16-f32 */
 static const char* nvVariantName(FcCtx* c, int intWidth, int floatWidth) {
@@ -40,7 +38,7 @@ static bool nvParseVariant(FcCtx* c, const char* text, int* intWidth, int* float
     return true;
 }
 
-/* Sources(): what forge carries of the VM (fire.Compiler.csproj: the .c and .h of native/vm, the .h of native/base, the .def of native/tables) - their path under native/,
+/* The sources of the VM (the .c and .h of native/vm, the .h of native/base, the .def of native/tables) - their path under native/,
  * in the ordinal order of the paths */
 typedef struct NvSource { const char* path; const char* file; } NvSource;
 static int nvCmpSource(const void* a, const void* b) { return strcmp((*(const NvSource* const*)a)->path, (*(const NvSource* const*)b)->path); }
@@ -99,7 +97,7 @@ static bool nvCurrent(FcCtx* c, const char* exe, int intWidth, int floatWidth) {
     key = nlReadTrimmed(c, fcFmt(c, "%s.key", exe));
     return key && streq0(key, nvKeyOf(c, intWidth, floatWidth));
 }
-/* CacheFolder: <LocalApplicationData>/fire/vm/<rid> - LocalApplicationData of .NET on Linux and macOS: $XDG_DATA_HOME (when it is a rooted path), else ~/.local/share
+/* <LocalApplicationData>/fire/vm/<rid> - LocalApplicationData on Linux and macOS: $XDG_DATA_HOME (when it is a rooted path), else ~/.local/share
  * (created; without a home: the temp folder) */
 static const char* nvCacheFolder(FcCtx* c) {
     const char* xdg = getenv("XDG_DATA_HOME");
@@ -337,12 +335,12 @@ static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** err
     return true;
 }
 
-/* ---- what the linker does for a program with a file of its own (Linker.CompileAndLink with outname, the engine vm) ---- */
+/* ---- what the linker does for a program with a file of its own (the engine vm) ---- */
 static const char* neLocate(FcCtx* c, FcBuf* log, const char** error);   /* (build/embedlib.c) */
 static const char* neLibName(FcCtx* c, int which);
-/* PackageImports.EnsureLibraries and GraphicsLibrary.Locate: the libraries of the program's packages (the imports with natives in a library, in the ordinal order of
+/* The libraries of the program's packages (the imports with natives in a library, in the ordinal order of
  * their keys) and of graphics/windows; the natives of graphics then go to that library (linked->graphicsNatives, in the order of the registry). A library of a
- * package that cannot be had is a PackageException (FC_ERR_PACKAGE); one of graphics is a line on the log and the program goes without it. */
+ * package that cannot be had is an error (FC_ERR_PACKAGE); one of graphics is a line on the log and the program goes without it. */
 static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, const FcNatives* registry, FcBuf* log) {
     FcList* files = fcListNew(c);
     FcList* keys = fcListNew(c);
@@ -365,7 +363,7 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
         fcListAdd(c, files, (void*)r.path);
     }
     /* (the package script loads libfirevm, a library of its own (build/embedlib.c): it goes with the libraries - a packed program carries it, its natives find
-     * it next to the library of the package. Phase D 8) */
+     * it next to the library of the package) */
     if (fcDictHas(linked->nativeImports, "pkg:script")) {
         const char* error = NULL;
         const char* folder = neLocate(c, log, &error);
@@ -391,8 +389,8 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
     }
     return files;
 }
-/* CVm.Pack and the move of Linker.CompileAndLink: the VM of the program's widths, then the program file (without line tables) and the libraries; the subsystem
- * of a Windows program goes into the copy of the VM first (PeResourceEditor.SetSubsystem: a file that is no PE file is left alone). false: *error. */
+/* Packs a program: the VM of the program's widths, then the program file (without line tables) and the libraries, first into <out>.tmp, then moved; the subsystem
+ * of a Windows program goes into the copy of the VM first (nbPeSetSubsystem: a file that is no PE file is left alone). false: *error. */
 static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* outName, FcBuf* log, const char** error) {
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, log, error);
     const char* tempfile = fcFmt(c, "%s.tmp", outName);
@@ -444,7 +442,7 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
 /* the size of a file (FileInfo.Length) */
 static long long nvFileLength(const char* path) { struct stat st; return stat(path, &st) == 0 ? (long long)st.st_size : 0; }
 
-/* CommandLine.Build with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
+/* `build` with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
  * `<full path> (<n> bytes)` on out. Errors as forge: a compile error is DescribeErrors (exit 1). */
 static int nvBuildFile(FcCtx* c, const char* path, const char* output, const char* prelude, const char* storeRoot, bool strict, int mode, FcBuf* out, FcBuf* err) {
     FcFrontend* fe;

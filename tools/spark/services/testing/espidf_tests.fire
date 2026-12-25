@@ -452,13 +452,13 @@ class EspIdfTests {
         Testing.Assert.IsFalse(r.Ok)
         Testing.Assert.IsTrue(r.Mismatch)
         Testing.Assert.AreEqual("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at " + idf + ". Install ESP8266_RTOS_SDK or set its folder "
-            + "in Options > General (or pick target esp32 for an ESP32 board).", r.Failure)
+            + "in Options > Boards (or pick target esp32 for an ESP32 board).", r.Failure)
         Testing.Assert.IsTrue(r.Install == undefined)
         // Windows: the same with the owner's folder
         var w = new Spark.Services.EspIdfInstall("C:\\esp\\v6.1.1\\esp-idf", "eim")
         w.Version = Spark.Services.EspIdf.ParseVersion("6.1.1")
         Testing.Assert.AreEqual("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at C:\\esp\\v6.1.1\\esp-idf. Install ESP8266_RTOS_SDK or set "
-            + "its folder in Options > General (or pick target esp32 for an ESP32 board).", Spark.Services.EspIdf.MismatchText("esp8266", w))
+            + "its folder in Options > Boards (or pick target esp32 for an ESP32 board).", Spark.Services.EspIdf.MismatchText("esp8266", w))
         // nothing of either kind: not a mismatch - the message of the kind the target needs
         var none = EspIdfTests.Empty()
         none.Target = "esp8266"
@@ -487,7 +487,7 @@ class EspIdfTests {
         r = Spark.Services.EspIdf.Flash(y, undefined, "/dev/ttyUSB0")
         Testing.Assert.IsTrue(r.Mismatch)
         Testing.Assert.AreEqual("The target esp32 needs ESP-IDF; found only ESP8266_RTOS_SDK v3.4.0 at " + rtos + ". Install ESP-IDF (Espressif's installer EIM) or set its "
-            + "folder in Options > General (or pick target esp8266 for an ESP8266 board).", r.Failure)
+            + "folder in Options > Boards (or pick target esp8266 for an ESP8266 board).", r.Failure)
         IO.Directory.Delete(dir, true)
     }
 
@@ -726,7 +726,7 @@ class EspIdfTests {
         rtos.Version = new List<int>([3, 4, 0])
         Testing.Assert.AreEqual("Warning: the ESP8266_RTOS_SDK path contains a space: C:\\Program Files\\spark\\Toolchains\\esp\\v3.4\\ESP8266_RTOS_SDK. "
             + "ESP8266_RTOS_SDK v3.4 does not run from such a path (esptool and CMake split it at the space), so the flash is likely to fail. "
-            + "Install the SDK in a folder without spaces and parentheses (Tools > Install Additional Targets puts it into C:\\Espressif), or copy the SDK folder there and set it in Options > General.",
+            + "Install the SDK in a folder without spaces and parentheses (Tools > Install Additional Targets puts it into C:\\Espressif), or copy the SDK folder there and set it in Options > Boards.",
             Spark.Services.EspIdf.PathWarning("windows", rtos))
         // (the folder the text names depends on the system)
         Testing.Assert.IsTrue(Spark.Services.EspIdf.PathWarning("linux", new Spark.Services.EspIdfInstall("/home/Anna Lee/sdk/ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)).Contains("puts it into ~/esp)"))
@@ -743,7 +743,7 @@ class EspIdfTests {
         var soft = Spark.Services.EspIdf.PathWarning("windows", five)
         Testing.Assert.AreEqual("Warning: the ESP-IDF path contains a space: C:\\Program Files\\esp\\v5.5\\esp-idf. Espressif recommends a path without spaces and parentheses "
             + "(on Windows at most 90 characters); if the build or the flash fails, install the SDK in a folder without them (Tools > Install Additional Targets puts it into C:\\Espressif), "
-            + "or copy the SDK folder there and set it in Options > General.", soft)
+            + "or copy the SDK folder there and set it in Options > Boards.", soft)
         Testing.Assert.IsFalse(soft.Contains("does not run"), "ESP-IDF 5.x: only a recommendation")
         // nothing to say
         var clean = new Spark.Services.EspIdfInstall("C:\\Espressif\\v3.4\\ESP8266_RTOS_SDK", "folder", Spark.Services.EspIdf.Rtos)

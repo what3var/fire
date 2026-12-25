@@ -310,9 +310,9 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E4024` | '…[…]' expects … elements, but the array literal initializer has … |
 | `E4025` | 'return' outside of a function/method |
 | `E4026` | 'break' outside of a loop ('while'/'for'/'foreach') |
-| `E4027` | 'break' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md) |
+| `E4027` | 'break' cannot be used to leave a 'finally' block |
 | `E4028` | 'continue' outside of a loop ('while'/'for'/'foreach') |
-| `E4029` | 'continue' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md) |
+| `E4029` | 'continue' cannot be used to leave a 'finally' block |
 | `E4030` | Unknown exception type '…' |
 | `E4031` | Internal error: 'class extends …' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()). |
 | `E4032` | Unexpected statement … at this position |
@@ -510,7 +510,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | `E8033` | A part where it does not belong ('X' can only be inside Y), an element in a container that holds only parts. |
 | `E8034` | 'X' cannot contain elements / contains at most N elements / contains only one element. |
 | `E8035` | 'X' cannot have text content, or the text is given twice (attribute and content). |
-| `E8036` | An element of a package other than `ui` written without its prefix (`<DockManager>`, `<CodeEditor>`): bind the namespace on the root (`namespace:dock="UI.Docking"`) and write `<dock:DockManager>`. The hint names the prefix that is bound already. `FIRE_FXML=legacy` still reads such old files (until phase 8). |
+| `E8036` | An element of a package other than `ui` written without its prefix (`<DockManager>`, `<CodeEditor>`): bind the namespace on the root (`namespace:dock="UI.Docking"`) and write `<dock:DockManager>`. The hint names the prefix that is bound already. |
 | `E8037` | A class that contains itself or derives from itself: the markup of `A` uses `B` (or has `B` as its root) and `B` leads back to `A` (the chain is in the message). |
 
 **Attributes:**

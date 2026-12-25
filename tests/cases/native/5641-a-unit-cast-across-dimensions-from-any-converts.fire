@@ -1,4 +1,4 @@
-// DECISIONS Nachtrag 21.12.2026 (4), TYPING R5: a unit cast across dimensions is allowed - also of a value from 'any' (no static unit, no warning):
+// DECISIONS Nachtrag 21.12.2026 (4), TYPING 4.4: a unit cast across dimensions is allowed - also of a value from 'any' (no static unit, no warning):
 // the number in the base unit gets the target unit; '::' relabels; a declaration with a unit of another dimension still throws. VM and native alike.
 any z = 5kg
 print(z:cm)

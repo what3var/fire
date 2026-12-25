@@ -7,7 +7,7 @@
 
 FIRE_BEGIN
 
-/* A field as JSON sees it (JsonMethods.JsonField): the name in the JSON text, the slot in the object, the declared type (`int`, `Point`, `List<Point>`, `$0`, "" for
+/* A field as JSON sees it: the name in the JSON text, the slot in the object, the declared type (`int`, `Point`, `List<Point>`, `$0`, "" for
  * an untyped one) and the unit it is declared with (0: none). */
 /* `arr`: a field declared as a typed array without a unit (FieldInfo.RequiredArray: the element | the rank << 8; 0: none) - what is read for it is typed */
 typedef struct JsonFieldInfo { const char* name; uint32_t slot; const char* type; uint32_t unit; uint16_t arr; uint8_t defined; uint8_t raw; uint16_t rawOff; int8_t half; uint32_t arrClass; const uint32_t* arrMap; } JsonFieldInfo;   /* (arrClass: `Dog pets[]` - the entry of the elements in g_arrClasses, 0: a number array; arrMap: a library module's - the entry is arrMap[arrClass], see TArg) */   /* (half: a narrow field - nvGet/nvSet, 0 or 1; -1: a whole slot) */   /* (raw: a packed field - FIRE_RAW_*, at rawOff of objRaw) */   /* (defined: the kind of a `defined` field, SPEC 8.10b) */
@@ -44,7 +44,7 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
 
 enum { JSON_FLAG_ACTOR = 1, JSON_FLAG_HOOK = 2, JSON_FLAG_LIST = 4, JSON_FLAG_OBJECT = 8, JSON_FLAG_EXCLUDED = 16 };
 
-/* What a class that is not serializable says (the same text as the VM, JsonMethods.NotSerializableReason). */
+/* What a class that is not serializable says (the same text as the VM). */
 #define JSON_NOT_SERIALIZABLE "it is not serializable ([NotSerializable] on it or a base class, or \"serializable\": false in its package)."
 
 typedef struct JsCtx {
@@ -106,7 +106,7 @@ static const char* jsCat5(JsCtx* J, const char* a, const char* b, const char* c,
 static bool jsEq(const char* a, const char* b) { return strcmp(a, b) == 0; }
 static bool jsEndsWith(const char* s, const char* tail) { size_t n = strlen(tail), m = strlen(s); return m >= n && memcmp(s + m - n, tail, n) == 0; }
 
-/* A destroyed object, array or buffer met while writing: the DestroyedException any access gives, not a silent `null` (JsonMethods.DestroyedReason). */
+/* A destroyed object, array or buffer met while writing: the DestroyedException any access gives, not a silent `null`. */
 #define JSON_DESTROYED "A value to write to JSON is destroyed: an object, array or buffer that belonged to a block that has ended (give it with `take` to what keeps it) or that was deleted."
 static void jsFail(JsCtx* J, const char* text, const char* cls) {
     if (J->failed) return;
@@ -223,7 +223,7 @@ static const char* jsSplitGeneric(JsCtx* J, const char* type, JsStrs* args) {
     if (args) jsPushStr(J, args, jsTrim(J, type, start, len - 1));
     return jsTrim(J, type, 0, (size_t)(lt - type));
 }
-/* GenericClassNames.PlainName: `Box`1` -> `Box`. */
+/* The plain name of a class: `Box`1` -> `Box`. */
 static const char* jsPlainName(JsCtx* J, const char* name) {
     const char* tick = strchr(name, '`');
     return tick ? jsDup(J, name, (size_t)(tick - name)) : name;
@@ -358,7 +358,7 @@ static bool jsFromBase64(JsCtx* J, const fire_char16* s, size_t n, JsBytes* out)
     return chars % 4 == 0 && pad <= 2;
 }
 
-/* A float as JSON: the shortest text that reads back as the same number, always with a `.` or an exponent (JsonMethods.FormatFloat). */
+/* A float as JSON: the shortest text that reads back as the same number, always with a `.` or an exponent. */
 static void jsFloat(JsCtx* J, JsU16* out, double d) {
     char text[48];
     int n = formatFloating(d, false, text);
@@ -741,7 +741,7 @@ static void jsWriteValue(JsWriter* w, Value v, const char* type, const void* con
     }
 }
 
-/* ---- parsing (the same parser and messages as JsonMethods.JsonParser) ---- */
+/* ---- parsing (the VM runs it too, native/vm/vm_json.c) ---- */
 enum { JN_NULL, JN_BOOL, JN_NUMBER, JN_STRING, JN_ARRAY, JN_OBJECT };
 typedef struct JsNode JsNode;
 typedef struct JsMember { const fire_char16* key; size_t klen; JsNode* node; } JsMember;
@@ -1253,7 +1253,7 @@ static bool jsIdOfNode(JsReader* r, JsNode* node, const char* path, int64_t* id)
     return false;
 }
 
-/* A class name of JSON (`Point`, `Box<int>`) as the program knows it (GenericClassNames.Mangle when the plain name is taken). */
+/* A class name of JSON (`Point`, `Box<int>`) as the program knows it (with the arity when the plain name is taken: `Box`1`). */
 static int32_t jsClassFor(JsCtx* J, const char* name, JsStrs* args) {
     const char* plainName = jsSplitGeneric(J, name, args);
     if (args->n > 0) {
@@ -1362,7 +1362,7 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
         if (!field) continue;   /* (a member the class does not have: left out) */
         s.container = obj; s.index = field->slot; s.has = true;
         v = jsBuild(r, member->node, jsSubstitute(J, field->type, o2, c), objOwned(o2), jsCat3(J, path, ".", key), field->unit, s);
-        /* (`defined int a[]`: 0x40 beside the element type - its elements are never undefined, ArrayElem.DefinedFlag) */
+        /* (`defined int a[]`: 0x40 beside the element type - its elements are never undefined) */
         if (field->arr && !J->failed && v.kind == K_Array) {
             uint32_t ac = field->arrClass && field->arrMap ? field->arrMap[field->arrClass] : field->arrClass;
             typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
@@ -1443,7 +1443,7 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     return obj;
 }
 
-/* Does a value read from JSON fit the type it is read for (TYPING 2, P3 - R6)? 1 yes, 0 no, -1 the program cannot tell (native: no TArg of that text). The VM
+/* Does a value read from JSON fit the type it is read for (TYPING 2, P3)? 1 yes, 0 no, -1 the program cannot tell (native: no TArg of that text). The VM
  * defines FIRE_JSON_FITS (its type texts); a native program asks the TArg of the text (the generator registers the declared types JSON reads into). */
 #ifndef FIRE_JSON_FITS
 static int jsFits(Value v, const char* type) { const TArg* t = jsonTArgFor(type); if (!t) return -1; return fitsTArg(&v, t) ? 1 : 0; }
@@ -1458,7 +1458,7 @@ static bool jsNoObjectType(JsCtx* J, const char* type) {
     return jsEndsWith(type, "[]") || jsEq(jsPlain(J, type), "List") || jsEnumIndex(type) != 0;
 }
 /* A typed slot read from an object with `$type` (or a List from `$values`): the class it names must fit the declared type - `$type` "Cat" is no `Dog`, "List<string>"
- * no `List<int>` (TYPING 8 phase 4, R6): "$.d: expected 'Dog', found 'Cat'." */
+ * no `List<int>` (TYPING 8 phase 4): "$.d: expected 'Dog', found 'Cat'." */
 static Value jsCheckDeclared(JsReader* r, Value v, const char* type, const char* named, const char* path) {
     if (r->J->failed || v.kind == K_Undefined || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, named)) return v;
     if (FIRE_JSON_FITS(v, type) == 0) return jsMismatch(r, path, type, jsCat3(r->J, "'", jsShown(r->J, named), "'"));
@@ -1520,7 +1520,7 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
         return as == declared && declared != type ? jsCheckDeclared(r, v, type, declared, path) : v;
     }
     if (declared[0] == 0 || jsEq(declared, "any") || jsEq(declared, "class") || jsEq(declared, "JsonObject")) {
-        /* (an object without `$type` where a number, a string, an array or a List is declared is none of them - not an empty List: R6) */
+        /* (an object without `$type` where a number, a string, an array or a List is declared is none of them - not an empty List) */
         if (declared == type || !type[0] || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, "JsonObject")) {
             if (type[0] && jsNoObjectType(J, type)) return jsMismatch(r, path, type, "an object");
             return jsBuildJsonObject(r, o, owner, path, hasId, id);

@@ -1,13 +1,13 @@
-/* native/forge/compiler.c - port of src/fire.Compiler/Compiler.cs (commit 6bc618e7), part 1: the compiler object, the declared types, Compile,
+/* native/forge/compiler.c - the bytecode compiler, part 1: the compiler object, the declared types, fcCompile,
  * the classes, the prologues of functions, the methods and constructors, the statements. Part 2 (compiler2.c): the expressions, the calls and the
- * anchor rule; compilertrees.c: Compiler.Trees.cs. Method by method in the order of the C# file.
+ * anchor rule; compilertrees.c: expression trees.
  *
- * A Compiler of C# is a FcComp: one per function body (C# makes a new one for every method, constructor, lambda, default value), they share the
- * FcCompShared of the program (the references of the resolver, the natives, the errors, the RefParamTable, the enums, what the type checker left -
- * the [ThreadStatic] fields of C#). A NotSupportedException/InvalidOperationException is FC_ERR_NOTSUPPORTED on the context (no line: CompileExpr
- * gives it the line of the expression), a CompilerException FC_ERR_COMPILE (message and line); CompileStmt and the members of a class collect them. */
+ * A FcComp exists per function body (every method, constructor, lambda and default value has its own); they share the
+ * FcCompShared of the program (the references of the resolver, the natives, the errors, the RefParamTable, the enums, what the type checker left).
+ * An error without a line is FC_ERR_NOTSUPPORTED on the context (CompileExpr
+ * gives it the line of the expression), one with message and line FC_ERR_COMPILE; CompileStmt and the members of a class collect them. */
 
-/* (one translation unit with the resolver and the type checker: the names of the C# methods they share get a prefix here) */
+/* (one translation unit with the resolver and the type checker: the names they share get a prefix here) */
 #define ResolveTypeRef cpResolveTypeRef
 #define TypeText cpTypeText
 #define AccessText cpAccessText
@@ -49,7 +49,7 @@ typedef struct FcCompShared {
     int memberSource;
     FcDict* rawTreeLambdas;
     FcDict* rawTreeValues;
-    FcDict* bitsOf;            /* TypeChecker.BitsOf: Expr* -> int + 1 */
+    FcDict* bitsOf;            /* the width the type checker found: Expr* -> int + 1 */
     bool noOverloadHints;
     bool anchorAtRunTime;
 } FcCompShared;
@@ -115,7 +115,7 @@ static void fcCompCollect(FcComp* cm, int line, int source) {
 }
 static bool fcCompCatchable(FcCtx* c) { return c->err.kind == FC_ERR_COMPILE || c->err.kind == FC_ERR_NOTSUPPORTED; }
 
-/* ---- emitting (the C# code calls _chunk.EmitOp etc.) ---- */
+/* ---- emitting (into the chunk of the function) ---- */
 static void E_op(FcComp* cm, FcOp op) { fcChunkOp(CC_, CH_, op); }
 static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
 /* the flags of ConvertWidth: 16 (checked, TYPING 4.2.1) needs the feature level CheckedWidths - an older VM would cut where it must throw */
@@ -432,7 +432,7 @@ static int fcTypeParamIndex(FcList* tps, const char* name) {
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
 static const char* MapSpec(FcComp* cm, const char* spec);
-static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
+static const char* LambdaTArgTextOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtClass* owner);
 
@@ -526,18 +526,39 @@ static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
     if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(type, rank) != 0) return 0;
+    if (rank > 1 && TypeNamesParam(cm, type, owner)) {
+        /* (`T a[][]`, `List<T> l[][]`: an array of the type argument `T[]` - the head FC_ArraysOfParam and that type argument, vmArrTextResolved) */
+        FcTypeRef* inner = fcTrCopy(CC_, type);
+        const char* t;
+        FcList* args = fcListNew(CC_);
+        inner->nonNull = inner->mayUndef = false;
+        inner->arrayRank = rank - 1;
+        t = MapTypeRef(cm, TypeArgText(cm, inner, owner, NULL, 0));
+        if (t[0] != '[') return 0;
+        fcListAdd(CC_, args, (void*)t);
+        *text = fcDtWithTypeArgs(CC_, fcDtOfName(CC_, FC_ArraysOfParam), args);
+        return 0x10000 | (1 << 8) | AE_Class;
+    }
     if (type->lambdaSignature) {
         const FcLambdaSignature* sig = type->lambdaSignature;
         if (sig->isSelector) return 0;
         if (sig->isExpression) *text = DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner);
-        else if (rank > 1 && TypeNamesParam(cm, type, owner)) return 0;   /* (as `List<T> l[][]`: not looked at) */
-        else {   /* (with its types where they are known here: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
-            FcRtClass* at = cm->enclosingClass;
-            const char* types;
-            cm->enclosingClass = owner;
-            types = LambdaTypesTextOf(cm, type, true);
-            cm->enclosingClass = at;
-            *text = fcDtOfLambdaTArg(CC_, fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types));
+        else {   /* (with its types: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
+            const char* t = MapTypeRef(cm, LambdaTArgTextOf(cm, type, owner));
+            const char* lt = strchr(t, '<');
+            if (lt == NULL) *text = fcDtOfLambdaTArg(CC_, t);
+            else {   /* (`undefined lambda<T> l[]`: the type arguments for its places as those of `List<T> l[]`, vmArrTextResolved) */
+                FcList* args = fcListNew(CC_);
+                const char* s = lt + 1;
+                const char* p;
+                int depth = 0;
+                for (p = s; *p; p++) {
+                    if (*p == '<') depth++;
+                    else if ((*p == ',' || *p == '>') && depth == 0) { fcListAdd(CC_, args, (void*)fcStrN(CC_, s, (size_t)(p - s))); s = p + 1; }
+                    else if (*p == '>') depth--;
+                }
+                *text = fcDtWithTypeArgs(CC_, fcDtOfName(CC_, fcStrN(CC_, t, (size_t)(lt - t))), args);
+            }
         }
     } else if (streq0(type->baseName, "string")) *text = fcDtOfName(CC_, "string");
     /* (`class cs[]`: an array of objects, arrays and buffers - it carries that, so the run time tells it from an array of `any`) */
@@ -553,11 +574,11 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             plain->mayUndef = false;
             declared = DeclaredTypeOf(cm, plain, owner);
             /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
-             * parameter in them, `List<T> ls[]`, what `T` stands for where the code runs: ParamArrayText. An array of arrays of them is not looked at, as `T a[][]`) */
+             * parameter in them, `List<T> ls[]`, what `T` stands for where the code runs: ParamArrayText) */
             if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) {
                 const char* args = strchr(declared, DT_TypeArgsMark);
                 const char* ofParam = ParamArrayText(cm, plain, owner, fcDtWithoutTypeArgs(CC_, declared));
-                if (ofParam != NULL) *text = rank == 1 ? ofParam : NULL;
+                if (ofParam != NULL) *text = ofParam;
                 else *text = args ? declared : fcDtWithoutTypeArgs(CC_, declared);
             }
         }
@@ -685,17 +706,9 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         return fcBufDone(CC_, &b);
     }
     if (tr->lambdaSignature != NULL) {
-        const FcLambdaSignature* sig = tr->lambdaSignature;
-        if (sig->isSelector || sig->isExpression) return "";
+        if (tr->lambdaSignature->isSelector || tr->lambdaSignature->isExpression) return "";
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
-        {   /* (with its types where they are known here: a `List<int lambda<int>>` holds lambdas of that signature - DECISIONS Nachtrag 22.12.2026 (3)) */
-            FcRtClass* at = cm->enclosingClass;
-            const char* types;
-            cm->enclosingClass = owner;
-            types = LambdaTypesTextOf(cm, tr, true);
-            cm->enclosingClass = at;
-            return fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types);
-        }
+        return LambdaTArgTextOf(cm, tr, owner);   /* (with its types: a `List<int lambda<int>>` holds lambdas of that signature - DECISIONS Nachtrag 22.12.2026 (3)) */
     }
     if ((m = fcTypeParamIndex(cm->methodTypeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@", m);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@%s", k, owner->name);
@@ -866,13 +879,13 @@ static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
 
 typedef struct FcStaticInit { FcRtClass* cls; const char* field; FcProto* init; } FcStaticInit;
 
-/* Compiler.Compile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing - Linker.GlobalJobsDefault), -1: none */
+/* fcCompile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing), -1: none */
 static const char* InterfaceRelationText(FcComp* cm, FcInterfaceDecl* id, const char* variance);
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault);
 static FcCompiled* fcCompileWith(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsDefault) {
     return fcCompileJobs(c, program, rr, natives, classMeta, -1, globalJobsDefault);
 }
-/* (globalJobsForced: the command line, then the project - `settings.globalJobs`, Linker.ForcedGlobalJobs; -1: the source decides) */
+/* (globalJobsForced: the command line, then the project - `settings.globalJobs`; -1: the source decides) */
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault) {
     FcCompShared* sh = (FcCompShared*)fcAlloc(c, sizeof *sh);
     FcComp* compiler;
@@ -1979,8 +1992,8 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it can be of
- * any type: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
+/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it is of the
+ * same type, TC002, or `any`: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
  * holds then what the parameter declares, as an array is typed in place. */
 static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     FcCtx* c = inner->sh->c;
@@ -2544,7 +2557,7 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
-static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always, FcList* places);
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner) {
     FcSigSelfC self;
     FcSigCtx x;
@@ -2583,7 +2596,7 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
             FcRtClass* at = cm->enclosingClass;
             const char* text;
             cm->enclosingClass = owner;
-            text = LambdaTypesTextOf(cm, t, true);
+            text = LambdaTypesTextOf(cm, t, true, NULL);
             cm->enclosingClass = at;
             op = fcFmt(CC_, "L%d%s%s", t->lambdaSignature->paramTypeNames ? t->lambdaSignature->paramTypeNames->count : 0, text && *text ? "|" : "", text ? text : "");
         }
@@ -2893,12 +2906,18 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
 /* The text of CheckLambdaTypes for a lambda type (NULL: nothing of it is checked): per parameter (`;`) the descriptors of the lambda parameter types
- * that take it (`,`) - TYPING phase 4, R4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
+ * that take it (`,`) - TYPING phase 4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
  * argument (DECISIONS Nachtrag 21.12.2026 (5)). Behind the descriptors `\x07<the full type>`, and after the parameters `\x08<what the lambda may
  * give>\x07<the full type of the result>` (lambdaSigFits; DECISIONS Nachtrag 22.12.2026 (3), typing point 1): nothing for `any`, `undefined` (the
  * result is discarded), `string` (it holds the text of what goes in, D14), `class`, a type parameter; a number with what widens into it.
- * `always`: the text also where nothing is checked (the choice of an overload ranks by the full types). */
-static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always) {
+ * `always`: the text also where nothing is checked (the choice of an overload ranks by the full types). `places`: a parameter or a result that names a type
+ * parameter is a place in the text (`\x01p`, `\x01&` a `ref` one, `\x01r` the result), its type argument text goes into the list - "": not known here. */
+static const char* LambdaPlace(FcComp* cm, FcList* places, const FcTypeRef* type, const char* kind) {
+    const char* t = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
+    fcListAdd(CC_, places, (void*)(strchr(t, '$') ? t : ""));
+    return kind;
+}
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always, FcList* places) {
     FcBuf b = {0};
     bool any = false;
     const FcLambdaSignature* ls;
@@ -2916,6 +2935,11 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         p.arrayRanks = fcListNew(CC_);
         d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
         if (i) fcBufChar(&b, ';');
+        if (places && p.type && strchr(LambdaSigOfParam(cm, &p, cm->enclosingClass), '$')) {
+            if (p.type->byRef) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+            fcBufStr(&b, LambdaPlace(cm, places, p.type, p.type->byRef ? "\x01&" : "\x01p"));
+            continue;
+        }
         if (p.type && p.type->byRef) {   /* (`ref`: the type itself, nothing that widens into it - the lambda reads and writes the variable) */
             any = true;
             fcBufChar(&b, '&');
@@ -2959,6 +2983,7 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
             if (!(d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') || streq0(d, "k:string") || streq0(d, "k:class") || streq0(d, "k:lambda") || streq0(d, "c:LambdaExpression")) d = "";
             sig = LambdaSigOfParam(cm, &p, cm->enclosingClass);
         } else if (p.type && streq0(p.type->baseName, "undefined")) sig = "undefined";
+        if (places && strchr(sig, '$')) { d = ""; sig = LambdaPlace(cm, places, p.type, "\x01r"); }
         if (*d || *sig) {
             fcBufChar(&b, '\x08');
             if (*d) {
@@ -2968,14 +2993,30 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
                 else if (streq0(d, "k:float")) fcBufStr(&b, ",k:int,k:word");
                 else if (streq0(d, "k:word")) fcBufStr(&b, ",k:int");
             }
-            if (*sig) fcBufFmt(&b, "\x07%s", sig);
+            if (*sig) fcBufFmt(&b, *sig == '\x01' ? "%s" : "\x07%s", sig);
             fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM reads the text as parameters only) */
         }
     }
     if (!any && !always) { fcBufDone(CC_, &b); return NULL; }
     return fcBufDone(CC_, &b);
 }
-static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) { return LambdaTypesTextOf(cm, type, false); }
+static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) { return LambdaTypesTextOf(cm, type, false, NULL); }
+/* The text of a lambda type as a type argument and as the element of an array (fcLambdaTArgText); with type parameters in it fcLambdaTArgTemplate - one whose type
+ * argument is not known here: the number of its parameters. */
+static const char* LambdaTArgTextOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
+    FcRtClass* at = cm->enclosingClass;
+    FcList* places = fcListNew(CC_);
+    int i, n = type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0;
+    const char* types;
+    cm->enclosingClass = owner;
+    types = LambdaTypesTextOf(cm, type, true, places);
+    cm->enclosingClass = at;
+    if (places->count == 0) return fcLambdaTArgText(CC_, n, types);
+    for (i = 0; i < places->count; i++) if (!*(const char*)places->items[i]) return fcLambdaTArgText(CC_, n, NULL);
+    if (places->count > 16) return fcLambdaTArgText(CC_, n, NULL);
+    fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);   /* (an older VM does not know the places) */
+    return fcLambdaTArgTemplate(CC_, n, types, places);
+}
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) {
     const char* text;
     if (!type || type->lambdaSignature == NULL) return;

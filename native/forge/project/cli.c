@@ -1,6 +1,6 @@
-/* native/forge/project/cli.c - the command line of projects and solutions and the measures of Phase D 3 (commit de45e7e4): the options of `build` and
- * `publish` with a project (CommandLineParser.Parse, the part they read), `forge-c publish` (CommandLine.Publish), `forge-c projectplan <file>` (what
- * FrontendDump.DumpProjectPlan prints) and `forge-c fpk <file.fpk>` (FrontendDump.DumpPackage). */
+/* native/forge/project/cli.c - the command line of projects and solutions: the options of `build` and
+ * `publish` with a project, `forge-c publish`, `forge-c projectplan <file>` (the model of a project or solution as text)
+ * and `forge-c fpk <file.fpk>` (a package as it is read). */
 
 static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
     int i;
@@ -75,7 +75,7 @@ static int pjBuildCommand(int argc, char** argv, const char* prelude, const char
     if (r >= 0) return r;
     return pjBuildMain(&a, prelude, storeRoot);
 }
-/* CommandLine.Publish: the projects of the solution that publish (or -p, or the one project of a .fireproj), the log on stdout, the diagnostics on stderr */
+/* `publish`: the projects of the solution that publish (or -p, or the one project of a .fireproj), the log on stdout, the diagnostics on stderr */
 static int pjPublishRun(FcCtx* c, const char* file, int files, const char* projectName, const char* toolchainName, int quick, const char* prelude, const char* storeRoot) {
     FcBuf out = {0}, err = {0};
     PjOut po;
@@ -124,7 +124,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
     fcBufFree(&err);
     return result;
 }
-/* `forge-c publish <project|solution> [-p <project>] [--toolchain <name>] [--quick[=0|1]]` (CommandLine.Publish) */
+/* `forge-c publish <project|solution> [-p <project>] [--toolchain <name>] [--quick[=0|1]]` */
 static int pjPublishCommand(int argc, char** argv, const char* prelude, const char* storeRoot) {
     PjBuildArgs a;
     FcCtx ctx;
@@ -137,7 +137,7 @@ static int pjPublishCommand(int argc, char** argv, const char* prelude, const ch
     return result;
 }
 
-/* ---- `projectplan <file>`: the measure of the model (FrontendDump.DumpProjectPlan prints the same) ---- */
+/* ---- `projectplan <file>`: what the model of the projects says, as text ---- */
 typedef struct PjDump { FcCtx* c; FcBuf* o; const char* root; } PjDump;
 static const char* pjDumpPath(PjDump* d, const char* path) { return path ? pjRelative(d->c, d->root, pjFull(d->c, path, ".")) : "-"; }
 static void pjDumpLine(PjDump* d, const char* indent, const char* key, const char* value) {
@@ -343,7 +343,7 @@ static int pjProjectPlanDump(const char* path, FILE* f) {
     return 0;
 }
 
-/* ---- `fpk <file.fpk>`: a package as Fpk.ReadManifest reads it, and its entries ---- */
+/* ---- `fpk <file.fpk>`: a package as pkReadManifest reads it, and its entries ---- */
 static int pjPackageDump(const char* path, FILE* f) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -400,7 +400,7 @@ static int pjProjectBuildPlanHook(FcCtx* c, const char* path, NbBuild* b, NbConf
     return 1;
 }
 
-/* `fbc <mode> <project|solution>`: the program of the startup project linked for the VM (a library: as ProjectBuilder.Check compiles it) */
+/* `fbc <mode> <project|solution>`: the program of the startup project linked for the VM (a library: as pjCheck compiles it) */
 static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native) {
     PjWorkspace* w = pjWorkspaceOpen(c, path);
     PjPlan* plan = pjPlanOrThrow(w, pjSelectProject(w, NULL));

@@ -175,7 +175,7 @@ A binding ties a property of an element to a property of another object - the **
 
 | Markup | Meaning |
 | --- | --- |
-| `Text="{Binding Name}"` | follows `Name` of the data context (`window.SetDataContext(obj)`) |
+| `Text="{Binding Name}"` | follows `Name` of the data context (`window.SetDataContext(context)`) |
 | `{Binding Player.Stats.Hp}` | a path through objects; replacing an object on the way reconnects |
 | `Mode=TwoWay` | the element writes back (a `TextBox` while typing, a `CheckBox` when toggled) |
 | `Mode=OneTime` | read once |
@@ -258,7 +258,7 @@ A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the
 | `glass`, `transparency` | effects (see [appearance](windows.md#corners-shadows-glass-and-acrylic)) |
 
 `theme.SetColors(dark, accent)` sets all colours at once for a light or dark look with an accent (`0xRRGGBB`); brushes of your own that are not a
-`SolidBrush` stay. `accentText` and `selectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(rgb)` takes white, or black
+`SolidBrush` stay. `accentText` and `selectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(back)` takes white, or black
 where the accent is light (yellow, orange, light green) - by the WCAG contrast ratio (`UI.Theme.Contrast(a, b)`, `UI.Theme.Luminance(rgb)`); a third argument
 `theme.SetColors(dark, accent, 0x202020)` gives it yourself. A list (`ItemsControl.FocusPen`) and a text box (`TextBox.FocusPen`) can have a focus frame of their own instead of
 `borderFocus` (a transparent pen: none). A change of the theme repaints everything. Usually you do not touch it: the root follows the system
@@ -266,8 +266,7 @@ where the accent is light (yellow, orange, light green) - by the WCAG contrast r
 
 ### The look of spark
 
-`UI.SparkTheme.Apply(root, dark = true, acrylic = true)` gives a root the colours of spark, the IDE of fire (taken from the C# spark:
-The former `src/fire.Editor/Theme/EditorTheme.cs`, `App/App.axaml`, `MainWindow/MainWindow.axaml`): the accent `#B70052`, the shell `#1B181E` (`back`, `menuBack`), the panels and
+`UI.SparkTheme.Apply(root, dark = true, acrylic = true)` gives a root the colours of spark, the IDE of fire: the accent `#B70052`, the shell `#1B181E` (`back`, `menuBack`), the panels and
 editors `#242028` (`panel`, `inputBack`, `scrollTrack`), header bands `#2B2631` (`face`), the hover `#38323F`, the frames `#3C3544`, the text `#F4F0F2`, dimmed text
 `#7E7388`, the scroll thumb `#4A4252`; pressed faces and selected rows are the accent over the panel (35 % and 45 %). spark has only a dark look - `dark: false` gives
 the light look of `ui` with spark's accent. With `acrylic` the window gets `Backdrop.Acrylic`: where the desktop gives it, the shell colour is translucent over the

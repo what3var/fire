@@ -1,5 +1,5 @@
 // The colours of the contextual words is, of, from, under, alive, where: words where they mean something, names elsewhere - the rule of the completion
-// (forge serve). Ported from the C# test program (fire.Testing/CompletionTests.cs, commit 82101ed8).
+// (forge serve).
 #import "testing"
 
 class ContextWordTests {

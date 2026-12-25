@@ -1,7 +1,7 @@
-/* native/forge/dict.c - .NET's Dictionary<K,V> and HashSet<T> as the C# code of the compiler uses them (L3: the order of the output hangs on the order
- * of enumeration): entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first) - exactly what
- * System.Collections.Generic does, so that an enumeration after Remove/Add gives the same order. Keys: texts (fc8, compared with strcmp), pointers
- * (ReferenceEqualityComparer), or a key with an equality of its own (a record's value equality). Memory from the arena of the context. */
+/* native/forge/dict.c - a dictionary and a set with a defined order of enumeration (the order of the compiler's output hangs on it):
+ * entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first), so an enumeration after
+ * Remove/Add always gives the same order. Keys: texts (fc8, compared with strcmp), pointers (by identity),
+ * or a key with an equality of its own (value equality). Memory from the arena of the context. */
 
 typedef enum FcKeyKind { FC_KEY_STR, FC_KEY_PTR, FC_KEY_CUSTOM } FcKeyKind;
 typedef struct FcDictEntry { const void* key; void* value; uint32_t hash; int next; } FcDictEntry;   /* next: < -1 free (-3 - next on the free list) */

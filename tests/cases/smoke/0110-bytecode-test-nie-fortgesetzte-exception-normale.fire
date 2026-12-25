@@ -14,5 +14,5 @@ try {
     print("gefangen ohne resume: " + e.Message)
 }
 print("weiter nach try/catch")
-//# note: what the test program said to expect (for a reader, it was not checked): gefangen ohne resume: wird nicht fortgesetzt / weiter nach try/catch
+//# note: what to expect, for a reader (not checked): gefangen ohne resume: wird nicht fortgesetzt / weiter nach try/catch
 //# name: Bytecode-Test: nie fortgesetzte Exception (normaler catch-Durchlauf)

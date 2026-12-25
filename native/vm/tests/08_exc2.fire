@@ -8,12 +8,12 @@ class Guard {
     destruct() { print("  guard " + this.name + " goes") }
 }
 class T {
-    static int Inner(int n) {
+    public static int Inner(int n) {
         var g = new Guard("inner " + n)
         if (n == 0) { throw new B("from inner") }
         return T.Inner(n - 1) + 1
     }
-    static int Middle() {
+    public static int Middle() {
         try {
             return T.Inner(2)
         } catch (A e) {
@@ -21,7 +21,7 @@ class T {
             return -1
         }
     }
-    static int ReturnInCatch() {
+    public static int ReturnInCatch() {
         try {
             throw new A("x")
         } catch (A e) {
@@ -29,7 +29,7 @@ class T {
         }
         return 0
     }
-    static int Ask(int n) {
+    public static int Ask(int n) {
         if (n == 0) {
             int v = throw new A("ask")
             return v
@@ -71,7 +71,7 @@ while (i < 5) {
 }
 print("end " + i)
 class U {
-    static int Deep(int n) {
+    public static int Deep(int n) {
         var g = new Guard("deep " + n)
         if (n == 0) { throw new A("direct") }
         return U.Deep(n - 1)

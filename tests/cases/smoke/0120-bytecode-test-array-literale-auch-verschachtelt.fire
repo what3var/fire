@@ -8,5 +8,5 @@ print(grid.length)
 print(grid[0].length)
 print(grid[1].length)
 print(grid[1][2])
-//# note: what the test program said to expect (for a reader, it was not checked): 3 / 10 / 30 / 2 / 2 / 3 / 5
+//# note: what to expect, for a reader (not checked): 3 / 10 / 30 / 2 / 2 / 3 / 5
 //# name: Bytecode-Test: Array-Literale (auch verschachtelt)

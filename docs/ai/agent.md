@@ -6,9 +6,11 @@ choices among options. It is the core of the assistant of spark ([assistant.md](
 ```fire
 #import "ai.agent"
 #import "json"
+#import "filesystem"
+#import "time"
 
 var agent = new AI.Agent("LFM3-1.7B-QAD-Q4_0.gguf", "You help with the files of a project.")
-agent.Tool("read_file", "Reads a text file of the project", ["path: the path of the file"], (JsonObject args) => File.ReadAllText(args.Get("path")))
+agent.Tool("read_file", "Reads a text file of the project", ["path: the path of the file"], (JsonObject args) => IO.File.ReadAllText(args.Get("path")))
 agent.Tool("get_time", "Returns the current time", [], (JsonObject args) => "" + DateTime.Now)
 
 print(agent.Ask("What is in notes.txt?"))                   // calls read_file, then answers from its content

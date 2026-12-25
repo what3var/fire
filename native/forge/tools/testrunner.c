@@ -1,14 +1,10 @@
-/* native/forge/tools/testrunner.c - `forge test` (Phase D 4, commit b833e71b): src/fire.Compiler/TestRunner.cs (TestProtocol, RunInVm, RunNative, Driver,
- * WriteSummary) and CommandLine.Test of CommandLine.cs. The tests run as a program: in the VM - the VM in C, `fire run <program.fbc>` (the C# forge runs
- * them in its own VM in the process; the VM in C prints the same) - or with --engine native as a native program for this machine (NativeBuilder.Build into
+/* native/forge/tools/testrunner.c - `forge test`. The tests run as a program: in the VM (`fire run <program.fbc>`) or with --engine native as a native program for this machine (built into
  * a folder fire-test-<guid> of the temp folder). Both report through the lines of the driver (tools/testdriver.c) on stdout.
  *
- * Where the VM is: FIRE_VM_EXE, else `fire` (`fire-i32`, ...) next to forge-c - as CVm.Locate finds it; building it into the cache when there is none
- * is CVm's (the engine vm of Phase D 3) and not here. The libraries of the program's packages and of a project's own natives (the overlay of the store) are
- * built as for the engine vm and found by the VM through FIRE_PKG_PATH (PackageImports.RegisterForRun). The command line is CommandLineParser.Parse
- * (tools/commands.c): several files (as files: the Linker with their paths), -D, -f, -i, --types. Not ported: the spinner of a console (`[\\] ...`
- * while a test runs, only in a terminal - the output of the VM is read when it has ended); cancelling is TestRunner.Cancel, spark's, not the command
- * line's. */
+ * Where the VM is: nvLocate (build/cvm.c) - FIRE_VM_EXE, `fire` (`fire-i32`, ...) next to forge-c, the cache of the user, else built into it.
+ * The libraries of the program's packages and of a project's own natives (the overlay of the store) are
+ * built as for the engine vm and found by the VM through FIRE_PKG_PATH. The command line is that of tcParse
+ * (tools/commands.c): several files, -D, -f, -i, --types. */
 
 typedef enum TrStatus { TR_PASSED, TR_FAILED, TR_ERROR } TrStatus;
 typedef struct TrResult { const char* cls; const char* method; const char* name; const char* description; TrStatus status; const char* message; bool finished; FcBuf output;
@@ -46,7 +42,7 @@ static bool trFrame(FcCtx* c, const char* line, const char** fn, const char** wh
     *where = fcFmt(c, "%.*s", (int)(line + n - 1 - (open + 1)), open + 1);
     return true;
 }
-/* OutputLocations.WithoutTestDriver and TestProtocol.WithTrace: the message of a failed test with its trace up to the test (without the frames of Testing.Assert
+/* OutputLocations.WithoutTestDriver and trWithTrace: the message of a failed test with its trace up to the test (without the frames of Testing.Assert
  * and of the driver) */
 static const char* trWithTrace(FcCtx* c, const char* text) {
     const char* at = strstr(text, "\n   at ");
@@ -115,7 +111,7 @@ static void trClose(TrProtocol* p) {
     if (trReport) trEmitResult(p->current, false);
     p->current = NULL;
 }
-/* TestProtocol.Line */
+/* trLine */
 static void trLine(TrProtocol* p, const char* line) {
     FcCtx* c = p->c;
     FcList* parts;
@@ -164,7 +160,7 @@ static void trLine(TrProtocol* p, const char* line) {
         p->done = true;
     }
 }
-/* TestProtocol.Stopped: the program stopped - the running test is an error with this message */
+/* trStopped: the program stopped - the running test is an error with this message */
 static void trStopped(TrProtocol* p, const char* message) {
     if (p->current && !p->current->finished) { p->current->status = TR_ERROR; p->current->message = message; p->current->finished = true; trClose(p); }
     else fcListAdd(p->c, p->run->problems, (void*)fcFmt(p->c, "The test run stopped: %s", message));
@@ -321,7 +317,7 @@ typedef struct TrArgs {
     const char* linkage;    /* --linkage (NULL: the project's, as `forge build` takes it) */
     int mode; bool keepAll;
     bool debugInfo;         /* --debug-info: the native tests built for the debugger (with -m DEBUG and FIRE_DEBUG: Test Explorer > Debug of spark) */
-    FcList* files;          /* the files of the command line (several: their texts, Phase D 4) */
+    FcList* files;          /* the files of the command line (several: their texts) */
     FcList* defines;        /* -D */
     int floatWidth, intWidth, types;   /* -f, -i (0: none), --types (-1: none) */
     NbConfig* (*config)(FcCtx* c, const struct TrArgs* a);   /* the configuration of --engine native with the switches of the command line (KeepAll) */
@@ -348,8 +344,7 @@ static void trPlanOptions(FcCtx* c, const TrArgs* a, PjPlan* plan) {
 /* the files need the link of a plan (several, or what the link of one file does not take) */
 static bool trPlanWanted(const TrArgs* a) { return (a->files && a->files->count > 1) || (a->defines && a->defines->count > 0) || a->floatWidth || a->intWidth || a->types >= 0 || a->overlays; }
 
-/* the VM for the widths of a program (CVm.Locate: FIRE_VM_EXE, next to forge-c, in the cache, or built into it now - build/cvm.c; the C# forge runs the
- * tests in its own VM) */
+/* the VM for the widths of a program (FIRE_VM_EXE, next to forge-c, in the cache, or built into it now - build/cvm.c) */
 static const char* trLocateVm(FcCtx* c, int intWidth, int floatWidth) {
     const char* error = NULL;
     const char* vm = nvLocate(c, intWidth, floatWidth, NULL, &error);
@@ -426,7 +421,7 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
         linked = pjLink(c, &in, &registry);
         c->testDriver = NULL;
         if (d.tests > 0) {
-            /* (the libraries of its packages and of the project's own natives, for the VM: PackageImports.RegisterForRun) */
+            /* (the libraries of its packages and of the project's own natives, for the VM) */
             nvStoreRoot = storeRoot;
             trPkgPath = tcPkgPath(c, nvEnsureLibraries(c, linked, store, registry, NULL));
         }
@@ -549,7 +544,7 @@ static void trWriteSummary(FcCtx* c, const TrRun* run, FcBuf* o) {
         lines = fgSplit(c, r->message, '\n');
         for (k = 0; k < lines->count; k++) fcBufFmt(o, "          %s\n", (const char*)lines->items[k]);
         if (r->output.len > 0) {
-            /* (TrimEnd: the white space of .NET at the end) */
+            /* (without the white space at the end) */
             const char* text = fcStrN(c, r->output.p, r->output.len);
             size_t n = r->output.len;
             while (n > 0 && (text[n - 1] == ' ' || (text[n - 1] >= 0x09 && text[n - 1] <= 0x0D))) n--;
@@ -578,7 +573,7 @@ static void trWriteSummary(FcCtx* c, const TrRun* run, FcBuf* o) {
     fcBufFmt(o, " (%.2f s)\n", run->seconds);
 }
 
-/* ---- CommandLine.Test ---- */
+/* ---- tcTest ---- */
 static bool trIsProjectFile(const char* path) { return fcEndsWith(path, ".fireproj") || fcEndsWith(path, ".firesln") || fcEndsWith(path, ".FIREPROJ") || fcEndsWith(path, ".FIRESLN"); }
 
 /* the one solution, else the one project of the current folder (Directory.GetFiles: NULL and the count when there is not exactly one) */
@@ -643,7 +638,7 @@ static void trReportDone(const TrRun* run) {
 }
 
 /* `forge-c test [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m <mode>] [--filter A.B,C] [-D name] [-f 32|64] [-i 16|32|64]`
- * (the options parsed by CommandLineParser.Parse, tools/commands.c) */
+ * (the options are read in tools/commands.c) */
 static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;

@@ -1,204 +1,83 @@
 # Grafik – Framebuffer, Zeichnen und Fenster
 
-Die Grafikschicht von fire: `#import "graphics"` und `#import "windows"`. Sie ist **eine C-Bibliothek** für die VM und den nativen Build
-(`packages/graphics/native/fire_gfx*.h`, `fire_bridge_graphics.h`; `packages/windows/native/fire_bridge_windows.h` mit den Anzeigen `fire_display_*.h`) -
-die VM in C bindet sie als Bibliothek des Pakets (`libfire_gfx`), der native Build übersetzt sie mit.
+Die Grafikschicht von fire: `#import "graphics"` und `#import "windows"`. Sie ist **eine C-Bibliothek** für die VM und den nativen Build: die VM lädt sie als
+Bibliothek der Pakete (`libfire_gfx`), der native Build übersetzt sie mit. Benutzen: [Graphics](../graphics/README.md), [Windows](../ui/windows.md); die Anzeigen je Betriebssystem
+und die Beschleunigung: [UI_PLATFORM](UI_PLATFORM.md).
 
-**Stand M1** (23.11.2026): die C#-Fassung dieser Schicht (`fire.Terminal`, `fire.Terminal.Windows`, `fire.Terminal.Bridge`, `fire.Windows.Bridge`) ist mit
-der C#-VM entfernt ([ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md), M1). Die C-Bibliothek war ihr pixelgleicher Port; die Namen der C#-Klassen unten
-(`Framebuffer`, `Renderer`, `Brush`, `ConsoleWindow`, `WindowManager`, ...) beschreiben die Begriffe, die beide Fassungen teilten. Die Bilder von spark
-(Pixel-Editor, Symbole der Projekte) las bis 22.12.2026 `src/fire.Imaging`; seine Decoder gibt es in C in `packages/graphics/native/fire_gfx_images.h`.
+## Aufteilung
 
-## Aufteilung (bis M1 in C#)
+| Paket | C-Dateien | Inhalt |
+|---|---|---|
+| `graphics` | `fire_gfx.h` | Farben, Palette, `Framebuffer`, Oberfläche mit Blending, `Brush`, `Pen`, Formen, `Renderer`, Blit |
+| | `fire_gfx_images.h` | PNG, BMP, GIF lesen, PNG schreiben |
+| | `fire_gfx_text.h`, `fire_gfx_font.h`, `fire_gfx_ttf.h`, `fire_gfx_cff.h`, `fire_gfx_otl.h`, `fire_gfx_hint.h` | Schriften: Bitmap, TrueType, OpenType |
+| | `fire_gfx_fx.h`, `fire_gfx_gpu.h` | Rundungen, Schatten, Blur, Materialien; die Beschleunigung mit Vulkan |
+| | `fire_gfx_slicer.h` | Bild -> Werkzeugbahnen |
+| | `fire_bridge_graphics.h` | die nativen Funktionen des Pakets |
+| `windows` | `fire_bridge_windows.h` | Fenster, Ereignisse, Fenster-Manager |
+| | `fire_display_*.h` | die Anzeigen (Win32, X11, Wayland, Cocoa, Web, headless, DOS, none) |
 
-```
-fire.Terminal                  (net10.0, plattformunabhängig) - in C: fire_gfx.h, fire_gfx_images.h, fire_gfx_text.h, fire_gfx_ttf.h, fire_gfx_slicer.h
-  PixelColor, Palette, Framebuffer, Renderer, Surface (Blending), Brush, Pen, Shapes (sink-basiert),
-  Blitter, Bilder (PNG/BMP/GIF), Schriften (IntegratedGlyphFont, TrueType), Slicer
-
-fire.Terminal.Windows          (referenziert .Terminal) - in C: die Anzeigen fire_display_*.h
-  ConsoleWindow                   – zeigt EINEN Framebuffer in einem Fenster an
-  WindowManager                   – verwaltet ConsoleWindow-Instanzen über IDs
-
-fire.Terminal.Bridge           (KEIN Fenster) - in C: fire_bridge_graphics.h
-  GraphicsBridge.cs                – Framebuffer, Renderer, Brush, Pen, Slicer: native Funktionen + fire-Prelude (`#import "graphics"`)
-
-fire.Windows.Bridge            - in C: fire_bridge_windows.h
-  WindowsBridge.cs                 – `Window`, `EventType` und der WindowManager als native Funktionen (`#import "windows"`)
-```
-
-**Warum diese Trennung**: die Grafik selbst enthält keine Fenster-Abhängigkeit. Ein Programm, das nur `graphics` importiert,
-läuft auch dort, wo es kein Fenster gibt (ein Display auf einem Board, eine Datei als Ausgabe).
+**Warum diese Trennung**: die Grafik selbst enthält keine Fenster-Abhängigkeit. Ein Programm, das nur `graphics` importiert, läuft auch dort, wo es kein Fenster gibt (ein
+Display auf einem Board, eine Datei als Ausgabe). `#import "windows"` schaltet `graphics` mit zu, `#import "ui"` beide.
 
 ## Die Brücke zur Skriptsprache
 
-**Grafik und Fenster sind getrennt** (`#import "graphics"` und `#import "windows"`): `graphics` bringt `Framebuffer`, `Renderer`, `Brush`, `Pen` und `Slicer` und braucht
-kein Fenster - auf einer Plattform ohne Fenster (Embedded) importiert ein Programm nur `graphics` und bindet statt `Window` ein Display ein.
-`#import "windows"` bringt `Window` und `EventType` (eigene Bridge) und schaltet `graphics` mit zu; `#import "ui"` schaltet beide zu.
-`GraphicsBridge.RegisterAll(natives, framebuffers, consoles, readFile)` und `WindowsBridge.RegisterAll(natives, windows)`
-registrieren die Manager als native Funktionen - über
-`NativeRegistry.RegisterGroup(prefix, functions)` (SPEC 8.1.6): jede
-Funktionsgruppe bekommt ein eigenes Namens-Präfix
-(`__GRPHFb`/`__GRPHCon`/`__GRPHWin`), der tatsächlich registrierte Name ist
-`prefix + suffix` (z.B. `__GRPHFbCreate`). Bewusst "grob" gehalten - nicht
-jede Manager-Methode ist abgebildet, nur Erzeugen/Zerstören plus eine
-repräsentative Auswahl der gängigsten Operationen je Ressourcenart.
+Die nativen Funktionen tragen je Art ein Präfix (`__GRPHFb...`, `__GRPHRnd...`, `__GRPHBsh...`, `__GRPHPen...`, `__GRPHTxt...`, `__GRPHWin...`); aufgezählt sind sie in
+`graphics.fireproj` und `windows.fireproj`. Die Klassen in `graphics.fire` und `windows.fire` verstecken sie: ein Objekt holt sich im Konstruktor eine ID, reicht sie bei jeder
+Methode weiter und gibt sie in `destruct()` frei. Ein Programm sieht nie eine rohe ID.
 
-`GraphicsBridge.PreludeSource` ist fire-Quelltext (nach demselben
-Muster wie `Standard.Prelude.Source`, siehe Parser.ParseWithPrelude), der
-diese nativen Funktionen hinter drei gewöhnlichen Klassen versteckt:
+Alle Arten sind **unabhängig**: ein `Renderer` ist an einen Framebuffer gebunden, ein Fenster zeigt einen Framebuffer an, aber keines besitzt das andere. Ein Framebuffer geht
+darum auch ohne Fenster. Die IDs der Framebuffer und Renderer werden nie wiederverwendet: eine zu spät weitergereichte zeigt ins Leere, nicht auf ein neues Objekt. Die der Pinsel
+und Stifte haben eine Generation und werden wieder benutzt (die Oberfläche legt sehr viele an).
 
-```
-class Framebuffer {
-    int id
-    construct(int width, int height) {
-        this.id = __GRPHFbCreate(width, height)
-        if (this.id == -1) {
-            throw new HandleUnavailableException("Framebuffer konnte nicht erstellt werden.")
-        }
-    }
-    destruct() { __GRPHFbDestroy(this.id) }
-    int Width() { return __GRPHFbWidth(this.id) }
-    ...
-}
-```
-
-Jede Klasse (`Framebuffer`/`Renderer`/`Window`) registriert sich in ihrem
-Konstruktor selbst beim passenden Manager (über die native `Create`-
-Funktion) und merkt sich die zurückgelieferte ID als Feld - jede weitere
-Methode reicht `this.id` automatisch an die zugehörige native Funktion
-weiter, Skript-Code selbst sieht nie eine rohe ID. Schlägt die Erzeugung
-fehl (die `Create`-Wrapper in `GraphicsBridge` fangen dafür JEDE Exception
-aus dem jeweiligen Manager ab und liefern `-1` als Sentinel statt sie roh
-durch die VM durchschlagen zu lassen), wirft der Konstruktor eine neue,
-per `try`/`catch` fangbare `HandleUnavailableException` - eine gewöhnliche,
-in `PreludeSource` selbst definierte `Exception`-Unterklasse, nach exakt
-demselben Muster wie die eingebaute `IndexOutOfBoundsException` (SPEC 8.5).
-`destruct()` gibt die Manager-Ressource automatisch frei, wenn das Skript-
-Objekt vom Ownership-Modell zerstört wird.
-
-Seit den Farbmodi und Bildern kennt die Prelude zusätzlich `enum ColorMode`, `enum BlitMode`, `GraphicsException` und `ImageException` und erweitert `Framebuffer` (Modus, Rohdaten, Palette, `FromFile`/`FromImage`/`FromPixels`) und `Renderer` (Formen, `Blit`).
-Die statischen Fabrikmethoden legen den Framebuffer über einen leeren Rahmen an (`new Framebuffer(0, 0, -2)`, intern) und setzen dessen `id`; schlägt eine native Bild-Funktion fehl, liefert sie `-1` und der Grund steht in `__GRPHFbLastError()`, aus dem die Prelude die Exception macht
-(wie bei den IO-Funktionen mit Fehlercodes). Neue native Funktionen stehen immer AM ENDE ihrer Gruppe (Reihenfolge = Index, Stubs und echte Funktionen in derselben Reihenfolge).
-
-Ein kombiniertes Programm besteht damit aus drei Teilen, konkateniert und
-zusammen geparst (`Standard.Prelude.Source + GraphicsBridge.PreludeSource
-+ nutzerSkript`, dann `Parser.Parse(...)`): die Standardbibliothek, die
-Grafik-Brücke, und das eigentliche Nutzer-Skript.
+Schlägt die Erzeugung fehl, wirft der Konstruktor eine `HandleUnavailableException`. Eine native Bild-Funktion, die scheitert, liefert -1, der Grund steht in `__GRPHFbLastError()`, und
+die Klasse macht daraus die Ausnahme.
 
 ### Zeichnen mit Pixel-Koordinaten, Text, Mausposition, Ereignis-Warteschlange
 
-- **Text schnell:** `Renderer.DrawGlyph`/`Print` schreiben ein Zeichen zeilenweise (eine Schrift mit `IBitmapGlyphFont`, z.B. `IntegratedGlyphFont`): pro Bitmap-Zeile
-  ein Tabellenzugriff (`GlyphMasks`, Masken für vier Pixel je `Vector128`) und ein `ConditionalSelect` statt einer Abfrage je Pixel - ca. 30 ns statt 370 ns pro Zeichen (80x30 Zeichen: ~0,07 ms
-  statt ~0,9 ms). Liegt die Zelle nicht vollständig im Framebuffer oder hat die Schrift keine Bitmap-Zeilen, bleibt der pixelweise Weg (`IsPixelSet` + `SetPixel` mit Clipping). Zeichen
-  außerhalb der 256 der Tabelle werden als `?` gezeichnet. `Framebuffer.FillRect` füllt zeilenweise per `Span.Fill`.
-- **`Renderer`-Methoden mit Pixel-Koordinaten** (Bridge): `SetPixel`, `FillRect`, `DrawRect`, `DrawLine`, `DrawText(x, y, text, color, background)`, `CellWidth()`, `CellHeight()` und die Formen des Abschnitts "Mehr Zeichenfunktionen".
-  Eine Farbe ist eine Zahl: **0 bis 255 ist ein Palette-Index, jede andere ein direkter Wert** (`r + g*256 + b*65536 + a*16777216`, Alpha 255 = deckend) - siehe "Farbmodi und Farbangaben". Beim HINTERGRUND von `DrawText` ist `0`
-  (und jeder direkte Wert mit Alpha 0) "transparent"; einen Palette-Index als Textuntergrund gibt es dort nicht (vorher ein Rechteck füllen). `GetPixel` liefert die Farbe als 32-Bit-Zahl MIT Vorzeichen (deckende Farben also negativ).
+- **Farben als Zahl:** **0 bis 255 ist ein Palette-Index, jede andere Zahl ein direkter Wert** (`r + g*256 + b*65536 + a*16777216`, Alpha 255 = deckend) - siehe
+  "Farbmodi und Farbangaben". `GetPixel` liefert die Farbe als 32-Bit-Zahl MIT Vorzeichen (deckende Farben also negativ).
 - **Mausposition in Framebuffer-Pixeln:** das Fenstersystem meldet Fenster-Koordinaten, das Fenster darf aber skaliert werden (der Framebuffer wird gestreckt); die Anzeige rechnet Position und
   Bewegung auf Framebuffer-Pixel um. Texteingabe ist eingeschaltet.
-- **Ereignisse abfragen statt Callback:** Ein `Window`-Callback läuft auf einer eigenen VM mit einer ISOLIERTEN KOPIE der globalen Variablen (SPEC 8.1.4) - Objekte mit Lambdas oder Verweisen auf
-  fremde Objekte lassen sich dabei nicht kopieren, und Änderungen am Original gehen verloren. Deshalb gibt es daneben `Window.EnableEvents()` und `Window.NextEvent()`: die Ereignisse, die `Tick`
-  abholt, landen zusätzlich in einer Warteschlange (`WindowManager.EnableEventQueue`/`NextEvent`, höchstens 4096), und das Skript holt sie im Hauptprogramm ab. Ein Ereignis ist ein Array: `[0]` der
+- **Ereignisse abfragen statt Callback:** neben den Callbacks (`Register...`, sie laufen auf dem Programm-Thread, während `Tick` die Ereignisse holt) gibt es `Window.EnableEvents()` und
+  `Window.NextEvent()`: die Ereignisse landen in einer Warteschlange (höchstens 4096), und das Programm holt sie ab. Ein Ereignis ist ein Array: `[0]` der
   Typ (`EventType`), der Rest je Typ - `MouseDown`/`MouseUp` `[typ, taste, x, y]`, `MouseMove` `[typ, x, y, tasten]`, `MouseScroll` `[typ, scrollX, scrollY, x, y]`, `KeyDown`/`KeyUp`
-  `[typ, keycode, scancode, modifier, wiederholt]`, `TextInput` `[typ, text]`, `Close` `[typ]`; Positionen sind ganze Pixel. `WindowManager` nimmt dafür optional eine Renderer-Fabrik entgegen
-  (`Func<IFramebufferRenderer>`) - so lassen sich Fenster ohne Bildschirm testen.
+  `[typ, keycode, scancode, modifier, wiederholt]`, `TextInput` `[typ, text]`, `Close` `[typ]`; Positionen sind ganze Pixel.
 - Die Oberflächen-Bibliothek `#import "ui"` baut darauf auf, siehe [User interfaces](../ui/README.md).
 
-## Drei unabhängig verwaltete Ressourcenarten, jede über eine eigene ID
+## Palette
 
-Der zentrale Architekturpunkt dieser Ausbaustufe: **Framebuffer**, **Renderer**
-(vormals Konsole) und **Fenster** (`ConsoleWindow`) sind DREI GETRENNTE,
-jeweils über einen eigenen Manager mit aufsteigenden IDs verwaltete
-Ressourcenarten - kein Objekt "besitzt" mehr ein anderes automatisch:
-
-```
-FramebufferManager  .CreateFramebuffer(w, h)      -> int fbId
-                     .DestroyFramebuffer(fbId)     -> bool
-RendererManager       .CreateRenderer(fbId)          -> int rendererId   (an EINEN Framebuffer gebunden)
-                     .DestroyRenderer(rendererId)    -> bool
-WindowManager        .CreateWindow(fbId)           -> int windowId    (zeigt EINEN Framebuffer an)
-                     .DestroyWindow(windowId)      -> bool
-```
-
-IDs sind pro Manager aufsteigend und werden NIE wiederverwendet (siehe
-`IdManager<T>`) - eine zu spät weitergereichte, bereits zerstörte ID zeigt
-verlässlich ins Leere statt versehentlich auf ein neues, andersartiges
-Objekt. Alle drei Manager-Klassen bilden zusammen das **rein funktionale
-API**: praktisch jede Operation (Print/Color/Locate/SetPixel/DrawLine/...)
-ist eine Methode, die nur eine Ressourcen-ID plus Primitive (int/byte/string)
-nimmt, NIE eine Objektreferenz - genau die Form, die sich später 1:1 an eine
-Skriptsprachen-Bridge (`NativeRegistry`-Funktionen) weiterreichen lässt.
-`GetFramebuffer(id)`/`GetRenderer(id)`/`GetWindow(id)` sind die einzigen
-Ausnahmen (liefern die echte C#-Instanz) - für C#-seitige Weiterverwendung,
-kein Teil der eigentlichen Oberfläche.
-
-**Warum ein Fenster keinen eigenen Framebuffer mehr besitzt**: `ConsoleWindow`
-ist jetzt eine dünne Hülle, die NUR das Rendering eines EXTERN übergebenen
-Framebuffers übernimmt. Das erlaubt z.B., einen Framebuffer OHNE Fenster zu
-betreiben (reines Offscreen-Rendering), oder ihn später an ein anderes
-Fenster umzuhängen, ohne die Konsole/den Inhalt neu aufzubauen.
-
-## Farben: `PixelColor`, `Palette`, direkter Wert ODER Palette-Index
-
-- **`PixelColor` konvertiert implizit zu `int`** (ein 32-Bit-Farbwert, R,G,B,A
-  in fester Byte-Reihenfolge, siehe unten) - jede Funktion, die einen
-  `int color`-Parameter nimmt, akzeptiert deshalb auch direkt eine
-  `PixelColor`-Konstante wie `PixelColor.Yellow`, ohne Umweg.
-- **`Palette`**: eine anpassbare 256-Farben-Palette (Index 0-255), jeder
-  Eintrag per `SetColor(byte index, int color)` frei überschreibbar
-  (klassisches VGA-Palettenregister-Verhalten - der Index bleibt, die
-  dahinterliegende Farbe kann sich ändern). Default-Belegung im
-  xterm-256-Stil: Index 0-15 die klassischen 16 CGA/QBasic-Farben, 16-231
-  ein 6x6x6-Farbwürfel (216 Farben), 232-255 ein 24-stufiger Graukeil -
-  bewusst NICHT der exakte historische VGA-Standard-DAC (dessen genaue Werte
-  sich ohne Testmöglichkeit hier nicht verlässlich reproduzieren ließen),
-  sondern eine nachvollziehbare, garantiert korrekte Formel; da die Palette
-  ohnehin frei überschreibbar ist, zählt das für die Defaults mehr als
-  historische Exaktheit.
-- Die Palette gehört dem **Framebuffer** (`Framebuffer.Palette`), nicht der Konsole: mehrere Konsolen auf demselben Framebuffer teilen sie, und bei einem Palette-Framebuffer IST sie die Farbtabelle des Bildes.
-  (Früher hatte jede `Renderer` eine eigene; wer die Konsole auf einen anderen Framebuffer umhängt, bekommt dessen Palette.)
-- **Zwei Überladungen** für Color/SetPixel/DrawLine/DrawRect/FillRect: eine
-  nimmt einen direkten `PixelColor`/`int`-Wert, eine einen `byte`-
-  Palette-Index (schlägt intern in der Palette nach). Über `RendererManager`
-  heißen die Index-Varianten `...ByIndex` (z.B. `SetPixelByIndex`), da C#
-  hier keine reine Überladung nach Rückgabetyp/ID-Signatur zulässt.
+Ein Framebuffer hat eine **Palette** aus 256 Farben, jeder Eintrag ist änderbar (wie ein VGA-Palettenregister: der Index bleibt, die Farbe dahinter ändert sich). Die Vorgabe folgt
+xterm-256: 0-15 die klassischen 16 CGA/QBasic-Farben, 16-231 ein 6x6x6-Farbwürfel, 232-255 ein 24-stufiger Graukeil. Mehrere Renderer auf demselben Framebuffer teilen sie; bei einem
+Palette-Framebuffer IST sie die Farbtabelle des Bildes.
 
 ## Farbmodi und Farbangaben (`ColorMode`, `Paint`, `Pixel`)
 
-Ein Framebuffer hat einen **Farbmodus** (`new Framebuffer(w, h, ColorMode.Rgba | ColorMode.Palette)` in fire, `ColorMode.Rgba | Indexed` in C#):
+Ein Framebuffer hat einen **Farbmodus** (`new Framebuffer(w, h, ColorMode.Rgba)` oder `ColorMode.Palette`):
 
-**Enum und int.** Ein Enum ist für die Überladung ein eigener Typ (SPEC 5.4.3, DECISIONS Nachtrag 14.12.2026): jede Methode und jeder Konstruktor, der einen `ColorMode`, `BlitMode`,
+**Enum und int.** Ein Enum ist für die Überladung ein eigener Typ ([SPEC](SPEC.md) 5.4.3): jede Methode und jeder Konstruktor, der einen `ColorMode`, `BlitMode`,
 `PenShape`, `PathKind` oder `FillStrategy` nimmt, hat eine Überladung desselben Namens mit dem Enum und eine mit der Zahl (Modus 0 `Rgba`, 1 `Palette`, beim Laden -1 wie die Datei; Blit 0 `Copy`,
 1 `Transparent`, 2 `Blend`; Stift 0 `Round`, 1 `Square`; Bahn 0 `Fill`, 1 `Outline`; Strategie 0 `Contour`, 1 `ZigZag`, 2 `OutlineOnly`): `new Framebuffer`, `FromImage`/`FromResource`/`FromFile`/`FromPixels`,
 `Blit`/`BlitRegion`/`BlitScaled`, `new Pen`, `new ToolPath`, `new Slicer` (das Feld `Slicer.Strategy` ist eine `FillStrategy`, der int-Konstruktor wandelt die Zahl um: `1!FillStrategy`). Die Enum-Form ruft die int-Form auf; das Ergebnis ist dasselbe.
 
 - **`Rgba`** (Vorgabe): 4 Byte je Pixel (R, G, B, A), jede Farbe direkt.
-- **`Palette`** (`ColorMode.Indexed`): 1 Byte je Pixel, ein Index in die 256-Farben-`Palette` des Framebuffers (wie VGA-Modus 13h). Wer einen Palette-Eintrag ändert, ändert die Farbe ALLER Pixel mit diesem Index
-  (Paletten-Animation). Das sichtbare Abbild (`Framebuffer.Pixels`, was die Renderer lesen) wird erst bei Bedarf aus den Indizes und der Palette berechnet (`Framebuffer.Resolve()`, vom Fenster und vom Renderer vor
-  dem Anzeigen aufgerufen, nur wenn sich etwas geändert hat); `Framebuffer.Indices` ist die Index-Ebene (nach direktem Schreiben `MarkDirty()`). `Framebuffer.TransparentIndex` merkt den durchsichtigen Index eines geladenen Bildes.
+- **`Palette`**: 1 Byte je Pixel, ein Index in die 256-Farben-`Palette` des Framebuffers (wie VGA-Modus 13h). Wer einen Palette-Eintrag ändert, ändert die Farbe ALLER Pixel mit diesem Index
+  (Paletten-Animation). Das sichtbare Abbild (RGBA) wird erst bei Bedarf aus den Indizes und der Palette berechnet (`fire_gfx_fbResolve`, vor dem Anzeigen, nur wenn sich etwas geändert hat). `Framebuffer.TransparentIndex` merkt den durchsichtigen Index eines geladenen Bildes.
 
-**Speicherlayout und Palette-Index.** Ein Pixel ist ein 32-Bit-Wort `r + g*256 + b*65536 + a*16777216`, im Speicher die Bytes R, G, B, A (`RGBA32`). Ein Palette-Index (0-255) belegt dabei nur das unterste Byte, also den **R-Kanal**; G, B und **Alpha bleiben 0** - der Index überschreibt den Alpha-Kanal nie, ein Wechsel des Kanals oder des Formats ist nicht nötig. Die einzige Kollision sind durchsichtige Farben mit G = B = 0 (vor allem `0` = durchsichtiges Schwarz, das als QBasic-Schwarz, Index 0, gelesen würde). Darum ist die **kanonische durchsichtige Farbe `(0, 1, 0, 0)` = 256** (`PixelColor.Transparent`, `Paint.Transparent`, `UI.Color.Transparent()`): komplett durchsichtig, aber kein Index. `GetPixel` gibt ein Pixel, das als Index gelesen würde (also immer ein durchsichtiges), als 256 zurück - so bleibt ein gelesenes und wieder geschriebenes Pixel durchsichtig (`Paint.ToArgument`).
+**Speicherlayout und Palette-Index.** Ein Pixel ist ein 32-Bit-Wort `r + g*256 + b*65536 + a*16777216`, im Speicher die Bytes R, G, B, A. Ein Palette-Index (0-255) belegt dabei nur das unterste Byte, also den **R-Kanal**; G, B und **Alpha bleiben 0** - der Index überschreibt den Alpha-Kanal nie, ein Wechsel des Kanals oder des Formats ist nicht nötig. Die einzige Kollision sind durchsichtige Farben mit G = B = 0 (vor allem `0` = durchsichtiges Schwarz, das als QBasic-Schwarz, Index 0, gelesen würde). Darum ist die **kanonische durchsichtige Farbe `(0, 1, 0, 0)` = 256** (`UI.Color.Transparent()`): komplett durchsichtig, aber kein Index. `GetPixel` gibt ein Pixel, das als Index gelesen würde (also immer ein durchsichtiges), als 256 zurück - so bleibt ein gelesenes und wieder geschriebenes Pixel durchsichtig.
 
-Welche Farbe ein Aufruf meint, sagt die **Farbangabe** (`Paint`): **eine Zahl von 0 bis 255 ist ein Palette-Index, jede andere ein direkter RGBA-Wert** - dieselbe Regel wie schon bei `Renderer.SetColor`. Der Framebuffer löst sie für sich auf (`ResolvePixel`
--> `Pixel`): in einem RGBA-Framebuffer wird ein Index über die Palette zur Farbe, in einem Palette-Framebuffer ein direkter Wert auf den nächsten Eintrag der Palette abgebildet (kleinster Abstand in R, G, B; Alpha zählt nicht,
-`Palette.FindNearest`). So zeichnet jeder Aufruf in jedem Modus, und ein RGBA-Framebuffer kann nach Belieben mit Palette-Indizes arbeiten ("hybrid"). Ein Palette-Index bleibt bis zum Zeichnen ein Index: `Renderer.SetColor(14, 1)`
+Welche Farbe ein Aufruf meint, sagt die **Farbangabe**: **eine Zahl von 0 bis 255 ist ein Palette-Index, jede andere ein direkter RGBA-Wert**. Der Framebuffer löst sie für sich auf: in einem RGBA-Framebuffer wird ein Index über die Palette zur Farbe, in einem Palette-Framebuffer ein direkter Wert auf den nächsten Eintrag der Palette abgebildet (kleinster Abstand in R, G, B; Alpha zählt nicht). So zeichnet jeder Aufruf in jedem Modus, und ein RGBA-Framebuffer kann nach Belieben mit Palette-Indizes arbeiten ("hybrid"). Ein Palette-Index bleibt bis zum Zeichnen ein Index: `Renderer.SetColor(14, 1)`
 färbt NEU gezeichneten Text um, wenn man die Palette danach ändert. Bereits gezeichnete Pixel eines RGBA-Framebuffers ändern sich nicht (sie speichern Farben), die eines Palette-Framebuffers schon.
-
-**Änderung gegenüber früher:** `FillRect`/`DrawRect`/`DrawLine`/`DrawText`/`SetPixel` behandelten jede Zahl als direkten Wert; jetzt sind 0-255 Palette-Indizes. Ein direkter Wert mit nur dem niedrigsten Byte (Alpha 0, R beliebig, G = B = 0) war ohnehin
-durchsichtig und nicht sinnvoll als Farbe; `0` (Schwarz) ist jetzt Palette-Eintrag 0 (deckendes Schwarz) statt durchsichtigem Schwarz. `Renderer.SetColor(vordergrund, hintergrund)` war defekt (der Hintergrund wurde falsch aufgelöst) und folgt jetzt derselben Regel.
 
 **Palette aus fire** (`Framebuffer`): `GetPaletteColor(i)` (vorzeichenlose Zahl), `SetPaletteColor(i, farbe)`, `SetPaletteRgb(i, r, g, b)`, `ReadPalette(mitAlpha = false)` / `WritePalette(puffer)` als Puffer (768 Byte R,G,B oder 1024 Byte R,G,B,A), `TransparentIndex`.
 Ein falscher Index oder eine falsche Pufferlänge ist eine `GraphicsException`.
 
 ## Renderer, Brush, Pen, Alpha-Blending
 
-Die Konsole heißt jetzt **Renderer** (`Renderer`, `RendererManager`, natives `__GRPHRnd...`; Cursor, `Print`, `Locate`, Zellen, Textfarben bleiben wie sie waren). Er zeichnet auf ein **`IRenderTarget`** (Breite, Höhe, Modus, Palette,
-Pixel-/Index-Array, `MarkDirty`); der `Framebuffer` implementiert es, ein eigenes Ziel (z.B. ein Fenster-Puffer) kann es ebenfalls.
+Der **Renderer** zeichnet auf einen Framebuffer. Er hat einen Cursor, Textfarben und Zellen (`Print`, `Locate`) und nimmt für alles andere Pinsel und Stifte statt Farben. Beide
+tragen eine Farbe nach dem Schema oben.
 
-**Zeichenfunktionen nehmen keine Farben mehr, sondern Pinsel und Stifte.** Beide tragen eine Farbe nach dem bekannten Schema (`Paint`: 0-255 = Palette-Index, sonst direkter RGBA-Wert) und bieten die eigentlichen Zeichenfunktionen an; der Renderer reicht ihnen nur die Oberfläche (`Surface`: Ziel + Blending-Schalter):
-
-- **`Brush`** (abstrakt, jetzt `SolidBrush(farbe)`): alle Füllungen und die Flächenfüllung - `FillRect`, `FillCircle`, `FillEllipse`, `FillTriangle`, `FillPolygon`, `FloodFill`, `FloodFillBorder`. Am Renderer: `r.FillRect(x, y, w, h, pinsel)`, `r.Fill(pinsel)` (ganzer Schirm),
+- **`Brush`** (abstrakt; `SolidBrush(farbe)`): alle Füllungen und die Flächenfüllung - `FillRect`, `FillCircle`, `FillEllipse`, `FillTriangle`, `FillPolygon`, `FloodFill`, `FloodFillBorder`. Am Renderer: `r.FillRect(x, y, w, h, pinsel)`, `r.Fill(pinsel)` (ganzer Schirm),
   `r.FillCircle(cx, cy, rad, pinsel)`, `r.FillEllipse(cx, cy, rx, ry, pinsel)`, `r.FillTriangle(x0, y0, x1, y1, x2, y2, pinsel)`, `r.FillPolygon(punkte, pinsel)`, `r.FloodFill(x, y, pinsel)`, `r.FloodFillBorder(x, y, pinsel, randFarbe)`.
   Die Fläche eines Flood-Fills wird zuerst festgestellt und dann gefüllt (eine halbdurchsichtige Füllung ändert die Fläche also nicht mitten im Füllen).
 - **`Pen(farbe, breite = 1, form = PenShape.Round)`**: Punkt, Linie oder Pfad - `DrawPoint(x, y, stift)`, `DrawLine(x0, y0, x1, y1, stift)`, `DrawPath(punkte, stift, geschlossen = false)`; dazu die Umrisse `DrawRect`, `DrawCircle`, `DrawEllipse`, `DrawTriangle`,
@@ -207,26 +86,25 @@ Pixel-/Index-Array, `MarkDirty`); der `Framebuffer` implementiert es, ein eigene
 - Eigenschaften: `SolidBrush.Color`, `Pen.Color/Width/Shape` (änderbar; ein Stift rendert dann neu).
 - Text: `DrawText(x, y, text, vordergrundPinsel, hintergrundPinsel = undefined)`; ohne Hintergrundpinsel bleibt die Zelle unberührt. Mit `font` und `size` als weiteren Argumenten (`DrawText(x, y, text, pinsel, hintergrund, Fonts.Get("Name"), 18)`) wird eine andere Schrift benutzt - eine der beiden eingebauten Bitmap-Schriften (`"8x14"`, `"8x8"`) oder eine TrueType-Schrift (eingebettet oder auf dem System); siehe [Fonts: bitmap and TrueType text](../graphics/fonts.md). `SetPixel`/`GetPixel`/`GetPixelIndex` und `Clear`/`Clear(farbe)` bleiben farbbasiert.
 
-**Alpha-Blending** ist schaltbar (`renderer.AlphaBlending`, Vorgabe an; C#: `Renderer.AlphaBlending`):
+**Alpha-Blending** ist schaltbar (`renderer.AlphaBlending`, Vorgabe an):
 
-- Gemischt wird nur in einem **32-Bit-(RGBA-)Puffer** und nur bei an. Ein deckendes Pixel (Alpha 255) wird kopiert, ein durchsichtiges (0) lässt das Ziel unverändert, dazwischen wird nach Alpha gemischt (`Surface.Mix`, in C# und C++ identisch).
+- Gemischt wird nur in einem **32-Bit-(RGBA-)Puffer** und nur bei an. Ein deckendes Pixel (Alpha 255) wird kopiert, ein durchsichtiges (0) lässt das Ziel unverändert, dazwischen wird nach Alpha gemischt (`fire_gfx_mix`).
 - In einem **Palette-Puffer** gibt es kein Blending: Alpha >= 128 = Kopie, sonst bleibt das Ziel unverändert.
 - Aus: jedes Pixel wird kopiert (alle Pixel ohne Alpha-Prüfung; `BlitMode.Blend` verhält sich wie `Transparent`).
 - `Clear`, `Clear(farbe)` und das Scrollen setzen Pixel immer roh (ohne Blending).
 
-**Beschneidungsrechteck:** `renderer.SetClip(x, y, w, h)` beschränkt alle Zeichenfunktionen (Füllungen, Formen, Text, `Print`, `Blit...`) auf das Rechteck (geschnitten mit dem Framebuffer); `renderer.ResetClip()` hebt es auf
-(C#: `Renderer.SetClip/ResetClip/GetClip`, `Surface.ClipLeft/ClipTop/ClipRight/ClipBottom`, `Blitter.Blit(..., clipLeft, clipTop, clipRight, clipBottom)`). `Clear`, `Clear(farbe)` und das Scrollen des Terminals gelten immer für den ganzen Framebuffer. Die UI-Bibliothek
+**Beschneidungsrechteck:** `renderer.SetClip(x, y, w, h)` beschränkt alle Zeichenfunktionen (Füllungen, Formen, Text, `Print`, `Blit...`) auf das Rechteck (geschnitten mit dem Framebuffer); `renderer.ResetClip()` hebt es auf. `Clear`, `Clear(farbe)` und das Scrollen des Terminals gelten immer für den ganzen Framebuffer. Die UI-Bibliothek
 nutzt es für Bildlauf-Ausschnitte und Listen (`Root.PushClip/PopClip`).
 
-C-Spiegel: `packages/graphics/native/fire_gfx.h` (`FireGfxSurface`, `FireGfxBrush`, `FireGfxPen`, `FireGfxRenderer`) liefert dieselben Pixel; die nativen Funktionen heißen `__GRPHRnd...`, `__GRPHBsh...`, `__GRPHPen...`. Nur der Software-Renderer ist umgesetzt; eine Beschleunigung
-(GPU) bleibt hinter derselben Schnittstelle möglich.
+In C: `FireGfxSurface`, `FireGfxBrush`, `FireGfxPen`, `FireGfxRenderer` (`fire_gfx.h`). Der Software-Renderer ist die Referenz; `Framebuffer.Accelerated` zeichnet mit Vulkan
+([UI_PLATFORM](UI_PLATFORM.md#beschleunigung-mit-vulkan)).
 
 ## Mehr Zeichenfunktionen
 
-Alle in Pixel-Koordinaten, am Rand still beschnitten, in beiden Farbmodi mit denselben Pixeln (`Shapes`, ganzzahlig, ohne Fließkomma; sie schreiben in eine Senke - Pinsel füllen Zeilen, Stifte stempeln). Füllungen gehören dem `Brush`, Umrisse dem `Pen` (siehe oben):
+Alle in Pixel-Koordinaten, am Rand still beschnitten, in beiden Farbmodi mit denselben Pixeln (ganzzahlig, ohne Fließkomma; sie schreiben in eine Senke - Pinsel füllen Zeilen, Stifte stempeln). Füllungen gehören dem `Brush`, Umrisse dem `Pen` (siehe oben):
 
 - **Kreis, Ellipse:** `DrawCircle(cx, cy, r, stift)`, `FillCircle(cx, cy, r, pinsel)`, `DrawEllipse(cx, cy, rx, ry, stift)`, `FillEllipse`. Die Fläche ist die Menge der Pixel um die Mitte mit `(2dx)^2/(2rx+1)^2 + (2dy)^2/(2ry+1)^2 <= 1` (beim Kreis `dx^2 + dy^2 <= r^2 + r`);
-  Linie und Füllung kommen aus denselben Zeilen, die Linie ist also lückenlos und liegt genau auf dem Rand der Fläche. Radius 0 = ein Pixel; ein negativer Radius zeichnet nichts; Radien über 16384 werden begrenzt (`Shapes.MaxRadius`).
+  Linie und Füllung kommen aus denselben Zeilen, die Linie ist also lückenlos und liegt genau auf dem Rand der Fläche. Radius 0 = ein Pixel; ein negativer Radius zeichnet nichts; Radien über 16384 werden begrenzt.
 - **Dreieck, Polygon:** `DrawTriangle`/`FillTriangle` (sechs Koordinaten), `DrawPolygon(punkte, stift, geschlossen = true)` / `FillPolygon(punkte, pinsel)` mit `punkte` = Array `[x0, y0, x1, y1, ...]`. Gefüllt wird nach der Even-Odd-Regel (ein Pentagramm
   hat ein leeres Zentrum), die Randpixel gehören zur Fläche. Zu wenige Punkte zeichnen höchstens einen Strich, nie eine Ausnahme.
 - **Fläche füllen:** `FloodFill(x, y, pinsel)` füllt die 4er-zusammenhängende Fläche, die die Farbe (den Index) des Startpixels hat; `FloodFillBorder(x, y, pinsel, rand)` füllt bis zu Pixeln der Farbe `rand` (wie `PAINT` in QBasic). Zeilenweise mit eigenem Stapel, also
@@ -239,26 +117,26 @@ Alle in Pixel-Koordinaten, am Rand still beschnitten, in beiden Farbmodi mit den
 
 ## Bilder laden
 
-`ImageDecoder.Decode(bytes)` (C#, plattformunabhängig, keine Fremdbibliothek) erkennt **PNG, BMP und GIF** an den ersten Bytes (nicht an der Endung) und liefert ein `ImageData`: entweder **indiziert** (Indizes + Palette bis 256 Farben + `TransparentIndex`) oder **Truecolor** (RGBA je Pixel).
+Der Decoder (`fire_gfx_images.h`, keine Fremdbibliothek) erkennt **PNG, BMP und GIF** an den ersten Bytes (nicht an der Endung) und liefert entweder **indiziert** (Indizes + Palette bis 256 Farben + `TransparentIndex`) oder **Truecolor** (RGBA je Pixel).
 - **PNG:** alle Farbarten (Grau, RGB, Palette, Grau+Alpha, RGBA) in 1, 2, 4, 8 und 16 Bit, Adam7-Verschränkung, `tRNS` (Palette, Grau-/RGB-Schlüssel), Prüfsummen. 16 Bit wird auf 8 Bit gekürzt. Palette-Bilder bleiben indiziert, Grau und alles andere wird Truecolor.
 - **BMP:** 1, 4, 8 Bit mit Palette (auch RLE4/RLE8) -> indiziert; 16, 24, 32 Bit (auch mit Bitmasken, 32 Bit mit unbenutztem Alpha-Byte = deckend) -> Truecolor; von oben oder unten; OS/2-Kopfzeile.
 - **GIF:** das ERSTE Bild (eine Animation liefert ihr erstes Einzelbild), LZW, verschränkt, Transparenz; immer indiziert. Größe des logischen Bildschirms.
-- Fehler (unbekannt, abgeschnitten, Prüfsumme, absurde Größe über 64 Millionen Pixel, nicht unterstützte Variante) sind `ImageFormatException`; beschädigte Dateien lösen nie eine andere Ausnahme aus (Test: 3360 zufällig veränderte Dateien).
+- Fehler (unbekannt, abgeschnitten, Prüfsumme, absurde Größe über 64 Millionen Pixel, nicht unterstützte Variante) sind in fire eine `ImageException`; eine beschädigte Datei darf nie etwas anderes auslösen.
 
 Aus fire (`#import "graphics"`):
 - `Framebuffer.FromFile(pfad, modus = -1)` und `Framebuffer.FromImage(puffer, modus = -1)` (ein `byte`-Puffer mit den Bytes einer Bilddatei, z.B. aus `IO.File.ReadAllBytes` oder einem Stream) legen einen NEUEN Framebuffer in der Größe des Bildes an. `modus -1`: wie das Bild -
   indiziert (PNG mit Palette, GIF, BMP bis 8 Bit) wird ein **Palette-Framebuffer mit der Palette der Datei**, alles andere **RGBA**. `ColorMode.Rgba`/`ColorMode.Palette` erzwingt einen Modus: ein indiziertes Bild in einen RGBA-Framebuffer wird über seine Palette aufgelöst, ein Truecolor-Bild in einen
   Palette-Framebuffer je Pixel auf den nächsten Eintrag der Standard-Palette abgebildet (ohne eigene Palette zu berechnen, Alpha geht dabei verloren).
-- `FromFile` liest nur, was die **`IoPolicy` des Hosts** (`IoPolicy`, siehe [fire – Bytecode-ISA](BYTECODE.md) Abschnitt 23) zum Lesen erlaubt, wie `IO.File`; `GraphicsBridge.RegisterAll(..., readFile)` nimmt dafür eine Lesefunktion entgegen (Vorgabe: die Datei einfach lesen). Das Bild muss nicht per `#import "filesystem"` geladen werden.
+- `FromFile` liest nur, was der Host zum Lesen erlaubt (`FIRE_IO_POLICY`, die Sandbox: [SANDBOX](SANDBOX.md)), wie `IO.File`. `#import "filesystem"` braucht es dafür nicht.
 - `framebuffer.ToPng()`: der Framebuffer als Bytes einer PNG-Datei (RGBA, 8 Bit je Kanal; ein Palette-Framebuffer über seine Palette, sein durchsichtiger Index wird durchsichtig) - zum Speichern
-  (`IO.File.WriteAllBytes`) oder für die Zwischenablage; `Framebuffer.FromImage` liest es zurück. VM: `ImageEncoder.EncodePng`, nativ: `fire_gfx_encodePng` (Deflate mit den festen Huffman-Codes und LZ77).
+  (`IO.File.WriteAllBytes`) oder für die Zwischenablage; `Framebuffer.FromImage` liest es zurück. In C: `fire_gfx_encodePng` (Deflate mit den festen Huffman-Codes und LZ77).
 - `Framebuffer.FromPixels(breite, hoehe, puffer, modus = 0, palette = undefined)`: ein Framebuffer aus rohen Pixeln, zeilenweise von oben nach unten - `Rgba` `breite*hoehe*4` Byte (R, G, B, A je Pixel), `Palette` `breite*hoehe` Byte (je Pixel ein Index) und optional eine Palette (768 oder 1024 Byte).
   `ReadBytes()`/`WriteBytes(puffer)` lesen und schreiben den ganzen Inhalt im selben Format (siehe "Byteweiser Framebuffer-Zugriff").
 - Fehler sind `ImageException` (eine `GraphicsException`): unbekanntes Format, beschädigt, Datei nicht lesbar oder nicht erlaubt, falsche Pufferlänge.
 
 ## Slicer: Bild -> Maske -> Werkzeugbahnen
 
-Zerlegt ein Bild in Linien fester Stärke (Fräs-/Plotterbahnen). `ImageSlicer` (bis M1 in C#, jetzt `fire_gfx_slicer.h`; Algorithmus aus `ImageToToolpath`) arbeitet auf einer Maske: Euklidische Distanztransformation (Felzenszwalb/Huttenlocher), die Werkzeugmitte darf nur dort liegen, wo der Abstand zum Rand
+Zerlegt ein Bild in Linien fester Stärke (Fräs-/Plotterbahnen). `fire_gfx_slicer.h` arbeitet auf einer Maske: Euklidische Distanztransformation (Felzenszwalb/Huttenlocher), die Werkzeugmitte darf nur dort liegen, wo der Abstand zum Rand
 mindestens der Linienradius ist; die Isolinie auf diesem Niveau ist die Randkontur (subpixelgenau per Marching Squares, Douglas-Peucker-Reduktion), das Innere wird mit Bahnen im Abstand `StepOver = Linienstärke * (1 - Overlap)` gefüllt. Alle Koordinaten sind Millimeter und beschreiben die Werkzeugmitte.
 
 Aus fire (`#import "graphics"`):
@@ -283,60 +161,18 @@ foreach (b in bahnen) { print(b.Kind + " " + b.Closed + " " + b.Count()) ; print
 
 ## Byteweiser Framebuffer-Zugriff
 
-`FramebufferManager` bietet sowohl byteweisen als auch blockweisen Zugriff
-auf die rohen Pixel-Daten:
+- Im **Palette-Modus** ist ein Byte ein Pixel: der Palette-Index (Offset = `y * Breite + x`), `ReadBytes`/`WriteBytes` haben `Breite * Hoehe` Byte.
+- Im **RGBA-Modus** ist Byte-Offset 0 = R des ersten Pixels, 1 = G, 2 = B, 3 = A, 4 = R des zweiten Pixels, usw. - unabhängig von der Byte-Reihenfolge der Maschine.
+- `ReadByte(offset)` / `WriteByte(offset, wert)` für ein Byte, `ReadBytes()` / `WriteBytes(puffer)` für den ganzen Inhalt.
 
-- Im **Palette-Modus** ist ein Byte ein Pixel: der Palette-Index (Offset = `y * Breite + x`), `ReadBytes`/`WriteBytes` haben `Breite * Hoehe` Byte; der Rest dieses Abschnitts beschreibt den RGBA-Modus.
-- `ReadByte(id, offset)` / `WriteByte(id, offset, value)` - IMMER korrekt
-  (manuell pro Kanal geschoben/maskiert, unabhängig von der Host-Endianness).
-  Byte-Offset 0 = R des ersten Pixels, 1 = G, 2 = B, 3 = A, 4 = R des
-  zweiten Pixels, usw. (feste Reihenfolge, siehe `PixelColor`).
-- `ReadBytes(id)` / `WriteBytes(id, data)` - NICHT zwingend, aber aus
-  Convenience-/Geschwindigkeitsgründen: kopiert den GESAMTEN Puffer per
-  `Buffer.BlockCopy` (roher Speicherzugriff, schneller als eine Schleife) -
-  das ergibt exakt dieselbe R,G,B,A-Byte-Reihenfolge, WEIL .NET auf allen
-  realistischen Zielplattformen (x86/x64/ARM im Normalbetrieb) little-endian
-  ist und `PixelColor`s Speicher-Layout genau dafür ausgelegt ist (siehe
-  unten) - anders als `ReadByte`/`WriteByte` verlässt sich das hier also
-  bewusst auf die Host-Endianness, für den Geschwindigkeitsgewinn.
+## Kernideen
 
-## Kernideen (weiterhin gültig)
-
-- **Ein Framebuffer ist die einzige Wahrheit.** `Renderer` schreibt
-  ausschließlich in einen `Framebuffer` (nie direkt ins Fenster); ein
-  `IFramebufferRenderer` liest den fertigen Inhalt nur noch aus.
-- **`PixelColor`: feste Byte-Reihenfolge, ohne Overhead abrufbar.** `R`, `G`,
-  `B`, `A` liegen IMMER in genau dieser Reihenfolge im Speicher (Byte 0-3),
-  unabhängig von der Host-Endianness. Über
-  `[StructLayout(LayoutKind.Explicit)]` liegt zusätzlich ein `Packed`-Feld
-  (uint) auf DENSELBEN 4 Bytes - beide Sichten sind buchstäblich derselbe
-  Speicher, keine Umrechnung, kein zusätzlicher Speicherverbrauch.
-- **"Wählbarer Framebuffer".** `Renderer.Target` (bzw.
-  `RendererManager.SetTargetFramebuffer`) ist jederzeit umschaltbar – Cursor-
-  Position, Farben UND Palette gehören dem `Renderer`-Objekt selbst,
-  nicht dem jeweiligen Puffer.
-- **Terminal-Emulation ist QBasic-artig.** `Print`/`Color`/`Locate` verändern
-  Text, Vorder-/Hintergrundfarbe und Cursor-Position. Jedes geschriebene
-  Zeichen übermalt immer die **gesamte Zelle** (außer `Background == null`,
-  "optional transparent").
-- **Kein Scrollback.** Erreicht der Cursor das Bildschirmende, verschiebt
-  `Framebuffer.ScrollUp` den gesamten Inhalt eine Zellenhöhe nach oben; was
-  oben herausfällt, ist unwiderruflich verloren.
-- **Fenstergröße ist unabhängig vom Zeichenraster.** Die Anzeige
-  zeichnet den Framebuffer immer auf die gesamte aktuelle Fenstergröße
-  gestreckt/gestaucht.
-- **Kein eigenes Alpha-Blending.** `Framebuffer.SetPixel`/`FillRect`
-  schreiben ein Zielpixel immer vollständig, es wird nichts gemischt.
-- **Pixelformat passend zu `PixelColor`.** Die Anzeige liest "R,G,B,A in genau
-  dieser Byte-Reihenfolge im Speicher", passend zu `PixelColor.Packed`.
-
-## Zwei Nutzungsarten von `ConsoleWindow`/`WindowManager`
-
-- `ConsoleWindow.Run()` – blockierende Standalone-Schleife für EIN Fenster.
-- `WindowManager.Tick(id)` / `WindowManager.TickAll()` – ein einzelner Zyklus
-  (Events abholen + zeichnen) für einen Host mit eigener Schleife -
-  `TickAll()` bedient dabei beliebig viele gleichzeitig offene Fenster und
-  räumt automatisch jedes auf, das der Nutzer währenddessen geschlossen hat.
+- **Ein Framebuffer ist die einzige Wahrheit.** `Renderer` schreibt nur in einen `Framebuffer`, nie direkt ins Fenster; die Anzeige liest den fertigen Inhalt nur aus. (Mit
+  `Accelerated` liegt der Inhalt auf der GPU und kommt zurück, sobald jemand Pixel liest.)
+- **Terminal-Emulation ist QBasic-artig.** `Print`, `Color`, `Locate` verändern Text, Farben und Cursor. Jedes geschriebene Zeichen übermalt die **gesamte Zelle** (außer der
+  Hintergrund ist durchsichtig).
+- **Kein Scrollback.** Erreicht der Cursor das Bildschirmende, rückt der Inhalt eine Zeile nach oben; was oben herausfällt, ist verloren.
+- **Fenstergröße ist unabhängig vom Zeichenraster.** Die Anzeige streckt den Framebuffer auf das Fenster, solange `AutoResize` nichts anderes sagt (unten).
 
 ## Fenster-Manager (`WindowManager`, fire)
 
@@ -351,7 +187,7 @@ Im Skript (`#import "windows"`) taktet ein **`WindowManager`** die Fenster, die 
 | `window.Run()` | der Startpunkt eines Fensterprogramms (wie die Nachrichtenschleife eines STA-Threads): zeigt das Fenster wie `Show` und lässt den Manager - wenn ihn noch niemand betreibt - **blockierend auf dem aufrufenden Thread** laufen, bis alle seine Fenster geschlossen sind. Ein zweiter Aufruf startet keinen eigenen Loop: läuft der Manager schon, wird das Fenster dort nur gezeigt (aus einem Ereignis kehrt `Run` sofort zurück); läuft auf diesem Thread schon der Loop eines anderen Managers, bekommt dieser Manager einen eigenen Thread. Gestartet wartet `Run`, bis seine Fenster zu sind |
 | `window.AutoClose` | `true` (Vorgabe): fordert der Nutzer das Schließen an (Knopf im Rahmen, Alt+F4), geht das Fenster zu - `Tick`/`Cycle` sagen `false`, ein `Run` oder `Show(true)` endet; Handler von `RegisterCloseRequest` hören es trotzdem. `false`: die Anfrage wird nur gemeldet (`EventType.CloseRequest`), das Programm entscheidet (etwa „Speichern?“) und schließt selbst mit `Close()` |
 | `window.Close()` | schließt das Fenster (der nächste Zyklus nimmt es heraus, ein wartendes `Show(true)` kehrt zurück); `window.IsClosed` |
-| `window.Tick()` | ein Zyklus nur dieses Fensters (wie bisher, ohne Manager) |
+| `window.Tick()` | ein Zyklus nur dieses Fensters (ohne Manager) |
 | `WindowManager.Default` | der Manager der Fenster, die keinen anderen haben; ein Programm kann weitere anlegen (`new WindowManager()`) |
 | `manager.Attach(window)`, `manager.Detach(window)` | hängt an (von einem anderen Manager weg) bzw. nimmt heraus; nur das erste Fenster eines Managers wartet auf den Bildaufbau (VSync) |
 | `manager.Start()` | startet den Thread (einmal); `false`, wo die Plattform keine Threads hat (WebAssembly, Geräte ohne Threads) - dort `Run`/`Tick` nehmen. Unter macOS gibt der Thread nur den Takt vor (unten) |
@@ -386,7 +222,7 @@ Nativ schaltet ein Programm, das `Start` (also auch `Show`) benutzt, die fire-Th
 
 ## VSync und die Dauer von `Tick`
 
-`Tick` zeigt den Framebuffer an. Mit **VSync** (Vorgabe, `IFramebufferRenderer.VSync`, im Skript `window.VSync`) wartet jedes Tick auf die Bildwiederholung des Monitors: bei 60 Hz dauert es 16,7 ms, egal wie wenig
+`Tick` zeigt den Framebuffer an. Mit **VSync** (Vorgabe, `window.VSync`) wartet jedes Tick auf die Bildwiederholung des Monitors: bei 60 Hz dauert es 16,7 ms, egal wie wenig
 gezeichnet wurde. Das ist gewollt für Animationen (ein Durchlauf = ein Bild) und Warteschleifen (`while (win.Tick()) { ... }` belastet den Prozessor kaum), hat aber eine Falle: eine Zeichenschleife mit EINEM Tick je
 Durchlauf braucht bei 256 Durchläufen 256 x 16,7 ms = 4,3 s, obwohl das Zeichnen selbst nur wenige Millisekunden dauert (gemessen: 256 x `Print` + `Tick` ohne VSync in ~10 ms). Abhilfe: seltener `Tick` rufen (zum Beispiel
 einmal nach der Schleife) oder `win.VSync = false` setzen, dann kehrt `Tick` sofort zurück - bei einer Schleife, die dann ungebremst läuft; wer animiert, bremst sie selbst (`Sleep`) oder lässt VSync an.
@@ -402,9 +238,9 @@ Größe des Fensters - das Bild wird nicht gestreckt, die Mauspositionen sind Pi
   gemerkt hat (`unsafe`), holt sie nach einem Resize neu.
 - Das Ereignis `EventType.Resize` (4) meldet die neue Größe des Fensters: in der Warteschlange `[4, breite, höhe]`, als Callback `window.RegisterResize(func (int w, int h) => { ... })`. Bei `AutoResize` hat der
   Framebuffer die Größe schon, wenn das Ereignis ankommt (und ist sie ungültig, behält er die alte).
-- VM und natives Backend verhalten sich gleich (`__GRPHFbResize`, `__GRPHWinSetAutoResize`/`GetAutoResize`; die Plattform liefert `EV_RESIZE` mit `width`/`height`).
+- VM und natives Backend verhalten sich gleich (`__GRPHFbResize`, `__GRPHWinSetAutoResize`/`GetAutoResize`; die Plattform liefert `FIRE_EV_RESIZE` mit `width`/`height`).
 
-`AutoResize` ist die Aufzählung `AutoResizeMode` (Brücke: 0, 1, 2 statt des früheren `bool`; ein `bool` gibt es nicht mehr):
+`AutoResize` ist die Aufzählung `AutoResizeMode` (in der Brücke 0, 1, 2):
 
 | Wert | Bedeutung |
 | --- | --- |
@@ -430,7 +266,7 @@ Die UI-Bibliothek schaltet `AutoResize` selbst ein (siehe [User interfaces](../u
 
 ## Touchscreen und Joystick
 
-Das Fenster meldet neben Maus und Tastatur auch Finger und Joysticks (VM und natives Backend gleich: fire's eigene Anzeige). Die Ereignisse kommen wie die anderen über die Warteschlange (`window.EnableEvents()`, `NextEvent()`) oder als Callback
+Das Fenster meldet neben Maus und Tastatur auch Finger und Joysticks (VM und native Programme gleich). Die Ereignisse kommen wie die anderen über die Warteschlange (`window.EnableEvents()`, `NextEvent()`) oder als Callback
 (`RegisterTouchDown(...)` usw.):
 
 | Ereignis | `EventType` | Warteschlange | Callback |
@@ -446,7 +282,7 @@ Das Fenster meldet neben Maus und Tastatur auch Finger und Joysticks (VM und nat
 - `joystick` ist die Nummer des Geräts, solange es angesteckt ist. Alle Geräte, die schon beim Start da sind (und später angesteckte), werden geöffnet und melden `JoystickAdded`. Ohne Joystick-Treiber öffnet sich das Fenster trotzdem.
 - `window.TouchMouse` (Vorgabe `true`): die Anzeige macht aus einem Finger zusätzlich Mausereignisse, ein Programm, das nur auf die Maus hört, ist so auch mit dem Finger bedienbar. Mit `false` kommen nur die Touch-Ereignisse
   (die UI-Bibliothek schaltet es aus und wertet die Finger selbst aus, siehe [User interfaces](../ui/README.md) "Bedienung").
-- Im nativen Backend liefert die Anzeige `EV_TOUCH_*` und `EV_JOY_*` (Felder `finger`, `pressure`, `joystick`, `index`, `value`, `x`, `y`); ein Board-Paket ohne Touchscreen oder Joystick meldet sie einfach nicht.
+- In C liefert die Anzeige `FIRE_EV_TOUCH_*` und `FIRE_EV_JOY_*` (Felder `finger`, `pressure`, `joystick`, `index`, `value`, `x`, `y`); ein Board-Paket ohne Touchscreen oder Joystick meldet sie einfach nicht.
 
 ## Drag & Drop aus anderen Programmen, Zwischenablage
 
@@ -474,12 +310,11 @@ außerhalb weiter, solange die Taste gedrückt ist; die UI-Bibliothek tut das vo
 | `1` | das andere Programm hat es kopiert |
 | `2` | es hat es verschoben (ein Dateimanager hat die Dateien verschoben: das Programm kann sie vergessen) |
 
-`window.CanStartDrag()` sagt vorher, ob die Plattform ein solches Ziehen überhaupt übernehmen kann: `true` unter Windows und X11 (die Anzeige `win32` bzw. `x11` - in der VM wie nativ
-`fire_display_canStartDrag` der Anzeige), `false` in der VM unter Wayland, unter macOS, ohne Bildschirm (`FIRE_DISPLAY=headless`), ohne Desktop (`fire_display_none.h`) und solange das Fenster nicht
+`window.CanStartDrag()` sagt vorher, ob die Plattform ein solches Ziehen überhaupt übernehmen kann: `true` unter Windows und X11 (die Anzeigen `win32` und `x11`) und unter Wayland, sobald die Verbindung bereit ist, `false` unter macOS, ohne Bildschirm (`FIRE_DISPLAY=headless`), ohne Desktop (`fire_display_none.h`) und solange das Fenster nicht
 offen ist; ein eigenes Board-Package ohne `FIRE_DISPLAY_CAN_START_DRAG` sagt ebenfalls `false`. Die UI-Bibliothek lässt ein Ziehen dann im Fenster weiterlaufen, statt es beim Verlassen zu beenden.
 
-- **Windows**: OLE (`DoDragDrop`) mit einem eigenen `IDataObject` - der Text als `CF_UNICODETEXT`, die Dateien als `CF_HDROP` - und einer `IDropSource`; nativ in C (die COM-Objekte als
-  Strukturen mit ihren Funktionstabellen, `ole32.dll` wird beim ersten Ziehen geladen), in der VM genauso (die VM benutzt dieselbe C-Anzeige). `DoDragDrop` ist modal und
+- **Windows**: OLE (`DoDragDrop`) mit einem eigenen `IDataObject` - der Text als `CF_UNICODETEXT`, die Dateien als `CF_HDROP` - und einer `IDropSource`; in C (die COM-Objekte als
+  Strukturen mit ihren Funktionstabellen, `ole32.dll` wird beim ersten Ziehen geladen). `DoDragDrop` ist modal und
   holt die Nachrichten des Threads selbst ab, bis losgelassen wird. Angeboten werden Kopieren und Verschieben; welches, entscheidet das Ziel (und die Tasten).
 - **X11**: das XDND-Protokoll als Quelle (Version 5: `XdndEnter`/`XdndPosition`/`XdndLeave`/`XdndDrop` an das Fenster mit `XdndAware` unter dem Zeiger, `XdndStatus`/`XdndFinished` zurück; die
   Auswahl `XdndSelection` gehört dem Fenster und liefert `text/uri-list`, `text/plain;charset=utf-8`, `UTF8_STRING` und `text/plain`). Kopieren, mit Umschalt Verschieben. libX11 wird zur Laufzeit
@@ -487,15 +322,15 @@ offen ist; ein eigenes Board-Package ohne `FIRE_DISPLAY_CAN_START_DRAG` sagt ebe
   nimmt nur die Antworten des Ziels und die Anfragen nach den Daten aus der Warteschlange, alles andere bleibt für die Anzeige. Den Zeiger hält der Druck, mit dem das Ziehen begann (der implizite
   Grab der Taste): die Schleife fragt den Server, wo der Zeiger ist und welche Tasten gedrückt
   sind, bis losgelassen wird; Escape bricht ab.
-- **Wayland** (nativ): `wl_data_device.start_drag` mit einer eigenen `wl_data_source` (`text/uri-list`, `text/plain;charset=utf-8`, `UTF8_STRING`, `text/plain`; Kopieren und
+- **Wayland**: `wl_data_device.start_drag` mit einer eigenen `wl_data_source` (`text/uri-list`, `text/plain;charset=utf-8`, `UTF8_STRING`, `text/plain`; Kopieren und
   Verschieben, welches, entscheidet das Ziel bzw. der Compositor). Den Zug kann nur beginnen, wer die Seriennummer des Tastendrucks kennt, der den Zeiger hält. Deshalb hört
   fire auf der Verbindung der Anzeige (`wl_display`) mit einer eigenen Warteschlange selbst mit: ein eigener `wl_seat`, ein eigener `wl_pointer` (der Compositor meldet jeden Tastendruck allen Zeigern des
   Programms) und der `wl_data_device_manager`; nach jedem Abholen der Ereignisse nimmt die Anzeige diese Warteschlange dran. libwayland-client wird zur Laufzeit geladen. Während des Ziehens
-  gehört der Zeiger dem Compositor (die Anzeige bekommt ein Verlassen und lässt ihre Tasten los). Die VM kann unter Wayland noch nicht nach außen ziehen (`0`).
+  gehört der Zeiger dem Compositor (die Anzeige bekommt ein Verlassen und lässt ihre Tasten los).
 - **macOS**, der Browser, Boards: noch kein Ziehen nach außen (`0`).
 - Ein Fenster, das der Thread seines Managers zeigt (`Show`), zieht auf diesem Thread - dem, dem das Fenster des Betriebssystems gehört; das Programm wartet auf die Antwort (nativ ohne die GIL,
   die anderen Threads des Programms laufen weiter).
-- Im nativen Backend: `fire_display_startDrag(fenster, text, pfade)` der Anzeige (`fire_display_c.h`; die Pfade zeilenweise), umgesetzt in `fire_dragout.h` für die Anzeigen
+- In C: `fire_display_startDrag(fenster, text, pfade)` der Anzeige (`fire_display_c.h`; die Pfade zeilenweise), umgesetzt in `fire_dragout.h` für die Anzeigen
   von Win32, X11 und Wayland (mit dem Fenster des Betriebssystems); eine Anzeige ohne Desktop sagt `0`. Ein eigenes Board-Paket, das die Funktion
   nicht hat, bekommt ebenfalls `0`.
 
@@ -513,12 +348,12 @@ Die **Zwischenablage** des Desktops (Text, Bilder, Dateien) gehört zu `#import 
 | `Clipboard.SetFiles(pfade)` | legt Pfade hinein (`string[]` oder eine `List`), zum Einfügen in einem Dateimanager |
 | `Clipboard.HasFiles` | liegen Dateien darin? |
 
-Sie braucht kein offenes Fenster. Ohne Desktop - ein Board, die Tests mit einem Ersatz-Renderer - hat das Programm eine eigene Zwischenablage,
+Sie braucht kein offenes Fenster. Ohne Desktop - ein Board, die headless-Anzeige - hat das Programm eine eigene Zwischenablage,
 die innerhalb des Programms genauso funktioniert. Zugriffe auf die Zwischenablage und das Abholen der Fenster-Ereignisse schließen sich gegenseitig aus (unter X11 wartet die Anzeige auf die Antwort des
 Besitzers der Zwischenablage, indem sie selbst Ereignisse abholt). Ein Programm ohne Fenster beantwortet die Fragen anderer Programme nach dem, was es hineingelegt hat, während es `Clipboard`
 aufruft (dort holt die Anzeige die Ereignisse der Zwischenablage ab). Was ein anderes Programm vor dem Start kopiert hat, ist beim ersten Zugriff da (VM und nativ). Unter Windows
 sprechen VM und nativer Build für Dateilisten mit der Zwischenablage von Windows (`CF_HDROP`, wie der Explorer beim Kopieren von Dateien).
 
-Im nativen Backend: `fire_display_clipboardSet/Get/Has` (Text), `fire_display_clipboardGetImage/SetImage/HasImage` und `GetFiles/SetFiles/HasFiles` der Anzeige (`fire_display_c.h`; ohne Desktop die eigene
-des Programms), die Drops als `EV_DROP_FILES`/`EV_DROP_TEXT` mit `data` (Pfade zeilenweise bzw. der Text), das Schweben als `EV_DRAG_HOVER`/`EV_DRAG_LEAVE`
-(siehe [Natives Backend (AOT): fire -> C](NATIVE_BACKEND.md) "Die eigene Anzeige").
+In C: `fire_display_clipboardSet/Get/Has` (Text), `fire_display_clipboardGetImage/SetImage/HasImage` und `GetFiles/SetFiles/HasFiles` der Anzeige (`fire_display_c.h`; ohne Desktop die eigene
+des Programms), die Drops als `FIRE_EV_DROP_FILES`/`FIRE_EV_DROP_TEXT` mit `data` (Pfade zeilenweise bzw. der Text), das Schweben als `FIRE_EV_DRAG_HOVER`/`FIRE_EV_DRAG_LEAVE`
+(siehe [UI_PLATFORM](UI_PLATFORM.md)).

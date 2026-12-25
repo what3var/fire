@@ -8,6 +8,8 @@ class P { public static undefined Try(string what, string lambda<> f) { try { pr
 class Take {
 	public static string Dogs(List<Dog[]> l) { return "dogs" }
 	public static string Cats(List<Cat[]> l) { return "cats" }
+	public static string DogLambdas(List<undefined lambda<Dog>> l) { return "dog lambdas" }
+	public static string DogMakers(List<Dog lambda<List<Dog>, int>> l) { return "dog makers" }
 	public static string Metres(List<float:m[]> l) { return "metres" }
 	public static string Bytes(List<byte[]> l) { return "bytes" }
 }
@@ -36,3 +38,17 @@ P.Try("metres", () => Take.Metres(new Reader.Shelf<float:m>().Packs()))
 P.Try("bytes", () => Take.Bytes(new Reader.Shelf<byte>().Packs()))
 P.Try("a number in dogs", () => { dogPacks.Add([1]); return "added" })
 P.Try("a dog in dogs", () => { dogPacks.Add([new Dog()]); return "added" })
+undefined lambda<Dog> onDog[] = [(Dog d) => { }]
+undefined lambda<Cat> onCat[] = [(Cat c) => { }]
+any anyOnCat = onCat
+Dog grid[][] = [[new Dog()], [new Dog()]]
+Cat catGrid[][] = [[new Cat()]]
+any anyGrid = catGrid
+P.Try("lambdas", () => { any x = new Reader.Shelf<Dog>().Lambdas(); return Take.DogLambdas(x) })
+P.Try("lambdas of cats", () => { any x = new Reader.Shelf<Cat>().Lambdas(); return Take.DogLambdas(x) })
+P.Try("lambdas of texts", () => { any x = new Reader.Shelf<string>().Lambdas(); return Reader.Read.Texts(x) })
+P.Try("makers", () => { any x = Reader.Read.Makers(new Dog()); return Take.DogMakers(x) })
+P.Try("on", () => new Reader.Shelf<Dog>().On(onDog, new Dog()))
+P.Try("on cat", () => new Reader.Shelf<Dog>().On(anyOnCat, new Dog()))
+P.Try("grid", () => new Reader.Shelf<Dog>().Fill(grid))
+P.Try("grid of cats", () => new Reader.Shelf<Dog>().Fill(anyGrid))

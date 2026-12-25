@@ -1,14 +1,14 @@
-/* native/forge/serve.c - `forge-c serve`: the language services as a process (docs/spec/FORGE_SERVE.md, docs/ROADMAP_C_PORT.md L4 and Phase C step 6).
+/* native/forge/serve.c - `forge serve`: the language services as a process (docs/spec/FORGE_SERVE.md).
  * One JSON message per line over stdio. Three threads: the reader (stdin -> the queue of messages; a `cancel` marks a queued request), the main
  * thread (the documents, the projects, the answers to the requests - completion and the other questions run here, on the symbol index, in the
  * order of the messages), the analysis thread (the diagnostics: debounced, latest wins, one at a time, pushed as `diagnostics`).
  *
- *   serve_index.c     ScriptSymbolIndex.cs          the symbol index (token based)
- *   serve_types.c     ScriptSymbolIndex.Types.cs    the type derivation; BuiltinMembers.cs
- *   serve_complete.c  CompletionEngine.cs           the suggestions and their order
- *   serve_diag.c      LiveDiagnostics.cs            the analysis on the frontend in C
- *   serve_nav.c       NavigationEngine.cs           hover, signature, definition, references; outline, folding
- *   serve_markup.c    MarkupCompletion.cs           the completion of markup files (when the markup schema is ported)
+ *   serve_index.c     the symbol index (token based)
+ *   serve_types.c     the type derivation
+ *   serve_complete.c  the suggestions and their order
+ *   serve_diag.c      the diagnostics: the frontend (linker.c, project/linkplan.c) over the open documents
+ *   serve_nav.c       hover, signature, definition, references; outline, folding (serve_refactor.c: rename, move)
+ *   serve_markup.c    the completion of markup files
  */
 
 #ifdef _WIN32
@@ -1030,7 +1030,7 @@ static bool svIsNewName(const char* s);
 static bool svIsNamespaceName(const char* s);
 static bool svScopeParamsOk(FcJson* params);
 
-/* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
+/* `tests` (the test explorer of spark): the methods with [Test] of the classes of one file, found by parsing only - its
  * `#include` lines left out (blank, so the lines stay), nothing compiled or run. params: `path`, `text?` (else the file is read). Result:
  * {"tests":[{"class","method","title","description","line","parameters"}],"problems":["<file>: <message>"]} - a file that does not parse has no tests and a problem. */
 static void svTestsCollect(FcCtx* c, FcList* stmts, FcBuf* b, bool* first) {
@@ -1530,7 +1530,7 @@ static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
     }
     fcBufChar(b, ']');
 }
-/* `checkProject` (F0): the diagnostics of every file of a project in one request - what spark did with `diagnose` per file (LiveDiagnostics.AnalyzeProjectFiles).
+/* `checkProject` (F0): the diagnostics of every file of a project in one request - what spark did with `diagnose` per file (svAnalyzeProjectFiles).
  * params: `project` (a .fireproj or .firesln: the server makes the plan, as `build` - with `name` a project of a solution, else its start project) or `key`
  * (a project sent with `project`); the open documents are overlays. A file a generator makes source of is checked by its generator (its diagnostics, with
  * their file); every other file is analysed in the context of the project, as `diagnose` would. Result:

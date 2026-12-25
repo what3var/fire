@@ -1,12 +1,12 @@
 #!/bin/sh
-# The forge/VM part of a distribution of fire without .NET (docs/ROADMAP_C_PORT.md, Phase D step 6): forge-c built with the C compiler, then
+# The forge/VM part of a distribution of fire: forge-c built with the C compiler, then
 # `forge-c package-dist <folder>` - forge, the VM in C and its variants, native/, Source/ (the standard packages), Templates/, Samples/ (the sample projects of
 # Help > Samples) and Prebuilt/ (their libraries for this machine).
 #
 #   native/forge/package-dist.sh <folder> [--dry-run] [--name <program>] [--no-vm] [--no-prebuilt]
 #
 # CC: the C compiler (default cc). On Windows (MSYS2, w64devkit's sh): forge.exe with gcc of MinGW (-static); the folder is then what setup.iss takes with
-# /DForgeDist=<folder>. Nothing of .NET is used.
+# /DForgeDist=<folder>.
 set -e
 if [ $# -lt 1 ]; then sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; fi
 here=$(cd "$(dirname "$0")" && pwd)

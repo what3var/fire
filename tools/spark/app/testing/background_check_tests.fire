@@ -1,4 +1,4 @@
-// The background check in the window (docs/tools/spark.md "Live errors"), ported from the C# test program (BackgroundCheckTests.cs) where the
+// The background check in the window (docs/tools/spark.md "Live errors") where the
 // check needs the frame: every project of a solution is checked for the files that are not open, each result replaces only what its own project
 // said, closing a document checks the projects again, and a result that is older than the text is shown where its text is now (EditLog).
 #import "testing"

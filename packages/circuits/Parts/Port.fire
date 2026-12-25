@@ -14,7 +14,7 @@ namespace Circuits {
             this.Link = undefined
         }
 
-        Part Part() { return this.part }
+        public Part Part() { return this.part }
 
         // the port that stands for the whole node
         public Port Root() {

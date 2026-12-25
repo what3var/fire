@@ -1,6 +1,6 @@
 // The block models of the block editor (.fblocks, docs/graphics/models.md): the text, the faces that are seen, the greedy rectangles, the ray that
-// picks a block, the poses of an animation, regions and filling, and the model file forge makes of a model. Ported from the C# test program
-// (fire.Testing/BlockModelTests.cs, commit 82101ed8): every check keeps its German title as the message. The model is SparkBlocks.BlockModel
+// picks a block, the poses of an animation, regions and filling, and the model file forge makes of a model. Every check has
+// a German title as the message. The model is SparkBlocks.BlockModel
 // (tools/spark/ext/blocks/model.fire); the model file is forge's (serve's generate, as the preview and the export get it).
 #import "testing"
 
@@ -242,7 +242,7 @@ class F4BlocksModelTests {
         defined float maxY = F4BlocksModelTests.F32(f3d, 28)
         Testing.Assert.IsTrue(Math.Abs(minX + 0.2) < 0.000001 && Math.Abs(maxY - 0.7) < 0.000001, "Modelldatei: die Box ist das Gitter um den Ursprung unten in der Mitte: " + minX + " .. " + maxY)
         Testing.Assert.AreEqual(2, F4BlocksModelTests.U16(f3d, 8), "Modelldatei: zwei Clips")
-        // (ModelConverter.IsModelSource/ConvertBlocks of the C# forge: the generator "model" of forge takes .fblocks - the same bytes for the same text)
+        // (the generator "model" of forge takes .fblocks - the same bytes for the same text)
         Testing.Assert.IsTrue(F4Blocks.Same(f3d, F4Blocks.Generated(w, path, SparkBlocks.BlockModel.Parse(text).ToJson())), "forge: ConvertFile nimmt .fblocks")
     }
 }

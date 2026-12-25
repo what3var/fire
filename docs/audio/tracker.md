@@ -77,9 +77,9 @@ found are the cases where players disagree anyway (a tone portamento with a note
 | `Render(buffer, offset, frames, channels = 2)` | mixes frames of 16 bit samples (little endian, interleaved) into a buffer; fewer than asked only at the end, 0 when it is over |
 | `ToSound(maxMilliseconds = 600000, channels = 2)` | the whole song as an `Audio.Sound` (play it with `sound.Open().Play(sound)`, or save it as a WAV file) |
 | `Restart()`, `Seek(order, row = 0)` | back to the start / to a position without sound (speed, tempo and volumes are those of the song there) |
-| `SampleName(i)`, `SampleLength(i)`, `SampleVolume(i)`, `SampleFinetune(i)`, `SampleLoops(i)` | the instruments (0 .. 30) |
+| `SampleName(index)`, `SampleLength(index)`, `SampleVolume(index)`, `SampleFinetune(index)`, `SampleLoops(index)` | the instruments (0 .. 30) |
 | `CellSample/CellPeriod/CellEffect/CellParam(order, row, channel)`, `CellText(order, row, channel)` | the score (`"C-2 01 C20"`); `Tracker.Note.Name(period)` |
-| `ChannelVolume(c)`, `ChannelPeriod(c)`, `ChannelSample(c)`, `ChannelPlaying(c)` | what a channel does right now, for a display (VU meters, a pattern view that follows the song) |
+| `ChannelVolume(channel)`, `ChannelPeriod(channel)`, `ChannelSample(channel)`, `ChannelPlaying(channel)` | what a channel does right now, for a display (VU meters, a pattern view that follows the song) |
 | `Close()` | frees the module |
 
 `Tracker.Player` (a song on an output): `Tracker.Player.Open(song, device = "default")` opens an `Audio.Output` that fits the song, `new Tracker.Player(song, output)` uses one you made (same rate; stereo or

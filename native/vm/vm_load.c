@@ -1,10 +1,10 @@
-/* fire VM in C: the loader of the program file (.fbc, docs/spec/BYTECODE.md section 48) - ProgramFile.Read of src/fire/Bytecode/ProgramFile.cs, in its
- * order. The whole format is read and checked (magic, version, references in range, "bytes behind its end", a file that ends too early); what the
+/* fire VM in C: the loader of the program file (.fbc, docs/spec/BYTECODE.md section 48), in the
+ * order in which forge/programfile.c writes it. The whole format is read and checked (magic, version, references in range, "bytes behind its end", a file that ends too early); what the
  * interpreter uses is kept in the arena of the program (native/base): the names (interned - a name compares by its pointer), the units (given to the
  * runtime's unit table when the program starts), the enums (the runtime's g_enums), the classes with their fields, field infos, statics, methods,
  * constructors (by arity and the extra ones of overloading by type) and destructor, the chunks (code, constants, units, functions, handlers, line tables)
  * and the functions (parameters, defaults, access, masks, overload descriptors, specializations). Parsed and skipped: custom units (their units are in the
- * unit table), externs, the meta data of the classes (reflection, phase B step 5), receiverTypeArgs. The names of locals and the sources are kept for the debugger (vm_debug.c),
+ * unit table), externs, the meta data of the classes (reflection), receiverTypeArgs. The names of locals and the sources are kept for the debugger (vm_debug.c),
  * the interfaces of the library modules (flag 8) for the fire plugins (vm_plugin.c). The header says the feature level the program needs: a higher one than this
  * VM runs, or a flag bit it does not know, is refused before anything else (features.def). */
 
@@ -481,7 +481,7 @@ static VmClass* rdClass(VmReader* r) {
     c->xctors = (VmProto**)vmAlloc(a, (n + 1) * sizeof(VmProto*));
     for (i = 0; i < n; i++) { if (!(c->xctors[i] = rdProto(r))) rdFail(r, "a constructor is missing"); c->xctors[i]->declaring = c; }
     c->dtor = rdProto(r);
-    n = rdCount(r);   /* thisReads: per getter and method the members of `this` it reads (a probe on a computed property, RuntimeClass.ComputedSources) */
+    n = rdCount(r);   /* thisReads: per getter and method the members of `this` it reads (a probe on a computed property) */
     if (n) {
         n--;
         c->nthisReads = n;
@@ -526,7 +526,7 @@ static void rdUnits(VmReader* r) {
             u->scale = rdF64(r);
             u->display = rdStr(r);
             u->offset = rdF64(r);
-            {   /* the conversion functions (the static To/From of a hidden class): their index in the VM's trampolines (vm_core.c, VM_SPIKE point 1) */
+            {   /* the conversion functions (the static To/From of a hidden class): their index in the VM's trampolines (vm_core.c, vmUnitConv) */
                 const char* cv = rdStr(r);
                 const char* ucv = rdStr(r);
                 const char* names[2];
@@ -694,7 +694,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
         p->traceFiles = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
         for (i = 0; i < n; i++) p->traceFiles[i] = rdStr(&r);
     }
-    if (flags & 8) {                         /* the interfaces of its library modules (ModuleInterface.Text): what a fire plugin is checked against (vm_plugin.c) */
+    if (flags & 8) {                         /* the interfaces of its library modules: what a fire plugin is checked against (vm_plugin.c) */
         n = rdCount(&r);
         p->hasModules = true;
         p->nmodules = n;

@@ -1,6 +1,6 @@
-/* native/forge/tools/dump.c - `forge-c dump` (Phase D 4, commit a3e43117): src/fire/Bytecode/ProgramDump.cs - a linked program as text, everything a program
+/* native/forge/tools/dump.c - `forge-c dump`: a linked program as text, everything a program
  * file holds (programfile.c) in the order it holds it, one thing per line, made to be compared; a function or a chunk the program holds twice is printed once
- * and then named by its number. The texts are fc8; Q escapes by UTF-16 units as C# does. */
+ * and then named by its number. The texts are fc8; the escapes count UTF-16 units. */
 
 typedef struct TdDumper { FcCtx* c; FcBuf* w; bool lines; FcDict* protos; FcDict* chunks; } TdDumper;
 
@@ -37,7 +37,7 @@ static const char* tdL(FcCtx* c, const FcList* l) {
     fcBufChar(&b, ']');
     return fcBufDone(c, &b);
 }
-/* the keys of a set (a HashSet in the order of .NET) as L does it; NULL: null */
+/* the keys of a set (in the order of insertion) as L does it; NULL: null */
 static const char* tdLKeys(FcCtx* c, FcDict* set) {
     FcList* l;
     if (!set) return "null";
@@ -265,7 +265,7 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     if (rc->thisReads) FC_DICT_EACH(rc->thisReads, e) tdLine(d, 1, fcFmt(c, "thisReads %s %s", tdQ(c, (const char*)e->key), tdL(c, (FcList*)e->value)));
 }
 static const char* const tdModes[] = { "Debug", "Release", "Performance" };
-/* ProgramDump.Text: the program as text into `w` (fc8) */
+/* the program as text into `w` (fc8) */
 static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* w) {
     TdDumper D;
     TdDumper* d = &D;

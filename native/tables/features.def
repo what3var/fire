@@ -51,7 +51,7 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 

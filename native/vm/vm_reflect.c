@@ -1,15 +1,15 @@
-/* fire VM in C: reflection and probes (`#import "reflection"`, SPEC 8.13/8.14, docs/spec/DESIGN_LAMBDA_REFLECTION_PROBE.md; phase B step 5).
+/* fire VM in C: reflection and probes (`#import "reflection"`, SPEC 8.13/8.14).
  *
- * The natives behind the reflection library (native/tables/bridges.def; ported from the C# VM's ReflectionNatives.cs and VM.Reflection.cs, gone since M1): the descriptions come
+ * The natives behind the reflection library (native/tables/bridges.def): the descriptions come
  * from what the compiler wrote per class (ClassMeta, kept by the loader: VmMeta), reading, writing and calling by name go the ways of the interpreter - the
  * fields with their checks (access, unit, kind, type), the accessors and methods as nested calls - with the code that called the library as the caller of
- * the access checks (a class of the library, VC_REFLHELPER, does not count: VM.ReflectionCallerClass).
+ * the access checks (a class of the library, VC_REFLHELPER, does not count).
  *
  * Probes (`probe obj.member changed|changing handler`, Reflect.Probe, `silence`): the runtime keeps them (fire_rt.h, FIRE_REFLECTION: ProbeNode per object,
  * flag 2 on the object); a write to a member of an object with probes goes through vmProbedSet - the VM's version of the runtime's probedSet, by the name of
- * the member instead of the callbacks without context the generated code gives it (VM_SPIKE point 1: ProbeRawSet/Get): `changing` handlers (one that returns
+ * the member instead of the callbacks without context the generated code gives it (ProbeRawSet/Get, one C function per member - the VM cannot make functions): `changing` handlers (one that returns
  * false cancels the write), the write, `changed` handlers when the value is another, then the probes on computed properties that read the member
- * (RuntimeClass.ComputedSources, from the class's thisReads). */
+ * (from the class's thisReads). */
 
 static Value vmReflFail(const char* text) { return fireError("ReflectionException", text); }
 static bool vmPerf(Vm* vm) { return vm->prog->mode == 2; }
@@ -156,7 +156,7 @@ static VmClass* vmReflClass(Vm* vm, Value name) {
     return (VmClass*)fbMapGet(&vm->prog->classByName, buf);
 }
 
-/* RuntimeClass.ReflectedInterfaces: every interface the class reaches (over its base classes), or only those it names itself - by their plain names. */
+/* every interface the class reaches (over its base classes), or only those it names itself - by their plain names. */
 static Value vmReflInterfaces(VmClass* c, bool declaredOnly, OwnList* list) {
     const char* names[64];
     char plain[160];
@@ -339,7 +339,7 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
 }
 
 /* ---- probes ---- */
-/* RuntimeClass.ComputedSources: for a computed property (a getter without a setter, no field) the fields and settable properties its getter reads (through
+/* for a computed property (a getter without a setter, no field) the fields and settable properties its getter reads (through
  * the getters and methods it calls); NULL for any other member. A NULL-terminated list in the program's arena. */
 static const char** vmReflReadsOf(VmClass* c, const char* key, uint32_t* n) {
     VmClass* x;
@@ -431,7 +431,7 @@ static bool vmProbeAffects(ProbeNode* node, const char* name) {
     return false;
 }
 
-/* `obj.name = value` on an object with probes (VM.SetFieldProbed). False when it threw. */
+/* `obj.name = value` on an object with probes. False when it threw. */
 /* (`hand`: the CopyArgs mask for the setter call - 5 when the assignment hands the value over, SetField in vm_run.c) */
 static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value, uint64_t hand) {
     ProbeNode* node = probeNodeOf(asObj(obj), false);
@@ -647,7 +647,7 @@ static Value vmReflNative(Vm* vm, VmFrame* fr, uint32_t which, const Value* a, O
             if (which == 5) {
                 VmProto* g = !field && c ? vmReflAccessor(vm, c, "get_", name, 0, NULL, obj, NULL) : NULL;
                 if (!field && !g) { snprintf(text, sizeof text, "'%s' has no readable member '%s'.", c ? c->name : "?", name); return vmReflFail(text); }
-                /* (a static property is no member of the object: Reflect does not use static members - like Reflect.Call, VM.Reflection.cs, natively rf_get) */
+                /* (a static property is no member of the object: Reflect does not use static members - like Reflect.Call, natively rf_get) */
                 if (g && g->isStatic) { snprintf(text, sizeof text, "'%s' is a static property - Reflect.Get only reads members of objects.", name); return vmReflFail(text); }
                 return vmReflRead(vm, vmReflCaller(vm), obj, name, list);
             }

@@ -24,9 +24,9 @@ namespace Circuits {
         public Port J { get { return this.ports[0] } }
         public Port Clock { get { return this.ports[1] } }
         public Port K { get { return this.ports[2] } }
-        Port Q { get { return this.ports[3] } }
-        Port NotQ { get { return this.ports[4] } }
-        Port Reset { get { return this.ports[5] } }
+        public Port Q { get { return this.ports[3] } }
+        public Port NotQ { get { return this.ports[4] } }
+        public Port Reset { get { return this.ports[5] } }
 
         public override bool Compile(Circuits.Solver solver) {
             var count = 3

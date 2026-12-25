@@ -56,8 +56,8 @@ namespace UI.Docking {
     class ToolStripButton : UI.Element {
         public string Text
         public UI.Geometry Icon
-        Framebuffer Image
-        defined int IconSize = 16
+        public Framebuffer Image
+        public defined int IconSize = 16
         public undefined lambda OnClick
         bool clicked = false
         public bool Checkable = false
@@ -182,7 +182,7 @@ namespace UI.Docking {
         public override string StyleKey() { return "ToolStripSplitButton" }
 
         // Appends a menu row; it belongs to the button.
-        UI.MenuItem Add(UI.MenuItem item) {
+        public UI.MenuItem Add(UI.MenuItem item) {
             item.TakeTo(this)
             this.Items.Add(item)
             return item
@@ -566,8 +566,8 @@ namespace UI.Docking {
         [Markup "Side"]
         public UI.Dock DockSide = UI.Dock.Top
         // the gap between two items
-        defined int Spacing = 1
-        // the room between the edge of the strip and its items, on each side (4: as roomy as the tool strips of the C# spark)
+        public defined int Spacing = 1
+        // the room between the edge of the strip and its items, on each side (4: room around the icons as spark wants it)
         [NoMarkup]
         public defined int Pad = 4
         [NoMarkup]

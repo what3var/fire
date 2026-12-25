@@ -1,6 +1,6 @@
-/* native/forge/gen/json.c - src/fire.Native/CppGenerator.Json.cs (commit 808e9788): JSON (`#import "json"`) in the native backend - UseJson,
- * RegisterJsonTargets, JsonReachType, JsonTypeArgTexts, JsonTypeParamCount, DefinedKindOf, DefinedTypeOf, JsonCountPlace, JsonRow, JsonCode; with
- * src/fire/Standard/JsonMethods.cs JsonFieldsOf (FieldsOf, ConstantString) and HasOnDeserialized. Not the plugins (PluginJson). */
+/* native/forge/gen/json.c - JSON (`#import "json"`) in the native backend: which classes a program reads and writes as JSON (UseJson,
+ * RegisterJsonTargets, JsonReachType), the tables of their fields (JsonRow, JsonCode) and what they are made of (FieldsOf, the constant defaults,
+ * OnDeserialized). The JSON of a plugin: gen/plugins.c. */
 
 typedef struct FgJsonField { const char* name; const char* jsonName; const char* type; const FcU* unit; } FgJsonField;
 
@@ -16,7 +16,7 @@ static void UseJson(FgGen* g) {
 }
 static const char* JsonCallType(const FgFunc* f) { return f->hasCallTArgs ? "(ctargs && ctargs[0] ? jsonTArgText(ctargs[0]) : NULL)" : "NULL"; }
 
-/* JsonMethods.ConstantString: the first argument of an attribute as a string constant (`[{"s":"x"}]`), NULL otherwise */
+/* The first argument of an attribute as a string constant (`[{"s":"x"}]`), NULL otherwise */
 static const char* fgJsonConstantString(FcCtx* c, const char* argsJson) {
     FcJsonReader j;
     FcJson* v;
@@ -40,7 +40,7 @@ static const FcU* fgSafeUnit(FcCtx* c, const char* demand) {
     return r;
 }
 static bool fgAttrNamed(const FcList* attrs, const char* name) { int i; for (i = 0; attrs && i < attrs->count; i++) if (streq0(((FcAttributeMeta*)attrs->items[i])->name, name)) return true; return false; }
-/* JsonMethods.FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
+/* FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
 /* A type argument as TypeArgText writes it ("[$0", "List<[$0>") in the way of the types of JSON fields ("$0[]", "List<$0[]>") */
 static const char* fgJsonSuffixAt(FgGen* g, const char** s) {
     FcBuf b = {0};
@@ -244,7 +244,7 @@ static void JsonParts(FgGen* g, const char* type) {
     ArrClassId(g, fcDtOfName(g->c, fcStrN(g->c, type, (size_t)(lt - type))));   /* (the arrays of it: fire_arrClassOfComposed) */
     TArgRef(g, fcBufDone(g->c, &any));
 }
-/* RegisterJsonTargets: what reading JSON can make (see the C#) */
+/* RegisterJsonTargets: what reading JSON can make - the classes whose objects the engine creates and the setters it calls */
 /* A library (it has no RegisterJsonTargets - the program makes the objects of its classes): what its code reads as JSON - Json.Parse, Json.Deserialize with the
  * class as a text (a slot without a class) or as the type argument; the calls of the class Json itself do not count (what the program calls of it, it sees). */
 static void CollectJsonReads(FgGen* g) {
@@ -302,7 +302,7 @@ static void RegisterJsonTargets(FgGen* g) {
             fcListAdd(g->c, funcs, g->main);
             for (i = 0; i < funcs->count; i++) {
                 FgFunc* f = (FgFunc*)funcs->items[i];
-                FgCode code = f->decoded;   /* (as the C#: Func.Decoded - empty until the function is generated; one GetFunc made in this round is read in the next) */
+                FgCode code = f->decoded;   /* (empty until the function is generated; one GetFunc made in this round is read in the next) */
                 for (k = 0; k < code.n; k++) {
                     const FgInstr* ins = &code.p[k];
                     int set;

@@ -37,7 +37,7 @@ player.Y = steps.HeightAt(player.X, player.Z)         // stand on the ground
 * `new Terrain(heights, columns, rows, cell = 1m, step = 10cm, mode = TerrainMode.Smooth)` - `heights` is a **byte buffer** (`columns * rows` heights 0..255,
   or `columns * rows * 4` bytes R, G, B, A whose brightness is the height) or an **array of numbers** (any height, also negative or with fractions). A smooth terrain needs
   at least 2 x 2 heights. What does not fit is a `Scene3DException`.
-* `Terrain.FromImage(framebuffer, cell, step, mode)` - one height per pixel of a picture (its brightness): a heightmap painted in an editor and loaded with
+* `Terrain.FromImage(image, cell, step, mode)` - one height per pixel of a picture (its brightness): a heightmap painted in an editor and loaded with
   `Framebuffer.FromFile`.
 * `terrain.SetHeights(heights, columns, rows, cell, step)` - new heights (the mesh is made anew; the mode stays).
 * `Columns`, `Rows`, `Mode`.
@@ -48,7 +48,7 @@ It can be moved, scaled (`ScaleY = 2` makes it twice as high) and turned like an
 ## The height of the ground
 
 `terrain.HeightAt(x, z)` is the y of the ground (in meters, in the world) below the point (x, z) of the world, or `undefined` outside the terrain. It follows the
-position, the scale and a turn around the vertical axis. It is what a figure needs to walk on the ground; physics (scene3d.physics, planned) will use it as well.
+position, the scale and a turn around the vertical axis. It is what a figure needs to walk on the ground; the physics ([scene3d.physics](physics.md)) uses the terrain as ground as well.
 
 ## Behind it
 

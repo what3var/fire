@@ -1,4 +1,4 @@
-/* native/forge/gen/debug.c - src/fire.Native/CppGenerator.Debug.cs (commit 808e9788): debug builds (mode `debug`, docs/spec/NATIVE_BACKEND.md
+/* native/forge/gen/debug.c - debug builds (mode `debug`, docs/spec/NATIVE_BACKEND.md
  * "Debug-Builds", docs/spec/NATIVE_DEBUG_PROTOCOL.md) - every fire function gets a frame on a shadow stack (fire_debug.h), pushed by its wrapper, and
  * the code updates its position where a line begins (`FIRE_DBG_L(source, line, scope state)`) and at every jump target. The scope state is a static
  * table per function: the levels of the scope chain with the names of their variables and their slots in the frame's array of variable addresses.
@@ -36,7 +36,7 @@ static FgFuncDebug* DebugBegin(FgGen* g, FgFunc* f, FgCode code, FgFlow** entry)
     int i;
     d->names = fcDictNew(g->c, FC_KEY_STR); d->levels = fcListNew(g->c); d->levelIndex = fcDictNew(g->c, FC_KEY_STR);
     d->dvNames = fcListNew(g->c); d->dvIndex = fcDictNew(g->c, FC_KEY_STR);
-    /* (C#: _funcDebug[f] = d - nothing reads it again; the information lives in the scratch of the chunk) */
+    /* (the information lives in the scratch of the chunk: nothing reads it again) */
     for (i = 0; i < code.n; i++) {
         FgFlow* st = entry[i];
         int id, declared;
@@ -88,7 +88,7 @@ static int DebugLevelOf(FgGen* g, FgFunc* f, FgFuncDebug* d, FgFlow* st, FcDict*
     return parent;
 }
 
-/* the source of a line (CppGenerator.Modules.cs DbgSrc: a library's own sources by its table, gen/modules.c) */
+/* the source of a line (a library's own sources by its table, gen/modules.c) */
 #define DbgSrc DbgSrcOf
 
 /* Before instruction `i` (pass 2): the position where a line begins (or a jump lands), else the scope state where it changed. */
@@ -262,7 +262,7 @@ static bool IsHiddenFunc(FgGen* g, FgFunc* f) {
     return fcDictHas(g->hiddenProtos, f->proto);
 }
 
-/* (CppGenerator.Packed.cs) The FirePlace of the field `index` of `rc` (the debugger). */
+/* The FirePlace of the field `index` of `rc` (the debugger). */
 static const char* PlaceOf(FgGen* g, const FcRtClass* rc, int index) {
     int slot, half, t, unit;
     FieldPlace(g, rc, index, &slot, &half);

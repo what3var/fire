@@ -1,8 +1,7 @@
-/* native/forge/gen/packages.c - what the generator reads of the natives of an installed package (commit 808e9788): from
- * src/fire.Package.Manager/Manifest.cs PackageNative, PackageNativeFunction and PackageNativeExtensions (SourcesFor, PlatformLayerFor, LinkLibrariesFor,
- * SupportsAny), from NativeSources.cs NativeSourceList, NativeUse, NativeHeaders (Point, Inline) and NativeSourceOrder (FileNameOf, Sort, CheckIncludes),
- * from PackageStore.cs InstalledImport.ReadNativeSources (with StripLocalIncludes, StripPragmaOnce, UsedImports), and src/fire.Native/NativeCTypes.cs.
- * The manifest is read again here (linker.c keeps only what the linker needs of it); the regular expressions of the C# are written out per line. */
+/* native/forge/gen/packages.c - what the generator reads of the natives of an installed package: from its package.json which sources, headers,
+ * libraries and platform layer a target gets, the order of the sources, the headers put into the C of the program or included by it, the C types of the
+ * native functions, and the text of the sources (without the includes of the package's own files and `#pragma once`).
+ * The manifest is read again here (linker.c keeps only what the linker needs of it). */
 
 /* NativeSourceList: the files in their order, with their build orders (INT_MIN: none) */
 typedef struct FgSrcList { FcList* files; FcList* orders; } FgSrcList;
@@ -32,7 +31,7 @@ typedef struct FgPkgNativeM {
 /* InstalledImport (with its package) */
 typedef struct FgInstImport {
     const char* name; const char* pkgName; const char* pkgVersion; const char* dir; FgPkgNativeM* native;
-    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (ProjectNativeOverlay, Phase D 3): obj/native, the project file; NULL: a package */
+    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (project/linkplan.c): obj/native, the project file; NULL: a package */
 } FgInstImport;
 
 static const char* fgPkgFnSymbol(const FgPkgFn* fn) { return fn->cfn && *fn->cfn ? fn->cfn : fn->cpp; }
@@ -147,9 +146,9 @@ static const char* fgReadText(FcCtx* c, const char* path) {
     free(text);
     return r;
 }
-/* InstalledImport.FullPath: a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths, Phase D 3) */
+/* a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths) */
 static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { return file[0] == '/' ? file : fcFmt(c, "%s/%s", dir, file); }
-/* The InstalledImport of an import of the store (its package's manifest read again) */
+/* The installed import of a name in the store (its package's manifest read again) */
 static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
 static FgInstImport* fgInstalledImport(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
     FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
@@ -217,7 +216,7 @@ static FcList* fgSourcesFor(FcCtx* c, const FgPkgNativeM* n, FcList* platformKey
         }
     if (!layerOnly)
         for (f = 0; f < n->sources->files->count; f++) if (fcSetAdd(seen, n->sources->files->items[f])) { int o = fgSrcOrderOf(n->sources, (const char*)n->sources->files->items[f]); fcListAdd(c, files, n->sources->files->items[f]); fcListAdd(c, orders, FC_IVAL(o == INT_MIN ? 0 : o)); }
-    /* NativeSourceOrder.Sort: by the order, stable */
+    /* by the build order, stable */
     {
         int* idx = (int*)fcAlloc(c, sizeof(int) * (size_t)(files->count + 1));
         for (i = 0; i < files->count; i++) idx[i] = i;
@@ -325,7 +324,7 @@ static int fgGuardDepth(FcCtx* c, FcList* lines) {
     }
     return 0;
 }
-/* NativeHeaders.Point */
+/* the includes of the package's own headers changed to where they are in the build folder (pkg/<import>/) */
 static const char* fgHeadersPoint(FcCtx* c, const char* text, FcDict* headers, FcDict* sources) {
     FcList* lines;
     FcBuf b = {0};
@@ -353,7 +352,7 @@ static const char* fgHeadersPoint(FcCtx* c, const char* text, FcDict* headers, F
     }
     return fcBufDone(c, &b);
 }
-/* NativeHeaders.Inline */
+/* the includes of the package's own headers replaced by their text (each once) */
 static const char* fgHeadersInline(FcCtx* c, const char* text, FcDict* headers, FcDict* sources, FcDict* placed, int outer, int nesting) {
     FcList* lines;
     FcBuf b = {0};
@@ -398,7 +397,7 @@ static const char* fgHeadersInline(FcCtx* c, const char* text, FcDict* headers, 
     }
     return fcBufDone(c, &b);
 }
-/* InstalledImport.StripLocalIncludes: `^([ \t]*)#include[ \t]+"(x)"[ \t]*(?:/\*.*\*\/[ \t]*|//.*)?\r?$` of a source of the build */
+/* fgStripLocalIncludes: `^([ \t]*)#include[ \t]+"(x)"[ \t]*(?:/\*.*\*\/[ \t]*|//.*)?\r?$` of a source of the build */
 static const char* fgStripLocalIncludes(FcCtx* c, const char* text, FcDict* names) {
     FcList* lines = fgLinesOf(c, text);
     FcBuf b = {0};
@@ -436,7 +435,7 @@ static const char* fgStripLocalIncludes(FcCtx* c, const char* text, FcDict* name
     }
     return fcBufDone(c, &b);
 }
-/* InstalledImport.StripPragmaOnce: `^[ \t]*#pragma[ \t]+once[ \t]*\r?$\n?` */
+/* fgStripPragmaOnce: `^[ \t]*#pragma[ \t]+once[ \t]*\r?$\n?` */
 static const char* fgStripPragmaOnce(FcCtx* c, const char* text) {
     FcList* lines = fgLinesOf(c, text);
     FcBuf b = {0};
@@ -461,7 +460,7 @@ static const char* fgStripPragmaOnce(FcCtx* c, const char* text) {
     return fcBufDone(c, &b);
 }
 
-/* InstalledImport.UsedImports */
+/* fgUsedImports */
 static FcList* fgUsedImports(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcList* keys) {
     FcList* r = fcListNew(c);
     int i, k;
@@ -493,7 +492,7 @@ static const char* fgSourceDisplay(FcCtx* c, const FgInstImport* imp, const char
     if (strncmp(name, imp->dir, n) != 0 || !(name[n] == '/' || name[n] == '\\')) return name;
     return fgReplace(c, name + n + 1, "\\", "/");
 }
-/* InstalledImport.ReadNativeSources */
+/* fgReadNativeSources */
 static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcList* keys) {
     FcList* used = fcListNew(c);
     FcList* texts = fcListNew(c);
@@ -533,7 +532,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", t->name));
         fcListAdd(c, texts, t);
     }
-    /* NativeSourceOrder.CheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */
+    /* pkCheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */
     {
         FcList* problems = fcListNew(c);
         for (i = 0; i < texts->count; i++) {
@@ -568,7 +567,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         for (k = 0; k < h->native->headers->count; k++) {
             const char* name = fgFileNameOf(c, (const char*)h->native->headers->items[k]);
             if (fcDictHas(inStore, name) || fcDictHas(inlineH, name)) continue;
-            /* (every import of the store is in the store: IsInStore) */
+            /* (every import of the store is in the store) */
             fcDictPut(inStore, name, (void*)fcFmt(c, "pkg/%s/%s", h->name, name));
         }
     }
@@ -607,7 +606,7 @@ static const char* fgNativeReturnCType(const FgPkgFn* fn) { return fn->parameter
 static const char* fgNativeToValue(FcCtx* c, const char* cType, const char* expr) {
     return streq0(cType, "Real") ? fcFmt(c, "Float((Real)(%s))", expr) : streq0(cType, "bool") ? fcFmt(c, "Bool(%s)", expr) : fcFmt(c, "Int((int64_t)(%s))", expr);
 }
-/* CppGenerator.PackageNativeText: the C of a package as the generated file holds it (its ints are native ones; its `callLam` is fire_cbCall) */
+/* fgPackageNativeText: the C of a package as the generated file holds it (its ints are native ones; its `callLam` is fire_cbCall) */
 static const char* fgPackageNativeText(FcCtx* c, const char* text) {
     return fcFmt(c, "#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U IntNativeU\n#define FIRE_INT_1 IntNative\n#define callLam fire_cbCall\n%s"
         "\n#undef callLam\n#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U fire_IntU\n#define FIRE_INT_1 fire_Int1", text);

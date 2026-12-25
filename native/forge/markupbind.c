@@ -3,7 +3,7 @@
  * resources - into the FmDocument that the generator (fireuigenerator.c, the Emit step) prints. Nothing is thrown: whatever is wrong is a problem with a code (E8xxx,
  * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
  *
- * The elements are classes (what the first reader, markupparser.c, did with a hand-written table until phase 8):
+ * The elements are classes:
  *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
  *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
  *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a

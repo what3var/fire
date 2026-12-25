@@ -1,7 +1,7 @@
 /* native/forge/project/install.c - `forge install <package.fpk | project | solution | folder>`: a package file, or a library built from its project, into the package
  * store - the one thing `ember install <file>.fpk` and `forge build <library> -o <folder>` did in two steps (what spark's *Install Library*, *Install Package File* and
  * *Install Changed Packages of the Solution* ran), with the pieces forge has: the check and the packing of a library (pjPackLibrary, versionAutoIncrement with
- * pjAutoVersion / pjWriteProjectVersion), PackageStore.Install (nsStoreInstall) and the marks of the store (`.source-stamps.json`, the one `install-standard` keeps for
+ * pjAutoVersion / pjWriteProjectVersion), niInstall (nsStoreInstall) and the marks of the store (`.source-stamps.json`, the one `install-standard` keeps for
  * the standard packages: a hash of the folder of a project that was installed from it). docs/tools/forge.md "forge install". */
 
 /* the project file a folder stands for: the one `.fireproj` in it, else the one `.firesln`; NULL with the reason in *why (nothing, or more than one) */

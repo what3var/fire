@@ -1,5 +1,5 @@
 /* fire native graphics: fonts for text at pixel positions (TextFont: the two built-in bitmap fonts or a TrueType font), the layout and drawing of text, the table of the fonts of a program with
- * the lookup by name, and the fonts installed on the system. Ported from the text fonts of the C# VM's graphics (gone since M1) - the same pixels came out. */
+ * the lookup by name, and the fonts installed on the system. */
 #ifndef FIRE_GFX_TEXT_H
 #define FIRE_GFX_TEXT_H
 
@@ -16,7 +16,7 @@
 
 enum { FIRE_GFX_DEFAULT_FONT_SIZE = 14, FIRE_GFX_MAX_FONT_SIZE = 512 };
 
-/* Rounds half up (floor(x + 0.5)), like TextFont.Round in C#. */
+/* Rounds half up (floor(x + 0.5)). */
 static fire_gfx_int fire_gfx_roundHalfUp(double x) { return (fire_gfx_int)floor(x + 0.5); }
 
 /* The next code point of a UTF-16 text (a surrogate pair is one; a lone surrogate is U+FFFD). */

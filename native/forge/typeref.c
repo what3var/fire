@@ -1,6 +1,6 @@
-/* native/forge/typeref.c - what the resolver and the type checker ask of a type and of a generic name: src/fire/Ast/TypeRef.cs and
- * src/fire/Ast/GenericClassNames.cs (commit c7f13d97), src/fire/Values/ArrayElem.cs (Of), src/fire/Bytecode/DeclaredKind.cs (Of). A `Func<string, bool>`
- * of C# is a FcKnown: a function and its closure. */
+/* native/forge/typeref.c - what the resolver and the type checker ask of a type and of a generic name: its text, its part in a signature, the
+ * name of a specialised class and its parts, the kind of an array's elements, the declared kind. A FcKnown answers whether a name is known: a function and
+ * its closure. */
 
 typedef struct FcKnown { bool (*fn)(void* self, const char* name); void* self; } FcKnown;
 static bool fcKnows(FcKnown k, const char* name) { return k.fn(k.self, name); }
@@ -92,7 +92,7 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
 }
 FC_LATER static const char* fcTrString(FcCtx* c, const FcTypeRef* t) { FcBuf b = {0}; fcBufStr(&b, ""); fcTrText(&b, t); return fcBufDone(c, &b); }
 
-/* GenericClassNames.ResolveNewTarget */
+/* fcResolveNewTarget */
 typedef struct FcKnownMangled { FcCtx* c; FcKnown inner; int count; } FcKnownMangled;
 static bool fcKnownOrMangled(void* self, const char* n) {
     FcKnownMangled* k = (FcKnownMangled*)self;
@@ -158,7 +158,7 @@ static int fcTrArrayWidthCode(const FcTypeRef* t, int rank) {
     return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0);
 }
 
-/* DeclaredKind.Of(type) without an initializer: 0 when the declaration is no number, bool, defined word or defined char */
+/* the declared kind of a type: 0 when the declaration is no number, bool, defined word or defined char */
 static int fcDeclaredKindOf(const FcTypeRef* t) {
     if (!t || t->pointerDepth != 0 || t->arrayRank != 0 || t->lambdaSignature != NULL) return 0;
     if (streq0(t->baseName, "int") || streq0(t->baseName, "float") || streq0(t->baseName, "bool")) return 1;

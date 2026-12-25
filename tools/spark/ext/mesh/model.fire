@@ -2,7 +2,7 @@
 #import "spark.blocks"
 
 // The mesh model (.fmesh, docs/graphics/models.md): corners, faces (loops of corners with a colour and a part), the palette, the parts and their
-// animations - read and written as the former src/fire.Tooling/MeshModel.cs does (the text the C# editor writes, a corner a line, a face a line), with the
+// animations - read and written in a fixed form (a corner a line, a face a line), with the
 // operations of the CAD editor: the primitives, move, scale, rotate, extrude, mirror, flip, delete, and the ray that picks a face.
 namespace SparkMesh {
     class Face {
@@ -340,7 +340,7 @@ namespace SparkMesh {
                     other[SparkMesh.MeshModel.EdgeKey(UI.M.Min(a, b), UI.M.Max(a, b))] = true
                 }
             }
-            // (a closed body chosen whole has no border: no bottom - the C# editor gave it one, inside it)
+            // (a closed body chosen whole has no border: no bottom, it would lie inside)
             var free = border.Count > 0
             for (var k = 0; k < border.Count; k = k + 3) {
                 if (other.ContainsKey(SparkMesh.MeshModel.EdgeKey(UI.M.Min(border[k] ?? 0, border[k + 1] ?? 0), UI.M.Max(border[k] ?? 0, border[k + 1] ?? 0)))) { free = false }
@@ -487,7 +487,7 @@ namespace SparkMesh {
             }
         }
 
-        // ---- corners and edges (MeshModel.cs of the C# editor) ----
+        // ---- corners and edges ----
 
         // An edge as one number: the smaller corner first.
         public static defined int Edge(defined int a, defined int b) { return a < b ? a * 1048576 + b : b * 1048576 + a }
@@ -809,7 +809,7 @@ namespace SparkMesh {
             return m
         }
 
-        // a number rounded to a micrometer, as the C# editor writes it
+        // a number rounded to a micrometer
         public static string R(defined float x) {
             defined float r = Math.Round(x * 1000000.0) / 1000000.0
             if (r == 0.0) { return "0" }

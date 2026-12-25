@@ -1,7 +1,6 @@
-/* native/forge/datamodelgenerator.c - port of the former src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
+/* native/forge/datamodelgenerator.c - the generator of data models: a data model (`.fdata`: JSON, json.c)
  * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
- * (DataModelDocument.cs is the designer's model in spark; the generator does not use it - not ported.) Where C# would end with an exception of
- * System.Text.Json (TryGetInt32 or GetString on a value of another kind), forge-c reports an internal error. */
+ * A value of another kind than the field wants (a text for a number) is reported as an internal error. */
 
 #define FM_DATA_CURRENT_FORMAT 1
 
@@ -76,7 +75,7 @@ static const char* fmDataLit(FcCtx* c, const char* text) {
 }
 static bool fmDataBool(const FjValue* e, const char* name) { const FjValue* v = fjProp(e, name); return v && v->kind == FJK_TRUE; }
 
-/* (a TryGetInt32 or GetString of System.Text.Json on a value of another kind: an InvalidOperationException in C#) */
+/* (a number or a text was wanted, the value is of another kind: an internal error) */
 static _Noreturn void fmDataKindError(FcCtx* c, const char* wanted, const FjValue* v) {
     static const char* const kinds[] = { "Object", "Array", "String", "Number", "True", "False", "Null" };
     fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "Unhandled exception. System.InvalidOperationException: The requested operation requires an element of type '%s', but the target element has type '%s'.", wanted, kinds[v->kind]));

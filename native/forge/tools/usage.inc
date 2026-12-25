@@ -1,4 +1,4 @@
-/* native/forge/tools/usage.inc - the usage text forge prints (once CommandLineParser.Usage of the C# forge) (tools/commands.c) */
+/* native/forge/tools/usage.inc - the usage text forge prints (tools/commands.c) */
     "Usage:\n"
     "  forge run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
     "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
@@ -37,7 +37,7 @@
     "--config  The native build configuration (default: the nearest fire.native.json next to the first file, else built-in defaults): engine, target,\n"
     "        toolchain (which C++ compiler), own targets. The editor edits the same file.\n"
     "--toolchain  The compiler of a native build (gcc, clang, msvc, tcc, or one of fire.native.json). Without it: the project's own toolchain, else the\n"
-    "        compiler chosen for this machine (spark: Tools > Options > Compilers) - build and test use the Build compiler, publish the Publish compiler.\n"
+    "        compiler chosen for this machine (spark: Tools > Toolchain Settings) - build and test use the Build compiler, publish the Publish compiler.\n"
     "--stripping 0-3  How much a native build leaves out of what the program does not reach (docs/spec/NATIVE_BACKEND.md; \"stripping\" in fire.native.json or the project):\n"
     "        0 none (everything stays, as in the VM), 1 protected (every class and public member stays), 2 methods (every class with its constructors, fields\n"
     "        and properties stays, a method only when it is used), 3 all (the default: only what the program reaches). Names work as well (--stripping methods).\n"

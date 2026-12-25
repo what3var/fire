@@ -1,0 +1,19 @@
+class M {
+	public static List<T> L<T>(T x) { return new List<T>() }
+	public static string I(List<int> l) { return "i" }
+	public static int:cm W(string s) { return s.length }
+	public static undefined X(int:cm w) { print(w) }
+	public static undefined NeverCalled() {
+		int arr[] = [1, 2]
+		int:cm a = "abc".length
+		M.X(arr.length)
+		print(3cm + arr.Count)
+		int:cm b = 'x'!int
+		int:cm c = ~3cm
+		int:cm d = "abc".length:cm
+		int:any e = arr.length
+		M.I(M.L("a".length))
+		M.I(M.L(arr.length))
+	}
+}
+//# name: The count of a string or an array has no unit

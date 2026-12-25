@@ -1,9 +1,9 @@
 // The completion of the editor against the real `forge serve` (`completion`, native/forge/serve_complete.c): what `x.` and a name being typed offer -
 // only what the code at the cursor may use (`private` in the class itself, `protected` also in derived classes), static members only on the class and
 // instance members only on objects, the receiver's type also when it comes from `var`, a global variable or a lambda - and the order.
-// Ported from the C# test program (fire.Testing/CompletionTests.cs, commit 82101ed8): every check keeps its German title as the message.
-// The sources differ from the C# ones in one point: a member without a modifier is private today, so the members the checks mean to be visible from
-// outside are written `public`. The internals of a library (UI.Button's `cw`, `templateRoot`) are private now: the two checks of the order "API before
+// Every check has a German title as the message.
+// A member without a modifier is private, so the members the checks mean to be visible from
+// outside are written `public`. The internals of a library (UI.Button's `cw`, `templateRoot`) are private: the two checks of the order "API before
 // internals" check that they are not offered at all.
 #import "testing"
 #import "process"
@@ -199,8 +199,8 @@ class CompletionTests {
         var markup = "<Window Class=\"Greeter\" Title=\"Greeter\" Width=\"360\" Height=\"200\">\n  <Resources>\n    <Converter Key=\"Upper\" Type=\"UpperConverter\"/>\n  </Resources>\n"
             + "  <StackPanel Margin=\"16\" Spacing=\"8\">\n    <TextBox Name=\"nameBox\" OnEnter=\"Greet\" Text=\"{Binding Name, Mode=TwoWay}\"/>\n"
             + "    <Button Text=\"Greet\" OnClick=\"Greet\"/>\n    <Label Name=\"answer\" Text=\"Type a name\"/>\n  </StackPanel>\n</Window>\n"
-        // (the generated script of the markup file, as forge makes it: the request `generate`; the window of the generated class is the property `Window`
-        // today - the C# check named the field `window`, which is private now and must not be offered)
+        // (the generated script of the markup file, as forge makes it: the request `generate`; the window of the generated class is the property
+        // `Window`; its field `window` is private and must not be offered)
         var w = new Spark.Services.JsonWriter()
         w.BeginObject().Name("path").String("/completion/Greeter.fxml").Name("text").String(markup).EndObject()
         var reply = this.serve.Request("generate", w.ToString())

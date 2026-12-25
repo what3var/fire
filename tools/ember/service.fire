@@ -1,6 +1,6 @@
-// ember: find, install, update and remove (PackageManagerService.cs of the C# ember).
+// ember: find, install, update and remove.
 
-/// <summary>What ember says while it works (Console.WriteLine of the C# ember).</summary>
+/// <summary>What ember says while it works.</summary>
 class Log {
     public static undefined Line(string text) { IO.Stdio.WriteLine(text) }
     public static undefined Error(string text) { IO.Stdio.ErrorLine(text) }
@@ -211,7 +211,7 @@ class PackageManagerService {
         }
     }
 
-    /// <summary>`ember update`: see the C# ember - releases move to the newest release, branches to their newest commit, tags and commits stay unless named;
+    /// <summary>`ember update`: releases move to the newest release, branches to their newest commit, tags and commits stay unless named;
     /// the packages of the sources move to their newest version.</summary>
     public List<UpdateResult> Update(string spec) {
         var results = new List<UpdateResult>(Owns.Values)

@@ -1,8 +1,7 @@
-/* native/forge/project/workspace.c - what is open of projects and what a build of one needs (Phase D 3, commit de45e7e4): the former src/fire.Project/Workspace.cs
- * (LoadedProject.Refresh, Workspace: Open, LoadProject, FindByName, Startup, ReferencedProjects, BuildOrder - not the changes, which the IDE makes),
- * BuildPlan.cs (SourceFile, LibraryPlan, BuildPlan.Create with TryReadSource and Merge, LibraryOrder), ProjectNatives.cs (Discover, Resolve,
- * ExpandOrdered), ProjectPublish.cs (ProjectContent.ItemsOf, CopyTo, IsSame, CopyFile; PublishSettings.TargetFolders, DefaultTarget, Choices) and from
- * src/fire.Compiler ProjectBuilder.cs (SelectProject, PlanOrThrow, PackageVersion, PackagePathFor, Flatten with Preprocessor.MapResourcePaths). */
+/* native/forge/project/workspace.c - what is open of projects and what a build of one needs: the workspace (a project or solution loaded with the projects it
+ * refers to, found by name, the start project, the build order), the build plan (the sources of a project and of its libraries, generated ones included,
+ * the order of the libraries, the merged settings), the natives of a project, the content files copied next to a program, the targets it is published
+ * for, and what a build asks (which project, the version of a package, the path of a package file). */
 
 typedef struct PjCopyItem { const char* source; const char* relativePath; bool always; } PjCopyItem;
 typedef struct PjLoaded {
@@ -45,7 +44,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
             else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
         }
 }
-/* LoadedProject.BuildContentFiles: the content without the files of undecided folders */
+/* pjBuildContentFiles: the content without the files of undecided folders */
 static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
     FcList* r = fcListNew(c);
     int i;
@@ -331,8 +330,8 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
 typedef struct PjSource { const char* path; const char* text; const char* projectName; FcList* warnings /* FcDiagnostic*: the warnings of the markup file the text was made from (docs/tools/errors.md E8053); NULL: none */; } PjSource;
 typedef struct PjLibrary { const char* importName; PjLoaded* project; FcList* sources /* PjSource* */; FcList* requires; FcList* packages /* PjReference* */; PjSettings* settings; PjNativePart* native; } PjLibrary;
 typedef struct PjPlan { PjLoaded* project; FcList* sources; FcList* libraries /* PjLibrary*, the order of the dictionary */; FcList* packages; PjSettings* settings; FcList* errors; PjNativePart* native;
-    /* (Phase D 4, tools/commands.c) no project: the sources of the command line - 1 files (Linker.SourcePaths: each named by its file name, from its folder),
-     * 2 texts (no SourcePaths: unnamed, from baseFolder - BasePath -, else the current folder); 0: a project */
+    /* (tools/commands.c) no project: the sources of the command line - 1 files (each named by its file name, from its folder),
+     * 2 texts (unnamed, from baseFolder, else the current folder); 0: a project */
     int files; const char* baseFolder; } PjPlan;
 static PjLibrary* pjPlanLibrary(const PjPlan* plan, const char* name) {
     int i;
@@ -716,7 +715,7 @@ static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* ou
     return nbCombine(c, dir, fcFmt(c, "%s-%s.fpk", plan->project->project->name, pjPackageVersion(c, plan->settings->version)));
 }
 
-/* Preprocessor.MapResourcePaths: the path of every `new Resource("path")` in the code of the line by what `map` makes of it */
+/* pjMapResourcePaths: the path of every `new Resource("path")` in the code of the line by what `map` makes of it */
 typedef const char* (*PjMapResource)(void* state, const char* written);
 static const char* pjMapResourcePaths(FcCtx* c, const char* line, PjMapResource map, void* state) {
     FcU16 u = {0}, out = {0};
@@ -777,7 +776,7 @@ static const char* pjMapResourcePaths(FcCtx* c, const char* line, PjMapResource 
     fcU16Free(&out);
     return r;
 }
-/* ProjectBuilder.Flatten */
+/* pjFlatten */
 typedef struct PjFlat { FcCtx* c; FcBuf sb; FcDict* done; FcList* imports; FcList* resourceKeys; FcList* resourceValues; const char* baseDirectory; const char* file; } PjFlat;
 static bool pjLineDirective(const char* line, const char* word, const char** arg, size_t* argLen) {   /* ^[ \t]*#word[ \t]+"([^"\r\n]+)" */
     const char* p = line;
@@ -943,7 +942,7 @@ static bool pjCopyFile(FcCtx* c, const char* source, const char* destination, co
 #else
         times[1] = st.st_mtim;
 #endif
-        times[1].tv_nsec = times[1].tv_nsec / 100 * 100;   /* (.NET sets the time in ticks; only the time of the last write) */
+        times[1].tv_nsec = times[1].tv_nsec / 100 * 100;   /* (in steps of 100 ns, as Windows has it; only the time of the last write) */
         times[0].tv_sec = 0;
         times[0].tv_nsec = UTIME_OMIT;
         utimensat(AT_FDCWD, temp, times, 0);

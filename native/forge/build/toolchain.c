@@ -1,9 +1,6 @@
-/* native/forge/build/toolchain.c - the toolchains of a native build (Phase D 2, commit 6f21d1a4): src/fire.Native/Toolchain.cs (ToolchainDef with its built-in
- * toolchains, WithBase, EffectiveCompiler, CCompilerFor; ToolchainDetector.Find/FindC), ToolchainSetup.cs (Root, SearchDirectories, FindProgram, Detect,
- * LoadMachineToolchain), MachineToolchains.cs (the compilers the machine chose for building and publishing: toolchain.json), Toolchains/ToolchainDriver.cs and
- * Toolchains/WatcomToolchain.cs (Open Watcom: its command line, where it is, its environment, the startup code), NativeConfig.cs (fire.native.json: the
- * switches, the targets of the configuration - TargetDef.Apply -, ResolveTarget, ResolveToolchain), src/fire/Runtime/TargetProfile.cs (AllowsToolchain) and
- * from src/fire.Compiler/PackageLibrary.cs OptimizingToolchain. POSIX only for now (Linux, macOS): a build on Windows is not ported yet. */
+/* native/forge/build/toolchain.c - the toolchains of a native build: the built-in ones and those of the configuration, which compilers this machine has, the ones
+ * the machine chose for building and publishing (toolchain.json), Open Watcom (its command line, where it is, its environment, the startup code), MSVC outside a
+ * developer prompt (vswhere), and fire.native.json (the switches, the targets of the configuration, which target and which toolchain a build takes). */
 
 /* ---- ToolchainDef ---- */
 typedef struct NbToolchain {
@@ -36,7 +33,7 @@ static FcList* nbStrings(FcCtx* c, int n, ...) {
 static NbToolchain* nbToolchainNew(FcCtx* c) { NbToolchain* t = (NbToolchain*)fcAlloc(c, sizeof *t); t->strip = -1; return t; }
 static const char* nbKind(const NbToolchain* t) { return t->kind ? t->kind : "gcc"; }
 
-/* The built-in toolchains, in the order of ToolchainDef.BuiltIn (the drivers - Open Watcom - after the first ones). */
+/* The built-in toolchains, in the order of nbBuiltIn (the drivers - Open Watcom - after the first ones). */
 static const char* const nbBuiltInNames[] = { "gcc", "clang", "msvc", "emscripten", "tcc", "files", "esp-idf", "watcom" };
 #define NB_BUILTIN_COUNT 8
 static NbToolchain* nbBuiltIn(FcCtx* c, const char* name) {
@@ -57,7 +54,7 @@ static NbToolchain* nbBuiltIn(FcCtx* c, const char* name) {
         case 4: t->kind = "tcc"; t->compiler = "tcc"; t->ccompiler = "tcc"; t->cstd = "c11"; t->optimization = "-O2"; t->args = nbStrings(c, 1, "-w"); break;
         case 5: t->kind = "files"; t->layout = "flat"; break;
         case 6: t->kind = "files"; t->layout = "idf-component"; break;
-        /* WatcomToolchain.Default (the direction - -Os or -Ot - comes from the build) */
+        /* Open Watcom (the direction - -Os or -Ot - comes from the build) */
         case 7: t->kind = "watcom"; t->compiler = "owcc"; t->ccompiler = "owcc"; t->cstd = "c99"; break;
     }
     return t;
@@ -162,8 +159,8 @@ static const char* nbCCompilerFor(FcCtx* c, const char* cxx) {
 }
 static const char* nbEffectiveCCompiler(FcCtx* c, const NbToolchain* t) { return t->ccompiler ? t->ccompiler : nbCCompilerFor(c, nbEffectiveCompiler(t)); }
 
-/* ---- ToolchainSetup ---- */
-/* AppContext.BaseDirectory: the folder of forge-c (set by main) */
+/* ---- where toolchains are ---- */
+/* the folder of forge-c (set by main) */
 static const char* nbBaseDirectory = ".";
 /* Toolchains/ next to the program: the portable toolchains, shared by the users of the machine (the setup gives users write access to it) */
 static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchains"); }
@@ -213,10 +210,10 @@ static const char* nbMachineToolchainFile(FcCtx* c) {
     return user ? user : shared;
 }
 #ifdef _WIN32
-static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* WatcomToolchain.CompilerFolders (Windows) */
+static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* the folders of its compilers (Windows) */
 #define NB_EXE ".exe"
 #else
-static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* WatcomToolchain.CompilerFolders (Linux) */
+static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* the folders of its compilers (Linux) */
 #define NB_EXE ""
 #endif
 static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
@@ -310,7 +307,7 @@ static const char* nbFindProgram(FcCtx* c, const char* name) {
     return NULL;
 }
 
-/* ---- Open Watcom (Toolchains/WatcomToolchain.cs) ---- */
+/* ---- Open Watcom ---- */
 static const char* nbWatcomCompilerIn(FcCtx* c, const char* root, const char* name) {
     int i;
     for (i = 0; i < 2; i++) {
@@ -654,7 +651,7 @@ static NbToolchain* nbMachineCppFallback(FcCtx* c, const NbMachine* m) {
     for (i = 0; i < 4; i++) if (!streq0(nbOrderPublish[i], "tcc") && nbMachineFound(c, m, nbOrderPublish[i])) return nbMark(c, nbMachineDefFor(c, m, nbOrderPublish[i]));
     return NULL;
 }
-/* ToolchainSetup.LoadMachineToolchain, Detect */
+/* nbLoadMachineToolchain, Detect */
 static NbToolchain* nbLoadMachineToolchain(FcCtx* c) { return nbMachineLoad(c, NULL).legacy; }
 static NbToolchain* nbDetect(FcCtx* c) {
     NbToolchain* chosen = nbLoadMachineToolchain(c);
@@ -679,7 +676,7 @@ static NbToolchain* nbDetect(FcCtx* c) {
     return NULL;
 }
 
-/* ---- the targets of a configuration (NativeConfig.Targets, TargetDef.Apply) ---- */
+/* ---- the targets of a configuration ("targets" of fire.native.json) ---- */
 typedef struct NbTargetDef { const char* name; const FcJson* json; } NbTargetDef;
 static const char* const* nbJsonArray(FcCtx* c, const FcJson* o, const char* key, int* count) {
     FcList* l = nbJsonList(c, o, key);
@@ -749,7 +746,7 @@ typedef struct NbConfig {
     const char* globalJobs;
     const char* linkage;
     int split;                  /* FG_SPLIT_* (SplitValue: auto when not given) */
-    bool splitGiven;            /* `"split"` was in the file (Split ?? ...: publish, Phase D 3) */
+    bool splitGiven;            /* `"split"` was in the file (else publish decides) */
     int quick;                  /* -1: a normal build, else the level */
     int pch;                    /* `"pch"`: the precompiled header of the runtime (build/pch.c) - -1 not given, 0 false, 1 true */
     const char* host;
@@ -885,7 +882,7 @@ static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) 
     }
     return t;
 }
-/* TargetProfile.AllowsToolchain */
+/* nbAllowsToolchain */
 static bool nbAllowsToolchain(const FgTarget* t, const char* kind) {
     int i;
     if (!t->toolchains || fcAsciiIEq(kind, "files")) return true;
@@ -925,7 +922,7 @@ static NbToolchain* nbResolveToolchain(FcCtx* c, NbConfig* k, const FgTarget* ta
     return nbResolveToolchainNamed(c, k, target, own, -1);
 }
 
-/* PackageLibrary.OptimizingToolchain: the compiler for the natives of the virtual machine - the machine's toolchain, unless that is TinyCC: then the machine's
+/* nbOptimizingToolchain: the compiler for the natives of the virtual machine - the machine's toolchain, unless that is TinyCC: then the machine's
  * compiler for publishing, else any optimising compiler found. TinyCC only when there is nothing else. */
 static NbToolchain* nbOptimizingToolchain(FcCtx* c, NbConfig* k, const FgTarget* target) {
     NbToolchain* chosen = nbResolveToolchain(c, k, target, NULL, -1);

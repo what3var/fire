@@ -10,7 +10,7 @@ namespace UI.Host {
     // The types of the events of the display (the numbers of the windows of fire, EventType of graphics).
     enum DisplayEventType { Close = 1, TextInput = 3, Resize = 4, MouseDown = 8, MouseMove = 9, MouseUp = 11, MouseScroll = 12, KeyDown = 24, KeyUp = 25 }
 
-    // The file of a display (the port of spark's HostDisplayFile): a ring of events for the program, room for its picture.
+    // The file of a display (the program's side: native/abi/fire_gfx_host.h): a ring of events for the program, room for its picture.
     //     var display = UI.Host.DisplayFile.Create()
     //     ... start the program with FIRE_DISPLAY_SHM = display.Path ...
     //     if (display.TakeFrame(fb)) { ... fb holds the program's picture ... }
@@ -19,8 +19,8 @@ namespace UI.Host {
         defined int handle = -1
         byte frame[]
         // The size of the last picture taken.
-        defined int Width = 0
-        defined int Height = 0
+        public defined int Width = 0
+        public defined int Height = 0
         // How many pictures were taken.
         public defined int Frames = 0
 
@@ -32,7 +32,7 @@ namespace UI.Host {
         destruct() { this.Close() }
 
         // Whether this system can share a display (false on boards and in the browser).
-        static bool IsSupported { get { return __HostShmSupported() } }
+        public static bool IsSupported { get { return __HostShmSupported() } }
 
         // A new file in `folder` ("": /dev/shm where there is one, else the temporary folder) with a ring of `slots` events and room for a picture of
         // `capacity` bytes (default 3840 x 2160). IO.IOException when it cannot be made.
@@ -72,12 +72,12 @@ namespace UI.Host {
         // over (bigger than the room), the events it has taken, the number of its last picture.
         public UI.Cursor Cursor { get { return (__HostShmInfo(this.handle, 3))!UI.Cursor } }
         public defined int ProgramPid { get { return __HostShmInfo(this.handle, 4) } }
-        defined int DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
+        public defined int DroppedFrames { get { return __HostShmInfo(this.handle, 5) } }
         public defined int EventsTaken { get { return __HostShmInfo(this.handle, 6) } }
-        defined int FrameNumber { get { return __HostShmInfo(this.handle, 7) } }
+        public defined int FrameNumber { get { return __HostShmInfo(this.handle, 7) } }
 
         // An event for the program's windows; false when the ring is full (the program does not take its events).
-        bool Post(UI.Host.DisplayEventType type, defined int button = 0, defined int buttons = 0, defined int keyCode = 0, defined int modifiers = 0, defined int width = 0,
+        public bool Post(UI.Host.DisplayEventType type, defined int button = 0, defined int buttons = 0, defined int keyCode = 0, defined int modifiers = 0, defined int width = 0,
                 defined int height = 0, defined float x = 0.0, defined float y = 0.0, defined float dx = 0.0, defined float dy = 0.0, string text = "") {
             if (this.handle < 0) { return false }
             var ints = [type!int, button, buttons, keyCode, modifiers, width, height, 0, 0, 0]

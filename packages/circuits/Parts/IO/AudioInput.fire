@@ -17,7 +17,7 @@ namespace Circuits {
             this.Stream = undefined
         }
 
-        defined float:any Amplitude {
+        public defined float:any Amplitude {
             get { return this.AmplitudeRaw * 1V }
             set { this.AmplitudeRaw = Circuits.Units.Volts(value) }
         }

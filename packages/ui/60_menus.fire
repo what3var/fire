@@ -127,7 +127,7 @@ namespace UI {
         }
 
         // The access key in lower case ("" : none).
-        string AccessKey() {
+        public string AccessKey() {
             var at = this.AccessIndex()
             if (at < 0) { return "" }
             return this.Label().Substring(at, 1).ToLower()

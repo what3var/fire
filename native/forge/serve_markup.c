@@ -1,6 +1,6 @@
-/* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: the former src/fire.UI.Markup/MarkupCompletion.cs (commit 1c549476:
- * Suggest, Rank, ElementsIn, AttributesFor, Describe, Values, TargetOf, ValuesOf, Prefixes, ExtensionValues, DocumentInfo), method for method, on the
- * markup schema in C (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
+/* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: elements, attributes, values, prefixes and
+ * extensions, and what the document itself declares, on the
+ * markup schema (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
  * text up to the caret (it is being typed: not well formed); what the document declares (keys, names, handlers, prefixes) is read with patterns.
  * Included by serve.c when markupdefs.c is part of the program (FM_P defined). */
 
@@ -540,7 +540,7 @@ static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x, bool typing) {
     return o;
 }
 
-/* MarkupCompletion.Suggest: the text up to the caret is parsed (markupparse.c, as far as it goes: the tree and where the parser stopped say what is being typed
+/* smSuggest: the text up to the caret is parsed (markupparse.c, as far as it goes: the tree and where the parser stopped say what is being typed
  * - a tag name, an attribute, a value - and which elements are open around it) */
 static SmResult smSuggest(SmCtx* m, int offset) {
     FcCtx* t = m->t;
@@ -630,7 +630,7 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 
 /* ---- the model of the designer (spark.markup, ROADMAP_IDE F4): `markupModel` and `markupAttributes` ---- */
 
-/* MarkupText (the former src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
+/* The elements read straight from the text, also while it is half typed (it never fails) - for an
  * editor that changes attributes in place without rewriting the file. Offsets in UTF-16 units. */
 typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; bool bare; } SmTAttr;
 typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;
@@ -656,7 +656,7 @@ static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
 }
 static int smTLine(const uint16_t* s, int at) { int line = 1, i; for (i = 0; i < at; i++) if (s[i] == '\n') line++; return line; }
 
-/* MarkupText.Elements: the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
+/* the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
  * is there when its value is in quotes (its text is what is between them, without entities) or when it is a switch (`bare`: nameStart is where it starts - its
  * `!` or its name -, the value "true" or "false", valueStart and valueEnd the end of the name) */
 static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
@@ -853,7 +853,7 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
 }
 
 /* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}],"element"?}:
- * what the schema has for the element (MarkupCompletion.AttributesFor), with the editor of each value - the properties of spark's designer.
+ * what the schema has for the element (smAttributesFor), with the editor of each value - the properties of spark's designer.
  * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events"; default: the value while the attribute is not given, as markup
  * text (the [Default v] of the member: `Anchor` "Top, Left"; the designer prefers the value of a fresh instance, `@default` of markupModel). `element`: the name of the
  * element the `@default` lines of markupModel's script give for the tag (a class of the project: its qualified name). `known` false: no element of the markup. */

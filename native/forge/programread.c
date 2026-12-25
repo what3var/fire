@@ -1,8 +1,8 @@
-/* native/forge/programread.c - port of src/fire/Bytecode/ProgramFile.cs (commit a3e43117), the reader (ProgramFile.Read, for `forge-c dump <program.fbc>`,
- * Phase D 4): the bytes of the format `.fbc` (docs/spec/BYTECODE.md, section 48) as the linked program the C# reader makes of them - the tables, then the program;
- * a unit is the one that was written (Unit.Restore), an int of an enum is MakeEnum (64 bits, not wide, unitless), a missing unit of a constant is Unit.Unitless,
- * a key that comes twice in a dictionary keeps its place with the last value, the classes are linked to their bases (RelinkAfterDeserialize). Every error is a
- * ProgramFileException: fcThrow with "pf: <message>" (the exceptions of .NET the C# reader turns into "damaged (...)" carry the messages of .NET). */
+/* native/forge/programread.c - the reader of program files (for `forge-c dump <program.fbc>`):
+ * the bytes of the format `.fbc` (docs/spec/BYTECODE.md, section 48) as a linked program - the tables, then the program;
+ * a unit is the one that was written, an int of an enum is an enum value (64 bits, not wide, unitless), a missing unit of a constant is unitless,
+ * a key that comes twice in a dictionary keeps its place with the last value, the classes are linked to their bases at the end. Every error is
+ * thrown with the message "pf: <message>" ("damaged (...)" for bytes that make no sense). */
 
 typedef struct FcPfReader {
     FcCtx* c;
@@ -78,7 +78,7 @@ static const FcU* prUnitBody(FcPfReader* r) {
     return fcUNew(r->c, &u, display);
 }
 static const FcU* prUnitRef(FcPfReader* r) { int i = prCount(r); if (i == 0) return NULL; if (i - 1 >= r->unitCount) PR_FAIL(r, PR_INDEX); return r->units[i - 1]; }
-/* EnumType.Intern */
+/* the enum type of a key: the first one read is used by all */
 static FcEnumType* prIntern(FcPfReader* r, const char* name, bool isFlags, FcList* names, FcList* values) {
     const char* key = fcEnumKeyOf(r->c, name, isFlags, names, values);
     FcEnumType* t = (FcEnumType*)fcDictGet(r->interned, key);
@@ -433,7 +433,7 @@ static const char* prUtf8(FcPfReader* r, size_t at, int n) {
     fcU16Free(&units);
     return s;
 }
-/* ProgramFile.IsProgram: at least 6 bytes, the first four FBC\x1A */
+/* Is it a program file? At least 6 bytes, the first four FBC\x1A */
 static bool fcIsProgramFile(const uint8_t* b, size_t n) { return b && n >= 6 && memcmp(b, "FBC\x1A", 4) == 0; }
 static FcList* prEnumList(FcPfReader* r, FcList* names, FcList* values) { prEnumMembers(r, names, values); return names; }
 static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length) {

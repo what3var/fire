@@ -11,7 +11,7 @@
 // `.xmd` or has a `[container]`, `[sketch]` or `[line]`. The format, its parser and the line-wise changes live in Spark.Services (46_overview.fire,
 // 47_overview_source.fire, headless and tested); this file is the surface on top of them: every change of the surface is a change of the lines concerned in the text of
 // the document - one undo step - and the text is parsed again. The Markdown editor (markdown.fire) holds a CanvasPart and calls it in a few places.
-// A port of the overview of the C# spark (the former src/fire.Editor/Notes/OverviewView.cs). The text of the overview and of the containers - and the file of a container
+// The text of the overview and of the containers - and the file of a container
 // with `src=` - is shown by Markdown.MarkdownView (CanvasPages: one view per text, sized by the zoom), not by a layout of its own.
 namespace SparkMarkdown {
     /// A container as it lies on the surface: where (absolute, in pixels at 100 %, from the top left of the overview) and how high - what its content makes of it.

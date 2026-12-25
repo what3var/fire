@@ -11,7 +11,7 @@
 // host display (UI.Host.HostView, FIRE_DISPLAY_SHM). The model of the markup is forge's (serve: markupModel, markupAttributes, markupCompletion -
 // docs/spec/FORGE_SERVE.md), not a second parser here. The element at the caret is outlined in the design view and its attributes are in the
 // Properties panel (a Spark.PropertySet: a change is an edit of the text, one undo step); a click on an element in the design view puts the caret into
-// its start tag. A port of the former src/fire.Editor/Editors/MarkupEditorControl, MarkupPreviewControl, PropertiesPanelControl and fire.Tooling/UiPreview.
+// its start tag.
 namespace SparkMarkup {
     class Extension : Spark.IExtension {
         construct() { }
@@ -403,7 +403,7 @@ namespace SparkMarkup {
         }
     }
 
-    // MarkupText.SetAttribute of the C# spark: the edit that gives an attribute of the element a value ("": removes it) - replace `Length` characters
+    // The edit that gives an attribute of the element a value ("": removes it) - replace `Length` characters
     // from `Start` by `Text`; Length -1: nothing changes. A switch stays one: `Docked` and `!Docked` for true and false.
     class Change {
         public defined int Start = 0
@@ -1111,7 +1111,7 @@ namespace SparkMarkup {
         static List<string> Modes() { return new List<string>(["text", "split", "design"]) }
         public static string T(string key) { return I18n.Text("spark.markup", key) }
 
-        // The snippets of the C# designer's "Insert element" (the first choice is the title of the selector).
+        // The snippets of "Insert element" (the first choice is the title of the selector).
         public static List<string> Snippets() {
             return new List<string>(["",
                 "<Label Text=\"Text\"/>",
@@ -1957,7 +1957,7 @@ namespace SparkMarkup {
             this.Offered.Clear()
         }
 
-        // Typed: a `<`, a space in a tag, a `!` after one, a quote, `{` or `,` asks for suggestions (as the C# designer).
+        // Typed: a `<`, a space in a tag, a `!` after one, a quote, `{` or `,` asks for suggestions.
         undefined AutoComplete() {
             var caret = this.Code.Caret
             if (caret <= 0) { return }
@@ -3302,7 +3302,7 @@ namespace SparkMarkup {
             this.Code.Redo()
         }
 
-        // Ctrl+Shift+V (View > Toggle Markdown / Design Preview), as the button "Design view" of the C# spark: the design view is hidden (the text alone) and
+        // Ctrl+Shift+V (View > Toggle Markdown / Design Preview): the design view is hidden (the text alone) and
         // shown again (the view it was in: text and design, or the design alone).
         public bool TogglePreview() {
             if (this.Mode != 0) {

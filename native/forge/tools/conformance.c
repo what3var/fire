@@ -1,6 +1,6 @@
-/* native/forge/tools/conformance.c - `forge-c conformance` (docs/ROADMAP_C_PORT.md, Phase D step 6; docs/tools/testing.md "Without the test program"):
- * the data-driven core of the former C# test program (fire.Testing), without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
- * of tests/run-cases.sh / tests/run-cases-vm.sh (the VM: TestCasesVm.cs; native: the cases "native == VM" of Program.cs, NatVerdict).
+/* native/forge/tools/conformance.c - `forge-c conformance` (docs/tools/testing.md):
+ * the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
+ * of tests/run-cases.sh / tests/run-cases-vm.sh.
  *
  *   forge-c conformance [<group>|<group>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>] [--cases <dir>]
  *                       [--toolchain <name>] [--cache <dir>] [--list] [--no-retry] [--keep]
@@ -11,7 +11,7 @@
  * because the machine was busy - run-cases.sh), unless --no-retry.
  *
  * The VM: --fire, else FIRE_VM_EXE, else the six variants next to forge-c when they are current (a distribution), else the VM of this forge-c's sources in
- * the user's cache (the folder `forge-c run` uses, CVm.CacheFolder) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
+ * the user's cache (the folder `forge-c run` uses) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
  * variant next to fire), built with `forge-c build-vm` when they are missing.
  * The libraries of the packages' natives: FIRE_PKG_PATH, then next to this forge-c (its Packages/ and Prebuilt/) - as run-cases-vm.sh. */
 
@@ -398,7 +398,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
     }
     free(text);
     if (!k->title) k->title = k->id;
-    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the test program runs these in release) */
+    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the cases of this group are written for release) */
     path = cfSibling(dir, k->id, ".expected"); k->expected = cfReadText(path, &k->expectedLen); k->hasExpected = k->expected != NULL; free(path);
     if (!k->expected) { k->expected = cfDup(""); k->expectedLen = 0; }
     path = cfSibling(dir, k->id, ".diagnostics"); k->diagnostics = cfReadText(path, &k->diagnosticsLen); k->hasDiagnostics = k->diagnostics != NULL; free(path);
@@ -736,7 +736,7 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     return false;
 }
 
-/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator in Program.cs): what `forge-c native` writes for the case, one rule a line -
+/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator): what `forge-c native` writes for the case, one rule a line -
  *   <pattern>        the C contains it (`*` is any text within a line; `\b` at the start: the match starts a word)
  *   !<pattern>       the C does not contain it
  *   =<n> <pattern>   the C contains it exactly n times
@@ -882,7 +882,7 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
     free(text); free(name); free(out);
 }
 
-/* ---- native (Program.cs: the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
+/* ---- native (the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
 static bool cfStderrHas(const char* err, const char* text) { return strstr(err, text) != NULL; }
 static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
@@ -967,7 +967,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     cfBufInit(&expected);
     cfBufInit(&actual);
     if (k->varies) {
-        /* (an output that differs from machine to machine: the native program against the VM, as the test program compares them) */
+        /* (an output that differs from machine to machine: the native program against the VM) */
         char* fbc = cfPrintf("%s/native-bin/%s.fbc", R->cache, k->id);
         char* cargv[24];
         CfRun compile, vm;
@@ -1098,7 +1098,7 @@ static void cfRunAll(CfRunner* R, int threads) {
 
 /* ---- the VM and its variants ---- */
 static const char* const cfVariants[6] = { "default", "i32", "i16", "f32", "i32-f32", "i16-f32" };
-/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into (CVm.CacheFolder/<key>), built with `forge-c build-vm` where one is
+/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into, built with `forge-c build-vm` where one is
  * missing or old */
 static const char* cfLocateVm(FcCtx* c, const char* self, const char* storeRoot) {
     const char* dir;
@@ -1325,17 +1325,17 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     R.compileTimeout = 120;
     R.buildTimeout = 1200;
     R.runTimeout = 120;
-    /* (a program under Wine: its start costs a second or two, a busy machine more - the timeout of the test program, 120 s) */
+    /* (a program under Wine: its start costs a second or two, a busy machine more: 120 s) */
     if (wine && R.vmTimeout < 120) R.vmTimeout = 120;
     /* the processes of the cases run in the folders of the cases: the tables, the store and the native root of this forge-c as full paths */
     setenv("FIRE_TABLES", fcDirectoryName(c, fcFullPath(c, ".", prelude)), 1);
     setenv("FIRE_PACKAGES", fcFullPath(c, ".", storeRoot), 1);
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
-    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the test program and the scripts); the libraries of the packages' natives next to forge-c */
+    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the scripts tests/run-cases*.sh do); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
     /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
     if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
-    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf, as the test program had them), not the machine's */
+    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf), not the machine's */
     if (!getenv("FIRE_FONT_DIRS") || !*getenv("FIRE_FONT_DIRS")) {
         const char* fonts = nbCombine(c, casesRoot, "native/resources/fonts");
         if (nbDirExists(fonts)) setenv("FIRE_FONT_DIRS", fonts, 1);

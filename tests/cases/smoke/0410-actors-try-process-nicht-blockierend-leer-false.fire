@@ -20,5 +20,5 @@ fire with counter {
 
 process counter
 print("Hauptprogramm: counter.value = " + counter.value)
-//# note: what the test program said to expect (for a reader, it was not checked): 'false' dann 'counter.value = 1'
+//# note: what to expect, for a reader (not checked): 'false' dann 'counter.value = 1'
 //# name: Actors: 'try process' nicht-blockierend (leer -> false, dann true)

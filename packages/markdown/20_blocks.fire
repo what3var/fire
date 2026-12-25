@@ -6,12 +6,12 @@ namespace Markdown {
     //     var doc = Markdown.Parser.Parse(text)
     class Parser {
         // The extensions of GitHub (all on by default).
-        bool Tables = true
-        bool TaskLists = true
-        bool Strikethrough = true
-        bool Autolinks = true
+        public bool Tables = true
+        public bool TaskLists = true
+        public bool Strikethrough = true
+        public bool Autolinks = true
         // The marks of a todo list on top of the GitHub ones: "[/]" (in progress) and "[#]" (blocked) are task items, too (off: GitHub shows them as text).
-        bool TaskMarks = false
+        public bool TaskMarks = false
 
         Markdown.Node doc
         Markdown.Node tip

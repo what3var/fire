@@ -1,5 +1,5 @@
-/* fire VM in C: `Library` (docs/language/18-native-code.md, `__LibCall`; phase B step 4) - a native library loaded while the program runs and its functions
- * by C signature. A native build generates a thunk per signature the program names (CppGenerator.LibraryThunks); the VM calls by a signature it reads at
+/* fire VM in C: `Library` (docs/language/18-native-code.md, `__LibCall`) - a native library loaded while the program runs and its functions
+ * by C signature. A native build generates a thunk per signature the program names; the VM calls by a signature it reads at
  * run time: the arguments are sorted into whole numbers (pointers, bool, char, int of every width - sign-extended to 64 bits) and floats (a float[32] as the
  * bits of a float in the low half of the register), and the function is called as one with 8 whole-number and 8 float parameters - on the calling
  * conventions where whole numbers and floats go in registers of their own, in order (System V x86-64, AArch64: what a C function of up to 8 parameters
@@ -207,9 +207,9 @@ static Value vmHostCommand(OwnList* list) {
     }
 }
 
-/* CallExtern: a function of a C library (`#extern "lib"` + `extern int f(int)`, SPEC 8.1) - by its signature, like Library (VM.ResolveDynamicExtern). An
+/* CallExtern: a function of a C library (`#extern "lib"` + `extern int f(int)`, SPEC 8.1) - by its signature, like Library. An
  * `inline c` function's body is C that only a native build has (ROADMAP 13.2): its call is a catchable ArgumentException, as the call of an `extern` without a
- * library - the texts of the C# VM (its InvalidOperationException, which that VM made an ArgumentException). */
+ * library. */
 static Value vmCallExtern(VmProgram* p, const char* name, int argc, const Value* args, OwnList* list) {
     VmExtern* e = NULL;
     uint32_t i;
@@ -223,7 +223,7 @@ static Value vmCallExtern(VmProgram* p, const char* name, int argc, const Value*
         return fireError("ArgumentException", text);
     }
     if (!e->lib) {
-        snprintf(text, sizeof text, "'%s' is declared extern, but neither linked manually (ExternRegistry.Register in the host) nor assigned to a native library with '#extern \"libName\"'.", name);
+        snprintf(text, sizeof text, "'%s' is declared extern, but not assigned to a native library with '#extern \"libName\"'.", name);
         return fireError("ArgumentException", text);
     }
 #ifdef VM_LIB_CALLS
@@ -267,7 +267,7 @@ static Value vmLibraryCall(Vm* vm, uint32_t argc, const Value* a, OwnList* list)
                 int64_t h;
                 strToUtf8(a[1], path, sizeof path);
                 if ((h = vmPluginLoad(path)) != 0) return Int(h);
-                if (vmPlEndsWith(path, ".fireplugin")) return Int(0);   /* (no such file: not the library next to it either - the C# VM's NativeLibrary.Load) */
+                if (vmPlEndsWith(path, ".fireplugin")) return Int(0);   /* (no such file: not the library next to it either) */
             }
             return libCall(a[0], a[1], b, c, d, list);
         case 2:

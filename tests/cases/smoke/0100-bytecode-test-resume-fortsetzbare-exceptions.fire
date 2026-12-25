@@ -18,5 +18,5 @@ try {
     print("SOLLTE NIE LAUFEN")
 }
 print("r = " + r)
-//# note: what the test program said to expect (for a reader, it was not checked): vor throw / gefangen: etwas ging schief / nach throw, result = 42 / r = 42
+//# note: what to expect, for a reader (not checked): vor throw / gefangen: etwas ging schief / nach throw, result = 42 / r = 42
 //# name: Bytecode-Test: resume (fortsetzbare Exceptions)

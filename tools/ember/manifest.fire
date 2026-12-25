@@ -1,11 +1,11 @@
-// ember: the package description (`package.json`) - fire.Package.Manager/Manifest.cs and NativeSources.cs of the C# ember.
+// ember: the package description (`package.json`) and the sources of its natives.
 
-/// <summary>What goes wrong with a package (the C# ember's PackageException): `ember: <message>` and the exit code 1.</summary>
+/// <summary>What goes wrong with a package: `ember: <message>` and the exit code 1.</summary>
 class PackageException : Exception {
     construct(string message) : base(message) { }
 }
 
-/// <summary>Texts compared as .NET's OrdinalIgnoreCase does (upper case, then ordinal).</summary>
+/// <summary>Texts compared without regard to case (upper case, then ordinal).</summary>
 class Ci {
     public static bool Eq(string a, string b) {
         if (a == undefined || b == undefined) { return a == undefined && b == undefined }
@@ -570,7 +570,7 @@ class PackageManifest {
         IO.File.WriteAllText(path, this.ToJson())
     }
 
-    /// <summary>A copy (through the JSON, as the C# ember makes one).</summary>
+    /// <summary>A copy (through the JSON).</summary>
     public PackageManifest Clone() { return PackageManifest.Parse(this.ToJson()) }
 
     /// <summary>The names of the imports, joined with ", ".</summary>

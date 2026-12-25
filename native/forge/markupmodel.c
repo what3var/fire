@@ -1,6 +1,6 @@
-/* native/forge/markupmodel.c - port of the former src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
- * with the diagnostics in `list`), the values of attributes, elements, the resources and MarkupDocument; plus the helpers of the markup port
- * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
+/* native/forge/markupmodel.c - the model of a markup file: its diagnostics (FC_ERR_MARKUP
+ * with the diagnostics in `list`), the values of attributes, elements, the resources and the document; plus the text helpers of the markup
+ * (comparing without case, trimming, the end of a line). Texts are fc8 (forge.h). */
 
 /* MarkupDiagnostic. The problems of the Bind step (markupbind.c) carry a code (E8xxx, docs/tools/errors.md) and a column too; the old path leaves both 0. */
 typedef struct FmDiag { int line; const char* message; int col; int code; bool warning; } FmDiag;
@@ -131,9 +131,9 @@ static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     return e;
 }
 
-/* ---- what .NET does for the markup ---- */
+/* ---- texts for the markup ---- */
 
-/* a UTF-16 unit in simple upper case (ASCII and Latin-1; what OrdinalIgnoreCase and ToUpperInvariant do with these) */
+/* a UTF-16 unit in simple upper case (ASCII and Latin-1) */
 static uint16_t fmUpper(uint16_t u) {
     if (u >= 'a' && u <= 'z') return (uint16_t)(u - 32);
     if (u >= 0xE0 && u <= 0xFE && u != 0xF7) return (uint16_t)(u - 32);

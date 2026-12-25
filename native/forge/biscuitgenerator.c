@@ -1,6 +1,5 @@
-/* native/forge/biscuitgenerator.c - port of the former src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
- * takes), BiscuitDocument and BiscuitGenerator - the schematic of a circuit (`.biscuit`: JSON, json.c) as ONE class that derives from
- * Circuits.Circuit, with a field for every named element and a member for every port. */
+/* native/forge/biscuitgenerator.c - the generator of schematics, and which generator a markup file takes (fmGenerateScript): the schematic of a circuit
+ * (`.biscuit`: JSON, json.c) becomes ONE class that derives from Circuits.Circuit, with a field for every named element and a member for every port. */
 
 /* MarkupFiles: Path.GetExtension(path) is `ext`, whatever its case */
 static bool fmExtensionIs(const char* path, const char* ext) {
@@ -17,7 +16,7 @@ static bool fmIsBuiltinGenerated(const char* path) { return fmIsUiMarkup(path) |
 static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sourceName);
 static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
 
-/* MarkupFiles.GenerateScript: the script generated from the file (an FC_ERR_MARKUP when it has mistakes) */
+/* fmGenerateScript: the script generated from the file (an FC_ERR_MARKUP when it has mistakes) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);

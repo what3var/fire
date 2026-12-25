@@ -27,15 +27,16 @@ namespace UI {
             this.Items = new List<any>()
         }
 
-        int Count { get { return this.Items.Count } }
+        [NoMarkup]
+        public int Count { get { return this.Items.Count } }
 
         operator[](int index) { return this.Items[index] }
 
         // Takes effect at the next drawing (or immediately with Refresh).
-        undefined Invalidate() { this.dirty = true }
+        public undefined Invalidate() { this.dirty = true }
 
         // Rebuilds `items`: filter, then sort stably; the current element stays current if it is still there.
-        undefined Refresh() {
+        public undefined Refresh() {
             any keep = this.CurrentItem()
             // (the list stays and is filled again: every change of the source comes here, and a new list in the field would keep each old one until the view goes - for a
             // list that grows line by line, an output, the whole list again at every line)
@@ -110,21 +111,21 @@ namespace UI {
             return merged
         }
 
-        any CurrentItem() {
+        public any CurrentItem() {
             if (this.Current < 0 || this.Current >= this.Items.Count) { return undefined }
             return this.Items[this.Current]
         }
 
-        bool MoveCurrentTo(defined int index) {
+        public bool MoveCurrentTo(defined int index) {
             if (index < 0 || index >= this.Items.Count) { return false }
             this.Current = index
             return true
         }
 
-        bool MoveCurrentToFirst() { return this.MoveCurrentTo(0) }
-        bool MoveCurrentToLast() { return this.MoveCurrentTo(this.Items.Count - 1) }
-        bool MoveCurrentToNext() { return this.MoveCurrentTo(this.Current + 1) }
-        bool MoveCurrentToPrevious() { return this.MoveCurrentTo(this.Current - 1) }
+        public bool MoveCurrentToFirst() { return this.MoveCurrentTo(0) }
+        public bool MoveCurrentToLast() { return this.MoveCurrentTo(this.Items.Count - 1) }
+        public bool MoveCurrentToNext() { return this.MoveCurrentTo(this.Current + 1) }
+        public bool MoveCurrentToPrevious() { return this.MoveCurrentTo(this.Current - 1) }
 
         // Sorts by the property (while `Descending` gives the direction).
         [Markup "SortBy"]
@@ -463,13 +464,13 @@ namespace UI {
             return was
         }
 
-        bool TakeActivated() {
+        public bool TakeActivated() {
             var was = this.Activated
             this.Activated = false
             return was
         }
 
-        undefined Activate() {
+        public undefined Activate() {
             this.Activated = true
             var callback = Handler.Live(this.OnActivate)
             if (callback != undefined) { callback() }

@@ -837,7 +837,7 @@ namespace SparkApp {
             return IO.Directory.GetCurrentDirectory()
         }
 
-        // The project a Project menu command acts on (as the C# spark): the project of the selected node (a project, or what it holds), else the project of
+        // The project a Project menu command acts on: the project of the selected node (a project, or what it holds), else the project of
         // the active document, else the startup project; undefined when no solution or project is open.
         public Spark.Services.PlanProject CommandProject() {
             if (!this.IsOpen || this.Plan == undefined) { return undefined }

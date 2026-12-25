@@ -437,7 +437,7 @@ class ServicesTests {
             Testing.Assert.AreEqual(t.Id == "markdown", t.OpenWithOnly)
         }
         Testing.Assert.AreEqual(10, seen.Count)
-        // (the names of the C# spark's installer: a type it registered stays spark's)
+        // (the names an older spark's installer registered: such a type stays spark's)
         Testing.Assert.AreEqual("script", all[0].Id)
         Testing.Assert.AreEqual("firescript.fire", all[0].ProgId)
         Testing.Assert.AreEqual(104, all[0].IconId)

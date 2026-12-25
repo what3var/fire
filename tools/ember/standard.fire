@@ -1,5 +1,5 @@
 // ember: what ember asks forge for (the standard packages, packing a library project), the cache of native libraries and the files of
-// `ember create` / `ember blank` (StandardPackages.cs, GitHubSource.PackWithForge, NativeLibraryCache.cs and Templates.cs of the C# ember).
+// `ember create` / `ember blank`.
 
 class Standard {
     public static string Prefix = "fire-"

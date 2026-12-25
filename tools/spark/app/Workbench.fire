@@ -232,7 +232,7 @@ namespace SparkApp {
             root.OnResize = func (int w, int h) on this => { this.Resized(w, h) }
             root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.SmallKeys(key, mod) }
             this.Window.AutoClose = false
-            // the picture of the window in the task bar and Alt+Tab (the flame of the C# spark, Assets/spark.ico - the exe has it from the project's `icon`)
+            // the picture of the window in the task bar and Alt+Tab (the flame, Assets/spark.ico - the exe has it from the project's `icon`)
             this.Window.SetIcon(SparkApp.MainWindow.Icon())
             this.Window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.Window) })
             // spark draws its title bar itself (the full mode: captionBar on the surface of the menu bar; the small mode: titleBar), the window keeps the
@@ -1020,8 +1020,8 @@ namespace SparkApp {
             return false
         }
 
-        // The source of a prelude (Go to Definition of a name of the standard library or of a package): read only in the file viewer (FileViewer.fire, the
-        // C# spark's FileViewerWindow), its text from serve; a viewer of that prelude that is there already only moves to the line.
+        // The source of a prelude (Go to Definition of a name of the standard library or of a package): read only in the file viewer (FileViewer.fire),
+        // its text from serve; a viewer of that prelude that is there already only moves to the line.
         bool OpenPrelude(string name, defined int line) {
             this.ShowPrelude(name, line)
             return true

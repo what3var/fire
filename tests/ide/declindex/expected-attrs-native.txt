@@ -31,6 +31,10 @@ class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing  [attrs.fire]
   method public Add(UI.Element item, bool front = false) : undefined
   method public override StyleKey() : string
   field public Items : Demo.Sub.Widget[]
+  method public static Volts(float:A amps, defined float room = 2, int[64] ticks = 1) : defined float
+  prop public Pull : float
+  prop public Width : defined float
+  field public Raw : float
 interface Demo.Sub.IThing  [attrs.fire]
   method public Poke() : undefined
 class Demo.Sub.Gen<T> : Base<T>, Demo.Sub.IThing  [attrs.fire]

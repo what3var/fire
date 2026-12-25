@@ -25,10 +25,10 @@
  *   int  fire_display_clipboardSetFiles(paths)                puts paths there (one per line; text/uri-list on the desktop)
  *   int  fire_display_clipboardHasFiles(void)
  *   int  fire_display_startDrag(w, text, paths)                 drags the text and/or the paths (one per line; both UTF-8, "" for none) out of the window into other programs
- *                                                             until the user lets go: 0 nothing, 1 copied, 2 moved (Window.StartDrag; fire_dragout.h does it for Windows and
- *                                                             X11). A display that has it defines FIRE_DISPLAY_START_DRAG; without it the bridge says 0.
- *   int  fire_display_canStartDrag(w)                         can fire_display_startDrag hand a drag to the desktop here (1), or does it always say 0 (Wayland,
- *                                                             macOS, a dummy driver, no desktop)? Window.CanStartDrag; a display that has it defines
+ *                                                             until the user lets go: 0 nothing, 1 copied, 2 moved (Window.StartDrag; fire_dragout.h does it for Windows,
+ *                                                             X11 and Wayland). A display that has it defines FIRE_DISPLAY_START_DRAG; without it the bridge says 0.
+ *   int  fire_display_canStartDrag(w)                         can fire_display_startDrag hand a drag to the desktop here (1), or does it always say 0 (macOS,
+ *                                                             a dummy driver, no desktop)? Window.CanStartDrag; a display that has it defines
  *                                                             FIRE_DISPLAY_CAN_START_DRAG, without it the bridge says 0. UI.Root keeps a drag inside the window then.
  * (A display without such a clipboard returns NULL / 0; one without a desktop keeps all kinds itself: fire_display_memClipboard below.)
  * A desktop also reports what the user drops onto a window: FIRE_EV_DROP_FILES (`data`: the paths, one per line) and FIRE_EV_DROP_TEXT (`data`: the text), at

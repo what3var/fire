@@ -1,5 +1,5 @@
 #import "json"
-// TYPING phase 4 (R6): JSON read into a typed target is checked by the relation - an object is no list, a `$type` must fit the declared type of the
+// TYPING phase 4: JSON read into a typed target is checked by the relation - an object is no list, a `$type` must fit the declared type of the
 // target (a field, an element, the whole value); the JsonException names where and what was expected
 class Animal { public string name }
 class Dog : Animal { }

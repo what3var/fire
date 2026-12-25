@@ -1,7 +1,7 @@
-/* native/forge/gen/cppgenerator6.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 6: StepCore - the local functions of the arithmetic, the
- * comparisons and the conditional jumps (Binary, Compare, TypedWord, TypedArith, TypedCondition, ...: the end of the C# method), and the instructions
- * of the arithmetic, the units, the conversions, the comparisons, the jumps and the scopes. Every value a C# interpolation reads is read in its order
- * (a slot that is read first is made a Value first; a string or unit is registered first). */
+/* native/forge/gen/cppgenerator6.c - the generator, part 6: StepCore - the helpers of the arithmetic, the
+ * comparisons and the conditional jumps (Binary, Compare, TypedWord, TypedArith, TypedCondition, ...), and the instructions
+ * of the arithmetic, the units, the conversions, the comparisons, the jumps and the scopes. The order in which the values of a line are read matters
+ * (a slot that is read first is made a Value first; a string or unit is registered first): it decides the text of the C. */
 static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count);   /* (cppgenerator8.c) */
 
 /* ---- the local functions at the end of StepCore ---- */

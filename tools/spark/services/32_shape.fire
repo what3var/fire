@@ -1,4 +1,4 @@
-// What the other files of a program can see of a file (the C# spark's DeclarationShape).
+// What the other files of a program can see of a file.
 namespace Spark.Services {
     /// <summary>What the other files of a program can see of a file: its tokens without the bodies of its functions (a block in braces right after
     /// the `)` of a parameter list - a method, a constructor, an operator, also the block of an `if`/`for` of top-level code, whose names are local

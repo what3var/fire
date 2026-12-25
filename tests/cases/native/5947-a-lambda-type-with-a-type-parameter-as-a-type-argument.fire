@@ -1,0 +1,79 @@
+namespace Geo { class Box<A, B> { } class Animal { } class Dog : Geo.Animal { } }
+class Box<A> { }
+enum Color { Red, Green }
+interface IPet { }
+class Cat : IPet { }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+class G<T> {
+	public List<undefined lambda<T>> A() { return new List<undefined lambda<T>>() }
+	public List<T lambda<bool>> R() { return new List<T lambda<bool>>() }
+	public List<T lambda<int, T[]>> Arr() { return new List<T lambda<int, T[]>>() }
+	public List<undefined lambda<List<T>>> L() { return new List<undefined lambda<List<T>>>() }
+	public List<undefined lambda<ref T>> F() { return new List<undefined lambda<ref T>>() }
+	public List<undefined lambda<undefined lambda<T>>> N() { return new List<undefined lambda<undefined lambda<T>>>() }
+	public Dictionary<string, List<undefined lambda<T>>> D() { return new Dictionary<string, List<undefined lambda<T>>>() }
+	public any In() { any lambda<> f = () => new List<undefined lambda<T>>(); return f() }
+}
+class M {
+	public static string Dog(List<undefined lambda<Geo.Dog>> l) { return "dog" }
+	public static string RDog(List<Geo.Dog lambda<bool>> l) { return "rdog" }
+	public static string Int(List<undefined lambda<int>> l) { return "int" }
+	public static string RInt(List<int lambda<bool>> l) { return "rint" }
+	public static string Str(List<undefined lambda<string>> l) { return "string" }
+	public static string RStr(List<string lambda<bool>> l) { return "rstring" }
+	public static string Col(List<undefined lambda<Color>> l) { return "color" }
+	public static string RCol(List<Color lambda<bool>> l) { return "rcolor" }
+	public static string Pet(List<undefined lambda<IPet>> l) { return "pet" }
+	public static string RPet(List<IPet lambda<bool>> l) { return "rpet" }
+	public static string Arr(List<int lambda<int, int[]>> l) { return "arr" }
+	public static string ArrD(List<Geo.Dog lambda<int, Geo.Dog[]>> l) { return "arrd" }
+	public static string Li(List<undefined lambda<List<int>>> l) { return "li" }
+	public static string Rf(List<undefined lambda<ref int>> l) { return "ref" }
+	public static string Rd(List<undefined lambda<ref Geo.Dog>> l) { return "refdog" }
+	public static string Nest(List<undefined lambda<undefined lambda<int>>> l) { return "nest" }
+	public static string Di(Dictionary<string, List<undefined lambda<int>>> l) { return "di" }
+	public static string Bx(List<undefined lambda<Geo.Box<int, string>>> l) { return "box" }
+	public static string B1(List<undefined lambda<Box<int>>> l) { return "box1" }
+	public static string By(List<undefined lambda<List<int[8]>>> l) { return "bytes" }
+	public static string LL(List<undefined lambda<int lambda<string>>> l) { return "ll" }
+	public static string IA(List<undefined lambda<int[]>> l) { return "ia" }
+	public static List<undefined lambda<U>> Me<U>(U x) { return new List<undefined lambda<U>>() }
+}
+any a = new G<Geo.Dog>().A()
+P.Try("dog", () => M.Dog(a))
+P.Try("dog as int", () => M.Int(a))
+P.Try("rdog", () => { any x = new G<Geo.Dog>().R(); return M.RDog(x) })
+P.Try("int", () => { any x = new G<int>().A(); return M.Int(x) })
+P.Try("defined int", () => { any x = new G<defined int>().A(); return M.Int(x) })
+P.Try("int as string", () => { any x = new G<int>().A(); return M.Str(x) })
+P.Try("rint", () => { any x = new G<int>().R(); return M.RInt(x) })
+P.Try("string", () => { any x = new G<string>().A(); return M.Str(x) })
+P.Try("rstring", () => { any x = new G<string>().R(); return M.RStr(x) })
+P.Try("color", () => { any x = new G<Color>().A(); return M.Col(x) })
+P.Try("rcolor", () => { any x = new G<Color>().R(); return M.RCol(x) })
+P.Try("pet", () => { any x = new G<IPet>().A(); return M.Pet(x) })
+P.Try("rpet", () => { any x = new G<IPet>().R(); return M.RPet(x) })
+P.Try("arr", () => { any x = new G<int>().Arr(); return M.Arr(x) })
+P.Try("arrd", () => { any x = new G<Geo.Dog>().Arr(); return M.ArrD(x) })
+P.Try("arr cross", () => { any x = new G<Geo.Dog>().Arr(); return M.Arr(x) })
+P.Try("li", () => { any x = new G<int>().L(); return M.Li(x) })
+P.Try("ref", () => { any x = new G<int>().F(); return M.Rf(x) })
+P.Try("refdog", () => { any x = new G<Geo.Dog>().F(); return M.Rd(x) })
+P.Try("ref no", () => { any x = new G<int>().A(); return M.Rf(x) })
+P.Try("nest", () => { any x = new G<int>().N(); return M.Nest(x) })
+P.Try("dict", () => { any x = new G<int>().D(); return M.Di(x) })
+P.Try("dict no", () => { any x = new G<string>().D(); return M.Di(x) })
+P.Try("in", () => { any x = new G<int>().In(); return M.Int(x) })
+P.Try("box", () => { any x = new G<Geo.Box<int, string>>().A(); return M.Bx(x) })
+P.Try("box1", () => { any x = new G<Box<int>>().A(); return M.B1(x) })
+P.Try("box no", () => { any x = new G<Box<string>>().A(); return M.B1(x) })
+P.Try("bytes", () => { any x = new G<int[8]>().L(); return M.By(x) })
+P.Try("ll", () => { any x = new G<int lambda<string>>().A(); return M.LL(x) })
+P.Try("ia", () => { any x = new G<int[]>().A(); return M.IA(x) })
+P.Try("ia defined", () => { any x = new G<defined int[]>().A(); return M.IA(x) })
+P.Try("method", () => { any x = M.Me(3); return M.Int(x) })
+P.Try("method no", () => { any x = M.Me("s"); return M.Int(x) })
+P.Try("any", () => { any x = new G<any>().A(); return M.Int(x) })
+P.Try("add", () => { any x = new G<int>().A(); x.Add((int i) => { }); x.Add((string s) => { }); return "added" })
+P.Try("add dog", () => { any x = new G<Geo.Dog>().A(); x.Add((Geo.Animal i) => { }); x.Add((Cat s) => { }); return "added" })
+//# name: A lambda type with a type parameter as a type argument is the type of what T stands for

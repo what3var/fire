@@ -18,5 +18,5 @@ var a = new Animal("Rex")
 a.age = 5
 print(a.Describe())
 print(a.age)
-//# note: what the test program said to expect (for a reader, it was not checked): Rex / 5
+//# note: what to expect, for a reader (not checked): Rex / 5
 //# name: Bytecode-Test: Extension-Klassen (class extends)

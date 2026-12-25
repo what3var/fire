@@ -14,5 +14,5 @@ print(p.y)
 with p {
     print(.x + .y)
 }
-//# note: what the test program said to expect (for a reader, it was not checked): 10 / 20 / 30
+//# note: what to expect, for a reader (not checked): 10 / 20 / 30
 //# name: Bytecode-Test: with-Statement (BASIC-artig)

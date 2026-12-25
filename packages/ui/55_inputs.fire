@@ -280,7 +280,7 @@ namespace UI {
         }
 
         // Updates and shows (or closes) the list.
-        undefined Suggest() {
+        public undefined Suggest() {
             var root = this.Host
             if (root == undefined) { return }
             if (this.Text == "") {
@@ -767,14 +767,14 @@ namespace UI {
 
         public override string StyleKey() { return "ToolBar" }
 
-        UI.Button AddButton(string text, undefined lambda onClick = undefined) {
+        public UI.Button AddButton(string text, undefined lambda onClick = undefined) {
             var button = new Button(text, 0, 0, -1, -1)
             button.OnClick = take onClick
             this.Add(button)
             return button
         }
 
-        UI.Separator AddSeparator() {
+        public UI.Separator AddSeparator() {
             var s = new Separator()
             this.Add(s)
             return s

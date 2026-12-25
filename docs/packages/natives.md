@@ -441,17 +441,11 @@ A **packed standalone program** (`forge build`, the VM inside) carries the libra
 libraries of the built-in bridges (graphics and windows, serial ports). A program is packed for the machine that packs it: pack on the system you want to run it on, or build natively
 (`--engine native`), which needs no libraries at all.
 
-### Tracing calls (measuring a native outside the VM)
+### Measuring a native outside the VM
 
-To measure or profile the C++ of a package without the virtual machine around it, the calls a program makes can be recorded and played back:
-
-* `FIRE_PKG_TRACE=<file>` writes a line per call of a package native - its name and its arguments (numbers exactly, text, arrays; of a byte buffer only the length) -
-  and `FIRE_PKG_TRACE_PREFIX=__Cir` limits it to the natives whose names start with that.
-* `FIRE_PKGBUILD_KEEP=1` keeps the folder in which a package library is built (the generated `wrapper.cpp`, the runtime, the ABI headers), so the library can be
-  built again by hand - with other flags, with `-g` for a profiler.
-
-A small program that loads the library (`fire_pkg_call`) and calls the recorded functions again is then enough to time them or run them under valgrind; the
-kernel of the circuits package was measured this way.
+`FIRE_PKGBUILD_KEEP=1` keeps the folder in which a package library is built (the generated wrapper, the runtime, the ABI headers), so the library can be built
+again by hand - with other flags, with `-g` for a profiler. A small program that loads the library (`fire_pkg_call`) and calls its functions is then enough to
+time them or run them under valgrind.
 
 ## 5. The C++ toolchain (for users)
 
@@ -460,7 +454,7 @@ A native build and the natives of packages need a C++ compiler on the machine. f
 the `Toolchain\` of older versions), well-known places (w64devkit, MSYS2, MinGW, LLVM) and the PATH (`g++`, `clang++`, `cl`).
 
 The same file keeps the compiler chosen for **building** and the one for **publishing** (`"build"`, `"publish"`: `tcc`, `gcc`, `clang`, `msvc` or `auto`; spark:
-*Tools > Options > Compilers* and the setup wizard). A native build of a program that names no toolchain itself (project, target, `fire.native.json`, `--toolchain`) uses
+*Tools > Toolchain Settings* and the setup wizard). A native build of a program that names no toolchain itself (project, target, `fire.native.json`, `--toolchain`) uses
 them: `forge build`/`forge test` and spark's Build, Run and Debug the Build one, `forge publish` and spark's Publish the Publish one. `auto` is TinyCC for Build and GCC
 for Publish when they are there, else the first one found (Build: tcc, gcc, clang, msvc; Publish: gcc, clang/msvc, tcc). A file of an older fire without the two fields:
 its toolchain is the choice for both. When the Build compiler is TinyCC by that choice and the program has natives in C++, the build takes the next compiler that

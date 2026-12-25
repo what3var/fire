@@ -1,6 +1,6 @@
 // The mesh models of the CAD editor (.fmesh, docs/graphics/models.md): the text, extruding and mirroring (closed bodies whose faces look
 // outwards), the changes of corners, edges and faces, the bodies, the ray that picks a face, the model file forge makes of a model, and forge's
-// converter of glTF on broken files. Ported from the C# test program (fire.Testing/MeshModelTests.cs, commit 82101ed8): every check keeps its
+// converter of glTF on broken files. Every check has a
 // German title as the message. The model is SparkMesh.MeshModel (tools/spark/ext/mesh/model.fire); the model file is forge's (serve's
 // generate, as the preview and the export get it), the glTF checks run `forge model`.
 #import "testing"
@@ -192,7 +192,7 @@ class F4MeshModelTests {
         defined int c1 = sf.Faces[0].V[1]
         defined int c2 = sf.Faces[0].V[2]
         defined int nf = sf.SplitFace(0, c0, c2)
-        // (after the cut the face still holds c0 and c2 - neighbours now: no second cut between them; the C# check asked for the old neighbours c0, c1)
+        // (after the cut the face still holds c0 and c2 - neighbours now: no second cut between them)
         Testing.Assert.IsTrue(nf == 6 && sf.Faces[0].V.Count == 3 && sf.Faces[nf].V.Count == 3 && F4MeshModelTests.Closed(sf) && sf.SplitFace(0, c0, c1) == -1 && sf.SplitFace(0, c0, c2) == -1, "Flaeche teilen: zwei Dreiecke")
         var hole = SparkMesh.MeshModel.CreateDefault()
         defined int gone = F4MeshModelTests.Facing(hole, 1, 1.0)
@@ -239,7 +239,7 @@ class F4MeshModelTests {
         var text = F4MeshModelTests.House()
         var house = SparkMesh.MeshModel.Parse(text)
         Testing.Assert.IsTrue(house.ToJson() == text && house.Parts.Count == 2 && house.Animations.Count == 1, "Haus: Text hin und zurueck (Teile, Animation)")
-        // (the house is the sample of the repository, as the C# editor wrote it)
+        // (the house is the sample of the repository)
         Testing.Assert.AreEqual(IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")), text, "Haus: Text hin und zurueck (Teile, Animation)")
         Testing.Assert.IsTrue(F4MeshModelTests.Closed(house) && F4MeshModelTests.Outward(house, F4MeshModelTests.P(0.0, 0.6, 0.0)), "Haus: geschlossen, Normalen nach aussen")
         var dir = F4Blocks.Folder("mesh-model-file")
@@ -254,7 +254,7 @@ class F4MeshModelTests {
         defined float minY = F4BlocksModelTests.F32(f3d, 16)
         defined float maxY = F4BlocksModelTests.F32(f3d, 28)
         Testing.Assert.IsTrue(Math.Abs(minX + 1.0) < 0.000001 && Math.Abs(minY) < 0.000001 && Math.Abs(maxY - 1.8) < 0.000001, "Modelldatei: die Box ist das Haus (x -1 .. 1, y 0 .. 1.8): " + minX + " " + minY + " " + maxY)
-        // (ModelConverter.IsModelSource/ConvertMesh of the C# forge: forge's generator takes .fmesh - the same bytes for the text read and written again)
+        // (forge's generator takes .fmesh - the same bytes for the text read and written again)
         Testing.Assert.IsTrue(F4Blocks.Same(f3d, F4Blocks.Generated(w, path, SparkMesh.MeshModel.Parse(text).ToJson())), "forge: ConvertFile nimmt .fmesh")
     }
 

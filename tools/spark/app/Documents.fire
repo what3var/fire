@@ -148,7 +148,7 @@ namespace SparkApp {
             return d
         }
 
-        // Bytes, not text: by the name (pictures, programs, packages, libraries), or a zero byte in the first 8 KB (as the C# spark).
+        // Bytes, not text: by the name (pictures, programs, packages, libraries), or a zero byte in the first 8 KB.
         static bool IsBinary(string path) {
             var ext = IO.Path.GetExtension(path).ToLower()
             foreach (b in [".png", ".bmp", ".gif", ".jpg", ".jpeg", ".ico", ".fbc", ".f3d", ".fpk", ".zip", ".bin", ".dat", ".so", ".dll", ".dylib", ".exe", ".o",

@@ -1,6 +1,5 @@
-/* native/forge/ast.h - the syntax tree: src/fire/Ast/Expr.cs, Stmt.cs, TypeRef.cs (commit f18c976c), as tagged structs from the arena.
- * Every record of the C# tree is a struct here with the same fields in the same order (the dump prints them in that order); a node kind
- * is the C# type. C#'s null: NULL for pointers and lists, FC_NULL_INT for an int?. */
+/* native/forge/ast.h - the syntax tree: expressions, statements and types as tagged structs from the arena. The dump (ast.c) prints the fields of a
+ * struct in their order here. An absent value: NULL for pointers and lists, FC_NULL_INT for an int that need not be there. */
 #ifndef FORGE_AST_H
 #define FORGE_AST_H
 
@@ -10,7 +9,7 @@ typedef struct FcExpr FcExpr;
 typedef struct FcStmt FcStmt;
 typedef struct FcBlockStmt FcBlockStmt;
 
-/* ---- enums of the tree (names printed as the C# enums) ---- */
+/* ---- enums of the tree (the dump prints the names without their prefix) ---- */
 typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
@@ -100,7 +99,7 @@ typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
 typedef struct { FcExpr h; FcExpr* callee; FcList* args; FcList* typeArgs; FcList* argNames; bool awaited; bool dedicated; } FcCallExpr;
 typedef struct { FcExpr h; FcExpr* target; const char* name; } FcMemberExpr;
 typedef struct { FcExpr h; FcExpr* target; FcExpr* index; } FcIndexExpr;
-typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; } FcAssignExpr;   /* parenthesized: Parser.ParenthesizedAssignments; pattern: the binding of a pattern (`x is of T y`) */
+typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; } FcAssignExpr;   /* parenthesized: an assignment in parentheses (`if ((a = b))`); pattern: the binding of a pattern (`x is of T y`) */
 typedef struct FcWithSet { int line; const char* name; FcExpr* value; } FcWithSet;
 typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null */
 typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; } FcIncDecExpr;
@@ -130,7 +129,7 @@ typedef struct { FcStmt h; bool strict; } FcTypeCheckDirective;
 typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirective;
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
-typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; bool isGenerated; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded); isGenerated: a variable the parser made (`__switchN__`, `__withN__`) - no diagnostics about its type */
+typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; bool isGenerated; } FcVarDeclStmt;   /* switchValues: the variable holds the subject of a `switch` - the values of its cases; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded); isGenerated: a variable the parser made (`__switchN__`, `__withN__`) - no diagnostics about its type */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; FcStmt* undefinedBranch; } FcIfStmt;   /* undefinedBranch: `if (c) {} undefined {}` - runs when c is undefined (without one: otherwise) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;

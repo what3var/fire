@@ -1,5 +1,5 @@
 /* fire native bridge "time" (C): the natives behind `#import "time"` (SPEC 8.15) - `Sleep` and what DateTime and TimeSpan are written with
- * (src/fire/Standard/TimePrelude.cs).
+ * (packages/time/time.fire).
  *
  * This file is the one implementation of the time functions, in C99 ("language": "c"): the native build puts it into the generated program, and the virtual
  * machine runs it in a shared library built from it (native/abi/fire_pkg_abi.h). It uses the runtime and, from the platform layer,

@@ -4,8 +4,8 @@
 #import "i18n"
 
 namespace SparkApp {
-    // The model and the assistant in the first start (docs/ai/assistant.md; the C# spark's ModelDownload, SetupSteps.Model and AssistantNative at the
-    // start): the catalog of ai.models on the page of the assistant (ModelChoice: each model with its size, license and what it needs, the one for this
+    // The model and the assistant in the first start (docs/ai/assistant.md; the program itself: Assistant.fire) at the
+    // start: the catalog of ai.models on the page of the assistant (ModelChoice: each model with its size, license and what it needs, the one for this
     // machine chosen, what does not fit not to be chosen), and the two steps of the preparation after Finish - the download of the chosen model (a
     // program of its own, Assets/model-download.txt with `forge run`: the window never waits for the network; it goes on from its .part, is checked by
     // its SHA-256 and lands where the assistant looks: ai.models' folder, FIRE_MODELS) and the native build of the assistant (what AssistantService
@@ -120,7 +120,7 @@ namespace SparkApp {
         }
     }
 
-    // The catalog on the page of the assistant (as the C# spark's wizard): a row per model - its name, size and license, below it what it is for and
+    // The catalog on the page of the assistant: a row per model - its name, size and license, below it what it is for and
     // what it needs, "recommended" for the one for this machine, "stronger" for LFM3 when the machine is good enough, "already there", what a download
     // that stopped left; a model this machine does not have the memory for cannot be chosen -, and "No model now" (the assistant asks when it is
     // poked). Chosen at first: the model assistant.json names when it fits, else one that is there, else the one for this machine.

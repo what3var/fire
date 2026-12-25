@@ -139,7 +139,7 @@ one of them (a program can use them without markup as well). `GreeterBase` has
 | `ShowMessage(text, caption, buttons, icon)` | a window: a message box over it (`UIRoot.ShowMessage`; with `dialogs` imported its message box with a symbol, centred over the window - [dialogs](dialogs.md#messages-from-anywhere-showmessage)); the answer as `UI.MessageResult` |
 | `Open(other)` | a window: another window of the markup (an object of another generated class) or a `UI.Root` is attached to this one: this window's `Run`/`Tick` works it off as well, its own `OnTick()` is called in each cycle, until it is closed. Keep the other window alive as long as it is open (the call moves it under this window) |
 | `Attach(container)` | a view: adds the panel to a container (the `UIRoot` of a window itself, a `Panel` or a `Stack`) |
-| `DataContext`, `SetDataContext(obj)` | only with bindings, see below |
+| `DataContext`, `SetDataContext(context)` | only with bindings, see below |
 
 The names of the generated members start with `fx`, plus `Framebuffer Window UIRoot View DataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
 
@@ -529,7 +529,7 @@ The translator also **warns** in both modes (`E8053`, a warning: the build goes 
 Where the warnings are shown: [binding sources](#binding-sources-the-data-context-elementname-relativesource) (output of `forge ui` and of a project build, Error List, squiggle in the editor).
 
 How it is built: the generated code of an element reads and watches a path step by step; in lax mode it asks `Reflect.Has` before it registers the probe of a step and reads with `UI.M.Step` (`undefined` for a missing member), in strict mode it uses the probe and the member access directly (the probe says `'App.Item' has no member 'Titel' - no probe can be registered there.`, a `MissingMemberException`). Rows are `UI.Binding`s: `Element.Bind(..., strict)` / `Binding.Strict` make `UI.M.PathHas(item, path, strict)` throw `MissingMemberException` instead of answering `false`; the generator passes `true` in strict documents. The cost in lax mode is one `Reflect.Has` per step when a binding is connected and when it is read; strict mode adds nothing.
-Behaviour that changed (13.12.2026): before, a typo in the path of an element of the markup was a `MissingMemberException` in **both** modes when the context was set (rows were silent); now the lax mode is silent there too. A project that relied on that exception sets `Binding="strict"`.
+A project that wants the exception for a typo in a path sets `Binding="strict"`.
 
 ### A declared data type
 

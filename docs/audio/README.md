@@ -46,7 +46,7 @@ print(Audio.Sim.Played())                          // 8820 - 0.2 s x 22050 frame
 var tone = Audio.Sound.Tone(880, 50, Audio.Wave.Triangle, 80, 8000)
 var wav = tone.ToWav()                             // the bytes of a WAV file
 var back = Audio.Sound.FromWav(wav)
-print(back.rate + " Hz, " + back.channels + " channel(s)")   // 8000 Hz, 1 channel(s)
+print(back.Rate + " Hz, " + back.Channels + " channel(s)")   // 8000 Hz, 1 channel(s)
 ```
 
 ## The device
@@ -88,7 +88,7 @@ Samples are **16 bit signed, little endian, interleaved** (a *frame* is one samp
 * `Tone(frequency, milliseconds, wave = Audio.Wave.Sine, volume = 100)` generates and queues a tone (the frequency may be a float); the waves are `Sine`, `Square`, `Triangle`, `Saw` and `Noise`. The generation is native (a
   fast loop in C, the same in the VM and in a native build). `Beep(frequency = 440, milliseconds = 200, volume = 100)` is a tone that is played to its end.
 
-`Audio.Sound` is PCM in memory: `new Audio.Sound(rate, channels, buffer, offset = 0, length = -1)`; `sound.ToWav()` gives the bytes of a WAV file (PCM, 16 bit) and `Audio.Sound.FromWav(bytes)` reads PCM WAV files (8 or 16 bit, mono or stereo, any rate; other formats are
+`Audio.Sound` is PCM in memory: `new Audio.Sound(rate, channels, data, offset = 0, length = -1)`; `sound.ToWav()` gives the bytes of a WAV file (PCM, 16 bit) and `Audio.Sound.FromWav(bytes)` reads PCM WAV files (8 or 16 bit, mono or stereo, any rate; other formats are
 `Audio.UnsupportedException`); `Audio.Sound.Tone(frequency, milliseconds, wave, volume, rate = 22050)` generates one. `sound.Open(device)` opens an output with the rate and channels of the sound, and `output.Play(sound)` queues it
 (a sound whose rate or channels differ from the output's is an error - open the output with `sound.Open()`).
 
@@ -125,7 +125,7 @@ Windows: 16 blocks of 20 ms handed to `waveInAddBuffer`, read when the driver ha
 
 Every platform has the device `"sim"`: it records what is played. `Audio.Sim.Data()` is the bytes (a buffer; at most 16 MB are kept), `Played()` their number, `Rate()` and `Channels()` those of the output opened last. `Hold()`
 makes it slow: it takes only 4096 bytes and keeps them (`Waiting()`), as a device does that plays in real time - `Hold(false)` plays them. `Reset()` forgets everything. A program written against `"sim"` runs on the board
-with the real device name; the test suite uses it (VM and native build must agree). It also records: `Audio.Sim.Feed(bytes, offset, count)` (or `FeedSound(sound)`) gives
+with the real device name; the test suite uses it (VM and native build must agree). It also records: `Audio.Sim.Feed(data, offset, count)` (or `FeedSound(sound)`) gives
 it sound, which an `Audio.Input("sim", ...)` then reads (in the channels of that input); `InputWaiting()` is what is left, `Recorded()` what was handed over.
 
 ## How the platform layers work

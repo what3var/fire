@@ -260,7 +260,7 @@ namespace Http {
         }
 
         // RFC 3986 5.2.4: "/a/b/../c/./d" is "/a/c/d"; ".." above the root stays at the root.
-        static string RemoveDotSegments(string path) {
+        public static string RemoveDotSegments(string path) {
             string input = path
             string output = ""
             while (input.Length > 0) {
@@ -827,7 +827,7 @@ namespace Http {
         bool done
         defined int limit
         // The bytes read so far.
-        defined int Received
+        public defined int Received
 
         construct(Net.IConnection connection, Http.Reader reader, Http.Headers headers, bool hasBody, defined int limit, Http.Headers trailers) {
             this.connection = take connection
@@ -909,7 +909,7 @@ namespace Http {
 
         // The proxy of a URL (docs/networking/http.md "Proxies"): HTTPS_PROXY for https, HTTP_PROXY for http (or the lower case names), not for the hosts of
         // NO_PROXY (a name, a ".suffix" or "suffix", "*" for all; localhost and 127.0.0.1 never go through one). undefined: connect directly.
-        static any ProxyFor(Url url) {
+        public static any ProxyFor(Url url) {
             string host = url.Host.ToLower()
             if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]") { return undefined }
             any value = undefined
@@ -1186,7 +1186,7 @@ namespace Http {
         // Why it failed ("" while it did not).
         public string Error = ""
         // The URL the file came from at last (after the redirects).
-        string FinalUrl = ""
+        public string FinalUrl = ""
         // Continue a .part that is there (true); false: start from the beginning.
         public bool Resume = true
         // > 0: the file comes in pieces of this many bytes, a request (Range: bytes=a-b) for each; 0: in one request.
@@ -1655,7 +1655,7 @@ namespace Http {
         }
 
         // Answers one request on a connection (a Net.TcpClient, a Tls.Stream) and closes it.
-        undefined Handle(Net.IConnection connection) {
+        public undefined Handle(Net.IConnection connection) {
             try {
                 connection.ReadTimeout = this.readTimeout
                 connection.WriteTimeout = this.readTimeout
@@ -2233,7 +2233,7 @@ namespace Http {
         }
 
         // The file of a request path, undefined when it is not one that may be served (or not there).
-        string Resolve(string path) {
+        public string Resolve(string path) {
             var p = path
             if (p + "/" == this.prefix) { p = this.prefix }
             if (!p.StartsWith(this.prefix)) { return undefined }
@@ -2290,7 +2290,7 @@ namespace Http {
         }
 
         // The answer for a file: 200 (or 206 for a range, 304 when the client has it, 416 for a range outside the file).
-        static Http.Response Serve(string file, Http.Request request, defined int maxAge = -1) {
+        public static Http.Response Serve(string file, Http.Request request, defined int maxAge = -1) {
             int size = IO.File.Size(file)
             DateTime modified = IO.File.GetLastWriteTimeUtc(file)
             var tag = "\"" + size + "-" + modified.Ticks + "\""
@@ -2711,7 +2711,7 @@ namespace Http {
         }
 
         // The number of living sessions.
-        defined int Count() {
+        public defined int Count() {
             var h = this.home
             int n = await h.Count()
             return n

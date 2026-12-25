@@ -1,7 +1,7 @@
-/* native/forge/resolver.c - port of src/fire.Compiler/Resolver.cs and Resolver.StaticInits.cs (commit c7f13d97), with ResolvedRef
- * (src/fire/Resolving/ResolvedRef.cs) and AstNames (the end of Resolver.cs). Method by method in the order of the C# files. A ResolverException is
- * FC_ERR_RESOLVE on the context (message, line, source); the combined one that Resolve throws carries all errors in err.list. The walk of AstNames
- * (reflection over the properties of the records) is fcAstChildren: the fields of every node in the order of its record. */
+/* native/forge/resolver.c - the resolver: what every name of the program refers to (locals, captures, globals, members, classes), the checks of names and
+ * declarations, and the order of the static initialisers. An error is
+ * FC_ERR_RESOLVE on the context (message, line, source); the combined one that the resolver throws carries all errors in err.list. fcAstChildren
+ * gives the children of a node: the fields of every struct of the tree in their order. */
 
 /* ---- ResolvedRef ---- */
 typedef enum FcRefKind { RR_Local, RR_Global, RR_LambdaCaptures, RR_Native, RR_Extern, RR_TryableNative, RR_TryTake, RR_EnumMember, RR_StaticMember, RR_ImplicitThisMember } FcRefKind;
@@ -24,7 +24,7 @@ typedef struct FcResolvedRef {
 
 static FcResolvedRef* fcRef(FcCtx* c, FcRefKind kind) { FcResolvedRef* r = (FcResolvedRef*)fcAlloc(c, sizeof *r); r->kind = kind; return r; }
 
-/* TypeTag (src/fire/Bytecode/OpCode.cs) */
+/* the types an operation is made for */
 enum { TAG_Bool, TAG_Int, TAG_Float, TAG_Char, TAG_String, TAG_Word };
 /* FixedCoercion (filled by the type checker) */
 typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const struct FcU* unitv; } FcFixedCoercion;   /* type: a TypeTag, -1 null; unitv: the unit (NULL: none) */
@@ -56,7 +56,7 @@ typedef struct FcResolveResult {
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */
-    FcDict* contextParamTypes;     /* LambdaParam* -> FcTypeRef*: an untyped parameter of a lambda, typed by its target (TypeChecker.InferLambda) */
+    FcDict* contextParamTypes;     /* LambdaParam* -> FcTypeRef*: an untyped parameter of a lambda, typed by its target (InferLambda) */
     FcDict* derivedReturns;        /* BlockStmt* */
     FcDict* derivedDefinedFields;  /* FieldDecl* */
     FcDict* classes;               /* name -> ClassDecl* */
@@ -82,7 +82,7 @@ typedef struct FcResolveResult {
                                     * carry (a number, a string, an enum, a class) - the compiler types the receiver with it like a parameter `T this[]`, so
                                     * that an array not typed yet (`var a = [1, 2]`) binds the `T` the type checker bound (SPEC 5.5.1) */
     FcDict* provenLambdas;         /* Expr* (set): the initializer of a lambda declaration (a variable, a field) proven to fit it - no run-time check */
-    FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
+    FcDict* bitsOf;                /* the width of integers the type checker found: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
     FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */
     FcList* linkProblems;          /* FcLinkProblem*: what the sources of one module use of a class of another module that the class does not have (the type checker, typechecker1.c LinkMiss) */
@@ -582,7 +582,7 @@ typedef struct FcResolver {
     bool inBoundLambda;
     bool inUnboundLambda;        /* in the body of a lambda without 'on' (SPEC 4.2: it has no 'this') */
     FcExpr* reboundLambda;       /* the lambda literal of `(x => ...) on obj`: it gets its 'this' from the 'on' */
-    /* Resolver.StaticInits.cs */
+    /* the order of the initializers of static fields */
     FcDict receiverClasses;      /* MemberExpr* -> fc8 */
     FcDict staticInitDeps;       /* "C\x01F" -> FcList* of "C\x01F" */
     FcDict codeUnits;            /* member -> FcCodeUnit* */
@@ -639,7 +639,7 @@ static void ResolveExprAllowTake(FcResolver* r, FcExpr* expr);
 static void ResolveLambda(FcResolver* r, FcLambdaExpr* lambda);
 static void OrderStaticInits(FcResolver* r);
 
-/* the predicates of the C# lambdas */
+/* predicates that are passed on */
 static bool kIsKnownClassName(void* self, const char* n) { return IsKnownClassName((FcResolver*)self, n); }
 static bool kClassOrInterfaceOrException(void* self, const char* n) {
     FcResolver* r = (FcResolver*)self;
@@ -686,7 +686,7 @@ static const char* ResolveTypeRef(FcResolver* r, const FcTypeRef* tr) {
     return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(R_, tr, tr->typeArgs->count, K(r, kIsKnownClassName)) : fcTrResolveBaseName(R_, tr, K(r, kIsKnownClassName));
 }
 
-/* Resolver.Run */
+/* the passes of the resolver */
 static void CollectClasses(FcResolver* r, FcList* statements);
 static void CollectExterns(FcResolver* r, FcList* statements);
 static void CollectEnums(FcResolver* r, FcList* statements);
@@ -2432,7 +2432,7 @@ static void CheckLoopLevels(FcResolver* r, const char* keyword, int levels, int 
     int k;
     if (levels > open) RERR(line, "'%s %d' needs %d enclosing loops, there %s", keyword, levels, levels, open == 1 ? "is 1" : fcFmt(R_, "are %d", open));
     for (s = r->loopFinallyDepths, k = 0; s && k < levels - 1; s = s->next, k++) if (s->value > 0) crossesFinally = true;
-    if (crossesFinally) RERR(line, "'%s' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)", keyword);
+    if (crossesFinally) RERR(line, "'%s' cannot be used to leave a 'finally' block", keyword);
 }
 static void ResolveFor(FcResolver* r, FcForStmt* fs) {
     PushScope(r);
@@ -3318,7 +3318,7 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
     r->current = saved;
 }
 
-/* ---- Resolver.StaticInits.cs ---- */
+/* ---- the order of the initializers of static fields ---- */
 static const char* fcPair(FcResolver* r, const char* cls, const char* field) { return fcFmt(R_, "%s\x01%s", cls, field); }
 static const char* fcPairClass(FcResolver* r, const char* key) { const char* sep = strchr(key, '\x01'); return fcStrN(R_, key, (size_t)(sep - key)); }
 static const char* fcPairField(const char* key) { return strchr(key, '\x01') + 1; }

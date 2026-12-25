@@ -1,5 +1,5 @@
-/* native/forge/lexer.c - port of src/fire.Compiler/Lexer.cs (commit f18c976c), the token of src/fire/Lexing/Token.cs (commit f18c976c).
- * The source is UTF-16 units (columns count them, as in C#); lexemes and literal texts are fc8 (forge.h). */
+/* native/forge/lexer.c - the lexer: source text -> tokens (lexer.h).
+ * The source is UTF-16 units (columns count them); lexemes and literal texts are fc8 (forge.h). */
 
 static const char* const fcTokenTypeNames[] = {
 #define FC_TT_NAME(name) #name,
@@ -90,7 +90,7 @@ static bool lxIsIdentifierStart(uint16_t c) { return fcIsLetter(c) || c == '_'; 
 static bool lxIsIdentifierPart(uint16_t c) { return fcIsLetterOrDigit(c) || c == '_'; }
 static bool lxIsUnitSuffixChar(uint16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == 0xB5 || c == 0x3BC; }
 
-/* `inline c [Type] Name(params) { C }` (see Lexer.NoteInlineC) */
+/* `inline c [Type] Name(params) { C }` (see lxNoteInlineC) */
 static void lxNoteInlineC(FcLexer* l, FcTokens* ts) {
     FcToken* t = &ts->items[ts->count - 1];
     FcToken* inl;

@@ -1,11 +1,10 @@
-/* native/forge/typechecker_next.c - phase 0 of docs/spec/TYPING.md ("measure first"): a diagnostic that reports, as warnings TN01..TN07, every place
- * the NEW typing rules of TYPING.md would reject but today's checker accepts. It is a pure report: it changes nothing that compiles or runs.
+/* native/forge/typechecker_next.c - the switch FIRE_TYPES_NEXT (docs/spec/TYPING.md section 8): a pure report of places that a planned rule of the type
+ * checker would reject and today's checker accepts, as warnings TN01..TN07. It changes nothing that compiles or runs.
  *
  * Off by default. FIRE_TYPES_NEXT=1 reports the places in the sources the checker reports for (the program's own); FIRE_TYPES_NEXT=all also those of the
- * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md: they are a measurement
- * that goes when phases 2 and 3 of the plan make these places errors. Since phase 2 (one relation, TypeFits in typechecker1.c) TN01, TN02, TN06 and
- * TN07 are errors or warnings of the checker itself (TC001-TC003, TC038; 'any' into a byte buffer the warning that wants a cast as for every typed
- * array): TnReport drops them, only TN03 and TN04 (phase 3) are reported; TN05 the parser refuses first (E3178).
+ * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md. Today every rule of the
+ * table is an error or a warning of the checker itself (TC001-TC003, TC038; TypeFits and NumberWhy in typechecker1.c) or deliberate (a compound
+ * assignment cuts), so TnReport drops all codes but TN05 - and those forms the parser refuses first (E3178). The walk stays for the next rule.
  *
  *   TN01  covariance of a type argument of a class or of an interface without declared variance (List<Dog> -> List<Animal>; TYPING 3.1)
  *   TN02  covariance of an array (Dog[] -> Animal[]; TYPING 3.4)
@@ -86,8 +85,8 @@ static int tnLastSource = -1, tnLastLine = -1;
 static const char* tnLastCode;
 static void TnReport(FcTC* t, const char* code, const char* message, int line) {
     if (TnMode() < 2 && t->source < t->reportFrom) return;
-    /* (phase 2 made TN01, TN02, TN06 and TN07 errors of the relation - TypeFits, CheckDynamicAssignable: what is left are the places of phase 3) */
-    /* (phase 3 made TN03 and TN04 errors too - NumberWhy, ValueFits inside a container - or deliberate: a compound assignment cuts) */
+    /* (TN01, TN02, TN06, TN07: errors of the relation - TypeFits, CheckDynamicAssignable; TN03, TN04: of NumberWhy, of ValueFits inside a container - or
+     * deliberate: a compound assignment cuts) */
     if (!streq0(code, "TN05")) return;
     /* (one finding per place: a lambda literal is seen as the lambda and again as the value of its target) */
     if (tnLastChecker == t && tnLastSource == t->source && tnLastLine == line && streq0(tnLastCode, code)) return;

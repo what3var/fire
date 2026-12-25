@@ -1,4 +1,4 @@
-/* fire VM in C: the debug check for references that outlive their object (Debug mode; VM.cs NoteStore/ReportDangling, src/fire/Runtime/DanglingWatch.cs).
+/* fire VM in C: the debug check for references that outlive their object (Debug mode).
  *
  * An object that belongs to a call (a local, an argument passed with `take`) dies when the call ends - also when a field or an array was given only a
  * reference to it (`this.last = local`). The next use of that field throws a DestroyedException, far away from the cause. In Debug mode every store of
@@ -7,17 +7,17 @@
  *   warning (line 5): an Item is destroyed at the end of the call it belonged to, but the array in the field 'slots' of a Shelf still points to it (...).
  *
  * Where an object belongs: up the chain of its owners (OwnList.holder) to a list without a holder - the own list of a scope (marked by scNew:
- * OwnList.depth, which the runtime does not use) or the temporaries of one (`home`). The global scope (parent NULL) counts as no scope, like the C# VM's
- * IsGlobal. A holder "dies with" the scope when it is destroyed already or belongs to that scope or one inside it (the parents of a scope's own list).
+ * OwnList.depth, which the runtime does not use) or the temporaries of one (`home`). The global scope (parent NULL) counts as no scope.
+ * A holder "dies with" the scope when it is destroyed already or belongs to that scope or one inside it (the parents of a scope's own list).
  * The runtime calls fire_vmDangling when an object is destroyed while something is noted (g_vmDangling; destroy/destroyList behind FIRE_VM). */
 
-#define VM_DG_REFS 8   /* (as many holders per object as the C# VM keeps) */
+#define VM_DG_REFS 8   /* (so many holders are kept per object) */
 typedef struct VmDgRef { Value holder; const char* field; } VmDgRef;
 typedef struct VmDgEntry { Obj* target; struct VmDgEntry* next; uint32_t n; VmDgRef refs[VM_DG_REFS]; } VmDgEntry;
 #define VM_DG_BUCKETS 1024u
 static VmDgEntry** g_vmDgTable;
 uint32_t g_vmDangling;   /* (the objects with noted holders - the runtime asks only while there are any) */
-/* the places a strand reported (each once: a loop would repeat it; per strand, as each thread has a VM of its own in C#) */
+/* the places a strand reported (each once: a loop would repeat it; per strand) */
 typedef struct VmDgSeen { char* key; struct VmDgSeen* next; } VmDgSeen;
 
 static uint32_t vmDgHash(const Obj* o) { uintptr_t p = (uintptr_t)o; return (uint32_t)((p >> 4) ^ (p >> 14)) & (VM_DG_BUCKETS - 1); }
@@ -34,7 +34,7 @@ static OwnList* vmDgScopeOf(const Owned* o) {
     OwnList* l = vmDgTop(o);
     return l && l->depth == VM_SCOPE_LIST ? l : NULL;
 }
-/* Does `holder` die no later than the scope (DanglingWatch.DiesWith)? */
+/* Does `holder` die no later than the scope? */
 static bool vmDgDiesWith(const Owned* holder, const OwnList* scope) {
     const Owned* n = holder;
     while (n) {
@@ -50,7 +50,7 @@ static bool vmDgDiesWith(const Owned* holder, const OwnList* scope) {
     return false;
 }
 
-/* `x` was stored in the field `field` of the object `holder`, or in the array `holder` (field NULL) - Debug mode (VM.NoteStore, DanglingWatch.Note). */
+/* `x` was stored in the field `field` of the object `holder`, or in the array `holder` (field NULL) - Debug mode. */
 static void vmDgNote(Vm* vm, Value x, Value holder, const char* field) {
     Obj* t;
     Owned* h;
@@ -104,7 +104,7 @@ static Obj* vmDgOwnerObject(const Owned* o) {
     Owned* h = o->owner ? o->owner->holder : NULL;
     return h && h->okind == O_Object ? (Obj*)h : NULL;
 }
-/* "the List in the field 'items' of a Shelf", else "a List" (DanglingWatch.Place) */
+/* "the List in the field 'items' of a Shelf", else "a List" */
 static void vmDgPlace(Vm* vm, Obj* obj, char* out, size_t cap) {
     Obj* parent = vmDgOwnerObject(&obj->h);
     const char* name = vmDgClassName(vm, obj);
@@ -112,7 +112,7 @@ static void vmDgPlace(Vm* vm, Obj* obj, char* out, size_t cap) {
     if (f) { const char* pn = vmDgClassName(vm, parent); snprintf(out, cap, "the %s in the field '%s' of %s %s", name, f, vmDgA(pn), pn); }
     else snprintf(out, cap, "%s %s", vmDgA(name), name);
 }
-/* Where the holder is (DanglingWatch.Describe/ArrayPlace). */
+/* Where the holder is. */
 static void vmDgWhere(Vm* vm, Value holder, const char* field, char* out, size_t cap) {
     if (holder.kind == K_Class) {
         const char* hn = vmDgClassName(vm, asObj(holder));
@@ -135,7 +135,7 @@ static void vmDgWhere(Vm* vm, Value holder, const char* field, char* out, size_t
         else snprintf(out, cap, "an array of %s %s", vmDgA(on), on);
     }
 }
-/* Does `holder` still point to `t` (DanglingWatch.StillHolds)? */
+/* Does `holder` still point to `t`? */
 static bool vmDgStillHolds(Vm* vm, Value holder, const char* field, const Obj* t) {
     if (!leafAlive(holder)) return false;
     if (holder.kind == K_Class) {
@@ -157,7 +157,7 @@ static bool vmDgStillHolds(Vm* vm, Value holder, const char* field, const Obj* t
     return false;
 }
 
-/* `o` is destroyed (the runtime, before it leaves `owner`): the holders that still point to it and live on are reported (DanglingWatch.Check). */
+/* `o` is destroyed (the runtime, before it leaves `owner`): the holders that still point to it and live on are reported. */
 void fire_vmDangling(Obj* o, OwnList* owner) {
     VmDgEntry** p;
     VmDgEntry* e;
@@ -182,12 +182,12 @@ void fire_vmDangling(Obj* o, OwnList* owner) {
             const char* name;
             if (!leafAlive(r->holder) || !(h = ownedOf(r->holder)) || vmDgDiesWith(h, scope) || !vmDgStillHolds(vm, r->holder, r->field, o)) continue;
             if (g_unwind.active && g_unwind.target && g_unwind.target->fn == vmCatchFn && ((VmHandlerRec*)g_unwind.target)->exitChunk) {
-                /* (the throw site's frames below a catch block that is left: where the catch block was left - the C# VM runs it without them) */
+                /* (the throw site's frames below a catch block that is left: where the catch block was left) */
                 VmHandlerRec* rec = (VmHandlerRec*)g_unwind.target;
                 vmTraceLocation(rec->exitChunk, (uint32_t)(rec->exitIp - rec->exitChunk->code), &src, &line);
             } else if (vm->nframes > 0) {
                 VmFrame* f = &vm->frames[vm->nframes - 1];
-                vmTraceLocation(f->chunk, (uint32_t)(f->ip - f->chunk->code), &src, &line);   /* (the next instruction's, as VM.CurrentLocation) */
+                vmTraceLocation(f->chunk, (uint32_t)(f->ip - f->chunk->code), &src, &line);   /* (the next instruction's) */
             }
             name = vmDgClassName(vm, o);
             snprintf(key, sizeof key, "%s|%s|%d:%d", name,

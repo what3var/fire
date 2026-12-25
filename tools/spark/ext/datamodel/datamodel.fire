@@ -8,8 +8,8 @@
 // spark.datamodel (ROADMAP_IDE F4): the designer of data models (.fdata, docs/data/designer.md) - the diagram of the entities, enums and types
 // with their relations, their properties in the Properties panel (a Spark.PropertySet), the problems a build would report and the preview (the fire
 // code forge makes, or the DDL of a database) from forge itself (serve's `generate`, `forge run` of a script), and the database through the command
-// line of forge as the C# designer did (`forge data import|diff`, a script that makes the tables). The file stays the JSON the designer writes
-// (SparkData.DataModel); the Text view shows and edits it. A port of the former src/fire.Editor/Editors/DataModelEditorControl.cs and fire.Tooling/DataModelTools.
+// line of forge (`forge data import|diff`, a script that makes the tables). The file stays the JSON the designer writes
+// (SparkData.DataModel); the Text view shows and edits it.
 namespace SparkData {
     class Extension : Spark.IExtension {
         construct() { }
@@ -398,7 +398,7 @@ namespace SparkData {
                 var text = root.Get("text")
                 if (root.Get("ok").AsBool() && text != undefined && text.IsString) { this.Code = text.AsString() }
             }
-            // (names that are words of SQL: notes after the problems, as in the C# designer)
+            // (names that are words of SQL: notes after the problems)
             this.Notes.Clear()
             var words = this.Model.SqlNames()
             for (var i = 0; i + 2 < words.Count; i = i + 3) {

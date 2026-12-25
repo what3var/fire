@@ -23,7 +23,7 @@ namespace Circuits {
             return p
         }
 
-        defined float:any Resistance {
+        public defined float:any Resistance {
             get { return this.r * 1Ohm }
             set {
                 this.r = Circuits.Units.Ohms(value)

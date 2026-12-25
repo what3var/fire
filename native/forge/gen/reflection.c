@@ -1,12 +1,12 @@
-/* native/forge/gen/reflection.c - src/fire.Native/CppGenerator.Reflection.cs (commit 808e9788): reflection (`#import "reflection"`, SPEC 8.13) and
+/* native/forge/gen/reflection.c - reflection (`#import "reflection"`, SPEC 8.13) and
  * `probe`/`silence` (SPEC 8.14) in the native backend - what a program can reach by name (UseReflection, UseReflectionLevel, RegisterReflectionTargets,
  * RegisterKeptTargets), the tables (ReflectionRows, ReflectionTableClasses), the functions behind the `__refl_*` natives (ReflectionCode), the setters
- * that look for probes (WrapProbeSetter) and the registration of probes (ProbeCode); from src/fire/Bytecode/RuntimeClass.cs ComputedSources. The parts
- * of a library module (LibraryReflectionRows, the rows of the classes of the libraries) come with the modules (CppGenerator.Modules.cs). */
+ * that look for probes (WrapProbeSetter) and the registration of probes (ProbeCode). The parts
+ * of a library module (LibraryReflectionRows, the rows of the classes of the libraries) come with the modules (gen/modules.c). */
 
 static bool fgIsReflectionHelperClass(const FcRtClass* rc) { return rc && fcIsReflectionHelper(rc->name); }
 
-/* ---- the levels (the fields at the top of the C# file) ---- */
+/* ---- the levels ---- */
 static void UseReflection(FgGen* g) {
     if (g->usesReflection) return;
     g->usesReflection = true;
@@ -46,7 +46,7 @@ static bool fgIsReflectionNative(const char* native) {
 static const char* fgPlainMemberName(const char* name) { return strlen(name) > 4 && (fcStartsWith(name, "get_") || fcStartsWith(name, "set_")) ? name + 4 : name; }
 static bool LiteralMember(FgGen* g, const char* name) { return fcDictHas(g->literalMembers, name) || fcDictHas(g->literalMembers, fgPlainMemberName(name)); }
 
-/* ---- RuntimeClass.ComputedSources ---- */
+/* ---- ComputedSources ---- */
 /* A computed property (a getter, no setter, no field of that name): the fields and settable properties of `this` its value depends on - what its
  * getter reads, followed through the getters and methods of the class it calls. NULL when `name` is no computed property. */
 static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) {
@@ -82,7 +82,7 @@ static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) 
 static bool KeptClass(FgGen* g, const FcRtClass* rc) { return rc->keep || fcDictHas(g->literalClasses, rc->name); }
 static void AddDispatcher(FgGen* g, const char* name, int argc) { if (!fgHasNameArgc(g, g->dispatchers, name, argc)) { fgAddNameArgc(g, g->dispatchers, name, argc); g->version++; } }
 static void AddFieldName(FgGen* g, const char* name) { if (fcSetAdd(g->fieldNames, name)) g->version++; }
-/* the call of a library method from code outside the library: it tells the library the class of the caller (g_reflCaller; the C# trims the space
+/* the call of a library method from code outside the library: it tells the library the class of the caller (g_reflCaller; without a space
  * at its end at every use) */
 static const char* ReflectionCallerAssign(FgGen* g, FgFunc* f) {
     return g->usesReflection && CheckAccess && !fgIsReflectionHelperClass(f->chunk->ownerClass) ? fcFmt(g->c, "g_reflCaller = %s;", CallerId(g, f)) : "";
@@ -152,7 +152,7 @@ static void KeepMethod(FgGen* g, const char* name, FcProto* m) {
     else KeepInstanceMethod(g, name, m);
 }
 
-/* What reflection can reach by name (see the levels at the top of the C# file). */
+/* What reflection can reach by name (see the levels at the top of this file). */
 static void RegisterReflectionTargets(FgGen* g) {
     int count, i, k;
     const FcRtClass* c;

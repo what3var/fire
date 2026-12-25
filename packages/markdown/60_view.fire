@@ -497,7 +497,7 @@ namespace Markdown {
         }
 
         // Scrolls to the block that holds the line of the source (from 0).
-        undefined ScrollToLine(defined int line) {
+        public undefined ScrollToLine(defined int line) {
             this.EnsureParsed()
             var st = this.St
             for (var i = 0; i < st.Boxes.Count; i = i + 1) {
@@ -533,10 +533,12 @@ namespace Markdown {
 
         // ---- selection ----
 
-        defined int SelectionStart { get { return UI.M.Min(this.St.Anchor, this.St.Caret) } }
-        defined int SelectionEnd { get { return UI.M.Max(this.St.Anchor, this.St.Caret) } }
+        [NoMarkup]
+        public defined int SelectionStart { get { return UI.M.Min(this.St.Anchor, this.St.Caret) } }
+        [NoMarkup]
+        public defined int SelectionEnd { get { return UI.M.Max(this.St.Anchor, this.St.Caret) } }
 
-        undefined Select(defined int from, defined int to) {
+        public undefined Select(defined int from, defined int to) {
             this.EnsureParsed()
             this.St.Anchor = UI.M.Clamp(from, 0, this.St.TextLength)
             this.St.Caret = UI.M.Clamp(to, 0, this.St.TextLength)

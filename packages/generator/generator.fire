@@ -76,7 +76,7 @@ namespace Forge {
         public undefined Error(int line, int column, string message) { this.Report("error", line, column, message) }
         public undefined Warning(int line, string message) { this.Report("warning", line, 0, message) }
         public undefined Warning(int line, int column, string message) { this.Report("warning", line, column, message) }
-        undefined Info(int line, string message) { this.Report("info", line, 0, message) }
+        public undefined Info(int line, string message) { this.Report("info", line, 0, message) }
 
         undefined Report(string severity, int line, int column, string message) {
             this.Diagnostics.Add(new GeneratorDiagnostic(severity, line, column, message))

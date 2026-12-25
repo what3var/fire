@@ -1,11 +1,10 @@
-# fire – Language Specification (v0.1)
+# fire – Language Specification
 
-Reference document for the interpreter. Extended as the implementation grows.
+The rules of the language as the compiler checks them and as the VM and a native build run them. For learning it, read [The language](../language/01-basics.md).
 
 Multithreading (`fire`/`taking`/`handover`/`with`/`sync`/`leave`/`terminate`/
 `catch threads`/`catch terminate`/actors) is deliberately NOT part of this
-document – see `THREADING_DESIGN.md` for it (fully implemented,
-architecture AND language syntax).
+document – see [THREADING_DESIGN](THREADING_DESIGN.md) for it.
 
 ## 0. Statement separation
 
@@ -37,13 +36,13 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
 
 - `bool`, `char`, `string` are value types (copied on assignment) and carry no unit.
 - `int`, `float`, `undefined` additionally carry a **unit** (see section 3). If it is missing, the default is `unitless`.
-- **Numbers widen implicitly and narrow only by a cast** (since December 2026, [TYPING](TYPING.md) 4.2): `byte`, `int[N]` and `char` go into
+- **Numbers widen implicitly and narrow only by a cast** ([TYPING](TYPING.md) 4.2): `byte`, `int[N]` and `char` go into
   `int`, `int` into `float`, a narrower width into a wider one; everything else - `int` into `byte`/`int[8]`/`char`, `float` into `int`, `word` ↔
   `int` - needs `x!T` (converts and throws the `ArgumentException` when the value does not fit) or `x$T` (cuts), unless the compiler proves the
   value fits (a literal in range, `n & 0xFF`); details in 3.1 and 8.2.
 - `class` references an object instance (reference type, subject to the ownership model, see section 2). As a declared type it also takes an array
   and a buffer - not a string, a number, a `char`, a `bool` or a lambda (a string into `class` is an error: [TYPING](TYPING.md) 2); `is of class` is
-  the same test: true for an object, an array and a buffer (since 21.12.2026; before only for an object).
+  the same test: true for an object, an array and a buffer.
 - A **parameter or field declared `int`, `float` or `bool`** holds a value of that kind or `undefined`, checked at run time on every assignment and call
   (also from dynamic code): a whole number for a `float` is converted to a float, another kind is an `ArgumentException`, and a number declared without a
   unit and without an initializer (or with a plain number as initializer) is converted into `unitless` (another dimension: `UnitMismatchException`); a
@@ -64,8 +63,7 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   (`defined string`: the `ArgumentException`). A value the type checker knows to be a string is not checked (no instruction); a parameter that every
   call of the program gives a string is not checked either (derived like `defined`, 8.10b). Strict mode reports a value that is certainly no string
   as the warning `TC034`; a number, a char or a bool passed to a `string` parameter (an argument, an indexer, an operator, a setter, a typed lambda, a
-  default value) is the warning `TC037` in both modes. DECISIONS D14. **Not inside an array literal, and not for a whole array** (since 22.12.2026,
-  DECISIONS Nachtrag 22.12.2026 (5): "Ich bin da auch für die strenge Variante"): a literal whose target is an array of `string` holds only strings -
+  default value) is the warning `TC037` in both modes. DECISIONS D14. **Not inside an array literal, and not for a whole array** (DECISIONS Nachtrag 22.12.2026 (5): "Ich bin da auch für die strenge Variante"): a literal whose target is an array of `string` holds only strings -
   `string s[] = [true]`, `string s[] = [1, 2]` are `TC001` (an argument `TC002`), in lax and strict mode ("... its element 0 (1) is no string - a literal
   takes only values of its element type; 'copy!string[] [...]' converts the elements to their text"), and an array without an element type that is typed
   as a `string[]` at run time (`string s[] = anyValue`) must hold strings ("An element of an array of string must be a string (or undefined), not Int -
@@ -316,7 +314,7 @@ The tests of the owner (6) are narrower: `x is from this` asks the object alone,
 - **`try`: only the owner moves it.** `try obj.Take...(...)` (also `try obj.TakeTo(other, Takes.X)`) moves the object only if it **belongs to the caller** at this moment (above) and gives `true` if it moved it, else `false` (nothing changes). A library can thereby take what is handed to it without stealing what belongs to somebody else:
   `construct(source) { this.source = source; try source.TakeTo(this) }` keeps a stream that is only the result of a call passed straight on (`new Reader(File.Open(p))`, 2.1) and leaves a stream of the caller alone.
   What travels along (`Takes`) only moves when the object itself moved.
-  **`try` takes a statement temporary too** (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md) 5): a value that belongs to the statement temporaries of a scope - also a
+  **`try` takes a statement temporary too** ([IS_TEMPORARY](IS_TEMPORARY.md) 5): a value that belongs to the statement temporaries of a scope - also a
   caller's, as a fresh receiver (`[3, 1, 2].OrderBy(k)`: `try this.TakeTo(q)` in `OrderBy`) or the result of a call used as the receiver - is owned by nobody who
   could miss it and would die at the end of its statement; `try x.Take...` and `try take x` move it and give `true` (`x is temporary` is the test alone, 6).
 - **Cycle protection:** `TakeTo(other)` checks whether `other` is transitively already a "descendant" (directly or indirectly owned) of `obj`. If so: run-time error instead of a cycle in the ownership tree.
@@ -422,7 +420,7 @@ The tests of the owner (6) are narrower: `x is from this` asks the object alone,
   it up to the block that declares the variable (2.1).
 - **`delete expression`** destroys an object, an array or a buffer at once and detaches it from its owner: for an object the destructor runs and everything it owns is destroyed (2.3), exactly as if its owner
   had been left. Variables that still refer to it see a destroyed object (see above). `delete` on anything else is a run-time error. `delete` is a word only in front of a name on the same line.
-- **`try delete expression`** (since 24 December 2026) deletes only what **belongs to the caller** (2.2) and says whether it did: a `defined bool`, an expression (`if (try delete x)`, `return !try delete x`) and a statement. `true`: `x` was an object, an array, a
+- **`try delete expression`** deletes only what **belongs to the caller** (2.2) and says whether it did: a `defined bool`, an expression (`if (try delete x)`, `return !try delete x`) and a statement. `true`: `x` was an object, an array, a
   buffer or a lambda of the caller, and it is destroyed now, as by `delete`. `false`, and nothing happens: `x` is `undefined`, a value that is no object (a number, a text), destroyed already, or it belongs to somebody else (a borrowed
   parameter, an item of a list, a value given away with `take`). An exception of a destructor comes through as with `delete`. `delete` is the word here as above - in front of a name on the same line; `try { }` and `try Name(...)` stay what they are.
   (Bytecode: `TryDelete`.)
@@ -503,7 +501,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 - Unlike `taking` (a copy for a thread of everything reachable, refuses lambdas and pointers in it, `sync` writes back), this is an
   ordinary copy without a link back to the original.
 
-**Typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `flat$T x`** (since December 2026, [TYPING](TYPING.md) 4.9). A copy that converts into the type `T` -
+**Typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `flat$T x`** ([TYPING](TYPING.md) 4.9). A copy that converts into the type `T` -
 a `List<...>`, a `Dictionary<..., ...>` or an array (`int[]`, `int[8][]`, `byte[]` a byte buffer, `word[]`, nested `List<List<byte>>`): the result is a new
 container of that type, and each element is converted like a single value by a cast - `!` checks (a number that does not fit the element type, an object of
 another class is the `ArgumentException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
@@ -533,12 +531,12 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 - `!` operator for **type** coercion: `value!`, `value!int`.
   - `value!` (without an argument) → the type is derived from the context: the other operand of the operation (the anchor, see 3.2) or the declaration the value goes to (`int i = 2.6!` is `2.6!int`: 3); without a context the value stays as it is.
   - `value!type` → the type is explicitly forced.
-  - Targets: `int`, `float`, `bool`, `string`, `char` (from/to the character code; a float is rounded; `b!int` of a bool is 1 for `true`, 0 for `false` - since 14 December 2026), a bit width `int[8|16|32|64]` (signed two's complement), `byte` (unsigned 8 bits), `word`, `float[16|32|64]` (`float[32]` rounds to single precision).
-  - **`!` checks that the value fits** (since December 2026, [TYPING](TYPING.md) 4.2.1, phase 3; before, it cut like `$`): a value outside the target's range is the `ArgumentException` that says why and names the cutting cast - `300!byte`: `300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.`; also `(-1)!word`, `70000!int[16]`, `0x110000!char`, `1e30!int`, `1e40!float[32]`, `70000.0!float[16]`, a `word` above the largest `int` into `!int`. A float is rounded first (`2.6!int` is 3, `255.4!byte` is 255). In the VM and natively alike. The cast binds tighter than the sign: `-1!word` is `-(1!word)` - write `(-1)!word`. The checking instructions are feature level 2 (`CheckedWidths`, [BYTECODE](BYTECODE.md#formatversion-und-feature-stufe)); the standard library uses them, so every program is of level 2 and a VM of level 1 refuses it with a message instead of cutting silently (DECISIONS, Nachtrag 21.12.2026 (2)).
+  - Targets: `int`, `float`, `bool`, `string`, `char` (from/to the character code; a float is rounded; `b!int` of a bool is 1 for `true`, 0 for `false`), a bit width `int[8|16|32|64]` (signed two's complement), `byte` (unsigned 8 bits), `word`, `float[16|32|64]` (`float[32]` rounds to single precision).
+  - **`!` checks that the value fits** ([TYPING](TYPING.md) 4.2.1): a value outside the target's range is the `ArgumentException` that says why and names the cutting cast - `300!byte`: `300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.`; also `(-1)!word`, `70000!int[16]`, `0x110000!char`, `1e30!int`, `1e40!float[32]`, `70000.0!float[16]`, a `word` above the largest `int` into `!int`. A float is rounded first (`2.6!int` is 3, `255.4!byte` is 255). In the VM and natively alike. The cast binds tighter than the sign: `-1!word` is `-(1!word)` - write `(-1)!word`. The checking instructions are feature level 2 (`CheckedWidths`, [BYTECODE](BYTECODE.md#formatversion-und-feature-stufe)); the standard library uses them, so every program is of level 2 and a VM of level 1 refuses it with a message instead of cutting silently (DECISIONS, Nachtrag 21.12.2026 (2)).
   - `undefined` stays `undefined` into every value type (`undefined!int`, `!float`, `!char`, `!bool`, `!string`, `!word`, a width, `byte`, with a unit, `x!` from the context): it converts nothing, as a declaration of the type holds `undefined` too. A `defined` target (8.10b: a variable, a parameter, a field, a property, a return value, an element of a `defined` array) is the `ArgumentException` of a store of `undefined` there (`Variable 'd' is an int and never undefined.`). For the type checker the result is never undefined only where the operand is not (a value that is `defined`, a literal, the result of an operation); otherwise it may be undefined (TC022 into a `defined` target).
-  - `value!ClassName` (a class or an interface) is a checked **cast**: the static type becomes `ClassName`; at run time an object of another class throws an `ArgumentException` (`Cannot convert a value of type 'Cat' to 'Dog'.`), `undefined` passes unchanged. With type arguments (`value!List<int>`, `value!IEnumerable<string>`, `value!List<T>` in generic code - since 19 December 2026, DECISIONS Nachtrag 19.12.2026 (3)) the static type is that type, and at run time the object's type arguments as that class or interface are checked too, nested, as a declaration of the type checks them (5.8): `Cannot convert a value of type 'List<any>' to 'List<int>'.` The type arguments belong to the cast when they follow the name on its line and no name, literal or `(` follows them there (`a!b < c > (d)` stays a comparison); a cast to an array names the element's class without them. A class of a namespace is named with it (`value!Shop.Item`, relative names as everywhere): after `!` a dot goes on with the type name while the name so far is a namespace of the program (all files are scanned for `namespace` declarations before parsing); otherwise the dot is a member of the result (`value!Dog.Bark()`).
-  - `value!int[]`, `value!Circle[]`, `value!int[][]` (an **array cast**, the element type `int`, `float`, `bool`, `char`, `string`, a class, an interface or an enum; any number of `[]`) checks at run time that the value is an array whose elements are of that type - an array made for that element type (`new int[3]`, a `float[]` field), or for a class that derives from it, or an untyped array (`[1, 2]`) whose every element `is of` it; an array of arrays level by level - and gives it unchanged: it **converts nothing**, not the array and not its elements (an `int[]` is no `float[]`, `[1, 2]!float[]` throws). An array of a width (`int[8]`) passes `!int[]`. Otherwise an `ArgumentException` (`Cannot convert an array of Int to 'string[]'.`, `Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.`, `Cannot convert a value of type 'Int' to 'int[]'.`); `undefined` passes. Its use: a value whose type is not known that is certainly such an array (5.1). A value whose type says it can never be one (an `int`, a `string`, an array of another element type) is `TC013` at compile time (a warning in lax mode: "can never be"). An **array of a width** is cast with its width (`x!int[8][]`, `x!float[32][]`; since December 2026, [TYPING](TYPING.md) 4.2): only an array made for exactly that width fits - another width and an untyped array (its elements have no width) are the `ArgumentException` (`Cannot convert an array of int to 'int[8][]'.`); a **buffer** is cast with `x!byte[]` (a byte buffer) or `x!word[]` (a buffer of machine words). These check too and convert nothing; the typed copy (2.4) converts. `x!byte[]` and `x!word[]` also take an untyped array (`[1, 2, 3]` through `any`) whose every element fits (since phase 3 of TYPING): the declaration it goes to makes the buffer, checking each element; an array typed for another element type (`new int[3]`) is the `ArgumentException` - its fix is `copy!byte[] x`.
-- `$` operator, the **cutting cast** (since December 2026, [TYPING](TYPING.md) 4.2.1): `value$type`, `value$`. Where `!` converts and checks, `$` cuts: an `int` keeps its low bits (two's complement - `300$byte` is 44, `70000$int[16]` is 4464, `(-1)$word` the largest word), a `float` drops its fraction (`2.6$int` is 2, `-2.6$int` is -2; `2.6!int` rounds to 3), out of the range of an int it wraps around (NaN and infinity give 0). Targets: `int`, a bit width `int[8|16|32|64]`, `byte`, `word`, `char`, `float`, `float[N]` - a class, a `string`, a `bool` have nothing to cut (`x$Dog`, `x$string` are `E3179`), an array is cut by a typed copy (`x$int[]` is `E3180`: `copy$int[8][] x`, 2.4). `value$` takes its type from the declaration it goes to (`byte b = n$`), which must be a number, a width, a `word` or a `char` (`TC051` otherwise). A unit stays with the number.
+  - `value!ClassName` (a class or an interface) is a checked **cast**: the static type becomes `ClassName`; at run time an object of another class throws an `ArgumentException` (`Cannot convert a value of type 'Cat' to 'Dog'.`), `undefined` passes unchanged. With type arguments (`value!List<int>`, `value!IEnumerable<string>`, `value!List<T>` in generic code, DECISIONS Nachtrag 19.12.2026 (3)) the static type is that type, and at run time the object's type arguments as that class or interface are checked too, nested, as a declaration of the type checks them (5.8): `Cannot convert a value of type 'List<any>' to 'List<int>'.` The type arguments belong to the cast when they follow the name on its line and no name, literal or `(` follows them there (`a!b < c > (d)` stays a comparison); a cast to an array names the element's class without them. A class of a namespace is named with it (`value!Shop.Item`, relative names as everywhere): after `!` a dot goes on with the type name while the name so far is a namespace of the program (all files are scanned for `namespace` declarations before parsing); otherwise the dot is a member of the result (`value!Dog.Bark()`).
+  - `value!int[]`, `value!Circle[]`, `value!int[][]` (an **array cast**, the element type `int`, `float`, `bool`, `char`, `string`, a class, an interface or an enum; any number of `[]`) checks at run time that the value is an array whose elements are of that type - an array made for that element type (`new int[3]`, a `float[]` field), or for a class that derives from it, or an untyped array (`[1, 2]`) whose every element `is of` it; an array of arrays level by level - and gives it unchanged: it **converts nothing**, not the array and not its elements (an `int[]` is no `float[]`, `[1, 2]!float[]` throws). An array of a width (`int[8]`) passes `!int[]`. Otherwise an `ArgumentException` (`Cannot convert an array of Int to 'string[]'.`, `Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.`, `Cannot convert a value of type 'Int' to 'int[]'.`); `undefined` passes. Its use: a value whose type is not known that is certainly such an array (5.1). A value whose type says it can never be one (an `int`, a `string`, an array of another element type) is `TC013` at compile time (a warning in lax mode: "can never be"). An **array of a width** is cast with its width (`x!int[8][]`, `x!float[32][]`, [TYPING](TYPING.md) 4.2): only an array made for exactly that width fits - another width and an untyped array (its elements have no width) are the `ArgumentException` (`Cannot convert an array of int to 'int[8][]'.`); a **buffer** is cast with `x!byte[]` (a byte buffer) or `x!word[]` (a buffer of machine words). These check too and convert nothing; the typed copy (2.4) converts. `x!byte[]` and `x!word[]` also take an untyped array (`[1, 2, 3]` through `any`) whose every element fits (since phase 3 of TYPING): the declaration it goes to makes the buffer, checking each element; an array typed for another element type (`new int[3]`) is the `ArgumentException` - its fix is `copy!byte[] x`.
+- `$` operator, the **cutting cast** ([TYPING](TYPING.md) 4.2.1): `value$type`, `value$`. Where `!` converts and checks, `$` cuts: an `int` keeps its low bits (two's complement - `300$byte` is 44, `70000$int[16]` is 4464, `(-1)$word` the largest word), a `float` drops its fraction (`2.6$int` is 2, `-2.6$int` is -2; `2.6!int` rounds to 3), out of the range of an int it wraps around (NaN and infinity give 0). Targets: `int`, a bit width `int[8|16|32|64]`, `byte`, `word`, `char`, `float`, `float[N]` - a class, a `string`, a `bool` have nothing to cut (`x$Dog`, `x$string` are `E3179`), an array is cut by a typed copy (`x$int[]` is `E3180`: `copy$int[8][] x`, 2.4). `value$` takes its type from the declaration it goes to (`byte b = n$`), which must be a number, a width, a `word` or a `char` (`TC051` otherwise). A unit stays with the number.
 - `:` (unit) and `!` (type) are independent operators and can be combined freely: `a:km!`, `a:!`. However they are written, the type is converted before the unit (`500m:!` next to a float in km is `0.5km`, not a rounded `1km`).
 - `value!` to a `string` or a `bool` converts nothing: next to a string or bool anchor only a value of that type (or `undefined`) passes, anything else is an `ArgumentException` (`Cannot coerce type Int to String: '!' does not make the text of a value (write "" + x or x.ToString()).`) - and `TC013` at compile time where the types are known (an error in lax mode too; also for `5!string` and `1!bool`). The text of a value is `"" + x` or `x.ToString()`.
 - As an argument: `F(a:)`, `F(a:!)`, `F(a:, b)`, `F(a:!int)`, `F(a:! + b)` are the conversion of `a`; `F(size: 2)` and `F(flag: !x)` are named arguments (after `name:` a named argument has a value; a `!` there is a logical not when a value follows it). `F(a: -b)` is a named argument too - write `F((a:) - b)` for the subtraction.
@@ -548,19 +546,19 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 - **Prefix** `!expression` → logical negation (classic "not").
 - **Suffix** `expression!`, `expression!type` → type coercion (see above).
 - Since both positions are syntactically unambiguous (prefix in front of a unary operand, suffix after an already parsed expression), a single lexer token (`Bang`) is enough; the disambiguation is done in the parser by grammar position.
-- **Never alone** (since December 2026, [TYPING](TYPING.md) 4.2.1): `!` and `$` stand directly at their value - a suffix touches the value before it (`x!int`, `x$byte`, `x!`), a prefix the operand after it (`!x`). `x ! int`, `x !int`, `x! int`, `x $ byte`, `x$ byte` and `copy ! x` are `E3178` ("'!' never stands alone - write 'x!int' ..."). `a != b`, `a && !b`, `f(flag: !x)` and `! x` (a not with a space before its operand) are as before. With `copy`/`flat` the spacing decides: `copy !x` is the copy of the negated `x`, `copy! x` and `copy!T x` are the typed copy (2.4).
+- **Never alone** ([TYPING](TYPING.md) 4.2.1): `!` and `$` stand directly at their value - a suffix touches the value before it (`x!int`, `x$byte`, `x!`), a prefix the operand after it (`!x`). `x ! int`, `x !int`, `x! int`, `x $ byte`, `x$ byte` and `copy ! x` are `E3178` ("'!' never stands alone - write 'x!int' ..."). `a != b`, `a && !b`, `f(flag: !x)` and `! x` (a not with a space before its operand) are as before. With `copy`/`flat` the spacing decides: `copy !x` is the copy of the negated `x`, `copy! x` and `copy!T x` are the typed copy (2.4).
 - **`~expression`** (prefix only) → bitwise inversion.
 
-**Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)) as an **error, in `lax` mode (the default) and in `strict` mode alike** (since December 2026, DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"): `TC001` for a variable, a field, a property or an element, `TC002` for an argument, `TC003` for a return value - `int n = "x"`, `int k = 2.5`, `f("two")` for `f(int n)`, `a[0] = "x"` for an `int[]`, an enum value into an `int` or the other way (`Color.Red!int`, `1!Color`). What lax mode converts silently it still converts (an `int` goes to a `float`; `string` takes any value's text, `TC034`/`TC037`) - the rule adds no conversion and takes none away. Where the type of the value is **not known** (`any`, `class`, a raw `List` element, a call on `any`) the checker cannot tell: that is a warning in `lax` mode and an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file), and the run time checks it. A condition that is no `bool`, a range bound and a unit that does not fit (`TC006`) stay warnings in lax mode. `int` goes to `float` implicitly; a **number goes into a narrower width only by a cast** (since December 2026, [TYPING](TYPING.md) 4.2, phase 3; 8.2): `byte b = n`, `int[8] s = n`, `int i = 2.5`, `word w = n`, `int i = w`, `char c = n` are `TC001` (`TC002`/`TC003`) in both modes, the message names `n!byte` (checks) and `n$byte` (cuts); a value the compiler proves to fit needs none (a literal in range, `n & 0xFF`, a cast to the width), and a compound assignment (`b += 10`, `b++`) cuts as in C#. Everything goes to
+**Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)) as an **error, in `lax` mode (the default) and in `strict` mode alike** (DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"): `TC001` for a variable, a field, a property or an element, `TC002` for an argument, `TC003` for a return value - `int n = "x"`, `int k = 2.5`, `f("two")` for `f(int n)`, `a[0] = "x"` for an `int[]`, an enum value into an `int` or the other way (`Color.Red!int`, `1!Color`). What lax mode converts silently it still converts (an `int` goes to a `float`; `string` takes any value's text, `TC034`/`TC037`) - the rule adds no conversion and takes none away. Where the type of the value is **not known** (`any`, `class`, a raw `List` element, a call on `any`) the checker cannot tell: that is a warning in `lax` mode and an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file), and the run time checks it. A condition that is no `bool`, a range bound and a unit that does not fit (`TC006`) stay warnings in lax mode. `int` goes to `float` implicitly; a **number goes into a narrower width only by a cast** ([TYPING](TYPING.md) 4.2, phase 3; 8.2): `byte b = n`, `int[8] s = n`, `int i = 2.5`, `word w = n`, `int i = w`, `char c = n` are `TC001` (`TC002`/`TC003`) in both modes, the message names `n!byte` (checks) and `n$byte` (cuts); a value the compiler proves to fit needs none (a literal in range, `n & 0xFF`, a cast to the width), and a compound assignment (`b += 10`, `b++`) cuts as in C#. Everything goes to
 `string`, `undefined` goes to everything, an object goes to the class it derives from. The type of a variable never changes. `var x = expr` has the type of its initializer (a value, a variable, a
 return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
-instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` the same since 21.12.2026); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `undefined lambda<int> onTick`,
+instances, arrays and buffers (not an `int`, a `string` or a lambda; [TYPING](TYPING.md) 2, since phase 2 - `is of class` the same); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `undefined lambda<int> onTick`,
 `any value`): `var` is for local variables, because their type comes from the initializer (error `E4059`/`E4060`). That type is fixed for good, at run time
 too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float) - **also for an array**: `var a = new int[n]` is an `int[]` at run time, typed
 exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException` of an element of the wrong type (`An element of an array of int must be an int (or undefined), not String.`),
-in the VM and in the native build, for a local `var` and for one at the top level (since December 2026: before, the array of a `var` stayed open and took any value, with the warning `TC001` only) - **and in every other
+in the VM and in the native build, for a local `var` and for one at the top level - **and in every other
 place a `new T[n]` can be**: `any a = new int[n]`, an argument (`f(new int[n])`), a return value, a field, an element of another array, a temporary are the same closed array. The *array* is closed, the *variable* `any` is not: `any a = new int[3]`
 may hold `[1, "two"]`, `new any[2]` or `new float[2]` afterwards, and `a[0] = "x"` on the array it holds now is the `ArgumentException` (checked at run time against the element type; where the checker knows
 the array's type - a `var`, a typed variable, a field, a parameter, a return value, `(new int[2])[0] = "x"` - it is `TC001` on the store, an error in lax and in strict mode - a value of a known wrong type; a value whose type is not known is the warning of lax mode and the error of strict mode);
@@ -570,17 +568,17 @@ mode, an error in strict mode). **A method says what it returns** (`int Area()`,
 (`TC005`, a warning in lax mode, an error in strict mode; constructors, destructors and operators need none). A method that returns nothing is declared `undefined`; one that sometimes returns a
 value and sometimes nothing declares the type of the value, because `undefined` fits every type (a bare `return` is `return undefined`) - `any` is for methods that return values of different
 types. Operators can say it too (`bool operator==(any o)`). A declaration can say that it accepts values of every unit with `: any` (`float width : any`), or of every unit of one dimension with `: any m` (see 3.5); a declaration without a unit takes the unit of its initializer (`int a = 5mm` is in mm), without one it is unitless; only `var` takes any unit.
-A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `lambda<int, int>` = two) and names its return type before `lambda` (`undefined lambda`, `int lambda<int, int>`; required in every declaration since 21.12.2026, `TC054`, 4.3); an optional callback is therefore declared `any`, because `undefined` is not a lambda.
+A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `lambda<int, int>` = two) and names its return type before `lambda` (`undefined lambda`, `int lambda<int, int>`; required in every declaration, `TC054`, 4.3); an optional callback is therefore declared `any`, because `undefined` is not a lambda.
 **Lambdas are typed**: a lambda takes the types of its parameters and of its result from the target it goes to - the typed parameter, field or variable
 (`int lambda<int, int> add = (x, y) => x + y`: `x` and `y` are `int`, the result must be an `int`); without such a target (`var f = ...`, an `any` parameter) the types
 written at its own parameters count (`var f = (int k, string s) => k`), and a parameter without one is `any` and said so (`TC004`). A lambda with another number of
 parameters than its target, a parameter type that does not take the target's argument, a wrong result (`TC003`) and a call with the wrong number of arguments (`TC002`)
-are reported. A call of a lambda value whose type is known with a number of arguments that type does not take is an error in lax mode too (since December 2026; `g()` where
+are reported. A call of a lambda value whose type is known with a number of arguments that type does not take is an error in lax mode too (`g()` where
 `g` is a `lambda<int>`, `f(1)` where `f` is a `lambda`): the run time refuses it as well (`ArgumentException`). Each argument is checked and converted as one of a method (since 24 December
 2026: a `string` for a `lambda<int>` is `TC002`, an `any` wants a cast, a number for a `string` is `TC037`). A lambda written with default values (`var h = (int x, int y = 2) => x + y`)
 takes from the number of its parameters without one up to all of them (`h(1)`, `h(1, 2)`; `h()` is the error); a `lambda<...>` type carries no default values. Through `any` the call is checked at run time only. **Arrays** have the type of their elements (`int[]`, from the declaration, `new int[n]` or a literal `[1, 2]`): an element, `foreach` over the array and
-`a.length` are typed; `s[i]` of a string is a `char`, `obj[i]` is what the `operator[]` of the class returns. A **generic method** (`T Id<T>(T x)`) takes its type parameters from the arguments (`Util.Id("a")` is a `string`); the queries of `#import "linq"` are typed this way (`Query<T>`). Using a member that a known class does not have is `TC008`. **If the static type of a receiver is not `any`, only its known members can be used** - on a receiver whose class (or interface) is fully known these are errors in lax mode too (since December 2026): reading or assigning a field or property the class does not have (`TC008`, also `with { .x = ... }`), calling a method it does not have (`TC008`), a call of a method whose name it has with a number of arguments that no overload takes (`TC002`; arguments with a default value may be left out - also `M(...)` inside the class), a member that an interface type does not declare itself or over the interfaces it extends (`TC008`/`TC002`: `(s!IShape).Radius` is an error, `(s!Circle).Radius` reaches the field of the class, `(s!any).Radius` is looked up at run time), `resume` on a value whose type is known and is no `Exception` (7.5) and `new C(...)` with a number of arguments that no constructor of `C` takes (`TC002`; a class without a constructor takes none). Through `any` all of them stay dynamic (the run-time `MissingMemberException`/`ArgumentException`); a call inside an expression tree stays `TC008`/`TC002` of the mode (a warning in lax mode: a provider may translate a method the class does not have, `orders.Any(...)` for SQL) - reading an unknown member there (and in the body of a selector, `lambda field<C>`, 8.13) is the error as everywhere. A class whose base is not known (a native or an unknown package) is not checked.
-The rule holds for every static type that is not `any`, not only for classes (since December 2026, an error in lax mode too): a **string**, a **char**, an **int**, a **float**, a **bool**, a **word**, an **enum value**, an **array** (a buffer) and a **lambda** have exactly the members of their kind - the built-in ones (`Length`/`length` and `Count` of a string or an array, `ToString()` of every value, `ToBytes()`/`ToUnicode(w)` of a string, `ToByte()`/`ToUnicode(w)` of a char, `ToChar()` of an int, `HasFlag(f)` of an enum value, `GetEnumerator()` of a string or an array, `littleEndian`, `Fill`, `CopyTo`, `Slice`, `IndexOf`, `Compare`, `ReadInt32`, ... of a `byte[]`/`word[]` buffer (also an `any[]`, which may hold one), `Bits` of a number), the methods of the base-type extensions (`class extends string { ... }` of the prelude - `Substring`, `IndexOf`, `Split`, ... - and of the program and its packages - linq's `class extends T[]`), and the ownership methods (`TakeTo`, `TakeLocal`, `TakeUpwards`, `TakeGlobal`). Anything else is `TC008` (`"x".Foo()`, `arr.Nope`, `n.Round()`, `f.Invoke()`; `s.Length()` - `Length` is a property), a known method with a number of arguments it does not take is `TC002` (`s.Substring()`); a call inside an expression tree stays of the mode. Through a value typed `any` the member is looked up at run time (`MissingMemberException`).
+`a.length` are typed; `s[i]` of a string is a `char`, `obj[i]` is what the `operator[]` of the class returns. A **generic method** (`T Id<T>(T x)`) takes its type parameters from the arguments (`Util.Id("a")` is a `string`); the queries of `#import "linq"` are typed this way (`Query<T>`). Using a member that a known class does not have is `TC008`. **If the static type of a receiver is not `any`, only its known members can be used** - on a receiver whose class (or interface) is fully known these are errors in lax mode too: reading or assigning a field or property the class does not have (`TC008`, also `with { .x = ... }`), calling a method it does not have (`TC008`), a call of a method whose name it has with a number of arguments that no overload takes (`TC002`; arguments with a default value may be left out - also `M(...)` inside the class), a member that an interface type does not declare itself or over the interfaces it extends (`TC008`/`TC002`: `(s!IShape).Radius` is an error, `(s!Circle).Radius` reaches the field of the class, `(s!any).Radius` is looked up at run time), `resume` on a value whose type is known and is no `Exception` (7.5) and `new C(...)` with a number of arguments that no constructor of `C` takes (`TC002`; a class without a constructor takes none). Through `any` all of them stay dynamic (the run-time `MissingMemberException`/`ArgumentException`); a call inside an expression tree stays `TC008`/`TC002` of the mode (a warning in lax mode: a provider may translate a method the class does not have, `orders.Any(...)` for SQL) - reading an unknown member there (and in the body of a selector, `lambda field<C>`, 8.13) is the error as everywhere. A class whose base is not known (a native or an unknown package) is not checked.
+The rule holds for every static type that is not `any`, not only for classes (an error in lax mode too): a **string**, a **char**, an **int**, a **float**, a **bool**, a **word**, an **enum value**, an **array** (a buffer) and a **lambda** have exactly the members of their kind - the built-in ones (`Length`/`length` and `Count` of a string or an array, `ToString()` of every value, `ToBytes()`/`ToUnicode(w)` of a string, `ToByte()`/`ToUnicode(w)` of a char, `ToChar()` of an int, `HasFlag(f)` of an enum value, `GetEnumerator()` of a string or an array, `littleEndian`, `Fill`, `CopyTo`, `Slice`, `IndexOf`, `Compare`, `ReadInt32`, ... of a `byte[]`/`word[]` buffer (also an `any[]`, which may hold one), `Bits` of a number), the methods of the base-type extensions (`class extends string { ... }` of the prelude - `Substring`, `IndexOf`, `Split`, ... - and of the program and its packages - linq's `class extends T[]`), and the ownership methods (`TakeTo`, `TakeLocal`, `TakeUpwards`, `TakeGlobal`). Anything else is `TC008` (`"x".Foo()`, `arr.Nope`, `n.Round()`, `f.Invoke()`; `s.Length()` - `Length` is a property), a known method with a number of arguments it does not take is `TC002` (`s.Substring()`); a call inside an expression tree stays of the mode. Through a value typed `any` the member is looked up at run time (`MissingMemberException`).
 
 The **type** of a variable is given BEFORE the name (`int x`, `float y = 2.5`, `Foo f`); `var x` derives it from the value. A `:` after the variable name (`var x : mm`), on the other hand, only fixes the **unit** (see "unit declarations") – `var x : int` as a type declaration no longer exists.
 
@@ -751,7 +749,7 @@ rule C# calls "Color Color" (C# spec 12.8.7.2, "Identical simple names and type 
 - fire forbids a static and an instance member of the same name in one class, so the choice by `I` is never ambiguous.
 - Where `E` is the variable and `I` a member of the type that its value does not have - `Mode.On` with a `var Mode` of a conditional, or `m.Off` on any
   value of an enum - it is the error `TC008`, whose message says that it is about the value: "A value of enum 'Mode' has no field, property or method
-  'On' - 'On' is a member of the enum type, not of its values (here 'Mode' is the variable, not the enum)" (since December 2026).
+  'On' - 'On' is a member of the enum type, not of its values (here 'Mode' is the variable, not the enum)".
 
 ```fire
 enum StartupPosition { Default, ParentCenter, ScreenCenter }
@@ -777,8 +775,7 @@ class Use {
 ```
 
 The resolver makes the choice (forge `native/forge/resolver.c`, `ColorColorKeeps`): the bytecode - and with it the VM and the native backend, which is
-generated from the bytecode - and the type checker read the same `E.I`. Changed in December 2026 (DECISIONS.md D17); before, a variable or member
-always hid the type, and instance code wrote `0!StartupPosition` for the first value of the enum. `var` locals take part since December 2026 too
+generated from the bytecode - and the type checker read the same `E.I`. (DECISIONS.md D17.) `var` locals take part too
 (`InitializerTypeName`).
 
 ### 4.2 Lambdas
@@ -823,7 +820,7 @@ class T {
 }
 ```
 
-- The **value** is copied, not the variable: later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
+- The **value** is copied, not the variable and not a scope: a lambda that outlives its place depends on nothing that is destroyed there. Later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
   no loop-variable trap: `for (...) { fs.Add(() => i) }` captures the current value on each iteration).
 - A declaration of its own with the same name (`var limit = 100`) hides a capture. (The rule that an assignment to a capture is an error was removed:
   see [Lambdas - captured values](../language/12-lambdas.md#captured-values) for `taking`, `handover` and the warning `TC023`.)
@@ -868,10 +865,10 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   equals `Class.StaticM` and does not depend on the object's life. `base.M` is bound to `this` and calls the base class's implementation, not
   virtually, as `base.M()` does. Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3,
   `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
-- **On an array or a string** (since 24 December 2026): `names.Head`, `text.Half` name a method of `class extends T[]`, `class extends string` or an extended
+- **On an array or a string**: `names.Head`, `text.Half` name a method of `class extends T[]`, `class extends string` or an extended
   interface (5.5), `text.IndexOf` one of the string's own; bound to the array (dead with it) or to the text (it lives with the reference; two references
   on equal texts are equal). In such an extension write `this.Head` - a bare name is no reference there.
-- **On a number, a `char`, a `bool`** (since 24 December 2026): `5.Twice`, `c.IsDigit`, `ok.Text` name a method of `class extends int`, `char`, `float`, `bool`; an enum value has the methods of `int` besides its own (`mode.ToString`, `flags.HasFlag`), a `word` and
+- **On a number, a `char`, a `bool`**: `5.Twice`, `c.IsDigit`, `ok.Text` name a method of `class extends int`, `char`, `float`, `bool`; an enum value has the methods of `int` besides its own (`mode.ToString`, `flags.HasFlag`), a `word` and
   every other value its built-in methods (`n.ToString`, `n.ToChar`, `text.ToBytes`, `buffer.Slice`). The method of an extension hides the built-in one, as in a call, where it takes the parameters of the target. The reference keeps the **value it was made with** - the variable may
   change afterwards. Two references are equal when the methods and the values are equal and the values have the same type (`1.Twice` is not `1.0.Twice`).
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
@@ -890,7 +887,7 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   their defaults, as a call with fewer arguments does.
 - **Generic methods:** the method's type parameters are inferred from the target type - from its parameter types and its result, as a call infers
   them from its arguments - and the reference calls the method with them. A type parameter the target type does not give: `TC038`.
-- **`ref` parameters** (since 24 December 2026): a method with a `ref` parameter fits a lambda type that writes `ref` there, with the same type (4.3
+- **`ref` parameters**: a method with a `ref` parameter fits a lambda type that writes `ref` there, with the same type (4.3
   "`ref` parameters"): `undefined lambda<ref int> f = c.Bump`. `ref` on one side only, or another type (`ref any`, a base class), is `TC038`. The
   reference hands the variable of its caller on to the method, also as a generic method, through `base` and on a fire thread.
 - **A field wins:** when a field or property `name` exists (in the class or a base class), `obj.name` (and a bare `name`) reads it, as before - no
@@ -944,29 +941,29 @@ greet()
 
 `lambda` alone stands for a lambda without parameters; `lambda<P1,...,Pn>` for one with `n` parameters; the **return type** goes **before** `lambda`
 (`int lambda<int>`, not inside the angle brackets) – this makes the grammar unambiguous without needing a separator between return and parameter
-types. **The return type is required** in every declaration that has a lambda type (since 21.12.2026, DECISIONS Nachtrag (6): "Pflicht machen") - a
+types. **The return type is required** in every declaration that has a lambda type (DECISIONS Nachtrag (6): "Pflicht machen") - a
 variable, a field, a property, a parameter, the return type of a method, a type argument (`List<undefined lambda<string>>`) and a parameter type of
 another lambda type (`int lambda<int lambda<int>> n`): a lambda that gives nothing is declared `undefined lambda<...>`, one that gives values of
 different kinds `any lambda<...>`. A lambda type without one there is the error `TC054` (in lax mode too). A selector (`lambda member<T>`, 8.13) and
 an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
 a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`);
-`any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (since 21.12.2026, DECISIONS Nachtrag (7): "Ja, wie bei
+`any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (DECISIONS Nachtrag (7): "Ja, wie bei
 aufrufen in methoden") - a call through that type gives `undefined`, the value is discarded like the unused result of a method call
 (`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`). **Using the result of a call that gives nothing is `TC019`** wherever a
-value stands (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3): "Ja, da sollten wir warnen. Der wert ist dann undefined."): an argument
+value stands (DECISIONS Nachtrag 22.12.2026 (3): "Ja, da sollten wir warnen. Der wert ist dann undefined."): an argument
 (`print(f())`), an operand, an initializer (`var r = f()`, `any r = f()`), a condition, an interpolation, an element of an array literal, an
 assignment, and `return f()` of a method or a lambda that gives a result - for a lambda of a type `undefined lambda<...>` and for a method
 declared `undefined` alike ("'f(...)' gives nothing - 'f' is an 'undefined lambda': the value here is 'undefined'."); a warning in lax mode, an
 error in strict mode, and the value at run time is `undefined`. Not reported: the call as a statement (also as the branch of `c ? f() : g()`,
 after `ok && f()`, `x?.F()`), `x => f(x)` given to an `undefined lambda`. **`return` with a value in a method declared `undefined` is the
-error `TC003`** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), point 4: "einen wert sollte man nicht returnen können, wenn die methode
+error `TC003`** (DECISIONS Nachtrag 22.12.2026 (3), point 4: "einen wert sollte man nicht returnen können, wenn die methode
 undefined ist"), in lax and strict mode, also when the expression gives nothing (`return 5`, `return f()` with `undefined f()`): "'return' with
 a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value".
 The same holds for the `return` statement of a block lambda written where an `undefined lambda<...>` is declared
 (`undefined lambda<int> f = (int x) => { return x }`); an expression lambda (`x => x * 2`) is no return statement and still fits, as does a
 lambda value of another type (`any lambda<int> g = ...; undefined lambda<int> f = g`).
 
-**A lambda at run time** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (3), point 1: "Ja, das ist nötig."). A lambda value carries the
+**A lambda at run time** (DECISIONS Nachtrag 22.12.2026 (3), point 1: "Ja, das ist nötig."). A lambda value carries the
 types of its parameters and of its result: those the lambda declares, those the declaration it was written for gave it (`int lambda<int> f =
 x => x + 1`), for a method reference those of its method; the result of a lambda literal is what its body gives where the checker knows it (a
 number, `bool`, `char`, `string`, a class, an enum). So `x is of (int lambda<int>)`, the cast `x!(int lambda<int>)`, a store into a variable,
@@ -978,7 +975,7 @@ declaration says."; an `int` for `float`, a derived class for its base, anything
 (`x => x` through `any`) fits every lambda type of its parameter count, and a result the lambda does not know (an array, a value of type
 `any`, a lambda that ends without a value) is checked where it is called, as before.
 
-**The result of a lambda type is a whole type** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (5)): with type arguments (`List<int>
+**The result of a lambda type is a whole type** (DECISIONS Nachtrag 22.12.2026 (5)): with type arguments (`List<int>
 lambda<int>`, `Dictionary<string, int> lambda`), an array (`int[] lambda<string>`, `byte[] lambda<int>`, `int[][] lambda`), `generic List
 lambda<int>`, and a lambda type again (`int lambda<int> lambda<string>`: a lambda that takes a string and gives an `int lambda<int>`) - in every
 declaration, in a type argument, in the cast `x!(List<int> lambda<int>)` and the test `x is of (List<int> lambda<int>) f`. The word `lambda`
@@ -999,7 +996,7 @@ where no lambda declaration takes the value (`var v = raw!lambda`, an `any` para
 written in parentheses: `x!(int lambda<string>)`, and `x is of (int lambda<string>) l` is its test (true when the lambda takes those parameters; the
 result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
 
-**`ref` parameters** (since 24 December 2026): `undefined lambda<ref int> f = (ref int x) => { x++ }` - the lambda gets the variable of the caller, as a
+**`ref` parameters**: `undefined lambda<ref int> f = (ref int x) => { x++ }` - the lambda gets the variable of the caller, as a
 method with a `ref` parameter does (5.4.2), and `f(i)` is written without `ref`, as a call of such a method. `ref` stands in front of a parameter
 of a lambda, of a lambda type and nowhere else (`List<ref int>` is an error); not in an expression tree. What can be passed is what a method takes: a
 variable, a field, an element of an array or buffer; a value is the `ArgumentException` "Parameter 'x' is declared 'ref': ...".
@@ -1031,8 +1028,8 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   The type checker reports a missing `override` (`TC014`: a warning in lax mode, an error in strict mode) and an `override` that replaces nothing - a mistyped
   name, other parameter types, a property the base classes do not have (`TC015`, an error in lax mode too). It changes nothing at run time: every method is
   virtual as before. **The result** of the overriding method fits the one of the method it replaces, by the rule of the implementation of an interface's
-  method (8.5): `Dog First()` replaces `Animal First()`, not the other way round; `string F()` over `int F()` is the error `TC041` (since 24 December 2026,
-  in lax mode too), marked `override` or not. A method without a written return type gives `any` and is not compared. A property follows the rule of a property
+  method (8.5): `Dog First()` replaces `Animal First()`, not the other way round; `string F()` over `int F()` is the error `TC041` (in
+  lax mode too), marked `override` or not. A method without a written return type gives `any` and is not compared. A property follows the rule of a property
   an interface declares (8.5, `E4066` there): a value type is the same, with its unit; a class may be a derived one where the replaced property only has
   `get`. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors
@@ -1040,7 +1037,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   generated base class (`public override undefined Ok(any sender)`).
 - **Classes and interfaces go up, not down:** a value whose static type is a class or an interface goes - as a variable's initializer, an assignment,
   an argument, a return value, a field's initializer, an element - only where its own class or interface is declared, a base class of it or an
-  interface it implements or extends (an upcast, no cast needed). Since December 2026 the other directions are compile errors, in lax mode too: a
+  interface it implements or extends (an upcast, no cast needed). The other directions are compile errors, in lax mode too: a
   *downcast* - an interface into a class that implements it, a base class into a class derived from it, an interface into one that extends it
   (`IShape s = ...; Circle c = s`) - needs the cast `s!Circle` (checked at run time: an `ArgumentException` for an object of another class); a class
   or an interface without such a relation in either direction (`Rock r = circle`) is no assignment at all. The code is the one of the place
@@ -1059,10 +1056,10 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   or list and copy the elements (with `x!Circle`). Through `any` the run time checks the same - `List<Shape> ls = anyValue` of a `List<Circle>` is
   the `ArgumentException` "... is of type List<Shape>, not List<Circle>." -, and what is stored through `any` is checked by the object itself
   (`shapes[0] = new Shape()` into an array of `Circle`: "An element of an array of Circle must be of type Circle (or undefined), not Shape."), in
-  the VM and natively. Numbers, strings and the other value kinds as element types are not converted either (since December 2026, [TYPING](TYPING.md)
+  the VM and natively. Numbers, strings and the other value kinds as element types are not converted either ([TYPING](TYPING.md)
   4.1, phase 3): an `int[]` is no `byte[]`, `float[]` or `IEnumerable<float>` - `byte b[] = ints` is `TC001` with the fix in the message,
   `copy!byte[] ints` (a new buffer, every element checked) or `copy$byte[] ints` (cut); an `IEnumerable<T>` takes an array, a buffer or a string only by its exact element type.
-  **`any` as an element type is a type of its own** (since 22.12.2026, DECISIONS Nachtrag 22.12.2026 (2): "Das soll wie bei List<any> streng
+  **`any` as an element type is a type of its own** (DECISIONS Nachtrag 22.12.2026 (2): "Das soll wie bei List<any> streng
   werden"): an `any[]` is an array without an element type - an `int[]` is no `any[]`, nor the other way (`any xs[] = ints`, `int is[] = anys`,
   `Len(ints)` for `Len(any a[])`: `TC001`/`TC002`/`TC003` in lax mode too), as a `List<int>` is no `List<any>`. A literal is made for its
   target (`any xs[] = [1, 2]`; a literal whose values have no common type, `int a[] = [1, x]` with `any x`, is typed by its target too and the
@@ -1076,7 +1073,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   **The declared variance decides for `any` too** ("Das sollte korrigiert werden"): `ISink<int> s = new Sink<any>()` is allowed for an
   `in T` (a sink of every value is a sink of ints); `ISource<int> s = new Src<any>()` of an `out T` stays an error.
 - **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
-  `int`, `float`, `bool`, `char`, `word`, `string`, an array of these or a lambda type (`lambda<int>`, `lambda<T>`; since 21.12.2026) only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`, `a!lambda<int>`) or where a
+  `int`, `float`, `bool`, `char`, `word`, `string`, an array of these or a lambda type (`lambda<int>`, `lambda<T>`) only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`, `a!lambda<int>`) or where a
   test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (a value of a type the checker knows that does not fit is an error in both modes, 3.1) (`TC001`/`TC002`/`TC003`, the code of
   the place), at every place a value is assigned. One rule for every value whose type is not known: a declared `any` (a variable, a parameter, a
   field, a result declared `any`, a `var` initialized from one), the type `class`, and a value the checker has no type for - an element of a raw
@@ -1090,7 +1087,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   The hint of the message says what the cast does: `!int`, `!float`, `!char` and `!word` **convert** (`2.6!int` is 3, rounded half to even like
   `Convert.ToInt32`: `2.5!int` is 2, `3.5!int` is 4) and throw where the value does not fit (3.1) - where the value must already be the number, test it instead (`if (x is of float f)`);
   `!Circle`, `!string`, `!bool` and the array casts only check.
-- **`is of` narrows** (since December 2026): where `x is of T` succeeded, the static type of the local variable or parameter `x` is `T` - `T` a
+- **`is of` narrows**: where `x is of T` succeeded, the static type of the local variable or parameter `x` is `T` - `T` a
   class or an interface `x`'s type is a base of (or `x` is `any`, `class` or a type parameter), an enum, `int`, `float`, `bool`, `char`, `string`
   or `word`. That is: the `then` of an `if`, the body of a `while`, the right side of `&&` and the rest of an `&&` chain in a condition, the
   `else` of a negated test (`if (!(x is of T))`) or of a `||` chain of negated tests, the statements after an `if` whose `then` leaves (`return`,
@@ -1117,7 +1114,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
 - **`override`** writes its access modifier (`public override ...`), and it is the access of the member it overrides: without one `E4085`, another one
   `E4086` - as in C#. A **private member cannot be overridden** (`E4087`): every method is virtual, so the code of the base class would call the override,
   which is not its own private member. (A `protected` member called through the code of the base class is checked against the class that declares
-  the override - see "Open" in docs/ROADMAP_IDE.md, Spur 10.)
+  the override - an open point of [the roadmap](../ROADMAP.md).)
 - **Checked:** at compile time wherever the class of the object is known (`TC012`, in lax mode too); for a value of type `any`, a member a bound lambda
   reaches through its target, and the reflection (`Reflect.Get/Set/Call/New`, `Member.Get/Set/Call`) at run time: `AccessDeniedException`
   (`#performance` leaves the run-time checks out). `Member.Access` of the reflection says `"public"`, `"private"` or `"protected"` - a member without a
@@ -1132,8 +1129,6 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   OnBuilt()`, public fields of the named parts and ports) and from data models (public fields, `Model`, `Context`).
 - **Tests:** the driver of `forge test` calls the methods with `[Test]`, `[PrepareTest]`, `[CleanTest]`, `[PrepareTesting]` and `[CleanTesting]` whatever their
   access (they may stay without a modifier).
-- **Breaking change (30.11.2026):** before, a member without a modifier was public. Code that uses such a member from outside its class writes `public`
-  now; an override and an implementation of an interface write their modifier.
 
 ### 5.1.2 Naming (a style convention)
 
@@ -1142,7 +1137,7 @@ members, parameters and locals are usually camelCase (`message`, `count`). This 
 packages and the documentation keep -, **not a rule of the language**: the compiler does not check it and reports nothing (no error, no warning, no
 diagnostic in any mode), and a lowercase public member works as before. Since December 2026 the exceptions of the prelude follow it (7.1:
 `Exception.Message`, `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line`), and so do the
-public members of the standard packages, the tools and the examples (December 2026). What stays lowercase is not a public member of the code: the object name that
+public members of the standard packages, the tools and the examples. What stays lowercase is not a public member of the code: the object name that
 `Name="..."` gives an element in markup (it names an object, not a member of the class), the keys of data formats (JSON, SQL columns, i18n keys), and
 protected or private fields (`Exception.message`, which the runtime reads by name).
 
@@ -1444,8 +1439,7 @@ for a buffer, `int[16]` for an `int[16] a[]`, `float:m` for a `float:m a[]` - `b
 stays true for every width. `int[64]` and `float[64]` are the plain kind. The type checker compares the same way: a `List<int[16]>` where a `List<int>`
 is declared is `TC001`.
 
-**`x is of T` and `x!T` with a type parameter** (of the class or of the method, in its lambdas too; since 24.12.2026 - before, the test was always `false`
-and the cast threw) ask for the type argument that runs. `x is of T` is `true` when the value is one as it is: its kind and width, exactly its unit (`300cm`
+**`x is of T` and `x!T` with a type parameter** (of the class or of the method, in its lambdas too) ask for the type argument that runs. `x is of T` is `true` when the value is one as it is: its kind and width, exactly its unit (`300cm`
 is no `int:m`, `3` no `float`), its class or interface, the type arguments of a `List<int>`, an array of exactly the element type; `undefined` is `false`.
 `x!T` checks and converts like a declaration `T v`: an `int` becomes a `float`, a number goes into the unit (`300cm!T` is `3m`), an enum value becomes its
 number, any value its text for a `string`; anything else is the `ArgumentException` of a cast ("Cannot convert a value of type 'String' to 'int'."), a
@@ -1461,14 +1455,20 @@ numbers with a unit is no array of plain numbers.
 
 **A type parameter in the type arguments of the elements.** `Rows<T>(List<T> l[])` and a field `List<T> Rows[]` of a class `Box<T>` take an array of
 what `T` stands for there: a `List<Dog>[]` for `T` = `Dog`, no `List<Cat>[]` and no `List<Animal>[]` (arrays are invariant). A call that does not give
-`T` binds it to what the array has. Of an array of such arrays (`List<T> l[][]`) the run time does not check the element type, as for `T a[][]`. Of an
-array of lambdas with a type parameter in their types (`undefined lambda<T> l[]`) it compares the number of the parameters, and the array keeps the
-types it has.
+`T` binds it to what the array has. An array of lambdas with a type parameter in their types is checked the same way since 25 December 2026:
+`undefined lambda<T> l[]` takes an `undefined lambda<Dog>` array and no array of `undefined lambda<Cat>`; where `T` is `any` or not known, only the number of the parameters
+counts. So are arrays of arrays, `T a[][]` and `List<T> l[][]` - except where `T` is `any`, `byte` or `word` or not known. Static
+code of a generic class does not know its `T`: nothing is checked there.
 
 **An array of a type parameter as a type argument.** `new List<T[]>()` in a class `Box<T>` or a method makes a list of what `T` stands for: a
 `List<Dog[]>` for `T` = `Dog`, a `List<float:m[]>` for `float:m`, a `List<int[][]>` for `int[]` - and so for `Dictionary<string, T[]>`, `x is of
 List<T[]>`, a base class `List<T[]>` and `defined T[]`. Where `T` is `any` or not known, it is a `List<any>`. The width counts here too: a
 `List<int[8][]>` is no `List<T[]>` of a `Box<int>`.
+
+**A lambda type with a type parameter as a type argument.** `new List<undefined lambda<T>>()` in a class `Box<T>` or a method makes a list of the lambda type `T`
+stands for: a `List<undefined lambda<Dog>>` for `T` = `Dog`. The same holds for a result (`T lambda<int>`), for types with `T` in them (`undefined lambda<List<T>, T[]>`), `ref T`,
+base classes, `is of` and casts. Where `T` is `any` or not known, the list takes lambdas with that number of parameters. A parameter `List<undefined lambda<T>> l` of a call
+that does not know `T` takes every list.
 
 **Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
 a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
@@ -1480,7 +1480,7 @@ lambda without types (`x => x`) fits every lambda type of its parameter count: w
 lambda type, the call throws an `ArgumentException` (`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that
 came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').`).
 
-**`ref` parameters** (since 25 December 2026; DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
+**`ref` parameters** (DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
 overloads. An overload with a `ref` parameter is a candidate only for a variable, and only if the variable is **declared with exactly the type of the parameter** (5.4.2) - for the type checker and at run time alike:
 
 ```
@@ -1610,7 +1610,7 @@ an extension cannot create a new class. Several `class extends
 Name` blocks for the same name are all merged. This allows
 e.g. your own additional methods for `List` from the standard library without having to
 touch its source code yourself. An interface can be extended too (5.5.2). **A generic class is extended with names for its type parameters**
-(since 21 December 2026, type arguments are required, 5.8): `class extends List<T> { public T Last() { return this[this.Count - 1] } }`.
+(type arguments are required, 5.8): `class extends List<T> { public T Last() { return this[this.Count - 1] } }`.
 The names are the extension's own - `class extends List<E>` is the same extension -, as many as the class has;
 inside the block they stand for the type parameters of the class. `class extends List { ... }` is an error that shows the
 form, and so are names for a class that has no type parameters and another number of them. The name may be qualified (`class extends Api.Device`). In a
@@ -1646,7 +1646,7 @@ namespaces - are merged; the extension applies to all values of that type.
 could live. A field, an (auto-)property, a constructor/destructor, a `static` method
 (`string.Foo()` does not exist) and an operator overload are a compile error
 ("'class extends string': field 'x' is not allowed ..."). `byte` cannot be extended - a `byte`
-is an `int` at run time, so use `class extends int`. For **arrays** there is **`class extends T[] { ... }`** (since 22.12.2026, [ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md); the same rules apply: instance methods only) - this gives every
+is an `int` at run time, so use `class extends int`. For **arrays** there is **`class extends T[] { ... }`** ([ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md); the same rules apply: instance methods only) - this gives every
 array e.g. the LINQ operators (`#import "linq"`):
 
 - The block extends **every array**, and it declares the type parameter `T` (the name is free: `class extends E[]`), which stands for the **element
@@ -1656,7 +1656,7 @@ array e.g. the LINQ operators (`#import "linq"`):
 - **The type checker** binds `T` at a call `a.M(...)` to the element type of `a`'s static type where the array carries that type at run time too:
   `int` for an `int[]`, `Dog` for a `Dog[]` (a class, an interface, an enum, `string`), `byte`/`word` for a buffer, `any` for an `any[]`; the call
   is then checked like one of a method of `List<int>`. Arrays stay invariant (8.4): `T` is exactly the element type. **An array of arrays, of
-  lambdas or of generic objects** binds the whole type of its elements (since 22 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026
+  lambdas or of generic objects** binds the whole type of its elements ([DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026
   (2)): `int[]` for an `int[][]`, `int lambda<int>` for an array of those, `List<int>` for a `List<int>[]` - `grid.Where((int row[]) =>
   row.length > 1)` and `grid.Where(row => ...)` are checked with `int[]`, and `int first[] = grid.First()` needs no cast. For a name and a number of arguments
   that an array or a buffer has built in (`GetEnumerator()`, a buffer's `Fill`, `Slice`, `IndexOf`, `ReadInt32`, ... 8.10) the type checker
@@ -1674,9 +1674,9 @@ array e.g. the LINQ operators (`#import "linq"`):
 - **Buffers** have the methods too (`bytes.Where((byte b) => b > 0)`).
 - There is one extension of arrays. `class extends int[]` (an extension of the arrays of one element type; also `class extends Dog[]` of a class,
   an interface or an enum declared in the same file - elsewhere the name is the type parameter, as a class `T` beside linq's `T[]`) is an error
-  ("'class extends int[]': an extension of arrays names a type parameter for the element type, not a type ..."), `class extends T[][]` too; the spelling of before, `class extends array`, is
+  ("'class extends int[]': an extension of arrays names a type parameter for the element type, not a type ..."), `class extends T[][]` too; the old spelling `class extends array` is
   an error that names the new form. 
-- **A method of the block can restrict `T`** (since 23 December 2026) with a `where` clause of its own, beside those of its type parameters:
+- **A method of the block can restrict `T`** with a `where` clause of its own, beside those of its type parameters:
   `public float Total() where T is of float { ... }`. The call on an array whose element type does not satisfy it is the error `E4013`
   (`names.Total()` on a `string[]`), also inside the block from a method that does not have the condition itself. An `any[]` (a `List<any>` for a method of `List<T>` too)
   asks for a cast, as an argument `any` does: `TC002`, a warning in lax mode; a receiver known only as `any` is checked at run time, an array without
@@ -1773,7 +1773,7 @@ within a group several conditions can be joined with `:`
 `is of Type` or `is in "unit"`
 (the type argument, read as a unit name, is dimensionally compatible).
 
-**What satisfies `is of Type`** (since 23 December 2026; before, only names were compared). `Type` is a whole type, compared
+**What satisfies `is of Type`**. `Type` is a whole type, compared
 by the type relation with the whole type argument:
 
 - a class or an interface: itself and what derives from it or implements it. With type arguments (`is of List<int>`,
@@ -1792,14 +1792,14 @@ A generic class is instantiated with **explicit** type arguments:
 wrong number of arguments or type arguments on a non-generic
 class are errors. The same check is made for the type arguments of a **base** (`class Kennel : Box<Dog>`, `interface IPets<T> : IBox<T>`) and
 for those of a **generic method**, written (`Pick<Dog>(x)`) or found from the arguments (`Pick(x)`) - where the type of an argument is not known, see
-"`any` and the conditions" below. A **declared type** is checked like `new` (since 23 December 2026): a variable, a field, a property, a
+"`any` and the conditions" below. A **declared type** is checked like `new`: a variable, a field, a property, a
 parameter, a return type, a lambda type, a cast, `is of` and a type argument (`Box<string> b`, `List<Box<string>>`) that names type arguments
-which do not satisfy the conditions is `E4013` - it could only ever hold `undefined`. A **method can ask something of the type parameters of its class** (since 23 December 2026), with a `where` clause beside
+which do not satisfy the conditions is `E4013` - it could only ever hold `undefined`. A **method can ask something of the type parameters of its class**, with a `where` clause beside
 those of its own type parameters: `class Bag<T> { public float Total() where T is of float { ... } }`, also in `class extends List<T>` and
 `class extends T[]` (5.5.1). The call on a receiver whose type argument does not satisfy it is `E4013`; inside the method the condition holds
 together with those of the class. It takes no part in the choice of an overload or in `override`; a static method has no `T` of the class.
 
-**`any` and the conditions** (since 23 December 2026). A value of type `any` for a parameter whose type uses a type parameter with conditions asks
+**`any` and the conditions**. A value of type `any` for a parameter whose type uses a type parameter with conditions asks
 for a cast, as an `int` parameter does: `Feed(a)` with `any a` and `Feed<T>(T x) where T is of Animal` is `TC002` - a warning in lax mode, an error
 in strict mode - and the message names the cast, `a!Animal` (`a!Animal[]` for a `T x[]`, each alternative where there are several). An `any[]` and a
 `List<any>` whose elements have a condition ask for it too: `arr!Animal[]`, and for the list a copy (`copy!List<Animal> l`; no cast makes one of a `List<any>`). A `T` without
@@ -1821,7 +1821,7 @@ Type ARGUMENTS may be NESTED arbitrarily deeply
 (`new Container<Box<int>>(...)`, `new Container<Box<Box<int>>>(...)`, ...)
 - fully supported syntactically. The
 constraint check (`where`) compares the whole type argument; the object keeps the whole type
-argument (see below, since 19 December 2026): an element of a `Container<Box<int>>`
+argument (see below): an element of a `Container<Box<int>>`
 is checked to be a `Box<int>` (a `Box<string>` through `any` is the `ArgumentException`
 "Field 'item' is of type T (Box<int>), not Box<string>.").
 
@@ -1842,13 +1842,12 @@ WITHOUT type arguments (type annotation, `new Box()`, `is of Box`, `catch (Box e
 class; the generic one is written with its type arguments (`Box<int> b`, `new Box<int>()`,
 `class extends Box<T>`) or as `generic Box` (below).
 Internally the generic class is then called `Box`1` (name + '`' + number of
-type parameters, see `Ast.GenericClassNames`), which is only visible in error messages
+type parameters), which is only visible in error messages
 and stack output. Only "generic NEXT TO non-generic" is allowed;
 two generic classes of the same name remain a duplicate definition (even
 with a different number of type parameters).
 
-**Type arguments are required.** A generic class (or interface) is named with its type arguments wherever a type stands (since 21 December 2026,
-[DECISIONS](../DECISIONS.md) Nachtrag (7): "Das sollte allgemein zur Pflicht werden"): a declared type - a variable, a field, a property, a parameter, a return
+**Type arguments are required.** A generic class (or interface) is named with its type arguments wherever a type stands ([DECISIONS](../DECISIONS.md) Nachtrag (7): "Das sollte allgemein zur Pflicht werden"): a declared type - a variable, a field, a property, a parameter, a return
 type, a type argument, a lambda type (`List<int> xs`, `Box<Dog> b`, `List<List<int>> rows`, `IEnumerable<float> GetValues()`, `undefined lambda<List<int>>`) -,
 `new List<int>()` (also where the target says the type: `List<int> l = new List<int>()`), a base class or interface (`class Bag : List<int>`,
 `class Bag<T> : IEnumerable<T>`), a cast (`x!List<int>`) and a test (`x is of List<int>`). Without them it is the error `TC045`, in lax mode too; the message
@@ -1866,7 +1865,7 @@ value whose type is not known (`any`), and a write is checked at run time agains
 and `generic` before a class that is not generic (`TC046`) are errors. At run time a `generic List` is the declaration `List` without type arguments:
 nothing about the type arguments is checked there.
 
-**`defined` in a type argument** (since 24 December 2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `List<defined int>` is a list whose elements are
+**`defined` in a type argument** ([DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `List<defined int>` is a list whose elements are
 never undefined. It is a type of its own - it does not go into a `List<int>`, nor the other way; into an `IEnumerable<int>` or an `IReadOnlyList<int>` (`out T`) it
 goes, and `copy!List<defined int> l` converts (an undefined element throws). What goes into its `T` is checked like a `defined int` parameter (`TC022`, at
 run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
@@ -1877,7 +1876,7 @@ of a `defined int p[]` parameter (8.4.2: `TC057` for a plain array that someone 
 
 **Type arguments in declarations.** The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
-the `GetCurrent()` of its enumerator returns). **At run time the loop variable is what its type says** (since 19 December 2026, [DECISIONS](../DECISIONS.md)
+the `GetCurrent()` of its enumerator returns). **At run time the loop variable is what its type says** ([DECISIONS](../DECISIONS.md)
 "Option (a)"): over an expression whose static type gives the elements a type `T` that is not `any` - a `List<T>`, an `IEnumerable<T>`, a class derived from
 one or one that implements it, whether the expression is a local, a parameter, a field or a return value - every element goes into `x` as into a local
 `T x = element`: the same check, in the VM and natively, with the same exception (an `IEnumerable<int> xs` that is a raw list with a string: the `ArgumentException`
@@ -1890,13 +1889,13 @@ it does into `int x` (`RemoveAt`, `Add(undefined)`; over a `List<defined int>` n
 enumerator whose elements have no known type nothing is checked; arrays and strings keep their own rule (their elements are typed by the array), and so do
 elements typed as an array or a lambda. `List<int>` and `List<string>` do not go into each other, nor `List<Dog>` into `List<Animal>` (type arguments are invariant, 5.1; a reader takes an `IReadOnlyList<Animal>`). A list of values of every type is a `List<any>`
 (`new List<any>()`): every type argument is `any`. **A `List<any>` does not go where a type argument is
-fixed** (since 19 December 2026, [DECISIONS](../DECISIONS.md) "the raw form is `List<any>`"): a `new List<any>()` is no `List<int>`, as a `List<string>` is none -
+fixed** ([DECISIONS](../DECISIONS.md) "the raw form is `List<any>`"): a `new List<any>()` is no `List<int>`, as a `List<string>` is none -
 for every generic class and interface (`Dictionary`, `HashSet`, `IEnumerable`, a class of the program), for each type argument (a `new Dictionary<string, any>()`
 is no `Dictionary<string, int>`). Where the type checker knows it - the value is a `new` (`List<int> l = new List<any>()`, an argument, a return value, a field
 initialiser), or of a class that gives its base `any` (`class Bag : List<any>`) - it is an error in both modes ("'new List<any>()' makes a
 List<any>, ... - write 'new List<int>()'"); where it does not (a variable declared `generic List`, `any`), the check of the type arguments at run time
 says so, in the VM and natively alike: `ArgumentException` "Parameter 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made
-with: write 'new List<int>()')." **Interfaces and type arguments of type arguments are checked too** (since 19 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag
+with: write 'new List<int>()')." **Interfaces and type arguments of type arguments are checked too** ([DECISIONS](../DECISIONS.md) Nachtrag
 19.12.2026 (3)): an object has the type arguments for an interface that its class declares - `class List<T> : IEnumerable<T>` gives a `List<int>` the
 `IEnumerable<int>`, `class IntIter : IEnumerator<int>` fixed ones, `Dictionary<K, V>` an `IEnumerable<KeyValuePair<K, V>>`, through base classes and the
 interfaces an interface extends -, a raw object `any`; `IEnumerable<int> e = x` of a `List<string>` is "Variable 'e' is of type IEnumerable<int>, not
@@ -1905,7 +1904,7 @@ type List<List<int>>, not List<List<any>>."), a `T` that is a `List<int>` no raw
 type checker has proven the fit nothing is checked at run time. Since phase 2 of [TYPING](TYPING.md) the comparison follows the declared variance (8.5) and
 arrays, buffers and strings are checked as an `IEnumerable<T>` of their element type too ("Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<char>
 (a string)."). (Not at run time: an object reached through an interface whose type arguments its class does not give.) The other direction: a `List<int>` goes where `generic List` is declared (and keeps checking what goes in) - **not where `List<any>` is
-declared** (since 22 December 2026, [DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026 (4), the owner: "Ich möchte möglichst wenig bis keine ausnahmeregeln"): `any` is a type argument
+declared** ([DECISIONS](../DECISIONS.md) Nachtrag 22.12.2026 (4), the owner: "Ich möchte möglichst wenig bis keine ausnahmeregeln"): `any` is a type argument
 like every other, the type arguments of a class are invariant, so a `List<any>` takes only a `List<any>` - in the type checker (TC001/TC002: "its type argument 'int' is no 'any' ... a
 'List<any>' takes only a 'List<any>'; 'generic List' is a List with whatever type arguments; a reader takes an 'IReadOnlyList<any>' or an 'IEnumerable<any>'"), in a cast, in `is of List<any>`
 and in every check at run time, VM and native alike ("Parameter 'l' is of type List<any>, not List<int>."). What takes every list is `generic List` (any type arguments, written and read through `any`),
@@ -1921,7 +1920,7 @@ then takes only what the type argument says (`new Box<int>()`: ints; a whole num
 section 3 and [Gradual typing](TYPES.md)). There is one class at run time for all instantiations (a `Box<int>` and a `Box<string>`
 are both a `Box`); the native backend additionally makes **specialised copies** of the methods for type arguments
 `int`, `float` and `bool` (typed arithmetic instead of generic values) and sends calls there that fit them.
-Inside a generic class, a generic method or an extension block a declaration of type `T` takes only a value of type `T` (since 24 December 2026): a value of
+Inside a generic class, a generic method or an extension block a declaration of type `T` takes only a value of type `T`: a value of
 a known other type is the error `TC001`/`TC002`/`TC003` (`public T Text() { return "x" }`), as is one of another type parameter. A number goes into a `T`
 whose conditions name only numbers (`where T is of int, is of float`: `T sum = 0`), `undefined` into every `T` without `defined`, and a value of type `any`
 is checked at run time.
@@ -1929,10 +1928,12 @@ is checked at run time.
 Generic **methods** (`RetType Name<T>(params) where T ... { }`) take their type arguments from the arguments
 (the type checker finds them and passes them to the call, where they are kept like those of an object), or they are
 written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a written one is, also an enum, a `word`, a class with type arguments
-of its own (`List<int>`; since 23 December 2026), an array and a lambda type (`int[8][]`, `int lambda<int>`; since 24 December 2026) - not an array of `any`, of a
+of its own (`List<int>`), an array and a lambda type (`int[8][]`, `int lambda<int>`) - not an array of `any`, of a
 type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
-it has that width (since 24 December 2026): `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
-widths have `int` in common.
+it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
+widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
+(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). Where the type checker does not know the unit (`x!int` of an `any`), `T` is
+`int:any`.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
@@ -2062,8 +2063,7 @@ another. A condition is **true, false or undefined** (DECISIONS Nachtrag 14.12.2
   `undefined` and `else` may stand in either order, with the same meaning (`if (c) { A } else { E } undefined { U }`); each at most once per
   `if`. In an `else if` chain an `undefined` branch belongs to the nearest `if` before it: `if (a) {} else if (b) {} undefined { U } else {}` runs
   `U` when `b` is undefined; an `a` that is undefined (with no `undefined` branch of its own) goes to its `else` - the `if (b)`. The branch is
-  always a block (`undefined {`; `undefined f()` stays the declaration of a function), and `undefined {` right after an `if` is always this branch
-  (before, `undefined {` at the start of a statement did not compile: `undefined` began the declaration of a function).
+  always a block (`undefined {`; `undefined f()` stays the declaration of a function), and `undefined {` right after an `if` is always this branch.
 * `while`, `for` and `do ... while` end when their condition is `undefined`, as on `false`.
 * `c ? a : b` with `c` undefined is `undefined`; neither `a` nor `b` is evaluated.
 * `!undefined` is `undefined`. `&&` and `||` are three-valued (Kleene) and keep their short circuit: `false && x` is `false` and `true || x` is
@@ -2222,7 +2222,7 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
 ## 6. Test operators: `is in`, `is of`, `is from`, `is alive`
 
 - **`value is in unit`** → `bool`. Checks whether `value` (int/float/undefined) carries a unit that is dimensionally compatible with `unit` (see 3.4), regardless of prefix/scaling factor. Example: `5mm is in m` → `true`, `5mm is in kg` → `false`.
-- **Pattern `value is of Type name`** (since December 2026): the test of `is of`, and where it succeeded `name` is a new local variable of type
+- **Pattern `value is of Type name`**: the test of `is of`, and where it succeeded `name` is a new local variable of type
   `Type` holding the value - `if (shape is of Circle c) { print(c.radius) }`. The operand is evaluated once (a call, a field, an element are
   fine: `if (this.transport is of HttpTransport h)`). It stands only in the condition of an `if` or a `while`, as a test that decides it: alone,
   in an `&&` chain, or negated (`!(x is of T y)`) in an `if` - not under `||`, not negated in a `while`, not in a `for`, an initializer, an
@@ -2232,11 +2232,11 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   `then` leaves when the negated test fails (`if (!(a is of Circle c)) return` - then `c` is a local of the rest of the block). Its scope is the
   `if` or the `while` otherwise; reading it where it is not bound is `TC042` (an error in lax mode too). An `int`/`float` pattern takes the number
   without its unit; `x is of int n` is true only for an int (a float is no int).
-- **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IShape`, `value is of IEnumerable<int>`): true if the class (or a base class) names it in `class X : IFoo`; **arrays, buffers and strings** satisfy `IEnumerable` and `IReadOnlyList` (a string since phase 2 of [TYPING](TYPING.md): it is an `IEnumerable<char>`; `IReadOnlyList` since 21.12.2026, with `Count`); `is of IReadOnlyList<int>` of an `int[]` is true. `is of class` is true for an object, an array and a buffer (since 21.12.2026, as a declaration `class`; not a string, not a lambda). **A generic class or interface is tested with its type arguments (`x is of List<int>`) or as `x is generic List`** - of that class with whatever type arguments; `x is of List` is the error `TC045` (5.8). The pattern form binds both: `if (x is generic List l) { ... }`. The same for the cast: `x!List<int>`, `x!generic List`.
+- **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IShape`, `value is of IEnumerable<int>`): true if the class (or a base class) names it in `class X : IFoo`; **arrays, buffers and strings** satisfy `IEnumerable` and `IReadOnlyList` (a string since phase 2 of [TYPING](TYPING.md): it is an `IEnumerable<char>`; `IReadOnlyList`, with `Count`); `is of IReadOnlyList<int>` of an `int[]` is true. `is of class` is true for an object, an array and a buffer (as a declaration `class`; not a string, not a lambda). **A generic class or interface is tested with its type arguments (`x is of List<int>`) or as `x is generic List`** - of that class with whatever type arguments; `x is of List` is the error `TC045` (5.8). The pattern form binds both: `if (x is generic List l) { ... }`. The same for the cast: `x!List<int>`, `x!generic List`.
   A **destroyed object** (2.3, 2.5) has no class any more: `x is of Dog` (a class, an interface or an enum), `x!Dog` and `throw x` throw the `DestroyedException`,
   in the VM and natively; the kind tests (`x is of class`, `is of int`, ...) only look at the value and stay answerable (`is of class` is `true`).
   `undefined is of Dog` stays `false`. `x is from`/`is under` of a destroyed object is `false` (it belongs to nothing).
-- **`is of` with type arguments and of arrays** (since December 2026, [TYPING](TYPING.md) 5.1): `x is of List<int>`, `x is of IEnumerable<string>`, `x is of int[]`, `x is of int[8][]`, `x is of byte[]`, `x is of Dog[]` test what the cast `x!T` (3.1) checks - the class and the object's type arguments as it, an array made for exactly the element type (arrays are invariant, 8.4) or an untyped array whose every element is one, a width exactly, a byte or a word buffer - and give `false` instead of the exception (`undefined` is `false`). The test narrows like every `is of`, and the pattern binds a variable of that type (`if (x is of List<int> l)`, `if (a is of int[8][] small)`). `is of int[8]` without `[]` is `E3184` (a single number is tested with `is of int`), an array of a class names it without type arguments (`is of List<int>[]` is `E3185`).
+- **`is of` with type arguments and of arrays** ([TYPING](TYPING.md) 5.1): `x is of List<int>`, `x is of IEnumerable<string>`, `x is of int[]`, `x is of int[8][]`, `x is of byte[]`, `x is of Dog[]` test what the cast `x!T` (3.1) checks - the class and the object's type arguments as it, an array made for exactly the element type (arrays are invariant, 8.4) or an untyped array whose every element is one, a width exactly, a byte or a word buffer - and give `false` instead of the exception (`undefined` is `false`). The test narrows like every `is of`, and the pattern binds a variable of that type (`if (x is of List<int> l)`, `if (a is of int[8][] small)`). `is of int[8]` without `[]` is `E3184` (a single number is tested with `is of int`), an array of a class names it without type arguments (`is of List<int>[]` is `E3185`).
 - **`object is from ownerExpression`** → `bool`. Checks whether the current owner of `object` is exactly `ownerExpression` (direct owner comparison). Example: `obj is from objList`.
 - **`object is under ownerExpression`** → `bool`. Like `is from`, but **transitive**: checks whether `ownerExpression` is anywhere in the ownership chain above `object` (direct owner, its owner, and so on, arbitrarily deep).
 - **`value is alive`** → `bool`, never throws: `false` for `undefined` and for a **dead** object, array or buffer (destroyed - 2.3, 2.5 - or handed over to a thread), `true` for every other value
@@ -2244,12 +2244,12 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   alive) { ... }`. It looks at the value only (no class, no type argument): the same in the VM and natively, a load and a compare of the generation natively. While the destruction of a scope runs,
   its objects are still alive (2.3). In `#performance` nothing is checked: natively the generation is not kept, so there only `undefined` is `false` (the VM still answers). There is no `is not alive`
   (as there is no `is not of`): `!(x is alive)` - `!` binds tighter than `is`. `alive` is a word only after `is` (a name everywhere else). Bytecode: `IsFrom 4` (BYTECODE.md).
-- **`value is temporary`** → `bool` (since 23 December 2026, [IS_TEMPORARY](IS_TEMPORARY.md)): true when the value belongs to the **statement temporaries** of a scope (2.1) - the
+- **`value is temporary`** → `bool` ([IS_TEMPORARY](IS_TEMPORARY.md)): true when the value belongs to the **statement temporaries** of a scope (2.1) - the
   running one's (`new Dog() is temporary`) or a caller's: a fresh receiver (`[3, 1, 2].Keep()`: `this is temporary` in `Keep`), the result of a call used as the receiver
   (`Make().Keep()`). Such a value dies at the end of its statement unless somebody keeps it; `if (this is temporary) { this.TakeTo(h) }` keeps it. A **fresh argument is not
   temporary** (`f(new Dog())`, `f(Make())`): it belongs to the call of `f` (`x is local` there, and `try x.TakeTo(obj)` takes it). False for a value a variable, a field, an
   element or the global scope owns, for a destroyed value and for `undefined`. Nothing moves by the test. Bytecode: `IsFrom 5`.
-- **`value is local`**, **`value is global`** → `bool` (since 23 December 2026): what `value is from local` and `value is from global` ask (2.2) - the value belongs to a scope of
+- **`value is local`**, **`value is global`** → `bool`: what `value is from local` and `value is from global` ask (2.2) - the value belongs to a scope of
   the running call (a local, something the call made in this statement, a fresh argument) / to the global scope.
 - **Values without an owner** in these three tests: only objects, arrays, buffers and lambdas have an owner. `x is temporary`, `x is local`, `x is global` of a number, a
   `bool`, a `char`, a text or an enum value is the error **`TC060`** where the type is known (the test could only be false); behind `any` it is `false` at run time.
@@ -2282,8 +2282,8 @@ class TooLarge : Exception {
 }
 ```
 
-**`Message` is a property** (since December 2026; before, `message` was a public field): the property of `Exception` over its protected field
-`message`, which keeps its name - so the runtime reads it for `print(e)` (`Class: Message`) and for the text of an unhandled exception as before, the
+**`Message` is a property**: the property of `Exception` over its protected field
+`message`, which keeps its name - so the runtime reads it for `print(e)` (`Class: Message`) and for the text of an unhandled exception, the
 serializer writes `"message"` and the reflection lists the field as before (now protected). A derived class sets the message with `this.Message = ...`
 or `base(...)`, and may still write `this.message = ...` (the exceptions of the prelude and of the standard packages do: they also derive from a program's own class `Exception`
 that has a field `message`); `e.message` outside the classes of exceptions is `TC012`. A derived class that still declares its own field `message` (as
@@ -2293,7 +2293,7 @@ naming convention of 5.1.2).
 
 A program that declares a class `Exception` itself (as programs had to before the prelude brought one) replaces the one of the prelude; its derived classes get that one as their base.
 
-**`IException`** (since December 2026): the prelude's interface of what every exception offers - `Message`, `StackTrace`, `Frames` and, built in as on `Exception`, `resume` (7.5). `Exception`
+**`IException`**: the prelude's interface of what every exception offers - `Message`, `StackTrace`, `Frames` and, built in as on `Exception`, `resume` (7.5). `Exception`
 implements it like any class implements an interface: only a property implements a property (a field does not, `E4065` - there is no exception to that). Interfaces of exceptions derive from it:
 
 ```
@@ -2319,7 +2319,7 @@ implements 'INotFound' (an IException) but does not derive from Exception - ..."
 throw expression;
 ```
 
-**Only an exception can be thrown** (since December 2026): `throw x` where the static type of `x` is known and is not `Exception`, a class derived from it, `IException` or an
+**Only an exception can be thrown**: `throw x` where the static type of `x` is known and is not `Exception`, a class derived from it, `IException` or an
 interface derived from it (7.1) - another class, another interface, a string, a number, an array, a lambda, `undefined` - is the compile error `TC039` ("Only an Exception (a class derived
 from it, or an interface derived from IException) can be thrown, not a value of type 'Oops'"), in lax mode too, for the statement and for `throw` as an expression (7.5). An interface that
 does not derive from IException stays `TC039` whatever object it holds at run time: derive it from IException (`interface IReport : IException`) or cast the value to its exception class
@@ -2346,7 +2346,7 @@ try {
   The type is an exception class or an interface derived from `IException` (7.1: `catch (INotFound e)` catches every exception whose class implements INotFound). A known type that is
   neither - another class, an interface that does not derive from IException - never catches anything, since only exceptions are thrown: the compile error `TC040` ("A catch of 'Oops'
   never catches anything: ..."), in lax mode too; the same for `catch threads(Type e)` and the implicit block catch (7.4).
-- Since only an exception can be thrown (7.2), the variable of an untyped `catch (e)` has the type `Exception` (since December 2026): `e.Message`, `e.StackTrace` and `e.resume(...)` are
+- Since only an exception can be thrown (7.2), the variable of an untyped `catch (e)` has the type `Exception`: `e.Message`, `e.StackTrace` and `e.resume(...)` are
   checked like on `catch (Exception e)`, and a member that `Exception` does not have is `TC008` (`e.Mesage`). A member of a derived exception is reached with a typed `catch`
   (`catch (HttpException e) { e.status }`) or a cast (`(e!HttpException).status`); `any x = e` makes it dynamic again. Every thrown object is an Exception - also one thrown through an
   IException, whose classes derive from Exception (7.1) -, so `Exception` (with its whole API) is the type, not `IException`.
@@ -2381,8 +2381,8 @@ Exceptions are perfectly normal `class` instances (subclasses of `Exception`) �
 - **Default:** Without an active `catch` the program aborts with an error message.
 - **With resume:** If a `catch` handler calls `e.resume(replacementValue)`, execution continues *exactly at the resume point* – the `throw` expression evaluates to `replacementValue` at that position, the surrounding code carries on normally as if there had never been an exception. For `throw` as a pure statement `replacementValue` is simply ignored and execution continues with the next statement.
 - `e.resume()` without an argument is equivalent to `e.resume(undefined)`.
-- Since the exception instance "lives" until the resume (its owner – typically the throwing scope – remains as long as the stack is open at that position), `resume()` can also be called from more deeply nested code to which the exception instance was passed on.
-- `resume` on a value whose static type is known and is no `Exception` (nor a class derived from it, nor IException or an interface derived from it: there it is built in as well, 7.1) - another class, another interface, a string, a number, an array - is a compile error (`TC008`, in lax mode too; since December 2026), unless that class declares a method `resume` of its own. A receiver typed `any` stays dynamic as for every other member. The variable of `catch (e)` is an `Exception` (7.3), so `catch (e) { e.resume(5) }` is checked like `catch (Exception e)`.
+- Since the exception instance "lives" until the resume (it belongs to the scope of the handler, 7.6), `resume()` can also be called from more deeply nested code to which the exception instance was passed on.
+- `resume` on a value whose static type is known and is no `Exception` (nor a class derived from it, nor IException or an interface derived from it: there it is built in as well, 7.1) - another class, another interface, a string, a number, an array - is a compile error (`TC008`, in lax mode too), unless that class declares a method `resume` of its own. A receiver typed `any` stays dynamic as for every other member. The variable of `catch (e)` is an `Exception` (7.3), so `catch (e) { e.resume(5) }` is checked like `catch (Exception e)`.
 
 ### 7.6 Interplay with ownership
 
@@ -2408,21 +2408,13 @@ extern int MessageBoxW(int hwnd, string text, string caption, int type)
 extern PlaySound(string path)   // no return type -> effectively returns 'undefined'
 ```
 
-`extern` declares only the **signature** – no body. The name thereby becomes
-known as callable. There are two independent ways in which an actual
-call then reaches a real native implementation:
+`extern` declares only the **signature** – no body. Which library it is in says the
+`#extern "libName"` directive before it (8.1.1). Without one, compiling does not fail - the
+declaration and the library are decoupled - but the call ends the program with a clear error.
 
-1. **Registration by the host**: the C# embedding of the retired C# VM (`Bytecode.ExternRegistry`: an implementation of its own
-   in C#, signature in the script) went with it at milestone M1 ([VM_C.md](VM_C.md)). What a program calls today are the natives
-   of the packages it imports ([natives](../packages/natives.md)); the host of a program in C (`fire_embed.h`, [EMBED.md](EMBED.md)) loads libraries, it does not register delegates.
-2. **Dynamic linking against a native library** via the
-   `#extern "libName"` directive (section 8.1.1) – entirely without host code.
-
-Without either of the two the name is known/declared callable, but an
-actual call fails at run time with a clear "neither linked
-nor dynamically loaded" error – compiling itself NEVER fails
-because of it (declaration and linking are deliberately decoupled, as with
-a real "extern" in compiled languages).
+Most programs do not need it: the natives of a [package](../packages/natives.md) are the usual way to
+call C or C++, and `Library.Load` loads a library whose name is known only at run time
+([Native code](../language/18-native-code.md)).
 
 #### 8.1.1 `#extern "libName"` – dynamic linking
 
@@ -2441,18 +2433,11 @@ MessageBoxW(0, "Hello!", "Title", 0)
 statement with a run-time effect) – it determines against which native
 library **all following** `extern` declarations in the source text
 are dynamically bound, until another `#extern` directive changes that.
-On the actual call the runtime loads the library (if that has not
-happened yet), looks up the export under exactly the declared name and
-calls it with the passed arguments – entirely without host-side
-C# code. Supported parameter/return types: `bool`/`int`/`float`/
-`char`/`string` as well as pointer types (as a raw native address). A
-manual host registration (see above) always takes precedence over dynamic
-linking if both exist for the same name.
+On the first call the runtime loads the library, looks up the export under exactly the declared name and
+calls it with the passed arguments. Parameter and return types: `bool`/`int`/`float`/
+`char`/`string` as well as pointer types (as a raw native address).
 
-The actual **mirroring** of individual operating system APIs (prefabricated
-`extern` declarations for the complete WinAPI/POSIX or the like) is deliberately
-NOT part of the language itself, but the task of a later
-library framework that builds on `extern`/`#extern`.
+fire brings no declarations for the APIs of an operating system along.
 
 #### 8.1.1a `inline c` – functions with a C body
 
@@ -2490,76 +2475,37 @@ are detected and abort with a clear error.
 **Markup of a user interface**: a file ending in `.fxml` is not read as text but translated first - `#include "Form.fxml"` inserts the fire script generated from it ([UI markup (.fxml)](../ui/markup.md)): the base
 class of the code-behind with the elements, handlers and data bindings of the interface. Mistakes in the markup abort with the line of the markup file.
 
-**Global composition instead of separate insertion trees**: "only
-once in total" has applied since the directive stage (see 8.1.5) across the
-ENTIRE compilation, not only within a single root
-file. `Parser.ParseWithPrelude` (prelude + user script together) therefore shares ONE common "already inserted" set between the two halves
-(`Preprocessor.Process(..., alreadyIncluded)`, the same `HashSet<string>`
-instance for both calls) - if both the prelude and the
-user script (directly or transitively via their own includes) include the same file,
-it still ends up only ONCE in the combined program, instead of
-once per side. `#include` itself is only the built-in
-default registration of the generic directive mechanism (see 8.1.5),
-no longer a special case in the rest of the preprocessor.
+The rule "only once" holds for the whole program, not per root file.
 
 ### 8.1.3 Timeout-capable native APIs (`try Name(...)`)
 
-*State after M1: the host-side C# registration shown below (`RegisterTryable`, `TryableNativeFunction`) belongs to the retired C# VM. The language side
-stands: a native that is marked tryable (the third column of `native/tables/natives.def`) can only be called with `try` (`E4020`), and it gives `undefined`
-on failure.*
-
-```csharp
-// Host-side C# registration:
-natives.RegisterTryable("TryReadSensor", (Value[] args, out Value result) =>
-{
-    // The actual timeout/error logic lies entirely here, in the host -
-    // the language itself knows nothing about it. args[0].Unit is already
-    // publicly readable if a timeout argument with a unit was passed
-    // (e.g. "500ms").
-    if (/* timeout or the like */ false) { result = default; return false; }
-    result = Value.MakeInt(42);
-    return true;
-});
 ```
-```
-var value = try TryReadSensor(500ms)
+var value = try ReadSensor(500ms)
 if (value == undefined) { print("Timeout or failure") }
 ```
 
-A native function registered as "tryable" (`Bytecode.NativeRegistry.
-RegisterTryable`, delegate type `TryableNativeFunction`) can ONLY be called via
-`try Name(...)` - a direct call `Name(...)` without `try` is
-a compile error. On success the expression returns the result value, on
-failure/timeout `undefined` - **no exception**: the actual
-success/failure decision (timeout, unavailable hardware, or the like)
-is made exclusively by the host implementation (typically IO:
-serial ports, network, files), via the `bool` return value
-of its C# delegate (`TryableNativeFunction`, the same basic pattern as C#'s
-own `TryParse` - success/failure via `bool`, result via `out`).
+A native function can be marked **tryable** (the third column of `native/tables/natives.def`). It can ONLY be called via
+`try Name(...)`; a call without `try` is the error `E4020`. On success the expression is the result, on
+failure or timeout `undefined` - **no exception**. **No native is marked so today**, and a package cannot mark one of its own:
+a native that may fail throws, or returns a value that says so.
 
-`try Name(...)` is syntactically related to `try sync`/`try process`
-(SPEC 3 - all three are expressions, not a try/catch block), but
-independent: `try sync`/`try process` return a pure `bool`
-(success of the synchronization itself), whereas `try Name(...)` returns the
-ACTUAL result value of the native function on success. The parser
-distinguishes a try/catch block from all three expression forms purely
-by whether a `{` follows directly after `try` (block) or not (expression).
+`try Name(...)` is an expression like `try sync` and `try process`, not a try/catch block; the parser
+tells them apart by whether a `{` follows directly after `try`. `try sync`/`try process` return a `bool`,
+`try Name(...)` the result of the native.
 
 ### 8.1.4 Native callbacks
 
-*State after M1: the class and method names in this section (`FireRuntime`, `VM.CallLambdaInline`, `VM.PostCallback`, `natives.Register`) and the C# host code are those of
-the retired C# VM; the behaviour described is that of the VM in C and of a native build (the same text: the lambda of a package native runs nested on the VM's thread,
-`callLam` in [natives](../packages/natives.md)). The host side below is no longer an API of fire.*
+A native of a package may take a lambda, keep it and call it (`callLam`, [Writing natives](../packages/natives.md)).
 
-**Where a callback runs.** `FireRuntime.RunCallback(lambda, args, natives, classes, snapshotGlobals, onUnhandled)` decides:
+**Where a callback runs.**
 
-- **On the thread of a running VM** (the normal case: the script itself calls e.g. `Window.Tick`, and the events fire during it) the lambda runs **nested on this VM**
-  (`VM.CallLambdaInline`): with the **real global variables**, reading and writing, like any other lambda (4.2) - there is nothing to isolate because nothing is concurrent. Objects with
-  lambda fields or references to foreign objects are no problem as globals, and `leave`/`terminate` in the callback act on the program. As with destructors and properties, during a
-  nested callback `leave`/`terminate` of other threads is not checked (only afterwards). For an unhandled exception in the callback see below.
-- **On a thread without a running VM** (a host thread, e.g. a serial event) access to the globals would be a data race: the callback is therefore **queued** to the main program
-  (`VM.PostCallback`, via `RunCallback(..., owner)`) and executed there - automatically at a safe point or at `sync globals`, as `#globaljobs` says (with `sync`/`#nosync` only then) - with the real globals. If the
-  main program is not (or no longer) running, the isolated copy applies as described below (`FireRuntime.CallCallback`).
+- **On the thread of the program** (the normal case: the program calls e.g. `Window.Tick`, and the events fire during it) the lambda runs **nested**
+  in that call, with the **real global variables**, reading and writing, like any other lambda (4.2) - nothing is concurrent, so there is nothing to
+  isolate. `leave`/`terminate` in the callback act on the program. As with destructors and properties, during a
+  nested callback `leave`/`terminate` of other threads is not checked (only afterwards).
+- **On another thread** (a thread of the library, e.g. a serial event) the callback is **queued** to the main program and runs there - automatically at a
+  safe point or at `sync globals`, as `#globaljobs` says (with `sync`/`#nosync` only then) - with the real globals. When the main program has ended, it
+  no longer runs.
 
 **An exception that leaves a callback.** It depends on whether the program waits for the native that runs the callback:
 
@@ -2572,150 +2518,33 @@ the retired C# VM; the behaviour described is that of the VM in C and of a nativ
   first waits.
 - **Asynchronous** - nobody waits for it: a callback at a safe point (the cycle a started `WindowManager` asks for, a host service, a callback from another thread queued to the
   main program, a group member that goes on after a wait), or an idle turn of a wait. The exception is **reported** - one line on the error output,
-  `(unhandled exception in the callback: Unhandled exception of type 'Class': message)`, the same in the VM and natively (a host gets the text through `onUnhandled`) - and
+  `(unhandled exception in the callback: Unhandled exception of type 'Class': message)`, the same in the VM and natively - and
   the program goes on.
 
 The windows' prelude restores its state when a handler throws (`try`/`finally` in `Window.Cycle`, `WindowManager.Tick`, `Run` and `RunModal`): the manager is ready for the next
 `Run`, a modal loop ends (the other windows take input again; the modal window stays open as an ordinary window).
 
 In a native build a package's `callLam` is `fire_cbCall` (fire_rt.h): a catch for every exception around the lambda that keeps it (UW_DEFER), a guard that runs no lambda
-while an exception or a `leave` unwinds, and `fire_cbRethrow` at the call site of every native of a package and of the graphics/windows bridges. In a package library for the VM
-the host keeps the exception (`fire_host.call_lambda` gives 2, native/abi/fire_pkg_abi.h) and `PackageNativeBinding` throws it when the call returns.
+while an exception or a `leave` unwinds, and `fire_cbRethrow` at the call site of every native of a package. In a package library for the VM
+the host keeps the exception (`fire_host.call_lambda` gives 2, native/abi/fire_pkg_abi.h) and throws it when the call returns.
 
-The rest of this section describes the isolated case.
+### 8.1.5 Preprocessor directives
 
-```csharp
-// Host-side C# registration (RegisterCallback is an ORDINARY
-// native function - lambdas are already first-class values, no
-// special syntax needed):
-var callbacks = new Dictionary<string, LambdaValue>();
-natives.Register("RegisterCallback", args =>
-{
-    callbacks[args[0].AsString()] = (LambdaValue)args[1].AsLambda();
-    return Value.MakeUndefined();
-});
+A directive has the form `#name` or `#name value`; it stands alone on its line. The arguments are literals (a string, a number with or without a
+unit, a character, `true`/`false`, `undefined`), no expressions: before the program is parsed there are no variables.
 
-// When the native event fires later (possibly on ANOTHER thread):
-var snapshot = vm.SnapshotGlobals();   // SYNCHRONOUS, while the script is not running
-FireRuntime.CallCallback(callbacks["OnTick"], args, natives, classes, snapshot);
-```
-```
-var counter = 0
-RegisterCallback("OnTick", func(int n) => {
-    counter = counter + n   // only changes the SNAPSHOT copy, not the original
-})
-```
+| Directives | What they do |
+|---|---|
+| `#include "file"` (8.1.2), `#import "package"` (8.18), `#using Name` | bring other code in |
+| `#if`, `#elif`, `#else`, `#endif`, `#ifdef`, `#ifndef`, `#error` | conditional compilation (8.1.7) |
+| `#nowarn CODE, ...` | switches warnings off (8.1.8) |
+| `#debug`, `#performance`, `#floatwidth n`, `#intwidth n`, `#noconsole` | how the program is built |
+| `#name`, `#codename`, `#author`, `#comments`, `#description`, `#icon`, `#version`, `#fileversion` | what the program says about itself |
+| `#extern "lib"` (8.1.1), `#noshadow` | hold for the declarations that follow |
+| `#lax`, `#strict`, `#stacktrace off\|calls\|lines`, `#globaljobs safepoints\|sleep\|sync`, `#nosync`, `#timeout value`, `#endwait value` | settings of the program |
 
-A callback lambda is passed like any other lambda as an argument to an
-(ordinary) native function - `RegisterCallback` itself is
-nothing special, just a normal, host-registered function that keeps the
-passed `LambdaValue` somewhere (e.g. a `Dictionary`) for later.
-The actual novelty lies on the C# side:
-
-- **`VM.SnapshotGlobals()`**: takes a snapshot of all current values
-  of the global scope of this VM - the same basic idea as the internal
-  snapshot before a `fire` block, only triggered from OUTSIDE (host code) instead of
-  by a script opcode. MUST be called synchronously while
-  this VM instance is not running on another thread at the same time (no
-  built-in locking) - for the usual case (registration directly following
-  the native call, while the script is in exactly this
-  call) that is automatically the case.
-- **`FireRuntime.CallCallback(lambda, args, natives, classes, snapshot)`**:
-  calls the lambda SYNCHRONOUSLY on the calling (native) thread on a
-  FRESH VM instance of its own (`VM.CallLambdaEntry`) - unlike
-  `Fire`/`FireVm`, deliberately NO new thread is started here: the native
-  host code has already determined call time and thread itself (e.g.
-  a .NET thread-pool thread for a serial port event), this method
-  just joins in. The new global scope is created entirely from the
-  `snapshot` (objects in it as an isolated deep copy, as with `taking`) -
-  **never** the real, shared global scope of the main program, exactly
-  as required. An unhandled script exception in the callback body
-  does NOT propagate out into the native caller, but only goes
-  to an optional `onUnhandled` callback. The copy follows the `[NoCopy]` rules (5.12) like every other copy: when an object of the snapshot (a
-  field, an element of it) reaches an instance of a `[NoCopy]` class, it is refused before anything is copied - the callback does not run, and
-  `onUnhandled` gets "Unhandled exception of type 'ArgumentException': 'Res' cannot be copied ([NoCopy]) - 'host callback' would copy an instance
-  of it, which exists only once." (`reaches an instance of it ...` for a field or an element); a lambda or a pointer in a field is refused the same
-  way. An array of the snapshot is shared, not copied (so a `[NoCopy]` instance in it is fine). A native program has no such copy: a host service
-  runs only in the main program, never after its end.
-
-This matches the existing lambda semantics exactly (SPEC 4.2,
-`Runtime.LambdaValue`): a lambda anyway ALWAYS sees only its own
-(newly created on every call) scope plus the global scope, never
-surrounding locals of any kind - "the global scope" is here simply the
-snapshot instead of the original, a callback needs no more restriction
-in addition. The snapshot time is deliberately at the registration
-(or whenever the host calls `SnapshotGlobals()`) - no
-automatic, continuous updating.
-
-### 8.1.5 Freely definable preprocessor directives
-
-```
-#greeting "World", 42
-```
-```csharp
-// Host-side C# registration:
-var registry = new DirectiveRegistry();  // or DirectiveRegistry.CreateDefault() for '#include' on top
-registry.Register("greeting", 2, (ctx, args, line) =>
-{
-    Console.WriteLine($"Hello {args[0].AsString()}, the answer is {args[1].AsInt()}");
-    return null; // no replacement text output for this line
-});
-string preprocessed = Preprocessor.Process(source, basePath, registry);
-```
-
-A preprocessor directive has the form `#name value1, value2, ...` - the
-NAME decides which handler (registered by host C# code via `DirectiveRegistry.
-Register(name, paramCount, handler)`) is called.
-`paramCount` fixes the EXPECTED number of parameters - a different
-number in an actual call is a clear compile error. Every
-parameter is read like a normal, literal argument list (tokenized by the
-real lexer): string, integer/floating-point number (optionally with a
-unit suffix, e.g. `74mm`), character, `true`/`false`, `undefined`,
-optionally with a leading `-`. Deliberately NO full expression grammar (no
-variables, no operators except the sign) - at the time of
-preprocessing, BEFORE the actual lexing/parsing of the rest of the program,
-there are no variables yet that could be referenced.
-
-A handler receives the parsed values (as `Values.Value`, the same
-run-time value representation as everywhere else in this language) as well as
-a `DirectiveContext` (current base directory for relative paths,
-a method `ProcessFile(fullPath)` for recursively pulling in
-another file) and returns the text that replaces the directive line in the
-preprocessed output - empty/`null` means "insert nothing".
-
-`#include` (see 8.1.2) is the only BUILT-IN directive
-(`DirectiveRegistry.CreateDefault()`) - technically nothing special any more,
-just a registration like any other, with 1 parameter (the path as a
-string) and a handler that reads the target file and recursively
-preprocesses it. A `#name ...` line whose name is NOT registered
-(e.g. `#extern "libName"`, `#noshadow` - both remain PARSER directives,
-see SPEC 8.1/THREADING_DESIGN, because they have a STICKY meaning that acts across several following
-statements, not a pure "replace
-this one line" semantics like `#include`) is passed through unchanged -
-the preprocessor only interferes with directives it actually
-knows.
-
-### 8.1.6 Grouped native registration (`NativeRegistry.RegisterGroup`)
-
-*State after M1: a convenience of the registry of the retired C# VM, kept here for the names of the groups (`__GRPH...`); the natives of today are listed in
-`native/tables/natives.def` and in the packages ([natives](../packages/natives.md)).*
-
-```csharp
-var names = registry.RegisterGroup("__GRPH", new Dictionary<string, NativeFunction>
-{
-    ["set"] = args => { /* ... */ return Value.MakeUndefined(); },
-    ["get"] = args => { /* ... */ },
-});
-// names == ["__GRPHset", "__GRPHget"]
-```
-
-Registers several related native functions at once, all
-under the same name prefix - the name actually registered for each
-entry is `prefix + suffix`. A pure convenience/naming scheme for
-self-contained API groups (e.g. a graphics/console bridge, see
-[Grafik – Framebuffer, Zeichnen und Fenster](GRAPHICS_LAYER.md)) - equivalent to several
-individual `Register(...)` calls, and additionally returns the list of the
-names created.
+The preprocessor carries out the first five rows and passes every other line on; the parser reads the last two. A name neither knows is the error `E3013`. A
+program or a package cannot define directives of its own.
 
 ### 8.1.7 Conditional compilation (`#if`)
 
@@ -2799,15 +2628,15 @@ until the next build replaces them; the Error List has a filter for the warnings
 A reference `ClassName.Member` to a static member that the class (or a base class) does not have is an error when the program is compiled (`E4056`), not a failure at run time.
 
 The initialisers of static fields run once at program start, before the first top-level statement, in **dependency order**: the resolver
-(`Resolver.StaticInits.cs`) finds for every static initialiser the static fields it reads - by name, as `Class.field` or `this.field`, also through
+finds for every static initialiser the static fields it reads - by name, as `Class.field` or `this.field`, also through
 a base class - directly and in the code it reaches: static methods and properties, instance methods called on `this` or on a receiver whose class
 the resolver knows (`this`, a variable declared with a class or initialised with `new`), constructors (with `base(...)`), the parameter defaults and
 the instance field initialisers of the classes it instantiates, transitively. A plain assignment `A.x = v` is a write, not a read. Not followed:
 lambda bodies (they run when called), receivers of an unknown class (`any`, interfaces), reflection, overrides in derived classes. The compiler
-(`Compiler.StaticInitOrder`) runs the initialisers in a topological order of these dependencies; ties - and everything without dependencies - keep
+(`StaticInitOrder`) runs the initialisers in a topological order of these dependencies; ties - and everything without dependencies - keep
 the order of the declarations (class by class in the order of the program: prelude, imported libraries, then the files in their order; in a class
 from the top down). The order is the one of the top-level code, so the VM, the native program (and its modules) and plugins (which run the
-initialisers of their classes themselves, `CompiledProgram.StaticInitSequence`) agree. A cycle is a resolver error: `E4078`, naming the cycle (a
+initialisers of their classes themselves) agree. A cycle is a resolver error: `E4078`, naming the cycle (a
 field that reads itself in its own initialiser: `E4073`). A static initialiser that reads a top-level variable directly is the resolver error
 `E4079` - the top-level code runs only after the static initialisers (a read in a lambda or in a method called by it is not reported).
 
@@ -2829,7 +2658,7 @@ has no identifier after which the brackets could go: there *empty*
 brackets stand after the type (`int[]`) - a bit width always has a number
 (`int[8]`), which tells the two apart.
 
-**Copy behavior** (since December 2026, [TYPING](TYPING.md) 4.2, phase 3): a value goes into a variable, field, parameter, return value or
+**Copy behavior** ([TYPING](TYPING.md) 4.2, phase 3): a value goes into a variable, field, parameter, return value or
 element of a **narrower** width only when it certainly fits - a literal in range, a value the compiler proves (`n & 0xFF`, `(n >> 8) & 0xFF`,
 the xor of two bytes, a choice between such values, the counter of a plain counting loop - `for (var i = 0; i < 256; i++) buf[i] = i`, whose
 body does not assign `i`) or a cast: `n!byte` checks and throws the `ArgumentException` when the value does not
@@ -2839,14 +2668,12 @@ fit, `n$byte` cuts (3.1). Anything else is the error `TC001`/`TC002`/`TC003`, in
 '256$byte'"). A wider width takes a narrower one implicitly (`int x = b`, `int[16] m = s8`, `float f = g32`). A value whose type is not
 known (`any`, lax mode: the warning) is checked at run time like `!` - it throws where it does not fit. A **compound assignment** and
 `++`/`--` compute in the width and cut, as in C# (`byte b = 250; b += 10` is 4, `b++` of 255 is 0) - no cast, no check. What follows is the
-cut itself, the one of `$` and of a compound assignment: it is done by `Value.TruncateTo`:
-for `int` classic two's-complement truncation (cast chain via
-sbyte/short/int), for `float` by rounding to nearest (ties to even) to IEEE754
+cut itself, the one of `$` and of a compound assignment (`convertWidth` in `fire_rt.h`, the same in the VM and natively):
+for `int` two's-complement truncation, for `float` by rounding to nearest (ties to even) to IEEE754
 binary32 (32 bits), IEEE754 binary16 (16 bits, half precision, a too large value becomes
 infinity) or FP8 E4M3 (8 bits, the OCP 8-bit float "E4M3FN": bias 7, 3 mantissa bits,
-largest value 448, no infinity - a too large value saturates to +-448, NaN stays NaN);
-`Value.RoundFloatToWidth` in the VM and `roundFloatToWidth` in `fire_rt.h` do the same. The mechanism (`Value.Width` +
-`Value.TruncateTo`) is applied on every assignment: the resolver keeps the
+largest value 448, no infinity - a too large value saturates to +-448, NaN stays NaN).
+The width is applied on every assignment: the resolver keeps the
 declared width of every variable and parameter, the compiler that of every field name
 (when all classes that declare it agree), and emits an implicit `ConvertWidth`
 before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECODE.md), without it for a compound assignment. Implicit means: only a number of the declared kind is converted
@@ -2883,7 +2710,7 @@ with `float` instead of `double`.
 
 The build can override the directive: `forge run|build|native ... -f 32|64` (and `floatWidth:` / `floatWidthOverride:` for
 hosts that call `Linker.CompileAndLink`). Any other value is an error. The precision is process-wide while a
-program runs (`Value.SingleFloats`); explicit widths (`float[16]`, `float[64]`) keep their meaning.
+program runs; explicit widths (`float[16]`, `float[64]`) keep their meaning.
 
 #### 8.2.2 Program-wide int width (`#intwidth`)
 
@@ -2894,7 +2721,7 @@ program runs (`Value.SingleFloats`); explicit widths (`float[16]`, `float[64]`) 
 Without a directive `int` has 64 bits - on every target, the small ones included. `#intwidth 32` makes it a 32-bit two's
 complement number for the whole program: every operation computes as before and its result is cut to 32 bits
 (`2147483647 + 1` is `-2147483648`, `65536 * 65536` is 0, `1 << 32` is 0, `-2147483648 / -1` is `-2147483648`), and so is
-every int constant (`3000000000` is `-1294967296`). The VM cuts every int it makes (`Value.Ints32`, process-wide while a program
+every int constant (`3000000000` is `-1294967296`). The VM cuts every int it makes (process-wide while a program
 runs), the native backend stores an int in an `int32_t` (`FIRE_INT32`) - the same results in every engine. Explicit widths
 (`int[8]`, `int[64]`) keep their meaning. An explicit width beyond the program's (`int[64]` with `#intwidth 32` or `16`, `int[32]` with `#intwidth 16`) is kept by
 the value: a variable, parameter or field declared so stores the number whole, and the value carries its width on - an operation with
@@ -2911,7 +2738,7 @@ stored narrow: with `#intwidth 32` (or `16`) and `#floatwidth 32` two fields dec
 value (docs/spec/NATIVE_BACKEND.md "Schmale Felder"), and typed arrays (`int a[]`, `float f[]`) store their elements raw.
 
 `#intwidth 16` (the native width of the 8086/286, for `dos16`) cuts every int and every int constant to 16 bits the same way
-(`32767 + 1` is `-32768`, `256 * 256` is 0, `70000` is `4464`): the VM cuts every int it makes (`Value.Ints16`), natively an int
+(`32767 + 1` is `-32768`, `256 * 256` is 0, `70000` is `4464`): the VM cuts every int it makes, natively an int
 is cut when it is made (`FIRE_INT16`; it is stored in 32 bits, the field that also holds a `char`). A length or an index is an
 int too: an array of more than 32767 elements is made with a computed size, and its `length` reads cut (a constant `40000` is
 already `-25536`). `#if int16` sees the width as for `int32`.
@@ -2940,7 +2767,7 @@ unsafe {
   objects with unit/width metadata – this conversion only happens at the
   actual API call (marshalling), not already at `&x` itself.
 
-**Implemented** (see the section in [fire – Bytecode-ISA](BYTECODE.md) for details): a
+A
 pointer points to an *existing, managed storage location* – a
 scope slot (local/global variable) or an object field – instead of to a
 raw memory address. This gives real aliasing (`*p = x` actually changes
@@ -2954,10 +2781,8 @@ array with exactly one element** (as in C): `p + n` is always allowed (also past
 only works at offset 0 - otherwise (and for an element beyond the bounds of its array or buffer, or of a destroyed one) the
 dereference throws a catchable `IndexOutOfBoundsException` (`DestroyedException`); with `#performance` nothing is checked
 (natively: reading or writing outside of the memory). Pointers into arrays and buffers (`ref a[i]` arguments) carry their array, so
-the bounds are exact in the VM and in the native backend alike. The conversion into
-real native addresses for actual `extern` calls (marshalling into
-a pinned buffer) is deliberately deferred until `extern` linking
-itself is due.
+the bounds are exact in the VM and in the native backend alike. An `extern` function gets the
+address of the value the pointer points to; what it writes there is stored back when it returns.
 
 ### 8.4 Arrays
 
@@ -2982,19 +2807,11 @@ a base name (without a bit width bracket of its own, for the same
 collision reason) – a specific element width is instead set via the
 declared variable type (`int[16] a = new int[10]`).
 
-**Implemented**: run-time representation (`Values.ScriptArray`, a fixed-size
-`Value[]`, elements initialized to `undefined`; a new array allocates it with its first use, and a
-`bool a[]` is stored packed - one byte per element, 0 `false`, 1 `true`, 2 `undefined` - until code asks
-for its `Items`, which turns it into values with the same elements), index access
-reading/writing (`arr[i]`/`arr[i] = value`, opcodes `ArrayGet`/`ArraySet`),
-array literals (`[1, 2, 3]`, opcode `MakeArrayLiteral`), bounds checking
-(an index outside `0..Length-1` yields a catchable
-`IndexOutOfBoundsException`, see VM.ThrowIndexOutOfBounds - internally via
-`ScriptArray.TryGet`/`TrySet`, without a C# exception in the hot path, see
-[fire – Bytecode-ISA](BYTECODE.md) sections 18/19).
-Multidimensional arrays are deliberately NOT a multidimensional
-run-time representation of their own, but nested `ScriptArray` instances
-("jagged arrays", as in Java/C#).
+The elements start as `undefined`; the memory of an array is allocated with its first use. Index access is `arr[i]`/`arr[i] = value`,
+an array literal `[1, 2, 3]`. An index outside `0..Length-1` is a catchable
+`IndexOutOfBoundsException`.
+Multidimensional arrays are arrays of arrays ("jagged arrays", as in Java and C#), not a
+representation of their own.
 
 **Array initializers**: a `var` declaration may carry array brackets AND
 an array literal initializer at the same time:
@@ -3102,7 +2919,7 @@ n `undefined` elements and is an array of Dog from the start, also where no decl
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
-assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and (since 23 December 2026) a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
+assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
@@ -3191,7 +3008,7 @@ same; an element is always an `int` 0..255 - it cannot be `undefined` (a new buf
 cuts. `print(x)` shows `<buffer 3 bytes>`
 (an array: `<array>`), JSON writes a buffer as base64 (`{"$buffer":"..."}`, a field declared `byte data[]`: the base64
 string), and the buffer has the methods of 8.10 (`ToString()`, `littleEndian`, ...). `ref x[i]` gives a pointer to a byte.
-The VM and the native backend behave the same (VM.BufferFromArrayValue, fire_rt.h bufFromArray).
+The VM and the native backend behave the same (`bufFromArray`, fire_rt.h).
 
 **`word` declarations hold buffers of machine words** (8.10a), the same way: `word w[8]` (variable, field, static field,
 global, the innermost arrays of `word m[2][3]`) is `new word[8]` (eight zero words), and an array stored in a `word`
@@ -3267,7 +3084,7 @@ class List : IEnumerable<any> {
   declared variance, invariant without one: `List<Dog>` is no `List<Animal>`),
   what the interface lets a caller set must fit the property's type (`Animal A { set; }` for `Dog A { set; }`), so `get; set;` means the same type.
   `any` in the interface and an untyped property are not compared. What the written names do not say - the `T` of `IBox<int>`, the signature of a
-  lambda, `byte[]` and `int[]`, the type arguments through another interface - is the error `TC041` (since 24 December 2026). Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
+  lambda, `byte[]` and `int[]`, the type arguments through another interface - is the error `TC041`. Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
   interface declares without `set` is `TC016` (also in lax mode - even if the class of the object has a setter). At run time nothing is special: `x.Limit`
   calls `get_Limit` of the object's class, as for any property (VM and native alike).
 - **Declared variance** (since December 2026, [TYPING](TYPING.md) 3.2): a type parameter of an interface may be declared `out T` (it only gives values of
@@ -3305,7 +3122,7 @@ class List : IEnumerable<any> {
   result of the method fits the interface's (a class derived from it, with type arguments that fit; anything for an interface's
   `undefined` or `any`). Nothing converts a result on its way through the interface: what a declaration would convert does not fit here - an `int` or a
   `bool` is no `string` result, a `char` no `int`, an `int` no `float` (write `float` and return the `int`: a `return` converts it). Without
-  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
+  such a method the class is the compile error `TC041` (in lax mode too). Where the interface's result is never undefined
   (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
   base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). An override and a
   method that replaces one of `class extends IFoo<T>` follow the same rule for the result (5.1, 5.5.2). A parameter may also be **more general** than the
@@ -3336,18 +3153,12 @@ class List : IEnumerable<any> {
   on any other class with the same three methods, not only on
   `IEnumerable` instances in the formal sense. An **array** (`[1, 2, 3]`,
   `new string[3]`) and a **byte buffer** can also be iterated directly
-  (`foreach (x in arr)`) - the VM supplies a `ListEnumerator` of the
-  prelude for that (without the prelude it remains an error).
+  (`foreach (x in arr)`).
 - `IEnumerable`/`IEnumerator`/`List`/`ListEnumerator` as well as
   `IndexOutOfBoundsException` are part of the **prelude**
-  (`native/tables/prelude.fire`) – deliberately written in fire itself instead of
-  natively in the VM, since the language has long had enough substance for it (classes,
-  arrays, interfaces), and it is automatically prepended to every program
-  (`Parser.ParseWithPrelude`). `List` internally uses a fixed-size array
+  (`native/tables/prelude.fire`), which is written in fire and precedes every program. `List` internally uses a fixed-size array
   that is doubled when needed (a classic dynamic array); an
-  invalid index throws `IndexOutOfBoundsException` (constructed by the VM itself,
-  see `VM.ThrowIndexOutOfBounds`), which can be caught quite normally with `try`/
-  `catch`.
+  invalid index throws `IndexOutOfBoundsException`.
 
 ### 8.6 `readonly` (constants)
 
@@ -3379,8 +3190,8 @@ target (`obj.field = ...`) is not detected yet, neither by the compiler nor at r
 
 ### 8.7 `enum`
 
-(Removed: this section described enums as plain int constants without a type of their own. That no longer holds - an enum is a type of its own,
-its values print their names, and `c!int` / `n!Color` convert. See [Enums](../language/10-enums-and-namespaces.md#enums).)
+An enum is a type of its own: its values print their names, and `c!int` and `n!Color` convert. See
+[Enums](../language/10-enums-and-namespaces.md#enums); overloads with enums: 5.4.3.
 
 ### 8.8 Properties
 
@@ -3504,27 +3315,21 @@ parentheses: `{(x : km)}` instead of `{x : km}`.
 | `F` | Fixed point | `int`/`float` | `{3.14159:F2}` → `3.14` |
 | `E` | Scientific notation | `int`/`float` | `{1234.5:E2}` → `1.23E+003` |
 
-All except `B` pass the specifier directly through to .NET's built-in
-number format strings (among other things, this is why an optional width/
-decimals specification directly on the letter also works: `X4`, `F2`, `D5`, ...); `B`
-(binary) is built by hand, since .NET has no native binary format. A
+A number directly behind the letter is the width or the number of decimals: `X4`, `F2`, `D5`. The output is that of .NET's
+number formats. A
 format specifier on a value of the wrong type (e.g. `X` on a
 `float`) is the catchable `ArgumentException` "Format specifier 'D3' expects Int/Word, not Float."; a specifier that is not one - an unknown letter
 (`{x:Q9}`), anything but digits after the letter (`{x:X4Z}`, `{f:F2x}`), a width or a number of decimals above 99 - is the `ArgumentException` that
 names the part that is wrong: "Invalid format specifier 'X4Z': 'Z' is not a width or a number of decimals (only digits may follow the letter) (known:
 ...)." (VM and native the same, `formatValue` of the runtime).
 
-**Implementation**: `$"..."` is split by the lexer into text/expression segments
-(`Lexing.InterpolationSegment`), parsed into an `InterpolatedStringExpr`
-and compiled into a chain of normal `+` concatenations (uses the
-existing string concatenation from `Value.Add`); a format specifier
-converts its value beforehand explicitly via an opcode of its own (`FormatValue`,
-`Value.Format`), instead of relying on `ToString()`.
+**Implementation**: `$"..."` becomes a chain of `+` concatenations; a format specifier
+converts its value before (the opcode `FormatValue`).
 
 ### 8.10 Byte buffers (`new byte[n]`) & string/char conversion
 
 ```
-var buf = new byte[4]      // Values.ByteBuffer, NOT ScriptArray
+var buf = new byte[4]      // a byte buffer
 buf[0] = 0x48
 buf[1] = 0x69
 print(buf.ToString())      // "Hi" (ASCII decoding)
@@ -3534,14 +3339,11 @@ var wide = "Hi".ToUnicode(2)           // string -> buffer (fixed 2 bytes/charac
 print(wide.ToUnicode())                // "Hi" (decoded with the same width)
 ```
 
-A `byte` buffer is a run-time type of its own (`Values.ByteBuffer`,
-`ValueKind.Buffer`) - deliberately SEPARATE from `ScriptArray` (which holds boxed
-`Value[]` elements, several bytes of overhead per element): a
-`ByteBuffer` is a real, compact `byte[]`, intended for binary data from
-IO (serial, network, files).
+A `byte` buffer is a run-time type of its own: one byte per element, for binary data
+(serial, network, files).
 
-`byte` as a **scalar type** (e.g. `byte b = 5`), on the other hand, is NOT an
-`ValueKind` of its own, but parser sugar for an unsigned `int[8]` (`0`...`255`; an
+`byte` as a **scalar type** (e.g. `byte b = 5`), on the other hand, is no kind of
+its own, but another way to write an unsigned `int[8]` (`0`...`255`; an
 explicit bit width directly after `byte` is therefore an error, it would be
 redundant) - a single element of a buffer (`buf[i]`) is thus
 simply a perfectly normal `int` value with this width, no
@@ -3578,7 +3380,7 @@ according to the current byte order" (freely selectable width instead of a hard-
 UTF-16/UTF-32). `ToBytes`/`ToUnicode(len)` always create the buffer
 with the HOST byte order.
 
-**Endianness**: `ByteBuffer` carries a `ByteOrder` (little/big) - pure
+**Endianness**: a buffer carries its byte order (little/big) - pure
 metadata, the stored bytes themselves never change on their own.
 `buffer.ToLittleEndian()`/`buffer.ToBigEndian()` return a copy: if
 the target order already matches the current one, an unchanged copy
@@ -3592,22 +3394,10 @@ A buffer of machine words (`word a[]`, 8.10a) is different: `ToLittleEndian()`/`
 every word in that order (word by word, the words stay where they are - their serialized form), and `ToString()`, `ToUnicode()`
 and `ToUnicodeChar()` read all its bytes (`length` words of `Word.Bits / 8` bytes).
 
-The HOST byte order itself is determined at RUN TIME (no compiler flag,
-no assumption about the target platform): a 16-bit value is written,
-then it is checked whether the least significant byte comes first in memory
-(`Values.ByteConversions.HostByteOrder`) - the same classic run-time
-test that a later C++ port of this VM would also use
-(there typically via a raw pointer cast instead of `BitConverter`).
+The HOST byte order is that of the machine the program runs on.
 
-**Primitive methods**: `CallMethod` (the opcode behind every
-`target.Method(...)` call) now accepts string/char/int/buffer values as a target
-IN ADDITION to object instances - for this a fixed list of
-built-in methods is checked first (see VM.TryCallBuiltinMethod), before (only
-for an ObjectInstance) the normal, dynamic method dispatch via
-a RuntimeClass applies. These conversions are therefore perfectly normal
-method calls, not operators/special syntax - the operator
-overloading of `SPEC 5.11` remains unaffected (different opcodes: `CallMethod`
-here, `BinaryNumericOrOperator` there).
+**Primitive methods**: `target.Method(...)` also works on strings, chars, numbers and buffers: the
+built-in methods of the kind and those of an extension class (5.5.1).
 
 ### 8.10a The machine word (`word`)
 
@@ -3630,7 +3420,7 @@ FreeRTOS boards such as Cortex-M, wasm, DOS with DPMI, Win9x), 64 bits (x86-64 a
 see it. The VM follows the target of the build: `forge run` is the machine itself (64 bits; a target other than the machine
 is always built natively). There is no `word[16]`: a fixed width is `int[16]`, `int[32]` or `int`.
 
-`word` is a contextual word (since December 2026): it is the type where a type can stand - a declaration (`word x`, `word* p`: at the start of a
+`word` is a contextual word: it is the type where a type can stand - a declaration (`word x`, `word* p`: at the start of a
 statement a pointer declaration, never a product), `new word[n]`, a coercion `x!word`, `word.Bits` and a generic argument - and a name everywhere
 else (`var word = 4`, a field or a parameter `word`). `word.Bits` is the type even where a variable `word` is visible (an exception to 4.1.1);
 `word[16] w` stays the error that names the missing width.
@@ -3653,7 +3443,7 @@ compute on words - Value.WordOp, fire_rt.h wordOp), and the type checker knows `
   false for every word, `w == -1` is true for the largest one); with a float by value.
 * **An int with a unit and a word** in one operation is a `UnitMismatchException` (a word has no unit); anything that is
   no number an `ArgumentException`, as with ints.
-* **Conversions** (3.1; since December 2026 `!` checks and `$` cuts, [TYPING](TYPING.md) 4.2.1): `x!word` - an int that is not negative and
+* **Conversions** (3.1; `!` checks and `$` cuts, [TYPING](TYPING.md) 4.2.1): `x!word` - an int that is not negative and
   fits the width, a float rounded to a whole number in that range, a char its code, `undefined` stays `undefined`, a unit dropped; a value
   outside the range (`(-1)!word`, `1e30!word`) and anything else is an `ArgumentException`. `x$word` - an int cut to the width (two's complement:
   `(-1)$word` is the largest word), a float to a whole number (NaN is 0). `w!int` - the value when it fits an int (a 64-bit word above 2^63-1
@@ -3710,7 +3500,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
   variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object starts at `new
-  Dog()`** (since 24 December 2026): a field, an auto property or a static field without an initializer, when `Dog` has a public constructor that needs no
+  Dog()`**: a field, an auto property or a static field without an initializer, when `Dog` has a public constructor that needs no
   argument. No object is made when **every constructor** of the class sets the field as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take
   d)`; not inside a branch or a loop). Without such a constructor of `Dog`, and for an interface, it is the error `E4000`; so is a class that would contain
   itself that way, directly or in a circle (`class Node { defined Node next }`). A local variable needs its value (`defined Dog d` alone is an error). `Json.Deserialize` has no constructor to run: a `defined Dog` field
@@ -3720,7 +3510,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   a word of its own only there (a variable may still be called `defined`). Of an array (`defined int a[]`) it says that
   the elements are never undefined (8.4.2); not for a pointer. In front of a type argument it says it of what the object holds
   (`List<defined int>`, 5.8). `int!` is an error that names `defined int`. Overloads do not differ by `defined` alone.
-* **`undefined` in front of a type** (`undefined T x`, `undefined int M()`; since 24 December 2026) says that the value may be undefined: the type is the same
+* **`undefined` in front of a type** (`undefined T x`, `undefined int M()`) says that the value may be undefined: the type is the same
   one, a `T` loses the `defined` of its type argument (5.8), and the type checker reports `TC022` where such a value goes into a `defined` declaration.
   `undefined Name(...)` is the method without a result, `undefined lambda<...>` the lambda without one.
 * **Derived for fields** (in a debug build exactly as in a release build; `FIRE_NO_DERIVE=1` switches all derivation off): a field of a
@@ -3730,7 +3520,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   be seen: every constructor of its class sets it among its first plain statements - before any call, `this` handed out or read of
   it - and the program does not ask for it (`== undefined`, `is of`, `?.` on the name), and nothing reaches it before: the constructors of the base classes
   (which run first, also without `: base(...)`) and what they call of their own use no member that the class or a class derived from it declares (an
-  override could read the field) and do not hand out `this`; the field initializers of the derived classes call nothing and do not read it; it starts at 0 then. `FIRE_INFER_UNINITIALIZED_DEFINED=0` leaves out the fields without an initializer; `FIRE_DERIVE_LOG=1` shows the decisions.
+  override could read the field) and do not hand out `this`; the field initializers of the derived classes call nothing and do not read it; it starts at 0 then. `FIRE_INFER_UNINITIALIZED_DEFINED=0` leaves out the fields without an initializer.
   **JSON and reflection** can write a field or call a method past what the checker sees: a program that reads JSON into objects
   (`Json.Deserialize`, also in a package it uses) derives no field, one that uses reflection (`reflection`, also through `ui`, `data`, ...) no field
   and no parameter, and a method whose name is in a string keeps its parameters as declared - unless the class says otherwise with
@@ -3744,7 +3534,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 **The type checker** (docs/spec/TYPES.md) knows what is certainly defined - a literal, what an operator computes (an
 undefined operand throws), a `defined` declaration, a call of a method with a `defined` return value - and what may be
 `undefined` as far as the code says: a parameter, a field or a property declared without `defined`, **an element read from a plain array** (`a[i]`,
-the variable of a `foreach` over it - since 23.12.2026; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
+the variable of a `foreach` over it; numbers, `bool`, `char`, enums, as for a field; not an element of a `defined` array or of a
 byte or word buffer), **an element of a list or a dictionary** (`list[i]`, `dict[k]`, the variable of a `foreach` over a `List` or an `IReadOnlyList`,
 the `Value` of an entry of a dictionary, also in a class derived from them; the result of an `operator[]` of the program declared without `defined`;
 nothing is said for the enumeration of an `IEnumerable` or of a query, and for `First()`, `Pop()`; not of a `List<defined int>` or another object whose type
@@ -3897,9 +3687,9 @@ host policy), otherwise `IO.IOException` (1 invalid argument, 8 not supported,
 access modifiers.
 
 **Security: the HOST decides.** The script cannot restrict or relax anything:
-the host of the library is asked before every access (`fire_host`, `native/abi/fire_pkg_abi.h`; until M1 the C# VM took an `IoPolicy`: `AllowAll` = default, `DenyAll`,
-`Rooted(directory, readOnly)` or a derivation of your own; `fire`, the VM in C, allows everything). Every path is fully normalized before opening
-(`Path.GetFullPath`, i.e. without `..`) and checked; a rejected access
+the host is asked before every access. `fire` and a native build allow everything; the sandbox of a host ([SANDBOX](SANDBOX.md)) can deny
+reading and writing, and a target of a native build can decide itself (`FIRE_IO_POLICY`). Every path is fully normalized before opening
+(without `..`) and checked; a rejected access
 becomes `IO.PermissionException`. Symbolic links are not resolved (a link inside
 a permitted directory that points outward leads out). `MemoryStream` is not affected by the
 policy.
@@ -3957,7 +3747,7 @@ foreach (p in "a,b,c".Split(",")) { print(p) }
 (`ToByte()` and `ToUnicode(n)` on `char`, `ToBytes()`/`ToUnicode(n)` on `string` and `ToChar()` on `int`
 remain the built-in conversions from 8.10.)
 
-**A number from a text** (since 24 December 2026). `int`, `float` and `word` have two static methods:
+**A number from a text**. `int`, `float` and `word` have two static methods:
 
 | | |
 |---|---|
@@ -3965,7 +3755,7 @@ remain the built-in conversions from 8.10.)
 | `int.TryParse(text)`, `float.TryParse(text)`, `word.TryParse(text)` | the number, or `undefined` if the text is none or `undefined` - no `ref`, no `out` |
 
 The **whole** text is the number: spaces, tabs and line breaks at its ends, a sign (`+`, `-`), `_` between two digits; `int` and `word` also `0x` and `0b`, `float` a fraction and an exponent (`2.5`, `.5`, `5.`, `1e3`). Behind the number of an `int` or a `float` a **unit** may stand
-(since 25 December 2026; `"5mm"`, `"2.5 km/h"`: a unit of fire or one the program declares, also with a prefix or as a combination), and the result carries it: `Parse` gives a `defined int : any` (`float : any`),
+(`"5mm"`, `"2.5 km/h"`: a unit of fire or one the program declares, also with a prefix or as a combination), and the result carries it: `Parse` gives a `defined int : any` (`float : any`),
 so a field, a parameter or a return value that is an `int` without a unit throws a `UnitMismatchException` for `int.Parse("5mm")`, `int:cm x = int.Parse("50mm")` converts. A `word` has no unit. Anything else behind the number makes it none. A number out of the range of the type is none (`int`: the width of the program's int, 8.2.2; `word`: from 0 on; `float`: `"1e999"`), nor is `nan` or an infinity. The language of the machine plays no part: `"1,5"` is no number.
 They are methods like others, so also values (4.2.2): `int lambda<string> f = int.Parse`. A type name in front of a dot has only these two members (`E4000`; `word.Bits` as before). `byte` has none.
 
@@ -3980,8 +3770,8 @@ suggests them, and the types of the results (`Trim()` → string, `Split()` → 
 
 ### 8.13 Reflection (`#import "reflection"`)
 
-Claspublic ses and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
-(`fire.Standard.ReflectionPrelude`; the natives in the VM in C: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
+Classes and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
+(`packages/reflection`; the natives of the VM: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
 when it needs it.
 
 ```
@@ -4023,6 +3813,9 @@ class Watch {
 Watch.Show(c => c.radius, myCircle)
 ```
 
+A selector is an ordinary lambda instead of a name as text (`"radius"`), so that the compiler checks the name and the editor finds and renames it. The kind stands at the parameter;
+the conversion into the `Selector` happens on entry into the function.
+
 Five kinds, depending on what the lambda may select:
 
 | Type | allowed |
@@ -4057,11 +3850,11 @@ silence cfg.volume       // all probes of this member
 silence cfg.*            // all probes of the object (likewise: silence cfg)
 ```
 
-- **Target:** `probe a.b.c ...` evaluates `a.b` **once**; the probe is attached to **this object**, not to the slot (if `a.b` is replaced later, it stays on the old object). The member must exist (field, property or method),
+- **Target:** `probe a.b.c ...` evaluates `a.b` **once**; the probe is attached to **this object**, not to the variable or the slot (if `a.b` is replaced later, it stays on the old object). The member must exist (field, property or method),
   otherwise it is an error when registering. `probe ...` is an expression and returns the handle (`int`), as a statement it is discarded. `silence x` with an object removes all of its probes; an already removed handle is not an error.
 - **Handler:** the block and `=> expression` receive the four names `sender` (the object), `name` (the member), `old`, `value`; a lambda with a parameter list receives, depending on the **number**, 0 nothing, 1 `(new)`, 2 `(old, new)`,
   3 `(object, old, new)`, 4 `(object, name, old, new)` (more than 4 is an error). It may capture local values (4.2.1).
-- **When:** `changing` runs **before** the write; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
+- **When:** `changing` runs **before** the write, so that it can stop it; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
   write and only if the value has really changed (comparison like `==`, objects by reference). Several probes run in the order of their registration.
 - **What is observed:** write accesses to the member (`=`, `++`, `+=`, via reflection) - for properties before/after the call of the setter (old value = result of the getter, if there is one); if the setter itself writes fields, their
   probes fire as well. **Not** observed: changes *inside* an object (`obj.list.Add(...)`, array elements) and write accesses from `sync` write-backs.
@@ -4071,7 +3864,7 @@ silence cfg.*            // all probes of the object (likewise: silence cfg)
   error (`ArgumentException`: there is no write to stop); a probe on a member that does not exist is a `MissingMemberException`.
 - **Flow:** synchronously on the thread of the writer (for objects of the globals inside the section). If a handler writes the same member of the same object, nothing fires again for it. An exception in the handler runs to
   the writer: with `changing` the value stays unchanged, with `changed` it has already been written. Probes live with the object (its end removes them).
-- **Cost:** only objects with a probe take the slow write path; all others keep the fast paths unchanged.
+- **Cost:** only objects with a probe take the slow write path (their mark switches the fast paths of the fields off); all others keep the fast paths unchanged.
 - **Keywords:** `probe`, `silence`, `changed`, `changing` are context-dependent (`probe`/`silence` only if an identifier or `this` follows directly) - they remain usable as variable names.
 - **With reflection** (`#import "reflection"`, 8.13): `Reflect.Probe(obj, "name", "changed"|"changing", handler)`, `Reflect.ProbeAll`, `Reflect.Silence(obj, "name")`, `Reflect.SilenceAll(obj)`, `Reflect.SilenceHandle(h)`, `Member.Probe(obj, kind, handler)`
   and `Selector.Probe(obj, kind, handler)`/`Selector.Silence(obj)` - e.g. `Watch(c => c.volume, cfg)` with `lambda member<Cfg> sel` and `sel.Probe(cfg, "changed", ...)`.
@@ -4162,10 +3955,10 @@ d.DoCommands([home, home])                   // several, stops at the first one 
 | `IsShared` (property) | does the device belong to a shared manager (the editor's)? |
 | `Connect()` / `Disconnect()` | connect (`bool`) / disconnect |
 | `EnsureConnected()` | connects only if necessary; throws `DeviceConnectionException` if that fails; returns the device itself (chainable) |
-| `DoCommand(command)` | a text goes out as a line (with a line ending, in the device's encoding; formerly `SendCommand`); `false` if not connected. A command object (`Command<IDevice>`, derived from it, or any object with `Execute(device)`) is executed with `command.Execute(device)`; the result is `false` if `Execute` returns `false`, otherwise `true` |
+| `DoCommand(command)` | a text goes out as a line (with a line ending, in the device's encoding); `false` if not connected. A command object (`Command<IDevice>`, derived from it, or any object with `Execute(device)`) is executed with `command.Execute(device)`; the result is `false` if `Execute` returns `false`, otherwise `true` |
 | `DoCommands(commands)` | array, `List` or anything usable with `foreach`: executes in order, stops at the first `false`; `true` if all ran |
 | `HasData()` | is received material available? |
-| `ReadString()` | the next received packet as text, one character per byte (Latin1; formerly `ReadData`); `""` if nothing is there |
+| `ReadString()` | the next received packet as text, one character per byte (Latin1); `""` if nothing is there |
 | `Read()` | the same as a `byte` buffer (empty if nothing is there) |
 | `WriteString(text)` | writes exactly these characters, WITHOUT a line ending (one character = one byte, Latin1; for UTF-8 use `text.ToBytes()` and `Write`); `false` if not connected |
 | `Write(buffer)` | writes raw bytes; `false` if not connected |
@@ -4188,7 +3981,7 @@ its queue by itself - the `fire global` jobs, the sections of its fire threads (
 
 | Mode | The queue is processed at |
 |---|---|
-| `safepoints` (default) | the **jump back of a loop** (`while`, `do`, `for`, `foreach`: after each pass), **`Sleep`** (also `Sleep(0)`) and the **wait functions** (`WaitFor`, `WaitForString`, `WaitUntil`, while they wait), `sync globals`, the end of the program |
+| `safepoints` (default) | the **jump back of a loop** (`while`, `do`, `for`, `foreach`: after each pass), **`Sleep`** (also `Sleep(0)`) and the **wait functions** (`WaitFor`, `WaitForString`, while they wait), `sync globals`, the end of the program |
 | `sleep` | `Sleep` and the wait functions, `sync globals`, the end of the program |
 | `sync` | only `sync globals` and the end of the program |
 
@@ -4352,26 +4145,3 @@ A program can be given to the compiler as a **project** (`name.fireproj`, JSON) 
 folder), its type (`exe`, or `library` without an entry point - a statement at the top level is an error), its build settings, and its references (projects of the solution, installed packages). A reference makes a library available;
 `#import "Name"` in the source turns it on, exactly as for a package, and the library's files are processed before the files of the project. The files of a project are part of the program without an `#include` (UI markup files, `.fxml`, as the script generated from them); an `#include` of such a file adds nothing. A project may have C++ natives in its folder `native/`: each `inline Value name(Value ...)` there is the native function `__name`, built like the natives of a package. A library is packed with `fire build Core.fireproj` into an ordinary `.fpk`.
 Build settings are taken from the project first, then from the solution, then from the tags in the source (`#debug`, `#name "..."`, `#floatwidth 32`, `#noconsole`, ...), then the defaults; `#if` symbols of all levels are added up; options on the command line go before the project.
-
-## 9. Open points
-
-The only earlier point here – the method declaration syntax
-`[TypeKeyword] name(params) { }` inside classes – has long been confirmed by the
-actual implementation and wide use.
-
-One known point that is not yet wired up:
-- **8.2**: the *automatic* application of the bit width truncation on every
-  assignment (the mechanism itself, `Value.Width`/`Value.TruncateTo`, is
-  finished; the resolver would additionally have to keep track of the declared type of every
-  slot in order to apply it automatically).
-
-## 10. Architecture note
-
-The interpreter no longer runs as a tree walker, but as a
-bytecode VM (lexer → parser → resolver → compiler → VM) - see
-`BYTECODE.md` for the complete opcode list and run-time architecture.
-All design decisions listed below, originally intended as preparation for it,
-have been implemented, including resumable exceptions
-(7.5) via explicit, resumable handler/continuation objects instead of
-pure native call-stack unwinding.
-

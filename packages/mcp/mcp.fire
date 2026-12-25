@@ -76,7 +76,7 @@ namespace Mcp {
         Process proc
         IO.TextWriter input
         List<string> lines = new List<string>()
-        string Log = ""
+        public string Log = ""
         bool closed = false
 
         construct(string file, string args[] = undefined, string workingDirectory = undefined) {
@@ -155,7 +155,7 @@ namespace Mcp {
         string url
         Http.Client client
         List<string> queue = new List<string>()
-        string SessionId = ""
+        public string SessionId = ""
         public string ProtocolVersion = ""
         // sent with every request (e.g. "Authorization": "Bearer ...")
         public Http.Headers Headers
@@ -408,7 +408,7 @@ namespace Mcp {
         // How long a request may take (milliseconds).
         public defined int Timeout = 60000
         // Called for every notification of the server (Poll and the requests deliver them); undefined: they are kept (Notifications()).
-        any OnNotification = undefined
+        public any OnNotification = undefined
 
         // (the client owns the transport: it closes it)
         construct(Mcp.ITransport transport) { this.transport = take transport }
@@ -443,7 +443,7 @@ namespace Mcp {
         }
 
         // A request: its result as JSON text, or a McpException with the error of the server. `paramsJson`: the parameters as JSON text ("" for none).
-        string Call(string method, string paramsJson = "") {
+        public string Call(string method, string paramsJson = "") {
             var id = this.nextId
             this.nextId++
             this.transport.Send(Mcp.Rpc.Request("" + id, method, paramsJson))
@@ -499,10 +499,10 @@ namespace Mcp {
         }
 
         // A notification to the server.
-        undefined Notify(string method, string paramsJson = "") { this.transport.Send(Mcp.Rpc.Notification(method, paramsJson)) }
+        public undefined Notify(string method, string paramsJson = "") { this.transport.Send(Mcp.Rpc.Notification(method, paramsJson)) }
 
         // Delivers what the server sent on its own (without waiting): to OnNotification, or into Notifications().
-        undefined Poll() {
+        public undefined Poll() {
             while (true) {
                 any text = this.transport.Receive(0)
                 if (text == undefined) { return }
@@ -649,7 +649,7 @@ namespace Mcp {
     class Result {
         List<string> parts = new List<string>()
         public bool IsError = false
-        string Structured = ""
+        public string Structured = ""
         // A result that comes later (Later): asked at every turn of the transport until it gives an Mcp.Result (undefined: not yet).
         public any Poll = undefined
 
@@ -671,11 +671,11 @@ namespace Mcp {
             r.IsError = true
             return r
         }
-        Mcp.Result AddText(string text) {
+        public Mcp.Result AddText(string text) {
             this.parts.Add("{\"type\":\"text\",\"text\":" + Mcp.Rpc.Text(text) + "}")
             return this
         }
-        Mcp.Result AddImage(string base64, string mimeType) {
+        public Mcp.Result AddImage(string base64, string mimeType) {
             this.parts.Add("{\"type\":\"image\",\"data\":" + Mcp.Rpc.Text(base64) + ",\"mimeType\":" + Mcp.Rpc.Text(mimeType) + "}")
             return this
         }
@@ -747,13 +747,13 @@ namespace Mcp {
         defined int nextKey = 1
         // (a tool answered with Mcp.Result.Later: Handle registers it)
         Mcp.Result later = undefined
-        string SessionId = ""
+        public string SessionId = ""
         // The key of the answer of the last message Handle got when that answer comes later (Collect gives it); 0: none.
         public defined int LastDeferred = 0
         // How many notifications a session keeps for a client that does not take them (the oldest go).
         public defined int MaxPending = 200
         // Called with every request that is no part of MCP itself (method, params as JSON text) - an answer (JSON text) or undefined for "no such method".
-        any OnRequest = undefined
+        public any OnRequest = undefined
         // Called with a line about what happened (a client came or left, a tool was called) - for the log or the status bar of the program.
         public any OnActivity = undefined
 
@@ -776,7 +776,7 @@ namespace Mcp {
             this.Changed("notifications/tools/list_changed")
         }
 
-        undefined RemoveTool(string name) {
+        public undefined RemoveTool(string name) {
             for (var i = 0; i < this.tools.Count; i++) {
                 Mcp.ServerTool t = this.tools[i]
                 if (t.Name == name) { this.tools.RemoveAt(i); this.Changed("notifications/tools/list_changed"); return }
@@ -890,7 +890,7 @@ namespace Mcp {
         }
 
         // A notification to every client (the session "" once it was used).
-        undefined Notify(string method, string paramsJson = "") {
+        public undefined Notify(string method, string paramsJson = "") {
             string n = Mcp.Rpc.Notification(method, paramsJson)
             foreach (x in this.sessions) {
                 Mcp.ServerSession s = x
@@ -1139,7 +1139,7 @@ namespace Mcp {
         }
 
         // Serves over this program's standard input and output until the client closes it.
-        undefined RunStdio() {
+        public undefined RunStdio() {
             var t = new Mcp.StdioTransport()
             while (t.Open) {
                 any line = t.Receive(0)
@@ -1153,7 +1153,7 @@ namespace Mcp {
         // An HTTP server for Streamable HTTP on host:port at `path` (POST: the message, the answer as JSON; GET: 405 - notifications go with the answers as
         // server-sent events then). Serve it with ServeOne / Run of the returned Http.Server (port 0: a free one, Port says which). One request at a time
         // and one session; Mcp.HttpHost serves several clients without waiting.
-        Http.Server HttpServer(string host, defined int port, string path = "/mcp") {
+        public Http.Server HttpServer(string host, defined int port, string path = "/mcp") {
             var server = new Http.Server(host, port)
             server.Route("POST", path, func (Http.Request req) on this => {
                 string answer = this.Wait(this.Handle(req.Text()))

@@ -164,7 +164,7 @@ Revision 1.3 gives an extension spark's own dialogs (the `ui` controls, modal fo
 
 Each call returns at once; the answer comes later on the user interface thread - when the dialog closes, also when it is cancelled (Escape, a new
 dialog: there is one at a time, a new one cancels the open one). The text breaks into lines (`UI.Label.WordWrap`). What the reply throws goes to the
-Output panel; spark goes on. The circuit editor asks with `Ask` before an example or an import replaces a drawn circuit (as the C# spark does):
+Output panel; spark goes on. The circuit editor asks with `Ask` before an example or an import replaces a drawn circuit:
 
 ```fire
 var buttons = new string[2]

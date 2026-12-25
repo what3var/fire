@@ -326,7 +326,7 @@ namespace UI.Code {
             this.kinds = new List<UI.Code.MarkerKind>()
         }
 
-        defined int Count { get { return this.lines.Count } }
+        public defined int Count { get { return this.lines.Count } }
 
         // The kinds of the line (None: none).
         public UI.Code.MarkerKind At(defined int line) {

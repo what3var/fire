@@ -23,7 +23,7 @@
 
 /* ---- the tables the generator writes ---- */
 typedef struct DbgVar { const char* name; uint16_t index; } DbgVar;   /* a variable of a scope: its name and its slot in DbgFrame.vars */
-/* A level of a scope chain (VM.ScopeLevel): its variables (the slots declared so far), whether it is the top level of a function (1), and the level around it
+/* A level of a scope chain: its variables (the slots declared so far), whether it is the top level of a function (1), and the level around it
  * (-1: none - the global scope follows). A scope state of a function is the index of its innermost level. The outermost level of a fire body (functionTop 2)
  * holds the thread's own variables of its top level: they are globals of the thread, not a scope of the chain. */
 typedef struct DbgLevel { int32_t parent; uint8_t functionTop; uint16_t count; const DbgVar* vars; } DbgLevel;
@@ -58,7 +58,7 @@ struct DbgFrame {
 
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached: the hooks look at the position */
 extern FIRE_RT_DATA volatile int g_dbgThrown;    /* the debugger stops at every `throw`, also one a catch takes (command `exceptions`, `thrown`) */
-extern FIRE_RT_DATA int32_t g_dbgGlobalCount;    /* the global variables declared so far (VM.DebugGlobals) */
+extern FIRE_RT_DATA int32_t g_dbgGlobalCount;    /* the global variables declared so far */
 /* The program's standard input comes from the agent (a framed transport owns the input, docs/spec/NATIVE_DEBUG_PROTOCOL.md "Transport"): IO reads it with
  * fire_dbgStdinRead (waits for input or its end, without the GIL; 0 at the end) and gives a byte back with fire_dbgStdinUnget. */
 extern FIRE_RT_DATA volatile int g_dbgStdin;

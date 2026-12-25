@@ -1,5 +1,5 @@
-// ember, the package manager of fire, written in fire (docs/packages/README.md): the command line of the C# ember (src/fire.Ember) with the same
-// commands, messages, exit codes, store, stamps and lock file - so that the two can be swapped. Built with forge (`forge build tools/ember/ember.fireproj`).
+// ember, the package manager of fire, written in fire (docs/packages/README.md): the command line with its
+// commands, messages, exit codes, store, stamps and lock file. Built with forge (`forge build tools/ember/ember.fireproj`).
 // The program expects to live in the folder of the compiler: the store (Packages/), ember.json, PackageSource/, forge and Source/ are found next to it.
 
 class Ember {

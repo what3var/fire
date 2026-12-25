@@ -1,9 +1,8 @@
-/* native/forge/project/fpk.c - the package file `.fpk` (Phase D 3, commit de45e7e4): src/fire.Package.Manager/Fpk.cs (Forge, ReadManifest, Extract) and
- * ProjectBuilder.PackLibrary of src/fire.Compiler/ProjectBuilder.cs. A package is a zip as System.IO.Compression's ZipArchive writes it: the entries in
+/* native/forge/project/fpk.c - the package file `.fpk`: written, read and unpacked, and a library packed as one (pjPackLibrary).
+ * A package is a zip: the entries in
  * the order they are added, no data descriptors, made by Unix (3) with version 2.0, the mode of the file in the external attributes (package.json: a
- * regular file 0644), Deflate (CompressionLevel.Optimal) - with the deflater of packages/compression at level 6, not zlib-ng: the compressed bytes
- * differ from those of the C# forge, everything else (names, order, CRC, sizes, attributes) is the same; the times are those of the files and of now,
- * as there. The reader takes any zip with Stored and Deflate entries. */
+ * regular file 0644), Deflate with the deflater of packages/compression at level 6; the times are those of the files and of now.
+ * The reader takes any zip with Stored and Deflate entries. */
 
 #include "../../../packages/compression/native/fire_cmp_deflate.h"
 
@@ -21,7 +20,7 @@ static void pkDosTime(time_t t, uint16_t* dosTime, uint16_t* dosDate) {
     *dosDate = (uint16_t)((tmv.tm_year - 80) << 9 | (tmv.tm_mon + 1) << 5 | tmv.tm_mday);
 }
 static bool pkNonAscii(const char* s) { for (; *s; s++) if ((unsigned char)*s >= 0x80) return true; return false; }
-/* one entry: the bytes compressed with Deflate (an empty one stored, as .NET does) */
+/* one entry: the bytes compressed with Deflate (an empty one stored) */
 static bool pkZipAdd(PkZipOut* z, const char* name, const uint8_t* data, size_t n, time_t mtime, uint32_t mode) {
     FcCtx* c = z->c;
     PkCentral* e = (PkCentral*)fcAlloc(c, sizeof *e);
@@ -36,7 +35,7 @@ static bool pkZipAdd(PkZipOut* z, const char* name, const uint8_t* data, size_t 
     e->name = utf8;
     e->crc = fire_cmp_crc(0, data, n);
     e->usize = (uint32_t)n;
-    if (n == 0) { e->method = 0; e->version = 20; }   /* (stored, the version as for Deflate - .NET's) */
+    if (n == 0) { e->method = 0; e->version = 20; }   /* (stored, the version as for Deflate) */
     else {
         FireDeflate* d = fire_def_new(FIRE_CMP_RAW, 6);
         uint8_t buf[65536];
@@ -161,7 +160,7 @@ static const PkZipEntry* pkZipFind(const PkZip* z, const char* name) {
     return NULL;
 }
 
-/* ---- Fpk.Forge ---- */
+/* ---- pkForge ---- */
 typedef struct PkForge { FcCtx* c; const char* baseDir; } PkForge;
 static const char* pkAbsolute(void* state, const char* path) { PkForge* f = (PkForge*)state; return pjFull(f->c, path, f->baseDir); }
 static bool pkAbsoluteExists(void* state, const char* path) { return nbFileExists(pkAbsolute(state, path)); }
@@ -339,7 +338,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
     return result;
 }
 
-/* ---- Fpk.ReadManifest / Extract ---- */
+/* ---- pkReadManifest / Extract ---- */
 typedef struct PkInZip { const PkZip* zip; FcCtx* c; } PkInZip;
 static bool pkInZip(void* state, const char* path) { PkInZip* z = (PkInZip*)state; return pkZipFind(z->zip, pjReplaceChar(z->c, path, '\\', '/')) != NULL; }
 static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkPath) {

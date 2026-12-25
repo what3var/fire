@@ -15,5 +15,5 @@ print(f(5, 20))
 var h = func (int x = 42) => { return x }
 print(h())
 print(h(7))
-//# note: what the test program said to expect (for a reader, it was not checked): Hallo, Welt / Servus, Welt / 15 / 25 / 42 / 7
+//# note: what to expect, for a reader (not checked): Hallo, Welt / Servus, Welt / 15 / 25 / 42 / 7
 //# name: Bytecode-Test: optionale Parameter (Methode, Lambda, Standardwert mit und ohne Typ)

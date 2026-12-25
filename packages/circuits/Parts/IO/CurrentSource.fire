@@ -5,7 +5,7 @@ namespace Circuits {
 
         construct(defined float current : any) : base("I") { this.amps = Circuits.Units.Amps(current) }
 
-        defined float:any Level {
+        public defined float:any Level {
             get { return this.amps * 1A }
             set {
                 this.amps = Circuits.Units.Amps(value)

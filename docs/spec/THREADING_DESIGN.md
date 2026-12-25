@@ -1,17 +1,13 @@
-# fire – Multithreading-Design
-
-> **Stand 22.12.2026:** Die C#-Implementierung ist aus dem Repository entfernt (`src/`, `fire.sln`: die C#-VM mit M1, das C#-forge mit `fire.Native` und der
-> C#-ember mit M3, zuletzt das C#-spark mit `fire.Testing` und `fire.Benchmarks`). forge ist C (`native/forge`), die VM ist C (`native/vm`), spark und ember sind
-> fire (`tools/spark`, `tools/ember`). Namen der C#-VM in diesem Dokument (`VM.PollSignals`, `fire.Compiler.ReadingMethods`, ...) sind Geschichte;
-> das Modell gilt in der VM in C und im nativen Backend.
+# Threads: das Modell im Detail
 
 Das Threading-Modell von fire (`fire`, `taking`/`sync`, Actors, `leave`/`terminate`, Globals und Sektionen) mit den Gründen für die
-Entscheidungen. Es ist in der VM und im nativen Backend umgesetzt; die Sprachreferenz beschreibt die Benutzung
-([Threads and actors](../language/15-threads-and-actors.md)), dieses Dokument die Semantik im Detail.
+Entscheidungen. VM und native Programme benutzen dieselbe Umsetzung (`native/runtime/fire_rt.h`): die VM immer mit der GIL, ein nativer Build je nach
+Ziel ohne ([NATIVE_BACKEND](NATIVE_BACKEND.md)). Die Sprachreferenz beschreibt die Benutzung ([Threads and actors](../language/15-threads-and-actors.md)), dieses
+Dokument die Semantik.
 
 ## 0. Grundphilosophie
 
-Kein klassisches Java/C#-artiges Shared-Memory-Modell. Stattdessen:
+Kein klassisches Shared-Memory-Modell wie in Java oder C#. Stattdessen:
 
 - Kein generelles Shared Memory zwischen Threads.
 - Keine Data Races auf normalen Objekten.
@@ -20,9 +16,6 @@ Kein klassisches Java/C#-artiges Shared-Memory-Modell. Stattdessen:
   überall mögliche gemeinsame Zugriffe.
 - Actors als zusätzliches, bewusst *anderes* Kommunikationsmodell
   (Message-Passing), nicht als Sonderfall des Ownership-Modells.
-
-Alle Entscheidungen unten sind Präzisierungen an den Rändern dieses
-Kernmodells - das Kernmodell selbst steht.
 
 ## 1. Thread-Erzeugung: `fire`
 
@@ -49,12 +42,10 @@ fire MethodA() taking player handover conn
   `a buffer`; ist das Objekt im Thread schon zerstört: "Access to a destroyed object.") - statt eines Datenrennens. Benutzung heißt dasselbe wie bei
   einem zerstörten Objekt (Feld/Element lesen oder schreiben, `Length`, Methodenaufruf, `is of`/`!` einer Klasse, `throw`, `take`, `foreach`; `copy`/`flat` die `ArgumentException` wie bei einem zerstörten);
   `==`/`!=` (vergleicht das Objekt: der tote Verweis ist gleich dem des Threads), `== undefined` und `is of class` antworten. Umsetzung ohne
-  zusätzliche Prüfung im heißen Pfad: die Teile bekommen beim `fire` eine **neue Identität** - in der VM eine neue Instanz an ihrer Stelle (gleiche
-  Felder, Besitzer, Besitz; die Verweise unter den Teilen und die Werte des Threads zeigen auf sie, die alte ist tot, `HandedOverTo` zeigt auf die neue;
-  `Runtime.ObjectHandover.MoveAll`), nativ die nächste Generation ihres Handle-Slots (`handOverAll`; `g_slots.born` unterscheidet "übergeben" von
-  "zerstört" für den Text). Die Prüfungen, die ein zerstörtes Objekt schon finden, finden so auch diese Verweise. Mit `#performance` wird nichts geprüft.
+  zusätzliche Prüfung im heißen Pfad: die Teile bekommen beim `fire` eine **neue Identität**, die nächste Generation ihres Handle-Slots
+  (`handOverAll`; `g_slots.born` unterscheidet "übergeben" von "zerstört" für den Text). Die Prüfungen, die ein zerstörtes Objekt schon finden, finden so auch diese Verweise. Mit `#performance` wird nichts geprüft.
   Kosten (Callgrind, ein Programm, das 3 Mio. Objekte anlegt, vergleicht, liest und zerstört): ohne Threads +0,4 % Instruktionen (ein Speichern pro
-  freigegebenem Slot), mit Threads +1,7 % (der Text der `DestroyedException` braucht den ganzen Wert); die VM hat keine neue Prüfung. Ein Original mit
+  freigegebenem Slot), mit Threads +1,7 % (der Text der `DestroyedException` braucht den ganzen Wert). Ein Original mit
   `taking`-Kopien gilt für deren `sync` danach als weg (`undefined`). Was der Thread später selbst teilt (in `sync global { }` einem Global zuweist), ist
   ein neuer Verweis und funktioniert wie jedes Objekt, das ein Thread teilt. Am Ende des Threads werden sie zerstört, ihre Destruktoren laufen im Thread. Wiederholbar und mit `taking`
   mischbar wie `taking` (`fire handover a handover b taking c`), auch in der Aufrufform. Abgelehnt wird vor jedem Kopieren und Verschieben (eine
@@ -78,18 +69,9 @@ fire MethodA() taking player handover conn
 
 ## 2. Actors
 
-**Implementierungsstand: vollständig umgesetzt** (Laufzeit + Sprachsyntax,
-siehe Abschnitt 8) - `actor Name { ... }`, `fire ... with actorA { ... }`,
-`process actorA`/`try process actorA`.
-
-Actors sind eine **eigene Deklarationsart**, keine normalen Klassen (z.B.
-`actor Foo { ... }` statt `class Foo`) - das ist eine bewusste Abweichung
-von der ursprünglichen Formulierung "Actor ist ein normales Runtime-Objekt",
-weil diese mit dem Ownership-Modell nicht konsistent wäre: entweder würde
-ein Actor wie jedes andere Objekt per `taking` kopiert (dann würden
-Antworten ins Leere laufen, da niemand außerhalb des Kind-Threads die
-Kopie sieht), oder er würde als Referenz durchgereicht (dann wäre er ein
-Shared-Memory-Loch, genau das, was das Modell vermeiden soll).
+Actors sind eine **eigene Deklarationsart** (`actor Foo { ... }`), keine normalen Klassen. Als normales Objekt passten sie nicht zum Ownership-Modell: entweder würde
+ein Actor per `taking` kopiert (dann liefen Antworten ins Leere, weil niemand außerhalb des Kind-Threads die Kopie sieht), oder er ginge als Referenz durch (dann wäre er
+ein Shared-Memory-Loch).
 
 Stattdessen:
 
@@ -98,7 +80,7 @@ Stattdessen:
 - Ein Methodenaufruf auf einer Actor-Referenz von **irgendeinem** Thread
   aus (inklusive des Heimat-Threads selbst) erzeugt **keine direkte
   Ausführung**, sondern eine **Nachricht in der Mailbox** des Actors.
-- Der Heimat-Thread arbeitet seine Mailbox selbst ab, über zwei neue
+- Der Heimat-Thread arbeitet seine Mailbox selbst ab, über zwei
   Schlüsselwörter (bewusst symmetrisch zu `sync`/`try sync`):
   - **`process actorA`** - blockierend: wartet, bis eine Nachricht
     ankommt, und führt sie aus.
@@ -113,8 +95,12 @@ Stattdessen:
   **Nachricht**, solange sie in der Mailbox liegt; sie gibt es an den Methodenscope weiter, wenn der Heimat-Thread sie ausführt (dort gelten die Regeln
   eines Aufrufs: die Methode behält es mit `TakeTo`/`take`, sonst stirbt es am Ende des Aufrufs). Ein Argument, das **direkt ein frisches `new`** ist
   (`a.Add(new Item(1))`), geht als **Handover** in den Heimat-Thread (es und alles von ihm Erreichbare; Verweise von vorher sind tot, wie bei
-  `fire handover`). Ein Argument, das nicht unbeansprucht ist (eine Variable, ein Feld), wird wie bisher als Verweis übergeben und bleibt bei seinem
+  `fire handover`). Ein Argument, das nicht unbeansprucht ist (eine Variable, ein Feld), wird als Verweis übergeben und bleibt bei seinem
   Besitzer. Eine Nachricht, die nie ausgeführt wird (das Programm endet), zerstört, was sie besitzt.
+- **Aufrufe sind immer Nachrichten**, auch vom eigenen Heimat-Thread aus (`this.Andere()` in einer Methode des Actors). Direkt laufen nur `base.Methode()` und die
+  Kette der Konstruktoren - sonst würde ein Actor nie fertig.
+- **`ref`-Parameter**: ein Aufruf ohne `await` ist ein Fehler (`TC061`), denn die Variable gibt es vielleicht nicht mehr, wenn der Actor schreibt; verdächtige Stellen
+  sind die Warnung `TC062` ([SPEC](SPEC.md) 5.4.2).
 - Actor-**Referenzen** (Handles) dürfen frei zwischen Threads herumgereicht
   werden - sie sind leichtgewichtig (keine Kopie des tatsächlichen
   Actor-Zustands), das ist der einzige bewusste, kontrollierte Bruch mit
@@ -139,8 +125,7 @@ fire taking player { player.health -= 10 }
   Original - notwendig, damit `sync`/`sync flat` (Abschnitt 4) überhaupt
   wissen, wohin zurückgeschrieben werden soll.
 - Das Original wird nicht vorzeitig destruiert, solange noch eine lebende,
-  potenziell zurücksynchende `taking`-Kopie existiert (Checkout-artige
-  Lebenszeitverlängerung) - siehe auch Abschnitt 5 (Locking).
+  potenziell zurücksynchende `taking`-Kopie existiert - siehe auch Abschnitt 5 (Locking).
 
 ## 4. Synchronisation: `sync` / `try sync` / `sync flat` / `try sync flat`
 
@@ -154,14 +139,13 @@ fire taking player { player.health -= 10 }
 Rückgabewerte (einheitlich für alle vier Varianten):
 
 - **`true`** - erfolgreich synchronisiert.
-- **`false`** - nur bei den `try`-Varianten: Lock war belegt, nichts
-  passiert, Aufrufer kann später erneut versuchen.
+- **`false`** - in der Sprache für die `try`-Varianten vorgesehen ("gerade belegt, nichts passiert"); die Laufzeit
+  gibt es heute nie zurück (4.5).
 - **`undefined`** - das Sync-Ziel (das Original, siehe Abschnitt 3)
-  existiert nicht mehr. Eindeutig unterscheidbar von "Lock belegt". Ein
+  existiert nicht mehr. Ein
   guter natürlicher Zeitpunkt für ein `leave` im aufrufenden Thread.
 
-`sync X`/`sync flat X` (ohne `try`) **blockieren**, bis der Lock verfügbar
-ist - sie geben deshalb nie `false` zurück, nur `true` oder `undefined`.
+Alle vier warten, bis das Original geschrieben werden darf (4.5); `try sync` ist heute dasselbe wie `sync`.
 
 ### 4.2 Semantik
 
@@ -200,31 +184,21 @@ elementweise angewendet.
 
 ### 4.5 Locking
 
-- **Ein Lock für jeden Zugriff** - nicht nur für `sync`-Operationen,
-  sondern auch für ganz normale Lese-/Schreibzugriffe vom **besitzenden**
-  Thread selbst. Nur so ist "keine Data Races" wirklich garantiert (sonst
-  wären Torn Reads möglich, wenn der Haupt-Thread mitten in einem
-  laufenden Sync liest).
-- Kosten-Optimierung: der Lock-Mechanismus muss nur für Objekte aktiv
-  sein, die **jemals** Ziel von `taking` waren (ein Flag, einmalig beim
-  ersten `taking`/`fire` gesetzt) - reine Single-Thread-Objekte, die nie
-  mit einem Fire-Thread in Berührung kommen, zahlen keinen Overhead.
-- **Lock-Reihenfolge**: Locks werden in einer festen, globalen Reihenfolge
-  erworben (z.B. nach Objekt-Erzeugungsreihenfolge/ID, nicht nach
-  Aufrufreihenfolge im Code), um klassische AB-BA-Deadlocks bei
-  verschachtelten/überlappenden Syncs zu vermeiden. **Offener
-  Implementierungspunkt**: `taking` auf ein Unterobjekt, dessen Vorfahre
-  bereits an einen anderen Thread ausgecheckt ist, braucht besondere
-  Behandlung (denselben Lock wie der Vorfahre verwenden, oder verbieten) -
-  hier ist besondere Sorgfalt bei der Umsetzung nötig.
+Kein Objekt hat eine eigene Sperre, und ein gewöhnlicher Zugriff auf eigene Objekte kostet nichts. Gesperrt wird der **Besitzer** des Originals, nicht das Original:
+
+- **Mit GIL** (die VM; native Builds mit GIL) läuft immer nur ein Thread. `sync` schreibt, während die anderen warten.
+- **Ohne GIL** läuft `sync` als **Sektion** des Threads, dem das Original gehört. Gehört es dem Hauptprogramm, ist es eine Sektion wie bei den Globals (Abschnitt 7): das Hauptprogramm hält an einem
+  sicheren Punkt an. Gehört es einem anderen Fire-Thread, wird dieser gefragt (`threadRecAsk`), hält an seinem sicheren Punkt an und wartet, bis geschrieben ist (`threadRecDone`). So liest niemand halb
+  geschriebene Daten, und der Besitzer braucht für seine eigenen Zugriffe keine Sperre.
+- **Keine Verklemmung durch Reihenfolge**: wer auf einen anderen Thread wartet, gibt eine gehaltene Sektion des Hauptprogramms vorher zurück (`sectionYieldBegin`/`sectionYieldEnd`) und bedient beim
+  Warten selbst Anfragen anderer (`blockUntil`). Ein `sync` hält nie zwei Sektionen. Eine Reihenfolge haben nur die Sperren darunter: die der Globals vor der eines Packages (`DomLock` in fire_rt.h).
+- Endet der Besitzer vorher, gibt es das Original nicht mehr, und `sync` liefert `undefined`.
 
 ## 5. Exceptions über Thread-Grenzen
 
 - **`resume()` darf ausschließlich vom werfenden Thread selbst aufgerufen
   werden.** Die Continuation (Frames/Scope/IP) ist Ausführungszustand
-  *einer bestimmten* VM-Instanz - sie darf niemals von einer anderen
-  VM-Instanz/einem anderen Thread aus mutiert werden (das wäre keine
-  gewöhnliche Data Race mehr, sondern potenzielle Interpreter-Korruption).
+  *eines bestimmten* Threads - ein anderer darf ihn nie ändern.
 - Ein Exception-**Objekt** darf trotzdem eine Thread-Grenze überqueren
   (als normale Daten, über `sync`, eine Actor-Nachricht, oder die
   Zustellung einer unbehandelten Exception an `catch threads(...)`, siehe
@@ -252,9 +226,8 @@ fire {
 }
 ```
 
-- Intern eine spezielle Exception (`ThreadLeaveException` oder ähnlich),
-  die **nicht** von normalen `catch`/`catch(e)`-Blöcken *innerhalb* des
-  Threads gefangen werden kann - sonst würde ein harmloser, generischer
+- Kein `catch` fängt es: ein `leave` kann **nicht** von normalen `catch`/`catch(e)`-Blöcken *innerhalb* des
+  Threads gefangen werden - sonst würde ein harmloser, generischer
   `catch (e) { ... }` irgendwo im Code versehentlich das `leave` abfangen
   und den Thread am Beenden hindern.
 - Läuft beim Verlassen durch alle offenen `finally`-Blöcke (korrektes
@@ -265,17 +238,12 @@ fire {
   Kopien von Objekten des Hauptprogramms). Im **Hauptprogramm** wartet `leave`
   dafür - wie das normale Programmende - erst auf alle laufenden Fire-Threads.
   Das Verlassen wirkt **sofort**, unabhängig vom Ausführungsmodus: der aufrufende
-  Thread geht direkt in einen `Halt`, auch mitten in einer Property, einem
+  Thread verlässt den Code direkt, auch mitten in einer Property, einem
   Destruktor oder einer Operator-Überladung (dort wird das geordnete Abwickeln
   nachgeholt, sobald die Verschachtelung zurück ist).
-- **Prüfpunkte:** Signale (`terminate`, eine zugestellte Fire-Thread-Exception,
-  `leave` per API) werden nicht vor jeder Instruktion geprüft, sondern an den
-  sicheren Punkten - Schleifen-Rücksprung, Aufruf, nach einem nativen Aufruf und
-  beim `leave`/`terminate` selbst - mit einem einzigen Vergleich eines globalen
-  Signalzählers (siehe VM.PollSignals). Das Beenden ist keine C#-Exception,
-  sondern Zustandsumschaltung (Sprung auf einen `Halt`-Chunk), damit es sich nach
-  C++ ohne Exceptions übertragen lässt. Eine Exception aus
-  einem anderen Thread in einen laufenden Thread zu werfen ist ohnehin nicht möglich.
+- **Prüfpunkte:** Signale (`terminate`, die zugestellte Exception eines Fire-Threads) werden nicht vor jeder Instruktion geprüft, sondern an den
+  sicheren Punkten - Rücksprung einer Schleife, Aufruf, nach einem nativen Aufruf und beim `leave`/`terminate` selbst. Eine Exception aus
+  einem anderen Thread in einen laufenden Thread zu werfen ist nicht möglich.
 - **Muss nirgendwo zugestellt werden** - kein `catch threads(...)` nötig,
   kein Fehler. Ein `leave` ist ein gewollter, sauberer Ausstieg; das
   Programm läuft normal weiter, der Thread ist einfach zu seinem
@@ -301,7 +269,7 @@ catch threads()
   aktiven `catch threads(...)`-Handler, falls vorhanden. Die Zustellung
   erfolgt kooperativ, am nächsten sicheren Punkt im Main-Thread (analog zu
   `terminate`, Abschnitt 6.3).
-- **Eigentum (Stand 17.12.2026):** die Exception gehört unterwegs niemandem
+- **Eigentum:** die Exception gehört unterwegs niemandem
   (wie ein Rückgabewert). Der Thread (oder der Auftrag von `fire global`/
   `fire on`) wird erst vollständig abgebaut - seine Scopes, sein globaler
   Scope, die Destruktoren auch der `handover`-Objekte -, dann geht sie an den
@@ -311,8 +279,7 @@ catch threads()
   `kept = take e` nimmt sie heraus, `kept = e` zeigt danach auf ein totes
   Objekt (`DestroyedException`). Referenzen der Exception auf Objekte des
   Threads, die nicht ihr gehören, sind im Handler tot (die Objekte gingen mit
-  dem Thread). Früher blieb sie im globalen Scope ihres Threads (ein
-  "Friedhof") bis zum Programmende.
+  dem Thread).
 - Der Handler läuft auf dem Main-Thread (nicht auf einem separaten
   Koordinations-Thread) - dadurch entsteht kein Konflikt mit der
   `resume()`-Regel aus Abschnitt 5: das Exception-Objekt ist an dieser
@@ -320,10 +287,10 @@ catch threads()
   Handler bekommt denselben "nicht mehr fortsetzbar"-Fehler wie überall
   sonst nach einem Grenzübertritt - kein Sonderfall nötig.
 - **Kein passender `catch threads(...)` registriert**: das ganze Programm
-  bricht ab, wie bei einer unbehandelten Exception im Main-Thread heute
-  schon: Meldung, Abbau der offenen Scopes und der Globals mit ihren
-  Destruktoren, die Exception stirbt zuletzt, Exitcode 1. Danach (Stand
-  17.12.2026 (3)) ruft das Programm keinen Handler mehr: was die anderen
+  bricht ab, wie bei einer unbehandelten Exception im Main-Thread:
+  Meldung, Abbau der offenen Scopes und der Globals mit ihren
+  Destruktoren, die Exception stirbt zuletzt, Exitcode 1. Danach
+  ruft das Programm keinen Handler mehr: was die anderen
   Threads - die jetzt wie bei `terminate(1)` gehen, ihre `finally`-Blöcke
   laufen - noch schicken, wird gemeldet und mit Destruktor zerstört; dasselbe
   gilt, wenn ein Handler selbst wirft. Eine Ausnahme, die beim Programmende
@@ -333,10 +300,7 @@ catch threads()
   aus, geht die Ausnahme eines Threads, der beim Verlassen wirft (ein
   `finally`, das `throw` ruft), trotzdem an den Handler; der Handler (und der
   Abbau der Ausnahme) läuft mit abgeschalteten Signalen (`g_leaving`), das
-  `terminate` unterbricht ihn nicht. Früher unterbrach es ihn beim ersten
-  Aufruf, die Ausnahme blieb in der Warteschlange und das Ende des
-  Hauptprogramms wartete ewig (`fire_mainDone` wartet auf eine leere
-  Warteschlange).
+  `terminate` unterbricht ihn nicht.
 
 ### 6.3 `terminate` - globaler Not-Aus
 
@@ -369,8 +333,8 @@ catch terminate(v)
   mitten in einem `finally` abgeschnitten, nur weil ein anderer (z.B. der
   Main-Thread) schneller fertig war.
 - Aufrufbar von **jedem** Thread (Main oder Fire) - ein Not-Aus muss von
-  überall auslösbar sein. Der aufrufende Thread geht dabei - wie bei `leave` -
-  **sofort** in einen `Halt`, auch wenn ein anderer Thread `terminate` schon
+  überall auslösbar sein. Der aufrufende Thread geht - wie bei `leave` -
+  **sofort**, auch wenn ein anderer Thread `terminate` schon
   ausgelöst hat (kein weiterer Befehl nach dem Aufruf).
 - **Sanftes Ende für alles:** Nach dem Abwickeln aller Threads (`finally`,
   Destruktoren der Scopes) läuft das Ende wie beim normalen Programmende: das
@@ -386,17 +350,12 @@ catch terminate(v)
 - **Rückgabewert/Exit-Code**: `terminate` kann einen beliebigen Wert
   mitnehmen (Klasse, `int`, o.ä.). Dieser Wert ist zweifach sichtbar:
   1. Im `catch terminate(v)`-Handler als `v`.
-  2. Nach vollständigem Prozessende über eine neue Eigenschaft
-     `VM.ExitValue`, auslesbar vom einbettenden Code (Host), der die VM
-     gestartet hat - praktisch ein Exit-Code. `undefined`, falls das
-     Programm regulär durchgelaufen ist (kein `terminate` aufgetreten).
+  2. Nach dem Ende als Exitcode des Programms ([VM_C](VM_C.md)).
 
 ## 7. Globale Variablen
 
-**Implementierungsstand: umgesetzt** (Runtime.GlobalsBroker, siehe BYTECODE.md Abschnitt 33).
-
-Die globalen Variablen gehören dem **Hauptprogramm** (seiner VM). Fire-Threads arbeiten nach dem **DoEvents-Prinzip** mit ihnen - es gibt
-keinen Snapshot und keine Kopie mehr:
+Die globalen Variablen gehören dem **Hauptprogramm**. Fire-Threads arbeiten nach dem **DoEvents-Prinzip** mit ihnen - es gibt
+keinen Snapshot und keine Kopie:
 
 - **Lesen direkt.** Ein Fire-Thread liest Globals live (auch Felder von Objekten, Array-Elemente, statische Felder), geschützt durch einen
   gemeinsamen Lock. Beim ersten `fire` wird alles, was die Globals erreicht (Objekte samt Besitz, Felder, Arrays, statische Felder), in den
@@ -416,11 +375,10 @@ keinen Snapshot und keine Kopie mehr:
   wieder (sonst würde ein Thread, der in einer Methode pollt - z.B. `TryAccept` -, das Hauptprogramm aushungern, das Sektionen nur beim Warten
   vergibt). Atomar ist die Methode also nur bis zum nächsten Warten.
   **Ausnahme Lesen:** eine Instanzmethode, deren eigener Rumpf nur liest (keine Zuweisung außer an eigene Locals, kein `take`/`&`, kein `delete`,
-  keine Thread-Anweisungen - `FunctionProto.ReadsOnly`, der Compiler bestimmt es, `fire.Compiler.ReadingMethods`), läuft im Thread wie die
+  keine Thread-Anweisungen - der Compiler bestimmt es: `readsOnly`), läuft im Thread wie die
   Lesezugriffe, die sie macht (`list[i]`, `table.Get(i)`): was sie unterwegs ändert, ist wieder ein Auftrag oder eine Sektion für sich.
 - **Das Hauptprogramm in einem Native:** ruft es eine native Funktion eines Pakets auf und gibt ihr kein Objekt, Array oder keinen Puffer des
-  geteilten Bereichs, ist es für die Dauer des Aufrufs „unterwegs“ (nativ `fire_awayBegin`/`fire_awayEnd` um den Aufruf, VM
-  `NativeAwayBegin`/`GlobalsBroker.AwayBegin`): ein Thread, der lesen will, nimmt seinen Platz an der Sperre der Globals, eine Sektion nimmt sich der
+  geteilten Bereichs, ist es für die Dauer des Aufrufs „unterwegs“ (nativ `fire_awayBegin`/`fire_awayEnd` um den Aufruf, VM `vm_pkg.c`): ein Thread, der lesen will, nimmt seinen Platz an der Sperre der Globals, eine Sektion nimmt sich der
   Thread selbst (eine zur Zeit), und ein Methodenaufruf auf ein Objekt der Globals läuft dann im Thread in einer Sektion (wie in `sync global`)
   statt als Auftrag. Zurück wartet das Hauptprogramm auf eine laufende Sektion wie nach einem Warten. Ein Callback des Natives in fire-Code
   (`callLam`, `call_lambda` der Bibliotheken) holt es vorher zurück. Das Losgehen kostet ein Speichern; nur wenn ein Thread seinen Platz nahm, wartet
@@ -440,8 +398,7 @@ keinen Snapshot und keine Kopie mehr:
   bekommt beim Lesen - unter der Leseseite - einen eigenen Zähler des Threads (`FIRE_DOM_LOAD`, `FIRE_DOM_TAKE` in `fire_rt.h`), den sein
   Temporär-Pool bis zum Ende des Scopes hält. Der Text eines Strings ändert sich nie, geteilt ist nur der Zähler, und der ist für alles, was im
   geteilten Bereich steht, atomar (`R_SHARED`, gesetzt von dem, der es dort ablegt). Gibt der Thread danach die Leseseite ab (sicherer Punkt, Native)
-  und ersetzt das Hauptprogramm oder eine Sektion den Wert, bleibt der gelesene gültig - vorher war er nur geliehen und konnte unter dem Thread
-  freigegeben werden (`U.Pair(G.name, U.Slow())`). Ein Objekt oder Array bleibt ein Handle, das jeder Zugriff unter der Leseseite neu prüft. Das
+  und ersetzt das Hauptprogramm oder eine Sektion den Wert, bleibt der gelesene gültig (`U.Pair(G.name, U.Slow())`). Ein Objekt oder Array bleibt ein Handle, das jeder Zugriff unter der Leseseite neu prüft. Das
   Hauptprogramm zahlt dafür einen Test auf die Art des Werts und auf „bin ich ein Thread“, nur bei Strings und Lambdas, nur in Programmen mit Threads.
   Mit der GIL gilt dasselbe (der Zähler ist dann der einfache). Nicht abgedeckt: das Hauptprogramm selbst leiht weiter (auch ohne Threads:
   `U.Pair(G.name, U.Change())`, wenn `Change` `G.name` ersetzt), Zeiger auf Felder. Puffer sind kein Fall dafür: siehe 7.1.
@@ -466,7 +423,7 @@ keinen Snapshot und keine Kopie mehr:
 
   | Modus | sichere Punkte für die Warteschlange |
   |---|---|
-  | `safepoints` (Standard) | der **Rücksprung einer Schleife** (nach jedem Durchlauf von `while`/`do`/`for`/`foreach`), **`Sleep`** (auch `Sleep(0)`), die **Wartefunktionen** (`WaitFor`, `WaitForString`, `WaitUntil`, während sie warten), `sync globals`, Programmende |
+  | `safepoints` (Standard) | der **Rücksprung einer Schleife** (nach jedem Durchlauf von `while`/`do`/`for`/`foreach`), **`Sleep`** (auch `Sleep(0)`), die **Wartefunktionen** (`WaitFor`, `WaitForString`, während sie warten), `sync globals`, Programmende |
   | `sleep` | nur `Sleep` und die Wartefunktionen, `sync globals`, Programmende |
   | `sync` | nur `sync globals` und das Programmende (`#nosync` ist der alte Name dafür) |
 
@@ -487,21 +444,15 @@ keinen Snapshot und keine Kopie mehr:
   Einstellungen eines Projekts ([Projects and solutions](../tools/projects.md)), `"globalJobs"` in fire.native.json (Standard eines nativen Builds), `--global-jobs <modus>` auf der
   Kommandozeile. **Rangfolge** wie bei `#floatwidth`: Kommandozeile > Projekt > Direktive im Quelltext > fire.native.json > `safepoints`.
   Zu beachten: `safepoints` kann bei jedem Schleifendurchlauf eingreifen, ein Wert, den das Hauptprogramm gerade gelesen hat, kann sich danach also
-  ändern - wer das nicht will, nimmt `sleep` oder `sync`. Umsetzung: VM `VM.AutoSyncAt`/`PollQueueAtLoop`/`PollWhileWaiting` (Zähler `s_queued`,
-  `_noAutoSyncDepth`), nativ `pollLoop`/`mainPoll(waiting)`/`g_globalJobs`/`g_noSyncDepth` in fire_rt.h; der Compiler setzt `SetAutoSync <modus>`
-  an den Programmanfang (0 = sync, 1 = safepoints, 2 = sleep; nur wenn nicht `safepoints`).
-- **Host-Callbacks.** Ein Callback von einem fremden Thread (z.B. ein Seriell-Ereignis) läuft nicht mehr auf einer isolierten Kopie, sondern wird dem
-  Hauptprogramm eingereiht (`VM.PostCallback`) und dort mit den echten Globals ausgeführt - automatisch (wie `#globaljobs` sagt) oder bei `sync globals`. Eine
-  unbehandelte Exception darin geht als Text an den Host. Läuft das Hauptprogramm nicht (mehr), gilt weiter die isolierte Kopie (VM, `FireRuntime.CallCallback`: Objekte kopiert, Arrays
-  geteilt); sie folgt den `[NoCopy]`-Regeln wie jede Kopie: erreicht ein Global (ein Feld, ein Element) eine `[NoCopy]`-Instanz, wird vor jedem Kopieren
-  abgelehnt - der Callback läuft nicht, der Host bekommt die `ArgumentException` als Text einer unbehandelten Exception ("'Res' cannot be copied
-  ([NoCopy]) - 'host callback' would copy an instance of it, which exists only once."); ebenso ein Lambda/Pointer in einem Feld. Nativ gibt es diesen Weg
-  nicht: ein Host-Dienst (`hostRequest`) läuft nur im Hauptprogramm, nach seinem Ende keiner mehr - kopiert wird also nie. Callbacks, die beim
-  Programmende noch eingereiht sind, verfallen.
+  ändern - wer das nicht will, nimmt `sleep` oder `sync`. Umsetzung: `pollLoop`/`mainPoll(waiting)`/`g_globalJobs`/`g_noSyncDepth` in fire_rt.h;
+  der Compiler setzt `SetAutoSync <modus>` an den Programmanfang (0 = sync, 1 = safepoints, 2 = sleep; nur wenn nicht `safepoints`).
+- **Callbacks von fremden Threads** (z.B. ein Seriell-Ereignis, die Handler von `IO.FileWatcher`) werden dem Hauptprogramm eingereiht und dort mit den echten Globals
+  ausgeführt - automatisch (wie `#globaljobs` sagt) oder bei `sync globals`. Nach dem Ende des Hauptprogramms läuft keiner mehr: Callbacks, die dann noch eingereiht
+  sind, verfallen.
 
 ### 7.0 Objekte und Arrays des Bereichs: Lebensdauer
 
-**Implementierungsstand: umgesetzt** (nativ `SlotEntry.dom`, `leafAlive`, `FIRE_DOM_STALE`, `FIRE_SELF_LOST` in fire_rt.h; ROADMAP_TASKS 1f).
+In fire_rt.h: `SlotEntry.dom`, `leafAlive`, `FIRE_DOM_STALE`, `FIRE_SELF_LOST`.
 
 Ein Objekt oder Array des geteilten Bereichs (auch die Arrays von Listen und Dictionaries der Globals, Arrays von Zahlen wie von Werten) liest ein
 Fire-Thread unter der Leseseite der Sperre der Globals. **Garantiert:** sein Speicher wird nie freigegeben, solange ein Thread zwischen der Prüfung
@@ -510,22 +461,21 @@ Zugriff, der schon lief, endet auf dem alten Wert. Ein String oder Lambda, den d
 
 - **Die Markierung im Slot.** Die Slot-Tabelle wird nie freigegeben; jeder Eintrag trägt neben der Generation die Markierung des Bereichs (gesetzt
   mit dem Flag 64, gelöscht, wenn der Slot einen neuen Wert bekommt oder der Wert in einen Thread wandert). `leafAlive` nimmt für einen markierten
-  Slot **zuerst** die Leseseite und vergleicht **dann** die Generation - vorher war es umgekehrt, und dazwischen gab das Hauptprogramm frei.
+  Slot **zuerst** die Leseseite und vergleicht **dann** die Generation - umgekehrt könnte das Hauptprogramm dazwischen freigeben.
 - **Warum das reicht:** Was zum Bereich gehört, gibt nur frei, wer die Schreibseite hält - das Hauptprogramm, solange es läuft, eine Sektion allein.
   Ein Thread, der die Leseseite hält, sieht also lebendig, was lebendig bleibt, bis zu seinem nächsten sicheren Punkt (dort gibt er sie ab). Keine
   Gräber wie bei den Puffern: deren Elemente liest ein Thread ohne Sperre.
 - **Was über einen sicheren Punkt hinaus als lebendig galt, wird neu geprüft:** die C-Helfer eines typisierten Arrays in einer Schleife nach dem
   Rücksprung, wenn sich der Bereich geändert haben kann (`FIRE_DOM_STALE`: ein Thread, der die Leseseite abgegeben hat; das Hauptprogramm nach einer
   Sektion oder einem Auftrag, `g_domChanges`); `self` einer Methode nach dem sicheren Punkt ihres Eintritts (`FIRE_SELF_LOST`); `self` nach einem
-  Rücksprung (Flow.SelfAlive).
+  Rücksprung.
 - **Kosten:** ein Programm ohne Threads ist Befehl für Befehl dasselbe. Mit Threads lädt `leafAlive` ein Byte mehr aus demselben Eintrag.
 - **Offen:** Schleifen der Runtime, die fire-Code rufen, während sie ein Array halten (ein Callback von `Sort`, ein Native, das zurückruft); Zeiger
   auf Felder (`ref o.f`) eines Objekts des Bereichs; mit `#performance` wird nichts geprüft.
 
 ### 7.1 Globale Puffer: geteilter Speicher
 
-**Implementierungsstand: umgesetzt** (nativ `bufRetire`, `FIRE_BUF_LD`/`FIRE_BUF_ST` in fire_rt.h; Sprachdoku: 15-threads-and-actors.md „Global
-buffers: shared memory“).
+In fire_rt.h: `bufRetire`, `FIRE_BUF_LD`/`FIRE_BUF_ST`; für Benutzer: [Threads and actors](../language/15-threads-and-actors.md), "Global buffers: shared memory".
 
 Ein **Puffer** (`byte[]`, `word[]`) des geteilten Bereichs - in einer globalen Variablen oder einem statischen Feld, in einem Feld eines Objekts der
 Globals, als Element eines ihrer Arrays oder Listen - ist **geteilter Speicher** wie ein Speicherblock mehrerer Threads in C. Für seine **Elemente**
@@ -533,7 +483,7 @@ gilt die Regel der Sektionen nicht:
 
 - **Elemente ohne Sperre und ohne Sektion.** Jeder Thread liest und schreibt sie direkt: keine Leseseite der Sperre der Globals, keine Sektion, kein
   Auftrag, keine Ausnahme, weil der Thread ihn nicht besitzt (nativ liest `bufOf` das Flag nicht; `sharedValue` ist für Puffer immer falsch, die
-  Schreibpfade `aset`/`arraySet` nehmen für Puffer keine Sektion). In der VM ebenso (das Element wird direkt geschrieben).
+  Schreibpfade nehmen für Puffer keine Sektion).
 - **Garantiert: Speichersicherheit.** Grenzen werden geprüft wie immer; der Speicher eines Puffers wird nie freigegeben oder wiederverwendet, solange
   ein Thread noch mitten in einem Zugriff darauf sein kann. Nativ ohne GIL: zerstört das Hauptprogramm (oder eine Sektion) einen solchen Puffer,
   während Fire-Threads laufen, ist er sofort tot (neue Generation des Handles: der nächste Zugriff überall ist die `DestroyedException`), sein
@@ -541,8 +491,8 @@ gilt die Regel der Sektionen nicht:
   Leser, `lentJoin` in `threadRecBegin`) seitdem einen sicheren Punkt passiert hat oder wartet. Ein Zugriff ist Prüfung der Generation und Zugriff
   ohne sicheren Punkt dazwischen; ein Strang meldet seine Epoche alle 4096 sicheren Punkte und bei jedem Warten (drei atomare Operationen). Ein
   Elementzugriff kostet nichts zusätzlich. Betroffen sind nur Puffer, die das Hauptprogramm zerstört, und solche mit dem Flag des geteilten
-  Bereichs (oder solange verliehene Records leben); die eigenen Puffer eines Threads gehen sofort. Mit der GIL liest niemand, während der Zerstörer
-  läuft: sofort frei. In der VM verwaltet der Speicher sich selbst.
+  Bereichs (oder solange verliehene Records leben); die eigenen Puffer eines Threads gehen sofort. Mit der GIL (also in der VM) liest niemand, während der Zerstörer
+  läuft: sofort frei.
 - **Was die Adresse länger als einen Zugriff hält:** ein Native eines Pakets, das einen Puffer des Bereichs bekommt, läuft mit der Leseseite
   (`fire_natArg`: das Flag `F_SHARED`, das Puffer des Bereichs jetzt tragen) - das Hauptprogramm hält die Schreibseite, solange es läuft, zerstört
   also nicht währenddessen; ein Callback oder Warten im Native meldet keine Epoche (`g_natDom`), der Speicher wartet also auf das Native. Natives, die
@@ -562,77 +512,11 @@ gilt die Regel der Sektionen nicht:
 - Puffer, die ein Thread selbst besitzt, mit `taking` (Kopie) oder `handover` bekam: unverändert seine. Ein Puffer des Bereichs kann ein Thread nicht
   per `handover` weitergeben (er besitzt ihn nicht).
 
-## 8. Offene Implementierungspunkte (bewusst hier vermerkt, nicht vergessen)
+## 8. Die Syntax und ihre Übersetzung
 
-- **Sprachsyntax-Stand**: `fire { ... }`/`fire taking X { ... }` (auch
-  mehrfach: `fire taking X taking Y { ... }`)/`fire with actorA { ... }`
-  (auch kombiniert, in beliebiger Reihenfolge)/`fire MethodA(args)
-  [taking/with-Klauseln]` (Aufrufform, siehe Parser.ParseFireCallForm),
-  `sync X`/`try sync X`/`sync flat X`/`try sync flat X`, `leave`,
-  `terminate(wert)`, die globalen Deklarationen `catch threads(...)`/
-  `catch threads()`/`catch terminate(v)`, sowie `actor Name { ... }`
-  (auch `actor extends X { ... }`/`class extends AktorName { ... }`) und
-  `process X`/`try process X` sind ALLE als echte Sprachsyntax umgesetzt -
-  KEINE offenen Randfälle mehr aus der ursprünglichen Liste. `catch
-  threads(...)`/`catch terminate(v)` sind dabei bewusst NUR an
-  Top-Level-Programmposition erkannt (siehe Parser.ParseProgram) -
-  innerhalb eines Blocks verschachtelt kollidieren sie sonst mit dem
-  bestehenden "catch ohne try erweitert den Block"-Feature.
-- **`fire MethodA(args)` ist reines Parser-Sugar** (siehe Ast.FireStmt-Doku/
-  Parser.ParseFireCallForm) - erzeugt KEINEN eigenen AST-Knoten, sondern
-  entzuckert direkt zu einem normalen `FireStmt`: `this` und jedes Argument
-  werden wie zusätzliche `taking`-Erfassungen unter internen Namen
-  (`__fire_this__`, `__fire_argN__`) gebunden, der Body besteht aus einem
-  einzigen synthetischen Methodenaufruf darauf. Dadurch kein einziger
-  zusätzlicher Resolver-/Compiler-/VM-Codepfad nötig.
-- **BUGFIX**: `taking` eines PRIMITIVEN Werts (int/string/bool/...) belegte
-  vorher keinen Slot (die Kopierlogik prüfte nur `Kind == ValueKind.Class`
-  und tat für alles andere schlicht nichts) - wurde beim Entwurf von `fire
-  MethodA(args)` entdeckt (Methodenargumente sind oft primitiv) und
-  behoben (siehe Runtime.FireRuntime.FireVmTaking).
-- **Actor-Methodenaufrufe sind IMMER asynchron**, auch vom eigenen
-  Heimat-Thread aus (auch `this.andereMethode()` INNERHALB einer
-  Actor-Methode) - eine bewusste Vereinfachung: es gibt (noch) keine
-  Unterscheidung "synchron, weil selber Thread" vs. "asynchron, weil
-  fremder Thread". Ein Actor kann sich also nicht direkt selbst
-  aufrufen, ohne über die eigene Mailbox zu gehen (`process`/
-  `try process` auf sich selbst).
-- **`base.Methode()`/Konstruktor-Verkettung sind NICHT über die Mailbox
-  umgeleitet** - nur der allgemeine, virtuelle `obj.Methode()`-Aufruf
-  (`OpCode.CallMethod`) prüft auf eine Mailbox; `CallBaseMethod`/
-  Konstruktions-Pfade laufen synchron durch, wie bei normalen Klassen -
-  sonst könnte z.B. eine Actor-Konstruktor-Kette nie fertig laufen.
-- **Fire-Block sieht die echten Hauptprogramm-Globals** (siehe
-  Abschnitt 7 und Resolving.Resolver.ResolveFireStmt/Runtime.FireRuntime.FireVmTaking).
-  Beim Betreten eines `fire`-Blocks wird JEDE Hauptprogramm-Variable unter
-  ihrem eigenen Namen sichtbar, an DENSELBEN Slots wie im Hauptprogramm - lesend
-  direkt (kein Snapshot mehr), schreibend über Sektionen (Abschnitt 7).
-  Eine `taking`/`with`-Erfassung MIT DEMSELBEN NAMEN schattiert das
-  gleichnamige Global ganz normal (die Erfassung ist dann gemeint). Die
-  Slots der Erfassungen liegen hinter denen der Globals im privaten Scope des Threads. Per **`#noshadow`**-Direktive
-  (Ast.NoShadowDirective, wirkt fürs GANZE Programm, unabhängig davon, VOR
-  oder NACH welchem `fire`-Block sie als Top-Level-Anweisung steht - MUSS
-  dafür aber eine Top-Level-Anweisung sein, nicht verschachtelt in einer
-  Klasse/Methode) komplett abschaltbar - dann verhält sich jeder
-  `fire`-Block wieder wie vor Einführung der Globals-Sicht (nur `taking`/
-  `with`, keine andere Hauptprogramm-Variable sichtbar).
-- **`return` innerhalb eines `fire`-Blocks** wird abgelehnt (wie außerhalb
-  jeder Funktion) - konsistent mit "keine Rückgabewerte" (Abschnitt 1).
-
-- **Lock-Reihenfolge bei verschachtelten/überlappenden `taking`/`sync`**
-  (Abschnitt 4.5) - braucht besondere Sorgfalt, sonst sind AB-BA-Deadlocks
-  möglich, jetzt, wo `sync` (ohne `try`) tatsächlich blockiert.
-- **VM-Architektur**: Die aktuelle VM ist eine einzelne Instanz mit
-  global-veränderlichem Zustand (`_frames`, `_currentScope`, `_ip`, ...).
-  Für echtes Multithreading braucht **jeder Thread seine eigene
-  VM-Instanz**. Kompilierte, unveränderliche Strukturen (`RuntimeClass`,
-  `FunctionProto`, `Chunk`) können sicher zwischen VM-Instanzen geteilt
-  werden; alles Laufzeit-Veränderliche nicht. Das ist eine deutlich
-  größere Umbaustelle als die bisherigen Sprachfeatures - ein neues
-  Subsystem (Thread-Lifecycle, echte OS-Locks, Cross-Thread-
-  Kopieralgorithmus für `taking`, Mailbox-Implementierung für Actors),
-  keine reine Spracherweiterung.
-- **Kooperative Prüfpunkte**: sowohl `terminate` als auch die Zustellung
-  unbehandelter Exceptions an `catch threads(...)` brauchen dieselbe
-  Art "sicherer Punkt" (Funktionsaufruf-/Schleifengrenze) - sollte als
-  ein gemeinsamer Mechanismus implementiert werden, nicht zweimal separat.
+- **`catch threads(...)`** und **`catch terminate(v)`** stehen nur auf der obersten Ebene des Programms: in einem Block hieße `catch` ohne `try`, dass es den Block erweitert.
+- **`fire MethodA(args)`** ist Schreibweise für einen `fire`-Block: `this` und jedes Argument werden gebunden wie `taking`-Erfassungen, der Rumpf besteht aus dem einen Aufruf.
+- **Namen im `fire`-Block**: jede Variable des Hauptprogramms ist unter ihrem Namen sichtbar - lesend direkt, schreibend über Sektionen (Abschnitt 7). Eine Erfassung
+  (`taking`, `with`, `handover`) mit demselben Namen verdeckt sie. **`#noshadow`** (eine Anweisung auf der obersten Ebene, gilt für das ganze Programm) nimmt die Sicht auf die
+  Globals weg: im Block gibt es dann nur die Erfassungen.
+- **`return`** in einem `fire`-Block ist ein Fehler (keine Rückgabewerte, Abschnitt 1).

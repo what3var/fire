@@ -1,7 +1,7 @@
-/* native/forge/gen/trace.c - src/fire.Native/CppGenerator.Trace.cs: stack traces of exceptions in the native build (docs/spec/STACKTRACE.md section 13).
+/* native/forge/gen/trace.c - stack traces of exceptions in the native build (docs/spec/STACKTRACE.md section 13).
  * A fire function that can throw keeps a frame on the C stack (`FireTFrame TF`, fire_rt.h), pushed at its start and taken off at every `return`; the code
  * stores the line where a line of the line table begins and at every jump target, the descriptor where a function spans files. The descriptors
- * (`kFI_fN`: the name by TraceNames, the file by LinkedProgram.TraceFiles) are static data of the module that has the function. A catch block makes the
+ * (`kFI_fN`: the name of the function in a trace, its file) are static data of the module that has the function. A catch block makes the
  * frame of its function the top while it runs (FIRE_TF_CATCH). A function that cannot throw has none. `off` generates none of it, `calls` no lines. */
 
 
@@ -10,7 +10,7 @@ static bool fgTrIdChar(char c) { return fgTrIdStart(c) || (c >= '0' && c <= '9')
 static bool fgTrSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 static bool fgTrSame(const char* a, const char* b) { return a == b || (a && b && strcmp(a, b) == 0); }
 
-/* TraceNames.Build (src/fire/Bytecode/TraceNames.cs): chunk -> name; the first name a chunk gets is its name */
+/* The names of functions in a trace: chunk -> name; the first name a chunk gets is its name */
 static const char* fgTraceClassDisplay(FgGen* g, const char* name) {
     size_t cut = strcspn(name, "`<");
     return cut > 0 && name[cut] ? fcStrN(g->c, name, cut) : name;
@@ -223,7 +223,7 @@ static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless) {
     if (before != frameless) g->version++;
 }
 
-/* `^\s*(?:[A-Za-z_][A-Za-z0-9_]*|Undef\(\)|-?[0-9][0-9A-Za-z.]*|\([A-Za-z_][A-Za-z0-9_ ]*\)\s*-?[0-9][0-9A-Za-z.]*)\s*$` (CppGenerator.Trace.cs TraceSimpleReturn) */
+/* `^\s*(?:[A-Za-z_][A-Za-z0-9_]*|Undef\(\)|-?[0-9][0-9A-Za-z.]*|\([A-Za-z_][A-Za-z0-9_ ]*\)\s*-?[0-9][0-9A-Za-z.]*)\s*$` - a simple return: it cannot throw */
 static bool fgTrEndsHere(const char* p, const char* end) { while (p < end && fgTrSpace(*p)) p++; return p == end; }
 static const char* fgTrNumber(const char* p, const char* end) {
     if (p < end && *p == '-') p++;

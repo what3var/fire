@@ -1,7 +1,6 @@
-/* native/forge/gen/cppgenerator.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 1: the registries, the specialisations of generic
+/* native/forge/gen/cppgenerator.c - the generator bytecode -> C, part 1: the registries (strings, units, enums), the specialisations of generic
  * methods, classes, fields and their layout, the static types, the guards of declarations, the type arguments, `inline c`, access, the natives of
- * the packages, the units of a demand (the C# file's lines 146-1970, in its order). The roles of the modules (Modular, LibraryRole, Px) as in C#:
- * gen/modules.c. */
+ * the packages, the units of a demand. The roles of the modules (Modular, LibraryRole, Px): gen/modules.c. */
 
 #define FG_SPEC(text) fgParseSpec(g->c, g->specCache, g->condCache, (text))
 #define FG_NAMES(rc) fgFlattenedFieldNames(g->c, g->rtNames, (rc))
@@ -17,7 +16,7 @@ enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x2
 enum { FunctionScope = -1, GlobalScope = -2 };
 #define TempBase (1 << 24)
 
-/* the role of the generator (CppGenerator.Modules.cs): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
+/* the role of the generator (gen/modules.c): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
  * generator makes a library module; Px - the prefix of the names a library module keeps to itself (`core_`) */
 #define Modular (g->role != 0)
 #define LibraryRole (g->role == 1)
@@ -27,7 +26,7 @@ enum { FunctionScope = -1, GlobalScope = -2 };
 static bool fgDebugBuild(FgGen* g) { return g->program->mode == 0; }
 #define DebugBuild fgDebugBuild(g)
 #define Wrapped DebugBuild
-/* (stack traces: CppGenerator.Trace.cs, gen/trace.c) */
+/* (stack traces: gen/trace.c) */
 #define TraceOn (g->program->stackTrace != STM_Off)
 #define TraceLines (g->program->stackTrace == STM_Lines)
 static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
@@ -108,7 +107,7 @@ static bool ArrTextOfParam(const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
 static const char* fgVarianceText(FgGen* g, const char* name);
 static const char* LineFileLiteral(FgGen* g, int sourceIndex);
-/* CppGenerator.Modules.cs: the C of a unit id and of an enum number in code (a library: through the tables of the program) */
+/* the C of a unit id and of an enum number in code (a library: through the tables of the program) */
 static const char* UnitC(FgGen* g, int unit) { return LibraryRole && unit != 0 ? fcFmt(g->c, "fire_units_%s[%d]", g->self->id, unit) : fcFmt(g->c, "%d", unit); }
 static const char* EnumC(FgGen* g, int index) { return LibraryRole && index != 0 ? fcFmt(g->c, "fire_enums_%s[%d]", g->self->id, index) : fcFmt(g->c, "%d", index); }
 /* the entry of an array of a class in g_arrClasses in code (a library: from the program's table fire_arrc_M); in a static table (TArg, JsonFieldInfo) the
@@ -139,7 +138,7 @@ static const char* Mangle(FgGen* g, const char* name) {
     }
     return fcBufDone(g->c, &b);
 }
-/* CppGenerator.ModuleDispatch.cs: the names of the helpers (with the prefix of a module) */
+/* the names of the helpers (with the prefix of a module) */
 static const char* CallFn(FgGen* g, const char* name, int argc, const char* prefix) { return fcFmt(g->c, "%s%s%s_%d", Px, prefix, Mangle(g, name), argc); }
 static const char* FieldFn(FgGen* g, const char* prefix, const char* field) { return fcFmt(g->c, "%s%s_%s", Px, prefix, Mangle(g, field)); }
 static const char* IsOfFn(FgGen* g, const char* typeName) { return fcFmt(g->c, "%sisof_%s", Px, Mangle(g, typeName)); }
@@ -312,7 +311,7 @@ static int EnumIndex(FgGen* g, const FcEnumType* type) {
     fcListAdd(g->c, g->enumList, (void*)type);
     return g->enumList->count;
 }
-/* EnumType.Matches: the name, or the plain name of a qualified one */
+/* whether a name means the enum: the name, or the plain name of a qualified one */
 static bool fgEnumMatches(const FcEnumType* e, const char* typeName) {
     const char* dot;
     if (streq0(e->name, typeName)) return true;
@@ -365,7 +364,7 @@ static bool IsPlainType(int type) {
     return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord;
 }
 
-/* DeclaredKind (src/fire/Bytecode/DeclaredKind.cs): the tag (TypeTag) of a declared kind, its bits */
+/* the tag (TypeTag) of a declared kind, its bits */
 static int fgDkTagOf(int declared) { return (declared & 0x1F) - 1; }
 static bool fgDkIsNonNull(int declared) { return (declared & DK_NonNullBit) != 0; }
 static bool fgDkIsUnitless(int declared) { return (declared & DK_UnitlessBit) != 0; }
@@ -578,7 +577,7 @@ static FgFunc* Specialize(FgGen* g, FgFunc* f, const FgInstr* ins, FgFunc* gener
     return spec;
 }
 
-/* ArrayOfParamParts (CppGenerator.cs below): the class and the place of the type parameter of a field `T items[]` */
+/* the class and the place of the type parameter of a field `T items[]` */
 static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, const char** cls, int* k);
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
@@ -1193,7 +1192,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (a plain field: the value known as a plain array may be a defined one that a site kept - the store makes the copy, typeArrayAt) */
         && (fgAeIsDefined(requiredArray & 0xFF) || fgAeTypeOf(requiredArray & 0xFF) == AE_U8 || fgAeTypeOf(requiredArray & 0xFF) == AE_Word);
     {
-        /* (in the order of the C#: each part may register strings, units and type arguments) */
+        /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
         const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, "")) : "";
@@ -1434,6 +1433,11 @@ static const char* ViewToken(FgGen* g, const FcRtClass* rc, const char* cls, int
 /* The C of a type argument's text (`const TArg*`): "" and "any" NULL, a constant one its TArg, `$...` through `dollar` (the type parameters of the code around,
  * of an object, of a TArg), a nested one with them `fireTArgCompose(&ta_List, 1, ...)`. */
 typedef const char* (*FgDollarFn)(FgGen* g, const char* token, void* ctx);
+/* Is a lambda type with places for type arguments in the text ("lambda/1/...<Dog>": fcLambdaTArgTemplate)? The run time fills it in, also with constant ones */
+static bool HasLambdaTemplate(const char* t) {
+    while ((t = strstr(t, "lambda/")) != NULL) { t += strcspn(t, "<>,["); if (*t == '<') return true; }
+    return false;
+}
 /* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
 typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
 static const char* DollarAround(FgGen* g, const char* a, void* ctx);
@@ -1445,7 +1449,7 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
     size_t start;
     if (!token || !*token || streq0(token, "any")) return "NULL";
     if (token[0] == '$') return dollar(g, token, ctx);
-    if (!strchr(token, '$')) return TArgRef(g, token[0] == '?' ? token + 1 : token);
+    if (!strchr(token, '$') && !HasLambdaTemplate(token)) return TArgRef(g, token[0] == '?' ? token + 1 : token);
     if (token[0] == '!' || token[0] == '?') {   /* (`defined T`, `undefined T`: of what T stands for) */
         NoteDefinedTArgs(g);
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
@@ -1463,7 +1467,11 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
         else if (token[i] == '>') { if (depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); break; } depth--; }
         else if (token[i] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); start = (size_t)i + 1; }
     }
-    {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
+    if (fcStartsWith(token, "lambda/")) {
+        bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
+        const char* head = fcStrN(g->c, token, (size_t)(lt - token));
+        fcBufFmt(&b, "fireTArgLambda(%s, %d, %s, %s, %d", TArgRef(g, fcFmt(g->c, "lambda/%d", atoi(token + 7))), atoi(token + 7), CString(g, fcLambdaTArgTypes(g->c, head)), open ? "true" : "false", parts->count);
+    } else {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
         FcBuf anyText = {0};
         fcBufPut(&anyText, token, (size_t)(lt - token) + 1);
         for (i = 0; i < parts->count; i++) fcBufStr(&anyText, i ? ",any" : "any");
@@ -1483,7 +1491,7 @@ static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     size_t al = strlen(a);
     if (a[al - 1] == '@') return !d->callTArgs ? (d->open ? "&g_targOpen" : "NULL") : fcFmt(g->c, d->open ? "fireTArgOr(%s ? %s[%d] : NULL)" : "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1));
     if (d->ownerObj && !streq0(d->ownerObj, "NULL") && strchr(a, '@')) { int at = fgIndexOf(a, '@'); return TArgOfExpr(g, a + at + 1, atoi(a + 1), d->ownerObj); }
-    return "NULL";
+    return d->open ? "&g_targOpen" : "NULL";   /* (static code: no object that knows it) */
 }
 /* The class (or interface) name at the head of a type argument's text ("List<int>": "List"); NULL: no class or interface of the program */
 static bool fgIsInterfaceName(FgGen* g, const char* name) {
@@ -2595,7 +2603,7 @@ static const char* OwnMethodId(const char* name, int argc) {
     return NULL;
 }
 static int OwnMethodIdKind(const char* name, int argc) { return OwnMethodId(name, argc) ? 1 : 0; }
-/* Has the class (or a base) a field, a property accessor or a method of this name (VM.ReflectHas)? */
+/* Has the class (or a base) a field, a property accessor or a method of this name (as the VM asks it in vm_reflect.c)? */
 static bool ClassHasMember(FgGen* g, const FcRtClass* rc, const char* name) {
     if (fcListHasStr(FG_NAMES(rc), name) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "get_%s", name), 0) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "set_%s", name), 1)) return true;
     return fgHasMethodNamed(rc, name);
@@ -2885,9 +2893,18 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
     int i;
     fcBufStr(&args, "");
     around.callTArgs = callTArgs; around.ownerObj = ownerObj;
+    if (streq0(head, FC_ArraysOfParam)) {   /* (`T a[][]`: an array of the type argument `T[]`) */
+        around.open = true;
+        return fcFmt(g->c, "typeArrayOfArraysAt(%s, %s, %s)", v, TokenCExpr(g, (const char*)spec->typeArgs->items[0], DollarAround, &around), rest);
+    }
+    if (fcStartsWith(head, "lambda/")) {   /* (`undefined lambda<T> l[]`; not known: an array of lambdas with so many parameters) */
+        around.open = false;
+        for (i = 0; i < spec->typeArgs->count; i++) fcBufFmt(&args, "%c%s", i ? ',' : '<', (const char*)spec->typeArgs->items[i]);
+        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+    }
     for (i = 0; i < spec->typeArgs->count; i++) {
         const char* t = (const char*)spec->typeArgs->items[i];
-        around.open = *t != '$' || t[strlen(t) - 1] == '@';
+        around.open = *t != '$' || t[strlen(t) - 1] == '@' || !ownerObj || streq0(ownerObj, "NULL");
         if (!*t || (strchr(t, '$') && around.open)) open = true;
         fcBufFmt(&anyText, "%s", i ? ",any" : "any");
         fcBufFmt(&args, ", %s", !*t ? "&g_targOpen" : streq0(t, "any") ? "NULL" : TokenCExpr(g, t, DollarAround, &around));
@@ -2912,7 +2929,7 @@ static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int ran
 }
 static const char* TypeArrayUnitArgs(FgGen* g, const FcChunk* chunk, int constIdx, int elemCode) { return TypeArrayUnitArgsOf(g, constIdx == 0xFFFF ? NULL : fgConstStr(chunk, constIdx), elemCode); }
 
-/* ArrayElem.Zero(Class, text): what an element of a defined array of a class starts with */
+/* what an element of a defined array of a class starts with */
 static const FcConst* fgArrayClassZero(FgGen* g, const char* text) {
     const char* at = strchr(text, '\x02');
     if (at) {
@@ -3101,7 +3118,7 @@ static const char* AdaptUnitCall(FgGen* g, const char* value, const char* demand
     return fcFmt(g->c, "(FIRE_LIKELY(%s.unit == %s && (%s.kind == K_Float%s)) ? %s : %s)", value, unitC, value, toFloat ? "" : fcFmt(g->c, " || %s.kind == K_Int", value), value, call);
 }
 
-/* ---- the dispatchers of interfaces (CppGenerator.cs) ---- */
+/* ---- the dispatchers of interfaces ---- */
 typedef struct FgIDisp { const char* iface; const char* name; int argc; } FgIDisp;
 typedef struct FgImpl { FgClassInfo* cls; FcProto* proto; } FgImpl;
 static const char* InterfaceDispatcherName(FgGen* g, const char* iface, const char* name, int argc) { return fcFmt(g->c, "icall_%s_%s_%d", Mangle(g, iface), Mangle(g, name), argc); }
