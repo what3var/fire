@@ -87,7 +87,7 @@ disagree, the code is right. Several are written in German. Some are the record 
 | --- | --- |
 | **The language** | [specification](spec/SPEC.md) · [what fits where](spec/TYPING.md) · [the type checker](spec/TYPES.md) · [threading design](spec/THREADING_DESIGN.md) · [stack traces](spec/STACKTRACE.md) · decisions: [conditions of type parameters](spec/CONSTRAINTS.md), [overloads by element type](spec/ARRAY_OVERLOADS.md), [array extensions](spec/ARRAY_EXTENSIONS.md), [defined literals](spec/DEFINED_LITERALS.md), [`defined` in type arguments](spec/DEFINED_TYPE_ARGUMENTS.md), [`is temporary`](spec/IS_TEMPORARY.md) |
 | **Compiler and VM** | [forge in C](spec/FORGE_C.md) · [the VM in C](spec/VM_C.md) · [bytecode](spec/BYTECODE.md) · [`forge serve`](spec/FORGE_SERVE.md) · [`forge plan --json`](spec/PLAN_JSON.md) · [embedding](spec/EMBED.md) · [the sandbox](spec/SANDBOX.md) |
-| **Native backend** | [fire to C](spec/NATIVE_BACKEND.md) · [debug protocol](spec/NATIVE_DEBUG_PROTOCOL.md) · [splitting the C](spec/NATIVE_SPLIT.md) |
+| **Native backend** | [fire to C](spec/NATIVE_BACKEND.md) · [debug protocol](spec/NATIVE_DEBUG_PROTOCOL.md) · [splitting the C](spec/NATIVE_SPLIT.md) · [types of the checker in the code](spec/TYPED_CODEGEN.md) (proposal) |
 | **Graphics and UI platform** | [graphics layer](spec/GRAPHICS_LAYER.md) · [display layer and effects](spec/UI_PLATFORM.md) |
 | **Extensions and generators** | [generators in a package](packages/generators.md) · [their design](spec/GENERATORS.md) · [the scope of a plugin](spec/PLUGINS.md) · [spark.api](spark/API.md) · [spark.services](spark/SERVICES.md) |
 
