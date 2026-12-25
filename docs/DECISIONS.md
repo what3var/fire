@@ -15,7 +15,9 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 **Wunsch des Besitzers, 25.12.2026** (wörtlich): **"Starte nach Runde 1 direkt mit Runde 2. Eine Idee zu R2: Wir führen ein [RawList]-Attribut ein, dass wir in kollektionen an das rohe
 array legen können, wenn sie beim foreach genauso optimiert werden sollen"**
 
-Stand: in Arbeit (Optimierungsrunde 2). So wird es gebaut:
+Stand: in Arbeit (Optimierungsrunde 2). Vorgeschlagen wurden die Regeln unten.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, so bauen."**
 
 ```fire
 class List<T> : IEnumerable<T> {
