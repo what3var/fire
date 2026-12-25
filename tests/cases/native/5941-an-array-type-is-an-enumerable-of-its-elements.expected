@@ -1,0 +1,39 @@
+10
+7
+Parameter 'value' is of type T (int), not String.
+Parameter 'value' is of type T (int), not String.
+6
+6
+6
+3
+w8
+m
+3
+def
+animals
+wh
+int no w8: Parameter 'l' is of type IEnumerable<IEnumerable<int[8]>>, not IEnumerable<int[]> (an object of class 'List').
+w8: w8
+int no m: Parameter 'l' is of type IEnumerable<IEnumerable<float : m>>, not IEnumerable<int[]> (an object of class 'List').
+m: m
+m no int: Parameter 'l' is of type IEnumerable<IEnumerable<int>>, not IEnumerable<float:m[]> (an object of class 'List').
+bytes no int: Parameter 'l' is of type IEnumerable<IEnumerable<int>>, not IEnumerable<byte[]> (an object of class 'List').
+strings no chars: Parameter 'l' is of type IEnumerable<IEnumerable<char>>, not IEnumerable<string> (an object of class 'List').
+dogs: animals
+ints no animals: Parameter 'l' is of type IEnumerable<IEnumerable<Animal>>, not IEnumerable<int[]> (an array).
+ints no animals: Parameter 'l' is of type IEnumerable<IEnumerable<Animal>>, not IEnumerable<int[]> (an object of class 'List').
+plain no def: Parameter 'l' is of type IEnumerable<IEnumerable<defined int>>, not IEnumerable<int[]> (an object of class 'List').
+def: def
+def as int: 3
+True
+True
+False
+False
+True
+False
+False
+False
+True
+True
+False
+False

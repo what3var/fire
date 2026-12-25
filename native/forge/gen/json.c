@@ -359,11 +359,12 @@ static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, in
             tn = CString(g, f->type);
             unit = unitFixups ? 0 : UnitId(g, f->unit);
             reqArray = !fgFieldRequiredUnit(rc, f->name) ? fgFieldRequiredArray(rc, f->name) : 0;
+            if (ArrTextOfParam(fgFieldRequiredArrayType(rc, f->name))) reqArray = 0;   /* (`List<T> ls[]`: typed by the first declaration it goes to, as `T ls[]`) */
             defined = DefinedTypeOf(g, rc, f->name);
             if (!defined) defined = DefinedKindOf(g, fgFieldRequiredKind(rc, f->name), fcDictHas(derivedNames, f->name) && !streq0(fgFieldWhat(g->c, rc, f->name), fcFmt(g->c, "Field '%s'", f->name)));
             raw = fgRawPlaceOf(g, rc, fi);
             FieldPlace(g, rc, fi, &slot2, &half);
-            if (!fgFieldRequiredUnit(rc, f->name) && fgFieldRequiredArrayType(rc, f->name)) arrClass = ArrClassId(g, fgFieldRequiredArrayType(rc, f->name));
+            if (reqArray && fgFieldRequiredArrayType(rc, f->name)) arrClass = ArrClassId(g, fgFieldRequiredArrayType(rc, f->name));
             fcBufFmt(out, "%s{%s, %d, %s, %d, %d, %s, %s, %d, %d%s}", i ? ", " : "", jn, slot > 0 ? slot : 0, tn, unit, reqArray, defined, raw, half, arrClass, ArrClassMap(g, arrClass));
         }
         if (out == &own) {

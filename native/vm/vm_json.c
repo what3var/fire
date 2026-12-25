@@ -153,8 +153,8 @@ static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
         const VmFieldInfo* fi = vmFieldInfoOf(c, name);
         bool unitless = !fi || !fi->requiredUnit;
         rows[k].defined = vmJsonDefined(vm, fi);
-        rows[k].arr = (uint16_t)(unitless && fi ? fi->requiredArray : 0);
-        rows[k].arrClass = unitless && fi && fi->requiredArrayType ? vmArrClassOf(vm, fi->requiredArrayType) : 0;
+        rows[k].arr = (uint16_t)(unitless && fi && !vmArrTextOfParam(fi->requiredArrayType) ? fi->requiredArray : 0);   /* (`List<T> ls[]`: typed by the first declaration it goes to, as `T ls[]`) */
+        rows[k].arrClass = rows[k].arr && fi->requiredArrayType ? vmArrClassOf(vm, fi->requiredArrayType) : 0;
     }
     memset(&rows[n], 0, sizeof rows[n]);
     rows[n].half = -1;

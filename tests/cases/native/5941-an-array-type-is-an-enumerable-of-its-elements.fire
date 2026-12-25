@@ -1,0 +1,80 @@
+class Animal { public int n = 1 }
+class Dog : Animal { }
+class Cat : Animal { }
+interface IRows<out T> : IEnumerable<T> { }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+class M {
+	public static string Name<T>(IEnumerable<IEnumerable<T>> l) { any t = new List<T>(); try { t.Add("s") } catch (e) { return e.Message } return "any" }
+	public static string One<T>(IEnumerable<T> l) { any t = new List<T>(); try { t.Add("s") } catch (e) { return e.Message } return "any" }
+	public static int Sum(IEnumerable<IEnumerable<int>> l) { int n = 0; foreach (var x in l) { foreach (var y in x) { n += y } } return n }
+	public static int First(IReadOnlyList<IReadOnlyList<int>> l) { return l[0][1] + l.Count + l[0].Count }
+	public static int Deep3(IEnumerable<IEnumerable<IEnumerable<int>>> l) { int n = 0; foreach (var x in l) { foreach (var y in x) { foreach (var z in y) { n += z } } } return n }
+	public static string W8(IEnumerable<IEnumerable<int[8]>> l) { return "w8" }
+	public static string Chars(IEnumerable<IEnumerable<char>> l) { return "chars" }
+	public static string Meters(IEnumerable<IEnumerable<float:m>> l) { return "m" }
+	public static string Animals(IEnumerable<IEnumerable<Animal>> l) { return "animals" }
+	public static string Def(IEnumerable<IEnumerable<defined int>> l) { return "def" }
+	public static string Wh<T>(List<T> l) where T is of IEnumerable<Animal> { return "wh" }
+}
+List<int[]> i = new List<int[]>()
+i.Add([1, 2, 3])
+i.Add([4])
+print(M.Sum(i))
+print(M.First(i))
+print(M.Name(i))
+print(M.One([1, 2]))
+int j[][] = [[1, 2], [3]]
+print(M.Sum(j))
+any aj = j
+print(M.Sum(aj!IEnumerable<IEnumerable<int>>))
+List<int[][]> d3 = new List<int[][]>()
+d3.Add([[1, 2], [3]])
+print(M.Deep3(d3))
+List<int[8][]> w = new List<int[8][]>()
+w.Add([1, 2])
+print(M.Sum(w))
+print(M.W8(w))
+List<float:m[]> fm = new List<float:m[]>()
+print(M.Meters(fm))
+List<defined int[]> df = new List<defined int[]>()
+df.Add([1, 2])
+print(M.Sum(df))
+print(M.Def(df))
+Dog dd[][] = [[new Dog()]]
+print(M.Animals(dd))
+List<Dog[]> dl = new List<Dog[]>()
+print(M.Wh(dl))
+any ai = i
+any aw = w
+any afm = fm
+any add = dd
+any adl = dl
+any by = new List<byte[]>()
+any st = new List<string>()
+any adf = df
+P.Try("int no w8", () => M.W8(ai))
+P.Try("w8", () => M.W8(aw))
+P.Try("int no m", () => M.Meters(ai))
+P.Try("m", () => M.Meters(afm))
+P.Try("m no int", () => "" + M.Sum(afm))
+P.Try("bytes no int", () => "" + M.Sum(by))
+P.Try("strings no chars", () => M.Chars(st))
+P.Try("dogs", () => M.Animals(add))
+P.Try("ints no animals", () => M.Animals(aj))
+P.Try("ints no animals", () => M.Animals(ai))
+P.Try("plain no def", () => M.Def(ai))
+P.Try("def", () => M.Def(adf))
+P.Try("def as int", () => "" + M.Sum(adf))
+print(ai is of IEnumerable<IEnumerable<int>>)
+print(ai is of IEnumerable<IReadOnlyList<int>>)
+print(ai is of IEnumerable<IEnumerable<string>>)
+print(ai is of IReadOnlyList<List<int>>)
+print(adl is of IEnumerable<IEnumerable<Animal>>)
+print(adl is of IEnumerable<IEnumerable<Cat>>)
+print(adl is of List<IEnumerable<Dog>>)
+print(adl is of IEnumerable<IRows<Dog>>)
+print(adl is of IEnumerable<any>)
+print(add is of IEnumerable<IEnumerable<Animal>>)
+print(add is of IEnumerable<IEnumerable<Cat>>)
+print(add is of IEnumerable<Dog>)
+//# name: a List<Dog[]> and a Dog[][] are IEnumerable<IEnumerable<Animal>>: out T through array types; widths, units, defined

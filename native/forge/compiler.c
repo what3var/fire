@@ -422,6 +422,39 @@ static void EmitVariableTypingMode(FcComp* cm, int width, const char* unit, FcTy
 }
 static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) { EmitVariableTypingMode(cm, width, unit, arrayElem, arrayRank, 0); }
 
+/* Does a type name a type parameter (`List<T>`, `T[]`, `undefined lambda<T>`) - of the code around, or of another method or class? */
+static bool TypeNamesParam(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner) {
+    int i;
+    if (tr == NULL) return false;
+    if (tr->lambdaSignature) {
+        if (TypeNamesParam(cm, tr->lambdaSignature->returnType, owner)) return true;
+        if (tr->lambdaSignature->paramTypes) for (i = 0; i < tr->lambdaSignature->paramTypes->count; i++) if (TypeNamesParam(cm, (const FcTypeRef*)tr->lambdaSignature->paramTypes->items[i], owner)) return true;
+        return false;
+    }
+    if (fcTypeParamIndex(cm->methodTypeParams, tr->baseName) >= 0 || (owner && owner->decl && fcTypeParamIndex(owner->decl->typeParams, tr->baseName) >= 0)) return true;
+    if (tr->typeArgs) for (i = 0; i < tr->typeArgs->count; i++) if (TypeNamesParam(cm, (const FcTypeRef*)tr->typeArgs->items[i], owner)) return true;
+    return false;
+}
+/* The element of an array of a generic class with a type parameter in its type arguments, `List<T> ls[]`: the text of `List<int> ls[]` with the type
+ * parameters as they are reached here (`$0@`, `$0@Box`); a type argument that is not known (`List<T[]> ls[]`) is empty - the run time puts in what `T`
+ * stands for and checks nothing of what it does not know. NULL: no such type. */
+static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* owner, const char* name) {
+    FcList* texts;
+    bool names = false;
+    int i;
+    if (type->typeArgs == NULL) return NULL;
+    for (i = 0; i < type->typeArgs->count && !names; i++) names = TypeNamesParam(cm, (const FcTypeRef*)type->typeArgs->items[i], owner);
+    if (!names) return NULL;
+    texts = fcListNew(CC_);
+    for (i = 0; i < type->typeArgs->count; i++) {
+        const FcTypeRef* arg = (const FcTypeRef*)type->typeArgs->items[i];
+        const char* t = MapTypeRef(cm, TypeArgText(cm, arg, owner, NULL, i));
+        if (!t[0] && !TypeNamesParam(cm, arg, owner)) t = "any";
+        fcListAdd(CC_, texts, (void*)t);
+    }
+    fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);   /* (an older VM takes the text for a type of its own) */
+    return fcDtWithTypeArgs(CC_, name, texts);
+}
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
     if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(type, rank) != 0) return 0;
@@ -451,10 +484,12 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             plain->mayUndef = false;
             declared = DeclaredTypeOf(cm, plain, owner);
             /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
-             * parameter in them, `List<T> ls[]`, the class alone: the entry of the array has no object to read `T` from) */
+             * parameter in them, `List<T> ls[]`, what `T` stands for where the code runs: ParamArrayText. An array of arrays of them is not looked at, as `T a[][]`) */
             if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) {
                 const char* args = strchr(declared, DT_TypeArgsMark);
-                *text = args && !strchr(args, '$') ? declared : fcDtWithoutTypeArgs(CC_, declared);
+                const char* ofParam = ParamArrayText(cm, plain, owner, fcDtWithoutTypeArgs(CC_, declared));
+                if (ofParam != NULL) *text = rank == 1 ? ofParam : NULL;
+                else *text = args ? declared : fcDtWithoutTypeArgs(CC_, declared);
             }
         }
     }

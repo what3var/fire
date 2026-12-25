@@ -1439,6 +1439,10 @@ a[])` next to `L(string lambda<string> a[])` and `C(class a[])` next to `C(any a
 by the array (`new class[n]` and `new any[n]` make an array without an element type; the declaration `class cs[]` types it). `generic List a[]` takes the array made as one (a `List<int>[]` is no `generic List[]`, arrays are invariant), and an array of
 numbers with a unit is no array of plain numbers.
 
+**A type parameter in the type arguments of the elements.** `Rows<T>(List<T> l[])` and a field `List<T> Rows[]` of a class `Box<T>` take an array of
+what `T` stands for there: a `List<Dog>[]` for `T` = `Dog`, no `List<Cat>[]` and no `List<Animal>[]` (arrays are invariant). A call that does not give
+`T` binds it to what the array has. Of an array of such arrays (`List<T> l[][]`) the run time does not check the element type, as for `T a[][]`.
+
 **Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
 a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
 `L(string lambda<string> f)`, `construct(int lambda<int> f)` next to `construct(string lambda<string> f)`): the checker chooses by the types

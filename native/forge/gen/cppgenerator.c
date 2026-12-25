@@ -104,6 +104,7 @@ static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int a
 static bool UseOperatorIn(FgGen* g, const char* method);
 static const char* ArrClassIdText(FgGen* g, const char* text);
 static int ArrClassId(FgGen* g, const char* text);
+static bool ArrTextOfParam(const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
 static const char* fgVarianceText(FgGen* g, const char* name);
 static const char* LineFileLiteral(FgGen* g, int sourceIndex);
@@ -1731,6 +1732,7 @@ static const char* TArgRef(FgGen* g, const char* text) {
             TArgRef(g, head);
             for (k = 0; k < parts->count; k++) { const char* p = (const char*)parts->items[k]; if (!streq0(p, "any")) TArgRef(g, p); TArgOfExpr(g, head, k, "o"); }
         }
+        else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, strlen(text) - 2));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
         id = fcDictCount(g->targIds);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
         HoldsExpr(g, "v", fgConditionOf(g->c, g->condCache, plain));
@@ -2258,7 +2260,8 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, streq0((const char*)parts->items[k], "any") ? "" : (const char*)parts->items[k]));
             fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, fgJoin(g->c, refs, ", "));
         }
-        nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s, %s", head ? CString(g, head) : "NULL", parts ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
+        else if (fgIsArrayText(text)) fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, TArgRef(g, fcStrN(g->c, text, strlen(text) - 2)));
+        nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s, %s", head ? CString(g, head) : "NULL", parts || fgIsArrayText(text) ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
             parts && head && fcDictHas(objArgArity, head) ? fcFmt(g->c, "%stao_%s", Px, Mangle(g, head)) : "NULL",
             head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL",
             head && fgVarianceText(g, head) ? CString(g, fgVarianceText(g, head)) : "NULL");
@@ -2299,7 +2302,7 @@ static int ClassArrType(FgGen* g, const char* text) {
     const char* spec = fgAeClassText(g->c, text);
     const FcRtClass* rc;
     int elem;
-    if (fgArrKeyIsArray(text)) return -1;
+    if (fgArrKeyIsArray(text) || ArrTextOfParam(text)) return -1;
     rc = DeclaredClass(g, spec);
     if (rc) elem = ObjType(g, rc);
     else { int ofInterface = InterfaceType(g, spec); if (ofInterface == -1) return -1; elem = ofInterface & ~NullableBit; }
@@ -2842,6 +2845,37 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         return fcBufDone(g->c, &b);
     }
     return spec->display;
+}
+/* `List<T> ls[]` (feature level 12): the text of an array whose elements name a type parameter in their type arguments, or have one that is not known (an empty
+ * one) - vmArrTextOfParam of the VM */
+static bool ArrTextOfParam(const char* text) {
+    const char* s = text && text[0] != '[' ? strchr(text, DT_TypeArgsMark) : NULL;
+    if (!s) return false;
+    if (strchr(s, '$')) return true;
+    for (; *s; s++) if ((*s == DT_TypeArgsMark || *s == DT_TypeArgSep[0]) && (!s[1] || s[1] == DT_TypeArgSep[0])) return true;
+    return false;
+}
+/* ... the value `v` typed by it: the element type made of what the type parameters stand for (`callTArgs` of the call, `ownerObj` of the object), typeArrayOfTArgAt.
+ * `rest`: the mode, the list of a copy, the list of the call */
+static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* text, int elemCode, const char* callTArgs, const char* ownerObj, const char* rest) {
+    FgSpec* spec = FG_SPEC(text);
+    const char* head = fgSpecSingleName(spec);
+    FgDollarAround around;
+    FcBuf args = {0};
+    FcBuf anyText = {0};
+    bool open = false;   /* (a type argument can be unknown where the code runs: then the element type the array has is asked for) */
+    int i;
+    fcBufStr(&args, "");
+    around.callTArgs = callTArgs; around.ownerObj = ownerObj;
+    for (i = 0; i < spec->typeArgs->count; i++) {
+        const char* t = (const char*)spec->typeArgs->items[i];
+        around.open = *t != '$' || t[strlen(t) - 1] == '@';
+        if (!*t || (strchr(t, '$') && around.open)) open = true;
+        fcBufFmt(&anyText, "%s", i ? ",any" : "any");
+        fcBufFmt(&args, ", %s", !*t ? "&g_targOpen" : streq0(t, "any") ? "NULL" : TokenCExpr(g, t, DollarAround, &around));
+    }
+    return fcFmt(g->c, "typeArrayOfTArgAt(%s, fireTArgCompose(%s, %d%s), %s, %s, %d, %s)", v, TArgRef(g, fcFmt(g->c, "%s<%s>", head, fcBufDone(g->c, &anyText))), spec->typeArgs->count,
+        fcBufDone(g->c, &args), open ? TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v)) : "NULL", ArrClassC(g, ArrClassId(g, fcDtOfName(g->c, head))), fgAeIsDefined(elemCode) ? 8 : 0, rest);
 }
 /* `&& typeArray(...)` for each level above the innermost arrays of a TypeArray of rank > 1: from the inside out, each an array of the arrays below it */
 static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int rank, const char* demand) {

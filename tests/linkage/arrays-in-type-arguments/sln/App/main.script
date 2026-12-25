@@ -1,0 +1,22 @@
+#import "Reader"
+class Animal { }
+class Dog : Animal { }
+class Cat : Animal { }
+
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+
+List<Dog> dogs[] = [new List<Dog>(), new List<Dog>()]
+List<Cat> cats[] = [new List<Cat>()]
+any anyCats = cats
+any anyDogs = dogs
+P.Try("dogs", () => Reader.Read.Rows(dogs))
+P.Try("dogs as animals", () => Reader.Read.Rows<Animal>(anyDogs))
+P.Try("ints", () => Reader.Read.Rows([new List<int>()]))
+P.Try("shelf", () => Reader.Read.Dogs(new Reader.Shelf<Dog>(), dogs))
+P.Try("shelf of cats", () => Reader.Read.Dogs(new Reader.Shelf<Dog>(), anyCats))
+List<Dog[]> packs = new List<Dog[]>()
+packs.Add([new Dog(), new Dog()])
+any anyPacks = packs
+P.Try("packs", () => "" + Reader.Read.Count(packs))
+P.Try("packs as animals", () => "" + Reader.Read.Count<Animal>(packs))
+P.Try("packs as cats", () => "" + Reader.Read.Count<Cat>(anyPacks))

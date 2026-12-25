@@ -1648,6 +1648,7 @@ typedef struct Str {
 /* `variance`: for a generic interface that declares one (TYPING 3.2) a character per type parameter - '+' `out T`, '-' `in T`, '=' none; NULL: invariant
  * (a class, an interface without one). */
 /* A type argument that is a generic type with type arguments of its own, "List<int>" (DECISIONS Nachtrag 19.12.2026 (3)): `args`/`nargs` those (NULL: `any`);
+ * of an array type ("Dog[]") `args[0]` its element type, `nargs` 0;
  * `head` the name of its class or interface as the program knows it ("List", "Box`1") - for every class type argument; `objArg` the k-th type argument of
  * an object as that class (its targOf_ functions; for the check of an element); `asArg` the k-th type argument of `cls` - the class itself, a base class or
  * an interface - for this type argument (NULL: no generic type in its chain). A nested one the code makes at run time (`new List<List<T>>()`): fireTArgCompose. */
@@ -3184,6 +3185,20 @@ FIRE_FN bool targNumParse(const char* t, size_t len, TNum* n) {
     n->head = k;
     if (k < len) n->demand = t + k + 1;
     return true;
+}
+/* The number type `has` as the element of an array that is read as an enumeration of `want` (type texts, "int[8]:m", or their displays, "int[8] : m"): the
+ * plain kind takes every width - not a `byte`, `byte[]` is a buffer -, `: any` every unit (TYPING 3.4) */
+FIRE_FN bool fireElemNumFits(const char* want, size_t wn, const char* has, size_t hn) {
+    size_t w = 0, h = 0;
+    TNum a, b;
+    while (w < wn && want[w] != ':' && want[w] != ' ') w++;
+    while (h < hn && has[h] != ':' && has[h] != ' ') h++;
+    if (!targNumParse(want, w, &a) || !targNumParse(has, h, &b) || a.isFloat != b.isFloat || a.isUnsigned != b.isUnsigned || (a.bits && a.bits != b.bits)) return false;
+    while (w < wn && (want[w] == ':' || want[w] == ' ')) w++;
+    while (h < hn && (has[h] == ':' || has[h] == ' ')) h++;
+    if (wn - w == 8 && !memcmp(want + w, "unitless", 8)) w = wn;
+    if (hn - h == 8 && !memcmp(has + h, "unitless", 8)) h = hn;
+    return (wn - w == 3 && !memcmp(want + w, "any", 3)) || (wn - w == hn - h && !memcmp(want + w, has + h, wn - w));
 }
 /* a float that a width holds as it is (what rounding to the width leaves alone; NaN and the infinities too) */
 FIRE_FN bool fire_floatFitsWidth(double f, int bits) {
@@ -6929,6 +6944,14 @@ FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
     if (targIsAny(h)) return 0;
     if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
     if (w->plain) return h->plain && targFitsAt(w->plain, h->plain, modular, depth);   /* (a `defined int` is an int, not the other way) */
+    if (w->nargs == 1 && w->head && fireIsEnumViewName(w->head) && (h->elems || (!h->plain && !h->nargs && h->args))) {
+        /* (an array type is an IEnumerable<T> and an IReadOnlyList<T> of its element type, args[0]: a `List<Dog[]>` is an `IEnumerable<IEnumerable<Animal>>` -
+         * TYPING 3.4) */
+        const TArg* wa = w->args[0];
+        const TArg* ha = (h->elems ? h->plain : h)->args ? (h->elems ? h->plain : h)->args[0] : NULL;
+        if (h->elems && wa && wa->plain && !wa->elems) wa = wa->plain;
+        return targFitsAt(wa, ha, modular, depth + 1) || (wa && ha && !wa->plain && fireElemNumFits(wa->display, strlen(wa->display), ha->display, strlen(ha->display)));
+    }
     if (h->plain) return targFitsAt(w, h->plain, modular, depth);
     same = w->head && h->head && strcmp(w->head, h->head) == 0;
     if (!same && !(h->isA && typeNameIn(w->display, h->isA))) return w->nargs == 0 && strcmp(w->display, h->display) == 0;
@@ -9023,6 +9046,47 @@ FIRE_FN Value typeArrayAt(Value v, uint8_t elem, int rank, uint32_t unit, uint8_
     typeArray(v, elem, rank, unit, flags, unitText, 1);
     return v;
 }
+/* `List<T> ls[]` where the call does not know what `T` stands for (a call through `any`, `List<T[]> ls[]`): what is not known is not checked, and the array
+ * keeps the element type it has or has not. `fits`: a typed array has the element type as far as it is known, `display` that type; `head` the entry of the
+ * class alone, for the elements of an array without an element type. */
+FIRE_FN void typeArrayOpen(Value v, bool fits, const char* display, uint32_t head) {
+    Arr* a;
+    ArrTyped probe;
+    uint32_t i;
+    bool ok = true;
+    if (v.kind == K_Undefined) return;
+    if (v.kind != K_Array) { typeArrayWrong(v, E_CLASS, head, TU_CLASS); return; }
+    if (!leafAlive(v)) return;
+    a = arrOf(v);
+    if (a->typed) {
+        char other[120], text[300];
+        if (fits) return;
+        arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
+        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", other, display);
+        fireError("ArgumentException", text);
+        return;
+    }
+    memset(&probe, 0, sizeof probe);
+    probe.elem = E_CLASS; probe.unit = head; probe.flags = TU_CLASS; probe.unitText = Undef();
+    for (i = 0; i < a->length && ok; i++) (void)arrElemConvert(&probe, arrElemGet(a, i), &ok);
+}
+/* `List<T> ls[]` (TypeArray, a field; feature level 12): typed by `ta`, the element type with what `T` stands for in it; `has` the element type of the array `v`
+ * as a type argument (NULL: not known, none), the rest as for typeArrayAt */
+FIRE_FN bool targNamesOpen(const TArg* t) {
+    uint32_t k;
+    if (!t) return false;
+    if (FIRE_TARG_IS_OPEN(t)) return true;
+    for (k = 0; k < t->nargs; k++) if (targNamesOpen(t->args[k])) return true;
+    return false;
+}
+FIRE_FN Value typeArrayOfTArgAt(Value v, const TArg* ta, const TArg* has, uint32_t head, uint8_t flags, int mode, OwnList* list, const OwnList* callOwn) {
+    if (targNamesOpen(ta)) {
+        if (!has && v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && (arrOf(v)->typed->flags & TU_CLASS)) has = g_arrClasses[arrOf(v)->typed->unit - 1].targ;
+        typeArrayOpen(v, has != NULL && targSameAt(ta, has, 0), ta->display, head);
+        return v;
+    }
+    return typeArrayAt(v, E_CLASS, 1, ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass, (uint8_t)(TU_CLASS | flags), Undef(), mode, list, callOwn);
+}
 /* ---- Arrays of arrays (`int[][]`, `Dog[][]`, `byte[][]`; DECISIONS Nachtrag 22.12.2026 (2)): the outer array carries its element type too - an entry of
  * g_arrClasses whose display is the type of its elements, "int[]" (TU_CLASS, like an array of a class); `fits` of such an entry is arrOfFits or arrBufFits. */
 FIRE_FN bool arrClassIsArray(uint32_t ac) {
@@ -9731,7 +9795,8 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
             /* (an array of a generic class names its type arguments, "List<int>": the class first, then each element) */
             while (ac->display[hn] && ac->display[hn] != '<' && hn + 1 < sizeof head) { head[hn] = ac->display[hn]; hn++; }
             head[hn] = 0;
-            if (!(fireDisplayHeadIs(want->display, head) || (ac->isA && typeNameIn(want->display, ac->isA)))) return false;
+            if (fireIsArrText(ac->display, strlen(ac->display))) { if (!want->nargs || !want->head || !fireIsEnumViewName(want->head)) return false; }   /* (`Dog[][]` as an IEnumerable<IEnumerable<Animal>>: by its arrays) */
+            else if (!(fireDisplayHeadIs(want->display, head) || (ac->isA && typeNameIn(want->display, ac->isA)))) return false;
             if (!want->nargs) return true;
         }
         for (i = 0; i < a->length; i++) {
