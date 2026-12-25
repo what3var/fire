@@ -2,6 +2,8 @@ namespace Api {
     interface IMaker {
         any Make(any x)
         string Take(any l)
+        any Arrays(any x)
+        any Texts(string x)
     }
     class Box<T> {
         public T v
@@ -15,11 +17,19 @@ namespace Api {
         }
         public static List<T> Unbox<T>(Api.Box<T> b) { return Api.Lists.Of(b.v) }
         public static Api.Box<T> Pack<T>(T x) { return new Api.Box<T>(x) }
+        public static List<R> Map<R>(string x, R lambda<string> f) { return Api.Lists.Of(f(x)) }
+        public static int:any Number(string x) { return x.ToInt() }
+        public static any MadeOfArrays(any x) { return Api.Lists.Of([x!int]) }
+        // (the call checks the result against the type written)
+        public static int Count(List<int> lambda<any> f, any x) { return f(x).Count }
         // (inferred in the library, from a value of the program)
         public static any Made(any x) { return Api.Lists.Of(x!int) }
         public static string Kind(any l) {
             if (l is of List<int>) { return "int" }
             if (l is of List<int:cm>) { return "int:cm" }
+            if (l is of List<int:any>) { return "int:any" }
+            if (l is of List<int[]>) { return "int[]" }
+            if (l is of List<int:cm[]>) { return "int:cm[]" }
             return "other"
         }
         public static string Add(any l, any x) {

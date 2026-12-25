@@ -1,0 +1,34 @@
+#lax
+// SPEC 5.8, 3.5: an array literal as the receiver of a method of arrays gives the type parameter its unit as an argument does
+#import "linq"
+#import "json"
+class U {
+	public static undefined Show(any l) { print(Json.Serialize(l)) }
+	public static undefined A(any p) { U.Show([p!int].ToList()) }
+	public static undefined B(any p) { U.Show([[p!int]].ToList()) }
+	public static undefined C(any p) { U.Show([p!int].Select(x => [x]).ToList()) }
+	public static undefined D(any p) {
+		var a = [[p!int]]
+		U.Show(a.ToList())
+	}
+	public static undefined F(int:any q) { U.Show([q].ToList()) }
+	public static undefined G(any p) { U.Show([[5cm]].ToList()) }
+	public static undefined E(any p) { foreach (x in [[p!int]].Where(x => x[0] is of int)) U.Show(x) }
+}
+class W {
+public static undefined Try(any p, undefined lambda<any> f) {
+	try {
+		f(p)
+	} catch (e) { print("! " + e.Message) }
+}
+}
+foreach (p in [3, 5cm]) {
+	W.Try(p, (any x) => U.A(x))
+	W.Try(p, (any x) => U.B(x))
+	W.Try(p, (any x) => U.C(x))
+	W.Try(p, (any x) => U.D(x))
+	W.Try(p, (any x) => U.E(x))
+	W.Try(p, (any x) => U.F(x))
+	W.Try(p, (any x) => U.G(x))
+}
+//# name: Arrays: the unit of a literal a method is called on

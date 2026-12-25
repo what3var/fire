@@ -1,0 +1,44 @@
+  2cm
+  3kg
+  1m
+  2
+  undefined
+  3kg
+  undefined
+  3kg
+  undefined
+  2cm
+  3
+  2cm
+  3
+! Expected unit 'cm', got: kg.
+  7kg
+  300cm
+! An array of int:any cannot be stored where an array of int is declared.
+  2cm
+  3
+  2cm
+  5kg
+  1m
+  2
+  undefined
+  5kg
+  2cm
+  3m
+  2.5cm
+  3
+! An element of an array of float must be a number (or undefined), not String.
+  2cm
+  3kg
+  1
+  3kg
+  2cm
+  2cm
+! 1000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+  2cm
+  3m
+  3kg
+  2cm
+  3m
+  3kg
+102cm
