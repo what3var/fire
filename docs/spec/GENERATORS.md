@@ -1,6 +1,6 @@
 # Generatoren von Packages (E8)
 
-Status: **umgesetzt** (29.11.2026) für [ROADMAP_IDE.md](../ROADMAP_IDE.md#generatoren-und-der-build), Entscheidung E8 ("Generatoren werden von den
+Gebaut für [ROADMAP_IDE.md](../ROADMAP_IDE.md#generatoren-und-der-build), Entscheidung E8 ("Generatoren werden von den
 Plugins eingebunden") und Spur 4 von Phase F0. Code: `native/forge/tools/generate.c` (Tabelle, Übersetzen, Lauf, Cache, Befehle),
 `native/forge/project/generators.c` (die Deklarationen im Projekt und im Manifest, ihre Prüfung), das Package `generator` (`packages/generator`,
 die Schnittstelle in fire), `fire --sandbox` (`native/vm/fire.c`, `vm_lib.c`, `vm_pkg.c`). Für Autoren von Packages: [Generatoren in einem

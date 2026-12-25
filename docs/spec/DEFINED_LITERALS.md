@@ -3,7 +3,7 @@
 **Status: built on 23 December 2026 - section 7 says what was built and where it differs from the proposal below** (sections 1 to 6 are the proposal
 of 22 December 2026 as the owner decided on it). The owner raised it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026,
 answer to point 2 of [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md): "außerdem sollten wir überlegen, ob es ein defined array wird, wenn kein
-undefined enthalten ist."). The points in section 6 are for the owner to decide.
+undefined enthalten ist."). Section 6 holds the points the owner decided.
 
 ## 1. Today (measured 22.12.2026)
 

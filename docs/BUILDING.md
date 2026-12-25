@@ -1,7 +1,7 @@
 # Building fire
 
 fire is C (forge, the compiler: `native/forge`; the VM `fire`: `native/vm`; the runtime and the platforms: `native/`) and fire (spark, the editor:
-`tools/spark`; ember, the package manager: `tools/ember`; the assistant: `tools/assistant`). Building it needs a C compiler and nothing else - no .NET:
+`tools/spark`; ember, the package manager: `tools/ember`; the assistant: `tools/assistant`). Building it needs a C compiler and nothing else:
 
 | Where | How | Needs |
 | --- | --- | --- |
@@ -9,8 +9,7 @@ fire is C (forge, the compiler: `native/forge`; the VM `fire`: `native/vm`; the 
 | Linux, macOS | `make` in the folder of the repository | `cc` (gcc or clang), `make`, `tar` |
 
 Both make the same folder, `out/spark/` - spark built natively with everything it needs next to it ([what is in it](#the-output-folder)); it is what
-`setup-fire.iss` packs ([the installer](#the-installer)). There is no C# solution any more: the C# spark (`src/`, `fire.sln`, `publish.cmd`, `setup-sharp.iss`) was
-removed on 22.12.2026; spark is the one written in fire.
+`setup-fire.iss` packs ([the installer](#the-installer)).
 
 ## Building with build.bat
 

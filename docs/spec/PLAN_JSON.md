@@ -1,6 +1,6 @@
 # `forge plan --json`: das Modell eines Projekts oder einer Solution
 
-Status: **umgesetzt** (29.11.2026) für [ROADMAP_IDE.md](../ROADMAP_IDE.md) I5/E11 ("forge liefert den Plan, spark schreibt die Projektdateien") und Spur 4
+Gebaut für [ROADMAP_IDE.md](../ROADMAP_IDE.md) I5/E11 ("forge liefert den Plan, spark schreibt die Projektdateien") und Spur 4
 von Phase F0. Code: `native/forge/project/plan.c`.
 
 ```
@@ -8,8 +8,7 @@ forge plan --json <projekt.fireproj | solution.firesln> [--relative]
 ```
 
 Was forge aus Projekt- und Solution-Dateien rechnet - dieselbe Rechnung wie `build` und `projectplan` (`pjWorkspaceOpen`, `pjPlanCreate` in
-`project/workspace.c`) -, als ein JSON-Dokument auf stdout (eingerückt, UTF-8). Damit braucht spark kein eigenes Projektmodell (`fire.Project` wird nicht
-nach fire portiert): es liest den Plan und schreibt Änderungen an den Dateien selbst. Die Quellen werden dabei **nicht erzeugt** (der Plan nennt sie und
+`project/workspace.c`) -, als ein JSON-Dokument auf stdout (eingerückt, UTF-8). Damit braucht spark kein eigenes Projektmodell: es liest den Plan und schreibt Änderungen an den Dateien selbst. Die Quellen werden dabei **nicht erzeugt** (der Plan nennt sie und
 ihren Generator, er lässt keine Generatoren laufen). Pfade sind absolut, mit `--relative` relativ zum Ordner der angegebenen Datei (für Tests).
 Exitcode 0; 1, wenn die Datei nicht zu lesen ist (die Meldung auf stderr); ein Projekt mit Fehlern ist kein Fehler des Befehls - seine Fehler stehen im Plan.
 
