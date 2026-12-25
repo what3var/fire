@@ -5316,7 +5316,7 @@ FIRE_FN bool lamTypesSeen(Value v, const char* const* seen) {
 }
 FIRE_FN void checkLambdaTypesAt(Value v, const char* declared, const char* const* volatile* seen) {
     checkLambdaTypes(v, declared, NULL, NULL);
-    if (!g_unwind.active && v.kind == K_Lambda && lamOf(v)->refs == 0 && lamOf(v)->ptypes != NULL) *seen = lamOf(v)->ptypes;
+    if (!g_unwind.active && v.kind == K_Lambda && lamOf(v)->refs == 0 && lamOf(v)->ptypes != NULL) FIRE_BUF_ST(seen, lamOf(v)->ptypes);
 }
 /* checkLambdaTypes (and its test) of a declaration with `t:<token>` parameters: each resolved by `res` (the VM: the token's text; the native code: the index
  * of a type argument it passes) */

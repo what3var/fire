@@ -1111,7 +1111,7 @@ static FgStep StepCore4(FgSC* x) {
             int n;
             Need(1);
             text = xLamTypesText(x, fgConstStr(x->chunk, ins->a[0]), &fill, &n);
-            if (n == 0) E("{ static const char* const* volatile ok_; if (FIRE_UNLIKELY(!lamTypesSeen(%s, ok_))) checkLambdaTypesAt(%s, %s, &ok_); }", S(d - 1), S(d - 1), CString(g, text));
+            if (n == 0) E("{ static const char* const* volatile ok_; if (FIRE_UNLIKELY(!lamTypesSeen(%s, FIRE_BUF_LD(&ok_)))) checkLambdaTypesAt(%s, %s, &ok_); }", S(d - 1), S(d - 1), CString(g, text));
             else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
             Check(); return Next();
         }
