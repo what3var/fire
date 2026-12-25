@@ -10,6 +10,15 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (10): die Einheit im Ergebnis eines Lambda-Typs, Texte der Packages
+
+**Fragen:** 1. Das Ergebnis eines Lambda-Typs darf keine Einheit haben: `float:m lambda<int>` ist ein Syntaxfehler, obwohl eine Methode `float:m` zurückgeben darf. Vorschlag: erlauben. 2. In den Packages `graphics`
+und `io` stehen noch Meldungen im .NET-Stil ("(Parameter 'width')", "Access to the path ... is denied"). Vorschlag: umformulieren.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, beides so umsetzen"**
+
+**Stand:** entschieden, in Arbeit.
+
 ### Nachtrag 25.12.2026 (9): ein kleiner Speichervorrat für kleine Ziele
 
 **Frage:** Der Vorrat für die `OutOfMemoryException` ist auf Windows, Linux und macOS 1 MB groß; DOS, Mikrocontroller und wasm haben keinen, dort endet das Programm, wenn der Laufzeit der Speicher ausgeht. Soll er
