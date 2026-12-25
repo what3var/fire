@@ -173,6 +173,39 @@ static void kRefScan(void* self, FcNodeTag tag, void* node) {
         for (i = 0; i < m->params->count; i++) if (((FcLambdaParam*)m->params->items[i])->byRef) fcSetAdd(t->refMethods, m->name);
     }
 }
+/* (what another thread may assign at any time: the global variables in the body of a `fire`, in `catch threads` and `catch terminate`; a `with` variable, and
+ * a `taking` one that `sync` writes back; and what a `ref` parameter stands for) */
+static void FlowBodyScan(FcTC* t, FcNodeTag tag, void* node) {
+    FcAssignScan a;
+    int i, k;
+    a.t = t; a.name = NULL; a.found = false;
+    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_LambdaExpr && ((FcLambdaExpr*)node)->params != NULL) {
+        FcList* params = ((FcLambdaExpr*)node)->params;
+        for (i = 0; i < params->count; i++) if (((FcLambdaParam*)params->items[i])->byRef) fcSetAdd(t->flowBlocked, ((FcLambdaParam*)params->items[i])->name);
+    }
+    if (tag != FN_STMT) return;
+    if (((FcStmt*)node)->kind == SK_MethodDecl) {
+        FcList* params = ((FcMethodDecl*)node)->params;
+        for (i = 0; i < params->count; i++) if (((FcLambdaParam*)params->items[i])->byRef) fcSetAdd(t->flowBlocked, ((FcLambdaParam*)params->items[i])->name);
+    }
+    a.into = t->flowGlobals;
+    if (((FcStmt*)node)->kind == SK_CatchThreadsDecl) fcWalkStmt((FcStmt*)((FcCatchThreadsDecl*)node)->body, kAssignScan, &a);
+    if (((FcStmt*)node)->kind == SK_CatchTerminateDecl) fcWalkStmt((FcStmt*)((FcCatchTerminateDecl*)node)->body, kAssignScan, &a);
+    if (((FcStmt*)node)->kind == SK_FireStmt) {
+        FcFireStmt* f = (FcFireStmt*)node;
+        fcWalkStmt((FcStmt*)f->body, kAssignScan, &a);
+        for (k = 0; k < 2; k++) {
+            FcList* list = k ? f->with : f->takingCaptures;
+            for (i = 0; i < list->count; i++) {
+                const char* name = k ? ((FcFireWith*)list->items[i])->varName : ((FcFireTakingCapture*)list->items[i])->varName;
+                FcExpr* source = k ? ((FcFireWith*)list->items[i])->source : ((FcFireTakingCapture*)list->items[i])->source;
+                if (!StmtAssigns(t, (FcStmt*)f->body, name)) continue;
+                fcSetAdd(t->flowBlocked, name);
+                if (source != NULL && source->kind == EK_IdentifierExpr) fcSetAdd(t->flowBlocked, ((FcIdentifierExpr*)source)->name);
+            }
+        }
+    }
+}
 static void kBodyScan(void* self, FcNodeTag tag, void* node) {
     FcTC* t = (FcTC*)self;
     FcAssignScan a;
@@ -187,6 +220,7 @@ static void kBodyScan(void* self, FcNodeTag tag, void* node) {
         else if (s->kind == SK_DestructorDecl) body = ((FcDestructorDecl*)s)->body;
     }
     if (body) { a.into = t->bodyAssigned; fcWalkStmt((FcStmt*)body, kAssignScan, &a); }
+    FlowBodyScan(t, tag, node);
     if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_UnaryExpr && ((FcUnaryExpr*)node)->op == UOP_AddressOf && ((FcUnaryExpr*)node)->operand->kind == EK_IdentifierExpr)
         fcSetAdd(t->addressed, ((FcIdentifierExpr*)((FcUnaryExpr*)node)->operand)->name);
 }
@@ -196,6 +230,8 @@ static void NarrowSets(FcTC* t) {
     t->bodyAssigned = fcDictNew(TC_, FC_KEY_STR);
     t->refMethods = fcDictNew(TC_, FC_KEY_STR);
     t->addressed = fcDictNew(TC_, FC_KEY_STR);
+    t->flowBlocked = fcDictNew(TC_, FC_KEY_STR);
+    t->flowGlobals = fcDictNew(TC_, FC_KEY_STR);
     if (!t->program) return;
     for (i = 0; i < t->program->count; i++) fcWalkStmt((FcStmt*)t->program->items[i], kRefScan, t);
     /* (the preludes do not see the program's global variables) */
@@ -213,20 +249,103 @@ static FcTcNarrow* NarrowOf(FcTC* t, const char* name) {
     if (!t->narrows || t->narrows->count == 0 || (scope = FindScope(t, name)) == NULL) return NULL;
     for (k = t->narrows->count - 1; k >= 0; k--) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
-        if (!n->off && n->scope == scope && streq0(n->name, name)) return n;
+        if (!n->off && !n->flow && n->scope == scope && streq0(n->name, name)) return n;
     }
     return NULL;
+}
+/* ---- the unit of an inferred type comes from the value (SPEC 5.8, DECISIONS Nachtrag 25.12.2026 (5)): a `var` number and an `any` take a value of any unit,
+ * the type of the variable says none. After `v = 3` the value in it has no unit, after `v = 5cm` it is in cm: kept from the assignment on - as a narrowing is,
+ * and ended as one: by a statement that assigns the name somewhere inside, a loop, a call that takes it by `ref`. The declared type does not change. ---- */
+/* the number the variable `name` holds here, with its unit (a word or a char: one without a unit), for an `any` also of which kind; NULL: not known */
+static const FcST* FlowOf(FcTC* t, const char* name) {
+    FcDict* scope;
+    int k;
+    if (!t->narrows || t->narrows->count == 0 || (scope = FindScope(t, name)) == NULL) return NULL;
+    for (k = t->narrows->count - 1; k >= 0; k--) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        if (n->flow && !n->off && n->scope == scope && streq0(n->name, name)) return n->type;
+    }
+    return NULL;
+}
+/* a variable whose type says no unit for the number in it: a `var`, an `any`, the variable of a pattern `is of int i` */
+static bool FlowOpen(const FcST* declared) {
+    return declared != NULL && ((stIsDynamic(declared) && declared->typeParam == NULL) || (stIsNumber(declared) && !declared->raw && declared->unit == NULL && !declared->anyUnit));
+}
+/* what is kept of a value given to such a variable; NULL: its unit is not known */
+static const FcST* FlowValue(FcTC* t, const FcST* declared, const FcST* value) {
+    FcST* r;
+    const FcU* unit;
+    if (!FlowOpen(declared) || value == NULL) return NULL;
+    if (stIsNumber(value) && !value->raw) { unit = value->unit; if (unit == NULL || value->unitIsDimension || value->anyUnit) return NULL; }
+    else if (stIsNumber(value) || value->kind == STK_Word || value->kind == STK_Char) unit = FC_UNITLESS;
+    else return NULL;
+    r = stCopy(TC_, stIsNumber(declared) ? declared : value);
+    r->unit = unit; r->unitIsDimension = false; r->pin = NULL; r->nul = NUL_Unknown;
+    return r;
+}
+static FcTcNarrow* fcNarrowNew(FcTC* t, const char* name, FcDict* scope, const FcST* type);
+static void FlowEnd(FcTC* t, const char* name, FcDict* scope) {
+    int k;
+    if (t->narrows)
+        for (k = 0; k < t->narrows->count; k++) {
+            FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+            if (n->flow && n->scope == scope && streq0(n->name, name)) n->off = true;
+        }
+}
+static bool FlowKept(FcTC* t, const char* name, FcDict* scope) {
+    int k;
+    NarrowSets(t);
+    if (fcDictHas(t->addressed, name) || fcDictHas(t->flowBlocked, name)) return false;
+    if (scope == t->scopes->items[0] && (fcDictHas(t->bodyAssigned, name) || fcDictHas(t->flowGlobals, name))) return false;
+    if (t->flowCatches) for (k = 0; k < t->flowCatches->count; k++) if (fcDictHas((FcDict*)t->flowCatches->items[k], name)) return false;
+    return true;
+}
+/* `value` was given to the variable `name` */
+static void FlowAssigned(FcTC* t, const char* name, const FcST* value) {
+    FcDict* scope = FindScope(t, name);
+    const FcST* type;
+    FcTcNarrow* n;
+    if (scope == NULL) return;
+    FlowEnd(t, name, scope);
+    if ((type = FlowValue(t, (const FcST*)fcDictGet(scope, name), value)) == NULL || !FlowKept(t, name, scope)) return;
+    n = fcNarrowNew(t, name, scope, type);
+    n->flow = true;
+    if (!t->narrows) t->narrows = fcListNew(TC_);
+    fcListAdd(TC_, t->narrows, n);
+}
+/* does the statement assign `name` so that its unit may be another one after it (`v++` keeps it)? */
+static void kFlowScan(void* self, FcNodeTag tag, void* node) {
+    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_IncDecExpr) return;
+    kAssignScan(self, tag, node);
+}
+static bool FlowEnds(FcTC* t, FcStmt* s, FcExpr* e, const char* name) {
+    FcAssignScan a;
+    if (s != NULL && s->kind == SK_ExprStmt && ((FcExprStmt*)s)->expression->kind == EK_AssignExpr) {   /* (`v = v * 2`: the value is computed with the one before - FlowAssigned) */
+        FcAssignExpr* as = (FcAssignExpr*)((FcExprStmt*)s)->expression;
+        if (as->target->kind == EK_IdentifierExpr && !as->pattern && streq0(((FcIdentifierExpr*)as->target)->name, name)) { s = NULL; e = as->value; }
+    }
+    a.t = t; a.name = name; a.into = NULL; a.found = false;
+    if (s != NULL) fcWalkStmt(s, kFlowScan, &a); else fcWalkExpr(e, kFlowScan, &a);
+    return a.found;
+}
+/* the type of an operand of a cast: that of the number an `any` variable holds, where it is known */
+static const FcST* FlowOperand(FcTC* t, FcExpr* e, const FcST* type) {
+    const FcST* known = e->kind == EK_IdentifierExpr && stIsDynamic(type) && type->typeParam == NULL ? FlowOf(t, ((FcIdentifierExpr*)e)->name) : NULL;
+    return known != NULL ? stWithNull(TC_, known, type->nul) : type;
 }
 /* Lookup for reading a name: its narrowed type, TC042 for the variable of a pattern where it is not bound */
 static const FcST* LookupRead(FcTC* t, const char* name, int line) {
     FcTcNarrow* n = NarrowOf(t, name);
-    if (n == NULL) return Lookup(t, name);
-    if (n->unbound) {
+    if (n == NULL || !n->unbound) {
+        const FcST* type = n == NULL ? Lookup(t, name) : n->type;
+        const FcST* known = stIsNumber(type) && FlowOpen(type) ? FlowOf(t, name) : NULL;
+        return known != NULL ? stWithUnit(TC_, type, known->unit, false) : type;
+    }
+    {
         ReportError(t, TC_PatternVarCode, TF(t, "'%s' is the variable of a pattern ('... is of %s %s'): it is bound only where the test succeeded - inside the 'if' or the 'while', or after an 'if' that leaves when a negated test fails",
             name, S_(t, Lookup(t, name)), name), line);
         return Lookup(t, name);
     }
-    return n->type;
 }
 static const FcST* NarrowedType(FcTC* t, const FcST* current, FcTypeRef* typeRef) {
     const FcST* target = Declared(t, typeRef, 0, NULL);
@@ -363,15 +482,26 @@ static FcList* LambdaNarrows(FcTC* t, FcLambdaExpr* lam) {
     for (k = 0; k < t->narrows->count; k++) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
         FcTcNarrow* own;
-        if (n->off || !n->checked || n->scope == t->scopes->items[0] || StmtAssigns(t, (FcStmt*)lam->body, n->name)) continue;
+        if (n->off || (!n->checked && !n->flow) || n->scope == t->scopes->items[0] || StmtAssigns(t, (FcStmt*)lam->body, n->name)) continue;
         own = fcNarrowNew(t, n->name, n->scope, n->type);
-        own->checked = true;
+        own->checked = n->checked; own->flow = n->flow;
         if (!kept) kept = fcListNew(TC_);
         fcListAdd(TC_, kept, own);
     }
     return kept;
 }
 /* the narrowings a condition gives where it is `whenTrue` (out: FcTcNarrow*) */
+/* (`u is of int i`: i is the value of u, with its unit) */
+static void PatternFlow(FcTC* t, FcIsOfExpr* iof, FcDict* scope, FcList* out) {
+    const FcST* value = iof->operand->kind == EK_IdentifierExpr ? FlowOf(t, ((FcIdentifierExpr*)iof->operand)->name) : NULL;
+    const FcST* type;
+    FcTcNarrow* n;
+    if (value == NULL) value = (const FcST*)fcDictGet(&t->numberTypes, iof->operand);
+    if ((type = FlowValue(t, (const FcST*)fcDictGet(scope, iof->bindName), value)) == NULL || !stIsNumber(type) || !FlowKept(t, iof->bindName, scope)) return;
+    n = fcNarrowNew(t, iof->bindName, scope, type);
+    n->flow = true;
+    fcListAdd(TC_, out, n);
+}
 static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
     switch (e->kind) {
         case EK_IsOfExpr: {
@@ -391,6 +521,7 @@ static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
                 FcTcNarrow* n = fcNarrowNew(t, iof->bindName, scope, stWithNull(TC_, Lookup(t, iof->bindName), NUL_Inferred));
                 n->pattern = true;
                 fcListAdd(TC_, out, n);
+                PatternFlow(t, iof, scope, out);
             }
             return;
         }
@@ -432,7 +563,8 @@ static void KillStmt(FcTC* t, FcStmt* s) {
     if (!t->narrows) return;
     for (k = 0; k < t->narrows->count; k++) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
-        if (!n->off && !n->unbound && !n->pattern && (n->checked ? StmtEndsCheck(t, s, n->name) : StmtAssigns(t, s, n->name))) n->off = true;
+        if (n->flow) { if (!n->off && FlowEnds(t, s, NULL, n->name)) n->off = true; }
+        else if (!n->off && !n->unbound && !n->pattern && (n->checked ? StmtEndsCheck(t, s, n->name) : StmtAssigns(t, s, n->name))) n->off = true;
     }
 }
 static void KillExpr(FcTC* t, FcExpr* e) {
@@ -440,7 +572,8 @@ static void KillExpr(FcTC* t, FcExpr* e) {
     if (!t->narrows) return;
     for (k = 0; k < t->narrows->count; k++) {
         FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
-        if (!n->off && !n->unbound && !n->pattern && ExprAssigns(t, e, n->name)) n->off = true;
+        if (n->flow) { if (!n->off && FlowEnds(t, NULL, e, n->name)) n->off = true; }
+        else if (!n->off && !n->unbound && !n->pattern && ExprAssigns(t, e, n->name)) n->off = true;
     }
 }
 /* a code without the narrowings around it (the body of a method or a lambda, a class): they may run at any other time */
@@ -652,6 +785,11 @@ static void CheckInterfaceVariance(FcTC* t, FcInterfaceDecl* id) {
     }
 }
 
+/* the type a copy of `source` gets (`fire taking v`): that of the variable, not the unit its value has now */
+static const FcST* VariableType(FcTC* t, FcExpr* source) {
+    const FcST* type = Infer(t, source);
+    return stIsNumber(type) && source->kind == EK_IdentifierExpr && FlowOf(t, ((FcIdentifierExpr*)source)->name) != NULL ? stWithUnit(TC_, type, NULL, false) : type;
+}
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
     switch (stmt->kind) {
@@ -668,10 +806,16 @@ static void Check(FcTC* t, FcStmt* stmt) {
             break;
         }
         case SK_ExprStmt:
-            MarkUnusedCalls(t, ((FcExprStmt*)stmt)->expression);
-            Infer(t, ((FcExprStmt*)stmt)->expression);
+        {
+            const FcAssignExpr* outer = t->flowAssign;
+            FcExpr* e = ((FcExprStmt*)stmt)->expression;
+            MarkUnusedCalls(t, e);
+            t->flowAssign = e->kind == EK_AssignExpr && ((FcAssignExpr*)e)->target->kind == EK_IdentifierExpr && !((FcAssignExpr*)e)->pattern ? (FcAssignExpr*)e : NULL;
+            Infer(t, e);
+            t->flowAssign = outer;
             fcDictRemove(t->rr->discardedResults, ((FcExprStmt*)stmt)->expression);   /* (a statement: the result is not used) */
             break;
+        }
         case SK_VarDeclStmt: CheckVarDecl(t, (FcVarDeclStmt*)stmt); break;
         case SK_IfStmt: {
             FcIfStmt* s = (FcIfStmt*)stmt;
@@ -719,8 +863,13 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ForStmt: {
             FcForStmt* f = (FcForStmt*)stmt;
             FcLoopRange* counter;
+            int outerMark = NarrowMark(t);
             Push(t);
             if (f->init) Check(t, f->init);
+            /* (the start of the counter: only where neither the loop nor what it runs gives it another value) */
+            if (f->condition) KillExpr(t, f->condition);
+            if (f->increment) KillExpr(t, f->increment);
+            if (t->narrows) for (i = 0; i < t->narrows->count; i++) { FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[i]; if (n->flow && !n->off && FlowEnds(t, f->body, NULL, n->name)) n->off = true; }
             if (f->condition) CheckCondition(t, f->condition);
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
@@ -735,6 +884,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             }
             if (counter) t->loopRanges->count--;
             Pop(t);
+            PopFacts(t, outerMark);
             break;
         }
         case SK_ForeachStmt: {
@@ -770,6 +920,10 @@ static void Check(FcTC* t, FcStmt* stmt) {
                     NoteLambdaStore(t, r->value, type, t->returnType);
                     NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
                     if (t->returnTypeRef) GuardValue(t, r->value, type, t->returnType, t->returnTypeRef, t->returnWhat);
+                    else if (t->returnInLambda && t->treeTypes == NULL && type->kind == STK_Class && t->returnType->kind == STK_Class && fcTypeArgsUnproven(t, type, t->returnType)) {   /* (`List<int> lambda<any> f = x => ListOf(x!int)`) */
+                        FcTypeRef* ref = ContextParamType(t, t->returnType);
+                        if (ref != NULL) fcPutGuard(t, r->value, ref, "The result of the lambda");
+                    }
                 }
             } else { NoteReturn(t, NULL, NULL); if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)ST_UNDEFINED); }
             break;
@@ -777,7 +931,13 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_ThrowStmt: CheckThrown(t, Infer(t, ((FcThrowStmt*)stmt)->value), stmt->line); break;
         case SK_TryStmt: {
             FcTryStmt* ts = (FcTryStmt*)stmt;
+            FcAssignScan assigned;
+            assigned.t = t; assigned.name = NULL; assigned.into = fcDictNew(TC_, FC_KEY_STR); assigned.found = false;
+            for (i = 0; i < ts->catches->count; i++) fcWalkStmt((FcStmt*)((FcCatchClause*)ts->catches->items[i])->body, kAssignScan, &assigned);
+            if (!t->flowCatches) t->flowCatches = fcListNew(TC_);
+            fcListAdd(TC_, t->flowCatches, assigned.into);
             Check(t, (FcStmt*)ts->tryBlock);
+            t->flowCatches->count--;
             for (i = 0; i < ts->catches->count; i++) {
                 FcCatchClause* cc = (FcCatchClause*)ts->catches->items[i];
                 Push(t);
@@ -796,8 +956,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
             FcDict* implicitCopies = NULL;
             FcList* withTypes = fcListNew(TC_);
             FcDict* outerCopies;
+            int fireMark = NarrowMark(t);
             if (f->until) for (i = 0; i < f->until->count; i++) Infer(t, (FcExpr*)f->until->items[i]);
-            for (i = 0; i < f->takingCaptures->count; i++) fcListAdd(TC_, captured, (void*)Infer(t, ((FcFireTakingCapture*)f->takingCaptures->items[i])->source));
+            for (i = 0; i < f->takingCaptures->count; i++) fcListAdd(TC_, captured, (void*)VariableType(t, ((FcFireTakingCapture*)f->takingCaptures->items[i])->source));
             for (i = 0; i < f->takingCaptures->count; i++) {
                 FcFireTakingCapture* tc = (FcFireTakingCapture*)f->takingCaptures->items[i];
                 if (!tc->isImplicit) continue;
@@ -806,13 +967,14 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 Report(t, TC_ImplicitCaptureCode, TF(t, "The thread uses the local '%s' of the code around it: it gets a copy of it - a change does not reach the variable outside. Write 'taking %s' where it is used (a copy) or 'handover %s' (moved to the thread).",
                     tc->varName, tc->varName, tc->varName), f->h.line);
             }
-            for (i = 0; i < f->with->count; i++) fcListAdd(TC_, withTypes, (void*)Infer(t, ((FcFireWith*)f->with->items[i])->source));
+            for (i = 0; i < f->with->count; i++) fcListAdd(TC_, withTypes, (void*)VariableType(t, ((FcFireWith*)f->with->items[i])->source));
             Push(t);
             for (i = 0; i < f->takingCaptures->count; i++) Declare(t, ((FcFireTakingCapture*)f->takingCaptures->items[i])->varName, (const FcST*)captured->items[i]);
             for (i = 0; i < f->with->count; i++) Declare(t, ((FcFireWith*)f->with->items[i])->varName, (const FcST*)withTypes->items[i]);
             outerCopies = t->implicitCopies;
             t->implicitCopies = implicitCopies;
-            for (i = 0; i < f->body->statements->count; i++) Check(t, (FcStmt*)f->body->statements->items[i]);
+            for (i = 0; i < f->body->statements->count; i++) { KillStmt(t, (FcStmt*)f->body->statements->items[i]); Check(t, (FcStmt*)f->body->statements->items[i]); }
+            PopFacts(t, fireMark);
             t->implicitCopies = outerCopies;
             Pop(t);
             break;
@@ -946,8 +1108,10 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             target = stWithNull(TC_, target, fcInitNull(v->initializer == NULL, init->nul));
         else if (HoldsUndefinedAsObject(target) && target->nul != NUL_Defined && v->arrayRanks->count == 0)
             target = stWithNull(TC_, target, fcInitNull(v->initializer == NULL, init->nul));
+        if (v->isPattern && stIsNumber(target) && !target->raw && v->type != NULL && v->type->unit == NULL) target = stWithUnit(TC_, target, NULL, false);   /* (`5cm is of int i`: i is 5cm - PatternFlow) */
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
+        if (v->arrayRanks->count == 0 && v->initializer && !v->isPattern && !v->isGenerated) FlowAssigned(t, v->name, FlowOperand(t, v->initializer, init));
         if (v->isPattern) DeclarePatternVar(t, v->name);
     } else {
         const FcST* type = init->kind == STK_Undefined ? ST_DYNAMIC : init;
@@ -988,6 +1152,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             FcTypeRef* guardType = GuardTypeOf(t, type);
             if (guardType) DeclareLocalType(t, v->name, guardType, -1);
         }
+        if (v->arrayRanks->count == 0 && v->initializer != NULL && !v->isPattern && !v->isGenerated) FlowAssigned(t, v->name, FlowOperand(t, v->initializer, init));
     }
 }
 
@@ -2156,10 +2321,12 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (expr->kind == EK_UnitCoerceExpr) {
                 FcUnitCoerceExpr* uc = (FcUnitCoerceExpr*)expr;
                 const FcST* operand = Infer(t, uc->operand);
+                if (uc->targetUnitName && !uc->relabel && stIsDynamic(operand)) CheckCrossDimension(t, FlowOperand(t, uc->operand, operand), fcUParse(TC_, uc->targetUnitName), TF(t, "':%s'", uc->targetUnitName), TF(t, "'::%s'", uc->targetUnitName), uc->h.line);
                 return uc->targetUnitName ? ExplicitUnitResult(t, operand, uc->targetUnitName, uc->relabel, uc->h.line) : operand;
             } else {
                 FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
                 const FcST* operand = Infer(t, tc->operand);
+                if (tc->targetClass == NULL && (tc->targetTypeKeyword == TT_KwInt || tc->targetTypeKeyword == TT_KwFloat)) operand = FlowOperand(t, tc->operand, operand);
                 if (tc->targetClass && LambdaCastFromTarget(tc->targetClass)) return InferLambdaCast(t, tc, operand);
                 if (tc->targetClass) {
                     const FcST* castTarget = stOpenArray(TC_, DeclaredOrDynamic(t, tc->targetClass, 0, NULL));
@@ -2965,6 +3132,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         if (localType) GuardLocalValue(t, a->value, value, target, localType, ((FcIdentifierExpr*)a->target)->name);
     }
     if (a->target->kind == EK_IdentifierExpr) CheckedAssign(t, a, value);
+    if (t->flowAssign == a) FlowAssigned(t, ((FcIdentifierExpr*)a->target)->name, FlowOperand(t, a->value, value));
     if (PinAssign(t, a, value, indexedTarget)) { /* a `var`: typed at its statement - nothing changes here but its pin */ }
     else if (a->target->kind == EK_IdentifierExpr && stIsValueKind(target) && target->nul != NUL_Defined)
         for (i = t->scopes->count - 1; i >= 0; i--) {

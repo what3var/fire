@@ -1328,7 +1328,8 @@ static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type);
  * `int[8]`, `byte`, `float[32]`), the check of a class (with its type arguments: `List<int>`), an enum, an array (`int[]`: arrayRank, which the
  * compiler makes the ranks of `(int a[])`), the number of parameters of a lambda (`lambda<lambda<int>>`: `(lambda<int> g)`), the unit, a type
  * parameter of the place (ContextTypeParam). NULL: nothing to check (any, a T that is not the T of the place, a selector) - the parameter stays as it
- * is. A number without a unit is unitless, as `(int x)` is, unless it was declared ': any' (`Box<int : any>`). */
+ * is. A number without a unit is unitless, as `(int x)` is, unless it was declared ': any' (`Box<int : any>`) or its unit is not known here (the run time
+ * has it: `ListOf(u!int).Where(x => ...)`). */
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
     FcTypeRef* r;
     const char* name;
@@ -1386,13 +1387,14 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
         const char* text = DemandTextOf(t, type->unit);
         if (text == NULL) return NULL;
         r->unit = type->unitIsDimension ? TF(t, "any %s", text) : text;
-    } else if ((type->kind == STK_Int || type->kind == STK_Float) && !type->raw && type->unit == NULL && type->anyUnit) r->unit = "any";
+    } else if ((type->kind == STK_Int || type->kind == STK_Float) && !type->raw && type->unit == NULL) r->unit = "any";
     r->nonNull = type->nul == NUL_Defined && !type->da && (type->kind == STK_Int || type->kind == STK_Float || type->kind == STK_Bool || type->kind == STK_Word || type->kind == STK_Char);
     return r;
 }
 static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type) {
     /* 'any' (or a type the checker does not know) is the type argument that names no type; an array, a lambda: what the run time does not check either */
     if (type->kind == STK_Dynamic && type->typeParam == NULL) return fcTcTypeRef(t, "any", FC_NULL_INT);
+    if (stIsNumber(type) && UnitOpen(type)) return fcTcTypeRef(t, "any", FC_NULL_INT);   /* (a unit only the run time knows: `List<int>` or `List<int : cm>`) */
     if (type->kind == STK_Array || type->kind == STK_Lambda || type->kind == STK_Undefined || type->kind == STK_Object) return NULL;
     {
         FcTypeRef* r = ContextParamType(t, stNoDa(TC_, type));
@@ -1460,7 +1462,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
             if (p->type == NULL && p->arrayRanks->count == 0) {
                 if (toTarget && (contextType = ContextParamType(t, (const FcST*)context->items[i])) != NULL) {
                     fcDictPut(t->rr->contextParamTypes, p, contextType);
-                    if (p->byRef && ((contextType->bitWidth != FC_NULL_INT && contextType->bitWidth != 64) || contextType->unit != NULL) && contextType->arrayRank == 0)
+                    if (p->byRef && ((contextType->bitWidth != FC_NULL_INT && contextType->bitWidth != 64) || (contextType->unit != NULL && !UnitOpen((const FcST*)context->items[i]))) && contextType->arrayRank == 0)
                         /* (the resolver makes the stores of a `ref` parameter from its written type: they keep the width and the unit of the variable) */
                         ReportError(t, TC_ArgumentCode, TF(t, "Write the type of the 'ref' parameter '%s' of the lambda (it has a width or a unit): what is stored through it is checked by the written type",
                             p->name), lam->h.line);
@@ -1875,15 +1877,24 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
      * the lambda type's result, `out` - TYPING phase 4) */
     if (t->treeTypes == NULL && lambda->ret) {
         const FcST* r = lambda->ret;
-        const char* base = r->kind == STK_Int ? "int" : r->kind == STK_Float ? "float" : r->kind == STK_Bool ? "bool" : r->kind == STK_Char ? "char"
+        const char* param = ContextTypeParam(t, r);   /* (`T lambda<int>` in the class of the T: what T stands for there) */
+        const char* base = param ? param : r->kind == STK_Int ? "int" : r->kind == STK_Float ? "float" : r->kind == STK_Bool ? "bool" : r->kind == STK_Char ? "char"
             : r->kind == STK_String ? "string" : (r->kind == STK_Class && r->args == NULL) || r->kind == STK_Enum ? r->cls : NULL;
         if (base != NULL && !r->raw && !r->declaredAny) {
             FcTypeRef* tr = (FcTypeRef*)fcAlloc(TC_, sizeof *tr);
             memset(tr, 0, sizeof *tr);
             tr->baseName = base; tr->bitWidth = FC_NULL_INT;
+            tr->mayUndef = param != NULL;
             fcPutGuard(t, (FcExpr*)c, tr, name && !streq0(name, "the lambda") ? TF(t, "The result of the lambda '%s'", name) : "The result of the lambda");
             /* (`int lambda<...>`: a number without a unit, as an `int` a method returns - a lambda that came through `any` may give another) */
             if (lambda->plainResult) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, c))->unitless = true;
+            /* (the field `T lambda<int>` of a `Box<int:s>`, of a `Box<int>`: the unit of the type argument, or none) */
+            else if (stIsNumber(r) && r->unit && fcUIsUnitless(r->unit)) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, c))->unitless = true;
+            else if (stIsNumber(r) && r->unit) {
+                const char* demand = DemandTextOf(t, r->unit);
+                if (demand && r->unitIsDimension) demand = TF(t, "any %s", demand);
+                if (demand) fcDictPut(t->rr->unitChecks, c, (void*)(r->kind == STK_Float ? TF(t, "#%s", demand) : demand));
+            }
         }
     }
     /* (`undefined lambda<...>`: a lambda that gives a value fits the declaration, as a method's result may be left unused - the call gives nothing, the
@@ -1904,6 +1915,43 @@ static FcDict* WithOpen(FcTC* t, FcDict* map, FcDict* open) {
     FC_DICT_EACH(open, e) fcDictAdd(result, e->key, (void*)ST_DYNAMIC);
     return result;
 }
+/* What an argument of a call is for the type parameter it decides: the unit of a number comes from its value - an `int : any` or `int : any m` variable says
+ * nothing of it, the elements of a literal neither; the type `int : any` stays where it is one inside the type of a value (`List<int : any>`, `int : any a[]`) */
+static const FcST* UnitOfValue(FcTC* t, const FcExpr* e, const FcST* arg) {
+    if (stIsNumber(arg) && (arg->anyUnit || arg->unitIsDimension)) { FcST* r = stCopy(TC_, arg); r->anyUnit = r->unitIsDimension = false; r->unit = NULL; return r; }
+    if (e == NULL) return arg;
+    if (e->kind == EK_ArrayLiteralExpr && arg->kind == STK_Array && arg->element != NULL) {
+        const FcList* els = ((const FcArrayLiteralExpr*)e)->elements;
+        const FcST* element = UnitOfValue(t, els->count > 0 ? (const FcExpr*)els->items[0] : NULL, arg->element);
+        if (element != arg->element) { FcST* r = stCopy(TC_, arg); r->element = element; return r; }
+    }
+    if (e->kind == EK_LambdaExpr && arg->kind == STK_Lambda && arg->ret != NULL && stIsNumber(arg->ret) && arg->ret->anyUnit) {
+        FcST* r = stCopy(TC_, arg);
+        r->ret = UnitOfValue(t, NULL, arg->ret);
+        return r;
+    }
+    return arg;
+}
+/* Bind for the argument `i` of a call with `argc` ones: the unit of a number that is not known here is looked up in the value (OpenUnitText) */
+static void BindValue(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcExpr* e, const FcST* arg, int i, int argc, FcDict* map, FcDict* open) {
+    t->bindArg = argc - i;
+    t->bindPath[0] = 0;
+    Bind(t, type, arrayRanks, UnitOfValue(t, e, arg), map, open);
+    t->bindArg = 0;
+}
+static void BindPlace(FcTC* t, const char* name, const FcST* arg) {
+    FcList* places;
+    if (t->bindArg == 0 || arg->kind == STK_Undefined) return;
+    if (t->bindPlaces == NULL) t->bindPlaces = fcDictNew(TC_, FC_KEY_STR);
+    if ((places = (FcList*)fcDictGet(t->bindPlaces, name)) == NULL) { places = fcListNew(TC_); fcDictPut(t->bindPlaces, name, places); }
+    fcListAdd(TC_, places, (void*)fcFmt(TC_, "%d%s", t->bindArg, t->bindPath));
+}
+/* one step into the argument; false: no room for it */
+static size_t BindStep(FcTC* t, const char* step) {
+    size_t n = strlen(t->bindPath);
+    if (n + strlen(step) + 1 > sizeof t->bindPath) t->bindArg = 0; else memcpy(t->bindPath + n, step, strlen(step) + 1);
+    return n;
+}
 static void Bind(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* arg, FcDict* map, FcDict* open) {
     /* (`T` from a value of `defined int`: `int`, as the run time finds it - `defined` comes only from a type argument, a `List<defined int>`) */
     BindArg(t, type, arrayRanks, stNoDa(TC_, arg), map, open);
@@ -1916,11 +1964,12 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
     }
     ranks = arrayRanks + type->arrayRank;
     if (ranks > 0) {
-        if (arg->kind == STK_Array) { FcTypeRef copy = *type; copy.arrayRank = 0; Bind(t, &copy, ranks - 1, stElementArg(TC_, arg), map, open); }
+        if (arg->kind == STK_Array) { FcTypeRef copy = *type; size_t path = BindStep(t, "/*"); copy.arrayRank = 0; Bind(t, &copy, ranks - 1, stElementArg(TC_, arg), map, open); t->bindPath[path] = 0; }
         return;
     }
     if (fcDictHas(open, type->baseName) && type->typeArgs == NULL) {
         void* found;
+        BindPlace(t, type->baseName, arg);
         if (arg->kind == STK_Float && fcDictTry(map, type->baseName, &found) && ((const FcST*)found)->kind == STK_Int) fcDictPut(map, type->baseName, (void*)arg);
         else if (arg->kind != STK_Undefined) fcDictAdd(map, type->baseName, (void*)(type->mayUndef && arg->da && arg->kind != STK_Array ? stWithNull(TC_, stNoDa(TC_, arg), NUL_Unknown) : arg));
         return;
@@ -1946,7 +1995,11 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
         else if (arg->kind == STK_Array && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)stElementArg(TC_, arg)); }
         else if (arg->kind == STK_Class) { const FcST* v = streq0(arg->cls, generic) ? arg : AsBase(t, arg, generic); actual = v ? v->args : NULL; }
         if (actual == NULL) return;
-        for (i = 0; i < type->typeArgs->count && i < actual->count; i++) BindArg(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
+        for (i = 0; i < type->typeArgs->count && i < actual->count; i++) {
+            size_t path = BindStep(t, arg->kind == STK_Class ? fcFmt(TC_, "/%d:%s", i, generic) : "/*");
+            BindArg(t, (FcTypeRef*)type->typeArgs->items[i], 0, (const FcST*)actual->items[i], map, open);
+            t->bindPath[path] = 0;
+        }
     }
 }
 
@@ -1979,32 +2032,16 @@ static FcList* fcTakeParams(FcTC* t, FcList* params, int n) {
     return l;
 }
 
-/* a type argument whose text for the run time says `int : any` though no declaration says so: marked (openUnit), in the class `List<T>` too */
-static const FcST* fcMarkOpenUnit(FcTC* t, const FcST* s, int depth) {
+/* (no value says the unit of a type argument - the result of a lambda that runs later: it is a number without a unit, what the call takes is checked against it) */
+static const FcST* NoUnitOpen(FcTC* t, const FcST* s, int depth) {
     FcST* r;
-    FcList* args = NULL;
     int i;
     if (s == NULL || depth > 8) return s;
-    if (s->kind == STK_Int || s->kind == STK_Float) {
-        if (s->raw || s->unit != NULL || s->anyUnit || s->openUnit) return s;
-        r = stCopy(TC_, s);
-        r->openUnit = true;
-        return r;
-    }
+    if (stIsNumber(s)) return s->raw || s->unit != NULL || s->anyUnit ? s : stWithUnit(TC_, s, FC_UNITLESS, false);
     if (s->kind != STK_Class || s->args == NULL) return s;
-    for (i = 0; i < s->args->count; i++) {
-        const FcST* a = (const FcST*)s->args->items[i];
-        const FcST* m = fcMarkOpenUnit(t, a, depth + 1);
-        if (m != a && args == NULL) {
-            int k;
-            args = fcListNew(TC_);
-            for (k = 0; k < i; k++) fcListAdd(TC_, args, s->args->items[k]);
-        }
-        if (args != NULL) fcListAdd(TC_, args, (void*)m);
-    }
-    if (args == NULL) return s;
     r = stCopy(TC_, s);
-    r->args = args;
+    r->args = fcListNew(TC_);
+    for (i = 0; i < s->args->count; i++) fcListAdd(TC_, r->args, (void*)NoUnitOpen(t, (const FcST*)s->args->items[i], depth + 1));
     return r;
 }
 /* _methodTypeArgs[c]: the type arguments found, as the run time takes them */
@@ -2012,15 +2049,20 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
     FcList* texts = fcListNew(TC_);
     int i;
     for (i = 0; i < typeParams->count; i++) {
+        const char* name = ((FcTypeParam*)typeParams->items[i])->name;
+        const char* text = "";
         void* found;
-        fcListAdd(TC_, texts, (void*)(fcDictTry(map, ((FcTypeParam*)typeParams->items[i])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
+        if (fcDictTry(map, name, &found)) {
+            t->unitPlaces = t->bindPlaces ? (FcList*)fcDictGet(t->bindPlaces, name) : NULL;
+            t->unitPath = NULL;
+            text = TypeArgTextOfType(t, (const FcST*)found);
+            if (t->unitPlaces == NULL) fcDictPut(map, name, (void*)NoUnitOpen(t, (const FcST*)found, 0));
+            t->unitPlaces = NULL;
+        }
+        fcListAdd(TC_, texts, (void*)text);
     }
     fcDictPut(t->rr->methodTypeArgs, c, texts);
-    for (i = 0; i < typeParams->count; i++) {
-        const char* name = ((FcTypeParam*)typeParams->items[i])->name;
-        void* found;
-        if (fcDictTry(map, name, &found)) fcDictPut(map, name, (void*)fcMarkOpenUnit(t, (const FcST*)found, 0));
-    }
+    t->bindPlaces = NULL;
 }
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
@@ -2953,8 +2995,10 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
             FcDict* open = fcDictNew(TC_, FC_KEY_STR);
             for (i = 0; i < method->typeParams->count; i++) fcSetAdd(open, ((FcTypeParam*)method->typeParams->items[i])->name);
             FC_DICT_EACH(open, e) fcDictRemove(map, e->key);
+            t->bindPlaces = NULL;
             for (i = 0; i < args->count && i < method->params->count; i++)
-                Bind(t, ((FcLambdaParam*)method->params->items[i])->type, ((FcLambdaParam*)method->params->items[i])->arrayRanks->count, (const FcST*)args->items[i], map, open);
+                BindValue(t, ((FcLambdaParam*)method->params->items[i])->type, ((FcLambdaParam*)method->params->items[i])->arrayRanks->count, (const FcExpr*)c->args->items[i],
+                    (const FcST*)args->items[i], i, args->count, map, open);
             BindRefArguments(t, method->params, args, c->args, map, open);
             fcPutMethodTypeArgs(t, (FcExpr*)c, method->typeParams, map);
             CheckWhereOfCall(t, c, method, map);
@@ -2981,6 +3025,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     FcList* candidates = NULL;
     FcList* argParams;
     FcDict* open = NULL;
+    FcDict* places = NULL;
     FcList* args;
     int i, k;
     if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_IdentifierExpr) {
@@ -3152,7 +3197,11 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             t->refLoose = loose;
         }
         fcListAdd(TC_, args, (void*)arg);
-        if (open && param) Bind(t, param->type, param->arrayRanks->count, arg, map, open);
+        if (open && param) {
+            t->bindPlaces = places;   /* (the arguments between may be calls of their own) */
+            BindValue(t, param->type, param->arrayRanks->count, ae, arg, i, c->args->count, map, open);
+            places = t->bindPlaces;
+        }
         if (i == 0 && c->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)c->callee)->name, "Send") && calleeTarget && calleeTarget->kind == STK_Class && streq0(calleeTarget->cls, "Channel")
             && c->args->count == 1 && (arg->kind == STK_Class || arg->kind == STK_Object || arg->kind == STK_Array) && !IsFreshOrWorded(ae)) {
             bool record = false;
@@ -3161,6 +3210,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         }
     }
     if (open) {
+        t->bindPlaces = places;
         BindRefArguments(t, argParams, args, c->args, map, open);
         fcPutMethodTypeArgs(t, (FcExpr*)c, method->typeParams, map);
         for (i = 0; i < c->args->count; i++) {

@@ -1,0 +1,32 @@
+namespace Api {
+    interface IMaker {
+        any Make(any x)
+        string Take(any l)
+    }
+    class Box<T> {
+        public T v
+        construct(T x) { this.v = x }
+    }
+    class Lists {
+        public static List<T> Of<T>(T a) {
+            var l = new List<T>()
+            l.Add(a)
+            return l
+        }
+        public static List<T> Unbox<T>(Api.Box<T> b) { return Api.Lists.Of(b.v) }
+        public static Api.Box<T> Pack<T>(T x) { return new Api.Box<T>(x) }
+        // (inferred in the library, from a value of the program)
+        public static any Made(any x) { return Api.Lists.Of(x!int) }
+        public static string Kind(any l) {
+            if (l is of List<int>) { return "int" }
+            if (l is of List<int:cm>) { return "int:cm" }
+            return "other"
+        }
+        public static string Add(any l, any x) {
+            try {
+                l.Add(x)
+                return "added " + l[l.Count - 1]
+            } catch (e) { return e.Message }
+        }
+    }
+}

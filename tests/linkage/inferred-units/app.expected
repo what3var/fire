@@ -1,0 +1,9 @@
+program: int, Expected unit 'unitless', got: cm., added 4
+box: int, Expected unit 'unitless', got: cm., added 4
+library: int, Expected unit 'unitless', got: cm., added 4
+program: int:cm, Cannot convert a value of type 'List<int : cm>' to 'List<int>'. added 300cm, Expected unit 'cm', got: (no unit).
+box: int:cm, Cannot convert a value of type 'List<int : cm>' to 'List<int>'. added 300cm, Expected unit 'cm', got: (no unit).
+library: int:cm, Cannot convert a value of type 'List<int : cm>' to 'List<int>'. added 300cm, Expected unit 'cm', got: (no unit).
+program: other, Cannot convert a value of type 'List<int : kg>' to 'List<int>'. Expected unit 'kg', got: m., Expected unit 'kg', got: (no unit).
+box: other, Cannot convert a value of type 'List<int : kg>' to 'List<int>'. Expected unit 'kg', got: m., Expected unit 'kg', got: (no unit).
+library: other, Cannot convert a value of type 'List<int : kg>' to 'List<int>'. Expected unit 'kg', got: m., Expected unit 'kg', got: (no unit).

@@ -51,7 +51,6 @@
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
 #define TC_RefToActorCode "TC061"         /* a variable given by `ref` to an actor without `await`: the message runs when the variable may be gone (SPEC 5.4.2) */
-#define TC_OpenUnitCode "TC063"           /* a type argument inferred from a number whose unit is not known (`int : any`) goes where `int` or `int:m` is declared */
 #define TC_RefAwayCode "TC062"            /* the same where it is likely, not certain: a `ref` parameter of an actor's method, a reference to it, ... */
 #define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
@@ -190,6 +189,17 @@ typedef struct FcTC {
     FcDict* sureAssigns;          /* the assignments to a local of a value that is certainly defined (FcAssignExpr) */
     FcDict* addressed;            /* the names `&n` was taken of in user sources: no check for undefined holds for them */
     bool refLoose;                /* (the choice of an overload for a lambda literal: a `ref` parameter without a type fits - LambdaRefFits) */
+    /* the unit of the last value given to a `var` or an `any` (SPEC 5.8, FlowOf): kept in `narrows` as entries with `flow` */
+    const FcAssignExpr* flowAssign;   /* the assignment that is a statement of its own: the unit of its value is known after it */
+    FcDict* flowBlocked;          /* the names a thread or a `ref` parameter may assign too: nothing is kept for them */
+    FcDict* flowGlobals;          /* ... the global variables the body of a `fire`, a `catch threads` or a `catch terminate` assigns */
+    FcList* flowCatches;          /* FcDict*: the names the catches of the `try` around assign - `resume` comes back into its block */
+    FcList* unitPlaces;           /* fcPutMethodTypeArgs: where the values are that say the unit of the type argument whose text is made (OpenUnitText) */
+    const char* unitPath;         /* ... and what of them is looked at */
+    bool unitOpen;                /* OpenUnitText was asked */
+    int bindArg;                  /* Bind: the place of the argument being looked at, counted from the last one (0: none, its value says no unit) */
+    char bindPath[256];           /* ... and what of it */
+    FcDict* bindPlaces;           /* ... type parameter -> FcList* of char*: the values that say its unit */
     FcDict* fieldNames;           /* the names of the fields and properties of all classes (MayPassRefs) */
     FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
     FcExpr* negatedEquality;      /* TC043: the `a == b` of `!(a == b)` being inferred (CheckMayNeverEqual judges it as an `!=`) */
@@ -206,7 +216,8 @@ typedef struct FcTC {
 /* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
  * place where its test succeeded */
 typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; bool off; bool unbound; bool pattern;
-    bool checked;   /* `n != undefined` proved it (type: the one it has, defined) - ends where a value not certainly defined is assigned */ } FcTcNarrow;
+    bool checked;   /* `n != undefined` proved it (type: the one it has, defined) - ends where a value not certainly defined is assigned */
+    bool flow;      /* no narrowing: `type` is a number with the unit of the last value assigned (FlowOf) - ends where something else may have been assigned */ } FcTcNarrow;
 static const FcKeptAt fcNoKept = { NULL, NULL, NULL };
 
 #define TC_ (t->c)
@@ -254,7 +265,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode) || streq0(code, TC_OpenUnitCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -498,6 +509,15 @@ static bool SameValueType(const FcST* v, const FcST* w) {
     if (vn || wn) return vn == wn;
     return fcUEquals(v->unit, w->unit) && v->unitIsDimension == w->unitIsDimension;
 }
+/* a type argument `int : any` is one of its own: a `List<int : any>` takes 5cm, a `List<int>` does not. (A unit that is not known here is something else: the
+ * run time looks, fcTypeArgsUnproven) */
+static bool AnyUnitDiffers(const FcST* a, const FcST* b) {
+    return stIsNumber(a) && stIsNumber(b) && a->anyUnit != b->anyUnit && (a->anyUnit || a->unit != NULL) && (b->anyUnit || b->unit != NULL);
+}
+/* a type argument inferred from a number whose unit is not known here: it may be any unit - checked where the object goes (fcTypeArgsUnproven; a parameter and
+ * a field always are) */
+static bool UnitOpen(const FcST* x) { return stIsNumber(x) && !x->raw && x->unit == NULL && !x->anyUnit; }
+static bool OpenUnitFits(const FcST* a, const FcST* b) { return a->kind == b->kind && (UnitOpen(a) ? !b->raw : UnitOpen(b) && !a->raw) && !a->anyUnit && !b->anyUnit; }
 /* two type arguments of the same width: a `List<int[16]>` is no `List<int>` - as a `List<byte>` is none; the run time tells them apart too (feature level 7) */
 static bool SameWidth(const FcST* a, const FcST* b) { return stArgWidth(a) == stArgWidth(b); }
 /* two arrays inside a type argument, the width of their numbers: that of an `int[8][]` is no `int[]`'s (feature level 9); true where one is not known */
@@ -510,6 +530,8 @@ static bool ValueFits(FcTC* t, const FcST* v, const FcST* w, int pos) {
     (void)t;
     /* (inside a container - a type argument, an element of an array, a parameter or the result of a lambda type - nothing converts: the same value type, TYPING 4.1;
      * a width of an int is not compared there - an array of a width is CheckArrayKeepsType's, E4088) */
+    if (pos == REL_ARG && AnyUnitDiffers(v, w)) return false;
+    if (pos == REL_ARG && OpenUnitFits(v, w)) return true;
     if (pos == REL_ARG || pos == REL_ELEMENT) return IsValueOrText(v) && IsValueOrText(w) ? SameValueType(v, w) : stEq(v, w);
     if (w->kind == STK_String) return true;
     if (v->kind == STK_Char && w->kind == STK_Int) return true;   /* (a char widens to an int - its code; NumberWhy: not into a narrower width, TYPING 4.5) */
@@ -602,7 +624,10 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     }
     if (a->kind == STK_Array && b->kind == STK_Array) {
         const char* inner = NULL;
-        if (SameArrayWidth(a, b) && SameTypeArg(t, a->element, b->element, depth + 1, &inner)) return true;
+        /* (a `float[]` whose unit is not said has none here: an open unit is one of a number only) */
+        bool numbers = a->element && b->element && stIsNumber(a->element) && stIsNumber(b->element);
+        if (SameArrayWidth(a, b) && (numbers ? SameValueType(a->element, b->element) && SameWidth(a->element, b->element) && !AnyUnitDiffers(a->element, b->element) && !DefinedArgDiffers(a->element, b->element)
+                : SameTypeArg(t, a->element, b->element, depth + 1, &inner))) return true;
         return RelNo(why, TF(t, "'%s' is no '%s' - arrays are invariant%s", S_(t, a), S_(t, b), inner ? TF(t, " (%s)", inner) : ""));
     }
     if (a->kind == STK_Lambda && b->kind == STK_Lambda) {
@@ -611,7 +636,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     }
     /* (a number: no unit and `unitless` are the same type argument - the element type of an `int[]` bound to a type parameter, `Linq.From(ints)` into
      * a `Query<int>`, carries none) */
-    if (IsValueOrText(a) && IsValueOrText(b)) return SameValueType(a, b) && SameWidth(a, b) ? true : RelNo(why, NULL);
+    if (IsValueOrText(a) && IsValueOrText(b)) return (SameValueType(a, b) || OpenUnitFits(a, b)) && SameWidth(a, b) && !AnyUnitDiffers(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
 /* the element of an array where an array is declared: invariant - nothing converts inside, value types neither (ValueFits) */
@@ -1015,6 +1040,16 @@ static bool CheckGenericAnyAssignable(FcTC* t, const FcST* value, const FcST* ta
 }
 /* a value of type any for the rule: declared 'any' or not known (not a type parameter's, not a number of an open kind) */
 static bool IsDynamicValue(const FcST* value) { return value->kind == STK_Dynamic && value->typeParam == NULL && !value->eitherNumber && !value->silent; }
+/* `any u = 3; l.Add(u)`: the last value given to the variable is a number that fits (FlowOf) - nothing is open but its unit, and that is known too */
+static const FcST* FlowOf(FcTC* t, const char* name);
+static bool FlowNumberFits(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr) {
+    const FcST* known;
+    if (valueExpr == NULL || valueExpr->kind != EK_IdentifierExpr || value->kind != STK_Dynamic || !stIsNumber(target) || target->raw || target->bits || target->typeParam != NULL) return false;
+    known = FlowOf(t, ((FcIdentifierExpr*)valueExpr)->name);
+    if (known == NULL || !stIsNumber(known) || known->wide || (known->kind == STK_Float && target->kind == STK_Int)) return false;
+    CheckUnitAssignable(t, known, target, line, what, NULL);
+    return true;
+}
 static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* name;
     const char* cast;
@@ -1022,7 +1057,7 @@ static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* targe
     /* (`class` as a value is checked like `any` wherever it goes but into `class` - TYPING 2; into a string it is no silent text any more) */
     if (CheckGenericAnyAssignable(t, value, target, line, what, code, valueExpr)) return true;
     if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind != STK_Object))) return false;
-    if (!CastWanted(t, target)) return false;
+    if (!CastWanted(t, target) || FlowNumberFits(t, value, target, line, what, valueExpr)) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
     cast = CastText(t, target);
     if (StIsGenericAny(t, target)) {   /* (`generic List`: the cast `x!generic List`, the test `x is generic List l`) */
@@ -1613,38 +1648,7 @@ static bool NumberForNumberParam(FcTC* t, const FcST* value, const FcST* target)
     }
     return true;
 }
-/* TC063: a class whose type argument was inferred from a number with an unknown unit (openUnit: a `List<int : any>` at run time) goes where the type
- * argument is a number without a unit or with one. A warning in both modes: the checker does not know the unit, so it cannot say the two differ - the run
- * time refuses the object. In the elements of an array literal and the result of a lambda too. Not where the target takes a number of any unit (`int : any`), is `any`, a type parameter, or says no type arguments. */
-static const FcST* OpenUnitArg(FcTC* t, const FcST* value, const FcST* target, const FcST** wanted, int depth) {
-    const FcST* view;
-    int i;
-    if (value == NULL || target == NULL || depth > 8) return NULL;
-    if (value->kind == STK_Array && target->kind == STK_Array) return OpenUnitArg(t, value->element, target->element, wanted, depth + 1);
-    if (value->kind == STK_Lambda && target->kind == STK_Lambda) return OpenUnitArg(t, value->ret, target->ret, wanted, depth + 1);
-    if (value->kind != STK_Class || target->kind != STK_Class || value->cls == NULL || target->cls == NULL || target->args == NULL) return NULL;
-    view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
-    if (view == NULL || view->args == NULL) return NULL;
-    for (i = 0; i < view->args->count && i < target->args->count; i++) {
-        const FcST* a = (const FcST*)view->args->items[i];
-        const FcST* b = (const FcST*)target->args->items[i];
-        const FcST* inner;
-        if (a->openUnit && a->unit == NULL && !a->anyUnit && a->kind == b->kind && stIsNumber(b) && !b->anyUnit && !b->openUnit) { *wanted = b; return a; }
-        if ((inner = OpenUnitArg(t, a, b, wanted, depth + 1)) != NULL) return inner;
-    }
-    return NULL;
-}
-static void CheckOpenUnit(FcTC* t, const FcST* value, const FcST* target, int line, const char* what) {
-    const FcST* wanted = NULL;
-    const FcST* open = OpenUnitArg(t, value, target, &wanted, 0);
-    const char* kind;
-    if (open == NULL) return;
-    kind = NumberText(t, open);
-    Report(t, TC_OpenUnitCode, TF(t, "The unit of the inferred type argument '%s' is not known here: it is '%s : any' at run time, but %s is of type '%s', which takes only '%s' there: where it is checked at run time it is refused - write the type argument in the call ('F<%s>(...)'), or declare '%s : any'",
-        kind, kind, what, S_(t, target), NumberText(t, wanted), NumberText(t, wanted), kind), line);
-}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
-    const FcST* given = value;
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
@@ -1714,7 +1718,6 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
-    CheckOpenUnit(t, given, target, line, what);
     if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     if (CheckNumberAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -2491,6 +2494,9 @@ static bool fcTypeArgsUnproven(FcTC* t, const FcST* value, const FcST* target) {
         const FcST* have = view && view->args && i < view->args->count ? (const FcST*)view->args->items[i] : ST_DYNAMIC;
         if (stIsDynamic(want) && want->typeParam == NULL) continue;
         if (stIsDynamic(have) && have->typeParam == NULL) return true;
+        /* (inferred from a number whose unit is not known here: the object has the unit the value had) */
+        if (UnitOpen(have) && stIsNumber(want) && !want->anyUnit && want->unit != NULL) return true;
+        if (want->kind == STK_Class && fcTypeArgsUnproven(t, have, want)) return true;
     }
     return false;
 }
@@ -3208,13 +3214,26 @@ static const char* ConstructorHint(FcTC* t, FcClassDecl* decl, const char* class
     }
     return fcOverloadHintFormat(t, className, "#new", ordinal, chosen->params->count, args->count, assumptions);
 }
+/* The unit of an inferred type argument that is not known here: the value has it when the call starts (SPEC 5.8, DECISIONS Nachtrag 25.12.2026 (5)) -
+ * "$=int=1;2/ *" (without the space): the first of the values named that is not undefined says it - by the place of the argument from the last one (1), then what
+ * is looked at of it: "/ *" the elements of an array, "/0:List" the type argument of the object as that class (docs/spec/BYTECODE.md). NULL as the
+ * places: no value says it (undefined, the result of a lambda that has not run): a number without a unit - `int : any` is only what is written so. */
+static const char* OpenUnitText(FcTC* t, const char* kind) {
+    FcBuf b = {0};
+    int i;
+    t->unitOpen = true;
+    if (t->unitPlaces == NULL || t->unitPlaces->count == 0) return kind;
+    fcBufFmt(&b, "$=%s=", kind);
+    for (i = 0; i < t->unitPlaces->count; i++) fcBufFmt(&b, "%s%s%s", i ? ";" : "", (const char*)t->unitPlaces->items[i], t->unitPath ? t->unitPath : "");
+    return fcBufDone(TC_, &b);
+}
 /* TypeArgText(StaticType) / NumberTypeArgText (`!int`: `defined int`) */
 static const char* NumberTypeArgText(FcTC* t, const char* kind, const FcST* type) {
     const char* demand;
     /* (with its width, as the compiler writes a type argument that is written out: "byte", "int[16]", "float[32]" - TypeArgText) */
     if (type->kind == STK_Int && type->raw) kind = "byte";
     else if (stArgWidth(type)) kind = TF(t, "%s[%d]", kind, type->bits);
-    if (!type->unit) return TF(t, "%s:any", kind);
+    if (!type->unit) return type->anyUnit ? TF(t, "%s:any", kind) : OpenUnitText(t, kind);
     if (fcUIsUnitless(type->unit)) return kind;
     if (!(demand = DemandTextOf(t, type->unit))) return TF(t, "%s:any", kind);
     return TF(t, "%s:%s%s", kind, type->unitIsDimension ? "any " : "", demand);
@@ -3288,7 +3307,8 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
                 fcListAdd(TC_, s->paramTypeNames, (void*)SigParamName(t, p));
             }
             if (type->ret) {
-                s->returnType = type->ret->kind == STK_Undefined ? fcTcTypeRef(t, "undefined", FC_NULL_INT) : TypeArgRefOf(t, type->ret, depth + 1);
+                const FcST* ret = stIsNumber(type->ret) && type->ret->unit == NULL && !type->ret->anyUnit ? stWithUnit(TC_, type->ret, FC_UNITLESS, false) : type->ret;   /* (UnitOfResult) */
+                s->returnType = ret->kind == STK_Undefined ? fcTcTypeRef(t, "undefined", FC_NULL_INT) : TypeArgRefOf(t, ret, depth + 1);
                 s->returnTypeName = s->returnType ? s->returnType->baseName : NULL;
             }
             r = fcTcTypeRef(t, "lambda", FC_NULL_INT);
@@ -3303,8 +3323,14 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
 static const char* TypeArgTextOfType(FcTC* t, const FcST* type) {
     const char* text;
     if (TypeArgHasShape(type)) {
-        FcTypeRef* ref = TypeArgRefOf(t, type, 0);
-        if (ref == NULL) return "";
+        FcList* places = t->unitPlaces;
+        FcTypeRef* ref;
+        bool open;
+        t->unitPlaces = NULL; t->unitOpen = false;
+        ref = TypeArgRefOf(t, type, 0);
+        open = t->unitOpen;
+        t->unitPlaces = places;
+        if (ref == NULL || open) return "";   /* (`List<int>[]` with a unit that is not known: it stays open which array it is) */
         if (t->rr->typeArgRefs == NULL) t->rr->typeArgRefs = fcListNew(TC_);
         fcListAdd(TC_, t->rr->typeArgRefs, ref);
         return TF(t, "\x01%d", t->rr->typeArgRefs->count - 1);
@@ -3329,7 +3355,11 @@ static const char* PlainTypeArgText(FcTC* t, const FcST* type) {
             fcBufStr(&b, type->cls);
             for (i = 0; i < type->args->count; i++) {
                 const FcST* a = (const FcST*)type->args->items[i];
-                const char* text = TypeArgTextOfType(t, a);
+                const char* path = t->unitPath;
+                const char* text;
+                if (t->unitPlaces != NULL) t->unitPath = TF(t, "%s/%d:%s", path ? path : "", i, type->cls);
+                text = TypeArgTextOfType(t, a);
+                t->unitPath = path;
                 if (*text) any = true;
                 fcBufFmt(&b, "%s%s", i ? "," : "<", *text ? text : "any");
             }
@@ -3360,12 +3390,13 @@ static bool TypeMentions(const FcTypeRef* type, FcDict* map, int depth) {
 /* ---- `ref` is invariant (SPEC 5.4.2, DECISIONS Nachtrag 25.12.2026 (5)): the called code reads and writes the variable itself, so the variable has exactly the
  * type of the parameter - `any`, `defined` and the type arguments included. A variable of type `any` at a typed parameter is checked when the call starts. ---- */
 static FcTcNarrow* NarrowOf(FcTC* t, const char* name);
+static const FcST* FlowOf(FcTC* t, const char* name);
 static bool IsRefVariable(const FcExpr* e) { return e != NULL && (e->kind == EK_IdentifierExpr || e->kind == EK_MemberExpr || e->kind == EK_IndexExpr); }
 /* the type of the variable itself: not what a test in front of the call says of its value (`if (x is of int)`) */
 static const FcST* RefVariableType(FcTC* t, const FcST* given, const FcExpr* ae) {
     const char* name = ae != NULL && ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : NULL;
     FcTcNarrow* n = name != NULL ? NarrowOf(t, name) : NULL;
-    return n != NULL && !n->unbound ? Lookup(t, name) : given;
+    return (n != NULL && !n->unbound) || (name != NULL && FlowOf(t, name) != NULL) ? Lookup(t, name) : given;   /* (nor the unit of the value in it now) */
 }
 /* declared `defined` (a `var` is as defined as what is assigned to it: its pin) */
 static bool RefIsDefined(const FcST* x) { return x->nul == NUL_Defined && x->pin == NULL; }

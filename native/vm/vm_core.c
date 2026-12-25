@@ -1557,6 +1557,16 @@ static int vmOvUnit(Vm* vm, Value v, const char* demand) {
     VmDemand* d = vmDemand(vm, demand);
     return ovUnitPenalty(v, d->any ? 3 : d->dimensionOnly ? 2 : 1, d->unit);
 }
+/* the demand with the text of a unit of the run time (VM memory's, unitSuffix): the text of a derived unit need not be readable again */
+static void vmDemandOfUnit(Vm* vm, const char* text, uint32_t unit) {
+    VmDemand* d;
+    for (d = g_vmDemands; d; d = d->next) if (d->text == text) return;
+    d = (VmDemand*)vmAlloc(&vm->prog->arena, sizeof(VmDemand));
+    d->text = text; d->unit = unit;
+    d->display = vmConstStrUtf8(vm->prog, text);
+    d->next = g_vmDemands;
+    g_vmDemands = d;
+}
 /* Value.AdaptToUnit (CheckUnit, a field or parameter with a unit): converted into the unit of the demand, or the exception. */
 static Value vmAdaptUnit(Vm* vm, Value v, const char* text) {
     VmDemand* d = vmDemand(vm, text);
@@ -1590,10 +1600,10 @@ static const TArg* vmTArgNamed(Vm* vm, const char* text) {
 static const TArg* vmTArgAt(TArgs ta, uint32_t k) { return ta && k < internedTArgsLen(ta) ? ta[k] : NULL; }
 /* ... its text; NULL: not known */
 static const char* vmTArgTextAt(TArgs ta, uint32_t k) { const TArg* t = vmTArgAt(ta, k); return t && t->display && t->display[0] ? t->display : NULL; }
-static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len);
+static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const Value* sp, const char* s, size_t len);
 static const char* vmTTextSubst(Vm* vm, const char* t, size_t len, const char* const* args, uint32_t nargs);
 /* A text of SetTypeArgs with type parameters in it, nested (`List<$0@Box>`, DECISIONS Nachtrag 19.12.2026 (3)): each resolved, the text with them. */
-static const TArg* vmTArgOfNested(Vm* vm, VmFrame* fr, const char* s, size_t len) {
+static const TArg* vmTArgOfNested(Vm* vm, VmFrame* fr, const Value* sp, const char* s, size_t len) {
     const char* args[16];
     char re[1024];
     size_t pos = 0, i;
@@ -1604,7 +1614,7 @@ static const TArg* vmTArgOfNested(Vm* vm, VmFrame* fr, const char* s, size_t len
         const TArg* ta;
         if (s[i] != '$') { re[pos++] = s[i++]; continue; }
         while (i + tl < len && s[i + tl] != ',' && s[i + tl] != '>' && s[i + tl] != '<') tl++;
-        ta = m < 16 ? vmTArgOfToken(vm, fr, s + i, tl) : NULL;
+        ta = m < 16 ? vmTArgOfToken(vm, fr, sp, s + i, tl) : NULL;
         if (m < 16) args[m] = ta && ta->display && ta->display[0] ? ta->display : NULL;
         pos += (size_t)snprintf(re + pos, sizeof re - pos, "$%u", m);
         m++;
@@ -1613,7 +1623,8 @@ static const TArg* vmTArgOfNested(Vm* vm, VmFrame* fr, const char* s, size_t len
     r = vmTTextSubst(vm, re, pos, args, m < 16 ? m : 16);
     return r ? vmTArgNamed(vm, r) : NULL;
 }
-static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
+/* (sp: the top of the stack where the arguments of a call lie, for the texts that take a unit from one of them - NULL: no call) */
+static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const Value* sp, const char* text) {
     const TArg* items[64];
     uint32_t n = 0;
     const char* s = text;
@@ -1623,8 +1634,8 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
         const char* e = strchr(s, '|');
         size_t len = e ? (size_t)(e - s) : strlen(s);
         const TArg* ta = NULL;
-        if (len && s[0] != '$' && memchr(s, '$', len)) ta = vmTArgOfNested(vm, fr, s, len);
-        else if (len && s[0] == '$') ta = vmTArgOfToken(vm, fr, s, len);
+        if (len && s[0] != '$' && memchr(s, '$', len)) ta = vmTArgOfNested(vm, fr, sp, s, len);
+        else if (len && s[0] == '$') ta = vmTArgOfToken(vm, fr, sp, s, len);
         else if (len) ta = vmTArgNamed(vm, vmIntern(vm->prog, s, len));
         if (n == sizeof items / sizeof items[0]) return NULL;   /* (more than any program has: none is known) */
         items[n++] = ta;
@@ -1633,9 +1644,14 @@ static TArgs vmTArgsOf(Vm* vm, VmFrame* fr, const char* text) {
     }
     return internTArgsN(items, n);
 }
-/* one `$k@Class` / `$k@` of a text of SetTypeArgs */
-static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len) {
+static const char* vmTArgOfValues(Vm* vm, const Value* sp, const char* s, size_t len);
+/* one `$k@Class` / `$k@` of a text of SetTypeArgs, or one `$=int=1` */
+static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const Value* sp, const char* s, size_t len) {
     const TArg* ta = NULL;
+    if (len > 2 && s[1] == '=') {   /* `$=int=1;2/0:List`: a number with the unit an argument has */
+        const char* text = vmTArgOfValues(vm, sp, s + 2, len - 2);
+        return vmTArgNamed(vm, text);
+    }
     {
         {
             int k = atoi(s + 1);

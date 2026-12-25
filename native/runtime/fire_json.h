@@ -238,9 +238,19 @@ static const char* jsElementType(JsCtx* J, const char* type) {
 /* The text of a type argument as the VM keeps it ("" when not known). */
 static const char* jsTArgName(JsCtx* J, const TArg* t) {
     const char* text;
+    const char* at;
     if (!t) return "";
     text = jsonTArgText(t);
-    return text ? text : (t->display ? jsMarked(J, t->display) : "");
+    if (text) return text;
+    text = t->display ? jsMarked(J, t->display) : "";
+    while ((at = strstr(text, " : ")) != NULL) text = jsCat3(J, jsDup(J, text, (size_t)(at - text)), ":", at + 3);   /* ("List<int : cm>": a unit found at run time) */
+    return text;
+}
+/* the unit a type text names ("cm" of "int:cm"); false: none of the program, or no single one ("any", "any m") */
+static bool jsUnitNamed(const char* name, uint32_t* unit) {
+    uint32_t i;
+    for (i = 0; i < g_udCount; i++) if (g_ud[i].name && strcmp(g_ud[i].name, name) == 0) { *unit = i; return true; }
+    return false;
 }
 /* The type arguments of an object (none when it has none or one is not known). */
 static JsStrs jsTypeArgs(JsCtx* J, Obj* o, const JsonClassInfo* c) {
@@ -1054,6 +1064,15 @@ static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char*
     static const char* const floats[] = {"float", "double", "float32", "float64"};
     size_t k;
     int64_t i;
+    TNum num;
+    if (targNumParse(type, strlen(type), &num) && num.head < strlen(type)) {   /* (the T of a `Box<int:cm>`: the number, then its unit - the unit of the type where the text says none) */
+        const char* head = jsDup(r->J, type, num.head);
+        uint32_t want = unit;
+        bool one = jsUnitNamed(num.demand, &want);
+        Value v = jsReadNumber(r, text, isInt, head, unit ? unit : want, path);
+        if (r->J->failed || !one || v.unit == want) return v;
+        return unitCompatible(v.unit, want) ? adaptUnit(v, want, false, num.isFloat, Undef()) : jsMismatch(r, path, type, jsCat5(r->J, "'", num.isFloat ? "float" : "int", ":", g_ud[v.unit].name, "'"));
+    }
     for (k = 0; k < sizeof ints / sizeof ints[0]; k++)
         if (jsEq(type, ints[k])) {
             double d;
@@ -1127,6 +1146,11 @@ static const TArg* jsTArgOf(JsCtx* J, const char* text) {
     size_t n = strlen(text);
     const TArg* t = n ? jsonTArgFor(text) : NULL;
     if (t || !n || jsEq(text, "any")) return t;
+    {   /* ("int:cm": a unit no type argument of the program names) */
+        TNum num;
+        uint32_t unit;
+        if (targNumParse(text, n, &num) && num.demand && jsUnitNamed(num.demand, &unit) && (t = jsonTArgFor(jsDup(J, text, num.head))) != NULL) return fireTArgUnit(t, unit);
+    }
     if (text[0] == '!') return fireTArgDefined(jsTArgOf(J, text + 1));
     if (fireIsArrText(text, n)) {
         bool defined = fireIsDefinedArrText(text, n);

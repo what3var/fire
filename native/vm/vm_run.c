@@ -621,6 +621,97 @@ static VmClass* vmTTextClass(Vm* vm, const VmTText* x) {
     }
     return c;
 }
+/* ---- the unit of an inferred type argument comes from the value (feature level 13, SPEC 5.8): "int=1/0:List;2" (behind "$=") - the number, the places of the
+ * arguments it may come from: from the top of the stack (1), then what is looked at of it - "/ *" (without the space) an element, "/0:List" a type argument ---- */
+static bool vmHeadIs(const char* a, size_t an, const char* b, size_t bn);
+static const char* vmIfaceArgFrom(Vm* vm, const char* iface, size_t len, const char* const* args, uint32_t n, const char* target, int k, bool* reached, int depth);
+/* the unit in the text of a number ("" for none, "cm", "any", "any m"); NULL: no number */
+static const char* vmUnitOfTText(const char* t) {
+    const char* at;
+    if (t && t[0] == '!') t++;
+    if (!t || (strncmp(t, "int", 3) != 0 && strncmp(t, "float", 5) != 0 && strncmp(t, "byte", 4) != 0) || strchr(t, '<') || fireIsArrText(t, strlen(t))) return NULL;
+    at = strchr(t, ':');
+    return at ? at + 1 : "";
+}
+/* what one place says; NULL: nothing (undefined, an empty array, `any`) */
+static const char* vmUnitOfPlace(Vm* vm, Value v, const char* s, size_t len, uint32_t* unit) {
+    const char* end = s + len;
+    const char* text = NULL;   /* (from the first type text on: its type, no value) */
+    if (FIRE_IS_PTR_KIND(v.kind)) v = ptrRead(v);   /* (a `ref` argument) */
+    while (s < end) {
+        const char* next = (const char*)memchr(s + 1, '/', (size_t)(end - s - 1));
+        size_t n;
+        if (!next) next = end;
+        n = (size_t)(next - s);
+        if (s[1] == '*') {
+            if (text) {
+                size_t tn = strlen(text);
+                bool def = fireIsDefinedArrText(text, tn);
+                if (!fireIsArrText(text, tn)) return NULL;
+                text = vmIntern(vm->prog, text + (text[0] == '!'), tn - (def ? 3 : 2) - (text[0] == '!'));
+            } else if (v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed) {
+                uint32_t i;
+                Value e = Undef();
+                for (i = 0; i < arrOf(v)->length && e.kind == K_Undefined; i++) e = arrElemGet(arrOf(v), i);
+                v = e;
+            } else if (v.kind == K_Array || v.kind == K_Buffer) {
+                if (!(text = vmTypeArgOf(vm, v, "$array", 0))) return NULL;
+            } else return NULL;
+        } else {
+            char cls[200];
+            int k = atoi(s + 1);
+            const char* at = (const char*)memchr(s, ':', n);
+            if (!at || (size_t)(next - at) > sizeof cls) return NULL;
+            memcpy(cls, at + 1, (size_t)(next - at) - 1); cls[next - at - 1] = 0;
+            if (!text) { if (!(text = vmTypeArgOf(vm, v, cls, k))) return NULL; }
+            else {
+                VmTText x;
+                VmClass* c;
+                const char* args[16];
+                bool reached = false;
+                char head[200];
+                size_t tn;
+                int i;
+                if (text[0] == '!') text++;
+                tn = strlen(text);
+                vmTTextSplit(text, tn, &x);
+                for (i = 0; i < x.n && i < 16; i++) args[i] = x.argLen[i] ? vmIntern(vm->prog, x.arg[i], x.argLen[i]) : NULL;
+                snprintf(head, sizeof head, "%.*s", (int)(x.headLen < sizeof head ? x.headLen : sizeof head - 1), text);
+                if (vmHeadIs(head, strlen(head), cls, strlen(cls))) text = k < x.n ? args[k] : NULL;
+                else if ((c = vmTTextClass(vm, &x)) != NULL) text = vmTypeArgFrom(vm, c, args, (uint32_t)x.n, cls, k, &reached);
+                else text = vmIfaceArgFrom(vm, head, strlen(head), args, (uint32_t)x.n, cls, k, &reached, 0);
+                if (!text) return NULL;
+            }
+        }
+        s = next;
+    }
+    if (text) return vmUnitOfTText(text);
+    if (v.kind == K_Int || v.kind == K_Float) { *unit = v.unit; return unitSuffix(v.unit); }
+    return v.kind == K_Char || v.kind == K_Bool || v.kind == K_Word ? "" : NULL;
+}
+static const char* vmTArgOfValues(Vm* vm, const Value* sp, const char* s, size_t len) {
+    const char* end = s + len;
+    const char* at = (const char*)memchr(s, '=', len);
+    size_t kn = at ? (size_t)(at - s) : len;
+    const char* unitText = NULL;
+    uint32_t unit = 0;
+    char buf[400];
+    while (sp && at && at < end && !unitText) {   /* (at the '=' or a ';') */
+        const char* e;
+        const char* path;
+        int depth = atoi(++at);
+        e = (const char*)memchr(at, ';', (size_t)(end - at));
+        if (!e) e = end;
+        path = (const char*)memchr(at, '/', (size_t)(e - at));
+        if (!path) path = e;
+        if (depth > 0) unitText = vmUnitOfPlace(vm, sp[-depth], path, (size_t)(e - path), &unit);
+        at = e;
+    }
+    if (!unitText || !unitText[0]) return vmIntern(vm->prog, s, kn);   /* (no value says one: a number without a unit) */
+    if (unit) { unitText = vmIntern(vm->prog, unitText, strlen(unitText)); vmDemandOfUnit(vm, unitText, unit); }
+    snprintf(buf, sizeof buf, "%.*s:%s", (int)kn, s, unitText);
+    return vmName(vm->prog, buf);
+}
 static bool vmObjFitsTText(Vm* vm, Value v, const char* targ);
 /* ---- TYPING 2/3 at run time (P3, P4): invariant type arguments, the variance an interface declares, the interfaces an interface extends; the table of the
  * program file (flag 32): per interface one character per type parameter ('=', '+' `out T`, '-' `in T`), then \x05 and the interfaces it extends with the
@@ -1154,8 +1245,8 @@ static const char* vmParamType(Vm* vm, VmFrame* fr, const char* t, int* rank) {
     const TArg* ta;
     const char* d;
     for (*rank = 0; n >= 2 && t[n - 1] == ']' && t[n - 2] == '[' && !(n > 2 && t[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
-    if (t[0] == '=') { t++; n--; ta = !n ? NULL : t[0] == '$' ? vmTArgOfToken(vm, fr, t, n) : memchr(t, '$', n) ? vmTArgOfNested(vm, fr, t, n) : vmTArgNamed(vm, vmIntern(vm->prog, t, n)); }
-    else ta = vmTArgOfToken(vm, fr, t, n);
+    if (t[0] == '=') { t++; n--; ta = !n ? NULL : t[0] == '$' ? vmTArgOfToken(vm, fr, NULL, t, n) : memchr(t, '$', n) ? vmTArgOfNested(vm, fr, NULL, t, n) : vmTArgNamed(vm, vmIntern(vm->prog, t, n)); }
+    else ta = vmTArgOfToken(vm, fr, NULL, t, n);
     d = ta && ta->display ? vmPlainTArg(ta->display) : NULL;
     return d && d[0] && strcmp(d, "any") ? d : NULL;
 }
@@ -2923,7 +3014,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* text = KNAME(U16(ip));
             uint32_t forCall = ip[2];
             ip += 3;
-            vm->pendingTArgs = vmTArgsOf(vm, fr, text);
+            vm->pendingTArgs = vmTArgsOf(vm, fr, sp, text);
             { const char* q; vm->pendingTArgsN = 1; for (q = text; q && *q; q++) if (*q == '|') vm->pendingTArgsN++; }
             vm->pendingTArgsFor = (uint8_t)(forCall == 3 ? 1 : forCall);
             vm->pendingExplicit = forCall == 3;
@@ -3294,7 +3385,7 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_TypeParamIsOf: {
             const char* param = KNAME(U16(ip));
             const char* target = KNAME(U16(ip + 2));
-            TArgs ta = vmTArgsOf(vm, fr, param);
+            TArgs ta = vmTArgsOf(vm, fr, NULL, param);
             const char* is = ta && ta[0] ? vmBareTArg(vm, ta[0]->display) : NULL;
             ip += 4;
             {   /* (a number is of its kind, whatever its width and its unit: `T is of int` in a Box<byte>, in a Box<int:m> - typeNameIn the same) */
@@ -3307,7 +3398,7 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_Trust: break;
         case OP_FirstValue: {   /* (what a `T v` without a value starts with: undefined, a `defined` type argument with its first value - SPEC 5.8) */
             const char* param = KNAME(U16(ip));
-            TArgs ta = vmTArgsOf(vm, fr, param);
+            TArgs ta = vmTArgsOf(vm, fr, NULL, param);
             const char* targ = ta && ta[0] ? ta[0]->display : NULL;
             VmClass* c = NULL;
             VmProto* ctor;

@@ -780,7 +780,7 @@ static const char* MapTypeRef(FcComp* cm, const char* text) {
         }
         return fcBufDone(CC_, &b);
     }
-    if (cm->lambdaTypeRefs == NULL || text[0] != '$') return text;
+    if (cm->lambdaTypeRefs == NULL || text[0] != '$' || text[1] == '=') return text;   /* ("$=int=1": an argument of the call, no type parameter - OpenUnitText) */
     for (i = 0; i < cm->lambdaTypeRefs->count; i++) if (streq0((const char*)cm->lambdaTypeRefs->items[i], text)) break;
     if (i == cm->lambdaTypeRefs->count) fcListAdd(CC_, cm->lambdaTypeRefs, (void*)text);
     return fcFmt(CC_, "$%d@", i);
@@ -789,9 +789,9 @@ static const char* MapTypeRef(FcComp* cm, const char* text) {
 static bool TArgTextHasWidth(const char* t) {
     const char* s;
     for (s = t; *s; s++) {
-        bool start = s == t || s[-1] == '<' || s[-1] == ',' || s[-1] == '!';
+        bool start = s == t || s[-1] == '<' || s[-1] == ',' || s[-1] == '!' || s[-1] == '=';
         if (!start) continue;
-        if (!strncmp(s, "byte", 4) && (!s[4] || s[4] == ':' || s[4] == ',' || s[4] == '>')) return true;
+        if (!strncmp(s, "byte", 4) && (!s[4] || s[4] == ':' || s[4] == ',' || s[4] == '>' || s[4] == '=')) return true;
         if ((!strncmp(s, "int[", 4) && (s[4] == 'u' || (s[4] >= '0' && s[4] <= '9'))) || (!strncmp(s, "float[", 6) && s[6] >= '0' && s[6] <= '9')) return true;
     }
     return false;
@@ -805,6 +805,7 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
         if (text[0] == '\x01') text = TypeArgText(cm, (const FcTypeRef*)cm->sh->rr->typeArgRefs->items[atoi(text + 1)], cm->enclosingClass, NULL, 0);
         if (i) fcBufChar(&b, '|');
         fcBufStr(&b, MapTypeRef(cm, text));
+        if (strstr(text, "$=")) fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
         if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
         if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgWidths);
     }
