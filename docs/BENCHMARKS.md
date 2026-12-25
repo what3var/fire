@@ -442,6 +442,9 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
    `CheckUnit` before the guard sees to it -, but the guard dropped that bit (`GuardTop` 33 instead of 161). So for the native code the result of every `defined int F()` whose value
    comes out of a call or a sum was "a number with some unit": a `Value`, `addR`, scopes to clean up. Now it is a C number. For `lamc` alone this is slower (27.4 -> 32.3):
    gcc then no longer inlines the check of the lambda's types with its constant text; item 3 takes that check away.
+2. *The VM checks a value going into a field or a class parameter without making texts* (vm_run.c). Every store into a typed field formatted "Field 'x'" for a
+   message that is almost never needed, and a class parameter compared names on every call. The text is made when the value does not fit; what a declaration asks is found by a
+   hash instead of a list, and it remembers the two classes that fitted last (forgotten when a plugin brings classes).
 
 **Instructions (callgrind, millions), Teil 6: before -> after.**
 
@@ -449,6 +452,12 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 |---|---|---:|---:|
 | cls | 1 | 16.6 -> **6.4** | |
 | itf | 1 | 22.3 -> **14.0** | |
+| cls | 2 | | 524.6 -> **393.4** |
+| itf | 2 | | 550.9 -> **377.9** |
+| str | 2 | | 709.6 -> 618.7 |
+| ldef | 2 | | 782.0 -> 686.2 |
+| darre | 2 | | 392.9 -> 344.6 |
+| dic | 2 | | 1569.2 -> 1476.0 |
 <!-- teil6 -->
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)

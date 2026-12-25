@@ -95,14 +95,25 @@ static FIRE_COLD void vmAccessDenied(const char* what, const char* name, VmClass
  * exception. True when it threw. */
 static const fire_char16 g_vmUnitlessD[] = {117, 110, 105, 116, 108, 101, 115, 115, 0};
 static const Str g_vmUnitless = {{IMMORTAL, R_Str}, 8, g_vmUnitlessD};
-static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
-    static const uint8_t kinds[] = { K_Bool, K_Int, K_Float, K_Char, K_String, K_Word };
+static const uint8_t g_vmGuardKinds[] = { K_Bool, K_Int, K_Float, K_Char, K_String, K_Word };
+/* ... does the value go in as it is? (vmGuard then does nothing) */
+static bool vmGuardFits(const Value* v, uint32_t required) {
     uint32_t tag = (required & 0x1F);
     uint8_t kind;
-    if (tag == 0 || tag > 6) return false;
-    kind = kinds[tag - 1];
+    if (tag == 0 || tag > 6) return true;
+    kind = g_vmGuardKinds[tag - 1];
+    if (v->kind == K_Undefined) return !(required & 0x20);
+    if (v->kind != kind) return false;
+    if (kind == K_String) return true;
+    /* (a plain `int` with `#intwidth 32`/`16` holds the program's int: one that keeps a wider width is cut; 0x40: it keeps its width) */
+    return (!(required & 0x80) || v->unit == 0) && (kind != K_Int || (v->reserved == 0 && ((required & 0x40) || v->wide == 0)));
+}
+static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
+    uint32_t tag = (required & 0x1F);
+    uint8_t kind;
+    if (vmGuardFits(v, required)) return false;
+    kind = g_vmGuardKinds[tag - 1];
     if (kind == K_String) {
-        if (v->kind == K_String || (v->kind == K_Undefined && !(required & 0x20))) return false;
         {   /* (a slot holds a count of the text: the old value lets go of it) */
             Value old = *v;
             Value t = guardStr(*v);
@@ -112,13 +123,8 @@ static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
             return false;
         }
     }
-    {   /* (a plain `int` with `#intwidth 32`/`16` holds the program's int: one that keeps a wider width is cut; 0x40: it keeps its width) */
-        bool cut = kind == K_Int && !(required & 0x40) && v->kind == K_Int && v->wide != 0;
-        if (v->kind == kind && (!(required & 0x80) || v->unit == 0) && (kind != K_Int || v->reserved == 0) && !cut) return false;
-        if (v->kind == K_Undefined && !(required & 0x20)) return false;
-        return guardSlot(v, kind, (uint8_t)(((required & 0x80) ? 1 : 0) | ((required & 0x20) ? 2 : 0) | (kind == K_Int && !(required & 0x40) ? 4 : 0)),
-            what ? what : "A value", &g_vmUnitless);
-    }
+    return guardSlot(v, kind, (uint8_t)(((required & 0x80) ? 1 : 0) | ((required & 0x20) ? 2 : 0) | (kind == K_Int && !(required & 0x40) ? 4 : 0)),
+        what ? what : "A value", &g_vmUnitless);
 }
 
 static bool vmIsEnumerableHead(const char* t);
@@ -252,14 +258,25 @@ static bool vmArrayIsOf(Value v, const char* t) {
  * the text for messages up to \x01, then `@k@Class` \x03 for the k-th type parameter of a class (`@k@` of the call), then the alternatives (`|`) of
  * conditions (`&`, `in:` before a unit); \x04 in front: `defined`; \x05 behind: the type arguments of a generic class (`Bag<int> b`, DECISIONS D10:
  * separated by \x06, `$k@Class` for a type parameter of the code around, "" for one that is not known). */
-typedef struct VmSpec { const char* text; char display[160]; bool nonNull; bool mayUndef; int typeParam; char owner[160]; const char* alts; const char* targs; struct VmSpec* next; } VmSpec;
-static VmSpec* g_vmSpecs;
+typedef struct VmSpec { const char* text; char display[160]; bool nonNull; bool mayUndef; int typeParam; char owner[160]; const char* alts; const char* targs; struct VmSpec* next;
+    uint32_t okClass[2]; } VmSpec;   /* okClass: the classes (id + 1) of the objects that fitted `alts` last (vmFitsAlts); 0: none yet */
+/* the specs made so far, by the address of their text (an interned one) */
+#define VM_SPEC_BUCKETS 256
+static VmSpec* g_vmSpecs[VM_SPEC_BUCKETS];
+static void vmSpecsReset(void) { memset(g_vmSpecs, 0, sizeof g_vmSpecs); }
+/* (a fire plugin came: what was found for a class is asked again) */
+static void vmSpecsForget(void) {
+    int i;
+    VmSpec* sp;
+    for (i = 0; i < VM_SPEC_BUCKETS; i++) for (sp = g_vmSpecs[i]; sp; sp = sp->next) sp->okClass[0] = sp->okClass[1] = 0;
+}
 static VmSpec* vmSpec(Vm* vm, const char* text) {
     VmSpec* sp;
     const char* t = text;
     const char* end;
     size_t n;
-    for (sp = g_vmSpecs; sp; sp = sp->next) if (sp->text == text) return sp;
+    VmSpec** bucket = &g_vmSpecs[(((uintptr_t)text >> 3) ^ ((uintptr_t)text >> 11)) & (VM_SPEC_BUCKETS - 1)];
+    for (sp = *bucket; sp; sp = sp->next) if (sp->text == text) return sp;
     sp = (VmSpec*)vmAlloc(&vm->prog->arena, sizeof(VmSpec));
     sp->text = text;
     sp->typeParam = -1;
@@ -285,8 +302,8 @@ static VmSpec* vmSpec(Vm* vm, const char* text) {
         sp->alts = ta ? vmIntern(vm->prog, t, (size_t)(ta - t)) : t;
         sp->targs = ta && *ta == '\x05' ? ta + 1 : NULL;
     }
-    sp->next = g_vmSpecs;
-    g_vmSpecs = sp;
+    sp->next = *bucket;
+    *bucket = sp;
     return sp;
 }
 /* does a value hold one condition (`name`, `in:unit`, `lambda/n`, `int:mm`) of `len` bytes */
@@ -343,6 +360,17 @@ static bool vmHoldsAlts(Vm* vm, Value v, const char* alts) {
         if (!bar) return false;
         a = bar + 1;
     }
+}
+/* ... of a spec: what an object is depends on its class alone, so the two that fitted last are asked no more (under the GIL, as the inline caches) */
+static bool vmFitsAlts(Vm* vm, Value v, VmSpec* sp) {
+    uint32_t cls;
+    if (v.kind != K_Class) return vmHoldsAlts(vm, v, sp->alts);
+    cls = asObj(v)->cls + 1;
+    if (sp->okClass[0] == cls || sp->okClass[1] == cls) return true;
+    if (!vmHoldsAlts(vm, v, sp->alts)) return false;
+    sp->okClass[1] = sp->okClass[0];
+    sp->okClass[0] = cls;
+    return true;
 }
 /* ---- nested type texts (DECISIONS Nachtrag 19.12.2026 (3)): a type argument that is a generic type keeps its own type arguments, "List<int>",
  * "Dictionary<string,List<int>>" (`any` written where one is not known: "List<any>" is the raw form as "List" is); `$k`, `$k@Class`, `$k@` in them stand for
@@ -932,7 +960,7 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
         if (targ) return vmHolds(vm, v, targ, strlen(targ)) && vmUnitFitsTArg(vm, v, targ) && vmObjFitsTText(vm, v, targ);
         if (!sp->alts[0]) return true;
     }
-    if (!vmHoldsAlts(vm, v, sp->alts)) return false;
+    if (!vmFitsAlts(vm, v, sp)) return false;
     return !sp->targs || vmTypeArgsFit(vm, v, sp, self, ctargs);
 }
 /* the display of a type argument (`int : cm`, `in cm`, the plain name of a class) */
@@ -1152,12 +1180,17 @@ static bool vmFreshDefined(Vm* vm, Value v, const char* text, Value self, TArgs 
     targ = vmBareTArg(vm, targ);
     return vmHolds(vm, v, targ, strlen(targ)) && arrHoldsDefinedAt(v, own, false);
 }
+static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot);
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
+    if (!text) return false;
+    if (v->kind == K_Class && !leafAlive(*v)) return vmGuardDead(vm, *v, text, self, ctargs, what);
+    return !vmFitsDeclared(vm, *v, text, self, ctargs) && vmGuardMisfit(vm, v, text, self, ctargs, what, slot);
+}
+/* ... a value that does not fit as it is: converted, or the exception */
+static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     VmSpec* sp;
     const char* targ = NULL;
     char db[240];
-    if (text && v->kind == K_Class && !leafAlive(*v)) return vmGuardDead(vm, *v, text, self, ctargs, what);
-    if (!text || vmFitsDeclared(vm, *v, text, self, ctargs)) return false;
     sp = vmSpec(vm, text);
     if (sp->typeParam >= 0) {
         if (sp->owner[0]) targ = vmTypeArgOf(vm, self, sp->owner, sp->typeParam);
@@ -1742,17 +1775,24 @@ static void vmTypeArrayOfParam(Vm* vm, Value arr, const char* text, Value self, 
     vmTypeArrayCode(vm, &arr, code, 1, t, NULL, NULL, Undef(), NULL);
 }
 
+static const char* vmFieldWhat(const VmFieldInfo* fi, const char* name, char* what, size_t cap) {
+    if (fi->flags & 1) snprintf(what, cap, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name);
+    else snprintf(what, cap, "Field '%s'", name);
+    return what;
+}
 /* The checks of a store into a field (of an object, a static one, by Reflect.Set): its unit, kind, type, typed array; `byName` (Reflect.Set):
  * `byte data[]` / `word w[]` turn an array into the buffer a compiled store makes, which belongs to the object. False: the
  * exception is set. */
 static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* name, Value obj, OwnList* temp, bool byName) {
     char what[300];
     if (!fi) return true;
-    if (fi->flags & 1) snprintf(what, sizeof what, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name);
-    else snprintf(what, sizeof what, "Field '%s'", name);
     if (fi->requiredUnit) { *x = vmAdaptUnit(vm, *x, fi->requiredUnit); if (g_unwind.active) return false; }
-    if (fi->requiredKind && vmGuard(x, fi->requiredKind, what, false)) return false;
-    if (fi->requiredType && vmGuardType(vm, x, fi->requiredType, obj, NULL, what, false)) return false;
+    /* (the text for a message is made only for a value that does not fit) */
+    if (fi->requiredKind && !vmGuardFits(x, fi->requiredKind) && vmGuard(x, fi->requiredKind, vmFieldWhat(fi, name, what, sizeof what), false)) return false;
+    if (fi->requiredType) {
+        if (x->kind == K_Class && !leafAlive(*x)) { if (vmGuardDead(vm, *x, fi->requiredType, obj, NULL, "Field ")) return false; }
+        else if (!vmFitsDeclared(vm, *x, fi->requiredType, obj, NULL) && vmGuardMisfit(vm, x, fi->requiredType, obj, NULL, vmFieldWhat(fi, name, what, sizeof what), false)) return false;
+    }
     if (fi->requiredArray) {
         Value before = *x;
         vmTypeArrayCode(vm, x, fi->requiredArray & 0xFF, fi->requiredArray >> 8, fi->requiredArrayType ? fi->requiredArrayType : fi->requiredUnit, temp, NULL, obj, NULL);
@@ -3123,6 +3163,9 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* t = KNAME(U16(ip));
             Value v = sp[-1];
             ip += 2;
+            if (t[0] == 'i' && !strcmp(t, "int")) { sp[-1] = Bool(v.kind == K_Int && v.reserved == 0); break; }   /* (as vmIsOfName) */
+            if (t[0] == 'f' && !strcmp(t, "float")) { sp[-1] = Bool(v.kind == K_Float); break; }
+            if (t[0] == 's' && !strcmp(t, "string")) { sp[-1] = Bool(v.kind == K_String); break; }
             if (!strncmp(t, "lambda\x01", 7)) {   /* (`x is of lambda<int, T>`: "lambda\x01<n>\x01<the text of CheckLambdaTypes>" - TYPING phase 4) */
                 const char* desc = strchr(t + 7, '\x01');
                 VmLamT r;
