@@ -1,0 +1,10 @@
+#using UI
+namespace App {
+    class Main : WinBase {
+        construct() : base() { }
+    }
+}
+var w = new App.Main()
+print("a " + w.a.Lit + " " + w.a.Warm + ", b " + w.b.Lit + " " + w.b.Warm + " " + w.b.Text)
+print("c " + w.c.Enabled + " " + w.c.IsChecked + " " + w.c.Docked + ", d " + w.d.Enabled + " " + w.d.IsChecked)
+print("e " + w.e.Visible + " " + w.e.HorizontalAlign + " " + w.e.VerticalAlign + ", resizable " + w.UIRoot.Resizable)

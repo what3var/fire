@@ -806,6 +806,11 @@ then the elements of the project (`local:` classes), the containers, the control
 - **Resizing:** the selected element of an absolute container has **8 handles** around its outline; dragging one changes `Width`/`Height` (and
   `Left`/`Top` for the handles on the left and top), the moved edges on the grid (Alt: off it), at least 4 px - one change of its start tag, one step of
   the undo. Escape during the drag cancels it.
+- **Elements that fill the container** (`Docked`, `HorizontalAlign="Fill"`, [containers](../ui/containers.md#filling-a-panel-or-canvas)): on an axis an
+  element fills there is nothing to move or to size. It has only the handles of the other axis (a docked element: none), a drag changes only the other
+  axis, and *Align*, *Make Same Size* and *Distribute* leave the filled one alone. Set `Docked` or the alignment back in the Properties panel to move it freely.
+- **[Switches](../ui/markup.md#switches)** (`Docked`, `!Enabled`): the Properties panel shows them as `true` and `false`; a switch that is changed there stays a
+  switch, a value set anew is written as `Name="true"`.
 - **Dot grid:** the absolute containers of the design view show the grid as **dots** - the spacing of `markup.grid`, in a subtle colour of the theme, only
   where none of their children lies, only in the designer (the program does not have them). A fine grid or a very large container is thinned out (every
   second dot, as long as they would come closer than 6 px or number more than 40 000). The tool **Grid** of the designer (and the setting

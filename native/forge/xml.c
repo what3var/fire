@@ -14,6 +14,7 @@ typedef struct FcXAttr {
     const char* ns;       /* the namespace URI ("" none) */
     const char* value;
     bool nsDecl;          /* xmlns / xmlns:p (XAttribute.IsNamespaceDeclaration) */
+    bool bare;            /* (markup only, set by markupparse.c) a switch: `Name` (value "true") or `!Name` ("false"), written without a value */
     int line, pos;
 } FcXAttr;
 

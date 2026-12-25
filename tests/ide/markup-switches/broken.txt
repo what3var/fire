@@ -1,0 +1,11 @@
+<Window Class="W" Title Height="200">
+  <Button Text/>
+  <Button OnClick/>
+  <Button Name/>
+  <Button !Enabled="true"/>
+  <Button Docked !Docked/>
+  <Button Dockd/>
+  <Button ! Docked/>
+  <Button Text="x"Docked/>
+  <Button Width !Grid.Row/>
+</Window>

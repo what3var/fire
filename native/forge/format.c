@@ -895,6 +895,16 @@ static bool ftEqual(const uint16_t* a, int an, const uint16_t* b, int bn) { retu
 static void ftFail(FcCtx* c, FtResult* r, const char* why, int line, const uint16_t* s, int n) {
     r->ok = r->changed = false; r->why = fcStr(c, why); r->line = line; r->text = s; r->n = n;
 }
+/* two texts of markup that differ in white space only: does the second still parse, with the same number of attributes (`Docked Visible` did not become one name) */
+static int ftAttributes(const FmpDoc* d) {
+    int i, sum = 0;
+    for (i = 0; i < d->elements->count; i++) sum += ((const FmpNode*)d->elements->items[i])->attrs->count;
+    return sum;
+}
+static bool ftSameMarkup(FcCtx* c, const uint16_t* s, int n, const uint16_t* at, int atN) {
+    const FmpDoc* after = fmpParse(c, at, atN);
+    return after->problems->count == 0 && ftAttributes(after) == ftAttributes(fmpParse(c, s, n));
+}
 /* The text `s` formatted, in the arena of `c`. A text with a syntax error, or one the check finds changed in more than its white space, comes back as it is
  * with `ok` false and the reason. */
 static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
@@ -914,10 +924,14 @@ static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
         return r;
     }
     if (markup) {
-        FcXmlError err;
-        memset(&err, 0, sizeof err);
+        FmpDoc* d;
         c->oneFile = true;
-        if (!fcXmlParse(c, s, n, &err)) { ftFail(c, &r, err.message ? err.message : "the markup has a syntax error", err.line, s, n); return r; }
+        d = fmpParse(c, s, n);
+        if (d->problems->count > 0) {
+            const FmpProblem* p = (const FmpProblem*)d->problems->items[0];
+            ftFail(c, &r, p->message, p->line, s, n);
+            return r;
+        }
         for (i = 0; i < FT_MAX_PASSES; i++) {
             FcU16 o = {0};
             bool good = ftMarkupPass(at, atN, &o, true);
@@ -934,7 +948,7 @@ static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
             if (i >= n || k >= atN) break;
             if (s[i] != at[k]) break;
         }
-        if (i < n || k < atN || !fcXmlParse(c, at, atN, &err)) { ftFail(c, &r, "the formatter would have changed more than white space (please report it)", 0, s, n); return r; }
+        if (i < n || k < atN || !ftSameMarkup(c, s, n, at, atN)) { ftFail(c, &r, "the formatter would have changed more than white space (please report it)", 0, s, n); return r; }
     } else {
         FtText before, after;
         char* why = NULL;

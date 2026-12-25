@@ -46,8 +46,8 @@ window.Run()
 ## Filling the window
 
 The root places what it gets like a `Canvas`: an element at the top of a window gets the size it asks for, not the size of the window - the default
-`Fill` does not apply there. Say `HorizontalAlign="Fill" VerticalAlign="Fill"` (from `Left`/`Top`, which are 0 for the top element) and it takes the
-size of the window, or give the top container the size of the window (`<DockPanel Width="520" Height="320">`, as above). The size is set when the window
+`Fill` does not apply there. Say `Docked` ([Filling a Panel or Canvas](#filling-a-panel-or-canvas)) and it takes the
+size of the window (`<DockPanel Docked>`), or give the top container the size of the window (`<DockPanel Width="520" Height="320">`, as above). The size is set when the window
 is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Height = h }` is still the way for a fixed size that follows the window. (The
 `DockManager` of [docking](docking.md) fills the window by itself. Filling the window by default is planned, see the [roadmap](../ROADMAP.md).)
 
@@ -60,6 +60,7 @@ is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Heig
 | `Margin` | space around the element: `4` (all sides), `8,4` (horizontal, vertical), `1,2,3,4` (left, top, right, bottom); in code `new UI.Thickness(...)` with the same forms |
 | `HorizontalAlign` | `Fill` (default), `Start`, `Center`, `End` - where the element sits in the width its container gives it, see [Alignment](#alignment) |
 | `VerticalAlign` | `Fill` (default), `Start`, `Center`, `End` - the same for the height |
+| `Docked` | `true`: `HorizontalAlign` and `VerticalAlign` are both `Fill` - the element fills its container, see [Filling a Panel or Canvas](#filling-a-panel-or-canvas) |
 | `Left`, `Top` | the position - only in a `Panel` and a `Canvas` |
 | `Anchor` | the edges of a `Panel`/`Canvas` the element keeps its distance to when the container changes its size: `Top, Left` (default), any of `Top`, `Bottom`, `Left`, `Right`, or `None` - see [Absolute layout and anchors](#absolute-layout-and-anchors) |
 | `ZIndex` | the drawing order among the children of any panel: higher ones are drawn over the others and get the mouse first (default 0) - see [ZIndex](#zindex) |
@@ -101,7 +102,7 @@ How the containers use the values:
 | `DockPanel` | across the side of a docked child: the space that is left (a `Top` child has the whole width, a `Left` child the height that is left). In the dock direction the child gets its size, whatever the value; the last child gets all that is left and positions itself in it |
 | `Grid` | in the cell (or in the cells it spans) |
 | `WrapPanel` | across the row (column): the thickness of the row is that of its biggest child; in the running direction every child gets its size (`ItemWidth`/`ItemHeight`) |
-| `Panel`, `Canvas` | `Start` (and the default) puts the child at `Left`/`Top` with the size it asks for. `Fill` stretches it from `Left`/`Top` to the edge of the panel, `Center` and `End` place it in the whole panel (`Left`/`Top` do not apply on that axis). A child with an `Anchor` other than `Top, Left` is placed by its anchors; the alignments do not apply to it |
+| `Panel`, `Canvas` | `Start` (and the default) puts the child at `Left`/`Top` with the size it asks for. `Fill` stretches it over the whole panel ([below](#filling-a-panel-or-canvas)), `Center` and `End` place it in the whole panel (`Left`/`Top` do not apply on that axis). A child with an `Anchor` other than `Top, Left` is placed by its anchors; of the alignments only `Fill` applies to it |
 | `Border`, `ScrollViewer`, `SplitPanel`, tab pages, `DockManager`... | in the space the container gives the one child (the pane, the page, the viewport; in the `ScrollViewer` the content is at least as big as the viewport) |
 
 The top element of a window is a child of the root's `Panel`: it follows the `Panel` row (`Fill` fills the window, `Center` centers it).
@@ -119,6 +120,34 @@ is why `ui.Add(new UI.Button("OK", 20, 40))` places the button at (20, 40).
 </Canvas>
 ```
 
+### Filling a Panel or Canvas
+
+`HorizontalAlign="Fill"` stretches a child over the whole width of the container, `VerticalAlign="Fill"` over the whole height. `Docked` is short for both:
+
+```xml
+<Window Class="Notes" Title="Notes" Width="400" Height="300">
+  <Panel Docked>
+    <TextArea Docked Margin="8,8,8,44"/>
+    <Button Left="302" Top="264" Width="90" Text="Close" Anchor="Bottom, Right"/>
+  </Panel>
+</Window>
+```
+
+- On a stretched axis `Left` (`Top`) and `Width` (`Height`) do not count, whatever they say: the child starts at 0 and is as wide (high) as the container.
+  Room at the edges is the child's `Margin`; `MinWidth` ... `MaxHeight` apply.
+- The other axis stays absolute: `HorizontalAlign="Fill" Top="20" Height="30"` is a bar over the whole width, 20 pixels from the top.
+- Only `Fill` that was set counts. A child that says nothing about its alignment sits at `Left`/`Top` with its size.
+- `Fill` wins over the `Anchor` on its axis: `HorizontalAlign="Fill" Anchor="Bottom"` is a bar that stays at the bottom edge.
+- `AutoSize` wins over `Fill`: an element as big as its content does not stretch.
+- Several children that fill the same container lie on top of each other, in their [drawing order](#zindex). For parts side by side take a
+  [DockPanel](#dockpanel) or a [Grid](#grid).
+
+`Docked` is a property like any other: `element.Docked = true` in code, `<Setter Property="Docked" Value="true"/>` in a style, `Docked="{Binding Full}"`. Reading it says
+whether both alignments are `Fill`. `false` takes both back to their default when both are `Fill`, and does nothing otherwise. It sets the two
+alignments and nothing else, so in one element the attributes count in the order they are written: `Docked HorizontalAlign="End"` fills the height and
+sits at the right, `HorizontalAlign="End" Docked` fills both. In the other containers `Docked` is `Fill` on both axes as well; there an element with a `Width` or `Height`
+keeps it, see [Alignment](#alignment). (`DockPanel.Dock` is something else: the side of a `DockPanel` a child sits at.)
+
 `panel.Add(child)`, `panel.Remove(child)` (not destroyed: it still belongs to the panel), `panel.Clear()` (destroys all children), `panel.Children`.
 
 ## Absolute layout and anchors
@@ -129,7 +158,7 @@ A `Canvas` (and a `Panel`, and the root's own panel - the window) is an absolute
 ```xml
 <!-- Find.fxml -->
 <Window Class="Find" Title="Find" Width="360" Height="200">
-  <Canvas HorizontalAlign="Fill" VerticalAlign="Fill">
+  <Canvas Docked>
     <Label   Left="10"  Top="14" Text="Find:"/>
     <TextBox Left="60"  Top="10" Width="190" Anchor="Top, Left, Right"/>
     <Button  Left="260" Top="10" Text="Next" Anchor="Top, Right"/>
@@ -177,14 +206,14 @@ designed size puts everything where it was. Two things take the present size ane
 already keeps it where it is (its place becomes its `Left`/`Top`, its stretched size its `Width`/`Height`), and `SetBounds` (below). A `Left` or `Width`
 set in code later is meant for the size it counts from.
 
-A child with the default `Top, Left` keeps the alignments of the `Panel` row in [Alignment](#alignment) (`Fill` to the edge, `Center`, `End`); a child
-with any other anchor is placed by its anchors only.
+A child with the default `Top, Left` keeps the alignments of the `Panel` row in [Alignment](#alignment) (`Fill`, `Center`, `End`); a child
+with any other anchor is placed by its anchors, except on an axis with `Fill`: there it [fills the container](#filling-a-panel-or-canvas).
 
 **For a designer** (moving and sizing children with the mouse):
 
 | Code | Meaning |
 | --- | --- |
-| `canvas.SetBounds(child, x, y, w, h)` | puts the child at (x, y) - the corner of the element itself, its `Margin` lies outside - with the size w x h (`-1`: what it asks for), in the container's present coordinates; sets `Left`/`Top`/`Width`/`Height`, the anchors count from the present size |
+| `canvas.SetBounds(child, x, y, w, h)` | puts the child at (x, y) - the corner of the element itself, its `Margin` lies outside - with the size w x h (`-1`: what it asks for), in the container's present coordinates; sets `Left`/`Top`/`Width`/`Height`, the anchors count from the present size. On an axis the child fills (`Fill`) nothing is set: it stays stretched |
 | `canvas.BoundsOf(child)` | where the child is after the last layout: a `UI.Rect` (`X`, `Y`, `W`, `H`) in the same coordinates - what `SetBounds` takes |
 | `child.Anchor = ...` | a new anchor; the child stays where it is |
 | `canvas.ZOrder()`, `child.BringToFront()` ... | the drawing order, see [ZIndex](#zindex) |

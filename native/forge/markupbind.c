@@ -269,6 +269,15 @@ static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* v
     }
 }
 
+/* A switch (`Docked`, `!Docked`: an attribute without a value) is for a bool property only. false: it is none, with a problem (`event`, `property`: what the name is, both NULL: something
+ * else of the element, like Name or Class). */
+static bool fmbSwitch(FmbCtx* b, const FcXAttr* a, const FmPropDef* property, const FmEventDef* event) {
+    if (!a->bare || (property && property->kind == PK_Bool)) return true;
+    fmbP(b, FMB_E_KIND, a->line, a->pos, fcFmt(b->c, "'%s' %s: write %s=\"...\" (only a bool property can be written without a value, as a switch).", a->name,
+                                              event ? "is an event and needs the name of a method" : property ? "is no bool property and needs a value" : "needs a value", a->name));
+    return false;
+}
+
 /* ---- resources ---- */
 static const char* fmbKeyOf(FmbCtx* b, const FcXNode* node, const char* what, bool required) {
     const char* key = fmXAttr(node, "Key");
@@ -288,7 +297,7 @@ static void fmbCheckAttributes(FmbCtx* b, const FcXNode* node, const char* const
         FcList* names;
         if (a->nsDecl) continue;
         for (k = 0; k < knownCount; k++) if (fmIEq(known[k], a->local)) found = true;
-        if (found) continue;
+        if (found) { if (a->bare) fmbSwitch(b, a, fmIEq(node->local, "CollectionView") ? fmProperty(b->schema->collectionView, a->local) : NULL, NULL); continue; }
         names = fcListNew(b->c);
         for (k = 0; k < knownCount; k++) fcListAdd(b->c, names, (void*)known[k]);
         fmbP(b, FMB_E_ATTRIBUTE, a->line, a->pos, fmbWithHint(b->c, fcFmt(b->c, "'%s' has no attribute '%s'.", node->local, a->local), fmbNearest(a->local, names)));
@@ -364,7 +373,11 @@ static FmTrigger* fmbReadTrigger(FmbCtx* b, const FcXNode* node, const FmElement
     children = fmXElements(b->c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIEq(child->local, "Condition")) { if (!fmbTriggerCondition(b, child, target, trigger)) ok = false; }
+        if (fmIEq(child->local, "Condition")) {
+            int k;
+            for (k = 0; k < child->attrs->count; k++) if (!((const FcXAttr*)child->attrs->items[k])->nsDecl) fmbSwitch(b, (const FcXAttr*)child->attrs->items[k], NULL, NULL);
+            if (!fmbTriggerCondition(b, child, target, trigger)) ok = false;
+        }
         else if (fmIEq(child->local, "Setter")) {
             FmSetter* setter = fmbReadSetter(b, child, target, template);
             if (setter) fcListAdd(b->c, trigger->setters, setter);
@@ -543,7 +556,7 @@ static void fmbReadView(FmbCtx* b, const FcXNode* node) {
         FmValue* value;
         if (a->nsDecl || fmIEq(a->local, "Key")) continue;
         property = fmProperty(def, a->local);
-        if (!property) continue;   /* reported by CheckAttributes */
+        if (!property || (a->bare && property->kind != PK_Bool)) continue;   /* reported by CheckAttributes */
         value = fmbReadValue(b, a->value, a->line, a->pos);
         if (value) {
             FmAttr* at = fmAttr(b->c, property->name, value, a->line);
@@ -577,6 +590,7 @@ static void fmbReadResources(FmbCtx* b, const FcXNode* resources) {
             fmbPN(b, FMB_E_RESOURCE, item, fcFmt(b->c, "Unknown resource '%s' (Converter, Style, ControlTemplate, DataTemplate, CollectionView).", item->local));
             continue;
         }
+        for (k = 0; k < item->attrs->count; k++) if (!((const FcXAttr*)item->attrs->items[k])->nsDecl) fmbSwitch(b, (const FcXAttr*)item->attrs->items[k], NULL, NULL);
         key = fmXAttr(item, "Key");
         type = fmXAttr(item, "Type");
         if (fmIsBlank(key) || fmIsBlank(type)) {
@@ -770,9 +784,11 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         if (node == b->rootNode && fmIEq(name, "name")) {
             fmbP(b, FMB_E_NAME, line, col, "The root is the object itself: it has no name (Name=\"...\" is for the elements inside it).");
         } else if (fmIEq(name, "name")) {
+            if (!fmbSwitch(b, attribute, NULL, NULL)) continue;
             if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_NAME, line, col, fcFmt(c, "'%s' is not a valid name.", attribute->value));
             else element->name = attribute->value;
         } else if ((eventDef = fmEvent(def, name)) != NULL) {
+            if (!fmbSwitch(b, attribute, NULL, eventDef)) continue;
             if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_HANDLER, line, col, fcFmt(c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
             else {
                 FmHandler* h = (FmHandler*)fcAlloc(c, sizeof *h);
@@ -784,7 +800,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
                 fcListAdd(c, element->handlers, h);
             }
         } else if ((property = fmProperty(def, name)) != NULL) {
-            FmValue* value = fmbReadValue(b, attribute->value, line, col);
+            FmValue* value = fmbSwitch(b, attribute, property, NULL) ? fmbReadValue(b, attribute->value, line, col) : NULL;
             if (value) {
                 FmAttr* at = fmAttr(c, property->name, value, line);
                 at->col = col;
@@ -1012,7 +1028,15 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         const char* name = attribute->local;
         int line = attribute->line, col = attribute->pos;
         const char* lower;
-        const FmPropDef* rootProperty;
+        const FmPropDef* rootProperty = NULL;
+        if (attribute->bare) {   /* (of the document itself only the properties of the root of a window can be a switch: Resizable, UIRoot.ShowTitleBar) */
+            static const char* const own[] = { "Class", "Base", "namespace", "Binding", "DataType", "Title", "Width", "Height", NULL };
+            bool mine = strcmp(attribute->prefix, "namespace") == 0;
+            int k;
+            for (k = 0; !mine && !attribute->prefix[0] && own[k] && k < (kind == FM_ELEMENT ? 5 : 8); k++) if (fmIEq(name, own[k])) mine = true;
+            if (!mine && kind == FM_WINDOW && !attribute->prefix[0]) rootProperty = fmRootProperty(name);
+            if ((mine || rootProperty) && !fmbSwitch(b, attribute, rootProperty, NULL)) continue;
+        }
         if (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 && strcmp(attribute->prefix, "namespace") == 0) {
             /* namespace:prefix="Name.Space": binds another namespace */
             const char* bound = fmTrim(c, attribute->value);

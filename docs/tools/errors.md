@@ -481,8 +481,8 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | `E8002` | An end tag that is not the one of the innermost open element. |
 | `E8003` | The text ends inside open elements. |
 | `E8004` | An attribute value without its closing quote. |
-| `E8005` | A mistake in a start tag (a value without quotes, an attribute without `=`, no space between attributes). |
-| `E8006` | An attribute that is there twice. |
+| `E8005` | A mistake in a start tag (a value without quotes, no space between attributes, a [switch](../ui/markup.md#switches) with a value: `!Enabled="true"`). |
+| `E8006` | An attribute that is there twice (also as a switch: `Docked !Docked`). |
 | `E8007` | A character that does not belong in a name, a `<` that starts no name. |
 | `E8008` | No root element, or several. |
 | `E8009` | An entity that is not one of the five (`&amp;` `&lt;` `&gt;` `&quot;` `&apos;`) or a character reference that is no number. |
@@ -528,7 +528,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 |---|---|
 | `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'; `Binding` of the root needs `lax` or `strict`). A text that a converter class reads (`static T Parse(string)`) is not checked here: only the program knows it, see [converters](../ui/markup.md#converters-lax-and-strict). |
 | `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing; `RelativeSource=` that is none of `Self`, `Parent`, `TemplatedParent`, `Ancestor:Type[:n]`, a level that is no whole number from 1, `ElementName` and `RelativeSource` together). |
-| `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list, for code or for `DataContext`). |
+| `E8052` | The kind of value does not fit the attribute, or it has none and is no `bool` property ([switches](../ui/markup.md#switches)) (`{I18n ...}` for a number, a plain text for a list, for code or for `DataContext`). |
 | `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`, a type of `RelativeSource=Ancestor:Type` that is no element. A **warning** (the file is built nevertheless; printed as `win.fxml(5,23): warning E8053: ...` by `forge ui` and by the build of a project, in the report with `severity`, `line` and `column`, shown by the editor service as a warning in the Error List and as a yellow squiggle): an ancestor of that type that is not in the file (window roots), a first step of a binding path that the class of `Self` / `ElementName` / `Ancestor` does not have - in the strict mode (`Binding="strict"`) that one is an error for `Self` and `ElementName` ([binding sources](../ui/markup.md#binding-sources-the-data-context-elementname-relativesource)). A path that names no member of a source that the translator does not know (the data context, unless `DataType` declares it: `E8056`) is no message in the lax mode and a `MissingMemberException` at run time in the strict mode ([broken bindings](../ui/markup.md#broken-bindings-what-happens)). |
 | `E8054` | A binding where there can be none (no path, in a template where it belongs to the item or the control, on an attribute that is set by a method; `RelativeSource=TemplatedParent` outside a `ControlTemplate`, `RelativeSource` on a `CollectionView`, `TwoWay` without a path). |
 | `E8055` | `DataType="..."` (on the root or a `DataTemplate`) names no class: the class does not exist in the project or its libraries, it is an enum, the text is empty (a prefix that is not bound is `E8031`). A document that is bound without the classes of a project (`forge ui` on a file without `--project`) cannot tell and says nothing ([a declared data type](../ui/markup.md#a-declared-data-type)). |

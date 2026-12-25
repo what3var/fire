@@ -126,6 +126,8 @@ namespace UI.Code {
         [NoMarkup]
         public List<UI.Code.CompletionItem> CompletionItems
         defined int completionStart = 0
+        // the caret when the list was shown: what stands before it (the program gave the start: `!Do`) need not be a word
+        defined int completionShown = 0
         [NoMarkup]
         public UI.Code.HoverBox HoverBox
         [NoMarkup]
@@ -1646,6 +1648,7 @@ namespace UI.Code {
                 start = this.st.WordStart
             }
             this.completionStart = start
+            this.completionShown = this.Caret
             this.Filter(true)
         }
 
@@ -1706,7 +1709,8 @@ namespace UI.Code {
                 this.CloseCompletion()
                 return
             }
-            for (var p = this.completionStart; p < caret; p = p + 1) {
+            this.completionShown = UI.M.Max(this.completionStart, UI.M.Min(this.completionShown, caret))
+            for (var p = this.completionShown; p < caret; p = p + 1) {
                 if (!UI.Code.Search.IsWordChar(this.Buffer.CodeAt(p))) {
                     this.CloseCompletion()
                     return

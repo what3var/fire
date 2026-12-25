@@ -74243,6 +74243,7 @@ typedef struct FcXAttr {
     const char* ns;       /* the namespace URI ("" none) */
     const char* value;
     bool nsDecl;          /* xmlns / xmlns:p (XAttribute.IsNamespaceDeclaration) */
+    bool bare;            /* (markup only, set by markupparse.c) a switch: `Name` (value "true") or `!Name` ("false"), written without a value */
     int line, pos;
 } FcXAttr;
 
@@ -74862,7 +74863,8 @@ static void fcxWrite(FcBuf* b, const FcXNode* x) {
  * text, CDATA, comments, processing instructions and `<!...>` declarations; the five entities and character references; line and column by the rules of
  * the XML reader (\r\n, \r and \n are each one line break). The problems carry the texts of the strict reader (xml.c) where the same mistake is
  * found, so a file that was an error before is the same error now (messages of rare XML details - an entity that is not closed, `--` in a comment - are
- * not reproduced: they are no problem here). Codes 8001 and up (docs/tools/errors.md: E1-E7 are taken; Bind will use the same range).
+ * not reproduced: they are no problem here). One thing is markup's own: an attribute without a value is a switch - `Docked` is true, `!Docked` false (whether the
+ * property is a bool is Bind's question). Codes 8001 and up (docs/tools/errors.md: E1-E7 are taken; Bind will use the same range).
  *
  * The rules of the tree follow the scanner of serve that it replaces (smTElements), so the designer's model does not change: an end tag closes the
  * innermost open element of that name and everything inside it that was left open (those end where the end tag starts); an end tag of no open
@@ -74878,7 +74880,7 @@ enum {
     FMP_E_MISMATCH,              /* an end tag that is not the one of the innermost open element */
     FMP_E_UNCLOSED,              /* the text ends inside open elements */
     FMP_E_LITERAL,               /* an attribute value without its closing quote */
-    FMP_E_ATTRIBUTE,             /* a mistake in a start tag: an attribute without value or `=`, no quotes, no space between attributes */
+    FMP_E_ATTRIBUTE,             /* a mistake in a start tag: a value without quotes, a switch `!X` with a value, no space between attributes */
     FMP_E_DUPLICATE,             /* an attribute name twice in a start tag */
     FMP_E_NAME,                  /* a `<` that starts no name, a character in a name that does not belong there */
     FMP_E_ROOT,                  /* text at the root level, a second root, no root */
@@ -74893,14 +74895,18 @@ typedef struct FmpAttr {
     const char* name;            /* as written */
     const char* prefix;          /* "" without one */
     const char* local;
-    const char* value;           /* decoded like an XML reader does (entities, \t \n \r to a space); "" without a value */
+    const char* value;           /* decoded like an XML reader does (entities, \t \n \r to a space); a switch: "true" or "false" */
     int nameStart, nameEnd;
     int valueStart, valueEnd;    /* valueStart: the opening quote (or the first character of a value without quotes), valueEnd: after the closing quote; -1 without a value */
     int line, col;               /* of the name */
     bool hasValue;               /* `name=...` */
     bool quoted;                 /* the value is in quotes */
     bool closed;                 /* the closing quote is there */
+    bool bare;                   /* a switch: the name alone */
+    bool negated;                /* ... with a `!` right before the name (at nameStart - 1): false */
 } FmpAttr;
+static int fmpAttrStart(const FmpAttr* a) { return a->negated ? a->nameStart - 1 : a->nameStart; }
+static int fmpAttrEnd(const FmpAttr* a) { return a->valueEnd > a->nameEnd ? a->valueEnd : a->nameEnd; }
 
 typedef struct FmpNode FmpNode;
 struct FmpNode {
@@ -75311,33 +75317,45 @@ static FmpDoc* fmpParse(FcCtx* c, const uint16_t* s, int n) {
                     q++;
                     continue;
                 }
-                if (!fmpNameStart(ch) && !fmpSpace(ch)) fmpProblem(d, FMP_E_NAME, q, q + 1, q, fmpCharMessage(c, ch));
-                if (fmpNameStart(ch)) {
+                if (ch == '!' && q + 1 >= n) {   /* (the caret stands behind the `!` of a switch: its name comes next) */
+                    fmpProblem(d, FMP_E_ATTRIBUTE, q, n, n, "Unexpected end of file while parsing Name has occurred.");
+                    d->state = FMP_S_ATTRNAME;
+                    d->wordStart = q;
+                    q = n;
+                    break;
+                }
+                if (!fmpNameStart(ch) && !fmpSpace(ch) && !(ch == '!' && fmpNameStart(s[q + 1]))) fmpProblem(d, FMP_E_NAME, q, q + 1, q, fmpCharMessage(c, ch));
+                if (fmpNameStart(ch) || (ch == '!' && fmpNameStart(s[q + 1]))) {
                     FmpAttr* a = (FmpAttr*)fcAlloc(c, sizeof *a);
                     int r;
+                    if (ch == '!') { a->negated = true; q++; }
                     a->nameStart = q;
                     while (q < n && fmpNameChar(s[q])) q++;
                     a->nameEnd = q;
                     a->name = fc8FromU16(c, s + a->nameStart, q - a->nameStart);
                     fmpSplitName(d, a->name, &a->prefix, &a->local);
                     fmpLineCol(d, a->nameStart, &a->line, &a->col);
-                    a->value = "";
+                    a->value = a->negated ? "false" : "true";
+                    a->bare = true;
                     a->valueStart = a->valueEnd = -1;
                     lastContent = q;
                     fcListAdd(c, e->attrs, a);
-                    if (e->attrs->count > 1 && a->nameStart == ((FmpAttr*)e->attrs->items[e->attrs->count - 2])->valueEnd)
+                    if (e->attrs->count > 1 && fmpAttrStart(a) == fmpAttrEnd((const FmpAttr*)e->attrs->items[e->attrs->count - 2]))
                         fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, a->nameStart, fcFmt(c, "'%s' is an unexpected token. Expecting whitespace.", a->name));
                     for (k = 0; k + 1 < e->attrs->count; k++)
                         if (strcmp(((FmpAttr*)e->attrs->items[k])->name, a->name) == 0) { fmpProblem(d, FMP_E_DUPLICATE, a->nameStart, q, a->nameStart, fcFmt(c, "'%s' is a duplicate attribute name.", a->name)); break; }
-                    if (q >= n) { d->state = FMP_S_ATTRNAME; d->wordStart = a->nameStart; d->tag = e; fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, n, "Unexpected end of file while parsing Name has occurred."); break; }
+                    if (q >= n) { d->state = FMP_S_ATTRNAME; d->wordStart = fmpAttrStart(a); d->tag = e; fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, n, "Unexpected end of file while parsing Name has occurred."); break; }
                     r = q;
                     while (r < n && fmpSpace(s[r])) r++;
                     if (r >= n) { d->state = FMP_S_AFTERNAME; d->tag = e; q = n; break; }
-                    if (s[r] != '=') {
-                        fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, r, fcFmt(c, "'%s' is an unexpected token. The expected token is '='.", fcxToken(c, s, n, r)));
+                    if (s[r] != '=') {   /* a switch: the name alone */
+                        if (strcmp(a->name, "xmlns") == 0 || strcmp(a->prefix, "xmlns") == 0) fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, a->nameStart, fcFmt(c, "'%s' needs a value: only a bool property can be written without one.", a->name));
                         continue;
                     }
+                    if (a->negated) fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart - 1, q, a->nameStart, fcFmt(c, "'!%s' is a switch and takes no value: write !%s, or %s=\"...\".", a->name, a->name, a->name));
+                    a->bare = false;
                     a->hasValue = true;
+                    a->value = "";
                     r++;
                     while (r < n && fmpSpace(s[r])) r++;
                     if (r >= n) { d->state = FMP_S_AFTEREQUALS; d->tag = e; fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, r, r, "Unexpected end of file has occurred."); q = n; break; }
@@ -75480,6 +75498,7 @@ static FcXNode* fmpConvElement(FmpConv* v, const FmpNode* x, FcXNode* parent) {
         y->prefix = a->prefix;
         y->local = a->local;
         y->value = a->value;
+        y->bare = a->bare;
         y->line = a->line;
         y->pos = a->col;
         fcListAdd(c, e->attrs, y);
@@ -75555,7 +75574,7 @@ static void fmpDumpNode(FcBuf* b, const FmpNode* x, int depth) {
                      x->selfClosing ? " selfclosing" : "", x->openTag ? " opentag" : "", x->closed ? " closed" : "", x->endTagStart >= 0 ? " endtag" : "");
             for (k = 0; k < x->attrs->count; k++) {
                 const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
-                fcBufFmt(b, " [%s%s%s %d..%d", a->name, a->hasValue ? (a->quoted ? "=\"" : "=") : "", a->hasValue ? a->value : "", a->nameStart, a->valueEnd);
+                fcBufFmt(b, " [%s%s%s%s %d..%d", a->negated ? "!" : "", a->name, a->hasValue ? (a->quoted ? "=\"" : "=") : "", a->hasValue ? a->value : "", a->nameStart, a->valueEnd);
                 fcBufStr(b, a->hasValue ? (a->quoted ? (a->closed ? "\"]" : "?]") : "]") : "]");
             }
             fcBufChar(b, '\n');
@@ -75587,9 +75606,9 @@ static void fmpCheckNode(const FmpDoc* d, const FmpNode* x, const FmpNode* paren
     inner = x->nameEnd;
     for (k = 0; k < x->attrs->count; k++) {
         const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
-        if (a->nameStart < inner || a->nameEnd < a->nameStart) FMP_BAD("attribute order");
+        if (fmpAttrStart(a) < inner || a->nameEnd < a->nameStart) FMP_BAD("attribute order");
         if (a->hasValue && a->valueStart >= 0 && (a->valueEnd < a->valueStart || a->valueEnd > x->startTagEnd)) FMP_BAD("attribute value span");
-        inner = a->valueEnd > a->nameEnd ? a->valueEnd : a->nameEnd;
+        inner = fmpAttrEnd(a);
         if (inner > x->startTagEnd) FMP_BAD("attribute past its tag");
     }
     {
@@ -78370,6 +78389,15 @@ static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* v
     }
 }
 
+/* A switch (`Docked`, `!Docked`: an attribute without a value) is for a bool property only. false: it is none, with a problem (`event`, `property`: what the name is, both NULL: something
+ * else of the element, like Name or Class). */
+static bool fmbSwitch(FmbCtx* b, const FcXAttr* a, const FmPropDef* property, const FmEventDef* event) {
+    if (!a->bare || (property && property->kind == PK_Bool)) return true;
+    fmbP(b, FMB_E_KIND, a->line, a->pos, fcFmt(b->c, "'%s' %s: write %s=\"...\" (only a bool property can be written without a value, as a switch).", a->name,
+                                              event ? "is an event and needs the name of a method" : property ? "is no bool property and needs a value" : "needs a value", a->name));
+    return false;
+}
+
 /* ---- resources ---- */
 static const char* fmbKeyOf(FmbCtx* b, const FcXNode* node, const char* what, bool required) {
     const char* key = fmXAttr(node, "Key");
@@ -78389,7 +78417,7 @@ static void fmbCheckAttributes(FmbCtx* b, const FcXNode* node, const char* const
         FcList* names;
         if (a->nsDecl) continue;
         for (k = 0; k < knownCount; k++) if (fmIEq(known[k], a->local)) found = true;
-        if (found) continue;
+        if (found) { if (a->bare) fmbSwitch(b, a, fmIEq(node->local, "CollectionView") ? fmProperty(b->schema->collectionView, a->local) : NULL, NULL); continue; }
         names = fcListNew(b->c);
         for (k = 0; k < knownCount; k++) fcListAdd(b->c, names, (void*)known[k]);
         fmbP(b, FMB_E_ATTRIBUTE, a->line, a->pos, fmbWithHint(b->c, fcFmt(b->c, "'%s' has no attribute '%s'.", node->local, a->local), fmbNearest(a->local, names)));
@@ -78465,7 +78493,11 @@ static FmTrigger* fmbReadTrigger(FmbCtx* b, const FcXNode* node, const FmElement
     children = fmXElements(b->c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIEq(child->local, "Condition")) { if (!fmbTriggerCondition(b, child, target, trigger)) ok = false; }
+        if (fmIEq(child->local, "Condition")) {
+            int k;
+            for (k = 0; k < child->attrs->count; k++) if (!((const FcXAttr*)child->attrs->items[k])->nsDecl) fmbSwitch(b, (const FcXAttr*)child->attrs->items[k], NULL, NULL);
+            if (!fmbTriggerCondition(b, child, target, trigger)) ok = false;
+        }
         else if (fmIEq(child->local, "Setter")) {
             FmSetter* setter = fmbReadSetter(b, child, target, template);
             if (setter) fcListAdd(b->c, trigger->setters, setter);
@@ -78644,7 +78676,7 @@ static void fmbReadView(FmbCtx* b, const FcXNode* node) {
         FmValue* value;
         if (a->nsDecl || fmIEq(a->local, "Key")) continue;
         property = fmProperty(def, a->local);
-        if (!property) continue;   /* reported by CheckAttributes */
+        if (!property || (a->bare && property->kind != PK_Bool)) continue;   /* reported by CheckAttributes */
         value = fmbReadValue(b, a->value, a->line, a->pos);
         if (value) {
             FmAttr* at = fmAttr(b->c, property->name, value, a->line);
@@ -78678,6 +78710,7 @@ static void fmbReadResources(FmbCtx* b, const FcXNode* resources) {
             fmbPN(b, FMB_E_RESOURCE, item, fcFmt(b->c, "Unknown resource '%s' (Converter, Style, ControlTemplate, DataTemplate, CollectionView).", item->local));
             continue;
         }
+        for (k = 0; k < item->attrs->count; k++) if (!((const FcXAttr*)item->attrs->items[k])->nsDecl) fmbSwitch(b, (const FcXAttr*)item->attrs->items[k], NULL, NULL);
         key = fmXAttr(item, "Key");
         type = fmXAttr(item, "Type");
         if (fmIsBlank(key) || fmIsBlank(type)) {
@@ -78871,9 +78904,11 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         if (node == b->rootNode && fmIEq(name, "name")) {
             fmbP(b, FMB_E_NAME, line, col, "The root is the object itself: it has no name (Name=\"...\" is for the elements inside it).");
         } else if (fmIEq(name, "name")) {
+            if (!fmbSwitch(b, attribute, NULL, NULL)) continue;
             if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_NAME, line, col, fcFmt(c, "'%s' is not a valid name.", attribute->value));
             else element->name = attribute->value;
         } else if ((eventDef = fmEvent(def, name)) != NULL) {
+            if (!fmbSwitch(b, attribute, NULL, eventDef)) continue;
             if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_HANDLER, line, col, fcFmt(c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
             else {
                 FmHandler* h = (FmHandler*)fcAlloc(c, sizeof *h);
@@ -78885,7 +78920,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
                 fcListAdd(c, element->handlers, h);
             }
         } else if ((property = fmProperty(def, name)) != NULL) {
-            FmValue* value = fmbReadValue(b, attribute->value, line, col);
+            FmValue* value = fmbSwitch(b, attribute, property, NULL) ? fmbReadValue(b, attribute->value, line, col) : NULL;
             if (value) {
                 FmAttr* at = fmAttr(c, property->name, value, line);
                 at->col = col;
@@ -79113,7 +79148,15 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         const char* name = attribute->local;
         int line = attribute->line, col = attribute->pos;
         const char* lower;
-        const FmPropDef* rootProperty;
+        const FmPropDef* rootProperty = NULL;
+        if (attribute->bare) {   /* (of the document itself only the properties of the root of a window can be a switch: Resizable, UIRoot.ShowTitleBar) */
+            static const char* const own[] = { "Class", "Base", "namespace", "Binding", "DataType", "Title", "Width", "Height", NULL };
+            bool mine = strcmp(attribute->prefix, "namespace") == 0;
+            int k;
+            for (k = 0; !mine && !attribute->prefix[0] && own[k] && k < (kind == FM_ELEMENT ? 5 : 8); k++) if (fmIEq(name, own[k])) mine = true;
+            if (!mine && kind == FM_WINDOW && !attribute->prefix[0]) rootProperty = fmRootProperty(name);
+            if ((mine || rootProperty) && !fmbSwitch(b, attribute, rootProperty, NULL)) continue;
+        }
         if (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 && strcmp(attribute->prefix, "namespace") == 0) {
             /* namespace:prefix="Name.Space": binds another namespace */
             const char* bound = fmTrim(c, attribute->value);
@@ -103726,6 +103769,16 @@ static bool ftEqual(const uint16_t* a, int an, const uint16_t* b, int bn) { retu
 static void ftFail(FcCtx* c, FtResult* r, const char* why, int line, const uint16_t* s, int n) {
     r->ok = r->changed = false; r->why = fcStr(c, why); r->line = line; r->text = s; r->n = n;
 }
+/* two texts of markup that differ in white space only: does the second still parse, with the same number of attributes (`Docked Visible` did not become one name) */
+static int ftAttributes(const FmpDoc* d) {
+    int i, sum = 0;
+    for (i = 0; i < d->elements->count; i++) sum += ((const FmpNode*)d->elements->items[i])->attrs->count;
+    return sum;
+}
+static bool ftSameMarkup(FcCtx* c, const uint16_t* s, int n, const uint16_t* at, int atN) {
+    const FmpDoc* after = fmpParse(c, at, atN);
+    return after->problems->count == 0 && ftAttributes(after) == ftAttributes(fmpParse(c, s, n));
+}
 /* The text `s` formatted, in the arena of `c`. A text with a syntax error, or one the check finds changed in more than its white space, comes back as it is
  * with `ok` false and the reason. */
 static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
@@ -103745,10 +103798,14 @@ static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
         return r;
     }
     if (markup) {
-        FcXmlError err;
-        memset(&err, 0, sizeof err);
+        FmpDoc* d;
         c->oneFile = true;
-        if (!fcXmlParse(c, s, n, &err)) { ftFail(c, &r, err.message ? err.message : "the markup has a syntax error", err.line, s, n); return r; }
+        d = fmpParse(c, s, n);
+        if (d->problems->count > 0) {
+            const FmpProblem* p = (const FmpProblem*)d->problems->items[0];
+            ftFail(c, &r, p->message, p->line, s, n);
+            return r;
+        }
         for (i = 0; i < FT_MAX_PASSES; i++) {
             FcU16 o = {0};
             bool good = ftMarkupPass(at, atN, &o, true);
@@ -103765,7 +103822,7 @@ static FtResult ftFormat(FcCtx* c, const uint16_t* s, int n, bool markup) {
             if (i >= n || k >= atN) break;
             if (s[i] != at[k]) break;
         }
-        if (i < n || k < atN || !fcXmlParse(c, at, atN, &err)) { ftFail(c, &r, "the formatter would have changed more than white space (please report it)", 0, s, n); return r; }
+        if (i < n || k < atN || !ftSameMarkup(c, s, n, at, atN)) { ftFail(c, &r, "the formatter would have changed more than white space (please report it)", 0, s, n); return r; }
     } else {
         FtText before, after;
         char* why = NULL;
@@ -113347,8 +113404,9 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
     }
 }
 
-typedef struct SmAttrInfo { const char* name; const char* detail; } SmAttrInfo;
-static void smAddAttr(FcCtx* t, FcList* l, const char* name, const char* detail) { SmAttrInfo* a = (SmAttrInfo*)fcAlloc(t, sizeof *a); a->name = name; a->detail = detail; fcListAdd(t, l, a); }
+typedef struct SmAttrInfo { const char* name; const char* detail; bool isBool; /* can be written as a switch */ } SmAttrInfo;
+static void smAddAttr(FcCtx* t, FcList* l, const char* name, const char* detail) { SmAttrInfo* a = (SmAttrInfo*)fcAlloc(t, sizeof *a); a->name = name; a->detail = detail; a->isBool = false; fcListAdd(t, l, a); }
+static void smAddProp(FcCtx* t, FcList* l, const char* name, const FmPropDef* p, const char* detail) { smAddAttr(t, l, name, detail); ((SmAttrInfo*)l->items[l->count - 1])->isBool = p->kind == PK_Bool; }
 
 /* AttributesFor */
 static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
@@ -113373,20 +113431,20 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
             int k;
             for (k = 0; shortNames[k]; k++) {
                 const FmPropDef* rp = fmRootProperty(shortNames[k]);
-                if (rp) smAddAttr(t, items, shortNames[k], fcFmt(t, "the window: %s", smDescribe(t, rp)));
+                if (rp) smAddProp(t, items, shortNames[k], rp, fcFmt(t, "the window: %s", smDescribe(t, rp)));
             }
         }
         if (fmIEq(tag, "Window") && fmdRootProperties())
             for (i = 0; i < fmdRootProperties()->count; i++) {
                 const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];
-                smAddAttr(t, items, rp->name, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
+                smAddProp(t, items, rp->name, rp, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
             }
         return items;
     }
     if (fmIEq(tag, "CollectionView")) {
         FmElementDef* cv = fmSchema(m->sc)->collectionView;
         smAddAttr(t, items, "Key", NULL);
-        for (i = 0; i < cv->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)cv->properties->items[i]; smAddAttr(t, items, p->name, smDescribe(t, p)); }
+        for (i = 0; i < cv->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)cv->properties->items[i]; smAddProp(t, items, p->name, p, smDescribe(t, p)); }
         return items;
     }
     {
@@ -113404,7 +113462,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     }
     if ((def = smFindDef(m, tag)) == NULL) return items;
     if (def->cls && def->cls[0]) smAddAttr(t, items, "Name", "a field of the generated class");
-    for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddAttr(t, items, p->name, smDescribe(t, p)); }
+    for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddProp(t, items, p->name, p, smDescribe(t, p)); }
     for (i = 0; i < def->events->count; i++) {
         const FmEventDef* e = (const FmEventDef*)def->events->items[i];
         FcBuf b = {0};
@@ -113417,7 +113475,8 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     return items;
 }
 
-static FcList* smAttributesOf(SmCtx* m, SmOpen* tag, FcList* stack) {
+/* the attributes the tag does not have yet, `Text=""`; a bool one also as a switch, `Docked`. `negated` (a `!` was typed): only the switches, `!Docked` */
+static FcList* smAttributesOf(SmCtx* m, SmOpen* tag, FcList* stack, bool negated) {
     FcCtx* t = m->t;
     FcList* infos = smAttributesFor(m, tag->tag, stack);
     FcList* items = fcListNew(t);
@@ -113425,7 +113484,12 @@ static FcList* smAttributesOf(SmCtx* m, SmOpen* tag, FcList* stack) {
     for (i = 0; i < infos->count; i++) {
         SmAttrInfo* a = (SmAttrInfo*)infos->items[i];
         if (smAttr(tag, a->name)) continue;
+        if (negated) {
+            if (a->isBool) fcListAdd(t, items, smItem(t, fcFmt(t, "!%s", a->name), MK_ATTRIBUTE, "a switch: false", 0, NULL));
+            continue;
+        }
         fcListAdd(t, items, smItem(t, fcFmt(t, "%s=\"\"", a->name), MK_ATTRIBUTE, a->detail, 1, a->name));
+        if (a->isBool) fcListAdd(t, items, smItem(t, a->name, MK_ATTRIBUTE, "a switch: true (!: false)", 0, NULL));
         if (strcmp(a->name, "namespace") == 0) fcListAdd(t, items, smItem(t, "namespace:", MK_NAMESPACE, "binds another namespace to a prefix: namespace:m=\"App.Models\"", 0, "namespace:prefix"));
     }
     return items;
@@ -113622,16 +113686,18 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
     return smResult(valueStart, smRank(t, items, typed));
 }
 
-typedef enum SmState { SS_TEXT, SS_TAGNAME, SS_CLOSETAGNAME, SS_INTAG, SS_ATTRNAME, SS_AFTERATTRNAME, SS_AFTEREQUALS, SS_VALUE } SmState;
+typedef enum SmState { SS_TEXT, SS_TAGNAME, SS_CLOSETAGNAME, SS_INTAG, SS_ATTRNAME, SS_AFTEREQUALS, SS_VALUE } SmState;
 
-/* a start tag of the tree as the completion sees it: its name and the attributes whose value is complete (raw text of the value; the last of a name wins) */
-static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x) {
+/* a start tag of the tree as the completion sees it: its name and the attributes whose value is complete (raw text of the value; the last of a name wins) and
+ * the switches (`typing`: not the one whose name ends at the end of the text, it is being typed) */
+static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x, bool typing) {
     SmOpen* o = smOpenNew(m->t);
     int k;
     o->tag = x->name;
     for (k = 0; k < x->attrs->count; k++) {
         const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
         if (a->quoted && a->closed) smSetAttr(m->t, o, a->name, smSub(m, a->valueStart + 1, a->valueEnd - 1));
+        else if (a->bare && !(typing && k == x->attrs->count - 1)) smSetAttr(m->t, o, a->name, a->value);
     }
     return o;
 }
@@ -113654,7 +113720,7 @@ static SmResult smSuggest(SmCtx* m, int offset) {
     for (i = 0; i < doc->open->count; i++) {
         const FmpNode* x = (const FmpNode*)doc->open->items[i];
         if (x == doc->tag) continue;   /* (the start tag that is being typed is not an ancestor) */
-        fcListAdd(t, stack, smOpenOf(m, x));
+        fcListAdd(t, stack, smOpenOf(m, x, false));
     }
     switch (doc->state) {
         case FMP_S_TAGNAME:
@@ -113665,11 +113731,11 @@ static SmResult smSuggest(SmCtx* m, int offset) {
             if (wordStart == offset && offset < m->n && m->s[offset] == '/') { state = SS_CLOSETAGNAME; wordStart = offset + 1; }
             break;
         case FMP_S_CLOSETAG: state = SS_CLOSETAGNAME; wordStart = doc->wordStart; break;
-        case FMP_S_INTAG: state = SS_INTAG; tag = smOpenOf(m, doc->tag); break;
-        case FMP_S_ATTRNAME: state = SS_ATTRNAME; wordStart = doc->wordStart; tag = smOpenOf(m, doc->tag); break;
-        case FMP_S_AFTERNAME: state = SS_AFTERATTRNAME; break;
+        case FMP_S_INTAG: state = SS_INTAG; tag = smOpenOf(m, doc->tag, false); break;
+        case FMP_S_ATTRNAME: state = SS_ATTRNAME; wordStart = doc->wordStart; tag = smOpenOf(m, doc->tag, wordStart < offset && !(wordStart + 1 == offset && m->s[wordStart] == '!')); break;
+        case FMP_S_AFTERNAME: state = SS_INTAG; tag = smOpenOf(m, doc->tag, false); break;   /* (a name and a blank: a switch - the next attribute, or its `=`) */
         case FMP_S_AFTEREQUALS: state = SS_AFTEREQUALS; break;
-        case FMP_S_VALUE: state = SS_VALUE; valueStart = doc->valueStart; attribute = doc->attribute; tag = smOpenOf(m, doc->tag); break;
+        case FMP_S_VALUE: state = SS_VALUE; valueStart = doc->valueStart; attribute = doc->attribute; tag = smOpenOf(m, doc->tag, false); break;
         case FMP_S_SKIPPED: return smResult(0, fcListNew(t));   /* (inside a comment, a processing instruction, a declaration) */
         case FMP_S_TEXT: break;
     }
@@ -113684,8 +113750,8 @@ static SmResult smSuggest(SmCtx* m, int offset) {
             fcListAdd(t, items, smItem(t, fcFmt(t, "%s>", parent->tag), MK_ELEMENT, fcFmt(t, "closes <%s>", parent->tag), 0, NULL));
             return smResult(wordStart, items);
         }
-        case SS_INTAG: return smResult(offset, smAttributesOf(m, tag, stack));
-        case SS_ATTRNAME: return smResult(wordStart, smRank(t, smAttributesOf(m, tag, stack), smSub(m, wordStart, offset)));
+        case SS_INTAG: return smResult(offset, smAttributesOf(m, tag, stack, false));
+        case SS_ATTRNAME: return smResult(wordStart, smRank(t, smAttributesOf(m, tag, stack, m->s[wordStart] == '!'), smSub(m, wordStart, offset)));
         case SS_VALUE: return smValues(m, tag, attribute, stack, info, valueStart, offset);
         default: return smResult(0, fcListNew(t));
     }
@@ -113728,7 +113794,7 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 
 /* MarkupText (the former src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
  * editor that changes attributes in place without rewriting the file. Offsets in UTF-16 units. */
-typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; } SmTAttr;
+typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; bool bare; } SmTAttr;
 typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;
 
 static bool smTStarts(const uint16_t* s, int n, int at, const char* w) { int i; for (i = 0; w[i]; i++) if (at + i >= n || s[at + i] != (uint16_t)w[i]) return false; return true; }
@@ -113753,7 +113819,8 @@ static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
 static int smTLine(const uint16_t* s, int at) { int line = 1, i; for (i = 0; i < at; i++) if (s[i] == '\n') line++; return line; }
 
 /* MarkupText.Elements: the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
- * is there when its value is in quotes (its text is what is between them, without entities) */
+ * is there when its value is in quotes (its text is what is between them, without entities) or when it is a switch (`bare`: nameStart is where it starts - its
+ * `!` or its name -, the value "true" or "false", valueStart and valueEnd the end of the name) */
 static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
     FmpDoc* doc = fmpParse(t, s, n);
     FcList* result = fcListNew(t);
@@ -113773,13 +113840,14 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
         for (k = 0; k < x->attrs->count; k++) {
             const FmpAttr* at = (const FmpAttr*)x->attrs->items[k];
             SmTAttr* a;
-            if (!at->quoted) continue;
+            if (!at->quoted && !at->bare) continue;
             a = (SmTAttr*)fcAlloc(t, sizeof *a);
             a->name = at->name;
-            a->value = smTUnescape(t, s, at->valueStart + 1, at->closed ? at->valueEnd - 1 : at->valueEnd);
-            a->nameStart = at->nameStart;
-            a->valueStart = at->valueStart;
-            a->valueEnd = at->valueEnd;
+            a->bare = at->bare;
+            a->value = at->bare ? at->value : smTUnescape(t, s, at->valueStart + 1, at->closed ? at->valueEnd - 1 : at->valueEnd);
+            a->nameStart = at->bare ? fmpAttrStart(at) : at->nameStart;
+            a->valueStart = at->bare ? at->nameEnd : at->valueStart;
+            a->valueEnd = at->bare ? at->nameEnd : at->valueEnd;
             fcListAdd(t, e->attrs, a);
         }
         fcListAdd(t, result, e);
@@ -113789,7 +113857,8 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
- * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
+ * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd","switch"?}]}],
+ *   ("switch": true: written without a value, `Docked` or `!Docked`: "value" is "true" or "false", nameStart..valueEnd is all of it with its `!`)
  *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints],
  *  "previewSandbox": the policy the script is to run with (`fire --sandbox`, FIRE_SANDBOX: "design" and the categories the classes of the elements ask for with [DesignAllow]) | null}
  * `real` (with preview): the classes of the project run in the script - the files of the project that only declare are included, the script sets UI.Design.Active; a class that
@@ -113891,7 +113960,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             svJsonEsc(b, a->name);
             fcBufStr(b, ",\"value\":");
             svJsonEsc(b, a->value);
-            fcBufFmt(b, ",\"nameStart\":%d,\"valueStart\":%d,\"valueEnd\":%d}", a->nameStart, a->valueStart, a->valueEnd);
+            fcBufFmt(b, ",\"nameStart\":%d,\"valueStart\":%d,\"valueEnd\":%d%s}", a->nameStart, a->valueStart, a->valueEnd, a->bare ? ",\"switch\":true" : "");
         }
         fcBufStr(b, "]}");
     }

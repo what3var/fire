@@ -187,7 +187,7 @@ without `.fxml` files is not affected.
 ## Elements and properties
 
 Every element has the properties it shares with all others - `Left Top Width Height Visible Enabled HasFocus` (`HasFocus="true"`: the element has the keyboard focus when the window opens - the start focus; if several elements say so, the later one in the markup wins and only one has it; at run time `HasFocus` says whether it is focused and setting it moves the focus, [Focus and activation](windows.md#focus-and-activation)), `Margin` (`4`, `4,2` = horizontal, vertical, or `1,2,3,4` = left, top, right, bottom), `HorizontalAlign` and
-`VerticalAlign` (`Fill Start Center End`; the earlier `Stretch Left Right Top Bottom` still work, see [containers](containers.md#alignment)), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `ToolTip` (the text that appears when the pointer rests on the element), `Style`, `Template` (keys of
+`VerticalAlign` (`Fill Start Center End`; the earlier `Stretch Left Right Top Bottom` still work, see [containers](containers.md#alignment)), `Docked` (both `Fill`: [the element fills its container](containers.md#filling-a-panel-or-canvas)), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `ToolTip` (the text that appears when the pointer rests on the element), `Style`, `Template` (keys of
 resources, see below), `Anchor` (the edges of a `Canvas`/`Panel` the element keeps its distance to: `Top, Left` (default), several of `Top Bottom Left Right`
 separated by commas or `|`, or `None` - a flag enum takes several members this way) and `ZIndex` (the drawing order in any panel), see
 [Absolute layout and anchors](containers.md#absolute-layout-and-anchors) - plus `Name`, and its own properties. The attached properties of the containers are written as in XAML: `Grid.Row`, `Grid.Column`, `Grid.RowSpan`, `Grid.ColumnSpan`, `DockPanel.Dock` (`Left Top Right Bottom`).
@@ -250,8 +250,23 @@ an override gives back false to keep the page (or refuse the value). The element
 
 Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the drag & drop events, the items of a `PropertyGrid` (it shows `SelectedObject`;
 `Add...` in code) - see the
-[roadmap](../ROADMAP.md#14-ui-markup-fehlende-eigenschaften). The window's top element does not stretch to the window: give it the window's
-`Width` and `Height` ([filling the window](containers.md#filling-the-window)).
+[roadmap](../ROADMAP.md#14-ui-markup-fehlende-eigenschaften). The window's top element does not stretch to the window by itself: write `Docked`
+([filling the window](containers.md#filling-the-window)).
+
+### Switches
+
+A `bool` property needs no value: its name alone is `true`, with a `!` in front `false`.
+
+```xml
+<Panel Docked>
+  <CheckBox Text="Backup" IsChecked !Enabled/>
+</Panel>
+```
+
+is the same as `<Panel Docked="true">` and `<CheckBox Text="Backup" IsChecked="true" Enabled="false"/>`. This works for every `bool` property: of the
+elements, of the root (`<Window Resizable>`), of [your own classes](#members-of-your-own-classes-property-elements-converters-text). Everything else needs its value: `<Button Text/>`, `<Button OnClick/>` and
+`<Button Name/>` are the error [E8052](../tools/errors.md). `!Enabled="true"` is an error (`E8005`), and so are `Docked Docked` and `Docked !Docked`: an attribute is there once (`E8006`).
+The switches exist only in the start tag of an element in `.fxml`; the `Value` of a `Setter` is written out.
 
 `<Button>OK</Button>` is `<Button Text="OK"/>`, `<Item>Alice</Item>` is `<Item Text="Alice"/>`. A `Stack`/`StackPanel`/`DockPanel`/`Grid`/`WrapPanel` lays out its children itself (their `Left`/`Top` are ignored), in a `Panel` or
 `Canvas` they are positioned. A handler of an event with parameters gets them after `sender`: `OnMouseDown="Down"` calls `Down(sender, x, y, button)` - the generated method is
