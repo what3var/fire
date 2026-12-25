@@ -1,5 +1,5 @@
 // The parts of ui.docking that need no window: `forge test packages/ui.docking/ui.docking.fireproj`. Dragging, drawing and the overflow menu are tested with a fake
-// window in the suite (the former src/fire.Testing/DockingTests.cs).
+// window in the suite (tests/cases).
 #import "testing"
 
 class PanelTests {

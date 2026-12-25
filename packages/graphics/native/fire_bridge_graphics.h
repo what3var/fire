@@ -3,9 +3,9 @@
  * `__GRPH...` functions do (the generator calls `__GRPHName` as fire_gfx_Name). The drawing itself is in fire_gfx*.h (it needs no operating system).
  * A window that shows a framebuffer is the `windows` bridge.
  *
- * C99, part of the generated program (after the runtime) when the program imports "graphics"; in the virtual machine these natives are C#. Image files are read through the file
- * system of the platform (fire_fs_* of the io package - "uses": [ "io" ] -, restricted by FIRE_IO_POLICY like the IO bridge). Differences to the VM: an unknown or destroyed resource id ends
- * the program with an error (the VM throws a .NET exception); the renderer uses the 8x14 font. The message of the last failed function is g_gfxError (per thread). */
+ * C99, part of the generated program (after the runtime) when the program imports "graphics"; the virtual machine runs it in a shared library built from it. Image files are read through the file
+ * system of the platform (fire_fs_* of the io package - "uses": [ "io" ] -, restricted by FIRE_IO_POLICY like the IO bridge). An unknown or destroyed resource id ends
+ * the program with an error (in the library of the VM: an exception of the call); the renderer uses the 8x14 font. The message of the last failed function is g_gfxError (per thread). */
 #ifndef FIRE_BRIDGE_GRAPHICS_H
 #define FIRE_BRIDGE_GRAPHICS_H
 

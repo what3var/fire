@@ -1,12 +1,12 @@
-/* fire VM in C: the natives (phase B step 4).
+/* fire VM in C: the natives.
  *
- * The natives every program has (native/tables/natives.def - NativeRegistry.CreateDefault) run on the functions of the runtime the generator calls for them
- * (CppGenerator, OpCode.CallNative): print, the methods of the base types by number (__StringCall -> stringCall, __CharCall -> charCall, __MathCall ->
+ * The natives every program has (native/tables/natives.def) run on the functions of the runtime the generator calls for them
+ * (forge/gen/): print, the methods of the base types by number (__StringCall -> stringCall, __CharCall -> charCall, __MathCall ->
  * mathCall, __BitsCall -> bitsCall, __EnvCall -> envCall, __SbCall -> sbCall, __ResourceCall -> resourceCall), __array_copy, __type_arg, __JsonCall
- * (fire_json.h on the VM's tables, vm_json.c), __LibCall (vm_lib.c). The threads, tasks and channels (step 3) are not here yet.
+ * (fire_json.h on the VM's tables, vm_json.c), __LibCall (vm_lib.c). The natives of threads, tasks and channels: vmThreadNative (vm_threads.c).
  *
  * They are a table by name (g_vmCoreNatives), bound to the indices of natives.def when a program starts.
- * Behind them come the natives of the imports, by index in the order the compiler registered them (ImportedPreludes.Insert): graphics and windows
+ * Behind them come the natives of the imports, by index in the order the compiler registered them: graphics and windows
  * (native/tables/bridges.def: the library of both, libfire_gfx), reflection (vm_reflect.c), then the natives of the packages the program file names
  * (`packageNatives`, each with its library). Each is bound by name when the program is loaded (vmNativesBind): to a function of the VM - the table
  * g_vmHostNatives: what a package leaves to its host (`"host": true`: Sleep, __time_unit_ticks, the waits of the devices) and reflection - or to its library (vm_pkg.c). */
@@ -208,7 +208,7 @@ static void vmNatAdd(uint32_t* n, const char* name, const char* file, const char
         if (strcmp(h->name, name) == 0) { e->kind = VN_HOST; e->argc = h->argc; e->fn = h->fn; return; }
 }
 
-/* The natives of the program's imports, by index (the order of ImportedPreludes.Insert). */
+/* The natives of the program's imports, by index (in the order of the program's imports). */
 static void vmNativesBind(Vm* vm) {
     VmProgram* p = vm->prog;
     uint32_t n = 0, cap = p->npackageNatives + 1, i;
@@ -285,8 +285,8 @@ static bool vmOpSilenceValue(Value v);
 typedef Value (*VmCoreFn)(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list);
 typedef struct VmCoreNative { const char* name; int8_t minArgs, maxArgs; VmCoreFn fn; } VmCoreNative;
 #define VM_A(k) (argc > (k) ? a[k] : Undef())
-/* FIRE_PRINT_RECORDS=1: one `print` is one line of stdout - a line break in its text is written as \x1F (spark's live view: LiveSession gets each print
- * as one message, also one of several lines, as from the C# VM in its process). */
+/* FIRE_PRINT_RECORDS=1: one `print` is one line of stdout - a line break in its text is written as \x1F (spark's live view gets each print
+ * as one message, also one of several lines). */
 static int g_vmPrintRecords = -1;
 static Value vmPrintRecord(Value v, OwnList* list) {
     Piece p;
@@ -328,10 +328,10 @@ static const VmCoreNative g_vmCoreNatives[] = {
     {"print", 1, 1, vmcPrint}, {"__StringCall", 2, 4, vmcString}, {"__CharCall", 2, 2, vmcChar}, {"__ResourceCall", 2, 2, vmcResource},
     {"__MathCall", 2, 3, vmcMath}, {"__JsonCall", 2, 3, vmcJson}, {"__EnvCall", 1, 3, vmcEnv}, {"__LibCall", 2, 5, vmcLib}, {"__BitsCall", 2, 4, vmcBits},
     {"__array_copy", 3, 5, vmcArrayCopy}, {"__type_arg", 1, 1, vmcTypeArg}, {"__SbCall", 2, 3, vmcSb},
-    /* (the natives of the threads, tasks, channels and completions: phase B step 3) */
+    /* (those of the threads, tasks, channels and completions: vmThreadNative, vm_threads.c) */
     {NULL, 0, 0, NULL}
 };
-static const VmCoreNative* g_vmCore[VM_NNATIVES];   /* by the index of natives.def (NULL: not in the VM yet) */
+static const VmCoreNative* g_vmCore[VM_NNATIVES];   /* by the index of natives.def (NULL: not in this table) */
 static void vmCoreBind(void) {
     uint32_t i;
     const VmCoreNative* c;

@@ -1,4 +1,4 @@
-// forge with a frontend in fire (docs/ROADMAP_C_PORT.md, Phase D step 8): the command line goes unchanged to the compiler of the package forge, which runs in
+// forge with a frontend in fire: the command line goes unchanged to the compiler of the package forge, which runs in
 // this program (libforge, linked in) - what it writes is this program's output, its exit code this program's. forge builds it for any target it builds for:
 //
 //   forge build tools/forge.fire --engine native -t <target> -o forge     (Windows: -t windows -o forge.exe; tcc, MinGW, ... with --toolchain)

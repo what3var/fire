@@ -19,7 +19,7 @@ namespace SparkApp {
         construct() { }
     }
 
-    // The assistant as a native program (docs/ai/assistant.md, the C# spark's AssistantNative): spark builds Assistant/assistant.fire once with `forge build
+    // The assistant as a native program (docs/ai/assistant.md): spark builds Assistant/assistant.fire once with `forge build
     // --engine native` into assistant-native/ beside its settings and starts that binary from then on instead of `forge run` - the program and its
     // packages (ui, the C engine of ai, mcp, ...) as machine code, not in the virtual machine. It is built again only when what it is made of changed
     // (the key in assistant.key: the script, the sources of the packages it imports - directly or through other packages -, forge and the compiler);
@@ -266,7 +266,7 @@ namespace SparkApp {
         }
     }
 
-    // The assistant of spark (docs/ai/assistant.md; the C# spark's MainWindow.Assistant): a fire program (Assistant/assistant.fire, the package
+    // The assistant of spark (docs/ai/assistant.md): a fire program (Assistant/assistant.fire, the package
     // `assistant`) that spark starts when it is switched on (Tools > Assistant, Options > AI Tools, the first start) - natively once it is built
     // (AssistantNative), else with `forge run` in the virtual machine - and that talks to spark over the MCP server, which runs while it is on.
     //

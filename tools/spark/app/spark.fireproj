@@ -12,12 +12,12 @@
     { "project": "../ext/blocks/spark.blocks.fireproj" },
     { "project": "../ext/mesh/spark.mesh.fireproj" },
     { "project": "../ext/hex/spark.hex.fireproj" }, { "project": "../ext/image/spark.image.fireproj" } ],
-  // the icons 101 and 102 of the C# spark's spark.exe that no file type has (fire.ico, fireapp.ico): Windows only - the icons of the file types are their
+  // the icons 101 and 102 of spark.exe, which no file type has (fire.ico, fireapp.ico): Windows only - the icons of the file types are their
   // `icon`s below (forge writes them as the icon groups `iconId`)
   "buildActions": { "Assets/filetypes/fileicons.rc": "win32Resource" },
   "desktopEntry": { "categories": [ "Development", "IDE" ] },
   // fire's file types: the one list of them (docs/tools/projects.md "File types"). Linux: forge writes spark.desktop, the icons (the .png) and spark-mime.xml
-  // next to spark; Windows: forge writes the icons (the .ico) into spark.exe as the icon groups `iconId` (spark.exe,-<iconId>: the IDs of the C# spark, kept);
+  // next to spark; Windows: forge writes the icons (the .ico) into spark.exe as the icon groups `iconId` (spark.exe,-<iconId>, IDs that stay: a registered type points to them);
   // both: forge puts the list into spark (Setup.FileType.Declared()), and FileTypes.fire registers the types the user chooses - `id` is the key of the choice
   // and of its text (i18n spark:filetypes.<id>), `group` the caption it is shown under (spark:filetypes.group.<group>), `progId` the ProgID on Windows.
   "fileTypes": [

@@ -11,5 +11,5 @@ try {
 } catch (ErrB e) {
     print(e.Message)
 }
-//# note: what the test program said to expect (for a reader, it was not checked): 1 / inner
+//# note: what to expect, for a reader (not checked): 1 / inner
 //# name: Bytecode-Test: finally läuft auch bei propagierender Exception (kein Match im inneren try)

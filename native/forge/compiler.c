@@ -1,13 +1,13 @@
-/* native/forge/compiler.c - port of src/fire.Compiler/Compiler.cs (commit 6bc618e7), part 1: the compiler object, the declared types, Compile,
+/* native/forge/compiler.c - the bytecode compiler, part 1: the compiler object, the declared types, fcCompile,
  * the classes, the prologues of functions, the methods and constructors, the statements. Part 2 (compiler2.c): the expressions, the calls and the
- * anchor rule; compilertrees.c: Compiler.Trees.cs. Method by method in the order of the C# file.
+ * anchor rule; compilertrees.c: expression trees.
  *
- * A Compiler of C# is a FcComp: one per function body (C# makes a new one for every method, constructor, lambda, default value), they share the
- * FcCompShared of the program (the references of the resolver, the natives, the errors, the RefParamTable, the enums, what the type checker left -
- * the [ThreadStatic] fields of C#). A NotSupportedException/InvalidOperationException is FC_ERR_NOTSUPPORTED on the context (no line: CompileExpr
- * gives it the line of the expression), a CompilerException FC_ERR_COMPILE (message and line); CompileStmt and the members of a class collect them. */
+ * A FcComp exists per function body (every method, constructor, lambda and default value has its own); they share the
+ * FcCompShared of the program (the references of the resolver, the natives, the errors, the RefParamTable, the enums, what the type checker left).
+ * An error without a line is FC_ERR_NOTSUPPORTED on the context (CompileExpr
+ * gives it the line of the expression), one with message and line FC_ERR_COMPILE; CompileStmt and the members of a class collect them. */
 
-/* (one translation unit with the resolver and the type checker: the names of the C# methods they share get a prefix here) */
+/* (one translation unit with the resolver and the type checker: the names they share get a prefix here) */
 #define ResolveTypeRef cpResolveTypeRef
 #define TypeText cpTypeText
 #define AccessText cpAccessText
@@ -48,7 +48,7 @@ typedef struct FcCompShared {
     int memberSource;
     FcDict* rawTreeLambdas;
     FcDict* rawTreeValues;
-    FcDict* bitsOf;            /* TypeChecker.BitsOf: Expr* -> int + 1 */
+    FcDict* bitsOf;            /* the width the type checker found: Expr* -> int + 1 */
     bool noOverloadHints;
     bool anchorAtRunTime;
 } FcCompShared;
@@ -114,7 +114,7 @@ static void fcCompCollect(FcComp* cm, int line, int source) {
 }
 static bool fcCompCatchable(FcCtx* c) { return c->err.kind == FC_ERR_COMPILE || c->err.kind == FC_ERR_NOTSUPPORTED; }
 
-/* ---- emitting (the C# code calls _chunk.EmitOp etc.) ---- */
+/* ---- emitting (into the chunk of the function) ---- */
 static void E_op(FcComp* cm, FcOp op) { fcChunkOp(CC_, CH_, op); }
 static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
 /* the flags of ConvertWidth: 16 (checked, TYPING 4.2.1) needs the feature level CheckedWidths - an older VM would cut where it must throw */
@@ -864,13 +864,13 @@ static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
 
 typedef struct FcStaticInit { FcRtClass* cls; const char* field; FcProto* init; } FcStaticInit;
 
-/* Compiler.Compile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing - Linker.GlobalJobsDefault), -1: none */
+/* fcCompile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing), -1: none */
 static const char* InterfaceRelationText(FcComp* cm, FcInterfaceDecl* id, const char* variance);
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault);
 static FcCompiled* fcCompileWith(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsDefault) {
     return fcCompileJobs(c, program, rr, natives, classMeta, -1, globalJobsDefault);
 }
-/* (globalJobsForced: the command line, then the project - `settings.globalJobs`, Linker.ForcedGlobalJobs; -1: the source decides) */
+/* (globalJobsForced: the command line, then the project - `settings.globalJobs`; -1: the source decides) */
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault) {
     FcCompShared* sh = (FcCompShared*)fcAlloc(c, sizeof *sh);
     FcComp* compiler;
@@ -1977,8 +1977,8 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it can be of
- * any type: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
+/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it is of the
+ * same type, TC002, or `any`: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
  * holds then what the parameter declares, as an array is typed in place. */
 static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     FcCtx* c = inner->sh->c;

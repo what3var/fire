@@ -1,7 +1,7 @@
 #import "ui"
 
 namespace SparkApp {
-    // The symbols of spark: the Material Design Icons as the C# spark has them (Assets/spark-icons.ttf, made by Assets/icons/make-icons.py; licence:
+    // The symbols of spark: Material Design Icons (Assets/spark-icons.ttf, made by Assets/icons/make-icons.py; licence:
     // Assets/icons/LICENSE-MaterialDesignIcons.txt) - glyphs of a font, drawn as large as the symbol in the colour of the text (UI.Geometry.Glyph), so the
     // same symbols serve the dark and the light look. Without the font (it could not be read) the line drawings below stand in. The markup names them with
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").

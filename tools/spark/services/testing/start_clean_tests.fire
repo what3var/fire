@@ -1,7 +1,7 @@
 // The start project of a solution, which project Start runs from the active file, the order of Build Solution and what Clean removes - never a
-// source (docs/tools/spark.md, "The start project" and "Build, Build Solution and Clean"; docs/tools/projects.md). Ported from the C# test program
-// (fire.Testing/StartProjectTests.cs, commit 82101ed8): every check keeps its German title as the message. The C# spark read the solution itself
-// (Workspace); here forge plans it (`forge plan`: the start project and the build order are forge's), Spark.Services.StartTarget says what Start
+// source (docs/tools/spark.md, "The start project" and "Build, Build Solution and Clean"; docs/tools/projects.md). Every check
+// has a German title as its message.
+// forge plans the solution (`forge plan`: the start project and the build order are forge's), Spark.Services.StartTarget says what Start
 // runs and Spark.Services.ProjectClean cleans. Writing "startup" and removing a project are the Explorer's: app/testing/start_project_tests.fire.
 #import "testing"
 #import "filesystem"

@@ -1,11 +1,11 @@
-/* native/forge/model/command.c - where forge uses the model converter (Phase D 4, commit 6c1b0f0e): a resource "x.gltf" / "x.glb" / "x.fblocks" /
- * "x.fmesh" becomes fire's model file when it is added to the program (ResourceTable.Add of src/fire.Compiler/Preprocessor.cs - the program carries
- * what scene3d reads), and `forge model <file> [-o <file.f3d>] [--fps n]` (src/fire.Compiler/Program.cs). The converted bytes hang on the context
+/* native/forge/model/command.c - where forge uses the model converter: a resource "x.gltf" / "x.glb" / "x.fblocks" /
+ * "x.fmesh" becomes fire's model file when it is added to the program (fcResourceAdded - the program carries
+ * what scene3d reads), and `forge model <file> [-o <file.f3d>] [--fps n]`. The converted bytes hang on the context
  * (`modelResources`) until the linker takes the resources (fcResourceRead). */
 
 typedef struct MdResource { const char* path; const uint8_t* data; size_t n; struct MdResource* next; } MdResource;
 
-/* ResourceTable.Add for a new resource: a model is converted now - an exception the table catches is the PreprocessorException of the line */
+/* A new resource: a model is converted now - an error of its content (mdCaught) is the error of the line */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     const char *type, *message;
     size_t n = 0;
@@ -15,7 +15,7 @@ void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
     if (!data) {
         if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
-        /* (one it does not catch: what FrontendDump prints for an exception that is no compile error, `internal: <type>: <message>`) */
+        /* (any other error is no compile error: `internal: <type>: <message>`) */
         fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: %s: %s", strrchr(type, '.') ? strrchr(type, '.') + 1 : type, message));
     }
     r = (MdResource*)fcAlloc(c, sizeof *r);

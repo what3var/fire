@@ -1,7 +1,7 @@
 /* native/forge/project/plan.c - `forge plan --json <project|solution> [--relative]` (docs/spec/PLAN_JSON.md, docs/ROADMAP_IDE.md I5/E11): the model of a project
  * or solution as forge computes it - the projects, their references, files, build actions, settings, libraries with their import names, the build order,
  * the natives, the generators and the start project - so that a client (spark) needs no project model of its own. It is the same computation as `build`
- * (workspace.c: pjWorkspaceOpen, pjPlanCreate) and as `projectplan` (cli.c, the measure of the model as text); only the sources are not generated (a plan
+ * (workspace.c: pjWorkspaceOpen, pjPlanCreate) and as `projectplan` (cli.c, the model as text); only the sources are not generated (a plan
  * reads which files there are, it does not run generators: pjPlanNoGenerate). Paths are absolute, with `--relative` relative to the folder of the file. */
 
 typedef struct PnOut { FcCtx* c; PkW w; const char* root; } PnOut;

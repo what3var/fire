@@ -1,6 +1,6 @@
-/* native/forge/programfile.c - port of src/fire/Bytecode/ProgramFile.cs (commit 6bc618e7), the writer: a linked program as the bytes of the
+/* native/forge/programfile.c - the writer of program files: a linked program as the bytes of the
  * format `.fbc` (docs/spec/BYTECODE.md, section 48) - the names, the units and the enums as tables in front of the program, functions and chunks
- * written where they stand first and named by their number afterwards. With SHA-256 (the hashes of the sources, LinkedProgram.SourceHashes). */
+ * written where they stand first and named by their number afterwards. With SHA-256 (the hashes of the sources). */
 
 /* ---- SHA-256 (FIPS 180-4) ---- */
 typedef struct FcSha256 { uint32_t h[8]; uint8_t block[64]; size_t blockLen; uint64_t total; } FcSha256;
@@ -367,8 +367,8 @@ static void pfTestHooks(int* flags, int* level) {
     if (*level > 0xFFFF) *level = 0xFFFF;
 }
 
-/* ProgramFile.Write: the bytes of the program into `result` */
-/* The interfaces of the library modules of a linked program (ModuleInterface.Modules + Text, ordered by name): name, interface, name, ...; NULL: it does not
+/* A program as a file (programread.c and the VM read it; docs/spec/BYTECODE.md) */
+/* The interfaces of the library modules of a linked program (ordered by name): name, interface, name, ...; NULL: it does not
  * carry the modules of its sources (gen/plugins.c). */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked);
 

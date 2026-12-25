@@ -16,7 +16,7 @@
  * One implementation for everything: the native build puts it into the program and the virtual machine runs it in a shared library (native/abi/fire_pkg_abi.h).
  * Right handed, Y up; a camera without rotation looks along -Z; angles in radians, lengths in meters (the fire side converts the units).
  *
- * (A port of the C++ renderer: every computation is done in the same order with the same float functions, so the pixels are the same as before.) */
+ * (The order of the computations and the float functions they use decide the pixels: the expected pictures of the tests hold only while both stay.) */
 #ifndef FIRE_S3D_ENGINE_H
 #define FIRE_S3D_ENGINE_H
 

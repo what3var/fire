@@ -1,6 +1,6 @@
-/* native/forge/units.c - the part of src/fire/Values/Unit.cs (commit a3e43117) that the parser needs: Unit.Parse (dimensions, scale, offset,
- * conversion functions; the names only as far as a literal shows them), CaretExponents, NiceFactor, the units of the program (CustomUnit,
- * UseCustomUnits, IsCustomUnitWord, BuiltInMeaning). Texts are fc8. */
+/* native/forge/units.c - the units of literals and types: parsing one (dimensions, scale, offset,
+ * conversion functions; the names only as far as a literal shows them), exponents with a caret, the units of the program (`unit` declarations:
+ * fcUseCustomUnits) and what the built-in ones mean. Texts are fc8. */
 
 #define FC_MAX_DIMS 16
 typedef struct FcUnit {
@@ -91,7 +91,7 @@ static double fcNiceFactor(double factor) {
     return fabs(nice - factor) <= 8 * 2.220446049250313e-16 * fabs(factor) ? nice : factor;
 }
 
-/* .NET's ToString("G10") of a double */
+/* a double with 10 significant digits */
 static const char* fcG10(FcCtx* c, double v) {
     char t[64];
     char* p;

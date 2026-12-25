@@ -1,5 +1,5 @@
-/* native/forge/ast.c - the syntax tree as text: what src/fire.Compiler/FrontendDump.cs prints for the C# tree (the fields of each record in the order
- * of its primary constructor, then the ones it sets later; a node: its type; a list: [count] and its items as "-"). */
+/* native/forge/ast.c - the syntax tree as text, for `forge ast`: the fields of each node in the order of its struct (first those every node of the
+ * kind has, then the ones that are set later; a node: its type; a list: [count] and its items as "-"). */
 
 static const char* const fcExprKindNames[] = {
 #define FC_EKN(n) #n,

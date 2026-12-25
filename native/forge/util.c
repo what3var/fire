@@ -1,5 +1,4 @@
-/* native/forge/util.c: the context, texts, lists, exceptions (forge.h). No C# counterpart of its own: what .NET gives the C# code
- * (string, List, StringBuilder, char.IsLetter, File.ReadAllText, exceptions). */
+/* native/forge/util.c - the context, texts, lists, exceptions, the classes of characters, reading files (forge.h). */
 #include "unicode.inc"
 
 void fcBufPut(FcBuf* b, const char* s, size_t n) {

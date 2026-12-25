@@ -1535,7 +1535,7 @@ namespace UI {
         }
     }
 
-    // Like StackPanel, but like the elements used to be: with background and the old defaults (spacing and padding 4).
+    // A StackPanel with a background and defaults of its own (spacing and padding 4).
     [Markup]
     [MarkupCreate 0, 0, 100, 100]
     class Stack : StackPanel {

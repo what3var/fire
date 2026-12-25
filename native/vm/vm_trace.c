@@ -3,10 +3,10 @@
  * The runtime (fire_rt.h) holds a trace on the exception object and formats it; the VM gives it the pairs (function, line) at the first throw of an object
  * (fire_vmTraceThrow, the hook of throwValueR behind FIRE_VM): its frames from the top down, a catch block as the function that owns its `try` (the frames
  * of the throw site above that function are skipped), the line of each frame at the instruction it runs (the top) or the call it made (the others) from
- * the line tables of its chunk. The names of the functions follow TraceNames (src/fire/Bytecode/TraceNames.cs) - the same as the VM in C#: `<main>`,
+ * the line tables of its chunk. The names of the functions are those of a native build (forge/gen/trace.c): `<main>`,
  * `Class.Method`, `Class.construct`, `Class.destruct`, `Class.<init>`, `<lambda>`, and `<fire>` for the base of a fire thread. */
 
-/* A class as a trace shows it: without the arity of a generic class (`List`1`) or type arguments (TraceNames.ClassDisplay). */
+/* A class as a trace shows it: without the arity of a generic class (`List`1`) or type arguments. */
 static const char* vmTraceClass(VmProgram* p, const char* name) {
     size_t cut = strcspn(name, "`<");
     return cut > 0 && name[cut] ? vmIntern(p, name, cut) : name;
@@ -114,7 +114,7 @@ static int32_t vmTraceBelow(const Vm* vm, int32_t i) {
     return i - 1;
 }
 /* The callbacks of natives (vm_pkg.c vmPkgRunLambda: a lambda that a native of a package calls back while the program waits for it): the frame of the lambda
- * on this VM and the native, whose frame stands below the lambda's in a trace - `at __GRPHWinTick (native)` (as the C# VM's CallbackBoundary and the native
+ * on this VM and the native, whose frame stands below the lambda's in a trace - `at __GRPHWinTick (native)` (as the native
  * build's fire_cbLam). */
 #define VM_TRACE_NATS 16
 typedef struct VmTraceNat { const Vm* vm; int32_t frame; const FireFnInfo* fn; } VmTraceNat;
@@ -159,7 +159,7 @@ static FireTrace* vmTraceCapture(Vm* vm) {
         at = vmTraceNatAt(vm, i);
         if (slot) {
             vmTraceLocationEntry(vm->prog, f->chunk, f->ip > f->chunk->code ? (uint32_t)(f->ip - f->chunk->code) - 1 : 0, &src, &line);
-            fn = vmTraceFn(f->chunk, src, k == total - 1 && !cut && vm->isStrand);   /* (the base of a thread: the body of `fire { }` - TraceNames.Fire) */
+            fn = vmTraceFn(f->chunk, src, k == total - 1 && !cut && vm->isStrand);   /* (the base of a thread: the body of `fire { }`) */
             slot->fn = fn;
             slot->line = fn && fn->file && vm->prog->stackTrace == FIRE_TRACE_LINES ? line : 0;
         }

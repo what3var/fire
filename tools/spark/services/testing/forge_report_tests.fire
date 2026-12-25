@@ -2,8 +2,8 @@
 // event, escaping, unknown types and fields), and spark's side of it (BuildClient) against a fake forge - a shell script: the events and the
 // outcome, the arguments it gets (`--report json`, the overlays), a forge that crashes, one that is not there, and Cancel (the line "cancel" on its
 // input, SIGTERM, after the grace the whole process tree killed). And the real forge: its report line by line, an error in an overlay with its
-// code and line, a library checked, the text for people. Ported from the C# test program (fire.Testing/ForgeReportTests.cs, commit 82101ed8):
-// every check keeps its German title as the message. The writer of the report is forge's (native/forge/tools/report.c): the lines here are
+// code and line, a library checked, the text for people. (In these tests
+// every check has a German title as its message.) The writer of the report is forge's (native/forge/tools/report.c): the lines here are
 // written as forge writes them, and the real forge is read.
 #import "testing"
 #import "filesystem"

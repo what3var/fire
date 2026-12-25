@@ -297,7 +297,7 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(inMenu, "no row for the Toolbox in View")
         Testing.Assert.IsTrue(w.ShowExtensionPanel("circuit.toolbox"))
         Testing.Assert.IsFalse(tool.IsHidden)
-        // another document: the Toolbox places nowhere and goes ("when": "editor == circuit", as the C# spark), IPanel.Hidden; back: in this
+        // another document: the Toolbox places nowhere and goes ("when": "editor == circuit"), IPanel.Hidden; back: in this
         // editor again, shown, IPanel.Shown
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(box.Seen, "IPanel.Shown was not called")

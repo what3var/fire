@@ -1,16 +1,16 @@
-// The device drivers of the installed packages in spark's device service (docs/devices/README.md "Drivers in packages and the device manager of spark"; a port of
-// the former src/fire.Tooling/PackageDriverAgent.cs): a package lists its driver classes under `drivers` (the import of its package.json); spark cannot import a package
+// The device drivers of the installed packages in spark's device service (docs/devices/README.md "Drivers in packages and the device manager of spark"):
+// a package lists its driver classes under `drivers` (the import of its package.json); spark cannot import a package
 // it was not built with, so a fire program of its own - the *driver agent* - imports the packages, makes every driver with `new Class()`, adds it to its
-// DeviceManager and answers spark in lines on its standard input and output (the protocol of the C# agent, unchanged):
+// DeviceManager and answers spark in lines on its standard input and output (the protocol):
 //   command  `seq\tverb\targs` - list, drivers, refresh(fast 1|0), connect(id), disconnect(id), test(id), write(id, hex | #int), quit
 //   answer   `R\tseq\tok|err\tpayload`; a device as `id|driver|name|connected|availability|description|lines` (devices separated by `^`)
 //   traffic  `T\tid\t0\thex` what a connected device received (`#n`: the levels of a GPIO port, sent when they change)
 //   problem  `E\tClass\tmessage` a driver that could not be made (the others go on)
 // The agent runs in `fire` (the VM in C; `extern string __HostCommand()` reads its standard input without waiting), built by forge as a project: the
 // installed packages come by `#import`, a library project (`PackageDriver.Project`: the tests' simulated driver) as a reference of the project. A build
-// that fails is tried again driver by driver: a driver that does not compile is reported and left out (as in the C# agent). The agent reads only the
+// that fails is tried again driver by driver: a driver that does not compile is reported and left out. The agent reads only the
 // devices spark connected (no polling of hardware that is not connected). AgentDriver and AgentDevice are its drivers and devices in spark's
-// DeviceService. The C# agent loaded a package as a VM plugin first - gone since M3 (it imported the packages): the agent imports them.
+// DeviceService.
 #import "devices"
 #import "json"
 #import "io"

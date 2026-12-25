@@ -1,5 +1,5 @@
 #import "filesystem"
-// (Library.Load of a file named .fireplugin: the VM reads it as a fire plugin - the C# VM and the VM in C say the same when it is none)
+// (Library.Load of a file named .fireplugin: the VM reads it as a fire plugin and says so when it is none)
 var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-plugfile-" + DateTime.UtcNow.Ticks)
 IO.Directory.CreateDirectory(dir)
 class Probe {

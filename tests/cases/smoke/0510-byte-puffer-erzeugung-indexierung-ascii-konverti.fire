@@ -16,5 +16,5 @@ var c = 'A'
 var b = c.ToByte()
 print("c.ToByte() = " + b)
 print("b.ToChar() = " + b.ToChar())
-//# note: what the test program said to expect (for a reader, it was not checked): 4 / 65 / ABCD / 5 / Hello / 65 / A
+//# note: what to expect, for a reader (not checked): 4 / 65 / ABCD / 5 / Hello / 65 / A
 //# name: Byte-Puffer: Erzeugung, Indexierung, ASCII-Konvertierung

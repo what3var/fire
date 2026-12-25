@@ -1,9 +1,7 @@
-/* native/forge/gen/misc.c - the smaller parts of the generator (commit 808e9788): from CppGenerator.cs the constants (UnitId, Constant, DoubleLiteral,
- * CString); from CppGenerator.Modules.cs FunctionPrototypes; from CppGenerator.Debug.cs Nested; from CppGenerator.Json.cs ProgramEnum;
- * from CppGenerator.Split.cs the marks; the parts of CppGenerator.PointerCalls.cs, CppGenerator.Json.cs, CppGenerator.Debug.cs and ProgramSplit.cs
- * that are not ported yet refuse (FG_UNPORTED). The reflection is gen/reflection.c. */
+/* native/forge/gen/misc.c - the smaller parts of the generator: the constants (UnitId, Constant, DoubleLiteral,
+ * CString), FunctionPrototypes, Nested, ProgramEnum, the marks of a split program, and the calls through pointers of Open Watcom (PC targets). */
 
-/* ---- Constants (CppGenerator.cs) ---- */
+/* ---- Constants ---- */
 static int UnitId(FgGen* g, const FcU* unit) {
     int i;
     if (!unit || fcUIsUnitless(unit)) return 0;
@@ -45,8 +43,8 @@ static int UnitId(FgGen* g, const FcU* unit) {
     return g->units->count - 1;
 }
 
-/* double.ToString("R", InvariantCulture) of .NET (Core 3.0 on): the shortest text that reads back as the number; `E+XX` when the digits before the
- * point are more than those of the number and more than 15 (a float: 9), `E-XX` below 0.0001 (Number.Formatting: FormatGeneral) */
+/* the text of a double in the C of the program: the shortest text that reads back as the number; `E+XX` when the digits before the
+ * point are more than those of the number and more than 15 (a float: 9), `E-XX` below 0.0001 */
 static const char* fgRoundTrip(FgGen* g, double d, bool single) {
     char buf[64], digits[40];
     int p, exp, nd = 0, i;
@@ -134,7 +132,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
     }
 }
 
-/* ---- CppGenerator.Modules.cs: FunctionPrototypes ---- */
+/* ---- the prototypes of the functions of a module ---- */
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
     for (i = 0; i < g->funcs->count; i++) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
@@ -166,7 +164,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     }
 }
 
-/* ---- CppGenerator.Debug.cs ---- */
+/* ---- debug builds: a statement run nested ---- */
 static const char* Nested(FgGen* g, const char* statement) {
     if (!DebugBuild) return statement;
     {
@@ -176,7 +174,7 @@ static const char* Nested(FgGen* g, const char* statement) {
     }
 }
 
-/* ---- CppGenerator.Json.cs ---- */
+/* ---- the enums of the program ---- */
 /* ProgramEnum: the enum of this name in the program; false: none */
 static bool ProgramEnumKnown(FgGen* g, const char* name, const FcEnumType** type) {
     FcList* enums = g->program->program->enums;
@@ -332,7 +330,7 @@ static const char* LibraryThunks(FgGen* g) {
     return fcBufDone(g->c, &sb);
 }
 
-/* ---- CppGenerator.PointerCalls.cs (only the PC targets of Open Watcom): the Values of a fire function by address; the regular expressions written out ---- */
+/* ---- calls through pointers (only the PC targets of Open Watcom): the Values of a fire function by address ---- */
 static bool PointerCallsOnOf(FgGen* g) { return g->target->pointerCalls && !DebugBuild && !Wrapped && !Modular && !g->openWorld; }
 typedef struct FgPDecl { const char* decl; const char* name; bool isValue; } FgPDecl;
 typedef struct FgPFunc { FcList* names; bool* byAddress; int count; } FgPFunc;
@@ -639,7 +637,7 @@ static const char* PointerCallsPass(FgGen* g, const char* text) {
     return fgJoin(g->c, lines, "\n");
 }
 
-/* ---- CppGenerator.Split.cs ---- */
+/* ---- the marks of a split program (gen/split.c reads them) ---- */
 #define SplitMarkPrefix "//@@fire-split "
 static const char* ProgramSplitMarker(FgGen* g, const char* what) { return fcFmt(g->c, SplitMarkPrefix "%s@@", what); }
 static const char* WithoutSplitMarks(FgGen* g, const char* text) {

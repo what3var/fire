@@ -1,4 +1,4 @@
-/* native/forge/gen/cabi.c - src/fire.Native/CppGenerator.CAbi.cs (commit 808e9788): Ebene 2, Stufe 2b - a method whose parameters or return value are
+/* native/forge/gen/cabi.c - numbers across a call as C numbers (docs/spec/NATIVE_BACKEND.md, level 2 stage 2b): a method whose parameters or return value are
  * declared `defined int` / `defined float` / `defined word` (`defined bool` for the return value) gets a body with those C types (`fN_c`). */
 
 static bool fgCAbiActive(const FgCAbi* a) { int i; if (a->retType != 0) return true; for (i = 0; i < a->paramCount; i++) if (a->paramType[i] != 0) return true; return false; }

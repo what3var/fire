@@ -3,9 +3,9 @@
  * A program is what the .fbc file holds (docs/spec/BYTECODE.md, section 48), read into an arena (vm_load.c). The interpreter (vm_run.c) runs it on the
  * runtime of the native backend (native/runtime/fire_rt.h): its values are the runtime's `Value`s, its objects the runtime's `Obj`s with class descriptors that
  * the loader registers at run time, its scopes own through the runtime's `OwnList`s, its exceptions go through the runtime's handler stack (`Handler`,
- * `throwValue`, `resumeThrow`). What only the VM needs lives here, in side tables of the VM - nothing is added to the runtime's structures (L1).
+ * `throwValue`, `resumeThrow`). What only the VM needs lives here, in side tables of the VM - nothing is added to the runtime's structures.
  *
- * The names follow the C# VM (src/fire.Runtime/VM.cs, gone since M1) and the program model (src/fire/Bytecode: RuntimeClass, FunctionProto, Chunk), L3. */
+ * The names follow the program model of the compiler (forge/bytecode.c: runtime classes, protos, chunks). */
 #ifndef FIRE_VM_H
 #define FIRE_VM_H
 
@@ -128,7 +128,7 @@ typedef struct VmFieldInfo {
 typedef struct VmMethod { const char* name; VmProto** ov; uint32_t nov; } VmMethod;
 typedef struct VmCtor { int32_t arity; VmProto* p; } VmCtor;
 
-/* Candidates (RuntimeClass.Candidates): the methods a call of `name` with `argc` arguments may reach, the first the one without overloading by type. */
+/* Candidates: the methods a call of `name` with `argc` arguments may reach, the first the one without overloading by type. */
 typedef struct VmCands { const char* name; int32_t argc; VmProto** protos; VmClass** declaring; uint32_t n; bool runtimeChoice; struct VmCands* next; } VmCands;
 
 enum { VC_ACTOR = 1, VC_RECORD = 2, VC_REFLHELPER = 4, VC_KEEP = 8, VC_NOTSER = 16, VC_NOCOPY = 32 };
@@ -230,13 +230,13 @@ struct VmProgram {
     const char** traceFiles;
     uint32_t ntraceFiles;
     fire_atomic32 nthreads;
-    /* fire plugins (vm_plugin.c): the interfaces of the library modules (ModuleInterface.Text, flag 8 of the file) a plugin is checked against */
+    /* fire plugins (vm_plugin.c): the interfaces of the library modules (flag 8 of the file) a plugin is checked against */
     bool hasModules;
     const char** moduleNames;
     const char** moduleAbis;
     uint32_t nmodules;
     /* the declared variance of its interfaces (flag 32 of the file, TYPING 3.2): the name and one character per type parameter ('=' none, '+' `out T`,
-     * '-' `in T`) - read, not yet used by the relation (phase 2) */
+     * '-' `in T`) - for the relation of type arguments at run time (vm_run.c) */
     const char** varianceNames;
     const char** varianceTexts;
     uint32_t nvariances;
@@ -250,7 +250,7 @@ typedef struct VmScope {
     struct VmScope* parent;
     Value* slots;
     uint32_t n, hi, cap;    /* n: the slots declared so far (DeclareLocal takes the next); hi: the slots in use (one written before its declaration) */
-    uint8_t pinned;         /* `&x` took the address of one of its slots: they outlive the scope (VM.cs ScopeSlotPointerTarget keeps the scope) */
+    uint8_t pinned;         /* `&x` took the address of one of its slots: they outlive the scope */
     OwnList own;
     OwnList temp;
     struct VmScope* nextFree;
@@ -299,10 +299,10 @@ struct VmHandlerRec {
     uint32_t ncarry;        /* the values the catch block pushed after its end (the completion of a finally: EnterFinallyNormal, PushJump) */
     Value carry[4];
     struct VmScope* deferred;   /* the catch block's own scope, left: it dies when the owner leaves the try's scope - after the scopes of the throw site
-                                 * (SPEC 2.3, CppGenerator DeferCatchRelease) */
+                                 * (SPEC 2.3; the generator: DeferCatchRelease) */
     VmHandlerRec* nextDead; /* given up (its catch block ended with another exception): freed at the next landing */
-    const VmChunk* exitChunk;   /* its catch block left (by a return, a jump, its end): where - the place of what dies with the throw site after it, as in
-                                 * the C# VM, whose frames of the throw site are gone while the catch block runs (vm_dangle.c) */
+    const VmChunk* exitChunk;   /* its catch block left (by a return, a jump, its end): where - the place of what dies with the throw site after it, as if
+                                 * the frames of the throw site were gone while the catch block runs (vm_dangle.c) */
     const uint8_t* exitIp;
 };
 
@@ -331,7 +331,7 @@ typedef struct Vm {
     int32_t nframes;
     VmScope* global;
     VmScope* freeScopes;
-    Handler bottom;         /* catches what nothing else catches: the script ends (L6: no exit) */
+    Handler bottom;         /* catches what nothing else catches: the script ends (no exit) */
     HandlerInfo bottomInfo;
     int32_t bottomTypes[1];
     int failed;             /* 1: an unhandled exception, 2: a run-time error of the runtime (fatal) */
@@ -375,10 +375,10 @@ typedef struct Vm {
     /* the interned type arguments (VmTArg) */
     struct VmTArg* targs;
     int argc; char** argv;
-    /* threads (phase B step 3, vm_threads.c): every strand that runs code of the program - the main program, a fire thread, a lambda that the runtime
+    /* threads (vm_threads.c): every strand that runs code of the program - the main program, a fire thread, a lambda that the runtime
      * runs on a thread of its own (a task of `await [...]`) - has a Vm of its own (its stack, frames, scopes, finally records); what belongs to the
      * program (the classes, the interned type arguments) is the main program's (`top`). A fire thread's global scope holds its own slots: the slots
-     * below `sharedCount` are the main program's globals (VM.cs _sharedCount). */
+     * below `sharedCount` are the main program's globals. */
     struct Vm* top;
     struct VmPinned { Value* slots; uint32_t hi; struct VmPinned* next; } * pinned;   /* the slots of left scopes a pointer may still reach (to the end) */
     uint32_t sharedCount;
@@ -386,7 +386,7 @@ typedef struct Vm {
     uint8_t awaitNext;      /* AwaitReply: the next method call on an actor gets a way back (`await a.M()`) */
     struct VmDbg* dbg;      /* the debugger's state of this strand (vm_debug.c), NULL: none */
     char* threadTrailer;    /* a fire thread: the line that ends the traces of its exceptions (`in thread 'Fire #1', started at main.fire:40`), NULL: none */
-    struct VmDgSeen* dgSeen;   /* Debug: the places of references to dead objects this strand reported (vm_dangle.c; each once per strand, like a VM of C#) */
+    struct VmDgSeen* dgSeen;   /* Debug: the places of references to dead objects this strand reported (vm_dangle.c; each once per strand) */
 } Vm;
 
 /* A type argument of the VM: the runtime's TArg (its `display` is the text, `holds`/`adapt` stay NULL - the VM checks with its own fitsTArg, VM_SPIKE

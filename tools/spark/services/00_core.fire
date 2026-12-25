@@ -338,7 +338,7 @@ namespace Spark.Services {
         public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is generic IEnumerable }
     }
 
-    /// <summary>Where spark finds forge and the VM (as the C# spark: fire.Tooling.Forge.Locate): FIRE_FORGE, next to the running program, then PATH;
+    /// <summary>Where spark finds forge and the VM: FIRE_FORGE, next to the running program, then PATH;
     /// the VM `fire` next to forge (FIRE_VM before it).</summary>
     class Tools {
         static string Exe(string name) {

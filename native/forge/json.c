@@ -1,9 +1,8 @@
-/* native/forge/json.c - what the markup generators use of System.Text.Json: JsonDocument.Parse with AllowTrailingCommas and comments skipped (the
- * reader's errors as JsonReaderException's message, with its LineNumber and BytePositionInLine), the start of every token (Utf8JsonReader.
- * TokenStartIndex: DataModelGenerator.LineIndex), TryGetProperty (the last property of a name wins, as JsonDocument), TryGetInt32, TryGetDouble,
- * and JsonSerializer.Serialize of an element (compact, JavaScriptEncoder.UnsafeRelaxedJsonEscaping) and of a string (the default encoder).
- * the former src/fire.UI.Markup/BiscuitGenerator.cs and DataModelGenerator.cs (commit 7a594769) read their files with it. Not a port of .NET's reader
- * (not C# of this repository) but its behaviour. The JSON is read as UTF-8 (JsonDocument.Parse(string) transcodes); strings are fc8. */
+/* native/forge/json.c - JSON for the markup generators, the data models, the project files and the packages: reading with trailing commas allowed and comments skipped (an
+ * error as its text with the line and the byte in it, both from 0), the start of every token (from which the data model generator knows the line of an
+ * element), fjProp (the last property of a name wins), numbers as int and as double,
+ * and writing an element (compact, only what JSON demands is escaped) and a string (everything outside ASCII and what HTML gives a meaning is escaped too).
+ * The rules and the error texts are those of System.Text.Json: files and messages must not change with the reader. The JSON is read as UTF-8; strings are fc8. */
 
 typedef enum FjKind { FJK_OBJECT, FJK_ARRAY, FJK_STRING, FJK_NUMBER, FJK_TRUE, FJK_FALSE, FJK_NULL } FjKind;
 
@@ -328,7 +327,7 @@ static FjValue* fjParse(FcCtx* c, const char* text, FjError* error, FcList* toke
     return root;
 }
 
-/* JsonDocument.Parse(bytes) without options (src/fire.Compiler/ModelConverter.cs reads glTF so): the root, or NULL and the JsonReaderException in `error` */
+/* strict JSON (glTF is read so): the root, or NULL and the error in `error` */
 static FjValue* fjParseStrict(FcCtx* c, const unsigned char* bytes, size_t n, FjError* error) {
     FjReader* r = (FjReader*)fcAlloc(c, sizeof *r);
     FjValue* volatile root;
@@ -354,7 +353,7 @@ static FjValue* fjProp(const FjValue* o, const char* name) {
     for (i = o->names->count - 1; i >= 0; i--) if (strcmp((const char*)o->names->items[i], name) == 0) return (FjValue*)o->items->items[i];
     return NULL;
 }
-/* JsonElement.TryGetInt32 (a number without fraction or exponent in the range of int; .NET also takes 1.0 and 1e2? no: only what Utf8Parser reads as an int) */
+/* an int: a number without fraction or exponent in the range of int */
 static bool fjTryGetInt32(const FjValue* v, int* out) {
     const char* p;
     int64_t x = 0;
@@ -375,7 +374,7 @@ static FC_LATER bool fjTryGetDouble(const FjValue* v, double* out) {
     return isfinite(*out);
 }
 
-/* the JSON escaping of a text: `relaxed` (UnsafeRelaxedJsonEscaping) keeps '"'-free HTML characters and non-ASCII; the default encoder escapes
+/* the JSON escaping of a text: `relaxed` keeps '"'-free HTML characters and non-ASCII; the default encoder escapes
  * those as \uXXXX (and '"' as ") */
 static void fjEscape(FcBuf* b, const char* s, bool relaxed) {
     const unsigned char* p = (const unsigned char*)s;

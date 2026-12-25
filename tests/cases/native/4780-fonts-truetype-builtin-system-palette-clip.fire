@@ -62,5 +62,5 @@ try {
     print("error " + e.Message)
 }
 try { Fonts.FromBytes(new byte[3]) } catch (GraphicsException e) { print("error " + e.Message) }
-//# note: the fonts are tests/cases/native/resources/ - FireSans.ttf the font of the system (conformance sets FIRE_FONT_DIRS to resources/fonts, as the test program did)
+//# note: the fonts are tests/cases/native/resources/ - FireSans.ttf the font of the system (conformance sets FIRE_FONT_DIRS to resources/fonts)
 //# name: Schriften: TrueType-Text, eingebaute Schriften, Systemschrift, Palette, Clip - nativ == VM

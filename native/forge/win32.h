@@ -1,4 +1,4 @@
-/* native/forge/win32.h - forge-c with Windows as its host (Phase D 2/3, docs/spec/FORGE_C.md "Windows als Host"): what the builder, the projects and the rest
+/* native/forge/win32.h - forge-c with Windows as its host (docs/spec/FORGE_C.md "Windows als Host"): what the builder, the projects and the rest
  * of the command line take from POSIX, in terms of Win32 and the C runtime - the folders (opendir), the files (stat, mkdir, realpath, flock), the threads
  * (pthread_create, a mutex), the time, the environment, and the programs a build runs (fwRun: CreateProcess with the output of the program read through pipes).
  * MinGW (x86_64-w64-mingw32-gcc) and MSVC: no header of POSIX is needed (MinGW's unistd.h, dirent.h and winpthreads are not used), nothing GNU-only.
@@ -136,7 +136,7 @@ static const char* fwSelfPath(char* buf, size_t n) {
 /* ---- the machine, the time, the environment ---- */
 #define _SC_NPROCESSORS_ONLN 84
 static long sysconf(int name) { SYSTEM_INFO si; (void)name; GetSystemInfo(&si); return (long)si.dwNumberOfProcessors; }
-/* the time as .NET ticks (100 ns since 0001-01-01, UTC) */
+/* the time in ticks (100 ns since 0001-01-01, UTC) */
 static long long fwNowTicks(void) {
     FILETIME ft;
     ULARGE_INTEGER u;
@@ -238,7 +238,7 @@ static unsigned __stdcall fwPipeReader(void* p) {
 }
 /* (the environment of a program is this process's: what a run sets is set around CreateProcess, under this lock) */
 static SRWLOCK fwEnvLock = SRWLOCK_INIT;
-/* Runs `exe` with the command line `arguments` (as .NET passes ProcessStartInfo.Arguments: behind the quoted program) in workDir (NULL: here); env: NAME=VALUE pairs
+/* Runs `exe` with the command line `arguments` (it goes behind the quoted program) in workDir (NULL: here); env: NAME=VALUE pairs
  * set for it (NULL-terminated, NULL: none). out/err NULL: the program has this process's streams. The exit code, -1 when it could not be started. */
 static int fwRunTimed(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err, long long* cpuMs);
 static int fwRun(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err) { return fwRunTimed(exe, arguments, workDir, env, out, err, NULL); }

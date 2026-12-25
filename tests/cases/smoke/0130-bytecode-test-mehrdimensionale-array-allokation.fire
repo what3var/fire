@@ -11,5 +11,5 @@ matrix[0][1] = 2
 matrix[1][0] = 3
 matrix[1][1] = 4
 print(matrix[1][1])
-//# note: what the test program said to expect (for a reader, it was not checked): 2 / 3 / 42 / undefined / 4
+//# note: what to expect, for a reader (not checked): 2 / 3 / 42 / undefined / 4
 //# name: Bytecode-Test: mehrdimensionale Array-Allokation (new + Deklarator-Sugar)

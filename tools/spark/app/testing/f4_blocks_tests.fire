@@ -1,4 +1,4 @@
-// F4 (ROADMAP_IDE "Designer"): spark.blocks - the block editor (.fblocks): the model read and written as the C# editor writes it (the sample of the
+// F4 (ROADMAP_IDE "Designer"): spark.blocks - the block editor (.fblocks): the model read and written (the sample of the
 // repository byte for byte), drawn in 3D and by layers, edited with the tools and the mouse (with undo), the parts and the keys of an animation in the
 // Properties panel, the questions in spark's dialogs, the preview of the model file forge makes of it (drawn by scene3d in spark's process) and the
 // export with forge model - the same model file as forge makes of the original file. Headless, against the real forge.

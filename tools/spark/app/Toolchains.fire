@@ -7,7 +7,7 @@
 #import "setup"
 
 namespace SparkApp {
-    // A C compiler of this machine as the compilers page shows it (after the C# spark's CompilerRow): its kind - what toolchain.json keeps (tcc, gcc,
+    // A C compiler of this machine as the compilers page shows it: its kind - what toolchain.json keeps (tcc, gcc,
     // clang, msvc; watcom only for the 16-bit targets) -, its name, where it is, its version and the machine it builds for; or, when it is not there,
     // the portable toolchain forge can download for it (forge toolchain-setup: tcc and w64devkit on Windows, Open Watcom on Windows and Linux x64)
     // and otherwise how to get it.
@@ -320,8 +320,8 @@ namespace SparkApp {
         }
     }
 
-    // The choice of the compilers for Build (Build, Run, Debug, the tests) and Publish, after the C# spark's CompilerChoiceModel and forge's
-    // MachineToolchains: "auto" or a kind for each; the recommended one (TinyCC for Build - fast, barely optimised -; GCC for Publish - optimised -, on
+    // The choice of the compilers for Build (Build, Run, Debug, the tests) and Publish, after forge's
+    // choice for the machine (native/forge/build/toolchain.c): "auto" or a kind for each; the recommended one (TinyCC for Build - fast, barely optimised -; GCC for Publish - optimised -, on
     // Windows MSVC when there is no GCC to get) and what a column comes to: the chosen one when it is there (or downloaded first), else the first of
     // forge's order that is.
     class ToolchainChoice {
@@ -398,7 +398,7 @@ namespace SparkApp {
         }
     }
 
-    // The compilers of this machine (Tools > Toolchains, and the compilers page of the assistant of the first start) after the C# spark's CompilerGrid:
+    // The compilers of this machine (Tools > Toolchains, and the compilers page of the assistant of the first start):
     // a table with a row per toolchain - its symbol and state (there: version, machine, path; to download; missing: how to get it), its name, the
     // badges of the recommended ones, what it is like - and two columns of choices, Build and Publish ("Automatic" on top), a Test for those that are
     // there (forge toolchaintest; the result in the row) and in the dialog a Download for those forge can bring now. Below: "Download the chosen ones

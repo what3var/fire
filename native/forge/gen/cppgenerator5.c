@@ -1,9 +1,8 @@
-/* native/forge/gen/cppgenerator5.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 5: StepCore - the start (aliases, borrowed slots, the scalar
+/* native/forge/gen/cppgenerator5.c - the generator, part 5: StepCore - the start (aliases, borrowed slots, the scalar
  * shadows, the fields that are C numbers, the safe point of a loop) and the instructions of the stack, the variables, the static fields, the
- * natives of the runtime, `return` and the end of the program. The switch goes on in the next part (cppgenerator6.c); an instruction that is not
- * ported yet refuses (FG_UNPORTED). */
+ * natives of the runtime, `return` and the end of the program. The switch goes on in the next part (cppgenerator6.c). */
 
-/* an emitter that prefixes its lines (the `x => E("  " + x)` of the C#) */
+/* an emitter that prefixes its lines */
 static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
 static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
 static FgStep fgStepEnd(const FgEdges* edges) { FgStep r; memset(&r, 0, sizeof r); if (edges) { r.extra = edges->items; r.extraCount = edges->count; } return r; }
@@ -57,12 +56,12 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
     if (st->scalar != 0 && !ScalarAware(ins->op) && !TypedNativeCall(g, ins) && !IntKeyHash(g, f, st, ins)
         && !(ins->op == OP_CallStaticMethod && (CAbiStaticCallee(g, f, ins) || streq0(Str(ins->a[0]), "Math")))
         && !(ins->op == OP_GetStaticField && ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1])))
-        /* (the C# has `&& !(ins.Op == OpCode.CallMethod && CAbiMethodCallee(...) != null)` here inside the comment of the line before: it does not count) */
+        /* (a CallMethod of a method with C types is no exception here: its scalar operands become Values) */
         && !(ins->op == OP_GetField && CAbiGetterCallee(g, f, st, ins))
         && !GuardTopProven(st, ins)
         && !(ins->op == OP_Return && f->cabi && f->cabi->retType != 0) && !cfield.ok) MaterializeAll(g, f, st, &e, -1, -1);
     cfield = CFieldAccess(g, f, st, ins);
-    /* (a field that is a C number: CppGenerator.CFields.cs) */
+    /* (a field that is a C number) */
     if (cfield.ok) {
         const char* fieldName = Str(ins->a[0]);
         int ct = cfield.type;
@@ -722,7 +721,7 @@ static FgStep StepCoreNative(FgSC* x) {
             args = fgJoin(g->c, argl, ", ");
             {
                 const char* t = T(first);
-                OwnerList();   /* (the C# asks `args.EndsWith("&" + OwnerList())`: the list of the temporaries is used) */
+                OwnerList();   /* (only for its effect: the list of the temporaries is used) */
                 E("%s%s = %s(%s);%s", TraceNat(g, native), t, SharedNative(g, fcFmt(g->c, "fire_win_%s", name), argc, needsList, "windows"), args, TraceNatEnd(g));
             }
             CheckNative();

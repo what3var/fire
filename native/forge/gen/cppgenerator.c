@@ -1,7 +1,6 @@
-/* native/forge/gen/cppgenerator.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 1: the registries, the specialisations of generic
+/* native/forge/gen/cppgenerator.c - the generator bytecode -> C, part 1: the registries (strings, units, enums), the specialisations of generic
  * methods, classes, fields and their layout, the static types, the guards of declarations, the type arguments, `inline c`, access, the natives of
- * the packages, the units of a demand (the C# file's lines 146-1970, in its order). The roles of the modules (Modular, LibraryRole, Px) as in C#:
- * gen/modules.c. */
+ * the packages, the units of a demand. The roles of the modules (Modular, LibraryRole, Px): gen/modules.c. */
 
 #define FG_SPEC(text) fgParseSpec(g->c, g->specCache, g->condCache, (text))
 #define FG_NAMES(rc) fgFlattenedFieldNames(g->c, g->rtNames, (rc))
@@ -17,7 +16,7 @@ enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x2
 enum { FunctionScope = -1, GlobalScope = -2 };
 #define TempBase (1 << 24)
 
-/* the role of the generator (CppGenerator.Modules.cs): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
+/* the role of the generator (gen/modules.c): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
  * generator makes a library module; Px - the prefix of the names a library module keeps to itself (`core_`) */
 #define Modular (g->role != 0)
 #define LibraryRole (g->role == 1)
@@ -27,7 +26,7 @@ enum { FunctionScope = -1, GlobalScope = -2 };
 static bool fgDebugBuild(FgGen* g) { return g->program->mode == 0; }
 #define DebugBuild fgDebugBuild(g)
 #define Wrapped DebugBuild
-/* (stack traces: CppGenerator.Trace.cs, gen/trace.c) */
+/* (stack traces: gen/trace.c) */
 #define TraceOn (g->program->stackTrace != STM_Off)
 #define TraceLines (g->program->stackTrace == STM_Lines)
 static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
@@ -108,7 +107,7 @@ static bool ArrTextOfParam(const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
 static const char* fgVarianceText(FgGen* g, const char* name);
 static const char* LineFileLiteral(FgGen* g, int sourceIndex);
-/* CppGenerator.Modules.cs: the C of a unit id and of an enum number in code (a library: through the tables of the program) */
+/* the C of a unit id and of an enum number in code (a library: through the tables of the program) */
 static const char* UnitC(FgGen* g, int unit) { return LibraryRole && unit != 0 ? fcFmt(g->c, "fire_units_%s[%d]", g->self->id, unit) : fcFmt(g->c, "%d", unit); }
 static const char* EnumC(FgGen* g, int index) { return LibraryRole && index != 0 ? fcFmt(g->c, "fire_enums_%s[%d]", g->self->id, index) : fcFmt(g->c, "%d", index); }
 /* the entry of an array of a class in g_arrClasses in code (a library: from the program's table fire_arrc_M); in a static table (TArg, JsonFieldInfo) the
@@ -139,7 +138,7 @@ static const char* Mangle(FgGen* g, const char* name) {
     }
     return fcBufDone(g->c, &b);
 }
-/* CppGenerator.ModuleDispatch.cs: the names of the helpers (with the prefix of a module) */
+/* the names of the helpers (with the prefix of a module) */
 static const char* CallFn(FgGen* g, const char* name, int argc, const char* prefix) { return fcFmt(g->c, "%s%s%s_%d", Px, prefix, Mangle(g, name), argc); }
 static const char* FieldFn(FgGen* g, const char* prefix, const char* field) { return fcFmt(g->c, "%s%s_%s", Px, prefix, Mangle(g, field)); }
 static const char* IsOfFn(FgGen* g, const char* typeName) { return fcFmt(g->c, "%sisof_%s", Px, Mangle(g, typeName)); }
@@ -312,7 +311,7 @@ static int EnumIndex(FgGen* g, const FcEnumType* type) {
     fcListAdd(g->c, g->enumList, (void*)type);
     return g->enumList->count;
 }
-/* EnumType.Matches: the name, or the plain name of a qualified one */
+/* whether a name means the enum: the name, or the plain name of a qualified one */
 static bool fgEnumMatches(const FcEnumType* e, const char* typeName) {
     const char* dot;
     if (streq0(e->name, typeName)) return true;
@@ -365,7 +364,7 @@ static bool IsPlainType(int type) {
     return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord;
 }
 
-/* DeclaredKind (src/fire/Bytecode/DeclaredKind.cs): the tag (TypeTag) of a declared kind, its bits */
+/* the tag (TypeTag) of a declared kind, its bits */
 static int fgDkTagOf(int declared) { return (declared & 0x1F) - 1; }
 static bool fgDkIsNonNull(int declared) { return (declared & DK_NonNullBit) != 0; }
 static bool fgDkIsUnitless(int declared) { return (declared & DK_UnitlessBit) != 0; }
@@ -578,7 +577,7 @@ static FgFunc* Specialize(FgGen* g, FgFunc* f, const FgInstr* ins, FgFunc* gener
     return spec;
 }
 
-/* ArrayOfParamParts (CppGenerator.cs below): the class and the place of the type parameter of a field `T items[]` */
+/* the class and the place of the type parameter of a field `T items[]` */
 static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, const char** cls, int* k);
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
@@ -1193,7 +1192,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (a plain field: the value known as a plain array may be a defined one that a site kept - the store makes the copy, typeArrayAt) */
         && (fgAeIsDefined(requiredArray & 0xFF) || fgAeTypeOf(requiredArray & 0xFF) == AE_U8 || fgAeTypeOf(requiredArray & 0xFF) == AE_Word);
     {
-        /* (in the order of the C#: each part may register strings, units and type arguments) */
+        /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
         const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, "")) : "";
@@ -2595,7 +2594,7 @@ static const char* OwnMethodId(const char* name, int argc) {
     return NULL;
 }
 static int OwnMethodIdKind(const char* name, int argc) { return OwnMethodId(name, argc) ? 1 : 0; }
-/* Has the class (or a base) a field, a property accessor or a method of this name (VM.ReflectHas)? */
+/* Has the class (or a base) a field, a property accessor or a method of this name (as the VM asks it in vm_reflect.c)? */
 static bool ClassHasMember(FgGen* g, const FcRtClass* rc, const char* name) {
     if (fcListHasStr(FG_NAMES(rc), name) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "get_%s", name), 0) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "set_%s", name), 1)) return true;
     return fgHasMethodNamed(rc, name);
@@ -2912,7 +2911,7 @@ static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int ran
 }
 static const char* TypeArrayUnitArgs(FgGen* g, const FcChunk* chunk, int constIdx, int elemCode) { return TypeArrayUnitArgsOf(g, constIdx == 0xFFFF ? NULL : fgConstStr(chunk, constIdx), elemCode); }
 
-/* ArrayElem.Zero(Class, text): what an element of a defined array of a class starts with */
+/* what an element of a defined array of a class starts with */
 static const FcConst* fgArrayClassZero(FgGen* g, const char* text) {
     const char* at = strchr(text, '\x02');
     if (at) {
@@ -3101,7 +3100,7 @@ static const char* AdaptUnitCall(FgGen* g, const char* value, const char* demand
     return fcFmt(g->c, "(FIRE_LIKELY(%s.unit == %s && (%s.kind == K_Float%s)) ? %s : %s)", value, unitC, value, toFloat ? "" : fcFmt(g->c, " || %s.kind == K_Int", value), value, call);
 }
 
-/* ---- the dispatchers of interfaces (CppGenerator.cs) ---- */
+/* ---- the dispatchers of interfaces ---- */
 typedef struct FgIDisp { const char* iface; const char* name; int argc; } FgIDisp;
 typedef struct FgImpl { FgClassInfo* cls; FcProto* proto; } FgImpl;
 static const char* InterfaceDispatcherName(FgGen* g, const char* iface, const char* name, int argc) { return fcFmt(g->c, "icall_%s_%s_%d", Mangle(g, iface), Mangle(g, name), argc); }

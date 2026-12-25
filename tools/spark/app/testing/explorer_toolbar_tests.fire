@@ -1,6 +1,6 @@
 // The tool bar of the Solution Explorer: the filter box, Sync with Active Document, Track Active Document, Show All Files, Collapse All, Expand All,
 // Properties, New Folder on the solution (a folder of the solution) and the menu of what does not fit (Explorer.fire; the logic is tested in
-// spark.services: ExplorerTreeTests - the checks of the C# test program fire.Testing/ExplorerTests.cs). Headless, against the real forge.
+// spark.services: ExplorerTreeTests). Headless, against the real forge.
 #import "testing"
 #import "filesystem"
 

@@ -7,7 +7,7 @@
 #import "i18n"
 
 namespace SparkApp {
-    // spark as an MCP server (docs/tools/spark-mcp.md; the C# spark's MainWindow.Mcp and fire.Projects.Mcp): the editor's state, its documents, the
+    // spark as an MCP server (docs/tools/spark-mcp.md): the editor's state, its documents, the
     // errors, the output and the commands Check, Run and Stop as tools for an AI client - the assistant (packages/assistant), or any other MCP client -,
     // and the documentation and the samples of fire. Off until Tools > MCP Server switches it on (the setting spark.mcpServer: on at the next start too).
     //
@@ -58,7 +58,7 @@ namespace SparkApp {
         // ---- the connection file ----
 
         // The folder of the connection files: FIRE_MCP_FOLDER (tests), else "fire" in the application data of the user - %APPDATA% on Windows,
-        // ~/Library/Application Support on macOS, $XDG_CONFIG_HOME or ~/.config elsewhere (the folder of the C# spark: .NET's ApplicationData).
+        // ~/Library/Application Support on macOS, $XDG_CONFIG_HOME or ~/.config elsewhere.
         public static string Folder() {
             var own = Environment.Get("FIRE_MCP_FOLDER")
             if (own != undefined && own != "") { return own }
@@ -392,7 +392,7 @@ namespace SparkApp {
                    ",\n  \"errors\": " + this.Count(1) + ",\n  \"warnings\": " + this.Count(2) + "\n}"
         }
 
-        // ---- the tools (the names, parameters and answers of the C# spark) ----
+        // ---- the tools ----
 
         undefined Register() {
             var s = this.server

@@ -1,7 +1,7 @@
-/* native/forge/gen/split.c - the program in several translation units (commit 808e9788; docs/spec/NATIVE_SPLIT.md, phase 1): src/fire.Native/ProgramSplit.cs
- * (Scan, Group, Describe, the declarations, Split), CppGenerator.Split.cs (SplitKeyOf, SplitNativesGroup, SplitNatives; the marks and WithoutSplitMarks are in
- * misc.c), from CppGenerator.Stats.cs ModuleOfStat and from StaticLinkage.cs what SplitNativesGroup asks (NativesStandAlone, NativeCImports, NativeCText,
- * NativePrefix). Positions are bytes of the fc8 text; what C# counts in UTF-16 units (the cost of a string, of the natives) is counted so (fgUnitsIn). */
+/* native/forge/gen/split.c - the program in several translation units (docs/spec/NATIVE_SPLIT.md): the C of the program is read
+ * again by its marks (gen/misc.c), its functions grouped into units, the declarations put into the common header; and which unit the natives in C of the
+ * packages go into (whether they stand alone, SplitNativesGroup, SplitNatives). Also ModuleOfStat for `--stats`.
+ * Positions are bytes of the fc8 text; the costs (of a string, of the natives) count UTF-16 units (fgUnitsIn). */
 
 #define PS_MarkPrefix SplitMarkPrefix
 #define PS_HeaderName "fire_program.h"
@@ -925,7 +925,7 @@ static int64_t psInlineCost(FcCtx* c, const PsItem* item, FcDict* inlineByName, 
     return cost;
 }
 
-/* ProgramSplit.Split: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
+/* fgSplit: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
  * call (FgNativeFn*); the last step on each file is ResolveLineResets with its name. */
 /* (`text` is the program's own buffer: its parts are cut out of it in place - a 0 where a mark begins - instead of copied; it lives until the units are made) */
 static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* natives, int64_t unitCost) {
@@ -1463,7 +1463,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     return result;
 }
 
-/* ---- CppGenerator.Stats.cs: ModuleOfStat ---- */
+/* ---- `--stats`: the module of a function ---- */
 static const char* ModuleOfStat(FgGen* g, FgFunc* f) {
     int i;
     const char* m;
@@ -1475,7 +1475,7 @@ static const char* ModuleOfStat(FgGen* g, FgFunc* f) {
     return m ? m : "core";
 }
 
-/* ---- CppGenerator.Split.cs ---- */
+/* ---- which unit a function goes into ---- */
 /* The key a function is grouped by: its module, then its source and first line, its class and its kind. */
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f) {
     FgFuncKey* k = (FgFuncKey*)fcAlloc(g->c, sizeof *k);
@@ -1503,7 +1503,7 @@ static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f) {
     return k;
 }
 
-/* ---- StaticLinkage.cs: whether the natives in C of an import stand alone ---- */
+/* ---- whether the natives in C of an import stand alone ---- */
 /* The C of the natives of an import (empty: none). */
 static const char* fgNativeCText(FgGen* g, const char* import) {
     const char* key = fcFmt(g->c, "ctext\x01%s", fcAsciiLower(g->c, import));

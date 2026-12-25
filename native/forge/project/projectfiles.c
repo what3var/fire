@@ -1,8 +1,8 @@
-/* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): the former src/fire.Project/ProjectFiles.cs (PatternToRegex,
- * Walk, Resolve, Folders, ContentFiles, Expand, Relative - not HiddenEntries, which only the explorer of spark shows), ProjectFolders.cs (ProjectFolderMap
- * with StateOf, Normalize, Matching, Scan; GitIgnore - not GitignoreSync and ProjectFolderEdits, which change files) and Notes.cs (ProjectNotes.Folder).
+/* native/forge/project/projectfiles.c - which files a project consists of: the patterns of `files` and of the build actions, the walk through its folders,
+ * the folders of the project with their states (.gitignore included), the content files, and the folder of its notes. What is
+ * only shown (hidden entries) or changed (.gitignore, renaming folders) is spark's.
  * The regular expressions that a pattern becomes (`*` -> [^/]*, `**` -> .*, `**` / -> (?:.* /)?, `?` -> [^/], `{a,b}` -> (?:a|b), the sets of a .gitignore)
- * are matched by a small backtracking matcher over the same tree; on Linux, as there, case-sensitively. */
+ * are matched by a small backtracking matcher over the same tree; on Linux case-sensitively. */
 
 /* ---- the patterns as regular expressions ---- */
 enum { PG_LIT, PG_ONE, PG_STAR, PG_ANY, PG_DIRS, PG_SET, PG_GROUP };
@@ -92,7 +92,7 @@ static void pgAddLit(FcCtx* c, FcList* seq, const char** p) {
     *p = (const char*)q;
     fcListAdd(c, seq, n);
 }
-/* ProjectFiles.PatternToRegex */
+/* a glob pattern compiled to a sequence of nodes */
 static FcList* pgCompileGlob(FcCtx* c, const char* pattern) {
     const char* p = pjReplaceChar(c, pattern, '\\', '/');
     FcList* stack[256];   /* the open groups: the group's node list of alternatives is the list below */
@@ -123,7 +123,7 @@ static FcList* pgCompileGlob(FcCtx* c, const char* pattern) {
         else if (*p == ',' && depth > 0) { seq = fcListNew(c); fcListAdd(c, groups[depth - 1]->alts, seq); p++; }
         else pgAddLit(c, seq, &p);
     }
-    /* (an unclosed `{`: .NET cannot make the expression - here the rest is the group) */
+    /* (an unclosed `{`: the rest is the group) */
     while (depth > 0) seq = stack[--depth];
     return seq;
 }
@@ -197,7 +197,7 @@ static bool pjIsHiddenName(const char* name) {
     return name[0] == '.';
 }
 
-/* ProjectFiles.Walk: every file below `directory` (relative, `/`) without the folders of builds and of other projects */
+/* pjWalk: every file below `directory` (relative, `/`) without the folders of builds and of other projects */
 static void pjWalkInto(FcCtx* c, const char* dir, const char* rel, FcList* found) {
     FcList* files = fcListNew(c);
     FcList* folders = fcListNew(c);
@@ -461,7 +461,7 @@ static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
     return s.map;
 }
 
-/* ---- ProjectFiles.Resolve ---- */
+/* ---- the files of a project ---- */
 static bool pjMarkupFirst(const char* r) { return pjIsMarkupFile(r); }
 static int pjCmpResolveOrder(const void* a, const void* b) {
     const char* x = *(const char* const*)a;
@@ -528,7 +528,7 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
     }
     return result;
 }
-/* ProjectFiles.Folders(map): the folders that are not excluded */
+/* pjFolders(map): the folders that are not excluded */
 static FcList* pjFolders(FcCtx* c, const PjFolderMap* m) {
     FcList* r = fcListNew(c);
     int i;
@@ -538,7 +538,7 @@ static FcList* pjFolders(FcCtx* c, const PjFolderMap* m) {
     }
     return r;
 }
-/* ProjectFiles.ContentFiles(map, compiled) */
+/* pjContentFiles(map, compiled) */
 static FcList* pjContentFiles(FcCtx* c, const PjFolderMap* m, const FcList* compiled) {
     FcDict* set = fcDictNew(c, FC_KEY_STR);
     FcList* sorted = fcListCopy(c, m->files);
@@ -561,7 +561,7 @@ static FcList* pjContentFiles(FcCtx* c, const PjFolderMap* m, const FcList* comp
     }
     return r;
 }
-/* ProjectFiles.Expand with a rank (`rank` NULL: 0 for all); `entryOf` gets the index of the entry of each file */
+/* pjExpand with a rank (`rank` NULL: 0 for all); `entryOf` gets the index of the entry of each file */
 typedef int (*PjRank)(FcCtx* c, const char* rel);
 static PjRank pjExpandRank;
 static FcCtx* pjExpandCtx;

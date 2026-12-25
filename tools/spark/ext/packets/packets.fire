@@ -3,8 +3,8 @@
 #import "i18n"
 #import "filesystem"
 
-// spark.packets (ROADMAP_IDE F3): a packet recording of the device manager as a table - a port of the former src/fire.Editor/Editors/PacketTraceControl.axaml.cs
-// (the viewer of a .fplog; the live recording of a device comes with the Devices panel, F5). The format (the former src/fire.Device.Manager PacketLog): a text
+// spark.packets (ROADMAP_IDE F3): a packet recording of the device manager as a table
+// (the viewer of a .fplog; the live recording of a device comes with the Devices panel, F5). The format (spark.services, PacketLog): a text
 // file, "# fire-packetlog 1", then one line per packet with tabs - the time (ISO 8601, UTC), the direction (H2D: from the host, D2H: from the
 // device), the device, the bytes in hex ("48 65 6C"); "#" lines and empty lines are skipped.
 namespace SparkPackets {

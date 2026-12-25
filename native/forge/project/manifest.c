@@ -1,8 +1,6 @@
-/* native/forge/project/manifest.c - the description of a package, `package.json` (Phase D 3, commit de45e7e4): src/fire.Package.Manager/Manifest.cs
- * (PackageManifest with Parse, ToJson, Validate, IsDocumentName, the patterns of names; PackageImport, PackageNative, PackageNativeFunction;
- * SemanticVersion.TryParse) and from NativeSources.cs the converters of NativeSourceList and NativeUse and NativeSourceOrder.CheckIncludes/CheckAllPlatforms.
- * ToJson is JsonSerializer.Serialize with the options of PackageManifest - Utf8JsonWriter indented by two spaces, nulls left out, the encoder
- * UnsafeRelaxedJsonEscaping - byte for byte (an entry of a source list with a build order is a raw value: no new line before it, as .NET writes it). */
+/* native/forge/project/manifest.c - the description of a package, `package.json`: reading, checking (the patterns of names, versions, the sources and
+ * headers of the natives per platform) and writing. It is written indented by two spaces, without what is not set, with only what JSON demands escaped;
+ * an entry of a source list with a build order stands on one line. The same description always gives the same bytes. */
 
 /* PackageNative: what the generator reads of it (FgPkgNativeM) and the rest */
 typedef struct PkNative { FgPkgNativeM m; FcList* libraries /* FgKeyed (const char*) */; const char* reset; } PkNative;
@@ -175,7 +173,7 @@ static void pkWNative(FcCtx* c, PkW* w, const PkNative* n) {
     if (n->m.units->count > 0) { pkWName(w, "units"); pkWStrList(w, n->m.units); }   /* (forge-c only, D8: written only when there are some) */
     pkWEnd(w, '}');
 }
-/* PackageManifest.ToJson */
+/* the manifest as JSON (package.json of a .fpk) */
 static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     PkW w;
     int i, k;
@@ -217,7 +215,7 @@ static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     return fcBufDone(c, &w.b);
 }
 
-/* ---- PackageManifest.Parse (the names as they are written: camelCase, no other case) ---- */
+/* ---- a manifest read (the names as they are written: camelCase, no other case) ---- */
 _Noreturn static void pkInvalid(FcCtx* c, const char* message) { pkThrow(c, fcFmt(c, "The package description is not valid JSON: %s", message)); }
 static const char* pkStr(FcCtx* c, const FjValue* o, const char* name, const char* otherwise) {
     FjValue* v = fjProp(o, name);
@@ -390,7 +388,7 @@ static bool pkIsName(const char* s) {   /* ^[A-Za-z0-9][A-Za-z0-9._-]*$ */
     for (p++; *p; p++) if (!(isalnum((unsigned char)*p) || *p == '.' || *p == '_' || *p == '-') || (unsigned char)*p >= 0x80) return false;
     return true;
 }
-/* SemanticVersion.TryParse (int.TryParse: white space around and a sign are allowed) */
+/* Is it a version (SemVer)? White space around a number and a sign are allowed */
 static bool pkIsVersion(FcCtx* c, const char* text) {
     const char* t;
     const char* dash;
@@ -481,7 +479,7 @@ static FcList* pkValidate(FcCtx* c, const PkManifest* m, PkExists exists, void* 
     if (m->spark) gxSparkValidate(c, m->spark, problems, NULL, NULL);   /* (its files are checked with the project: the forge file of a pack lies elsewhere) */
     return problems;
 }
-/* PackageManifest.IsDocumentName */
+/* pkIsDocumentName */
 static bool pkIsDocumentName(FcCtx* c, const char* fileName) {
     const char* stem = pjStem(c, fileName);
     const char* ext = pjLower(c, pjExtension(c, fileName));
@@ -492,7 +490,7 @@ static bool pkIsDocumentName(FcCtx* c, const char* fileName) {
     return named && (!*ext || streq0(ext, ".md") || streq0(ext, ".txt"));
 }
 
-/* ---- NativeSourceOrder.CheckIncludes / CheckAllPlatforms ---- */
+/* ---- pkCheckIncludes / CheckAllPlatforms ---- */
 typedef const char* (*PkRead)(void* state, const char* path);
 static FcList* pkCheckIncludes(FcCtx* c, FcList* names, FcList* texts) {
     FcDict* position = fcDictNew(c, FC_KEY_STR);

@@ -4,5 +4,5 @@ namespace Geo {
 print(Geo.Kind.Round)
 print(Geo.Kind.Flat)
 print(Geo.Kind.Sharp)
-//# note: what the test program said to expect (for a reader, it was not checked): 0 / 5 / 6
+//# note: what to expect, for a reader (not checked): 0 / 5 / 6
 //# name: Enums in Namespaces: vollqualifizierter Zugriff

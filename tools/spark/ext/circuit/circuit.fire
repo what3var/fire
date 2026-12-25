@@ -12,7 +12,7 @@
 // selected element - or of the circuit with its positions (a potentiometer as a slider, a push button held while it is pressed) and the pins of its
 // inputs and outputs - in the Properties panel (a Spark.PropertySet), the inputs and outputs with their colours in a panel of their own, the problems and
 // the script a build makes of the file from forge (serve's `generate`), and the import of a circuit of Falstad's simulator (`forge falstad`).
-// A port of the former src/fire.Editor/Editors/CircuitEditorControl.cs.
+// The Toolbox with the parts: toolbox.fire.
 namespace SparkCircuit {
     class Extension : Spark.IExtension {
         construct() { }
@@ -307,7 +307,7 @@ namespace SparkCircuit {
             this.ConfirmReplace(SparkCircuit.CircuitEditor.T("samples.choose"))
         }
 
-        // (spark.api 1.3) Asks before a sample or an import replaces a drawn circuit (as the C# spark: at once when nothing is drawn; Undo brings the
+        // (spark.api 1.3) Asks before a sample or an import replaces a drawn circuit (at once when nothing is drawn; Undo brings the
         // old one back anyway). The replacement waits in pendingSample / pendingText.
         undefined ConfirmReplace(string title) {
             if (this.Schematic.Schematic.Elements().Count == 0 || this.Host == undefined) {
@@ -390,7 +390,7 @@ namespace SparkCircuit {
             this.ShowRunning(run)
         }
 
-        // The Run tool shows what a click does (as the C# spark): Pause while the simulation runs, Play while it stands.
+        // The Run tool shows what a click does: Pause while the simulation runs, Play while it stands.
         undefined ShowRunning(bool run) {
             var item = this.tools.Find("circuit.run")
             if (item == undefined) { return }

@@ -1,7 +1,7 @@
 // Files that change under the editor (docs/tools/git.md): what spark remembers of the files it holds, a switch of the branch and a pull in a real
 // repository - the solution, a project and the open documents follow - and "Show Diff" of the question about a file that changed under changes of
-// the editor. Ported from the C# test program (fire.Testing/GitSyncTests.cs: BaselineChecks, BranchSwitchChecks, PullChecks; commit 82101ed8): the
-// German titles of its checks are the messages. The C# spark had the units DiskBaselines and ReloadPlanner; spark in fire has the text a document
+// the editor.
+// The messages are the German titles of the checks. spark has the text a document
 // read or wrote last (Document.DiskText), a watcher per folder of the open documents (DiskWatch) and the plan of forge, made again when the folders
 // change (PlanClient) - the checks look at what the user sees. Headless, against the real forge and the git of the system.
 #import "testing"
@@ -387,7 +387,7 @@ class DiskSyncTests {
             }
             Sleep(2)
         }
-        // (the C# program planned its reload from 20000 paths in under 1 s; here 20000 changes go through the watcher and the handler in the VM: 3 s)
+        // (20000 changes go through the watcher and the handler in the VM: 3 s)
         Testing.Assert.IsTrue(work < 3000 && w.OpenDialog == undefined && w.Open.Count == 1 && !DiskSyncTests.Dirty(w, file) && DiskSyncTests.Editor(w, file).Code.Text == "print(1)\n",
             "Watcher: 20000 Pfade - nur gemerkte Dateien werden verglichen, unter 1 s - here 3 s: " + work + " ms")
         // and the document still follows its file

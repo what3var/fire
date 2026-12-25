@@ -1,9 +1,9 @@
-/* The devices of the host in another process (docs/spec/VM_C.md, "Das geteilte Gerät"; M1 (3) of docs/ROADMAP_C_PORT.md): spark holds the device manager
+/* The devices of the host in another process (docs/spec/VM_C.md, "Das geteilte Gerät"): spark holds the device manager
  * (its drivers, the sharing of a device between the IDE and a program, the packet trace) and starts a program in `fire` with
  * FIRE_DEVICE_HOST=tcp:127.0.0.1:PORT;token=T. Then the `dev_*` of fire_host (native/abi/fire_pkg_abi.h) - what the library of the package devices asks the host
- * (fire_bridge_devices.h: a device of the host is forwarded to the host's manager) - are calls over that connection (the C# VM, gone since M1,
- * gave the library delegates instead). Without the variable, or when nobody answers, the `dev_*` stay NULL: the library takes
- * the devices of the platform itself (loopback, serial ports), as before.
+ * (fire_bridge_devices.h: a device of the host is forwarded to the host's manager) - are calls over that connection.
+ * Without the variable, or when nobody answers, the `dev_*` stay NULL: the library takes
+ * the devices of the platform itself (loopback, serial ports).
  *
  * The protocol (little-endian; one call at a time - a lock - and the answer before the next; the host's side is spark's DeviceHostServer, tools/spark/services/59_devicehost.fire):
  *   request  u32 n (the bytes after it), u8 op, i32 a, the payload (n - 5 bytes)

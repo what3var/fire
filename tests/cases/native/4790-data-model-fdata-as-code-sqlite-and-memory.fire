@@ -112,5 +112,5 @@ class App {
 }
 App.Run("sqlite::memory:")
 App.Run("memory:")
-//# note: the code forge generates from a data model (forge fdata Shop.fdata; the model was in Program.cs of the test program before M3), then the program that uses it
+//# note: the code forge generates from a data model (forge fdata Shop.fdata), then the program that uses it
 //# name: Data/Model: ein Datenmodell (.fdata) als Code - Entitaeten mit Attributen, Enum, Record als JSON, one-to-many und many-to-many auf beiden Seiten, Benennung snake_plural/snake, Model und Context (Ensure, Script, Abfragen, Session) - SQLite und In-Memory

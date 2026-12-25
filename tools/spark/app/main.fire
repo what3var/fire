@@ -67,7 +67,7 @@ if (play != "") {
         splash.Close()
     }
     Spark.Services.SparkTrace.Mark("the window runs")
-    // (the device drivers of the installed packages load in the background with the first cycles, as the C# spark loaded them at its start)
+    // (the device drivers of the installed packages load in the background with the first cycles)
     window.Devices.LoadDriversAtStart = true
     window.Run()
     Spark.Services.SparkTrace.Mark("the window is closed")

@@ -1,8 +1,6 @@
-/* native/forge/build/stats.c - src/fire.Native/NativeStats.cs (commit 808e9788) and NativeBuilder.WriteStats (src/fire.Compiler/NativeBuilder.cs, commit
- * 6f21d1a4): the report of a native build with `--stats` - the code by origin (from the linker's map), the typing of the generated functions (gen/stats.c),
- * for DOS the memory the program needs to load - as text (into the log and <program>.stats.txt) and as JSON (<program>.stats.json, as System.Text.Json
- * writes the record indented with the default encoder). The regular expressions of the C# are written out by hand. Not ported: `forge stats a b` (Compare,
- * FromJson). */
+/* native/forge/build/stats.c - the report of a native build with `--stats`: the code by origin (from the linker's map), the typing of the generated functions
+ * (gen/stats.c), for DOS the memory the program needs to load - as text (into the log and <program>.stats.txt) and as JSON (<program>.stats.json, indented).
+ * `forge stats <before> <after>`, which compares two of them, is in tools/commands.c. */
 
 typedef struct NsOrigin { const char* name; long long bytes; int functions; } NsOrigin;
 typedef struct NsBiggest { const char* cname; const char* what; const char* origin; long long bytes; } NsBiggest;
@@ -526,7 +524,7 @@ static NsReport* nsAnalyze(FcCtx* c, const char* target, const char* exe, const 
     return r;
 }
 
-/* .NET's custom numeric format of a double ("0", "0.0"): 15 significant digits, then rounded half away from zero at the place */
+/* a double with a fixed number of decimals: 15 significant digits, then rounded half away from zero at the place */
 static const char* nsFixed(FcCtx* c, double v, int decimals) {
     char digits[40];
     char buf[64];
@@ -744,7 +742,7 @@ static const char* nsJson(FcCtx* c, const NsReport* r) {
     return fcBufDone(c, &b);
 }
 
-/* NativeBuilder.WriteStats: the report of the build into the log and next to the program (.stats.txt, .stats.json). The sizes of the code come from the
+/* nbWriteStats: the report of the build into the log and next to the program (.stats.txt, .stats.json). The sizes of the code come from the
  * linker's map (gcc, clang, MinGW, Open Watcom), else from the symbols of the program's object (objFile: TinyCC, `tcc -c`); a toolchain with neither
  * still gets the report of the generated functions, and its "Note" says that the sizes are missing. */
 static void nbWriteStatsFrom(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, const char* toolchain, FcList* funcs, FcBuf* log) {

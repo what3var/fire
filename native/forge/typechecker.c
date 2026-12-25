@@ -1,14 +1,14 @@
-/* native/forge/typechecker.c - port of src/fire.Compiler/TypeChecker.cs, TypeChecker.TakeLocal.cs and SetterClaims.cs (commit 6bc618e7), the
- * part of Compiler.cs it uses (AnalyzeCoercion) and src/fire/Runtime/BuiltinMembers.cs. Method by method in the order of the C# file; the
- * TC0xx warnings and errors, E4052, the ownership hints TC031/TC035, TC018 (SetterClaims) are reported as there, and the tables the check leaves
+/* native/forge/typechecker.c - the type checker: the
+ * TC0xx warnings and errors, E4052, the ownership hints TC031/TC035/TC036, TC018 (setterclaims.c), and the tables the check leaves
  * for the bytecode compiler in ResolveResult (UnitChecks, LocalGuards, FixedCoercions, OverloadHints, MethodTypeArgs, ReceiverTypeArgs, the
- * expression trees, BitsOf, the proven members of `??.`, the derivation of `defined`: Derive) are filled as there (Phase C step 4).
+ * expression trees, BitsOf, the proven members of `??.`, the derivation of `defined`: Derive). Here: the types, the members of the built-in types,
+ * the state of the checker; the parts typechecker1.c ... typechecker4.c include one another.
  *
- * Not ported: the tools MemberLog, VarLog, FIRE_TYPECHECK_SUGGEST. A StaticType is an immutable FcST from the arena; `with` copies it. */
+ * A static type is an immutable FcST from the arena; a changed one is a copy. */
 
 #include <limits.h>
 
-/* (one translation unit with the parser and the resolver: the names of the C# methods they share get a prefix here) */
+/* (one translation unit with the parser and the resolver: the names they share get a prefix here) */
 #define Check tcCheck
 #define InterfaceClosure tcInterfaceClosure
 #define PlainName tcPlainName
@@ -212,7 +212,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
 static const char* stArgTextOf(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stArgText(c, &b, t); return fcBufDone(c, &b); }
 static const char* stStr(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stText(c, &b, t); return fcBufDone(c, &b); }
 
-/* Compiler.CoercionInfo / AnalyzeCoercion */
+/* what a coercion (`x as T`, a unit) asks for */
 typedef struct FcCoercionInfo { FcExpr* inner; bool wantsUnit; const char* explicitUnit; bool wantsType; int explicitType; bool relabelAuto; } FcCoercionInfo;   /* explicitType: a token type, -1 null */
 static bool ciUnitIsAuto(const FcCoercionInfo* i) { return i->wantsUnit && i->explicitUnit == NULL; }
 static bool ciTypeIsAuto(const FcCoercionInfo* i) { return i->wantsType && i->explicitType < 0; }
@@ -241,7 +241,7 @@ static FcCoercionInfo fcAnalyzeCoercion(FcExpr* expr) {
     return info;
 }
 
-/* BuiltinMembers.Has (ValueKind: the kinds asked here) */
+/* the kinds of values asked here */
 typedef enum FcVK { FVK_String, FVK_Char, FVK_Int, FVK_Array, FVK_Buffer, FVK_Lambda } FcVK;
 static bool fcIsOwnership(const char* n) { return streq0(n, "TakeTo") || streq0(n, "TakeLocal") || streq0(n, "TakeUpwards") || streq0(n, "TakeGlobal"); }
 static bool fcBufferMethodsHas(const char* name);

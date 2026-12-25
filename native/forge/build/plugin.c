@@ -1,10 +1,9 @@
-/* native/forge/build/plugin.c - src/fire.Compiler/NativeBuilder.Plugins.cs (BuildPlugin, PluginVmNatives, HostFileOf, PluginExtension) and the writer of
- * src/fire/Runtime/ModuleInterface.cs (ModuleInterface.Modules/Text, PluginBytecode.Write): `--linkage plugin` - the classes of the program's own sources as a fire
+/* native/forge/build/plugin.c - `--linkage plugin`: the classes of the program's own sources as a fire
  * plugin, a shared library (`<output>.so`/`.dll`, gen/plugins.c GeneratePlugin) that a program with linkage "shared" loads with `Library.Load`, and its bytecode for
- * the VM (`<output>.fireplugin`). A dry run (`forge-c buildplan plugin`, FrontendDump/NativeBuilder.PlanPlugin) writes the files and the bytecode into the folder of
- * the build and prints the commands instead of running them. After pkglib.c (the libraries of the natives for the VM). */
+ * the VM (`<output>.fireplugin`: the interfaces of its modules and the program file). A dry run (`forge-c buildplan plugin`) writes the files and the bytecode
+ * into the folder of the build and prints the commands instead of running them. After pkglib.c (the libraries of the natives for the VM). */
 
-/* ModuleInterface.Format: the format of the interfaces the VM compares (not the native backend's FG_INTERFACE_FORMAT) */
+/* The format of the interfaces the VM compares (not the native backend's FG_INTERFACE_FORMAT) */
 #define NB_MODULE_INTERFACE_FORMAT 1
 
 /* PluginExtension: the extension of a plugin's library on the target */
@@ -28,7 +27,7 @@ static const char* nbHostFileOf(FcCtx* c, const char* exe) {
     return nbCombine(c, nbDirName(c, full), fcFmt(c, "%s.firehost", nbStem(c, full)));
 }
 
-/* ModuleInterface.Modules + Text, ordered by name: the library modules of a linked program with their interfaces ("format:hash") - FgModuleDep* */
+/* Ordered by name: the library modules of a linked program with their interfaces ("format:hash") - FgModuleDep* */
 static FcList* nbModuleInterfaces(FcCtx* c, FcLinked* linked, FcList* natives) {
     FcList* result = fcListNew(c);
     FcList* specs;
@@ -88,7 +87,7 @@ static FcList* nbPluginVmNatives(FcCtx* c, FcLinked* program, FcStore* store, co
     return result;
 }
 
-/* PluginBytecode.Write: `FIREPLG2`, the length of the header, the header (JSON: its module, the interfaces of the modules it needs, its classes, natives, the
+/* The file `.fireplugin`: `FIREPLG2`, the length of the header, the header (JSON: its module, the interfaces of the modules it needs, its classes, natives, the
  * methods its `class extends` adds, its sources), then the program file with the line tables. deps: FgModuleDep*; packageNatives: pairs native, library. */
 static bool nbWritePluginBytecode(FcCtx* c, const char* path, const char* name, FcLinked* program, FcList* nativeNames, FcList* deps, FcList* packageNatives) {
     FcList* modules = program->sourceModules;
@@ -188,8 +187,8 @@ static FcLinked* nbPluginVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry
     return linked;
 }
 
-/* BuildPlugin (`--linkage plugin`, ROADMAP 9 phase D b, docs/spec/NATIVE_BACKEND.md "Plugins"): with `--host <program>` it is built for that program (its switches,
- * the files of its libraries - on Windows needed: the DLL imports from them). A dry run plans the commands (FrontendDump `buildplan plugin`). */
+/* `--linkage plugin` (docs/spec/NATIVE_BACKEND.md "Plugins"): with `--host <program>` it is built for that program (its switches,
+ * the files of its libraries - on Windows needed: the DLL imports from them). A dry run plans the commands (`buildplan plugin`). */
 static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL, false };
     const char* kind = nbKind(toolchain);

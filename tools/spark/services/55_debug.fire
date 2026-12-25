@@ -5,8 +5,8 @@
 #import "filesystem"
 
 // The debugger (ROADMAP_IDE F2): the client of the debug protocol (docs/spec/NATIVE_DEBUG_PROTOCOL.md) that the VM in C (`fire run x.fbc` with
-// FIRE_DEBUG, its hello says engine "vm") and a native debug build (forge build --engine native -m DEBUG --debug-info) both speak - a port of the C#
-// NativeDebugListener/NativeDebugTarget/NativeDebugTransport, but pumped: nothing blocks, every answer comes to a handler from Pump. Two transports:
+// FIRE_DEBUG, its hello says engine "vm") and a native debug build (forge build --engine native -m DEBUG --debug-info) both speak. It
+// is pumped: nothing blocks, every answer comes to a handler from Pump. Two transports:
 // tcp (spark listens on 127.0.0.1, the program connects; one JSON message per line) and the framed stdio (`\x1E FD: json * crc16`, the program's
 // console in the same stream). DebugRun builds a program for the debugger, starts it and connects it.
 namespace Spark.Services {
@@ -1054,7 +1054,7 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>A program under the debugger, from the source to the connection (the C# NativeLaunch/CVmLaunch): builds it for the debugger -
+    /// <summary>A program under the debugger, from the source to the connection: builds it for the debugger -
     /// Engine "vm": `forge bytecode <target> -m DEBUG -o x.fbc --report json`, then `fire run x.fbc -- args` (the VM forge names); "native": `forge
     /// build <target> --engine native -m DEBUG --debug-info -o prog --report json`, then the program - and starts it with FIRE_DEBUG (Transport "tcp",
     /// or "stdio": framed over its stdout/stdin; a program in a console window of its own always uses tcp - its stdout is the console's). `Client` is the connection (breakpoints, steps, values); the program's lines come to OnOutput/OnError

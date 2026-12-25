@@ -1,7 +1,7 @@
-// The background check of the editor (ROADMAP_IDE F1 "Hintergrundprüfung", the C# spark's BackgroundCheck/DiagnosticsJob): while the user types, the
+// The background check of the editor (ROADMAP_IDE F1 "Hintergrundprüfung"): while the user types, the
 // analysis of a document waits until the typing pauses (the debounce), the newest change wins, an analysis that a newer change made outdated is cancelled
 // on the server when it has not started yet, and a result never overwrites a newer one. The check of the whole project (checkProject, on the server's
-// own thread) runs after a longer pause and is cancelled by the next change. One analysis at a time (the C# spark's CheckGate): the active document
+// own thread) runs after a longer pause and is cancelled by the next change. One analysis at a time: the active document
 // first, then the other open documents, then the checks of the projects - every project of the solution, one after the other.
 namespace Spark.Services {
     // (the state of one document)

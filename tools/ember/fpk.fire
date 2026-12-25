@@ -1,4 +1,4 @@
-// ember: the package file (.fpk, a zip with the package.json in its root) - fire.Package.Manager/Fpk.cs of the C# ember.
+// ember: the package file (.fpk, a zip with the package.json in its root).
 
 /// <summary>Files on the disk: a path is absolute or relative to `baseDir` (the folder of the forge file).</summary>
 class DiskFiles : IFiles {

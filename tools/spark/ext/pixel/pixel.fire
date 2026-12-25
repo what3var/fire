@@ -4,7 +4,7 @@
 #import "i18n"
 #import "filesystem"
 
-// spark.pixel (ROADMAP_IDE F3): a picture pixel by pixel - a port of the former src/fire.Editor/Editors/PixelEditorControl.cs (without its selection).
+// spark.pixel (ROADMAP_IDE F3): a picture pixel by pixel (without a selection).
 // The picture is a SparkPixel.PixelCanvas (canvas.fire): with a palette or in truecolor, as its file has it - a picture with a palette stays one. It
 // is written in the format of its file, PNG or BMP (a .gif is read and written as PNG bytes: Save As gives it a .png name). The canvas shows the
 // picture zoomed over a checkerboard; a stroke, a palette entry, a new size and the change of the kind are steps of the editor's own undo.

@@ -51,7 +51,7 @@ namespace Spark {
         public string Group = ""
         public string Icon = ""
         // (1.3) when spark shows the panel by itself: "" never (the user opens and closes it), "editor == circuit" (also "editor == a || editor == b")
-        // - shown when such an editor becomes the active one, hidden when none is (as the C# spark does with the circuit's Toolbox); closed by the user
+        // - shown when such an editor becomes the active one, hidden when none is (the circuit's Toolbox); closed by the user
         // while it is shown, it stays closed until the next change
         public string When = ""
     }

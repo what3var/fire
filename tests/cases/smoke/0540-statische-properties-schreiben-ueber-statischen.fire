@@ -21,5 +21,5 @@ Counter.Twice = 4
 print(Counter.Twice)
 var chained = (Counter.Total = 9)
 print(chained)
-//# note: what the test program said to expect (for a reader, it was not checked): 15 / 7 / 8 / 9
+//# note: what to expect, for a reader (not checked): 15 / 7 / 8 / 9
 //# name: Statische Properties: Schreiben ueber statischen Setter (auto + eigener Body)

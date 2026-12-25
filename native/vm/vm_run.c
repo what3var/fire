@@ -1,13 +1,13 @@
 /* fire VM in C: the interpreter. It runs the bytecode of a loaded program (vm_load.c) on the runtime of the native backend: every operation is the
  * function the generated C calls for it (add, divide, opEq, concat, print, newObject, leave, claimToList, throwValue, resumeThrow, arrayGet, ...), the
- * frames, the scopes with their dynamic slots (BYTECODE 3) and the dispatch by name are the VM's own (vm_core.c). VM.cs is the reference for what each
- * opcode does; CppGenerator says which function of the runtime does it.
+ * frames, the scopes with their dynamic slots (BYTECODE 3) and the dispatch by name are the VM's own (vm_core.c). What each opcode does is
+ * in docs/spec/BYTECODE.md; the generator (forge/gen/) says which function of the runtime does it.
  *
  * Exceptions: the runtime runs a catch block on top of the throw site (a callback, Handler.fn); here the callback runs the catch block in a nested run of
  * the interpreter on a pseudo frame of the function that owns the try. Leaving the catch (its scope ends, the jump behind the try), `return` in it and
  * `resume` set the runtime's unwinding state (exitJump, exitReturn, resumeThrow) - the interpreter then unwinds its frames to the frame of the target, like
- * the generated code returns through its functions. A `finally` runs on the operand stack like in the C# VM (a payload and the kind of completion under it;
- * EndFinally goes on with it). A handler at the bottom of every script catches what nothing else catches: the script ends there, its process does not (L6). */
+ * the generated code returns through its functions. A `finally` runs on the operand stack (a payload and the kind of completion under it;
+ * EndFinally goes on with it). A handler at the bottom of every script catches what nothing else catches: the script ends there, its process does not. */
 
 #define U16(p) ((uint32_t)(p)[0] | ((uint32_t)(p)[1] << 8))
 #define SYNC() do { fr->ip = ip; vm->sp = (uint32_t)(sp - st); } while (0)
@@ -112,7 +112,7 @@ static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
             return false;
         }
     }
-    {   /* (a plain `int` with `#intwidth 32`/`16` holds the program's int: one that keeps a wider width is cut - DeclaredKind.CutsWide; 0x40 KeepsWidth) */
+    {   /* (a plain `int` with `#intwidth 32`/`16` holds the program's int: one that keeps a wider width is cut; 0x40: it keeps its width) */
         bool cut = kind == K_Int && !(required & 0x40) && v->kind == K_Int && v->wide != 0;
         if (v->kind == kind && (!(required & 0x80) || v->unit == 0) && (kind != K_Int || v->reserved == 0) && !cut) return false;
         if (v->kind == K_Undefined && !(required & 0x20)) return false;
@@ -122,7 +122,7 @@ static bool vmGuard(Value* v, uint32_t required, const char* what, bool slot) {
 }
 
 static bool vmIsEnumerableHead(const char* t);
-/* `x is of T` for a name of a class, an interface, an enum (VM.IsOfType) */
+/* `x is of T` for a name of a class, an interface, an enum */
 static bool vmIsOfName(Vm* vm, Value v, const char* t) {
     if (!strcmp(t, "bool")) return v.kind == K_Bool;
     if (!strcmp(t, "int")) return v.kind == K_Int && v.reserved == 0;
@@ -147,7 +147,7 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
         const char* lt = strchr(t, '<');
         if (!c) return false;
         if (vmClassIs(c, t)) return true;
-        if (lt) {   /* `List<int>`: the class by its name, or its plain name (the type arguments: VM.TypeNameIsOf, vmObjFitsTText) */
+        if (lt) {   /* `List<int>`: the class by its name, or its plain name (the type arguments: vmObjFitsTText) */
             size_t n = (size_t)(lt - t);
             int commas = 1, depth = 0;
             const char* q;
@@ -289,7 +289,7 @@ static VmSpec* vmSpec(Vm* vm, const char* text) {
     g_vmSpecs = sp;
     return sp;
 }
-/* DeclaredType.Holds: one condition (`name`, `in:unit`, `lambda/n`, `int:mm`) of `len` bytes */
+/* does a value hold one condition (`name`, `in:unit`, `lambda/n`, `int:mm`) of `len` bytes */
 static bool vmHoldsArrayText(Vm* vm, Value v, const char* name);
 /* a type argument without its `defined` ("!int" -> "int"): what a value of it is (NULL stays NULL) */
 static const char* vmPlainTArg(const char* t) { return t && t[0] == '!' ? t + 1 : t; }
@@ -441,7 +441,7 @@ static bool vmNameIs(const char* name, const char* declaring) {
     char p[160];
     return name == declaring || !strcmp(name, declaring) || !strcmp(vmPlainName(name, p, sizeof p), declaring);
 }
-/* DeclaredType.TypeArgOf from a class and its type arguments (texts; an object's, or those of a type argument "List<int>"): the type argument (its text) that
+/* from a class and its type arguments (texts; an object's, or those of a type argument "List<int>"): the type argument (its text) that
  * the k-th type parameter of `declaring` - the class, a base class or an interface of its chain - stands for; NULL: `any` (the raw form, or not known).
  * reached: `declaring` is in the chain (a NULL then is the raw form). */
 static const char* vmTypeArgFrom(Vm* vm, VmClass* c, const char* const* given, uint32_t ngiven, const char* declaring, int k, bool* reached) {
@@ -475,7 +475,7 @@ static const char* vmTypeArgFrom(Vm* vm, VmClass* c, const char* const* given, u
     }
     return NULL;
 }
-/* DeclaredType.TypeArgOf: the type argument (its text) that the k-th type parameter of `declaring` stands for in this object (the type arguments of its
+/* the type argument (its text) that the k-th type parameter of `declaring` stands for in this object (the type arguments of its
  * class, through the type arguments its class gives its base classes and its interfaces); NULL when it is not known (`any`). */
 static const char* vmArrTArgOf(uint32_t ac);
 static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k, bool* reached);
@@ -621,7 +621,7 @@ static bool vmTArgFitsAt(Vm* vm, const char* head, size_t headLen, int k, const 
     if (v == '-') return vmTextFits(vm, has, hn, want, wn, depth);   /* (`in T`: what is had takes what is wanted - an `ISink<int>` is no `ISink<any>`) */
     return vmTextSame(vm, want, wn, has, hn, depth);
 }
-/* Is the type argument `has` (a text, NULL/"" `any`) one where `want` is declared (DeclaredType.TypeArgsFit; TYPING 2): `any` wanted takes everything, `any`
+/* Is the type argument `has` (a text, NULL/"" `any`) one where `want` is declared (TYPING 2): `any` wanted takes everything, `any`
  * had (the raw form) fits only `any`; the same, or a class or an interface that is of it (a `Dog` is an `Animal`, an `IB` an `IA` when `interface IB : IA`,
  * a `List<int>` an `IEnumerable<int>`) - its type arguments as that one compared by the variance it declares: invariant (`List<Dog>` is no `List<Animal>`),
  * `out T` up, `in T` down, nested (TYPING 3). An interface at the head is followed through the interfaces it extends; nothing passes unchecked. */
@@ -737,7 +737,7 @@ static bool vmObjFitsTText(Vm* vm, Value v, const char* targ) {
     }
     return true;
 }
-/* The display of a type text: "int : cm", "in cm", the plain name of a class, nested "Dictionary<string, List<int>>" (DeclaredType.DisplayOf) */
+/* The display of a type text: "int : cm", "in cm", the plain name of a class, nested "Dictionary<string, List<int>>" */
 static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos, size_t cap) {
     VmTText x;
     char one[200], shown[220];
@@ -808,7 +808,7 @@ static void vmObjViewDisplay(Vm* vm, Value v, const char* targ, char* has, size_
     if (hn < cap) snprintf(has + hn, cap - hn, ">");
     else has[cap - 1] = 0;
 }
-/* DeclaredType.WantedTypeArg: the type argument a declaration `Bag<int> b` asks for at place k (`$k@Class` of the code around resolved); NULL: not known. */
+/* the type argument a declaration `Bag<int> b` asks for at place k (`$k@Class` of the code around resolved); NULL: not known. */
 static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, TArgs ctargs, char* buf, size_t cap) {
     const char* at;
     int k;
@@ -873,7 +873,7 @@ static const char* vmSpecTArg(Vm* vm, const VmSpec* sp, int k, Value self, TArgs
     }
 }
 static int vmSpecTArgCount(const VmSpec* sp) { int n = 1; const char* w; if (!sp->targs) return 0; for (w = sp->targs; *w; w++) if (*w == '\x06') n++; return n; }
-/* DeclaredType.TypeArgsFit: an object of the declared class has the type arguments the declaration names - or ones that are of them (a `List<Dog>` is a
+/* an object of the declared class has the type arguments the declaration names - or ones that are of them (a `List<Dog>` is a
  * `List<Animal>`: the list keeps checking what goes in). The raw form (`new List()`, `new List<any>()`: the type argument `any`) is no `List<int>`
  * (DECISIONS Nachtrag 19.12.2026, option 1); a declaration whose type argument is `any` or not known here takes every object, and so does a class reached only
  * through an interface (its type arguments are not known at run time). */
@@ -901,8 +901,8 @@ static bool vmTypeArgsFit(Vm* vm, Value v, const VmSpec* sp, Value self, TArgs c
     }
     return true;
 }
-/* A number type argument (`int`, `int:cm`, `int:any`, `float:any m`, DeclaredType.NumberDemand): does the value have the unit it demands as it is
- * (DeclaredType.UnitFits)? `any` takes every unit; `any m` never fits as it is (the caller converts, a mismatch of the dimension is the exception). */
+/* A number type argument (`int`, `int:cm`, `int:any`, `float:any m`): does the value have the unit it demands as it is
+ *? `any` takes every unit; `any m` never fits as it is (the caller converts, a mismatch of the dimension is the exception). */
 static bool vmUnitFitsTArg(Vm* vm, Value v, const char* targ) {
     TNum num;
     const char* demand;
@@ -935,12 +935,12 @@ static bool vmFitsDeclared(Vm* vm, Value v, const char* text, Value self, TArgs 
     if (!vmHoldsAlts(vm, v, sp->alts)) return false;
     return !sp->targs || vmTypeArgsFit(vm, v, sp, self, ctargs);
 }
-/* DeclaredType.DisplayOf a type argument (`int : cm`, `in cm`, the plain name of a class) */
+/* the display of a type argument (`int : cm`, `in cm`, the plain name of a class) */
 static void vmTArgDisplay(const char* a, char* out, size_t cap) {
     size_t n = vmTTextDisplayAt(a, strlen(a), out, 0, cap);
     out[n < cap ? n : cap - 1] = 0;
 }
-/* DeclaredType.Mismatch of `Bag<int> b` given an object of the class with other type arguments: "... is a Bag<int>, not Bag<string>." True: it said so. */
+/* the error of `Bag<int> b` given an object of the class with other type arguments: "... is a Bag<int>, not Bag<string>." True: it said so. */
 static bool vmTypeArgsFailed(Vm* vm, Value v, const char* text, Value self, TArgs ctargs, const char* what) {
     VmSpec* sp = vmSpec(vm, text);
     char w[200], h[200], text2[700];
@@ -998,8 +998,8 @@ static const char* vmDeclaredDisplayFor(Vm* vm, const char* text, Value self, TA
     return buf;
 }
 
-/* GuardLocalType/GuardTopType, a field declared with a class (VM.OpGuardLocalType): the value fits, or - a number for a `T` that stands for a number
- * (`int`, `float : cm`) - is converted into it (DeclaredType.FitsOrConvert), or becomes its text for a `T` that stands for `string` (DECISIONS D14); otherwise
+/* GuardLocalType/GuardTopType, a field declared with a class: the value fits, or - a number for a `T` that stands for a number
+ * (`int`, `float : cm`) - is converted into it, or becomes its text for a `T` that stands for `string` (DECISIONS D14); otherwise
  * the ArgumentException. True when it threw. */
 /* A destroyed object given to a declaration with a type (SPEC 2.5: the declaration is a type check, like `x is of Dog`): the DestroyedException - not for
  * `any`, a type parameter whose type argument is not known or `any`, and a field or a return value of a type parameter (what a generic container keeps
@@ -1217,7 +1217,7 @@ static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ct
     return true;
 }
 
-/* Arrays of a class, a string or an enum (ArrayElem.Class, ROADMAP 19): the runtime's g_arrClasses, whose `fits`/`zero` have no context - the VM
+/* Arrays of a class, a string or an enum (ROADMAP 19): the runtime's g_arrClasses, whose `fits`/`zero` have no context - the VM
  * keeps a fixed pool of trampolines, one per DeclaredType text of the program (VM_SPIKE point 1). */
 #define VM_ARRCLASSES 256
 /* (an entry for arrays whose elements are arrays, `int[][]` - DECISIONS Nachtrag 22.12.2026 (2): its text is `[<ArrayElem code>]<text>`, the TypeArray
@@ -1530,7 +1530,7 @@ static uint32_t vmArrClassOf(Vm* vm, const char* text) {
     return k + 1;
 }
 
-/* OpCode.TypeArray on a value (also a field declared as a typed array - FieldInfo.RequiredArray, VM.GuardFieldArray): `code` the ArrayElem (the type in the low
+/* OpCode.TypeArray on a value (also a field declared as a typed array - FieldInfo.RequiredArray): `code` the ArrayElem (the type in the low
  * 6 bits - 11 a byte buffer, 12 Word, 13 Class -, 0x40 defined), `t` the unit's text (13: the class's). The unwinding state is set
  * when it does not fit. */
 /* the arguments of typeArray for the operands of TypeArray (false: an array of a class without room for its entry) */
@@ -1623,8 +1623,6 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
     }
 }
 
-/* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam, FieldInfo.ArrayOfParam): the array is typed by the type argument when that is int, float, bool or char
- * (DeclaredType.TypedElementOf; an array of a class: not yet). `text`: `$k@Class` or `$k@`. */
 /* the DeclaredType text of an array of the class type argument `targ` ("Dog", "List<int>", "lambda/1", an enum), as the compiler writes it for `Dog ds[]`
  * (ClassArrayCode): the same text, so the same entry of g_arrClasses */
 static const char* vmDtTextOfTArg(Vm* vm, const char* targ) {
@@ -1640,7 +1638,7 @@ static const char* vmDtTextOfTArg(Vm* vm, const char* targ) {
     if (hn >= sizeof head) return NULL;
     memcpy(head, targ, hn); head[hn] = 0;
     n = (size_t)snprintf(text, sizeof text, "%s\x01%s", vmPlainName(head, plain, sizeof plain), head);
-    {   /* (an enum: its declaration behind the name, like `Color cs[]` - EnumType.Key) */
+    {   /* (an enum: its declaration behind the name, like `Color cs[]`) */
         uint32_t e, m;
         for (e = 0; e < vm->prog->nenums && !lt; e++)
             if (!strcmp(vm->prog->enums[e].name, targ)) {
@@ -1725,8 +1723,8 @@ static bool vmHoldsArrayText(Vm* vm, Value v, const char* name) {
         : (defined = leafAlive(v) && !arrOf(v)->typed, arrOfFits(v, elem, unit, fl, unitText)) && arrHoldsDefinedAt(v, NULL, defined));
 }
 
-/* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam, FieldInfo.ArrayOfParam): the array is typed by the type argument when that is int, float, bool or char,
- * a class, an interface, an enum, string (DeclaredType.ArrayOfTypeArg; a generic class with its type arguments), an array type or a lambda type - not a
+/* `T items[]`, `new T[n]`: the array is typed by the type argument when that is int, float, bool or char,
+ * a class, an interface, an enum, string (a generic class with its type arguments), an array type or a lambda type - not a
  * number with a unit, `in cm`, word. `text`: `$k@Class` or `$k@`. */
 static void vmTypeArrayOfParam(Vm* vm, Value arr, const char* text, Value self, TArgs ctargs) {
     const char* targ = NULL;
@@ -1744,8 +1742,8 @@ static void vmTypeArrayOfParam(Vm* vm, Value arr, const char* text, Value self, 
     vmTypeArrayCode(vm, &arr, code, 1, t, NULL, NULL, Undef(), NULL);
 }
 
-/* The checks of a store into a field (VM.SetField, SetStaticField, Reflect.Set): its unit, kind, type, typed array (FieldInfo); `byName` (Reflect.Set):
- * `byte data[]` / `word w[]` turn an array into the buffer a compiled store makes, which belongs to the object (VM.ConvertFieldBuffer). False: the
+/* The checks of a store into a field (of an object, a static one, by Reflect.Set): its unit, kind, type, typed array; `byName` (Reflect.Set):
+ * `byte data[]` / `word w[]` turn an array into the buffer a compiled store makes, which belongs to the object. False: the
  * exception is set. */
 static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* name, Value obj, OwnList* temp, bool byName) {
     char what[300];
@@ -1793,7 +1791,7 @@ static void vmCatchReturn(Vm* vm, VmFrame* fr, Value r) {
     exitReturn(&fr->rec->h, r);
 }
 
-/* Does the running call's function scope own it (an argument it was handed - a setter's `value`: VM.OwnedByCallScope)? */
+/* Does the running call's function scope own it (an argument it was handed - a setter's `value`)? */
 static bool vmOwnedByCallScope(VmFrame* fr, Owned* o) {
     VmScope* b = fr->base;
     return o->owner && (o->owner == &b->own || o->owner == &b->temp || o->owner->home == &b->own);
@@ -1802,7 +1800,7 @@ static bool vmOwnedByCallScope(VmFrame* fr, Owned* o) {
 /* The lists of the scopes of the running call (innermost first: temporaries, then the scope's own) - what `try take`, `is from local` look at. */
 static int vmCallLists(Vm* vm, VmFrame* fr, OwnList** lists, int cap) {
     VmScope* s;
-    VmScope* stop = fr->kind == FR_TOP ? NULL : vmStopOf(vm, fr);   /* (the top level: its global scope counts - VM.IsCurrentCallOwner; a fire thread's is the scope of its body) */
+    VmScope* stop = fr->kind == FR_TOP ? NULL : vmStopOf(vm, fr);   /* (the top level: its global scope counts; a fire thread's is the scope of its body) */
     int n = 0;
     for (s = fr->scope; s && s != stop && n + 2 <= cap; s = s->parent) {
         lists[n++] = &s->temp; lists[n++] = &s->own;
@@ -1813,7 +1811,7 @@ static int vmCallLists(Vm* vm, VmFrame* fr, OwnList** lists, int cap) {
 
 /* `obj.Prop = x` that calls a setter: does the call hand `x` over to it like `take x` (CopyArgs 5, else 0)? A value of the running accessor call
  * (SetFieldAccessor), a fresh value of the assignment (SetFieldClaim; at a claim site of a setter one the setter call still owns) - the same with or without
- * a probe on the object (VM.OpSetFieldClaim). */
+ * a probe on the object. */
 static uint64_t vmSetterHand(Vm* vm, VmFrame* fr, uint8_t op, uint32_t flags, Value x) {
     Owned* o = ownedOf(x);
     if (!o || x.kind == K_String) return 0;
@@ -2198,7 +2196,7 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_HoistValue: {
             /* `x = value` with a variable of an outer block: a value an inner block of the running call owns moves into the call's scope (the main
-             * program: the global scope) - never out of the call (VM.HoistValue) */
+             * program: the global scope) - never out of the call */
             Owned* o = ownedOf(sp[-1]);
             if (o && o->owner) {
                 VmFrame* cf = vmCodeFrame(vm, fr);
@@ -2351,7 +2349,7 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += op == OP_MakeLambdaCapturing ? 4 : 3;
             SYNC();
             on = hasOn ? POP() : Undef();
-            /* the proto rides as a hidden last capture (no field is added to the runtime's lambda: L1) */
+            /* the proto rides as a hidden last capture (no field is added to the runtime's lambda) */
             l = allocLam((uint32_t)p->nparams, ncaps + 1, vmLamThunk, &fr->scope->temp);
             sp -= ncaps;
             for (i = 0; i < ncaps; i++) { lamCaps(l)[i] = sp[i]; retain(sp[i]); }
@@ -2443,7 +2441,7 @@ static void vmRun(Vm* vm, int32_t base) {
             VmHandlerRec* fin;
             SYNC();
             if (FIRE_UNLIKELY(g_acc.top > fr->accBase)) {
-                /* (a getter returns what its `this` took over in this call: it goes to the caller after all - VM.PullBackAdopted, before a finally) */
+                /* (a getter returns what its `this` took over in this call: it goes to the caller after all, before a finally) */
                 VmScope* fb = fr->kind == FR_CATCH ? vm->frames[fr->rec->frame].base : fr->base;
                 accReturn(r, fr->self, fr->accBase, &fb->own, false);
             }
@@ -2552,7 +2550,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     OwnList* list = &fr->scope->temp;
                     int ownId = -1;
                     const char* nm = !strncmp(name, "try", 3) ? name + 3 : name;
-                    if (FIRE_UNLIKELY(vm->pendingArgNames != NULL)) {   /* (VM.RejectArgNames) */
+                    if (FIRE_UNLIKELY(vm->pendingArgNames != NULL)) {   /* */
                         char text[300];
                         vm->pendingArgNames = NULL;
                         snprintf(text, sizeof text, "Named arguments are not possible for the built-in method '%s'.", name);
@@ -3410,7 +3408,7 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_PtrRead: { SYNC(); sp[-1] = ptrRead(sp[-1]); CHECK(); break; }
         case OP_PtrWrite: { Value v = POP(); SYNC(); ptrWrite(sp[-1], v); CHECK(); sp[-1] = v; break; }
 
-        /* ---- probes (reflection, phase B step 5) ---- */
+        /* ---- probes (reflection) ---- */
         case OP_Probe: {   /* (stack: target, handler -> the handle) */
             const char* member = KNAME(U16(ip));
             uint32_t flags = ip[2];
@@ -3514,7 +3512,7 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
 
-        /* ---- threads, tasks, actors, the end of the program (phase B step 3, vm_threads.c) ---- */
+        /* ---- threads, tasks, actors, the end of the program (vm_threads.c) ---- */
         case OP_SetAutoSync: { uint32_t m = *ip++; if (m != GJ_SAFEPOINTS) { g_globalJobs = (uint8_t)m; g_attnMask &= ~(uint32_t)ATTN_SECT; } break; }
         case OP_SetEndWait: { Value t = POP(); SYNC(); fire_setEndWait(t); CHECK(); break; }
         case OP_SetTimeout: { Value t = POP(); SYNC(); setDefaultTimeout(t); CHECK(); break; }

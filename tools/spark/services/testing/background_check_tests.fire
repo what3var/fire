@@ -1,8 +1,8 @@
-// How spark checks the documents in the background while the user types (docs/tools/spark.md, "Live errors"), ported from the C# test program
-// (src/fire.Testing/BackgroundCheckTests.cs; the debounce is in FakeServeTests.Debounce and not tested a second time): the cancellation of
-// BackgroundCheck, results that are older than the text, failures, the order of the analyses (the C# CheckGate), the places carried through the
+// How spark checks the documents in the background while the user types (docs/tools/spark.md, "Live errors"):
+// the debounce is in FakeServeTests.Debounce and not tested a second time: the cancellation of
+// BackgroundCheck, results that are older than the text, failures, the order of the analyses (one at a time), the places carried through the
 // changes of the text (EditLog), what the other files see of a file (DeclarationShape), the analyses forge serve remembers, the checks of whole
-// projects, of generators and the lines `#if` leaves out. The assertion messages are the titles of the C# checks.
+// projects, of generators and the lines `#if` leaves out. The assertion messages are the German titles of the checks.
 #import "testing"
 #import "process"
 #import "filesystem"

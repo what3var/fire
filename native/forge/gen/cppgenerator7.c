@@ -1,10 +1,10 @@
-/* native/forge/gen/cppgenerator7.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 7: StepCore - the calls (CallExtern, CallStaticMethod,
- * CallMethod, CallBaseMethod), the fields (GetField, SetField...), NewObject and ConstructBase; NoteReflectionLiterals (CppGenerator.Reflection.cs).
- * Not yet: the selectors of overloads by type (OverloadedCall), the dispatchers of interfaces and the overload hints - FG_UNPORTED. */
+/* native/forge/gen/cppgenerator7.c - the generator, part 7: StepCore - the calls (CallExtern, CallStaticMethod,
+ * CallMethod, CallBaseMethod), the fields (GetField, SetField...), NewObject and ConstructBase; NoteReflectionLiterals (what the reflection reaches by a
+ * name written in the program). The selectors of overloads by type are in gen/selectors.c. */
 
 #undef g
 #undef f
-/* CppGenerator.Reflection.cs: TreeNodeClasses, NoteReflectionLiterals */
+/* the classes of expression trees, NoteReflectionLiterals */
 static bool fgTreeNodeClass(const char* n) {
     static const char* const t[] = { "Expression", "LambdaExpression", "MemberExpression", "CallExpression", "NewExpression", "IsTypeExpression", "ConvertExpression",
         "ParameterExpression", "ExpressionRewriter", "__ExpressionReplacer", "__ExpressionParameterRenamer" };
@@ -52,7 +52,7 @@ static bool fgAnyFieldIndex(FgGen* g, const char* field) {
 }
 #define g (x->g)
 #define f (x->f)
-/* The tail of a field helper: the scope list only when it is needed (the C# passes it as a function) */
+/* The tail of a field helper: the scope list only when it is needed (asking for it marks it as used) */
 static const char* xFieldTail(FgSC* x, const char* field) { return FieldTail(g, field, f, FieldHasList(g, field) ? fcFmt(g->c, "&%s", OwnerList()) : NULL); }
 static const char* xProbedSetter(FgSC* x, const FcRtClass* rc, const char* obj, const char* field, const char* value) {
     return MayBeProbed(g, rc, field) ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, %s%s); else ", obj, FieldFn(g, "sf", field), obj, value, xFieldTail(x, field)) : "";

@@ -1,5 +1,5 @@
-/* native/forge/serve_types.c - the type derivation of the symbol index: the former src/fire.Editor/Language/ScriptSymbolIndex.Types.cs (commit 1c549476) and
- * BuiltinMembers.cs, method for method (L3). After `x.` the members of the class of `x`: `new X(...)`, `this`/`base`, variables, parameters, fields,
+/* native/forge/serve_types.c - the type derivation of the symbol index.
+ * After `x.` the members of the class of `x`: `new X(...)`, `this`/`base`, variables, parameters, fields,
  * class and enum names, calls, fields and indexes on them (chained); the type of a variable from its declaration or what is assigned to it; the type
  * of a member from its declaration, the `return`s of its body or the assignments `this.f = ...` of its class. Everything else is Unknown. */
 

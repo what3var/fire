@@ -1,7 +1,7 @@
 #import "filesystem"
 
 // The documentation and the samples of fire for the tools of spark's MCP server (docs/tools/spark-mcp.md: search_docs, read_doc, list_samples,
-// list_sample_files, read_sample_file) - a port of KnowledgeTools and DocIndex of the C# spark (the former src/fire.Project/Mcp/KnowledgeTools.cs). The Markdown
+// list_sample_files, read_sample_file). The Markdown
 // pages are cut at their headings into sections and found by the words of a question (BM25: a rare word counts more, a long section a little less, the
 // words of the heading twice). Each answer is small (a few hits, one section, one file): a small model has a small context.
 namespace Spark.Services {

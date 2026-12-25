@@ -3,7 +3,7 @@
 
 // The sample projects that ship with fire (Help > Samples) without a user interface: where they are (`Samples/` next to forge or the program - `forge package-dist`
 // puts it there -, FIRE_SAMPLES, or samples/ of a checkout), what each is (title, description, category, the files to open: `sample.json`) and
-// how one becomes a copy in a folder of the user's choice. A port of SampleCatalog of the C# spark (the former src/fire.Project/SampleCatalog.cs); the folder is the same.
+// how one becomes a copy in a folder of the user's choice.
 namespace Spark.Services {
     /// <summary>One sample project (a folder under `Samples/`): its title and description from `sample.json`, the project file, the files to open afterwards.</summary>
     class SampleInfo {
@@ -149,7 +149,7 @@ namespace Spark.Services {
             foreach (dir in IO.Directory.GetDirectories(from)) { SampleCatalog.CopyFolder(dir, IO.Path.Combine(to, IO.Path.GetFileName(dir))) }
         }
 
-        /// The proposed folder of a copy: `<home>/spark/samples/<name>` (the folder of the C# spark), the first name that is free (`Name`, `Name2`, ...).
+        /// The proposed folder of a copy: `<home>/spark/samples/<name>`, the first name that is free (`Name`, `Name2`, ...).
         public static string ProposeTarget(SampleInfo sample, string parent = undefined) {
             if (parent == undefined || parent == "") { parent = IO.Path.Combine(IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark"), "samples") }
             var first = IO.Path.Combine(parent, sample.Name())

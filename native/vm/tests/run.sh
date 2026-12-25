@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The spike of the VM in C (docs/spec/VM_SPIKE.md): compiles each script here with forge to a program file, runs it with the C VM and with
-# `forge run` and compares what they print and their exit code (the spike compared with the C# VM, which is gone: today `forge run` runs the VM in C
+# `forge run` and compares what they print and their exit code (`forge run` runs the VM in C
 # too, so this checks the VM given here against the one forge finds); then runs all program files one after the other in ONE process of the C VM
-# (L6: a script that fails ends only itself) and checks that nothing of a script is left alive afterwards.
+# (a script that fails ends only itself) and checks that nothing of a script is left alive afterwards.
 #
 #   native/vm/tests/run.sh <forge> [<fire>]      (<fire>: the C VM; default: built here with cc into a temporary folder)
 set -u

@@ -1,14 +1,12 @@
-/* native/forge/tools/report.c - the report for tools (Phase D 4, commit b833e71b): `forge-c build|publish|bytecode --report json`, what spark reads
- * (docs/tools/forge.md, "The report for tools"). src/fire.Compiler/ForgeReport.cs (ForgeReportWriter: one JSON object per line - start, progress, log,
- * diagnostic, output, project, end) and CommandLine.Report.cs (WantsReport, BeginReport, RunReported, ReportBuild, ReportBytecode, ReportBuildFiles,
- * ToolchainFor, NativeOutcome, ReportCopyContent, ReportBuildProject, BuildProgram, ReportBuildAll, ReportPublish), with NativeLaunch.DebugToolchain
- * (`--debug-info`) and NativeBuilder.BuildSafe (the errors of a native build as its result).
+/* native/forge/tools/report.c - the report for tools: `forge-c build|publish|bytecode --report json`, what spark reads
+ * (docs/tools/forge.md, "The report for tools"): one JSON object per line - start, progress, log,
+ * diagnostic, output, project, end - for a file, a project, a solution or a publish, with `--debug-info`.
  *
- * The steps of a build (BuildMonitor.Step) come from the linkers, the builder and the packer through fcMonitorStep, the warnings of the code as they are
- * collected through fcOnReport (DiagnosticCollector.OnReport; diag.c) - a native build collects its own and reports them at its end, as BuildSafe does.
+ * The steps of a build come from the linkers, the builder and the packer through fcMonitorStep, the warnings of the code as they are
+ * collected through fcOnReport (diag.c) - a native build collects its own and reports them at its end.
  * Cancelling: the line "cancel" on the input or SIGTERM/SIGINT; the tools that run are ended (the children of this process), the build stops at its next
- * step and the report ends with "cancelled" (exit 3). The events "background" (BackgroundWork, diag.c: the standard packages installed, the library of graphics
- * and windows built - spark's status bar) come as the work begins and ends. Not ported: cancelling a step of the frontend while it runs (it stops at the next step). */
+ * step (a step of the frontend is not interrupted) and the report ends with "cancelled" (exit 3). The events "background" (diag.c: the standard packages
+ * installed, the library of graphics and windows built - spark's status bar) come as the work begins and ends. */
 
 /* ---- ForgeReportWriter ---- */
 static pthread_mutex_t frLock = PTHREAD_MUTEX_INITIALIZER;
@@ -92,7 +90,7 @@ static void frLogLine(const char* text, size_t n) {
     free(line);
 }
 static void frLog(const char* line) { frFlushPending(); frLogLine(line, strlen(line)); }
-/* Background: what runs without a build window (BackgroundWork.Latest), without a text when nothing runs any more */
+/* What runs without a build window, without a text when nothing runs any more */
 static void frBackground(const FcBgItem* item) {
     FcBuf b;
     frBegin(&b, "background");
@@ -213,7 +211,7 @@ static void frFlushPending(void) {
     }
 }
 
-/* DiagnosticCollector.Add with OnReport: the same message for the same place once */
+/* A diagnostic of the collector: the same message for the same place once */
 static void frCollected(const FcDiagnostic* d) {
     int i;
     for (i = 0; i < frSeenCount; i++) {
@@ -287,7 +285,7 @@ static void* frReadInput(void* arg) {
         else if (len == sizeof line - 1) len = 0;   /* (a line too long for a command: dropped) */
     }
 }
-/* BuildMonitor.Step: cancelled, the build stops here (ThrowIfCancellationRequested); else the progress */
+/* fcMonitorStep: cancelled, the build stops here; else the progress */
 static void frCheckpoint(void) {
     if (frCancel && frCancelArmed) { frCancelArmed = false; longjmp(frCancelJump, 1); }
 }
@@ -337,7 +335,7 @@ static NbToolchain* frToolchainFor(FcCtx* c, const TcOptions* o, NbConfig* confi
     NbToolchain* t = nbResolveToolchain(c, config, target, o->toolchainName ? o->toolchainName : plan ? plan->settings->toolchain : NULL, NB_PURPOSE_BUILD);
     return o->debugInfo ? pjDebugToolchain(c, t) : t;
 }
-/* NativeBuilder.BuildSafe and NativeOutcome: the native build of a plan (its own collector: the warnings come with its result), its log, its diagnostics,
+/* The native build of a plan (its own collector: the warnings come with its result), its log, its diagnostics,
  * the copies next to it and what it wrote. `project`: the name for the log of `--all` */
 static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool copies, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output,
                                const char* prelude, const char* storeRoot, const char* project) {
@@ -420,7 +418,7 @@ static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool 
         return frOutcome(0, out, NULL);
     }
 }
-/* the program of a plan packed with the VM in C (Linker.CompileAndLink with outname): the link, the libraries of its packages, the pack - into `program` */
+/* the program of a plan packed with the VM in C : the link, the libraries of its packages, the pack - into `program` */
 static void frPackVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* prelude, const char* storeRoot, const char* program) {
     FcStore* store = NULL;
     FcNatives* registry = NULL;
@@ -530,7 +528,7 @@ static PjPlan* frPlan(FcCtx* c, const TcOptions* o, PjWorkspace* w, PjLoaded* pr
     tcPlanOptions(c, o, plan);
     return plan;
 }
-/* ProjectBuilder.Check in a step of its own: the warnings to the report; an error goes to the caller */
+/* frCheck in a step of its own: the warnings to the report; an error goes to the caller */
 static void frCheck(FcCtx* c, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target, PjOut* po) {
     FcCtx step;
     pjStepInit(&step);
@@ -770,11 +768,11 @@ static FrOutcome frPublish(FcCtx* c, const TcOptions* o, const char* prelude, co
         failure = c->err.message;
     } FC_END_TRY;
     if (failure) return frFailure(c, 2, failure);
-    /* (the overlays as PublishOptions.TextOf; -i, --types, --global-jobs process-wide as Linker.Process*; -D publish does not use - as the C# forge) */
+    /* (the overlays as tcTextOf; -i, --types, --global-jobs for every link of the process; -D publish does not use) */
     pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
     options.toolchain = o->toolchainName; options.includeDisabled = projects != NULL; options.quick = o->quick; options.rebuild = false;
     pjPublishSummary = NULL;
-    /* (ProjectPublisher collects the warnings of each build with its result: nothing is reported as it comes) */
+    /* (publish collects the warnings of each build with its result: nothing is reported as it comes) */
     fcOnReport = NULL;
     pjOnWarning = NULL;
     results = pjPublish(c, po, w, projects, &options, prelude, storeRoot, &ok);
@@ -808,7 +806,7 @@ static bool tcWantsReport(int argc, char** argv) {
     }
     return false;
 }
-/* BeginReport (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
+/* The start of a report (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
 static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -828,7 +826,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
     if (!isatty(0) && pthread_create(&input, NULL, frReadInput, NULL) == 0) pthread_detach(input);
     fcBufStr(&frPending, "");
     frPending.len = 0;
-    /* (the work without a build window as the events "background"; StandardSources.EnsureInstalled with the log of the report) */
+    /* (the work without a build window as the events "background"; nsEnsureInstalled with the log of the report) */
     fcBgChanged = frBackground;
     nsEnsureInstalledIn(prelude, NULL, storeRoot, true, NULL, frLogLines);
     fcCtxInit(c);

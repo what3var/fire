@@ -1,7 +1,7 @@
 // The lists of the Git panel from the state of a real repository, and a repository with very many new files (docs/tools/git.md, "Very many changed
-// files"). Ported from the C# test program (fire.Testing/GitSyncTests.cs, OverviewChecks and ManyFilesChecks, commit 82101ed8): every check keeps its
-// German title as the message. The C# spark read the repository with libgit2 and collapsed new folders itself; spark in fire asks `git status`
-// (GitCli), which always lists a new folder as one row - so the checks of the list "every file on its own" have no counterpart here.
+// files"). Every check has a
+// German title as the message. spark asks `git status`
+// (GitCli), which always lists a new folder as one row.
 #import "testing"
 #import "process"
 #import "filesystem"
@@ -106,7 +106,7 @@ class GitSyncTests {
             "Overview: geloescht (D) und ein neuer Ordner als eine Zeile (U): " + GitSyncTests.Paths(o.Changes))
         Testing.Assert.IsTrue(o.Untracked()[0].Name == "new" && o.Untracked()[0].Folder == "src" && o.Find("src/b.fire").Name == "b.fire" && o.Root == work, "Overview: Name und Ordner einer Zeile")
         Testing.Assert.IsTrue(o.Branch == "main" && !o.Merging && o.Operation == "", "Overview: der Zweig")
-        // (UnstageAll of the C# panel: the heading "Staged Changes" unstages its whole list)
+        // (the heading "Staged Changes" unstages its whole list)
         g.Stage(new List<string>(["src/b.fire", "src/new/d.fire"]))
         GitSyncTests.Wait(g)
         var staged = new List<string>()
@@ -129,7 +129,7 @@ class GitSyncTests {
         var conflict = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\nu UU N... 100644 100644 100644 100644 1 2 3 x.fire\n", "/r")
         Testing.Assert.IsTrue(conflict.Unstaged().Count == 1 && conflict.Unstaged()[0].Letter(false) == "!" && conflict.Staged().Count == 0 && conflict.Find("x.fire").IsConflict,
             "Overview: ein Konflikt steht einmal unter Changes, mit !")
-        // (GitOverview.AheadBehindText of the C# panel: the numbers are the status's; the line of the branch with them is checked in the app's
+        // (the numbers are the status's; the line of the branch with them is checked in the app's
         // git_panel_tests, "a server that is a folder")
         var ab = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n", "/r")
         var even = Spark.Services.GitStatus.Parse("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n", "/r")
@@ -286,8 +286,8 @@ class GitSyncTests {
 
     [Test "a status of 20000 rows (changed files, not folders) is read and marked in the explorer quickly"]
     undefined ManyRows() {
-        // (Viele Dateien: 20000 Zeilen unter 1 s - the C# panel built its rows from 20000 entries; here: the status text of 20000 changed files is parsed
-        // and the marks of the Explorer are made from it. The VM is slower than the C# program: the bound is 5 s.)
+        // (Viele Dateien, 20000 Zeilen: the status text of 20000 changed files is parsed
+        // and the marks of the Explorer are made from it. The bound is for the VM: 5 s.)
         var sb = new StringBuilder()
         sb.Append("# branch.oid abc\n# branch.head main\n")
         for (var i = 0; i < 20000; i = i + 1) { sb.Append("1 .M N... 100644 100644 100644 1 2 out/d" + GitSyncTests.Pad(i / 100, 3) + "/f" + GitSyncTests.Pad(i, 5) + ".txt\n") }

@@ -1,11 +1,11 @@
-/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the former src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
- * AnalyzeInProject, Sorted; Remembered is the cache of serve.c) and src/fire.Compiler/ProjectLibraries.cs (Process, TryImport, UnknownHint,
- * NamespaceOf; BuildPlan.LibraryOrder), on the frontend in C (linker.c). The prelude, the other files of the project (each a source of its own,
+/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the analysis of a document alone or in its
+ * project (what the last one found is kept in serve.c),
+ * on the frontend (linker.c). The prelude, the other files of the project (each a source of its own,
  * before the document), the libraries the program imports, the preludes of the `#import`s, the document as the last source; parser (the first error),
  * resolver and compiler (all their errors), the type check (warnings lax, errors strict). Only what lies in the document is reported (and the warnings
  * of the libraries, with their path). The natives of the projects as the build has them (project/linkplan.c): the C++ natives of the project and of
- * its libraries from their project files (`projectFile`: ProjectNativeOverlay - the project's own always, a library's when it is imported), a standard
- * library project's own built-in natives (the bridge lists of graphics, windows, reflection: Linker.BuiltInKey). The check of all the files of a
+ * its libraries from their project files (`projectFile`: project/linkplan.c - the project's own always, a library's when it is imported), a standard
+ * library project's own built-in natives (the bridge lists of graphics, windows, reflection). The check of all the files of a
  * project (`checkProject`): svAnalyzeProjectFiles, one analysis of all of them. Runs on the analysis thread (and the check thread): everything in the
  * context of the analysis, nothing shared with the requests. */
 
@@ -62,7 +62,7 @@ static const SvLib* svLibFind(const SvAnalysisIn* in, const char* name) {
 }
 static bool svIsOwn(SvAnalyzer* A, const char* name) { return A->in->ownImport && svEqIC(name, A->in->ownImport); }
 
-/* ProjectLibraries.TryImport */
+/* the import of a library of the plan */
 static bool svTryImportLibrary(SvAnalyzer* A, const char* name) {
     const SvLib* lib = A->in->hasPlan ? svLibFind(A->in, name) : NULL;
     int i;
@@ -75,7 +75,7 @@ static bool svTryImportLibrary(SvAnalyzer* A, const char* name) {
     return true;
 }
 
-/* the native part of a project file (ProjectNatives.Resolve), NULL: none or it cannot be read */
+/* the native part of a project file, NULL: none or it cannot be read */
 static PjNativePart* svNativePartOf(FcCtx* c, const char* projectFile) {
     PjNativePart* volatile part = NULL;
     if (!projectFile || !*projectFile) return NULL;
@@ -89,7 +89,7 @@ static PjNativePart* svNativePartOf(FcCtx* c, const char* projectFile) {
     return part;
 }
 
-/* the natives of the projects as project/linkplan.c has them: ProjectNativeOverlay.Register (the project's and the libraries' C++ natives before
+/* the natives of the projects as project/linkplan.c has them (the project's and the libraries' C++ natives before
  * the installed packages; the project's own import at once, a library's when it is imported) and a standard library's own built-in natives */
 static void svProjectNatives(SvAnalyzer* A) {
     FcCtx* c = A->c;
@@ -114,7 +114,7 @@ static void svProjectNatives(SvAnalyzer* A) {
         L->store.imports = merged;
     }
     if (own) fcSetAdd(&L->nativeImports, pjOverlayKey(c, own->importName));
-    /* Linker.BuiltInKey: the natives of the VM that a standard library of an import the compiler knows has (its prelude is the project's own files) */
+    /* the natives of the VM that a standard library of an import the compiler knows has (its prelude is the project's own files) */
     if (in->ownImport) {
         const char* lower = svLowerAscii(c, in->ownImport);
         if (streq0(lower, "graphics")) fcRegisterBridge(L, FC_BRIDGE_graphics);
@@ -123,7 +123,7 @@ static void svProjectNatives(SvAnalyzer* A) {
     }
 }
 
-/* ProjectLibraries.UnknownHint */
+/* svUnknownHint */
 static const char* svUnknownHint(SvAnalyzer* A, const char* name) {
     const SvAnalysisIn* in = A->in;
     FcList* imports;
@@ -181,7 +181,7 @@ static const char* svFolderOf(FcCtx* c, const char* path) { return fcDirectoryNa
 
 static bool svIsBlank(const uint16_t* s, int n) { int i; for (i = 0; i < n; i++) if (!fcIsWhiteSpace(s[i])) return false; return true; }
 
-/* BuildPlan.LibraryOrder */
+/* svLibraryOrder */
 static void svLibVisit(const SvAnalysisIn* in, const char* name, FcDict* visited, FcList* out, FcCtx* c) {
     const SvLib* lib = svLibFind(in, name);
     int i;
@@ -298,7 +298,7 @@ static void svAnalyzerStart(SvAnalyzer* A, FcList* extraImports, bool withOthers
         }
 }
 
-/* (in the try) ProjectLibraries.Process: the files of the libraries the program imports and the preludes of the imports go in after the prelude */
+/* (errors are caught by the caller) the files of the libraries the program imports and the preludes of the imports go in after the prelude */
 static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* libraryPaths) {
     FcCtx* c = A->c;
     const SvAnalysisIn* in = A->in;

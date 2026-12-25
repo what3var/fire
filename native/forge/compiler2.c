@@ -1,6 +1,6 @@
-/* native/forge/compiler2.c - port of src/fire.Compiler/Compiler.cs (commit 6bc618e7), part 2: from CompileTry's successor on - the expressions
+/* native/forge/compiler2.c - the bytecode compiler, part 2: the expressions
  * (CompileExpr with the unit checks and guards the type checker left), lambdas, arguments, calls, assignments, `++`/`--`, unary and binary
- * operators and the anchor rule (EmitCoercedOperands, AnalyzeCoercion). Method by method in the order of the C# file. */
+ * operators and the anchor rule (EmitCoercedOperands, AnalyzeCoercion). */
 
 #define FC_HANDOVER_NATIVE "__lambda_handover"
 
@@ -1530,7 +1530,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         FcMemberExpr* me = (FcMemberExpr*)a->target;
         FcResolvedRef* staticTargetRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
         if (staticTargetRef && staticTargetRef->kind == RR_StaticMember) {
-            /* (`C.f = take x`: x goes to the program, as the field - not to the scope of the running call, Compiler.CompileAssign) */
+            /* (`C.f = take x`: x goes to the program, as the field - not to the scope of the running call, CompileAssign) */
             if (a->value->kind == EK_UnaryExpr && (((FcUnaryExpr*)a->value)->op == UOP_Take || ((FcUnaryExpr*)a->value)->op == UOP_TryTake)) {
                 CompileExpr(cm, ((FcUnaryExpr*)a->value)->operand);
                 EmitTakeToScope(cm, 0xFFFF, ((FcUnaryExpr*)a->value)->op == UOP_TryTake);

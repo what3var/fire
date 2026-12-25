@@ -1,5 +1,5 @@
 """Makes spark-icons.ttf - the symbols of spark's tool strips and buttons - from the Material Design Icons (Pictogrammers, Apache 2.0:
-LICENSE-MaterialDesignIcons.txt), as the C# spark took them (the former src/fire.Editor: MainWindow.axaml, Assets/icons/Material-*.png).
+LICENSE-MaterialDesignIcons.txt).
 
 The font has one glyph per name of ICONS, at U+E000 on in that order (SparkApp.Icons.Glyph knows them by the same order: keep both in step).
 The glyphs fill the em square (24 x 24 units of an icon = 1 em; ascent 1 em, descent 0), so a glyph drawn at size s is the icon at s x s pixels.
@@ -88,8 +88,8 @@ ICONS = [
     ("Stone", "mdiCircleHalfFull"),
     # the output of a program: its own console window or the Output panel (the toggle of the Run strip)
     ("Console", "mdiConsole"),
-    # the tools of the editors (the extensions name them in Spark.ToolItem.Icon): the icons of the C# spark for the same commands
-    # (MainWindow.axaml: the simulation strip, Assets/icons/Circuit-*.png; Theme/ToolIcons.cs), else the fitting Material Design Icon
+    # the tools of the editors (the extensions name them in Spark.ToolItem.Icon): a symbol of the font per
+    # command, the fitting Material Design Icon
     ("PlaySpeed", "mdiPlaySpeed"),
     ("RotateLeft", "mdiRotateLeft"),
     ("RotateRight", "mdiRotateRight"),

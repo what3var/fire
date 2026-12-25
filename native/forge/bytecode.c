@@ -1,8 +1,6 @@
-/* native/forge/bytecode.c - what the bytecode compiler builds (commit 6bc618e7): the opcodes (src/fire/Bytecode/OpCode.cs, through
- * native/tables/opcodes.def), Chunk.cs, FunctionProto.cs, HandlerTemplate.cs, ClassMeta.cs, RuntimeClass.cs (the parts the compiler fills:
- * AddMethod, AddConstructor), ExternSignature.cs, DeclaredType.cs (the texts the compiler writes), DeclaredKind.cs, NativeRegistry.cs (the indexes),
- * src/fire/Values/EnumType.cs and a constant of a chunk (src/fire/Values/Value.cs: Kind, Width, Wide, Unit, Enum). Lists and dictionaries keep
- * the order of .NET (dict.c); everything lives in the arena of the context. */
+/* native/forge/bytecode.c - what the bytecode compiler builds: the opcodes (native/tables/opcodes.def), chunks and their constants, functions, the
+ * templates of handlers, the meta data of classes and of enums, extern signatures, the declared types (the texts the compiler writes) and the indexes of the
+ * natives. Lists and dictionaries keep the order of insertion (dict.c); everything lives in the arena of the context. */
 
 typedef enum FcOp {
 #define FIRE_OP(name, number, operands, feature) OP_##name = number,
@@ -64,7 +62,7 @@ static int fcNativeLevel(const char* name, int64_t id) {
 
 
 
-/* ---- EnumType: interned by its key (EnumType.Intern) ---- */
+/* ---- enum types: interned by their key ---- */
 typedef struct FcEnumType { const char* name; bool isFlags; FcList* names; FcList* values; const char* key; } FcEnumType;   /* values: int64_t* */
 
 static const char* fcEnumKeyOf(FcCtx* c, const char* name, bool isFlags, FcList* names, FcList* values) {
@@ -348,7 +346,7 @@ static FcRtClass* fcRtClassNew(FcCtx* c, const char* name, FcClassDecl* decl) {
     rc->extraConstructors = fcListNew(c);
     return rc;
 }
-/* Overloads.SameSignature: the same number of parameters and the same types (Overloads.TypeAt) */
+/* the type of a parameter for comparing signatures (the same number of parameters and the same types) */
 static const char* fcOverloadTypeAt(const FcProto* p, int i) {
     const char* t = p->paramTypes && i < p->paramTypes->count ? (const char*)p->paramTypes->items[i] : NULL;
     return t ? t : "";
@@ -379,9 +377,9 @@ static bool fcSameSignature(const FcProto* a, const FcProto* b) {
     for (i = 0; i < a->paramCount; i++) if (!fcSameOverloadType(a, b, i)) return false;
     return true;
 }
-/* RuntimeClass.AddMethod */
+/* adds a method: a second one of the same name and number of parameters is an overload */
 static void fcRtAddMethod(FcCtx* c, FcRtClass* rc, const char* name, FcProto* proto);
-/* RuntimeClass.AddConstructor */
+/* adds a constructor (more than one of a number of parameters: overloads) */
 static void fcRtAddConstructor(FcCtx* c, FcRtClass* rc, FcProto* proto);
 
 /* ---- ExternSignature ---- */
@@ -559,7 +557,7 @@ static FcList* fcTpRunTimeGroups(FcCtx* c, const FcTypeParam* tp, const char* (*
     }
     return groups;
 }
-/* DeclaredType.OfTypeParam */
+/* the text of a declared type that is a type parameter */
 static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const char* owner, const char* (*resolveName)(void* self, const char* n), void* self) {
     FcBuf b = {0};
     FcList* groups = fcTpRunTimeGroups(c, tp, resolveName, self);
@@ -593,7 +591,7 @@ static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const c
     }
     return fcBufDone(c, &b);
 }
-/* DeclaredType.Parse - what the compiler asks: the index and the class of a type parameter (-1: none) */
+/* The text of a type parameter read back: the index and the class of a type parameter (-1: none) */
 static int fcDtTypeParamIndex(FcCtx* c, const char* text, const char** typeParamClass) {
     const char* t = text;
     const char* end;
@@ -647,7 +645,7 @@ static int fcDkOfStore(const FcTypeRef* type, const FcExpr* initializer) {
 }
 static bool fcDkIsString(int required) { return (required & 0x1F) == DK_StringKind; }
 static bool fcDkIsUnitless(int required) { return (required & DK_UnitlessBit) != 0; }
-/* DeclaredKind.ZeroOf */
+/* the value a variable of a declared kind starts with */
 static FcConst* fcDkZeroOf(FcCtx* c, int required, const FcU* unit) {
     switch ((required & 0x1F) - 1) {
         case TAG_Int: return fcMakeIntU(c, 0, unit);
@@ -697,7 +695,7 @@ typedef struct FcCompiled {
 typedef struct FcAsmInfo {
     bool gui;                 /* SubsystemType.GUI (#noconsole) */
     const char* productName; const char* internalName; const char* fileDescription; const char* companyName; const char* comments; const char* iconPath;
-    int fileVersion[4], productVersion[4];   /* the four numbers (AssemblyInfo.FileVersion/ProductVersion, "0.0.0.0" at first) */
+    int fileVersion[4], productVersion[4];   /* the four numbers ("0.0.0.0" at first) */
 } FcAsmInfo;
 typedef struct FcLinked {
     FcCompiled* program;
@@ -709,11 +707,11 @@ typedef struct FcLinked {
     FcList* packageNativeCapabilities;   /* the category of the sandbox of each of packageNatives (a name: "none", "file-read", ..., "unknown"); NULL: none declared (an older program file) */
     FcList* sourceFiles; FcList* sourceHashes;   /* fc8 or NULL entries */
     int optimize;             /* OptimizeFor (a native build, gen/native.c): 0 Speed, 1 Size */
-    FcList* sourceModules;    /* LinkedProgram.SourceModules: "core", then the module of each source (NULL: a source of the program); NULL: none */
-    FcDict* moduleDeps;       /* LinkedProgram.ModuleDeps: module -> FcList* of the modules it needs; NULL: none */
-    FcList* sourceTextHashes; /* LinkedProgram.SourceTextHashes: the SHA-256 of each processed source (fc8); NULL: none */
+    FcList* sourceModules;    /* "core", then the module of each source (NULL: a source of the program); NULL: none */
+    FcDict* moduleDeps;       /* module -> FcList* of the modules it needs; NULL: none */
+    FcList* sourceTextHashes; /* the SHA-256 of each processed source (fc8); NULL: none */
     FcAsmInfo* asmInfo;       /* (the directives of the version info; NULL: none - set by the linkers of linker.c and gen/native.c) */
-    int stackTrace;           /* LinkedProgram.StackTrace (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
-    FcList* traceFiles;       /* LinkedProgram.TraceFiles: the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
+    int stackTrace;           /* (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
+    FcList* traceFiles;       /* the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
     int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
 } FcLinked;

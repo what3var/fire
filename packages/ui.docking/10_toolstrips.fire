@@ -567,7 +567,7 @@ namespace UI.Docking {
         public UI.Dock DockSide = UI.Dock.Top
         // the gap between two items
         defined int Spacing = 1
-        // the room between the edge of the strip and its items, on each side (4: as roomy as the tool strips of the C# spark)
+        // the room between the edge of the strip and its items, on each side (4: room around the icons as spark wants it)
         [NoMarkup]
         public defined int Pad = 4
         [NoMarkup]

@@ -373,7 +373,7 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>Runs a program in the VM as spark's Run does (the C# CVmLaunch): `forge bytecode <target> -o <file.fbc> --report json`, then the VM forge
+    /// <summary>Runs a program in the VM as spark's Run does : `forge bytecode <target> -o <file.fbc> --report json`, then the VM forge
     /// names (output "vm": the `fire` of the program's widths) with `run <file.fbc> -- <arguments>`, FIRE_STDOUT_LINES=1 (its lines as they come) and
     /// FIRE_PKG_PATH with the folders of the libraries of its packages.
     ///

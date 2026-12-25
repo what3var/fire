@@ -2,7 +2,7 @@
 #import "i18n"
 
 namespace SparkApp {
-    // The window that is up while spark starts (as the SplashWindow of the C# spark): the picture of spark (Assets/splash.png), what is going on and a
+    // The window that is up while spark starts: the picture of spark (Assets/splash.png), what is going on and a
     // running bar - no frame, no button in the task bar, over the other windows, in the middle of the screen. main.fire opens it before anything else
     // (the workbench, the extensions, forge serve) and closes it when the main window is ready. Each Status draws it and shows the frame at once, so
     // that the steps of the start (which do not return to a loop of windows) are seen.
@@ -41,7 +41,7 @@ namespace SparkApp {
             this.Bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xF2479E))
             this.Bar.Background = new SolidBrush(UI.Theme.FromRgb(0x18151C))
             this.Root.Add(this.Bar)
-            // (a hairline around it, as the border of the C# splash)
+            // (a hairline around it)
             var frame = new UI.Rectangle(0, 0, w, h)
             frame.Stroke = new Pen(UI.Theme.FromRgb(UI.SparkTheme.Border()), 1)
             this.Root.Add(frame)

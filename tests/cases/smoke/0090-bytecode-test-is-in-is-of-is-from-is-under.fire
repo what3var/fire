@@ -31,5 +31,5 @@ box.content = new Dog()
 print(box.content is from box)
 print(box.content is under box)
 print(d is from box)
-//# note: what the test program said to expect (for a reader, it was not checked): True/False/True/False / True/True/False / True/True/False
+//# note: what to expect, for a reader (not checked): True/False/True/False / True/True/False / True/True/False
 //# name: Bytecode-Test: is in / is of / is from / is under

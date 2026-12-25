@@ -1,19 +1,19 @@
-/* native/forge/model/modelconverter.c - fire's model file (.f3d, docs/graphics/models.md) from glTF 2.0 (Phase D 4): src/fire.Compiler/ModelConverter.cs
- * (commit 6c1b0f0e), 1:1 - Convert (the buffers, the accessors, the nodes parent before child, the meshes, the clips sampled at FramesPerSecond), Write
- * (the bytes of the file), the helpers of the poses (QuatOf, PoseMatrix, Mul, Decompose). BlockModel.cs and MeshModel.cs (model/blockmodel.c,
- * model/meshmodel.c) write their models through the same Write.
+/* native/forge/model/modelconverter.c - fire's model file (.f3d, docs/graphics/models.md) from glTF 2.0:
+ * the conversion (the buffers, the accessors, the nodes parent before child, the meshes, the clips sampled at so many frames a second), the
+ * bytes of the file, the helpers of the poses (quaternion, pose matrix, product, decomposition). model/blockmodel.c and
+ * model/meshmodel.c write their models through the same writer.
  *
- * What the C# code gets from .NET is written out here: the JsonElement operations with their exceptions (the type and the message of .NET - a
- * default element, a wrong kind, a missing key, an index past the end, a number that is no int), Math.Round (to even), the saturating conversions of
- * .NET 9+ (double -> int: NaN 0), Math.Min/Max (NaN, -0), Enumerable.Min/Max over doubles, Array.BinarySearch, Convert.FromBase64String,
- * Uri.UnescapeDataString. An exception is an FcError of kind FC_ERR_INTERNAL with the name of the .NET exception in `file` and its message (mdThrow);
- * mdConvertFile catches it and hands both to the caller - which decides as C# does whether it is one it catches (mdCaught). */
+ * What can be wrong in a glTF is thrown as a FcError of kind FC_ERR_INTERNAL (mdThrow): `file` is the kind of the error as a type name (`System.IO.InvalidDataException`, ...)
+ * (System.FormatException, System.IO.FileNotFoundException, ...), `message` its text - a wrong kind, a missing key, an index past the end, a number
+ * that is no int. mdConvertFile catches it and hands both to the caller, which decides by the kind whether it is an error of the file (mdCaught) or an
+ * internal one. The arithmetic is spelled out so that a file gets the same bytes everywhere: rounding to even, conversions that saturate (NaN: 0),
+ * minimum and maximum with NaN and -0. */
 
 #include <float.h>
 
-#define MD_FPS 30   /* ModelConverter.FramesPerSecond */
+#define MD_FPS 30   /* frames per second of an animation */
 
-/* ---- the exceptions of .NET ---- */
+/* ---- the errors: a type (its name says what went wrong, callers test it) and a message ---- */
 static _Noreturn void mdThrow(FcCtx* c, const char* type, const char* message) { fcThrow(c, FC_ERR_INTERNAL, 0, 0, type, message); }
 static _Noreturn void mdInvalidData(FcCtx* c, const char* message) { mdThrow(c, "System.IO.InvalidDataException", message); }
 static _Noreturn void mdIndexOut(FcCtx* c) { mdThrow(c, "System.IndexOutOfRangeException", "Index was outside the bounds of the array."); }
@@ -21,7 +21,7 @@ static _Noreturn void mdListIndexOut(FcCtx* c) {
     mdThrow(c, "System.ArgumentOutOfRangeException", "Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')");
 }
 static _Noreturn void mdFormat(FcCtx* c) { mdThrow(c, "System.FormatException", "One of the identified items was in an invalid format."); }
-/* the exceptions the callers of ConvertFile catch (Program.cs `model`, ResourceTable.Add): IOException (and FileNotFoundException, ...), InvalidDataException,
+/* the errors that say what is wrong with the file (the callers of mdConvertFile report them; any other is internal): IOException (and FileNotFoundException, ...), InvalidDataException,
  * FormatException, KeyNotFoundException, InvalidOperationException, IndexOutOfRangeException */
 static bool mdCaught(const char* type) {
     return type && (strcmp(type, "System.IO.InvalidDataException") == 0 || strcmp(type, "System.IO.IOException") == 0 || strcmp(type, "System.IO.FileNotFoundException") == 0
@@ -101,9 +101,9 @@ static bool mdBool(FcCtx* c, const FjValue* v) {
     return false;
 }
 
-/* ---- numbers as .NET has them ---- */
-static double mdRound(double x) { return nearbyint(x); }   /* Math.Round: to even (the default rounding of the FPU) */
-static int mdToInt(double x) {                              /* (int)x, saturating (.NET 9+) */
+/* ---- numbers ---- */
+static double mdRound(double x) { return nearbyint(x); }   /* to even (the default rounding of the FPU) */
+static int mdToInt(double x) {                              /* (int)x, saturating, NaN 0 */
     if (x != x) return 0;
     if (x >= 2147483647.0) return INT32_MAX;
     if (x <= -2147483648.0) return INT32_MIN;
@@ -276,7 +276,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
         int pi;
         mdPoseMatrix(c, parts[i]->t, parts[i]->r, parts[i]->s, m);
         if (parts[i]->parent >= 0) {
-            if (parts[i]->parent >= i) mdIndexOut(c);   /* (world[parent] of a later part is null in C#: never, the parents come first) */
+            if (parts[i]->parent >= i) mdIndexOut(c);   /* (never: the parents come first) */
             mdMul(world + 16 * parts[i]->parent, m, world + 16 * i);
         } else memcpy(world + 16 * i, m, sizeof m);
         for (pi = 0; pi < parts[i]->positions.count; pi++) {
@@ -496,7 +496,7 @@ static MdBytes mdBase64(FcCtx* c, const char* s) {
         if (bits >= 8) { bits -= 8; mdW8(&out, (uint8_t)(acc >> bits)); }
     }
     if (count % 4 != 0 || pad > 2) { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
-    if (pad > 0 && (acc & ((1u << bits) - 1)) != 0) { /* (.NET takes non-zero bits before the padding) */ }
+    if (pad > 0 && (acc & ((1u << bits) - 1)) != 0) { /* (non-zero bits before the padding are accepted) */ }
     r.n = out.len;
     r.p = (const uint8_t*)fcBufDone(c, &out);
     return r;
@@ -537,7 +537,7 @@ static const char* mdUnescape(FcCtx* c, const char* s) {
 }
 static const char* mdNative(FcCtx* c, const char* fc8) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, fc8); return fcBufDone(c, &b); }
 
-/* File.ReadAllBytes with the exceptions of .NET for what is missing */
+/* a file as bytes; an error for what is missing */
 static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
     MdBytes r;
     size_t n = 0;
@@ -929,7 +929,7 @@ static bool mdExtIs(const char* path, const char* ext) {
 static bool mdIsModelSource(const char* path) { return mdExtIs(path, ".gltf") || mdExtIs(path, ".glb") || mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh"); }
 
 /* ConvertBytes: the .f3d of the content of a model file (`bytes`: NULL reads the file; else the text of an editor - serve's generate with an
- * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the exception (the name of its .NET type, its message) when it cannot be
+ * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the error (its type, its message) when it cannot be
  * read */
 static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errType, const char** errMessage) {
     const uint8_t* volatile result = NULL;

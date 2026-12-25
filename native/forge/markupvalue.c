@@ -1,5 +1,5 @@
-/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share of the first reader of markup (markupparser.c, removed in phase 8 of
- * docs/ROADMAP_FXML.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
+/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share for reading markup (the markup:
+ * docs/ui/markup.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
  * attribute value - `{Binding ...}`, `{I18n ...}`, `[Type ...]`, numbers, plain text - into an FmValue (fmReadValue). */
 
 #define FM_NAMESPACE_PREFIX_URI "urn:fire:namespace"
@@ -51,7 +51,7 @@ static FcList* fmXElements(FcCtx* c, const FcXNode* e) {
 }
 
 /* int.TryParse(text, out n) (NumberStyles.Integer, the invariant culture): white space around, a sign, digits */
-static bool fmNumWhite(char ch) { return ch == ' ' || (ch >= 0x09 && ch <= 0x0D); }   /* (the white space of .NET's number parsing) */
+static bool fmNumWhite(char ch) { return ch == ' ' || (ch >= 0x09 && ch <= 0x0D); }   /* (the white space allowed around a number) */
 static bool fmTryParseInt(const char* text, int* out) {
     const char* p = text;
     bool neg = false, any = false;

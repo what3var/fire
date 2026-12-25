@@ -1,4 +1,4 @@
-// ember: where packages come from - a folder or an index (PackageSources.cs of the C# ember) - and ember.json (EmberSettings).
+// ember: where packages come from - a folder or an index - and ember.json (EmberSettings).
 
 /// <summary>One version of a package that a source offers.</summary>
 class PackageVersion {
@@ -51,7 +51,7 @@ interface IPackageSource {
     List<PackageListing> List()
 }
 
-/// <summary>Addresses and paths: `file:` addresses, https, the checks of the C# ember.</summary>
+/// <summary>Addresses and paths: `file:` addresses, https, what they are checked for.</summary>
 class Web {
     public static bool IsWeb(string location) { return Ci.StartsWith(location, "http://") || Ci.StartsWith(location, "https://") }
 
@@ -100,7 +100,7 @@ class Web {
         var client = new Http.Client()
         client.Timeout = timeout
         client.FollowRedirects = follow
-        // (the limit is the caller's: SaveLimited checks the Content-Length and counts what comes, as the C# ember does)
+        // (the limit is the caller's: SaveLimited checks the Content-Length and counts what comes)
         client.MaxBodyBytes = 1099511627776
         client.UserAgent = "ember/1"
         return client.Send("GET", url, undefined, headers)
@@ -113,7 +113,7 @@ class Web {
         return cl.Trim().TryToInt()
     }
 
-    /// <summary>The message .NET's EnsureSuccessStatusCode gives.</summary>
+    /// <summary>The message for an answer that is no success.</summary>
     public static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.Status + " (" + r.Reason + ")." }
 
     static string Message(Exception e) { return e.Message }

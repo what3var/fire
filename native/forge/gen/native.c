@@ -1,7 +1,6 @@
-/* native/forge/gen/native.c - what drives the generator (commit 808e9788): the built-in targets (src/fire/Runtime/TargetProfile.cs,
- * TargetProfile.Pc.cs), Linker.CompileAndLink with the engine `native` for a target (the symbols of the target and of the toolchain `files`, the
- * widths of the target, its imports), CppGenerator.GenerateSources and `forge-c cgen <options> <file>` - the measure of Phase D 1, what
- * FrontendDump.DumpNative of the C# forge writes (the C of `forge native`, then the natives in C++ and the units, each after `//==== <name>`). */
+/* native/forge/gen/native.c - what drives the generator: the built-in targets, the link of a program for a target (the symbols of the target and of the
+ * toolchain, the widths of the target, its imports), fgGenerateSources and `forge-c cgen <options> <file>`, which prints everything a native build would
+ * compile: the C of `forge native`, then the natives in C++ and the units, each after `//==== <name>`. */
 
 static const char* const fgImportsEmbedded[] = { "print", "io", "filesystem", "devices", "time", "reflection", "linq" };
 static const char* const fgImportsDos[] = { "print", "io", "filesystem", "devices", "time", "console", "machine", "dos", "xms", "x86", "graphics", "windows", "reflection", "linq" };
@@ -28,7 +27,7 @@ static const char* const fgToolchainsWatcom[] = { "watcom" };
 static const char* const fgToolchainsEsp32[] = { "esp-idf" };
 static const char* const fgToolchainsWasm[] = { "emscripten" };
 /* name, symbols, floatWidth, intWidth, wordWidth, optimize, stack, imports, hal, embedded, extension, display, platform, includes, platformPath, defines, entry, entryKind,
- * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, memoryModel, linkLibs, toolchains (Phase D 2) */
+ * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, memoryModel, linkLibs, toolchains */
 static const FgTarget fgTargets[] = {
     { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
     { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
@@ -78,7 +77,7 @@ typedef struct FgOptions {
 
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed);
 static FcList* fgSourceTextHashes(FcCtx* c, FcList* processed);
-/* Linker.CompileAndLink with Engine "native" and the ToolchainKind (its symbol for `#if`) for one file */
+/* The link of one file for a target: toolchainKind is the kind of the toolchain (its symbol for `#if`) */
 static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict, const FgOptions* o, FcNatives** registry, const char* toolchainKind) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
     FcList* processed = fcListNew(c);
@@ -109,7 +108,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
-    /* ConditionalSymbols.For(target, "native", floatWidth, defines, intWidth) and the toolchain `files` */
+    /* the symbols of `#if`: of the target, `native`, of the widths, of the toolchain */
     for (i = 0; i < t->symbolCount; i++) fcSymbolsAdd(c, c->symbols, t->symbols[i]);
     fcSymbolsAdd(c, c->symbols, "native");
     if ((o->floatWidth ? o->floatWidth : t->floatWidth) == 32) fcSymbolsAdd(c, c->symbols, "float32");
@@ -141,11 +140,11 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`, Phase D 4) */
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     resolved = fcResolve(c, program, &L->natives, NULL);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
-    c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
+    c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
     fcDriverCheck(c, L, processed, program, resolved, false);
@@ -162,7 +161,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     for (i = 0; i < c->resourcePaths->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
         size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
+        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
         r->name = (const char*)c->resourceNames->items[i];
         r->data = (uint8_t*)fcAlloc(c, n + 1);
         if (data && n) memcpy((void*)r->data, data, n);
@@ -211,8 +210,8 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     return linked;
 }
 
-/* Linker.ModuleDependencies without a plan: the modules each module of the sources needs (ImportedPreludes.WithDependencies of its import; what cannot be
- * found ends the list - the C# catches the exception of the enumeration) */
+/* fgModuleDependencies without a plan: the modules each module of the sources needs (fcWithDependencies of its import; what cannot be
+ * found ends the list) */
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed) {
     FcCtx* c = L->c;
     FcDict* deps = fcDictNew(c, FC_KEY_STR);
@@ -235,7 +234,7 @@ static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed) {
     }
     return deps;
 }
-/* LinkedProgram.SourceTextHashes: the SHA-256 of each processed source */
+/* fgSourceTextHashes: the SHA-256 of each processed source */
 static FcList* fgSourceTextHashes(FcCtx* c, FcList* processed) {
     FcList* l = fcListNew(c);
     int i;
@@ -280,7 +279,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     return g;
 }
 
-/* SplitModes (ProgramSplit.cs): Parse ("auto", "on", "off", ...; -1: none of them), FromEnvironment (FIRE_SPLIT; -1: not set), ToolchainCan, AutoToolchain */
+/* Whether the program becomes several units: from a text ("auto", "on", "off", ...; -1: none of them), from FIRE_SPLIT (-1: not set), what the toolchain can */
 enum { FG_SPLIT_AUTO = 0, FG_SPLIT_ON = 1, FG_SPLIT_OFF = 2 };
 static int fgSplitModeParse(const char* text) {
     char b[16];
@@ -305,7 +304,7 @@ static int fgSplitFromEnvironment(void) {
 static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
 static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "emscripten")); }
 
-/* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
+/* fgGenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */
 /* (FgSources: gen/gen.h) */
 /* The split mode of the generator of a program (gen.h: splitMode -1 null, 1 On, 2 Auto): FIRE_SPLIT goes before the configuration (split: FG_SPLIT_*, -1: null);
@@ -374,7 +373,7 @@ static void fgRemoveTree(FcCtx* c, const char* dir) {
     (void)c; (void)dir;
 #endif
 }
-/* FrontendDump.DumpModules: `cgen` with the library modules - `modules` (GenerateModular, one file), `static`/`shared` (GenerateStatic into an empty cache of
+/* fgDumpModules: `cgen` with the library modules - `modules` (GenerateModular, one file), `static`/`shared` (GenerateStatic into an empty cache of
  * its own: the program, its natives, per library its C file and its interface, the log, the description for plugins); the keys name the generator "cgen" */
 static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcList* natives, const FgOptions* o, FcStore* store, FcBuf* out) {
     const char* identity;
@@ -417,7 +416,7 @@ static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcLis
     fgRemoveTree(c, cache);
 }
 
-/* FrontendDump.DumpPlugin: `cgen plugin|pluginhost` - GeneratePlugin into an empty cache of its own, the plugin named after the file: its C, its natives in C++,
+/* fgDumpPlugin: `cgen plugin|pluginhost` - GeneratePlugin into an empty cache of its own, the plugin named after the file: its C, its natives in C++,
  * the interfaces of the modules it needs and the log; `pluginhost` first the program with linkage "shared" into that cache, then the plugin for it */
 static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* linked, FcList* natives, const FgOptions* o, FcStore* store, FcBuf* out) {
     const char* identity = fgGeneratorIdentity;
@@ -457,7 +456,7 @@ static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* li
     fcOut8(out, plan->log);
 }
 
-/* `cgen:<options>` of one file: what FrontendDump.DumpNative writes */
+/* `cgen:<options>` of one file: what fgDumpNative writes */
 static void fgDumpNative(FcCtx* c, const char* options, const char* path, const char* prelude, const char* storeRoot, FcBuf* out) {
     FgOptions o;
     FcList* words = fgSplit(c, options, '+');

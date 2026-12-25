@@ -1,9 +1,8 @@
-/* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): the former src/fire.Project/FireProject.cs (FireProject,
- * ProjectReference, ProjectNative, OutputType, ImportName, DeriveImportName, Validate), FireSolution.cs, ProjectSettings.cs (Merge, WithAbsolutePaths,
- * Validate, the stripping as text), ProjectPublish.cs (FileBuildActions, PublishSettings, CopyItem, ProjectContent) and ProjectOutput.cs (Folder,
- * ProgramPath, ModeTag). The files are read as System.Text.Json reads them with the options of FireProject/FireSolution (property names in any case,
- * comments, trailing commas, the last property of a name wins): json.c parses, the classes are filled here. Not ported: writing the files (ToJson, Save -
- * the IDE writes them), Clean. */
+/* native/forge/project/projectmodel.c - the model of projects and solutions (docs/tools/projects.md): the project with its references, natives,
+ * type of output, import name and checks, the solution, the settings (merged from the solution and the project, their paths made absolute, the stripping as
+ * text), publishing and build actions, and where the output goes (folder, program path, tag of the mode). A file is read tolerantly (property names in any case,
+ * comments, trailing commas, the last property of a name wins): json.c parses, the structs are filled here. Writing the files is
+ * the IDE's; forge only writes a version it counted up (`versionAutoIncrement`). */
 
 /* ---- the model ---- */
 typedef struct PjSettings {
@@ -65,12 +64,12 @@ typedef struct PjSolution { int format; const char* name; FcList* projects; FcLi
 #define PJ_EXE 0
 #define PJ_LIBRARY 1
 
-/* the exceptions of fire.Projects and fire.Package.Manager (ProjectException, PackageException): their message */
+/* the errors of the projects and of the packages: their message */
 _Noreturn static void pjThrow(FcCtx* c, const char* message) { fcThrow(c, FC_ERR_PROJECT, 0, 0, NULL, message); }
 _Noreturn static void pkThrow(FcCtx* c, const char* message) { fcThrow(c, FC_ERR_PACKAGE, 0, 0, NULL, message); }
 
-/* ---- texts and paths as .NET has them (Linux) ---- */
-static int pjCmpIgnoreCase(const char* a, const char* b) {   /* StringComparer.OrdinalIgnoreCase (ASCII; the rest by its units) */
+/* ---- texts and paths ---- */
+static int pjCmpIgnoreCase(const char* a, const char* b) {   /* ignoring case (ASCII; the rest by its units) */
     for (;; a++, b++) {
         int x = (unsigned char)*a, y = (unsigned char)*b;
         if (x >= 'a' && x <= 'z') x -= 32;
@@ -131,7 +130,7 @@ static const char* pjStem(FcCtx* c, const char* p) {
     return dot ? fcStrN(c, name, (size_t)(dot - name)) : fcStr(c, name);
 }
 static const char* pjCombine(FcCtx* c, const char* a, const char* b) { return b[0] == '/' ? fcStr(c, b) : nbCombine(c, a, b); }
-/* Path.GetRelativePath(directory, path) of full paths, with `/` (ProjectFiles.Relative) */
+/* Path.GetRelativePath(directory, path) of full paths, with `/` (pjRelative) */
 static const char* pjRelative(FcCtx* c, const char* directory, const char* path) {
     FcList* a = fgSplit(c, directory, '/');
     FcList* b = fgSplit(c, path, '/');
@@ -377,7 +376,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     /* StrippingTextConverter: a number as its text, a string as it is */
     if ((x = pjProp(v, "stripping")) != NULL && x->kind != FJK_NULL) {
         if (x->kind == FJK_STRING) s->stripping = x->text;
-        else if (x->kind == FJK_NUMBER) s->stripping = x->text;   /* (an integer; .NET writes a double again in its invariant form) */
+        else if (x->kind == FJK_NUMBER) s->stripping = x->text;   /* (the text of the number as it stands) */
         else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: settings.stripping: a number (0-3) or a name (none, protected, methods, all).", j->what));
     }
     s->optimize = pjStr(j, v, "optimize", path);
@@ -402,7 +401,7 @@ static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
         && !s->versionAutoIncrement && !s->defaultNamespace;
 }
 
-/* ProjectSettings.Merge(high, low) */
+/* the settings of two levels as one: what `high` does not set is `low`'s */
 #define PJ_PICK(f) r->f = high && high->f ? high->f : low ? low->f : NULL
 #define PJ_PICKI(f) r->f = high && high->f != FC_NULL_INT ? high->f : low ? low->f : FC_NULL_INT
 static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSettings* low) {
@@ -488,7 +487,7 @@ static const char* pjDefaultNamespace(FcCtx* c, const PjSettings* settings, cons
     return pjNamespaceOfName(c, projectName);
 }
 
-/* ProjectSettings.Validate */
+/* the problems of the settings */
 static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) {
     int i;
     if (s->subsystem && !pjIn(pjSubsystems, 2, s->subsystem)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.subsystem '%s' is not one of: %s.", s->subsystem, pjNames(c, pjSubsystems, 2)));
@@ -521,7 +520,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         }
 }
 
-/* ---- FileBuildActions (ProjectPublish.cs) ---- */
+/* ---- the build actions of files ---- */
 /* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
  * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
 enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
@@ -606,10 +605,10 @@ static bool pjIsSourceFile(FcCtx* c, const char* path) {
     for (i = 0; i < sizeof pjSourceExtensions / sizeof pjSourceExtensions[0]; i++) if (pjIEq(ext, pjSourceExtensions[i])) return true;
     return gxIsGeneratedFile(path);   /* (a file a generator of a package makes source of: tools/generate.c) */
 }
-/* MarkupFiles.IsGenerated: .fxml, .biscuit, .fdata */
+/* fmIsGenerated: .fxml, .biscuit, .fdata */
 static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and those of the generators of packages) */
 
-/* FireProject.Parse + Load */
+/* a .fireproj read */
 static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     PjJson j = { c, "project", text };
     FjError error;
@@ -806,7 +805,7 @@ static const char* pjDeriveImportName(FcCtx* c, const char* name) {
 }
 static const char* pjImportName(FcCtx* c, const PjProject* p) { return !pjIsWhite(p->import) ? p->import : pjDeriveImportName(c, p->name); }
 
-/* PackageManifest.ImportNamePattern: ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$ */
+/* an import name: ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$ */
 static bool pjIsImportName(const char* s) {
     const char* p = s;
     if (!s) return false;
@@ -889,7 +888,7 @@ static const char* pjFileTypesData(FcCtx* c, const PjProject* p) {
     }
     return fcBufDone(c, &b);
 }
-/* FireProject.Validate */
+/* the problems of a project */
 /* (gxSparkValidate: a file of the project) */
 static bool pjExistsBelow(void* dir, const char* rel) {
     FcCtx t;

@@ -1,5 +1,5 @@
-// The devices of spark (ROADMAP_IDE "Stand F5: Geräte"; docs/tools/spark.md "Devices"): a port of the former src/fire.Device.Manager (DeviceManager, the loopback
-// device, PacketRecord/PacketLog, TerminalLog) and of the former src/fire.Editor/Debugging/EditorDeviceService.cs. The devices are those of the package devices
+// The devices of spark (ROADMAP_IDE "Stand F5: Geräte"; docs/tools/spark.md "Devices"): the device manager, the loopback
+// device, the packet log, the log of a terminal. The devices are those of the package devices
 // (`Device`, `Driver`: the serial ports of this machine through `SerialDriver`, the simulated echo device `loopback:echo` of LoopbackDriver, any other
 // driver added with AddDriver); DeviceService is the device manager of spark - shared by spark and the programs it runs (DeviceHostServer), its packet
 // trace sees all traffic, whoever sends. Everything runs on the thread that pumps it (the window's): received data is read in Pump.
@@ -40,7 +40,7 @@ namespace Spark.Services {
         construct() { this.Packets = new List<PacketRecord>(Owns.Values) }
     }
 
-    /// The file format of the packet logs (`.fplog`, the former src/fire.Device.Manager PacketLog): a text file, `# fire-packetlog 1`, then one line per packet with
+    /// The file format of the packet logs (`.fplog`): a text file, `# fire-packetlog 1`, then one line per packet with
     /// tabs - the time (ISO 8601, UTC), the direction (`H2D`/`D2H`), the device, the bytes in hex ("48 65 6C"). Lines with `#` and empty lines are skipped.
     class PacketLog {
         public static string Header() { return "# fire-packetlog 1" }
@@ -64,7 +64,7 @@ namespace Spark.Services {
             return s
         }
 
-        /// UTC ticks as ISO 8601 with seven digits of the second ("2026-12-14T16:33:01.1234567Z", like .NET's "o").
+        /// UTC ticks as ISO 8601 with seven digits of the second ("2026-12-14T16:33:01.1234567Z").
         public static string Iso(defined int ticks) {
             var t = DateTime.FromTicks(ticks, "utc")
             return t.ToString("yyyy-MM-dd") + "T" + t.ToString("HH:mm:ss") + "." + PacketLog.Pad(ticks % 10000000, 7) + "Z"
@@ -162,7 +162,7 @@ namespace Spark.Services {
         }
     }
 
-    /// What a device terminal shows (the former src/fire.Device.Manager TerminalLog): the bytes from and to the device in blocks of one direction, as text (ASCII) or
+    /// What a device terminal shows: the bytes from and to the device in blocks of one direction, as text (ASCII) or
     /// as a hex dump (16 bytes per line, then the characters). Keeps at most Limit bytes (the oldest blocks go).
     class TerminalLog {
         public List<TerminalBlock> Blocks
@@ -321,7 +321,7 @@ namespace Spark.Services {
         }
     }
 
-    /// The simulated device `loopback:echo` (the former src/fire.Device.Manager LoopbackDevice): what is written comes back, 5 ms later and in order - as with real
+    /// The simulated device `loopback:echo`: what is written comes back, 5 ms later and in order - as with real
     /// hardware, not in the call that wrote it. Writing needs a connection.
     class LoopbackDevice : Device {
         bool connected = false
@@ -508,7 +508,7 @@ namespace Spark.Services {
         }
     }
 
-    /// The device manager of spark (the former src/fire.Editor EditorDeviceService + the former src/fire.Device.Manager DeviceManager): the drivers (the serial ports of the
+    /// The device manager of spark: the drivers (the serial ports of the
     /// machine, the loopback device when it is shown, any other added with AddDriver), their devices with handles, the default device, the packet trace.
     /// It is SHARED: spark and every program it runs use the same devices (an open connection stays open after a run), and its packet trace sees the
     /// traffic of all of them. Pump reads what the connected devices received.
@@ -765,8 +765,8 @@ namespace Spark.Services {
 
         public bool WriteTo(string identifier, any data) { return this.Write(this.Find(identifier), data) }
 
-        /// A command: the text and a line break ("\n"), in UTF-8 for the loopback device, else ASCII ('?' for what ASCII has not) - as the devices of the C#
-        /// spark sent it.
+        /// A command: the text and a line break ("\n"), in UTF-8 for the loopback device, else ASCII ('?' for what ASCII has not) - what
+        /// such a device expects.
         public bool SendCommand(DeviceSlot s, string text) {
             if (s == undefined) { return false }
             var line = text + "\n"
