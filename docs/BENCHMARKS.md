@@ -591,6 +591,9 @@ owner of the result three times).
   the default alignment 495 and 655.
 * A program that prints one line is as large as before (108 808 bytes) and takes as long to build (3.3 s); `list` has the same size too.
 
+* The VM runs the other programs with the same number of instructions (`method` +0.2 %). Built the usual way its times move by up to 17 % in both directions with the layout of the machine code; with functions and loops
+  aligned (`-falign-functions=64 -falign-loops=32`) they are, before -> after, `lambda` 947 -> 929 ms, `method` 1268 -> 1241, `loop` 893 -> 882, `string` 557 -> 518, `list` 2573 -> 2471 (a tenth of the work, minimum of 5).
+
 **What is left of `list`** (227 per element): 178 in the main program, where the C compiler puts everything together - the call (alive, which type argument), `Add` (frame, the array alive, bounds, store), `foreach` with
 the `+` -, and 49 for growing: filling, copying and freeing the arrays.
 About a quarter of the time is memory, not instructions: with 80 000 lists of 1000 elements instead of 80 of a million the same work takes 1300 instead of 1876 ms.
