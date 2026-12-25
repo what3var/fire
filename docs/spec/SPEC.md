@@ -1290,6 +1290,10 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
   variable: passing one is `TC002`.
 - What a `ref` parameter with a type gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
   int, not String."); a converted value (an int for a `ref float`, the text for a `ref string`) is written back into the variable.
+- **A receiver of unknown type** (`any o; o.M(i)`, a lambda in an `any` variable) changes nothing: a variable that is declared with another type than the parameter is the `ArgumentException` "Parameter 'x' is declared
+  'ref string': a variable declared 'int' cannot go there - ..." when the method starts, and the variable keeps its value. For a `ref T` the type is what `T` stands for in the object or the call; there only the kind, the class
+  and whether it is an array are compared, not a width, a unit or type arguments, and nothing where `T` is not known.
+- With **named arguments** the name says which argument goes to the `ref` parameter, not its place: `o.P(s: "a", n: i)` with `P(ref int n, string s)` writes `i`.
 - `ref` is possible for the parameters of **methods, constructors and lambdas** (4.3; not for `extern` functions and operators), also with a unit
   (`ref int len : mm`, checked at the call and on every assignment), but a `ref` parameter **cannot have a default value**. The first 16 parameters of a call can be `ref`.
 - **`ref` and actors:** a call of an actor's method is a message that the actor runs later, in its own thread. It would write into a variable of the caller that may be gone by then, beside the caller's thread. Nothing
@@ -1497,6 +1501,7 @@ S.H(i, k)    // ArgumentException: only H(ref int, int) can take `i`, and `k` ho
 
 - The address the call passes carries the declared type of its variable, so a receiver of type `any`, a constructor, a method of an actor and a method reference choose the same way.
 - A variable of type `any` has no such type: it fits by what it holds, like a value given to a parameter without `ref`, and is checked at the call (5.4.2). An `any` variable is the only one a `ref any` takes.
+- Named arguments are compared with the parameters of their names (`o.H(k: 2, x: i)`); an overload without such a name, or with a parameter that gets neither an argument nor a default value, is no candidate.
 - The closeness: just behind the same type without `ref` (`F(int x)` runs beside `F(ref int x)`), before everything that converts (`W(ref int x)` beside `W(float x)` takes an `int` variable by `ref`); `ref T` ranks as a type
   parameter, `ref any` as `any`.
 - A value (a literal, a result; also every argument of `Reflect.Call`) is no variable: no overload with `ref` there is a candidate.

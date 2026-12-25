@@ -1,0 +1,22 @@
+class A { public int n = 1 }
+class extends A {
+    public string E(int a, string b) { return "E ab" + a + b + this.n }
+    public string E(string a, int b = 4, int c = 5) { return "E ba" + a + b + c + this.n }
+    public string W(ref int a, string b) { a = a + 1; return "W" + b }
+}
+class B : A { public string E(int only) { return "B " + only } public static undefined Bump(ref int x, int by = 1, int more = 0) { x = x + by + more } }
+class extends int { public string Q(string a, int b = 2) { return "Q" + a + b } public string Q(int a, int b) { return "Qi" + a + b } }
+class Run { public static undefined Go(any o) {
+    int i = 1
+    print(o.E(b: "x", a: 1)); print(o.E(c: 9, a: "x")); print(o.W(b: "s", a: i)); print(i) 
+    try { print(o.E(only: 3)) } catch (e) { print(e.Message) }
+} }
+Run.Go(new A()); 
+Run.Go(new B())
+int i = 1
+B.Bump(more: 5, x: i); print(i); 
+var a = new A()
+print(a.W(b: "k", a: i)); print(i); print(a.E(c: 9, a: "x"))
+any five = 5
+print(five.Q(b: 3, a: "t")); print(five.Q(b: 3, a: 1)); print(five.Q(a: "t"))
+//# name: Named arguments choose among extensions of a class and of int, and through any with default values and a static ref parameter
