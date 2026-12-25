@@ -1995,6 +1995,7 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
     FcList* args = L(p);
     bool lambda = streq(Previous(p)->lexeme, "lambda");   /* (`x!lambda<ref int>`: CastLambdaSignature) */
     Expect(p, TT_Lt, "Expected '<'");
+    if (lambda && Match(p, TT_Gt)) return args;   /* (`x is of lambda<>`) */
     do {
         FcTypeRef* arg;
         FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
@@ -2057,7 +2058,9 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_Gt:
-                if (expectName) return -1;
+                /* (`List<int lambda<>>`, `x is of lambda<>`: a lambda type without parameters) */
+                if (expectName && !(PeekAt(p, i - 1)->type == TT_Lt && PeekAt(p, i - 2)->type == TT_Identifier && streq(PeekAt(p, i - 2)->lexeme, "lambda"))) return -1;
+                expectName = false;
                 if (--depth == 0) return i + 1;
                 break;
             case TT_Comma:

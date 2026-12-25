@@ -1,0 +1,54 @@
+class Box<T> { public T V }
+class M {
+	public static string Name<T>(any x) { return "" + (x is of List<T>) }
+	public static List<T> New<T>() { return new List<T>() }
+	public static string Give(List<int lambda<>> l) { return "" + l[0]() }
+}
+class B : Box<string lambda<>> { }
+class P<T> {
+	public List<T lambda<>> F = new List<T lambda<>>()
+	public Dictionary<string, T lambda<>> D = new Dictionary<string, T lambda<>>()
+	public List<T lambda<>> R() { return new List<T lambda<>>() }
+}
+List<int lambda<>> l = new List<int lambda<>>()
+l.Add(() => 3)
+print(l[0]())
+print(M.Give(l))
+any a = l
+print(a is of List<int lambda<>>)
+print(a is of List<string lambda<>>)
+print(M.Name<int lambda<>>(a))
+print(M.Name<undefined lambda<>>(a))
+List<int lambda<>> c = a!List<int lambda<>>
+print(c.Count)
+if (a is of List<int lambda<>> m) { print(m.Count) }
+List<int lambda<>> n = M.New<int lambda<>>()
+print(n.Count)
+Dictionary<string, undefined lambda<>> d = new Dictionary<string, undefined lambda<>>()
+d["x"] = () => { print("called") }
+d["x"]()
+List<List<int lambda<>>> ll = new List<List<int lambda<>>>()
+ll.Add(l)
+print(ll[0][0]())
+List<undefined lambda<int lambda<>>> hh = new List<undefined lambda<int lambda<>>>()
+hh.Add((int lambda<> f) => { print(f() + 1) })
+hh[0](() => 4)
+B b = new B()
+b.V = () => "v"
+print(b.V())
+P<int> p = new P<int>()
+any r = p.R()
+print(r is of List<int lambda<>>)
+print(p.D is of Dictionary<string, int lambda<>>)
+any w = () => 5
+int lambda<> v = w!(int lambda<>)
+print(v())
+print(w is of lambda<>)
+print(3 < 4 && 5 > 4)
+any o = (int i) => i
+print(o is of lambda<>)
+print(w is of lambda<int>)
+if (w is of lambda<> t) { print(t()) }
+int lambda<> g = w!lambda<>
+print(g())
+//# name: A lambda type without parameters as a type argument: new, is of, casts, methods, base classes
