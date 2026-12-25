@@ -4337,14 +4337,56 @@ FIRE_FN void destroyLeaf(Owned* o) {
     batchEnd();
 }
 
+/* Is a string or a lambda (the values that are counted) among the `n` values? Without one a whole block needs no retain and no release: an array of numbers is
+ * copied and freed without a look at each element's owner. */
+FIRE_FN bool anyCounted(const Value* v, uint32_t n) {
+    uint32_t any = 0, all = 0xFF, kinds = 0, i;
+    /* (first what is cheap: numbers, bools and chars are the kinds without the bit 4; places never written are all `undefined`) */
+    for (i = 0; i + 4 <= n; i += 4) {
+        uint32_t a = v[i].kind, b = v[i + 1].kind, c = v[i + 2].kind, d = v[i + 3].kind;
+        any |= a; all &= a; any |= b; all &= b; any |= c; all &= c; any |= d; all &= d;
+    }
+    for (; i < n; i++) { any |= v[i].kind; all &= v[i].kind; }
+    if ((any & 4u) == 0 || (any == all && any == K_Undefined)) return false;
+    for (i = 0; i < n; i++) kinds |= 1u << v[i].kind;
+    return (kinds & 0x50u) != 0;   /* (isRef) */
+}
+#define FIRE_VALUE_BLOCK 64u
+FIRE_FN void releaseAll(const Value* v, uint32_t n) {
+    uint32_t i, k;
+    for (i = 0; i < n; i += FIRE_VALUE_BLOCK) {
+        uint32_t m = n - i < FIRE_VALUE_BLOCK ? n - i : FIRE_VALUE_BLOCK;
+        if (FIRE_UNLIKELY(anyCounted(v + i, m))) for (k = 0; k < m; k++) releaseQ(v[i + k]);
+    }
+}
+/* `n` values from `from` to `to` (places that hold values already; both may lie in one array - `back`: from the last one on, when `to` lies behind `from`), as
+ * a store of each would do it: the new one is counted, the old one let go. `h`: the array of `to`. */
+FIRE_FN void valuesMove(Owned* h, Value* to, const Value* from, uint32_t n, bool back) {
+    uint32_t done, k;
+    (void)h;
+    for (done = 0; done < n; done += FIRE_VALUE_BLOCK) {
+        uint32_t m = n - done < FIRE_VALUE_BLOCK ? n - done : FIRE_VALUE_BLOCK;
+        const Value* f = back ? from + (n - done - m) : from + done;
+        Value* t = back ? to + (n - done - m) : to + done;
+        if (FIRE_LIKELY(!anyCounted(f, m) && !anyCounted(t, m))) { memmove(t, f, m * sizeof(Value)); continue; }
+        for (k = 0; k < m; k++) {
+            uint32_t at = back ? m - 1 - k : k;
+            Value v = f[at], old = t[at];
+            t[at] = v;
+            FIRE_DOM_STORE(h, v);
+            retainQ(v);
+            releaseQ(old);
+        }
+    }
+}
+
 /* (the end of the batch of a destroyed array or buffer: its memory) */
 FIRE_FN void leafFree(Owned* o) {
     if (o->owner) ownUnlink(o);   /* (a destructor of the batch gave it to an owner after all: it leaves that list) */
     if (o->okind == O_Array) {
         Arr* a = (Arr*)o;
         Value* items = arrValues(a);   /* (a packed array holds numbers: nothing to release) */
-        uint32_t i;
-        if (items) for (i = 0; i < a->length; i++) releaseQ(items[i]);   /* (the test at the place: nearly every element is a number) */
+        if (items) releaseAll(items, a->length);
         if (a->parts) {   /* (a list that came back in the batch: what is on it no longer points into it) */
             while (a->parts->head) ownUnlink(a->parts->head);
             free(a->parts);
@@ -4381,6 +4423,11 @@ FIRE_FN void leaveSlow(OwnList* list) {
 /* (after nearly every statement - mostly with nothing to do: the test embedded, the work called) */
 FIRE_ALWAYS_INLINE FIRE_FN void leave(OwnList* list) {
     if (FIRE_UNLIKELY(list->head != NULL) || FIRE_UNLIKELY(g_pool.top > list->mark)) leaveSlow(list);
+}
+
+/* The list of the temporaries of a scope (its mark is always 0xFFFFFFFF: the pool belongs to the scope's own list): the head alone. */
+FIRE_ALWAYS_INLINE FIRE_FN void leaveT(OwnList* list) {
+    if (FIRE_UNLIKELY(list->head != NULL)) leaveSlow(list);
 }
 
 /* The header of an object, an array or a buffer (null for any other value, and for an array or buffer that is already destroyed). */
@@ -4557,19 +4604,23 @@ FIRE_FN void strCrossAt(Value* p) {
 #endif
 }
 
+/* `n` places of an array become `undefined`: in blocks - a list that grows fills four places per element it gets (docs/BENCHMARKS.md Teil 8). */
+FIRE_FN void undefFill(Value* items, uint32_t n) {
+    uint32_t i, few = n < 16 ? n : 16;
+    for (i = 0; i < few; i++) items[i] = Undef();
+    for (; n - i >= 16; i += 16) memcpy(items + i, items, 16 * sizeof(Value));
+    for (; i < n; i++) items[i] = Undef();
+}
 /* A new array; it belongs to `list` (the innermost scope of the creator, or the object that it is assigned to directly). */
 FIRE_FN Arr* allocArrOr(uint32_t length, OwnList* list, bool soft) {
     Arr* a = (Arr*)dataAlloc(FIRE_HDR(Arr), length, sizeof(Value));
-    Value* items;
-    uint32_t i;
     if (FIRE_UNLIKELY(!a)) { if (soft) return NULL; allocFailed(); }
     a->h.okind = O_Array;
     a->h.flags = 0;
     a->length = length;
     a->parts = NULL;
     a->typed = NULL;
-    items = arrItems(a);
-    for (i = 0; i < length; i++) items[i] = Undef();
+    undefFill(arrItems(a), length);
     slotAcquire(&a->h);
     ownLink(list, &a->h);
     return a;
@@ -5792,7 +5843,11 @@ FIRE_COLD FIRE_FN Value addSlow(Value a, Value b, OwnList* list) {
 /* `+` for operands that may be strings (the generator uses `add` where both are known to be numbers). */
 FIRE_FN Value addR(Value a, Value b, OwnList* list) {
     if (FIRE_LIKELY(a.unit == b.unit)) {
-        if (a.kind == K_Int && b.kind == K_Int) return IntOp((int64_t)((uint64_t)a.i + (uint64_t)b.i), a.unit, a, b);
+        if (a.kind == K_Int && b.kind == K_Int) {
+            /* (two ints without a width of their own, no enums: the sum has the head of the first one - nothing of it is put together anew) */
+            if (FIRE_LIKELY((a.wide | b.wide | a.reserved | b.reserved) == 0)) { a.i = FIRE_INT_CUT((int64_t)((uint64_t)a.i + (uint64_t)b.i)); return a; }
+            return IntOp((int64_t)((uint64_t)a.i + (uint64_t)b.i), a.unit, a, b);
+        }
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) + toR(b), a.unit);
     }
     return addSlow(a, b, list);
@@ -10585,15 +10640,7 @@ FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
      * the prelude's List.Grow of a List<Point>) */
     if (arrValues(s) && arrValues(d) && s != d
         && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
-        const Value* from = arrValues(s);
-        Value* to = arrValues(d);
-        for (i = 0; i < n; i++) {
-            Value v = from[i], old = to[i];
-            to[i] = v;
-            FIRE_DOM_STORE(&d->h, v);
-            retainQ(v);
-            releaseQ(old);
-        }
+        valuesMove(&d->h, arrValues(d), arrValues(s), n, false);
         return Undef();
     }
     for (i = 0; i < n; i++) { arraySet(dst, Int((FireInt)i), arrayGet(src, Int((FireInt)i))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
@@ -10625,17 +10672,8 @@ FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Val
     }
     if (arrValues(s) && arrValues(d)
         && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
-        Value* from = arrValues(s);
-        Value* to = arrValues(d);
-        bool back = s == d && dO > so;   /* (within one array towards the end: from the last one, so that none is overwritten before it moved) */
-        for (i = 0; i < n; i++) {
-            uint32_t k = back ? n - 1 - i : i;
-            Value v = from[so + k], old = to[dO + k];
-            to[dO + k] = v;
-            FIRE_DOM_STORE(&d->h, v);
-            retainQ(v);
-            releaseQ(old);
-        }
+        /* (within one array towards the end: from the last one, so that none is overwritten before it moved) */
+        valuesMove(&d->h, arrValues(d) + dO, arrValues(s) + so, n, s == d && dO > so);
         return Undef();
     }
     if (s == d && dO > so) { for (i = n; i-- > 0;) { arraySet(dst, Int((FireInt)(dO + i)), arrayGet(src, Int((FireInt)(so + i)))); if (FIRE_UNLIKELY(g_unwind.active)) break; } }
@@ -20002,6 +20040,7 @@ FIRE_END
 #define adoptP(pv, list) FIRE_ADOPTP_(pv, list)
 #define hoistFromP(pv, from, to) FIRE_HOISTFROMP_(pv, from, to)
 #define claimToListP(pv, from, to) FIRE_CLAIMTOLISTP_(pv, from, to)
+#define leaveT(list) ((void)(FIRE_UNLIKELY((list)->head != NULL) ? (leaveSlow(list), 0) : 0))
 #define leave(list) ((void)((FIRE_UNLIKELY((list)->head != NULL) || FIRE_UNLIKELY(g_pool.top > (list)->mark)) ? (leaveSlow(list), 0) : 0))
 #endif
 
