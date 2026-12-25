@@ -10,6 +10,45 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026: `.fxml` in `wwwroot`, `ToFloat`, `try delete this`, `ref` invariant, `ref` über eine Threadgrenze
+
+**(1) Frage:** Soll eine `.fxml`-Datei in `wwwroot` ohne eigene Klasse eine Seite sein? (Empfehlung: nein, `[Page]` ohne Pfad reicht.)
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Nein, da sinnlos."**
+
+**(2) Frage:** Soll `"1e999".ToFloat()` ein Fehler sein wie bei `float.Parse`? (Empfehlung: ja.)
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das sollte identisch funktionieren. Vielleicht rufen wir darin einfach "return float.Parse(this)" auf?"**
+
+Stand: in Arbeit. Offen: `ToFloat` liest auch eine Einheit (`"5mm"`), `float.Parse` nicht - welche der beiden sich anpasst.
+
+**(3) Frage:** `try delete this` löscht auch ein frisches Objekt, das noch in einer Kette gebraucht wird (`a().B().C()`). (Empfehlung: bei der einen Regel bleiben.)
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das ist zwar so, aber in dem Fall wahrscheinlich erwartbar. [...] Ich kann mir nicht viele Fälle vorstellen, in denen man überhaupt
+"destroy this" benutzen würde. Aber wenn, dann ist der Fall wahrscheinlich absehbar, wie der oben genannte."**
+
+Stand: bleibt, wie es gebaut ist.
+
+**(4) Das Repository einmal formatieren** - Antwort des Besitzers, 25.12.2026 (wörtlich): **"Formatieren tun wir im anschluss. Ich hab noch ein-zwei Punkte."**
+
+**(5) Frage:** Eine Methode mit `ref any x` (oder `ref x` ohne Typ) kann einen Text in eine `int`-Variable schreiben. (Empfehlung: ein Compilerfehler, an `ref any` passen nur
+`any`-Variablen.)
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das wollte ich beim Lesen des Codes auch direkt vorschlagen. ref eröffnet den Weg zurück, und damit *muss* die quelle any halten
+können. Das ist bei den Objekten natürlich dasselbe. Da das bei ref in beide Richtungen gilt, ist invarianz unerlässlich, soweit ich das sehe. Und call-site variance machen wir
+(noch) nicht"**
+
+Stand: in Arbeit. `ref` ist invariant, auch bei Klassen: an `ref Animal` passt keine `Dog`-Variable.
+
+**(6) Frage:** `actor.Add(i)` mit einem `ref`-Parameter ohne `await`: der Actor kann schreiben, wenn es die Variable nicht mehr gibt. (Empfehlung: ein Compilerfehler, wo es erkennbar
+ist, sonst eine Exception.)
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ich würde mir die Laufzeitprüfungen vielleicht sparen. Wer das macht, sollte genau wissen, dass er mit dem Feuer spielt. Wir werfen
+zur Compilezeit, soweit wir das absehen können. An jeder Stelle, an der ein Wert vermutlich (aber nicht sicher) über eine Threadgrenze geht, erzeugen wir eine Warnung. Bspw
+ref-Parameter, die in actors definiert werden, sollten verwarnt werden."**
+
+Stand: in Arbeit, ohne Laufzeitprüfung.
+
 ### Nachtrag 24.12.2026: Reihenfolge der offenen Punkte, `try delete x`
 
 **Frage:** was von der Liste der offenen Punkte zuerst? Schon entschieden und nicht gebaut: (1) `int.Parse`/`TryParse`, (2) statische und normale Methode gleichen
