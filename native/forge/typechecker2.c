@@ -2604,6 +2604,15 @@ static bool FullyKnown(FcTC* t, const FcST* receiver);
  * interface of a package with an 'operator==') is not in the set when the package is checked alone; the type decides diagnostics only, the run time
  * calls the operator that is there (the VM and the native code look at the object, not at this type). */
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
+/* the classes of the run that have the operator, their own or an inherited one */
+static FcList* OperatorClasses(FcTC* t, const char* name) {
+    FcList* with = (FcList*)fcDictGet(&t->operatorClasses, name);
+    if (with) return with;
+    with = fcListNew(TC_);
+    FC_DICT_EACH(t->classes, e) if (HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) fcListAdd(TC_, with, (void*)e->key);
+    fcDictPut(&t->operatorClasses, name, with);
+    return with;
+}
 static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     const char* name = TF(t, "operator%s", OverloadableSymbol(op));
     bool anyLeft = left->kind == STK_Dynamic || left->kind == STK_Object;
@@ -2615,13 +2624,19 @@ static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     if (left->kind == STK_Class && (left->cls == NULL || !(isInterface ? InterfaceFullyKnown(t, left) : FullyKnown(t, left)))) return false;
     key = TF(t, "%s|%s", name, anyLeft ? "" : left->cls);
     if (fcDictTry(&t->plainOperators, key, &cached)) return cached != NULL;
-    if (isInterface && HasMethodNamed(t, left, name)) plain = false;
-    FC_DICT_EACH(t->classes, e) {
-        const FcST* candidate;
-        if (!plain) break;
-        candidate = stClassOf(TC_, (const char*)e->key, NULL);
-        if (!anyLeft && !DerivesFrom(t, (const char*)e->key, left->cls)) continue;
-        if (HasMethodNamed(t, candidate, name) || (isInterface && !FullyKnown(t, candidate))) plain = false;
+    if (isInterface) {
+        if (HasMethodNamed(t, left, name)) plain = false;
+        FC_DICT_EACH(t->classes, e) {
+            const FcST* candidate;
+            if (!plain) break;
+            if (!DerivesFrom(t, (const char*)e->key, left->cls)) continue;
+            candidate = stClassOf(TC_, (const char*)e->key, NULL);
+            if (HasMethodNamed(t, candidate, name) || !FullyKnown(t, candidate)) plain = false;
+        }
+    } else {   /* (few classes have the operator: only those are asked) */
+        FcList* with = OperatorClasses(t, name);
+        int i;
+        for (i = 0; i < with->count && plain; i++) if (anyLeft || DerivesFrom(t, (const char*)with->items[i], left->cls)) plain = false;
     }
     fcDictPut(&t->plainOperators, key, plain ? FC_IVAL(1) : NULL);
     return plain;

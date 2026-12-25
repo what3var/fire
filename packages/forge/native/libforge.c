@@ -12111,12 +12111,21 @@ FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ?
 /* TypeRef.ResolveBaseName */
 /* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as
  * written, then the #usings; a dotted name (`Deep.Inner`) as written first) */
+/* "ns.name" (asked for with every name of a type: no printf) */
+static const char* fcTrDotted(FcCtx* c, const char* ns, const char* name) {
+    size_t n = strlen(ns), m = strlen(name);
+    char* r = (char*)fcAlloc(c, n + m + 2);
+    memcpy(r, ns, n);
+    r[n] = '.';
+    memcpy(r + n + 1, name, m + 1);
+    return r;
+}
 static const char* fcTrInEnclosing(FcCtx* c, const FcTypeRef* t, FcKnown known) {
     const char* ns;
     const char* dot;
     if (!(t->namespaces && t->namespaces->own)) return NULL;
     for (ns = (const char*)t->namespaces->items[0]; ns && ns[0]; ns = (dot = strrchr(ns, '.')) != NULL ? fcStrN(c, ns, (size_t)(dot - ns)) : NULL) {
-        const char* cand = fcFmt(c, "%s.%s", ns, t->baseName);
+        const char* cand = fcTrDotted(c, ns, t->baseName);
         if (fcKnows(known, cand)) return cand;
     }
     return NULL;
@@ -12129,7 +12138,7 @@ static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown kno
     if (fcKnows(known, t->baseName)) return t->baseName;
     if (t->namespaces)
         for (i = 0; i < t->namespaces->count; i++) {
-            cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+            cand = fcTrDotted(c, (const char*)t->namespaces->items[i], t->baseName);
             if (fcKnows(known, cand)) return cand;
         }
     if ((cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
@@ -12144,7 +12153,7 @@ static FcList* fcTrAmbiguousCandidates(FcCtx* c, const FcTypeRef* t, FcKnown kno
     if (ownNamespace != NULL && streq0((const char*)t->namespaces->items[0], ownNamespace) && fcKnows(known, fcFmt(c, "%s.%s", ownNamespace, t->baseName))) return matches;
     if (!strchr(t->baseName, '.') && fcTrInEnclosing(c, t, known) != NULL) return matches;   /* (a namespace around the code has it: that one) */
     for (i = 0; i < t->namespaces->count; i++) {
-        const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+        const char* cand = fcTrDotted(c, (const char*)t->namespaces->items[i], t->baseName);
         if (fcKnows(known, cand) && !fcListHasStr(matches, cand)) fcListAdd(c, matches, (void*)cand);
     }
     if (matches->count <= 1) matches->count = 0;
@@ -16567,6 +16576,10 @@ typedef struct FcPendingVar { FcDict* scope; const char* name; int line, source;
 /* (decl, map, args) of InterfaceChain / (decl, map) of Chain */
 typedef struct FcChainEntry { void* decl; FcDict* map; FcList* args; } FcChainEntry;
 
+/* NameOf asks for the same few names again and again (every step up a chain of base classes): what a written name with that many type arguments means under
+ * the namespaces of its file. The classes and interfaces of a run do not change once it checks. */
+typedef struct FcTcName { const char* written; const FcList* namespaces; int count; const char* name; } FcTcName;
+#define TC_NAMES 4096   /* (a power of two) */
 typedef struct FcTC {
     FcCtx* c;
     FcDict* classes;              /* name -> ClassDecl* (ResolveResult.Classes) */
@@ -16608,9 +16621,11 @@ typedef struct FcTC {
     const char* returnWhat;
     int source;
     FcList* collectedReturns;
+    struct FcTcName* names;       /* what NameOf found (TC_NAMES entries, by hash; NULL: not used yet) */
     FcDict interfaceClosures;
     FcDict derivedClasses;
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
+    FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
     FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
@@ -18472,12 +18487,20 @@ static const char* NameOf(FcTC* t, const FcTypeRef* baseRef) {
     FcTypeRef copy = *baseRef;
     FcTcKnown k;
     FcKnown kn;
-    const char* name;
+    FcTcName* seen;
+    const char* s;
+    uint32_t h = 2166136261u ^ (uint32_t)count ^ (uint32_t)((uintptr_t)baseRef->namespaces >> 4);
+    for (s = baseRef->baseName; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    if (!t->names) t->names = (FcTcName*)fcAlloc(TC_, TC_NAMES * sizeof *t->names);
+    seen = &t->names[(h ^ (h >> 15)) & (TC_NAMES - 1)];
+    if (seen->name && seen->namespaces == baseRef->namespaces && seen->count == count && streq0(seen->written, baseRef->baseName)) return seen->name;
     copy.baseName = PlainName(t, baseRef->baseName);
     k.t = t; k.count = count;
     kn.fn = kTcKnownMangled; kn.self = &k;
-    name = fcTrResolveBaseName(TC_, &copy, kn);
-    return count > 0 ? GenericName(t, name, count) : name;
+    seen->name = fcTrResolveBaseName(TC_, &copy, kn);
+    if (count > 0) seen->name = GenericName(t, seen->name, count);
+    seen->written = baseRef->baseName; seen->namespaces = baseRef->namespaces; seen->count = count;
+    return seen->name;
 }
 
 static const FcST* AsBase(FcTC* t, const FcST* value, const char* baseName) {
@@ -23059,6 +23082,15 @@ static bool FullyKnown(FcTC* t, const FcST* receiver);
  * interface of a package with an 'operator==') is not in the set when the package is checked alone; the type decides diagnostics only, the run time
  * calls the operator that is there (the VM and the native code look at the object, not at this type). */
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
+/* the classes of the run that have the operator, their own or an inherited one */
+static FcList* OperatorClasses(FcTC* t, const char* name) {
+    FcList* with = (FcList*)fcDictGet(&t->operatorClasses, name);
+    if (with) return with;
+    with = fcListNew(TC_);
+    FC_DICT_EACH(t->classes, e) if (HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) fcListAdd(TC_, with, (void*)e->key);
+    fcDictPut(&t->operatorClasses, name, with);
+    return with;
+}
 static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     const char* name = TF(t, "operator%s", OverloadableSymbol(op));
     bool anyLeft = left->kind == STK_Dynamic || left->kind == STK_Object;
@@ -23070,13 +23102,19 @@ static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
     if (left->kind == STK_Class && (left->cls == NULL || !(isInterface ? InterfaceFullyKnown(t, left) : FullyKnown(t, left)))) return false;
     key = TF(t, "%s|%s", name, anyLeft ? "" : left->cls);
     if (fcDictTry(&t->plainOperators, key, &cached)) return cached != NULL;
-    if (isInterface && HasMethodNamed(t, left, name)) plain = false;
-    FC_DICT_EACH(t->classes, e) {
-        const FcST* candidate;
-        if (!plain) break;
-        candidate = stClassOf(TC_, (const char*)e->key, NULL);
-        if (!anyLeft && !DerivesFrom(t, (const char*)e->key, left->cls)) continue;
-        if (HasMethodNamed(t, candidate, name) || (isInterface && !FullyKnown(t, candidate))) plain = false;
+    if (isInterface) {
+        if (HasMethodNamed(t, left, name)) plain = false;
+        FC_DICT_EACH(t->classes, e) {
+            const FcST* candidate;
+            if (!plain) break;
+            if (!DerivesFrom(t, (const char*)e->key, left->cls)) continue;
+            candidate = stClassOf(TC_, (const char*)e->key, NULL);
+            if (HasMethodNamed(t, candidate, name) || !FullyKnown(t, candidate)) plain = false;
+        }
+    } else {   /* (few classes have the operator: only those are asked) */
+        FcList* with = OperatorClasses(t, name);
+        int i;
+        for (i = 0; i < with->count && plain; i++) if (anyLeft || DerivesFrom(t, (const char*)with->items[i], left->cls)) plain = false;
     }
     fcDictPut(&t->plainOperators, key, plain ? FC_IVAL(1) : NULL);
     return plain;
@@ -28156,6 +28194,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->interfaceClosures, FC_KEY_STR);
     fcDictInit(c, &t->derivedClasses, FC_KEY_STR);
     fcDictInit(c, &t->plainOperators, FC_KEY_STR);
+    fcDictInit(c, &t->operatorClasses, FC_KEY_STR);
     fcDictInit(c, &t->pendingVars, FC_KEY_STR);
     fcDictInit(c, &t->mixedJoins, FC_KEY_PTR);
     fcDictInit(c, &t->placeholderTypes, FC_KEY_PTR);

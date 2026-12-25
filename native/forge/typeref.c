@@ -26,12 +26,21 @@ FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ?
 /* TypeRef.ResolveBaseName */
 /* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as
  * written, then the #usings; a dotted name (`Deep.Inner`) as written first) */
+/* "ns.name" (asked for with every name of a type: no printf) */
+static const char* fcTrDotted(FcCtx* c, const char* ns, const char* name) {
+    size_t n = strlen(ns), m = strlen(name);
+    char* r = (char*)fcAlloc(c, n + m + 2);
+    memcpy(r, ns, n);
+    r[n] = '.';
+    memcpy(r + n + 1, name, m + 1);
+    return r;
+}
 static const char* fcTrInEnclosing(FcCtx* c, const FcTypeRef* t, FcKnown known) {
     const char* ns;
     const char* dot;
     if (!(t->namespaces && t->namespaces->own)) return NULL;
     for (ns = (const char*)t->namespaces->items[0]; ns && ns[0]; ns = (dot = strrchr(ns, '.')) != NULL ? fcStrN(c, ns, (size_t)(dot - ns)) : NULL) {
-        const char* cand = fcFmt(c, "%s.%s", ns, t->baseName);
+        const char* cand = fcTrDotted(c, ns, t->baseName);
         if (fcKnows(known, cand)) return cand;
     }
     return NULL;
@@ -44,7 +53,7 @@ static const char* fcTrResolveBaseName(FcCtx* c, const FcTypeRef* t, FcKnown kno
     if (fcKnows(known, t->baseName)) return t->baseName;
     if (t->namespaces)
         for (i = 0; i < t->namespaces->count; i++) {
-            cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+            cand = fcTrDotted(c, (const char*)t->namespaces->items[i], t->baseName);
             if (fcKnows(known, cand)) return cand;
         }
     if ((cand = fcTrInEnclosing(c, t, known)) != NULL) return cand;
@@ -59,7 +68,7 @@ static FcList* fcTrAmbiguousCandidates(FcCtx* c, const FcTypeRef* t, FcKnown kno
     if (ownNamespace != NULL && streq0((const char*)t->namespaces->items[0], ownNamespace) && fcKnows(known, fcFmt(c, "%s.%s", ownNamespace, t->baseName))) return matches;
     if (!strchr(t->baseName, '.') && fcTrInEnclosing(c, t, known) != NULL) return matches;   /* (a namespace around the code has it: that one) */
     for (i = 0; i < t->namespaces->count; i++) {
-        const char* cand = fcFmt(c, "%s.%s", (const char*)t->namespaces->items[i], t->baseName);
+        const char* cand = fcTrDotted(c, (const char*)t->namespaces->items[i], t->baseName);
         if (fcKnows(known, cand) && !fcListHasStr(matches, cand)) fcListAdd(c, matches, (void*)cand);
     }
     if (matches->count <= 1) matches->count = 0;
