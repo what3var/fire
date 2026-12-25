@@ -1,4 +1,4 @@
-title: Arrays in type arguments over the boundary of modules - List<T> l[] and IEnumerable<IEnumerable<T>> of a library with the classes of the program (static, shared, FIRE_MODULES=1)
+title: Arrays in type arguments over the boundary of modules - List<T> l[] and IEnumerable<IEnumerable<T>>, lambda types and T[][] of a library with the classes of the program (static, shared, FIRE_MODULES=1)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
 sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln

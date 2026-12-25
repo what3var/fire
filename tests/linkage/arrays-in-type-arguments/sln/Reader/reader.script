@@ -2,12 +2,19 @@ namespace Reader {
     class Shelf<T> {
         public List<T> Rows[]
         public List<T[]> Packs() { return new List<T[]>() }
+        public undefined lambda<T> Handlers[]
+        public T Grid[][]
+        public List<undefined lambda<T>> Lambdas() { return new List<undefined lambda<T>>() }
+        public string On(undefined lambda<T> l[], T x) { this.Handlers = l; foreach (var h in this.Handlers) { h(x) } return "on " + l.length }
+        public string Fill(T g[][]) { this.Grid = g; return "grid " + this.Grid.length }
         public string Put(List<T> l[]) { this.Rows = l; return "put " + this.Rows.length }
     }
     class Read {
         public static string Rows<T>(List<T> l[]) { return "rows " + l.length }
         public static string Dogs<T>(Shelf<T> s, any rows) { return s.Put(rows) }
         public static List<T[]> New<T>(T x) { return new List<T[]>() }
+        public static List<T lambda<List<T>, int>> Makers<T>(T x) { return new List<T lambda<List<T>, int>>() }
+        public static string Texts(List<undefined lambda<string>> l) { return "texts" }
         public static string Words(List<string[]> l) { return "words" }
         public static int Count<T>(IEnumerable<IEnumerable<T>> l) { int n = 0; foreach (var x in l) { foreach (var y in x) { n++ } } return n }
     }
