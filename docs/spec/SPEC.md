@@ -1267,7 +1267,7 @@ What a parameter receives depends on the kind of the argument:
 
 ```
 class Util {
-    public static Swap(ref a, ref b) { var t = a; a = b; b = t }
+    public static Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
     static Add10(ref int x) { x = x + 10 }
 }
 var p = 1
@@ -1279,11 +1279,26 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 - The call needs **no marker**: when the parameter is declared `ref`, the passing is implicitly by reference. The argument has to be a **variable, a
   field or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
   is declared 'ref'", catchable in the VM and natively). A `ref` argument can be handed on to another `ref` parameter. `copy x`/`flat x` do not combine with `ref`.
-- A `ref` parameter with a type takes a variable of that type: another known one is the error `TC002` (nothing is converted: the method reads and writes the
-  variable itself). What it gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
+- **`ref` is invariant:** the variable has exactly the type of the parameter; every other known one is the error `TC002`, in `lax` too. The method reads the variable and writes it, so neither a narrower nor a
+  wider type is safe:
+  - `ref any x` (also `ref x` without a type) takes only a variable of type `any` - it could store a text in an `int`. A method for every type is generic: `Swap<T>(ref T a, ref T b)`; `T` is exactly the type of the
+    variable, so two variables of different types do not fit;
+  - `ref Animal` takes no variable of the derived class `Dog`, `ref IShape` none of a class that implements it, `ref List<Animal>` no `List<Dog>`, `ref float` no `int`, `ref int` no `int[8]`;
+  - `ref int` takes no `defined int` variable (the method could store `undefined`), `ref defined int` no `int` (it may be `undefined`). A `var` counts as what it is typed to at that place;
+  - the type of a variable is the declared one, not what a test in front of the call says of its value (`if (x is of Dog d)`).
+  The same holds for fields and elements as arguments, for constructors, static methods and lambdas (4.3). An overload that does not fit by a `ref` parameter is no candidate for the type checker (5.4.3). A property is no
+  variable: passing one is `TC002`.
+- What a `ref` parameter with a type gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
   int, not String."); a converted value (an int for a `ref float`, the text for a `ref string`) is written back into the variable.
 - `ref` is possible for the parameters of **methods, constructors and lambdas** (4.3; not for `extern` functions and operators), also with a unit
   (`ref int len : mm`, checked at the call and on every assignment), but a `ref` parameter **cannot have a default value**. The first 16 parameters of a call can be `ref`.
+- **`ref` and actors:** a call of an actor's method is a message that the actor runs later, in its own thread. It would write into a variable of the caller that may be gone by then, beside the caller's thread. Nothing
+  checks this at run time; the type checker reports it:
+  - `TC061`, an error: a call with a `ref` argument on another actor without `await` (`counter.Add(i)`, also inside `fire`). `await counter.Add(i)` is right: the caller waits, so the variable lives until the method is done.
+  - `TC062`, a warning (also in `strict`; `#nowarn TC062` switches it off): a `ref` parameter of a public method of an actor, at the declaration; a method reference to such a method; a lambda with a `ref` parameter
+    bound to an actor (`on`); a call without `await` of the actor's own method with a local variable (`this.Add(i)`, `Add(i)` - also a message to itself); `await ... until ...`, which may end before the method; and
+    `fire Add(i)`, whose thread gets a copy of the variable, so that what it writes is lost.
+  Private and protected methods get no warning at the declaration (only the actor calls them), nor does `base.Add(i)`, which is an ordinary call. Calls through `any` are not seen.
 - A lambda that is created inside the function captures the **value** of a `ref` parameter (4.2.1), not the reference.
 - A call is bound to its method only at run time (by name and number of arguments). The caller therefore passes the reference when **any** method of this name
   and number of parameters declares that position `ref`; a method that declares it without `ref` receives the value (a copy for basic types and strings).
@@ -3901,12 +3916,16 @@ remain the built-in conversions from 8.10.)
 
 | | |
 |---|---|
-| `int.Parse(text)`, `float.Parse(text)`, `word.Parse(text)` | the number, a `defined int` (`float`, `word`); an `ArgumentException` if the text is none (`'abc' is not a whole number.`) or `undefined` |
+| `int.Parse(text)`, `float.Parse(text)`, `word.Parse(text)` | the number, a `defined int : any` (`defined float : any`, `defined word`); an `ArgumentException` if the text is none (`'abc' is not a whole number.`) or `undefined` |
 | `int.TryParse(text)`, `float.TryParse(text)`, `word.TryParse(text)` | the number, or `undefined` if the text is none or `undefined` - no `ref`, no `out` |
 
-The **whole** text is the number: spaces, tabs and line breaks at its ends, a sign (`+`, `-`), `_` between two digits; `int` and `word` also `0x` and `0b`, `float` a fraction and an exponent (`2.5`, `.5`, `5.`, `1e3`). Anything behind the number makes it none - also a unit
-(`"5mm"`, which `ToInt()` reads). A number out of the range of the type is none (`int`: the width of the program's int, 8.2.2; `word`: from 0 on; `float`: `"1e999"`), nor is `nan` or an infinity. The language of the machine plays no part: `"1,5"` is no number.
+The **whole** text is the number: spaces, tabs and line breaks at its ends, a sign (`+`, `-`), `_` between two digits; `int` and `word` also `0x` and `0b`, `float` a fraction and an exponent (`2.5`, `.5`, `5.`, `1e3`). Behind the number of an `int` or a `float` a **unit** may stand
+(since 25 December 2026; `"5mm"`, `"2.5 km/h"`: a unit of fire or one the program declares, also with a prefix or as a combination), and the result carries it: `Parse` gives a `defined int : any` (`float : any`),
+so a field, a parameter or a return value that is an `int` without a unit throws a `UnitMismatchException` for `int.Parse("5mm")`, `int:cm x = int.Parse("50mm")` converts. A `word` has no unit. Anything else behind the number makes it none. A number out of the range of the type is none (`int`: the width of the program's int, 8.2.2; `word`: from 0 on; `float`: `"1e999"`), nor is `nan` or an infinity. The language of the machine plays no part: `"1,5"` is no number.
 They are methods like others, so also values (4.2.2): `int lambda<string> f = int.Parse`. A type name in front of a dot has only these two members (`E4000`; `word.Bits` as before). `byte` has none.
+
+The methods `ToInt()`, `ToFloat()`, `TryToInt()` and `TryToFloat()` of a text are the same: `"5mm".ToInt()` is `int.Parse("5mm")`, `text.TryToFloat()` is `float.TryParse(text)`, with the same results, the same
+exceptions and the same range (`"1e999".ToFloat()` throws).
 
 A position outside the permitted range throws `IndexOutOfBoundsException` (the text begins with
 "String index"). The result of `Split` is an array and can therefore be iterated with `foreach`.
