@@ -242,8 +242,9 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
     }
 }
 
-typedef struct SmAttrInfo { const char* name; const char* detail; } SmAttrInfo;
-static void smAddAttr(FcCtx* t, FcList* l, const char* name, const char* detail) { SmAttrInfo* a = (SmAttrInfo*)fcAlloc(t, sizeof *a); a->name = name; a->detail = detail; fcListAdd(t, l, a); }
+typedef struct SmAttrInfo { const char* name; const char* detail; bool isBool; /* can be written as a switch */ } SmAttrInfo;
+static void smAddAttr(FcCtx* t, FcList* l, const char* name, const char* detail) { SmAttrInfo* a = (SmAttrInfo*)fcAlloc(t, sizeof *a); a->name = name; a->detail = detail; a->isBool = false; fcListAdd(t, l, a); }
+static void smAddProp(FcCtx* t, FcList* l, const char* name, const FmPropDef* p, const char* detail) { smAddAttr(t, l, name, detail); ((SmAttrInfo*)l->items[l->count - 1])->isBool = p->kind == PK_Bool; }
 
 /* AttributesFor */
 static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
@@ -268,20 +269,20 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
             int k;
             for (k = 0; shortNames[k]; k++) {
                 const FmPropDef* rp = fmRootProperty(shortNames[k]);
-                if (rp) smAddAttr(t, items, shortNames[k], fcFmt(t, "the window: %s", smDescribe(t, rp)));
+                if (rp) smAddProp(t, items, shortNames[k], rp, fcFmt(t, "the window: %s", smDescribe(t, rp)));
             }
         }
         if (fmIEq(tag, "Window") && fmdRootProperties())
             for (i = 0; i < fmdRootProperties()->count; i++) {
                 const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];
-                smAddAttr(t, items, rp->name, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
+                smAddProp(t, items, rp->name, rp, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
             }
         return items;
     }
     if (fmIEq(tag, "CollectionView")) {
         FmElementDef* cv = fmSchema(m->sc)->collectionView;
         smAddAttr(t, items, "Key", NULL);
-        for (i = 0; i < cv->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)cv->properties->items[i]; smAddAttr(t, items, p->name, smDescribe(t, p)); }
+        for (i = 0; i < cv->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)cv->properties->items[i]; smAddProp(t, items, p->name, p, smDescribe(t, p)); }
         return items;
     }
     {
@@ -299,7 +300,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     }
     if ((def = smFindDef(m, tag)) == NULL) return items;
     if (def->cls && def->cls[0]) smAddAttr(t, items, "Name", "a field of the generated class");
-    for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddAttr(t, items, p->name, smDescribe(t, p)); }
+    for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddProp(t, items, p->name, p, smDescribe(t, p)); }
     for (i = 0; i < def->events->count; i++) {
         const FmEventDef* e = (const FmEventDef*)def->events->items[i];
         FcBuf b = {0};
@@ -312,7 +313,8 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
     return items;
 }
 
-static FcList* smAttributesOf(SmCtx* m, SmOpen* tag, FcList* stack) {
+/* the attributes the tag does not have yet, `Text=""`; a bool one also as a switch, `Docked`. `negated` (a `!` was typed): only the switches, `!Docked` */
+static FcList* smAttributesOf(SmCtx* m, SmOpen* tag, FcList* stack, bool negated) {
     FcCtx* t = m->t;
     FcList* infos = smAttributesFor(m, tag->tag, stack);
     FcList* items = fcListNew(t);
@@ -320,7 +322,12 @@ static FcList* smAttributesOf(SmCtx* m, SmOpen* tag, FcList* stack) {
     for (i = 0; i < infos->count; i++) {
         SmAttrInfo* a = (SmAttrInfo*)infos->items[i];
         if (smAttr(tag, a->name)) continue;
+        if (negated) {
+            if (a->isBool) fcListAdd(t, items, smItem(t, fcFmt(t, "!%s", a->name), MK_ATTRIBUTE, "a switch: false", 0, NULL));
+            continue;
+        }
         fcListAdd(t, items, smItem(t, fcFmt(t, "%s=\"\"", a->name), MK_ATTRIBUTE, a->detail, 1, a->name));
+        if (a->isBool) fcListAdd(t, items, smItem(t, a->name, MK_ATTRIBUTE, "a switch: true (!: false)", 0, NULL));
         if (strcmp(a->name, "namespace") == 0) fcListAdd(t, items, smItem(t, "namespace:", MK_NAMESPACE, "binds another namespace to a prefix: namespace:m=\"App.Models\"", 0, "namespace:prefix"));
     }
     return items;
@@ -517,16 +524,18 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
     return smResult(valueStart, smRank(t, items, typed));
 }
 
-typedef enum SmState { SS_TEXT, SS_TAGNAME, SS_CLOSETAGNAME, SS_INTAG, SS_ATTRNAME, SS_AFTERATTRNAME, SS_AFTEREQUALS, SS_VALUE } SmState;
+typedef enum SmState { SS_TEXT, SS_TAGNAME, SS_CLOSETAGNAME, SS_INTAG, SS_ATTRNAME, SS_AFTEREQUALS, SS_VALUE } SmState;
 
-/* a start tag of the tree as the completion sees it: its name and the attributes whose value is complete (raw text of the value; the last of a name wins) */
-static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x) {
+/* a start tag of the tree as the completion sees it: its name and the attributes whose value is complete (raw text of the value; the last of a name wins) and
+ * the switches (`typing`: not the one whose name ends at the end of the text, it is being typed) */
+static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x, bool typing) {
     SmOpen* o = smOpenNew(m->t);
     int k;
     o->tag = x->name;
     for (k = 0; k < x->attrs->count; k++) {
         const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
         if (a->quoted && a->closed) smSetAttr(m->t, o, a->name, smSub(m, a->valueStart + 1, a->valueEnd - 1));
+        else if (a->bare && !(typing && k == x->attrs->count - 1)) smSetAttr(m->t, o, a->name, a->value);
     }
     return o;
 }
@@ -549,7 +558,7 @@ static SmResult smSuggest(SmCtx* m, int offset) {
     for (i = 0; i < doc->open->count; i++) {
         const FmpNode* x = (const FmpNode*)doc->open->items[i];
         if (x == doc->tag) continue;   /* (the start tag that is being typed is not an ancestor) */
-        fcListAdd(t, stack, smOpenOf(m, x));
+        fcListAdd(t, stack, smOpenOf(m, x, false));
     }
     switch (doc->state) {
         case FMP_S_TAGNAME:
@@ -560,11 +569,11 @@ static SmResult smSuggest(SmCtx* m, int offset) {
             if (wordStart == offset && offset < m->n && m->s[offset] == '/') { state = SS_CLOSETAGNAME; wordStart = offset + 1; }
             break;
         case FMP_S_CLOSETAG: state = SS_CLOSETAGNAME; wordStart = doc->wordStart; break;
-        case FMP_S_INTAG: state = SS_INTAG; tag = smOpenOf(m, doc->tag); break;
-        case FMP_S_ATTRNAME: state = SS_ATTRNAME; wordStart = doc->wordStart; tag = smOpenOf(m, doc->tag); break;
-        case FMP_S_AFTERNAME: state = SS_AFTERATTRNAME; break;
+        case FMP_S_INTAG: state = SS_INTAG; tag = smOpenOf(m, doc->tag, false); break;
+        case FMP_S_ATTRNAME: state = SS_ATTRNAME; wordStart = doc->wordStart; tag = smOpenOf(m, doc->tag, wordStart < offset && !(wordStart + 1 == offset && m->s[wordStart] == '!')); break;
+        case FMP_S_AFTERNAME: state = SS_INTAG; tag = smOpenOf(m, doc->tag, false); break;   /* (a name and a blank: a switch - the next attribute, or its `=`) */
         case FMP_S_AFTEREQUALS: state = SS_AFTEREQUALS; break;
-        case FMP_S_VALUE: state = SS_VALUE; valueStart = doc->valueStart; attribute = doc->attribute; tag = smOpenOf(m, doc->tag); break;
+        case FMP_S_VALUE: state = SS_VALUE; valueStart = doc->valueStart; attribute = doc->attribute; tag = smOpenOf(m, doc->tag, false); break;
         case FMP_S_SKIPPED: return smResult(0, fcListNew(t));   /* (inside a comment, a processing instruction, a declaration) */
         case FMP_S_TEXT: break;
     }
@@ -579,8 +588,8 @@ static SmResult smSuggest(SmCtx* m, int offset) {
             fcListAdd(t, items, smItem(t, fcFmt(t, "%s>", parent->tag), MK_ELEMENT, fcFmt(t, "closes <%s>", parent->tag), 0, NULL));
             return smResult(wordStart, items);
         }
-        case SS_INTAG: return smResult(offset, smAttributesOf(m, tag, stack));
-        case SS_ATTRNAME: return smResult(wordStart, smRank(t, smAttributesOf(m, tag, stack), smSub(m, wordStart, offset)));
+        case SS_INTAG: return smResult(offset, smAttributesOf(m, tag, stack, false));
+        case SS_ATTRNAME: return smResult(wordStart, smRank(t, smAttributesOf(m, tag, stack, m->s[wordStart] == '!'), smSub(m, wordStart, offset)));
         case SS_VALUE: return smValues(m, tag, attribute, stack, info, valueStart, offset);
         default: return smResult(0, fcListNew(t));
     }
@@ -623,7 +632,7 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 
 /* MarkupText (the former src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
  * editor that changes attributes in place without rewriting the file. Offsets in UTF-16 units. */
-typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; } SmTAttr;
+typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; bool bare; } SmTAttr;
 typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;
 
 static bool smTStarts(const uint16_t* s, int n, int at, const char* w) { int i; for (i = 0; w[i]; i++) if (at + i >= n || s[at + i] != (uint16_t)w[i]) return false; return true; }
@@ -648,7 +657,8 @@ static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
 static int smTLine(const uint16_t* s, int at) { int line = 1, i; for (i = 0; i < at; i++) if (s[i] == '\n') line++; return line; }
 
 /* MarkupText.Elements: the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
- * is there when its value is in quotes (its text is what is between them, without entities) */
+ * is there when its value is in quotes (its text is what is between them, without entities) or when it is a switch (`bare`: nameStart is where it starts - its
+ * `!` or its name -, the value "true" or "false", valueStart and valueEnd the end of the name) */
 static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
     FmpDoc* doc = fmpParse(t, s, n);
     FcList* result = fcListNew(t);
@@ -668,13 +678,14 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
         for (k = 0; k < x->attrs->count; k++) {
             const FmpAttr* at = (const FmpAttr*)x->attrs->items[k];
             SmTAttr* a;
-            if (!at->quoted) continue;
+            if (!at->quoted && !at->bare) continue;
             a = (SmTAttr*)fcAlloc(t, sizeof *a);
             a->name = at->name;
-            a->value = smTUnescape(t, s, at->valueStart + 1, at->closed ? at->valueEnd - 1 : at->valueEnd);
-            a->nameStart = at->nameStart;
-            a->valueStart = at->valueStart;
-            a->valueEnd = at->valueEnd;
+            a->bare = at->bare;
+            a->value = at->bare ? at->value : smTUnescape(t, s, at->valueStart + 1, at->closed ? at->valueEnd - 1 : at->valueEnd);
+            a->nameStart = at->bare ? fmpAttrStart(at) : at->nameStart;
+            a->valueStart = at->bare ? at->nameEnd : at->valueStart;
+            a->valueEnd = at->bare ? at->nameEnd : at->valueEnd;
             fcListAdd(t, e->attrs, a);
         }
         fcListAdd(t, result, e);
@@ -684,7 +695,8 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
- * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
+ * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd","switch"?}]}],
+ *   ("switch": true: written without a value, `Docked` or `!Docked`: "value" is "true" or "false", nameStart..valueEnd is all of it with its `!`)
  *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints],
  *  "previewSandbox": the policy the script is to run with (`fire --sandbox`, FIRE_SANDBOX: "design" and the categories the classes of the elements ask for with [DesignAllow]) | null}
  * `real` (with preview): the classes of the project run in the script - the files of the project that only declare are included, the script sets UI.Design.Active; a class that
@@ -786,7 +798,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
             svJsonEsc(b, a->name);
             fcBufStr(b, ",\"value\":");
             svJsonEsc(b, a->value);
-            fcBufFmt(b, ",\"nameStart\":%d,\"valueStart\":%d,\"valueEnd\":%d}", a->nameStart, a->valueStart, a->valueEnd);
+            fcBufFmt(b, ",\"nameStart\":%d,\"valueStart\":%d,\"valueEnd\":%d%s}", a->nameStart, a->valueStart, a->valueEnd, a->bare ? ",\"switch\":true" : "");
         }
         fcBufStr(b, "]}");
     }

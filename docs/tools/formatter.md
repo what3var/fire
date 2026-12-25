@@ -62,6 +62,7 @@ as it is. Line ends (`\n` or `\r\n`), a byte order mark, and a missing or presen
 - 2 blanks per level of elements.
 - Attributes on lines of their own stand below the first attribute; when the first one is on a line of its own as well, two levels in.
 - The blanks between attributes on one line stay (they are often columns).
+- A [switch](../ui/markup.md#switches) stays one: `Docked` does not become `Docked="true"`, nor the other way round.
 - Text content, comments and `CDATA` are not changed.
 
 ## For tools

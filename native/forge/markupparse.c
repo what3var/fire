@@ -13,7 +13,8 @@
  * text, CDATA, comments, processing instructions and `<!...>` declarations; the five entities and character references; line and column by the rules of
  * the XML reader (\r\n, \r and \n are each one line break). The problems carry the texts of the strict reader (xml.c) where the same mistake is
  * found, so a file that was an error before is the same error now (messages of rare XML details - an entity that is not closed, `--` in a comment - are
- * not reproduced: they are no problem here). Codes 8001 and up (docs/tools/errors.md: E1-E7 are taken; Bind will use the same range).
+ * not reproduced: they are no problem here). One thing is markup's own: an attribute without a value is a switch - `Docked` is true, `!Docked` false (whether the
+ * property is a bool is Bind's question). Codes 8001 and up (docs/tools/errors.md: E1-E7 are taken; Bind will use the same range).
  *
  * The rules of the tree follow the scanner of serve that it replaces (smTElements), so the designer's model does not change: an end tag closes the
  * innermost open element of that name and everything inside it that was left open (those end where the end tag starts); an end tag of no open
@@ -29,7 +30,7 @@ enum {
     FMP_E_MISMATCH,              /* an end tag that is not the one of the innermost open element */
     FMP_E_UNCLOSED,              /* the text ends inside open elements */
     FMP_E_LITERAL,               /* an attribute value without its closing quote */
-    FMP_E_ATTRIBUTE,             /* a mistake in a start tag: an attribute without value or `=`, no quotes, no space between attributes */
+    FMP_E_ATTRIBUTE,             /* a mistake in a start tag: a value without quotes, a switch `!X` with a value, no space between attributes */
     FMP_E_DUPLICATE,             /* an attribute name twice in a start tag */
     FMP_E_NAME,                  /* a `<` that starts no name, a character in a name that does not belong there */
     FMP_E_ROOT,                  /* text at the root level, a second root, no root */
@@ -44,14 +45,18 @@ typedef struct FmpAttr {
     const char* name;            /* as written */
     const char* prefix;          /* "" without one */
     const char* local;
-    const char* value;           /* decoded like an XML reader does (entities, \t \n \r to a space); "" without a value */
+    const char* value;           /* decoded like an XML reader does (entities, \t \n \r to a space); a switch: "true" or "false" */
     int nameStart, nameEnd;
     int valueStart, valueEnd;    /* valueStart: the opening quote (or the first character of a value without quotes), valueEnd: after the closing quote; -1 without a value */
     int line, col;               /* of the name */
     bool hasValue;               /* `name=...` */
     bool quoted;                 /* the value is in quotes */
     bool closed;                 /* the closing quote is there */
+    bool bare;                   /* a switch: the name alone */
+    bool negated;                /* ... with a `!` right before the name (at nameStart - 1): false */
 } FmpAttr;
+static int fmpAttrStart(const FmpAttr* a) { return a->negated ? a->nameStart - 1 : a->nameStart; }
+static int fmpAttrEnd(const FmpAttr* a) { return a->valueEnd > a->nameEnd ? a->valueEnd : a->nameEnd; }
 
 typedef struct FmpNode FmpNode;
 struct FmpNode {
@@ -462,33 +467,45 @@ static FmpDoc* fmpParse(FcCtx* c, const uint16_t* s, int n) {
                     q++;
                     continue;
                 }
-                if (!fmpNameStart(ch) && !fmpSpace(ch)) fmpProblem(d, FMP_E_NAME, q, q + 1, q, fmpCharMessage(c, ch));
-                if (fmpNameStart(ch)) {
+                if (ch == '!' && q + 1 >= n) {   /* (the caret stands behind the `!` of a switch: its name comes next) */
+                    fmpProblem(d, FMP_E_ATTRIBUTE, q, n, n, "Unexpected end of file while parsing Name has occurred.");
+                    d->state = FMP_S_ATTRNAME;
+                    d->wordStart = q;
+                    q = n;
+                    break;
+                }
+                if (!fmpNameStart(ch) && !fmpSpace(ch) && !(ch == '!' && fmpNameStart(s[q + 1]))) fmpProblem(d, FMP_E_NAME, q, q + 1, q, fmpCharMessage(c, ch));
+                if (fmpNameStart(ch) || (ch == '!' && fmpNameStart(s[q + 1]))) {
                     FmpAttr* a = (FmpAttr*)fcAlloc(c, sizeof *a);
                     int r;
+                    if (ch == '!') { a->negated = true; q++; }
                     a->nameStart = q;
                     while (q < n && fmpNameChar(s[q])) q++;
                     a->nameEnd = q;
                     a->name = fc8FromU16(c, s + a->nameStart, q - a->nameStart);
                     fmpSplitName(d, a->name, &a->prefix, &a->local);
                     fmpLineCol(d, a->nameStart, &a->line, &a->col);
-                    a->value = "";
+                    a->value = a->negated ? "false" : "true";
+                    a->bare = true;
                     a->valueStart = a->valueEnd = -1;
                     lastContent = q;
                     fcListAdd(c, e->attrs, a);
-                    if (e->attrs->count > 1 && a->nameStart == ((FmpAttr*)e->attrs->items[e->attrs->count - 2])->valueEnd)
+                    if (e->attrs->count > 1 && fmpAttrStart(a) == fmpAttrEnd((const FmpAttr*)e->attrs->items[e->attrs->count - 2]))
                         fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, a->nameStart, fcFmt(c, "'%s' is an unexpected token. Expecting whitespace.", a->name));
                     for (k = 0; k + 1 < e->attrs->count; k++)
                         if (strcmp(((FmpAttr*)e->attrs->items[k])->name, a->name) == 0) { fmpProblem(d, FMP_E_DUPLICATE, a->nameStart, q, a->nameStart, fcFmt(c, "'%s' is a duplicate attribute name.", a->name)); break; }
-                    if (q >= n) { d->state = FMP_S_ATTRNAME; d->wordStart = a->nameStart; d->tag = e; fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, n, "Unexpected end of file while parsing Name has occurred."); break; }
+                    if (q >= n) { d->state = FMP_S_ATTRNAME; d->wordStart = fmpAttrStart(a); d->tag = e; fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, n, "Unexpected end of file while parsing Name has occurred."); break; }
                     r = q;
                     while (r < n && fmpSpace(s[r])) r++;
                     if (r >= n) { d->state = FMP_S_AFTERNAME; d->tag = e; q = n; break; }
-                    if (s[r] != '=') {
-                        fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, r, fcFmt(c, "'%s' is an unexpected token. The expected token is '='.", fcxToken(c, s, n, r)));
+                    if (s[r] != '=') {   /* a switch: the name alone */
+                        if (strcmp(a->name, "xmlns") == 0 || strcmp(a->prefix, "xmlns") == 0) fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, q, a->nameStart, fcFmt(c, "'%s' needs a value: only a bool property can be written without one.", a->name));
                         continue;
                     }
+                    if (a->negated) fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart - 1, q, a->nameStart, fcFmt(c, "'!%s' is a switch and takes no value: write !%s, or %s=\"...\".", a->name, a->name, a->name));
+                    a->bare = false;
                     a->hasValue = true;
+                    a->value = "";
                     r++;
                     while (r < n && fmpSpace(s[r])) r++;
                     if (r >= n) { d->state = FMP_S_AFTEREQUALS; d->tag = e; fmpProblem(d, FMP_E_ATTRIBUTE, a->nameStart, r, r, "Unexpected end of file has occurred."); q = n; break; }
@@ -631,6 +648,7 @@ static FcXNode* fmpConvElement(FmpConv* v, const FmpNode* x, FcXNode* parent) {
         y->prefix = a->prefix;
         y->local = a->local;
         y->value = a->value;
+        y->bare = a->bare;
         y->line = a->line;
         y->pos = a->col;
         fcListAdd(c, e->attrs, y);
@@ -706,7 +724,7 @@ static void fmpDumpNode(FcBuf* b, const FmpNode* x, int depth) {
                      x->selfClosing ? " selfclosing" : "", x->openTag ? " opentag" : "", x->closed ? " closed" : "", x->endTagStart >= 0 ? " endtag" : "");
             for (k = 0; k < x->attrs->count; k++) {
                 const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
-                fcBufFmt(b, " [%s%s%s %d..%d", a->name, a->hasValue ? (a->quoted ? "=\"" : "=") : "", a->hasValue ? a->value : "", a->nameStart, a->valueEnd);
+                fcBufFmt(b, " [%s%s%s%s %d..%d", a->negated ? "!" : "", a->name, a->hasValue ? (a->quoted ? "=\"" : "=") : "", a->hasValue ? a->value : "", a->nameStart, a->valueEnd);
                 fcBufStr(b, a->hasValue ? (a->quoted ? (a->closed ? "\"]" : "?]") : "]") : "]");
             }
             fcBufChar(b, '\n');
@@ -738,9 +756,9 @@ static void fmpCheckNode(const FmpDoc* d, const FmpNode* x, const FmpNode* paren
     inner = x->nameEnd;
     for (k = 0; k < x->attrs->count; k++) {
         const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
-        if (a->nameStart < inner || a->nameEnd < a->nameStart) FMP_BAD("attribute order");
+        if (fmpAttrStart(a) < inner || a->nameEnd < a->nameStart) FMP_BAD("attribute order");
         if (a->hasValue && a->valueStart >= 0 && (a->valueEnd < a->valueStart || a->valueEnd > x->startTagEnd)) FMP_BAD("attribute value span");
-        inner = a->valueEnd > a->nameEnd ? a->valueEnd : a->nameEnd;
+        inner = fmpAttrEnd(a);
         if (inner > x->startTagEnd) FMP_BAD("attribute past its tag");
     }
     {
