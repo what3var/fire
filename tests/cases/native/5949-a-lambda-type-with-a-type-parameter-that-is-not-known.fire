@@ -1,0 +1,28 @@
+class Dog { }
+class Cat { }
+class K {
+	public string Par<T>(any x, List<undefined lambda<T>> l) { return "par" }
+	public string Arr<T>(any x, undefined lambda<T> l[]) { return "arr " + l.length }
+	public any Mk<T>() { undefined lambda<T> l[2]; return l }
+	public any Ml<T>() { return new List<undefined lambda<T>>() }
+	public any Nl<T>() { return new List<undefined lambda<List<T>>>() }
+	public any In<T>(T x) { undefined lambda<T> f = (T y) => { }; any lambda<> g = () => { undefined lambda<T> l[] = [f]; return l }; return g() }
+}
+class D { public static string A(undefined lambda<Dog> l[]) { return "dogs" } public static string L(List<undefined lambda<Dog>> l) { return "ldogs" } }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+any k = new K()
+undefined lambda<Dog> ds[] = [(Dog d) => { }]
+P.Try("par open", () => k.Par(1, new List<undefined lambda<Dog>>()))
+P.Try("par ints", () => k.Par(1, new List<int>()))
+P.Try("arr open", () => k.Arr(1, ds))
+P.Try("mk", () => D.A(k.Mk()))
+P.Try("mk typed", () => { any x = new K().Mk<Dog>(); return D.A(x) })
+P.Try("mk cat", () => { any x = new K().Mk<Cat>(); return D.A(x) })
+P.Try("ml", () => D.L(k.Ml()))
+P.Try("ml typed", () => { any x = new K().Ml<Dog>(); return D.L(x) })
+P.Try("in", () => { any x = new K().In(new Dog()); return D.A(x) })
+P.Try("in cat", () => { any x = new K().In(new Cat()); return D.A(x) })
+P.Try("untyped", () => { any x = [(y) => { }]; return new K().Arr<Dog>(1, x) })
+P.Try("untyped 2", () => { any x = [(y, z) => { }]; return new K().Arr<Dog>(1, x) })
+P.Try("literal cat", () => { any x = [(Cat z) => { }]; return new K().Arr<Dog>(1, x) })
+//# name: A lambda type with a type parameter that is not known or comes from the call

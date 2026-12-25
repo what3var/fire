@@ -161,9 +161,12 @@ Methodenreferenz ruft nativ jetzt überall genau ihre Überladung, auch auf eine
 **Umgesetzt: Arrays in Typargumenten zur Laufzeit** (24.12.2026, [SPEC 8.4.2](spec/SPEC.md), [TYPING 3.4](spec/TYPING.md)): `Rows<T>(List<T> l[])` nimmt ein
 `List<Dog>[]`, und ein `List<Dog[]>` oder `Dog[][]` ist ein `IEnumerable<IEnumerable<Animal>>`. Der Typprüfer ließ beides schon zu, VM und nativer Code lehnten es ab.
 Falsche Elementtypen werden weiter abgelehnt, `generic List a[]` bleibt, wie es war. Seit 25.12.2026 auch: `new List<T[]>()` in einer generischen Klasse oder Methode macht
-eine Liste von dem, wofür `T` steht (vorher eine `List<any>`); `undefined lambda<T> l[]` nimmt ein Array getypter Lambdas (geprüft wird die Zahl der Parameter); JSON liest
+eine Liste von dem, wofür `T` steht (vorher eine `List<any>`); `undefined lambda<T> l[]` nimmt ein Array getypter Lambdas; JSON liest
 Felder wie `List<T>`, `List<T> F[]` und `Dictionary<string, List<T>>`, auch geerbte; der Typprüfer lehnt eine `List<int[8][]>` für `List<T[]>` mit `T` = `int` ab, wie die
-Laufzeit. Weiter ungeprüft zur Laufzeit: `List<T> l[][]` und `T a[][]`.
+Laufzeit. Ebenfalls seit 25.12.2026: `undefined lambda<T>` als Typargument und als Element eines Arrays ist zur Laufzeit der Lambda-Typ, für den `T` steht
+(`new List<undefined lambda<T>>()` ist eine `List<undefined lambda<Dog>>`; ist `T` `any` oder nicht bekannt, zählt die Zahl der Parameter), und `T a[][]` und `List<T> l[][]` werden
+geprüft (nicht bei `T` = `any`, `byte`, `word` oder nicht bekannt, und nicht in statischem Code einer generischen Klasse). Die Länge eines Texts oder Arrays hat für den Typprüfer
+keine Einheit: `L("a".length)` mit `L<T>(T x)` ist `L<int>`, wie zur Laufzeit; `int:cm a = "abc".length` ist jetzt schon beim Prüfen `TC006`.
 
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 

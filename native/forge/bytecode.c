@@ -436,6 +436,8 @@ static const char* fcTArgArray(FcCtx* c, const char* t) {
     if (of) t = of;
     return strchr(t, '$') ? fcFmt(c, "[%s", t) : fcFmt(c, "%s[]", t);
 }
+/* the head in the text of an array of rank > 1 of a type parameter, `T a[][]`: its one type argument is the type of its elements, `T[]` (ClassArrayCode) */
+#define FC_ArraysOfParam "."
 static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
 static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
@@ -495,6 +497,16 @@ static const char* fcLambdaTArgText(FcCtx* c, int paramCount, const char* types)
     }
     return fcBufDone(c, &b);
 }
+/* A lambda type with type parameters in it, `undefined lambda<T>` (feature level 12): "lambda/1/<its text with a place for each>" and behind it the type arguments
+ * for them, `<$0@Box>` - the run time puts in what they stand for and has the text of `undefined lambda<Dog>` (lamTemplateFill) */
+static const char* fcLambdaTArgTemplate(FcCtx* c, int paramCount, const char* types, FcList* places) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, fcLambdaTArgText(c, paramCount, types));
+    for (i = 0; i < places->count; i++) fcBufFmt(&b, "%c%s", i ? ',' : '<', (const char*)places->items[i]);
+    fcBufChar(&b, '>');
+    return fcBufDone(c, &b);
+}
 /* (and back; NULL: the text carries no types) */
 static const char* fcLambdaTArgTypes(FcCtx* c, const char* targ) {
     FcBuf b = {0};
@@ -528,7 +540,13 @@ static const char* fcLambdaTypesDisplay(FcCtx* c, const char* types, int paramCo
         d = *end == ';' ? end + 1 : end;
     }
     fcBufStr(&b, ">)");
-    return fcBufDone(c, &b);
+    {   /* (a generic class that shares its name with others, "Box`2": without the number) */
+        const char* t = fcBufDone(c, &b);
+        FcBuf plain = {0};
+        if (!strchr(t, '`')) return t;
+        while (*t) if (*t == '`') { for (t++; *t >= '0' && *t <= '9'; t++) {} } else fcBufChar(&plain, *t++);
+        return fcBufDone(c, &plain);
+    }
 }
 /* the DeclaredType of a lambda type from its type argument text ("lambda/2", "lambda/1/<types>"): what an array of lambdas checks its elements with */
 static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {

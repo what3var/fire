@@ -2102,7 +2102,7 @@ Lambda ohne `ref` an der Stelle bekommt den Wert.
 Ein Lambda passt, wenn jeder seiner Parameter nimmt, was die Deklaration übergibt, und sein Ergebnis unter dem ist, was die Deklaration
 nennt; was nicht bekannt ist, passt (`lambdaSigFits`). **Als Typargument** ist ein Lambda-Typ `lambda/<n>/<Typen>` (der Text von oben, jedes
 Zeichen außer Buchstaben und Ziffern als `_XX` hexadezimal) - `List<int lambda<int>>` und `List<string lambda<string>>` sind verschiedene
-Typen; mit einem Typparameter darin bleibt es `lambda/<n>`. **`TypeArray` mit elemType 14** (`any a[]`, Rang 1): typisiert nichts und wirft
+Typen; mit einem Typparameter darin siehe Stufe 12 (unten, "Formatversion und Feature-Stufe"). **`TypeArray` mit elemType 14** (`any a[]`, Rang 1): typisiert nichts und wirft
 bei einem typisierten Array ("An array of int cannot be stored where an array of any is declared: ..."). Alles das ist Stufe 4.
 
 **Zeilentabellen.** Sie stehen in der Datei, wenn der Schreiber es will: ein Plugin und `forge bytecode` schreiben sie, ein gepacktes Programm
@@ -2151,7 +2151,10 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   Dieselbe Stufe hat `ParamArrays` (24.12.2026): `TypeArray` und der Array-Typ eines Felds mit einem Typparameter in den Typargumenten der Elemente
   (Abschnitt 2, `TypeArray`); dazu `T[]` im Text eines Typarguments (`new List<T[]>()`, `List<T[]> l`, `class Tafel<T> : List<T[]>`): `[$0@Box`, ein `[` je Rang vor dem Text der
   Elemente (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`). VM und native Laufzeit machen daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`); `any` oder nicht bekannt:
-  das Typargument ist nicht bekannt. Bis dahin stand dort nichts, die Liste war eine `List<any>`. Der Prelude hat Parameter der Stufe 4
+  das Typargument ist nicht bekannt. Bis dahin stand dort nichts, die Liste war eine `List<any>`. Seit 25.12.2026 auch ein Lambda-Typ mit Typparametern, `lambda/<n>/<Typen><$0@Box>`: im Text
+  der Typen steht an jeder Stelle, die einen Typparameter nennt, ein Platz (`\x01p` ein Parameter, `\x01&` ein `ref`-Parameter, `\x01r` das Ergebnis), dahinter in `<...>` je Platz das Typargument;
+  die Laufzeit setzt ein (`lamTemplateFill`) und hat den Text, den der Compiler für `undefined lambda<Dog>` schreibt, oder `lambda/<n>`. Ein Array vom Rang > 1 mit einem Typparameter
+  (`T a[][]`) ist ein `TypeArray` vom Rang 1 mit dem Kopf `.` und dem Typargument seiner Elemente (`[$0@Box`). Der Prelude hat Parameter der Stufe 4
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).

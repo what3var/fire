@@ -1434,6 +1434,11 @@ static const char* ViewToken(FgGen* g, const FcRtClass* rc, const char* cls, int
 /* The C of a type argument's text (`const TArg*`): "" and "any" NULL, a constant one its TArg, `$...` through `dollar` (the type parameters of the code around,
  * of an object, of a TArg), a nested one with them `fireTArgCompose(&ta_List, 1, ...)`. */
 typedef const char* (*FgDollarFn)(FgGen* g, const char* token, void* ctx);
+/* Is a lambda type with places for type arguments in the text ("lambda/1/...<Dog>": fcLambdaTArgTemplate)? The run time fills it in, also with constant ones */
+static bool HasLambdaTemplate(const char* t) {
+    while ((t = strstr(t, "lambda/")) != NULL) { t += strcspn(t, "<>,["); if (*t == '<') return true; }
+    return false;
+}
 /* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
 typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
 static const char* DollarAround(FgGen* g, const char* a, void* ctx);
@@ -1445,7 +1450,7 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
     size_t start;
     if (!token || !*token || streq0(token, "any")) return "NULL";
     if (token[0] == '$') return dollar(g, token, ctx);
-    if (!strchr(token, '$')) return TArgRef(g, token[0] == '?' ? token + 1 : token);
+    if (!strchr(token, '$') && !HasLambdaTemplate(token)) return TArgRef(g, token[0] == '?' ? token + 1 : token);
     if (token[0] == '!' || token[0] == '?') {   /* (`defined T`, `undefined T`: of what T stands for) */
         NoteDefinedTArgs(g);
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
@@ -1463,7 +1468,11 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
         else if (token[i] == '>') { if (depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); break; } depth--; }
         else if (token[i] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); start = (size_t)i + 1; }
     }
-    {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
+    if (fcStartsWith(token, "lambda/")) {
+        bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
+        const char* head = fcStrN(g->c, token, (size_t)(lt - token));
+        fcBufFmt(&b, "fireTArgLambda(%s, %d, %s, %s, %d", TArgRef(g, fcFmt(g->c, "lambda/%d", atoi(token + 7))), atoi(token + 7), CString(g, fcLambdaTArgTypes(g->c, head)), open ? "true" : "false", parts->count);
+    } else {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
         FcBuf anyText = {0};
         fcBufPut(&anyText, token, (size_t)(lt - token) + 1);
         for (i = 0; i < parts->count; i++) fcBufStr(&anyText, i ? ",any" : "any");
@@ -1483,7 +1492,7 @@ static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     size_t al = strlen(a);
     if (a[al - 1] == '@') return !d->callTArgs ? (d->open ? "&g_targOpen" : "NULL") : fcFmt(g->c, d->open ? "fireTArgOr(%s ? %s[%d] : NULL)" : "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1));
     if (d->ownerObj && !streq0(d->ownerObj, "NULL") && strchr(a, '@')) { int at = fgIndexOf(a, '@'); return TArgOfExpr(g, a + at + 1, atoi(a + 1), d->ownerObj); }
-    return "NULL";
+    return d->open ? "&g_targOpen" : "NULL";   /* (static code: no object that knows it) */
 }
 /* The class (or interface) name at the head of a type argument's text ("List<int>": "List"); NULL: no class or interface of the program */
 static bool fgIsInterfaceName(FgGen* g, const char* name) {
@@ -2885,9 +2894,18 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
     int i;
     fcBufStr(&args, "");
     around.callTArgs = callTArgs; around.ownerObj = ownerObj;
+    if (streq0(head, FC_ArraysOfParam)) {   /* (`T a[][]`: an array of the type argument `T[]`) */
+        around.open = true;
+        return fcFmt(g->c, "typeArrayOfArraysAt(%s, %s, %s)", v, TokenCExpr(g, (const char*)spec->typeArgs->items[0], DollarAround, &around), rest);
+    }
+    if (fcStartsWith(head, "lambda/")) {   /* (`undefined lambda<T> l[]`; not known: an array of lambdas with so many parameters) */
+        around.open = false;
+        for (i = 0; i < spec->typeArgs->count; i++) fcBufFmt(&args, "%c%s", i ? ',' : '<', (const char*)spec->typeArgs->items[i]);
+        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+    }
     for (i = 0; i < spec->typeArgs->count; i++) {
         const char* t = (const char*)spec->typeArgs->items[i];
-        around.open = *t != '$' || t[strlen(t) - 1] == '@';
+        around.open = *t != '$' || t[strlen(t) - 1] == '@' || !ownerObj || streq0(ownerObj, "NULL");
         if (!*t || (strchr(t, '$') && around.open)) open = true;
         fcBufFmt(&anyText, "%s", i ? ",any" : "any");
         fcBufFmt(&args, ", %s", !*t ? "&g_targOpen" : streq0(t, "any") ? "NULL" : TokenCExpr(g, t, DollarAround, &around));

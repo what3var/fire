@@ -441,6 +441,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), NULL))) {
                 if (strstr(staticArray, "FIELD_LIST_")) {   /* (the copy of a defined array for a plain static field belongs to the program) */
                     if (!g->usesGlobalOwn) { g->usesGlobalOwn = true; g->version++; }
+                    if (ArrTextOfParam(fgFieldArrayUnit(owner, Str(ins->a[1]))))   /* (`static List<T> ls[]`, `static T a[][]`) */
+                        staticArray = fcFmt(g->c, "%s = %s;", S(d - 1), TypeArrayOfParamText(g, S(d - 1), fgFieldArrayUnit(owner, Str(ins->a[1])), fgFieldRequiredArray(owner, Str(ins->a[1])), NULL, "NULL", "0, FIELD_LIST_, NULL"));
                     staticArray = fgReplace(g->c, fgReplace(g->c, staticArray, "FIELD_LIST_", "g_globalOwn"), "x = typeArrayAt(x,", fcFmt(g->c, "%s = typeArrayAt(%s,", S(d - 1), S(d - 1)));
                 }
                 ES(fgReplace(g->c, staticArray, "typeArray(x,", fcFmt(g->c, "typeArray(%s,", S(d - 1))));

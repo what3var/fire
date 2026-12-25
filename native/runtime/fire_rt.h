@@ -1659,8 +1659,9 @@ struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t k
     const TArg* plain; /* `defined int` as a type argument (`List<defined int>`): the TArg of `int` - a value of it is never undefined, the rest is that of the plain one; NULL: a plain one */
     Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with (OpCode.FirstValue) for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */
     bool elems; /* `defined int[]` (`plain`: the TArg of `int[]`): the elements are never undefined, the array itself may be */
-    const TArg* arr; /* of a number with a unit, `byte` and `word`: the TArg of its arrays, where the program makes a `T[]` (fireTArgArray); NULL: made at run time */ };
-/* does the value have the type `t`: the generated test, or - of an array type made at run time, `holds` NULL - by its element type */
+    const TArg* arr; /* of a number with a unit, `byte` and `word`: the TArg of its arrays, where the program makes a `T[]` (fireTArgArray); NULL: made at run time */
+    const char* lam; uint32_t nlam; /* a lambda type made at run time (fireTArgLambda, `holds` NULL): the text of CheckLambdaTypes and the number of its parameters */ };
+/* does the value have the type `t`: the generated test, or - of an array type or a lambda type made at run time, `holds` NULL - by its element type, its types */
 FIRE_FN bool targArrayHolds(Value v, const TArg* t);
 FIRE_FN bool targHolds(Value v, const TArg* t) { return t->holds ? t->holds(v) : targArrayHolds(v, t); }
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
@@ -4860,9 +4861,20 @@ FIRE_FN void checkLambda(Value v, int nparams) {
  * (DECISIONS 21.12.2026 (5)-(7): the call checks). `*exact`: every type is the declared one itself (the choice of an overload ranks it first). */
 FIRE_FN const char* lamPartEnd(const char* d) { while (*d && *d != ';' && *d != '\x08') d++; return d; }
 FIRE_FN bool lamTextHas(const char* s, size_t n, char c) { return n > 0 && memchr(s, c, n) != NULL; }
+/* (two names or full types are the same: a generic class that shares its name with others is "Box`2" in a program's text and "Box" where a TArg shows it) */
+FIRE_FN bool lamSame(const char* a, size_t an, const char* b, size_t bn) {
+    size_t i = 0, k = 0;
+    if (an == bn && memcmp(a, b, an) == 0) return true;
+    for (;;) {
+        if (i < an && a[i] == '`') { for (i++; i < an && a[i] >= '0' && a[i] <= '9'; i++) {} continue; }
+        if (k < bn && b[k] == '`') { for (k++; k < bn && b[k] >= '0' && b[k] <= '9'; k++) {} continue; }
+        if (i >= an || k >= bn) return i >= an && k >= bn;
+        if (a[i++] != b[k++]) return false;
+    }
+}
 /* (the full types of two parameters or results whose kinds fit: false where the kind is one whose type is invariant and the texts differ) */
 FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_t gn, const char* kind, size_t kn, bool* exact) {
-    if (tn == gn && memcmp(taker, given, tn) == 0) return true;
+    if (lamSame(taker, tn, given, gn)) return true;
     *exact = false;
     if (tn == 0 || gn == 0 || lamTextHas(taker, tn, '$') || lamTextHas(given, gn, '$')) return true;
     if (kn == 7 && memcmp(kind, "k:array", 7) == 0) return false;
@@ -4885,11 +4897,11 @@ FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const
     while (k < n) {   /* (the declared type itself; of a type parameter bound to a name: a class, an interface or an enum of that name) */
         const char* sep = (const char*)memchr(d + k, ',', n - k);
         size_t len = sep ? (size_t)(sep - d) - k : n - k;
-        if (len == an && memcmp(d + k, actual, an) == 0 && (k == 0 || d[k] == 'i' || d[k] == 'e')) break;
+        if (lamSame(d + k, len, actual, an) && (k == 0 || d[k] == 'i' || d[k] == 'e')) break;
         k += len + 1;
     }
     if (k >= n) return false;
-    return !*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || (strlen(mine) == sn && memcmp(mine, sig, sn) == 0);
+    return !*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || lamSame(mine, strlen(mine), sig, sn);
 }
 /* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based; nparams + 1: the
  * result) in *bad. */
@@ -4926,7 +4938,7 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
         size_t an = strlen(actual);
         bool primary = false;
         if (*d == '&') {   /* (it fits: lamRefPart above) */
-            if (sig == NULL || strlen(mine) != (size_t)(end - sig - 1) || memcmp(mine, sig + 1, strlen(mine)) != 0) exact = false;
+            if (sig == NULL || !lamSame(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1))) exact = false;
             d = *end == ';' ? end + 1 : end;
             continue;
         }
@@ -4937,7 +4949,7 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
                 const char* sep = (const char*)memchr(alt, ',', (size_t)(d + n - alt));
                 size_t k = sep ? (size_t)(sep - alt) : (size_t)(d + n - alt);
                 if (k == 1 && alt[0] == 'a') ok = false;   /* (`any` declared: a typed parameter does not take every value) */
-                else if (k == an && memcmp(alt, actual, an) == 0) { ok = true; primary = alt == d; }
+                else if (lamSame(alt, k, actual, an)) { ok = true; primary = alt == d; }
                 /* (a lambda parameter of an interface: which classes and interfaces are of it is not known here - the lambda checks its argument when it is called) */
                 else if ((alt[0] == 'i' || alt[0] == 'c') && actual[0] == 'i') ok = true;
                 /* (the declared class `c:X`: a lambda parameter of a class X derives from; the native code lists those classes in `declared` and has no isOf) */
@@ -4952,7 +4964,7 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
         if (sig == NULL || !*mine) exact = false;
         else if (primary) {
             if (!lamSigRefine(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1), actual, an, &exact)) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
-        } else if (strlen(mine) != (size_t)(end - sig - 1) || memcmp(mine, sig + 1, strlen(mine)) != 0) exact = false;
+        } else if (!lamSame(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1))) exact = false;
         d = *end == ';' ? end + 1 : end;
     }
     if (i < l->nparams) exact = false;
@@ -4974,7 +4986,7 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
                 while (alt < res + 1 + n && !ok) {
                     const char* sep = (const char*)memchr(alt, ',', (size_t)(res + 1 + n - alt));
                     size_t k = sep ? (size_t)(sep - alt) : (size_t)(res + 1 + n - alt);
-                    if (k == ak && memcmp(alt, a, ak) == 0) { ok = true; primary = a == actual && alt == res + 1; }
+                    if (lamSame(alt, k, a, ak)) { ok = true; primary = a == actual && alt == res + 1; }
                     else if (a[0] == 'i' && (alt[0] == 'i' || alt[0] == 'c')) ok = true;   /* (an interface: what it is at run time the call says) */
                     else if (a[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i')) {
                         if (!isOf) ok = alt[0] == 'i';   /* (native code: the classes are listed; which interfaces a class implements is not) */
@@ -5001,7 +5013,7 @@ FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx
                 if (badParam) *badParam = res + 1;
                 return false;
             }
-        } else if (strcmp(mine, sig + 1) != 0) exact = false;
+        } else if (!lamSame(mine, strlen(mine), sig + 1, strlen(sig + 1))) exact = false;
     }
     if (exactOut) *exactOut = exact;
     return true;
@@ -5098,6 +5110,15 @@ FIRE_FN const char* lamTArgDecode(const char* name, char* out, size_t cap) {
     out[n] = 0;
     return *s ? NULL : out;   /* (too long for the buffer: by the number of parameters) */
 }
+/* (the name of a generic class that shares it with others by the number of its type parameters, "Box`2": without the number) */
+FIRE_FN void lamNoTicks(char* t) {
+    char* o = t;
+    while (*t) {
+        if (*t == '`') { for (t++; *t >= '0' && *t <= '9'; t++) {} continue; }
+        *o++ = *t++;
+    }
+    *o = 0;
+}
 /* (the type as a program writes it, for a message: "(int lambda<int,string>)" - `types`: the decoded text) */
 FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t cap) {
     const char* res = strchr(types, '\x08');
@@ -5118,6 +5139,123 @@ FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t c
     }
     n = strlen(out);
     snprintf(out + n, cap - n, ">)");
+    lamNoTicks(out);
+}
+/* The text of a type argument - as the VM keeps it ("List<!int[8]>", "lambda/1/...") or as it is shown ("List<defined int[8]>", "Dictionary<string, int : m>") - as the
+ * full type inside a lambda type is written (fcSigText of the compiler): no `defined`, no blanks; the width and the unit of a number only inside of the type
+ * arguments of a class (`targ`). Reads one type from *s on, writes at out + pos, gives the new end. */
+FIRE_FN size_t lamSigPut(char* out, size_t pos, size_t cap, const char* t, size_t n) {
+    if (pos + n >= cap) n = cap > pos + 1 ? cap - pos - 1 : 0;
+    memcpy(out + pos, t, n);
+    out[pos + n] = 0;
+    return pos + n;
+}
+FIRE_FN size_t lamSigAt(const char** s, bool targ, char* out, size_t pos, size_t cap) {
+    const char* p = *s;
+    const char* name;
+    size_t n;
+    while (*p == ' ' || *p == '!' || !strncmp(p, "defined ", 8)) p += *p == 'd' ? 8 : 1;
+    name = p;
+    if (*p == '(') {
+        int depth = 0;
+        do { if (*p == '(') depth++; else if (*p == ')') depth--; p++; } while (*p && depth > 0);
+        pos = lamSigPut(out, pos, cap, name, (size_t)(p - name));
+    } else if (!strncmp(p, "lambda/", 7)) {
+        char types[400], shown[300], enc[400];
+        while (*p && *p != ',' && *p != '>' && *p != '[' && *p != '!') p++;
+        n = (size_t)(p - name);
+        if (n >= sizeof enc) n = sizeof enc - 1;
+        memcpy(enc, name, n); enc[n] = 0;
+        if (lamTArgDecode(enc, types, sizeof types)) lamTypesDisplay(types, atoi(enc + 7), shown, sizeof shown);
+        else snprintf(shown, sizeof shown, "lambda with %d parameter(s)", atoi(enc + 7));
+        pos = lamSigPut(out, pos, cap, shown, strlen(shown));
+    } else {
+        const char* width = NULL;
+        const char* unit = NULL;
+        size_t wn = 0, un = 0;
+        while (*p && !strchr(",<>[:!", *p)) p++;
+        n = (size_t)(p - name);
+        while (n && name[n - 1] == ' ') n--;
+        if (*p == '[' && p[1] != ']') { width = p; while (*p && *p != ']') p++; if (*p) p++; wn = (size_t)(p - width); }
+        while (*p == ' ') p++;
+        if (*p == ':') {
+            for (p++; *p == ' '; p++) {}
+            unit = p;
+            while (*p && !strchr(",>[!", *p)) p++;
+            un = (size_t)(p - unit);
+        }
+        if (n == 4 && !memcmp(name, "byte", 4) && !targ && *p != '[') pos = lamSigPut(out, pos, cap, "int", 3);
+        else pos = lamSigPut(out, pos, cap, name, n);
+        if (targ && width && !(wn == 4 && !memcmp(width, "[64]", 4))) pos = lamSigPut(out, pos, cap, width, wn);
+        if (targ && unit) { pos = lamSigPut(out, pos, cap, ":", 1); pos = lamSigPut(out, pos, cap, unit, un); }
+        if (*p == '<') {
+            do { pos = lamSigPut(out, pos, cap, p++, 1); pos = lamSigAt(&p, true, out, pos, cap); } while (*p == ',');
+            if (*p == '>') p++;
+            pos = lamSigPut(out, pos, cap, ">", 1);
+        }
+    }
+    while (*p == '[' || (*p == '!' && p[1] == '[')) { p += *p == '!' ? 3 : 2; pos = lamSigPut(out, pos, cap, "[]", 2); }
+    *s = p;
+    return pos;
+}
+/* A lambda type with type parameters in it: its text (CheckLambdaTypes) has a place for each of them, `\x01` and what stands there - `p` a parameter, `&` a `ref`
+ * one, `r` the result (LambdaTemplateOf of the compiler). Filled with what they stand for: the descriptors and the full type, exactly as the compiler writes them
+ * for that type (LambdaTypesTextOf) - with `kind` what a name is, `c` a class, `i` an interface, `e` an enum; 0: not known, all three and the classes of `isA`
+ * (native code, it compares the full types alone). false: too long, or a type nothing is known of. */
+typedef struct LamPlace { const char* text; const char* const* isA; char kind; } LamPlace;
+FIRE_FN bool fireIsArrText(const char* t, size_t n);
+FIRE_FN bool lamTemplateFill(const char* tmpl, const LamPlace* items, uint32_t n, char* out, size_t cap) {
+    size_t pos = 0;
+    uint32_t at = 0;
+    if (cap < 2) return false;
+    out[0] = 0;
+    for (; *tmpl; tmpl++) {
+        char sig[300], head[160];
+        const char* t;
+        const char* d = NULL;
+        bool result, ref;
+        size_t sn, hn;
+        TNum num;
+        if (*tmpl != '\x01') { pos = lamSigPut(out, pos, cap, tmpl, 1); continue; }
+        tmpl++;
+        result = *tmpl == 'r'; ref = *tmpl == '&';
+        if (at >= n || !(t = items[at].text) || !*t || !strcmp(t, "any") || !strncmp(t, "in:", 3) || !strncmp(t, "in ", 3)) return false;
+        sn = lamSigAt(&t, false, sig, 0, sizeof sig);
+        if (!sn || sn + 1 >= sizeof sig || strstr(sig, "lambda with ")) return false;
+        hn = strcspn(sig, "<");
+        if (hn >= sizeof head) return false;
+        memcpy(head, sig, hn); head[hn] = 0;
+        if (ref) pos = lamSigPut(out, pos, cap, "&", 1);
+        if (fireIsArrText(sig, sn)) d = result || ref ? "k:array" : "k:array,k:class";
+        else if (sig[0] == '(') {
+            if (result) { if (pos && out[pos - 1] == '\x08') out[--pos] = 0; at++; continue; }
+            d = "k:lambda";
+        }
+        else if (targNumParse(head, hn, &num)) d = num.isFloat ? (result ? "k:float,k:int,k:word" : "k:float") : result ? "k:int,k:char" : ref ? "k:int" : "k:int,k:float,k:word";
+        else if (!strcmp(head, "bool")) d = "k:bool";
+        else if (!strcmp(head, "char")) d = result || ref ? "k:char" : "k:char,k:int";
+        else if (!strcmp(head, "word")) d = result ? "k:word,k:int" : ref ? "k:word" : "k:word,k:float";
+        else if (!strcmp(head, "string")) d = result ? "" : "k:string";
+        else if (!strcmp(head, "class")) d = result ? "" : "k:class";
+        if (d) pos = lamSigPut(out, pos, cap, d, strlen(d));
+        else {
+            char kind = items[at].kind;
+            const char* k;
+            const char* const* isA = items[at].isA;
+            for (k = "cie"; *k; k++)
+                if (!kind || kind == *k) {
+                    if (!kind && *k != 'c') pos = lamSigPut(out, pos, cap, ",", 1);
+                    pos = lamSigPut(out, pos, cap, k, 1); pos = lamSigPut(out, pos, cap, ":", 1); pos = lamSigPut(out, pos, cap, head, hn);
+                }
+            if (!result && !ref && kind != 'e') pos = lamSigPut(out, pos, cap, ",k:class", 8);
+            if (!kind && !ref && isA) for (; *isA; isA++) { pos = lamSigPut(out, pos, cap, ",c:", 3); pos = lamSigPut(out, pos, cap, *isA, strlen(*isA)); }
+        }
+        pos = lamSigPut(out, pos, cap, "\x07", 1);
+        if (ref) pos = lamSigPut(out, pos, cap, "ref ", 4);
+        pos = lamSigPut(out, pos, cap, sig, sn);
+        at++;
+    }
+    return pos + 1 < cap;
 }
 
 /* A parameter of a lambda declaration whose type is a type parameter (`lambda<T>`, TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): `declared` names it
@@ -6975,7 +7113,7 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want);
 FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what);
 FIRE_NOINLINE FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
     uint32_t k;
-    if (!ta->holds) return targArrayHolds(v, ta);   /* (the elements of an array of arrays, fireTArgArray) */
+    if (!ta->holds) return targArrayHolds(v, ta);   /* (the elements of an array of arrays or of lambdas, fireTArgArray, fireTArgLambda) */
     if (!ta->nargs) return true;
     /* (an array, a buffer, a string as an IEnumerable<T> or an IReadOnlyList<T> - TYPING 4.8) */
     if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->head && fireIsEnumViewName(ta->head)) return fireEnumFitsTA(v, ta->args[0]);
@@ -7240,28 +7378,41 @@ FIRE_FN const TArg* fireTArgCompose(const TArg* tmpl, uint32_t n, ...) {
  * - interned, never freed. Not known, `any`: NULL, or `open` what is not checked. */
 FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText);
 FIRE_FN uint32_t targArrClass(const TArg* t) { return t->arrClass && t->arrMap ? t->arrMap[t->arrClass] : t->arrClass; }
+FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam);
 FIRE_FN bool targArrayHolds(Value v, const TArg* t) {
-    const TArg* e = t->args[0];
-    uint32_t ac = targArrClass(e);
+    const TArg* e;
+    uint32_t ac;
+    if (t->lam) return v.kind == K_Lambda && lamOf(v)->nparams == t->nlam && lambdaTypesFit(v, t->lam, NULL, NULL, NULL, NULL);
+    e = t->args[0];
+    ac = targArrClass(e);
     return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, ac ? TU_CLASS : 0, Undef());
 }
 FIRE_FN bool fire_arrAnyFits(Value v) { return v.kind == K_Array; }   /* (which one: ArrClass.targ) */
+FIRE_FN bool fire_lamAnyFits(Value v) { return v.kind == K_Lambda; }
+/* the entry of g_arrClasses of the arrays of a type made at run time: the one of that name, or a new one */
+FIRE_FN uint32_t fire_arrClassOfMade(const TArg* t, bool (*fits)(Value), Value (*zero)(void)) {
+    ArrClass entry;
+    uint32_t i;
+    for (i = 0; i < g_arrClassCount; i++) if (!strcmp(g_arrClasses[i].display, t->display)) return i + 1;
+    memset(&entry, 0, sizeof entry);
+    entry.fits = fits; entry.display = t->display; entry.zero = zero; entry.targ = t;
+    return fire_arrClassAdd(entry);
+}
 FIRE_FN Value fire_arrNoZero(void) { return Undef(); }
 FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     fire_TArgComposed* e;
     TArgs args;
     char* display;
     size_t len;
-    uint32_t i;
     if (FIRE_TARG_IS_OPEN(t)) return t;
     t = targPlain(t);
     if (targIsAny(t) || (!t->arr && !t->arrElem)) return open ? &g_targOpen : NULL;
     if (t->arr) return t->arr;
     args = internTArgsN(&t, 1);
-    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain) return &e->ta;
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam) return &e->ta;
 #ifdef FIRE_NO_GIL
     fire_mutex_lock(&g_targsM);
-    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam) { fire_mutex_unlock(&g_targsM); return &e->ta; }
 #endif
     len = strlen(t->display) + 3;
     e = (fire_TArgComposed*)fire_malloc(sizeof *e);
@@ -7272,13 +7423,56 @@ FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     e->ta.display = display;
     e->ta.args = args;
     e->ta.arrElem = E_CLASS + 1;
-    for (i = 0; i < g_arrClassCount && !e->ta.arrClass; i++) if (!strcmp(g_arrClasses[i].display, display)) e->ta.arrClass = i + 1;
-    if (!e->ta.arrClass) {
-        ArrClass entry;
-        memset(&entry, 0, sizeof entry);
-        entry.fits = fire_arrAnyFits; entry.display = display; entry.zero = fire_arrNoZero; entry.targ = &e->ta;
-        e->ta.arrClass = fire_arrClassAdd(entry);
+    e->ta.arrClass = fire_arrClassOfMade(&e->ta, fire_arrAnyFits, fire_arrNoZero);
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+
+FIRE_FN bool targNamesOpen(const TArg* t);
+/* `undefined lambda<T>` in a type argument the code makes at run time (`new List<undefined lambda<T>>()`): the lambda type with what the type parameters stand
+ * for. `tmpl`: the text of CheckLambdaTypes with the places of the n type arguments in it (lamTemplateFill). One is `any` or not known: `count`, a lambda with so many
+ * parameters - or `open` what is not checked. */
+FIRE_FN const TArg* fireTArgLambda(const TArg* count, uint32_t nparams, const char* tmpl, bool open, uint32_t n, ...) {
+    LamPlace items[FIRE_TARGS_MAX];
+    char types[600], shown[400];
+    fire_TArgComposed* e;
+    va_list ap;
+    uint32_t i;
+    bool known = true, isOpen = false;
+    size_t len, sn;
+    char* text;
+    if (FIRE_UNLIKELY(n > FIRE_TARGS_MAX)) fatal("More than 16 type arguments.");
+    va_start(ap, n);
+    for (i = 0; i < n; i++) {
+        const TArg* t = va_arg(ap, const TArg*);
+        if (targNamesOpen(t)) isOpen = true;
+        else if (targIsAny(t)) known = false;
+        items[i].text = known && !isOpen ? t->display : NULL;
+        items[i].isA = known && !isOpen ? targPlain(t)->isA : NULL;
+        items[i].kind = 0;
     }
+    va_end(ap);
+    if (isOpen && open) return &g_targOpen;
+    if (isOpen || !known || !lamTemplateFill(tmpl, items, n, types, sizeof types)) return count;
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.lam && e->ta.nlam == nparams && !strcmp(e->ta.lam, types)) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.lam && e->ta.nlam == nparams && !strcmp(e->ta.lam, types)) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    lamTypesDisplay(types, (int)nparams, shown, sizeof shown);
+    len = strlen(types) + 1; sn = strlen(shown) + 1;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    text = (char*)fire_malloc(len + sn);
+    if (FIRE_UNLIKELY(!e || !text)) allocFailed();
+    memcpy(text, types, len); memcpy(text + len, shown, sn);
+    memset(&e->ta, 0, sizeof e->ta);
+    e->ta.lam = text; e->ta.nlam = nparams; e->ta.display = text + len;
+    e->ta.arrElem = E_CLASS + 1;
+    e->ta.arrClass = fire_arrClassOfMade(&e->ta, fire_lamAnyFits, fire_arrNoZero);
     e->next = g_targsComposed;
     g_targsComposed = e;
 #ifdef FIRE_NO_GIL
@@ -9153,6 +9347,18 @@ FIRE_FN Value typeArrayOfTArgAt(Value v, const TArg* ta, const TArg* has, uint32
         return v;
     }
     return typeArrayAt(v, E_CLASS, 1, ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass, (uint8_t)(TU_CLASS | flags), Undef(), mode, list, callOwn);
+}
+/* a buffer or an array of buffers: "byte[]", "word[][]" */
+FIRE_FN bool fireIsBufferText(const char* t) {
+    if (strncmp(t, "byte", 4) != 0 && strncmp(t, "word", 4) != 0) return false;
+    for (t += 4; t[0] == '[' && t[1] == ']'; t += 2) {}
+    return *t == 0;
+}
+/* `T a[][]`: an array of the type argument `ta`, `T[]` (NULL, open: not known - it stays as it is, as `T a[]`; with `T` = byte or word too: a `T r[]` made there is no
+ * buffer) */
+FIRE_FN Value typeArrayOfArraysAt(Value v, const TArg* ta, int mode, OwnList* list, const OwnList* callOwn) {
+    if (!ta || targNamesOpen(ta) || ta->arrElem != E_CLASS + 1 || !ta->arrClass || fireIsBufferText(ta->display)) return v;
+    return typeArrayOfTArgAt(v, ta, NULL, 0, 0, mode, list, callOwn);
 }
 /* ---- Arrays of arrays (`int[][]`, `Dog[][]`, `byte[][]`; DECISIONS Nachtrag 22.12.2026 (2)): the outer array carries its element type too - an entry of
  * g_arrClasses whose display is the type of its elements, "int[]" (TU_CLASS, like an array of a class); `fits` of such an entry is arrOfFits or arrBufFits. */
