@@ -1,5 +1,5 @@
 /* fire native bridge "devices" (C): the natives behind `#import "devices"` (SPEC 8.16) - the device manager, devices (serial ports, the loopback device), the
- * receive buffer of a device and the waiting functions. The fire side (Device, DeviceManagerFacade - fire source, src/fire/Standard/DevicesPrelude.cs) calls
+ * receive buffer of a device and the waiting functions. The fire side (Device, DeviceManagerFacade - packages/devices/devices.fire) calls
  * the `__DEV...` functions this file implements.
  *
  * This file is the one implementation, in C99 ("language": "c"): the native build puts it into the generated program, and the virtual machine runs it in a

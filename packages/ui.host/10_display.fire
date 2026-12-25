@@ -10,7 +10,7 @@ namespace UI.Host {
     // The types of the events of the display (the numbers of the windows of fire, EventType of graphics).
     enum DisplayEventType { Close = 1, TextInput = 3, Resize = 4, MouseDown = 8, MouseMove = 9, MouseUp = 11, MouseScroll = 12, KeyDown = 24, KeyUp = 25 }
 
-    // The file of a display (the port of spark's HostDisplayFile): a ring of events for the program, room for its picture.
+    // The file of a display (the program's side: native/abi/fire_gfx_host.h): a ring of events for the program, room for its picture.
     //     var display = UI.Host.DisplayFile.Create()
     //     ... start the program with FIRE_DISPLAY_SHM = display.Path ...
     //     if (display.TakeFrame(fb)) { ... fb holds the program's picture ... }

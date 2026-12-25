@@ -4,7 +4,7 @@
  * space; an animation (a clip) is a list of frames, and a frame holds the place of every part. Parts are rigid: a clip moves, turns and scales whole parts (the way
  * games of the 90s animated their figures - small, and cheap to compute); there are no bones that bend a mesh.
  *
- * The file (little endian; made by forge from glTF 2.0 - src/fire.Compiler/ModelConverter.cs - or by the editor):
+ * The file (little endian; made by forge from glTF 2.0 - native/forge/model/modelconverter.c - or by the editor):
  *   "F3D1"  u16 version (1)  u16 parts  u16 clips  u16 reserved  f32 box min[3] max[3] (the whole model in its rest pose)
  *   part:   i16 parent (-1: a root; a parent comes before its children)  u8 flags (1: it has a colour, 2: texture coordinates)  u8 name length, name (UTF-8)
  *           f32 t[3]  i16 q[4] (x, y, z, w / 32767)  f32 s[3]  u8 r g b a

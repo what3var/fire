@@ -1,5 +1,5 @@
 namespace UI {
-    // The colours of spark, the IDE of fire (taken from the C# spark: the former src/fire.Editor/Theme/EditorTheme.cs, App/App.axaml, MainWindow/MainWindow.axaml),
+    // The colours of spark, the IDE of fire,
     // as a look of `ui`: `UI.SparkTheme.Apply(root)`. spark has only a dark look; `dark: false` gives the light look of `ui` with spark's accent.
     // With `acrylic` (the default) the window gets Backdrop.Acrylic: where the desktop gives it, the background of the interface (the shell colour) is
     // translucent over the blurred desktop - panels, editors and lists stay opaque (docs/ROADMAP_IDE.md, E5). `ApplyMaterial(root, dark, Backdrop.Mica)`
@@ -52,7 +52,7 @@ namespace UI {
             root.Invalidate()
         }
 
-        // How much the bars over the acrylic cover it (0..255): the menu bar and the tool strips (as BarAcrylic of the C# spark: its tint at 60 % over
+        // How much the bars over the acrylic cover it (0..255): the menu bar and the tool strips (a tint at about 50 % over
         // the window), the panel of the tool strips and the status bar around them a little less. 0 for the panel would leave the acrylic as it is.
         public static defined int BarAlpha = 0x80
         public static defined int TrayAlpha = 0x40

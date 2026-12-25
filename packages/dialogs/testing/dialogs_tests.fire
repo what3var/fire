@@ -1,5 +1,5 @@
 // The parts of the dialogs that need no window: `forge test packages/dialogs/dialogs.fireproj`. The dialogs themselves are tested with a fake window in the
-// suite (the former src/fire.Testing/DialogTests.cs).
+// suite (tests/cases).
 #import "testing"
 #import "reflection"
 
