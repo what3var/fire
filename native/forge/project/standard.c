@@ -59,18 +59,27 @@ static void nsFilesOf(FcCtx* c, const char* dir, const char* rel, FcList* out) {
     }
     closedir(d);
 }
-static const char* nsHashOf(FcCtx* c, const PjLoaded* project) {
+static FcList* nsHashedFiles(FcCtx* c, const PjLoaded* project) {
     FcList* all = fcListNew(c);
-    FcSha256 h;
+    FcList* result = fcListNew(c);
     int i;
     nsFilesOf(c, project->project->directory, "", all);
     if (all->count > 1) qsort(all->items, (size_t)all->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < all->count; i++) {
+        const char* rel = (const char*)all->items[i];
+        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
+        fcListAdd(c, result, (void*)rel);
+    }
+    return result;
+}
+static const char* nsHashOfFiles(FcCtx* c, const PjLoaded* project, const FcList* all) {
+    FcSha256 h;
+    int i;
     fcShaInit(&h);
     for (i = 0; i < all->count; i++) {
         const char* rel = (const char*)all->items[i];
         size_t n = 0;
         uint8_t* data;
-        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
         fcShaUpdate(&h, (const uint8_t*)rel, strlen(rel));
         fcShaUpdate(&h, (const uint8_t*)"\n", 1);
         data = fbReadFile(nbCombine(c, project->project->directory, rel), &n);
@@ -78,6 +87,94 @@ static const char* nsHashOf(FcCtx* c, const PjLoaded* project) {
         free(data);
     }
     return nlUpper(c, fcShaHex(c, &h));
+}
+static const char* nsHashOf(FcCtx* c, const PjLoaded* project) { return nsHashOfFiles(c, project, nsHashedFiles(c, project)); }
+
+/* ---- what the files looked like when they were hashed last (`.source-files` in the store) ----
+ * Hashing every standard package at every start costs more than compiling a small program. So the store remembers per project the hash and the look of its
+ * files: for each its path, size, the time it was written and the time of its last change of any kind (st_ctime, which neither `cp -p` nor `git` nor `touch`
+ * sets), and its inode. The hash is taken from there only when all of it is the same AND no file has a time later than NS_LOOK_MARGIN seconds before that
+ * hashing began: a file written while or shortly before it was hashed may have changed again without its times showing it, a time in the future says nothing.
+ * Everything else - another folder, a clock that went back, a file that cannot be read - is hashed. It is a second file beside the stamps, which spark reads too.
+ * On Windows st_ctime is the time a file was made: nothing there tells of a file replaced by one of the same size and time, so every project is hashed.
+ * The first line names the format, then per project a line: name TAB look TAB time TAB hash. */
+#define NS_LOOK_HEAD "fire source files 1"
+#define NS_LOOK_MARGIN 4   /* (FAT keeps times in steps of 2 seconds) */
+typedef struct NsLooks { FcList* names; FcList* looks; FcList* times; FcList* hashes; bool changed; } NsLooks;
+static const char* nsLookFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".source-files"); }
+static NsLooks nsLoadLooks(FcCtx* c, const char* root) {
+    NsLooks l;
+    size_t n = 0;
+    char* text = (char*)fbReadFile(nsLookFile(c, root), &n);
+    FcList* lines;
+    int i;
+    l.names = fcListNew(c); l.looks = fcListNew(c); l.times = fcListNew(c); l.hashes = fcListNew(c); l.changed = false;
+    if (!text) return l;
+    lines = fgSplit(c, fcStrN(c, text, n), '\n');
+    free(text);
+    if (lines->count == 0 || !streq0((const char*)lines->items[0], NS_LOOK_HEAD)) return l;
+    for (i = 1; i < lines->count; i++) {
+        FcList* p = fgSplit(c, (const char*)lines->items[i], '\t');
+        if (p->count != 4 || strlen((const char*)p->items[1]) != 64 || strlen((const char*)p->items[3]) != 64) continue;
+        fcListAdd(c, l.names, p->items[0]); fcListAdd(c, l.looks, p->items[1]); fcListAdd(c, l.times, p->items[2]); fcListAdd(c, l.hashes, p->items[3]);
+    }
+    return l;
+}
+static void nsSaveLooks(FcCtx* c, const char* root, const NsLooks* l) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, NS_LOOK_HEAD "\n");
+    for (i = 0; i < l->names->count; i++)
+        fcBufFmt(&b, "%s\t%s\t%s\t%s\n", (const char*)l->names->items[i], (const char*)l->looks->items[i], (const char*)l->times->items[i], (const char*)l->hashes->items[i]);
+    nbWriteBytes(c, nsLookFile(c, root), b.p, b.len);
+    fcBufFree(&b);
+}
+/* the look of a project's files (NULL: one of them cannot be asked); *newest: the latest of their times, in seconds */
+static const char* nsLookOf(FcCtx* c, const PjLoaded* project, const FcList* files, long long* newest) {
+    FcSha256 h;
+    int i;
+    *newest = 0;
+    fcShaInit(&h);
+    fcShaUpdate(&h, (const uint8_t*)project->project->directory, strlen(project->project->directory) + 1);
+    for (i = 0; i < files->count; i++) {
+        const char* rel = (const char*)files->items[i];
+        struct stat st;
+        char line[160];
+        if (stat(nbCombine(c, project->project->directory, rel), &st) != 0) return NULL;
+        if ((long long)st.st_mtime > *newest) *newest = (long long)st.st_mtime;
+        if ((long long)st.st_ctime > *newest) *newest = (long long)st.st_ctime;
+        snprintf(line, sizeof line, "%lld %lld %lld %llu\n", (long long)st.st_size, (long long)pjMtimeTicks(&st), (long long)st.st_ctime, (unsigned long long)st.st_ino);
+        fcShaUpdate(&h, (const uint8_t*)rel, strlen(rel) + 1);
+        fcShaUpdate(&h, (const uint8_t*)line, strlen(line));
+    }
+    return fcShaHex(c, &h);
+}
+/* nsHashOf, from the looks where they prove that no file changed */
+static const char* nsHashKnown(FcCtx* c, const PjLoaded* project, NsLooks* l) {
+#ifdef _WIN32
+    (void)l;
+    return nsHashOf(c, project);
+#else
+    FcList* files = nsHashedFiles(c, project);
+    long long now = (long long)time(NULL), newest;
+    const char* look = nsLookOf(c, project, files, &newest);
+    const char* name = project->project->name;
+    const char* hash;
+    const char* at;
+    int i;
+    for (i = 0; i < l->names->count; i++) if (streq0((const char*)l->names->items[i], name)) break;
+    if (look && i < l->names->count && streq0((const char*)l->looks->items[i], look)) {
+        long long when = strtoll((const char*)l->times->items[i], NULL, 10);
+        if (when <= now && newest < when - NS_LOOK_MARGIN) return (const char*)l->hashes->items[i];
+    }
+    hash = nsHashOfFiles(c, project, files);
+    if (!look || strpbrk(name, "\t\n")) return hash;
+    at = fcFmt(c, "%lld", now);
+    l->changed = true;
+    if (i < l->names->count) { l->looks->items[i] = (void*)look; l->times->items[i] = (void*)at; l->hashes->items[i] = (void*)hash; }
+    else { fcListAdd(c, l->names, (void*)name); fcListAdd(c, l->looks, (void*)look); fcListAdd(c, l->times, (void*)at); fcListAdd(c, l->hashes, (void*)hash); }
+    return hash;
+#endif
 }
 
 /* ---- the stamps: Dictionary<string, string> as System.Text.Json reads and writes it (indented) ---- */
@@ -100,6 +197,14 @@ static const char* nsStampOf(const NsStamps* s, const char* name) {
     int i;
     for (i = 0; i < s->names->count; i++) if (streq0((const char*)s->names->items[i], name)) return (const char*)s->hashes->items[i];
     return NULL;
+}
+/* has the store the package with this hash? */
+static bool nsIsCurrent(const FcStore* store, const NsStamps* stamps, const PjLoaded* p, const char* hash) {
+    const char* known = nsStampOf(stamps, p->project->name);
+    int k;
+    if (!known || !streq0(known, hash)) return false;
+    for (k = 0; k < store->imports->count; k++) { const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[k]; if (pi->packageName && pjIEq(pi->packageName, p->project->name)) return true; }
+    return false;
 }
 static void nsSetStamp(FcCtx* c, NsStamps* s, const char* name, const char* hash) {
     int i;
@@ -333,23 +438,33 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
         NsStamps stamps;
         FcList* due = fcListNew(c);
         FcList* dueHash = fcListNew(c);
+        FcList* hashes = fcListNew(c);   /* (as w->members) */
+        NsLooks looks;
+        volatile bool anyDue = false;
         FcStore store;
         volatile int i;
         lockFd = nsLockStore(c, storeRoot);
         stamps = nsLoadStamps(c, storeRoot);
         w = pjWorkspaceOpen(c, solution);
-        projects = nsProjects(c, w);
         memset(&store, 0, sizeof store);
         store.root = storeRoot;
         fcStoreLoad(c, &store);
+        looks = nsLoadLooks(c, storeRoot);
+        for (i = 0; i < w->members->count; i++) {
+            PjLoaded* p = (PjLoaded*)w->members->items[i];
+            const char* hash = nsHashKnown(c, p, &looks);
+            fcListAdd(c, hashes, (void*)hash);
+            if (!nsIsCurrent(&store, &stamps, p, hash)) anyDue = true;
+        }
+        if (looks.changed) nsSaveLooks(c, storeRoot, &looks);
+        /* (the order they are packed in is asked only when there is something to pack: it reads every source for its imports) */
+        projects = anyDue ? nsProjects(c, w) : fcListNew(c);
         for (i = 0; i < projects->count; i++) {
             PjLoaded* p = (PjLoaded*)projects->items[i];
-            const char* hash = nsHashOf(c, p);
-            const char* known = nsStampOf(&stamps, p->project->name);
-            bool there = false;
+            const char* hash = NULL;
             int k;
-            for (k = 0; k < store.imports->count; k++) { const FcPkgImport* pi = (const FcPkgImport*)store.imports->items[k]; if (pi->packageName && pjIEq(pi->packageName, p->project->name)) there = true; }
-            if (there && known && streq0(known, hash)) continue;
+            for (k = 0; k < w->members->count; k++) if (w->members->items[k] == p) hash = (const char*)hashes->items[k];
+            if (nsIsCurrent(&store, &stamps, p, hash)) continue;
             fcListAdd(c, due, p);
             fcListAdd(c, dueHash, (void*)hash);
         }

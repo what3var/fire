@@ -136,12 +136,16 @@ Packages/
   fire-time/ ...             the standard packages: fire-<name>
   .source-stamps.json        the fingerprint of every package that came from a project folder
   .runtime-stamp             the runtime the libraries of the store were checked with
+  .source-files              what the files of the standard packages looked like when they were hashed last
   .source-lock               one install at a time
 ```
 
 * `.source-stamps.json` maps a package name to a hash of the folder of its project when it was installed from one (`forge install <project>`, `install-standard`). Compared with the folder
   later, it tells **which libraries of a solution changed since they were installed** - spark's *Install Changed Packages*. Installing a package file takes the mark away, because
   the store now has what the file says, not what the folder says.
+* `.source-files` saves forge the hashing of every standard package at every start: a project whose files all have the same path, size, times and inode as when they were hashed takes its
+  hash from there. A file changed within the last seconds before that hashing, or with a time in the future, is always hashed again, and on Windows every project is (a file's times do not
+  prove there that it is the same). The file can be deleted at any time.
 * `.runtime-stamp` remembers the runtime (`fire_rt.h`, the ABI, the platform package) the libraries in `lib/` were built against. When forge brings another runtime, it removes the libraries
   that do not fit (`Removed the outdated library ...`) and uses the prebuilt ones where they fit ([packages](README.md): "After an update of fire").
 * Packages that do not come from a library project (`ember install name`, from a source or from GitHub) have a `package.json` and files only; `ember-lock.json` records the ones from GitHub.
