@@ -52,6 +52,7 @@ typedef struct FcResolveResult {
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* refArgTypes;           /* Expr* (a variable given to a call whose method may take it by `ref`) -> FcTypeRef*: its declared type (SPEC 5.4.3) */
+    FcDict* refUnknownCalls;       /* Expr* (a call with a variable that may go to a `ref` parameter, whose method the type checker does not know) */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */

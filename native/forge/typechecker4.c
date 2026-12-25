@@ -1115,6 +1115,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->refUnknownCalls) resolved->refUnknownCalls = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->refArgTypes) resolved->refArgTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadExact) resolved->overloadExact = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->receiverTypeArgs) resolved->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);

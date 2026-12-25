@@ -149,12 +149,22 @@ static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(vo
 struct FgSelector {
     const char* name; const FcRtClass* rc; FcProto** candidates; const FcRtClass** declaring; int count; int argc; FgFuncKind kind;
     const char** denied; uint32_t addresses; const char* method; FgHint* hint;
+    FcList* names;   /* (named arguments: of the last ones) */
 };
 typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, int access);
-static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint) {
+static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names);
+static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names);
+/* `Value dvN = ...;` of a parameter without an argument, in a selector */
+static void fgDefaultArg(FgGen* g, FcProto* proto, int p, FcBuf* pre, bool* calls) {
+    FcProto* defaultProto = (FcProto*)proto->paramDefaults->items[p];
+    const char* constant = ConstantDefault(g, defaultProto);
+    if (constant) fcBufFmt(pre, "Value dv%d = %s; ", p, constant);
+    else { fcBufFmt(pre, "Value dv%d = adoptV(%s(self), list); ", p, GetFunc(g, defaultProto, FK_Init, 0)->name); *calls = true; }
+}
+static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint, FcList* names) {
     FcProto** protos;
     const FcRtClass** declaring;
-    int n, i, hinted = -1;
+    int n, i, p, hinted = -1;
     const char** deniedMessages;
     FcBuf key = {0};
     FgSelector* selector;
@@ -177,13 +187,22 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
     for (i = 0; i < n; i++) { if (i) fcBufChar(&key, '|'); fcBufStr(&key, deniedMessages[i]); }
     fcBufChar(&key, '|');
     if (hint) fcBufFmt(&key, "%s@%d", fgJoin(g->c, hint->assumptions, ","), hinted);
+    if (names) fcBufFmt(&key, "|names %s", fgJoin(g->c, names, "|"));
     {
         const char* k = fcBufDone(g->c, &key);
         if ((selector = (FgSelector*)fcDictGet(g->overloadSelectors, k)) != NULL) return selector;
         for (i = 0; i < n; i++) {
             const char* args;
             if (kind == FK_Static && !protos[i]->isStatic) continue;
-            GetFunc(g, protos[i], kind, 0);
+            GetFunc(g, protos[i], kind == FK_Method && protos[i]->isStatic ? FK_Static : kind, 0);
+            if (names) {   /* (the default values of the parameters that have no argument) */
+                int* argOf = fgNameMap(g, protos[i], argc, names);
+                FcBuf unused = {0};
+                bool calls = false;
+                for (p = 0; argOf && p < protos[i]->paramCount; p++) if (argOf[p] < 0) fgDefaultArg(g, protos[i], p, &unused, &calls);
+                fcBufFree(&unused);
+                continue;
+            }
             DefaultArgsPre(g, protos[i], argc, "self", "list", &args);
         }
         fgPermIn(g);   /* (a selector lives for the whole generation: copies of what the call made) */
@@ -197,6 +216,8 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
         selector->addresses = addresses; selector->method = fcStr(g->c, name);
         if (hint) hint = fgHintKeep(g, hint);
         selector->hint = hint;
+        selector->names = NULL;
+        if (names) { selector->names = fcListNew(g->c); for (i = 0; i < names->count; i++) fcListAdd(g->c, selector->names, (void*)fcStr(g->c, (const char*)names->items[i])); }
         fcDictPut(g->overloadSelectors, k, selector);
         fgPermOut(g);
     }
@@ -239,14 +260,25 @@ static const char* fgSelCall(void* ctx, int c) {
     if (s->kind == FK_Static && !proto->isStatic)
         return fcFmt(g->c, "{ fatal(%s); return Undef(); }", CString(g, fcFmt(g->c, "'%s' on '%s' is not a static method - 'ClassName.%s(...)' can only be used to call 'static' methods.", s->method, s->rc->name, s->method)));
     if (*s->denied[c]) return fcFmt(g->c, "return accessDenied(%s);", CString(g, s->denied[c]));
-    pre = DefaultArgsPre(g, proto, s->argc, "self", "list", &defaults);
     fcBufStr(&args, "");
-    for (i = 0; i < s->argc; i++) fcBufFmt(&args, fgSelIsAddress(s, i) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", i);
+    if (s->names) {
+        int* argOf = fgNameMap(g, proto, s->argc, s->names);
+        FcBuf dv = {0};
+        bool calls = false;
+        if (!argOf) return fcFmt(g->c, "{ fireError(\"ArgumentException\", %s); return Undef(); }", CString(g, NamedMismatch(g, proto, s->argc, s->names)));
+        fcBufStr(&dv, "");
+        for (i = 0; i < proto->paramCount; i++) {
+            if (argOf[i] < 0) { fgDefaultArg(g, proto, i, &dv, &calls); fcBufFmt(&args, ", dv%d", i); }
+            else fcBufFmt(&args, fgSelIsAddress(s, argOf[i]) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", argOf[i]);
+        }
+        pre = KeepArgIn(g, fcBufDone(g->c, &dv), calls);
+    } else pre = DefaultArgsPre(g, proto, s->argc, "self", "list", &defaults);
+    for (i = 0; !s->names && i < s->argc; i++) fcBufFmt(&args, fgSelIsAddress(s, i) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", i);
     target = ((FgFunc*)fcDictGet(g->funcByProto, proto))->name;
     {
         const char* a = fcBufDone(g->c, &args);
         if (s->kind == FK_Ctor) return fcFmt(g->c, "{ %s%s(self%s%s); return Undef(); }", pre, target, a, defaults);
-        if (s->kind == FK_Static) { const char* all = fcFmt(g->c, "%s%s", a, defaults); while (*all == ',' || *all == ' ') all++; return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, target, all); }
+        if (s->kind == FK_Static || (s->kind == FK_Method && proto->isStatic)) { const char* all = fcFmt(g->c, "%s%s", a, defaults); while (*all == ',' || *all == ' ') all++; return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, target, all); }
         return fcFmt(g->c, "{ %sreturn %s(self%s%s); }", pre, target, a, defaults);
     }
 }
@@ -257,6 +289,7 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
     const char* ownerObj = selector->kind == FK_Static ? "NULL" : "(self.kind == K_Class ? objAt(self) : NULL)";
     FgSelCtx ctx;
     FcProto* hintedProto;
+    int** maps = NULL;
     int i;
     ctx.g = g; ctx.selector = selector;
     fcBufFmt(&sb, "%s\n{\n", SelectorSignature(g, selector));
@@ -271,7 +304,19 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
             fcBufFmt(&sb, "    if (%s) { g_explicitTArgs = 0; %s%s }\n", holds, clear, fgSelCall(&ctx, c));
         }
     }
-    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method));
+    if (selector->names) {
+        maps = (int**)fcAlloc(g->c, sizeof(int*) * (size_t)(selector->count + 1));
+        for (i = 0; i < selector->count; i++) {
+            const FcProto* proto = selector->candidates[i];
+            int* argOf = fgNameMap(g, proto, selector->argc, selector->names);
+            int p;
+            maps[i] = NULL;
+            if (!argOf) continue;
+            maps[i] = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(selector->argc + 1));
+            for (p = 0; p < proto->paramCount; p++) if (argOf[p] >= 0) maps[i][argOf[p]] = p;
+        }
+    }
+    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method, maps));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }

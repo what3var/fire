@@ -272,6 +272,7 @@ static void CompileStandaloneCoercion(FcComp* cm, FcExpr* expr);
 static void CompileIncDec(FcComp* cm, FcIncDecExpr* e);
 static void CompileCall(FcComp* cm, FcCallExpr* call);
 static void EmitArgNames(FcComp* cm, FcList* names);
+static FcBoolMask* fcRpNamed(FcComp* cm, FcBoolMask* m, const char* kind, const char* name, int argc, FcList* argNames);
 static bool fcProvenMember(FcComp* cm, FcExpr* e) { return cm->sh->rr->provenMembers && fcDictHas(cm->sh->rr->provenMembers, e); }
 
 static const char* fcExprKindName(FcExprKind k) {
@@ -508,7 +509,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         }
         case EK_NewExpr: {
             FcNewExpr* ne = (FcNewExpr*)expr;
-            uint64_t newCopyMask = CompileArgs(cm, ne->args, true, fcRpForConstructor(cm, ResolveNewClassName(cm, ne), ne->args->count));
+            uint64_t newCopyMask = CompileArgs(cm, ne->args, true, fcRpNamed(cm, fcRpForConstructor(cm, ResolveNewClassName(cm, ne), ne->args->count), "c", ResolveNewClassName(cm, ne), ne->args->count, ne->argNames));
             EmitTypeArgs(cm, ne);
             EmitCopyArgsPrefix(cm, newCopyMask);
             EmitArgNames(cm, ne->argNames);
@@ -1002,21 +1003,43 @@ static bool IsSetterClaim(FcComp* cm, void* node) { return cm->setterClaims && f
 /* Which arguments of a call of a lambda are passed by `ref`: those the lambda type says where it is known (rr->lambdaCallRefs), else - a lambda that is `any` -
  * those that some lambda or lambda type of the program with as many parameters declares `ref` (a lambda that does not gets the value), as a call of a method
  * asks the methods of its name (SPEC 5.4.2). `method`: `obj.name(x)`, a method of that name or a field that holds a lambda. */
-static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
-    int argc = call->args->count, i;
-    FcBoolMask* m = method ? fcRpForMethod(cm, method, argc) : NULL;
-    void* known;
-    unsigned refs = 0;
-    FcBoolMask* r;
-    if (argc == 0 || argc > 32) return m;
-    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) refs = (unsigned)(FC_VALI(known) - 1);
-    else if (argc <= 16 && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
-    if (refs == 0) return m;
-    r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+static FcBoolMask* fcRpCopy(FcComp* cm, const FcBoolMask* m, int argc) {
+    FcBoolMask* r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+    int i;
     r->overloaded = m != NULL && m->overloaded;
+    r->unknown = m != NULL && m->unknown;
     r->count = argc;
     r->items = (bool*)fcAlloc(CC_, sizeof(bool) * (size_t)(argc + 1));
-    for (i = 0; i < argc; i++) r->items[i] = ((refs >> i) & 1u) != 0 || (m != NULL && i < m->count && m->items[i]);
+    for (i = 0; i < argc; i++) r->items[i] = m != NULL && i < m->count && m->items[i];
+    return r;
+}
+/* named arguments: a parameter of this name is `ref`, not one of this place (kind: "m" a method, "c" a constructor) */
+static FcBoolMask* fcRpNamed(FcComp* cm, FcBoolMask* m, const char* kind, const char* name, int argc, FcList* argNames) {
+    FcBoolMask* r;
+    int i;
+    if (m == NULL || argNames == NULL) return m;
+    r = fcRpCopy(cm, m, argc);
+    for (i = 0; i < argc && i < argNames->count; i++)
+        if (argNames->items[i]) r->items[i] = fcDictHas(cm->sh->refParams->namedRefs, fcFmt(CC_, "%s\x01%s\x01%d\x01%s", kind, name, argc, (const char*)argNames->items[i]));
+    return r;
+}
+static FcBoolMask* fcRpForCall(FcComp* cm, const char* name, FcCallExpr* call) {
+    return fcRpNamed(cm, fcRpForMethod(cm, name, call->args->count), "m", name, call->args->count, call->argNames);
+}
+static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
+    int argc = call->args->count, i;
+    FcBoolMask* m = method ? fcRpForCall(cm, method, call) : NULL;
+    void* known;
+    unsigned refs = 0;
+    bool typed = false, unknown = cm->sh->rr->refUnknownCalls && fcDictHas(cm->sh->rr->refUnknownCalls, call);
+    FcBoolMask* r;
+    if (argc == 0 || argc > 32) return m;
+    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) { refs = (unsigned)(FC_VALI(known) - 1); typed = true; }
+    else if (argc <= 16 && call->argNames == NULL && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
+    if (refs == 0 && (m == NULL || !unknown)) return m;
+    r = fcRpCopy(cm, m, argc);
+    r->unknown = unknown && !typed;
+    for (i = 0; i < argc; i++) if (((refs >> i) & 1u) != 0) r->items[i] = true;
     return r;
 }
 /* An address for a call whose overloads differ in `ref` parameters: it carries the type its variable is declared with (OverloadHint "\x03<descriptor>"), the
@@ -1045,7 +1068,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
         if (refs && i < refs->count && refs->items[i] && IsAddressable(cm, arg)) {
             if (i >= 16) fcCompNotSupported(cm, "A 'ref' argument is only possible for the first 16 arguments of a call.");
             CompileRefArgument(cm, arg, i);
-            if (refs->overloaded) EmitRefType(cm, arg);
+            if (refs->overloaded || refs->unknown) EmitRefType(cm, arg);
             mask |= (uint64_t)3 << (4 * i);
         } else if (arg->kind == EK_UnaryExpr && ((FcUnaryExpr*)arg)->op == UOP_TryTake) {
             CompileExpr(cm, ((FcUnaryExpr*)arg)->operand);
@@ -1229,7 +1252,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 return;
             }
             if (resolved->kind == RR_StaticMember) {
-                uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, calleeId->name, call->args->count));
+                uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, calleeId->name, call));
                 EmitCallTypeArgs(cm, call);
                 EmitCopyArgsPrefix(cm, callCopyMask);
                 EmitArgNames(cm, call->argNames);
@@ -1286,7 +1309,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             return;
         }
         if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember) {
-            uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+            uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, me->name, call));
             EmitCallTypeArgs(cm, call);
             EmitCopyArgsPrefix(cm, memberCopyMask);
             EmitArgNames(cm, call->argNames);
@@ -1300,7 +1323,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             uint64_t staticCopyMask;
             if (cm->enclosingClass == NULL || cm->enclosingClass->base == NULL)
                 fcCompNotSupported(cm, "'base.Method(...)' outside of a class with a base class - the resolver should have caught this.");
-            staticCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+            staticCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, me->name, call));
             EmitCallTypeArgs(cm, call);
             EmitCopyArgsPrefix(cm, staticCopyMask);
             EmitArgNames(cm, call->argNames);

@@ -22,6 +22,7 @@ typedef struct FcCompError { const char* message; int line; int source; } FcComp
 typedef struct FcRefParams {
     FcDict* methods;        /* "name\x01argc" -> bool* (FcBoolMask) */
     FcDict* constructors;   /* "class\x01argc" -> FcBoolMask* */
+    FcDict* namedRefs;      /* "m|c \x01 name \x01 argc \x01 parameter": some method (constructor) declares this parameter `ref` - named arguments */
     FcDict* methodNames;
     FcDict* lambdaFieldNames;
     FcDict* fieldWidths;    /* name -> int */
@@ -31,7 +32,7 @@ typedef struct FcRefParams {
     FcDict* enumNames;
     FcDict* classDecls;     /* name -> ClassDecl* */
 } FcRefParams;
-typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ } FcBoolMask;
+typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ bool unknown; /* the callee is not known when compiling: it compares the types itself (requireRefOf) */ } FcBoolMask;
 
 typedef struct FcCompShared {
     FcCtx* c;
@@ -228,12 +229,13 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
 
 /* ---- RefParamTable ---- */
 static const char* fcRpKey(FcCtx* c, const char* name, int argc) { return fcFmt(c, "%s\x01%d", name, argc); }
-static void fcRpRegister(FcCtx* c, FcDict* map, const char* key, FcList* parms) {
+static void fcRpRegister(FcCtx* c, FcDict* map, FcDict* named, const char* kind, const char* key, FcList* parms) {
     int required = 0, argc, i;
     while (required < parms->count && ((FcLambdaParam*)parms->items[required])->defaultValue == NULL) required++;
     for (argc = required; argc <= parms->count; argc++) {
         const char* k = fcRpKey(c, key, argc);
         FcBoolMask* existing = (FcBoolMask*)fcDictGet(map, k);
+        for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) fcSetAdd(named, fcFmt(c, "%s\x01%s\x01%s", kind, k, ((FcLambdaParam*)parms->items[i])->name));
         if (existing) { for (i = 0; i < argc; i++) existing->items[i] = existing->items[i] || ((FcLambdaParam*)parms->items[i])->byRef; }
         else {
             FcBoolMask* m = (FcBoolMask*)fcAlloc(c, sizeof *m);
@@ -315,7 +317,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
     t->methods = fcDictNew(c, FC_KEY_STR); t->constructors = fcDictNew(c, FC_KEY_STR); t->methodNames = fcDictNew(c, FC_KEY_STR);
     t->lambdaFieldNames = fcDictNew(c, FC_KEY_STR); t->fieldWidths = fcDictNew(c, FC_KEY_STR); t->fieldUnits = fcDictNew(c, FC_KEY_STR);
     t->typeParamNames = fcDictNew(c, FC_KEY_STR); t->interfaceNames = fcDictNew(c, FC_KEY_STR); t->enumNames = fcDictNew(c, FC_KEY_STR);
-    t->classDecls = fcDictNew(c, FC_KEY_STR);
+    t->classDecls = fcDictNew(c, FC_KEY_STR); t->namedRefs = fcDictNew(c, FC_KEY_STR);
     FC_DICT_EACH(classes, e) {
         FcClassDecl* cls = (FcClassDecl*)e->value;
         fcDictPut(t->classDecls, cls->name, cls);
@@ -342,7 +344,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             }
             if (member->kind == SK_MethodDecl) {
                 FcMethodDecl* md = (FcMethodDecl*)member;
-                fcRpRegister(c, t->methods, md->name, md->params);
+                fcRpRegister(c, t->methods, t->namedRefs, "m", md->name, md->params);
                 fcSetAdd(t->methodNames, md->name);
             } else if (member->kind == SK_FieldDecl) {
                 FcFieldDecl* fd = (FcFieldDecl*)member;
@@ -352,7 +354,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
                 FcPropertyDecl* pd = (FcPropertyDecl*)member;
                 if (pd->type == NULL || pd->type->lambdaSignature != NULL || streq0(pd->type->baseName, "lambda") || streq0(pd->type->baseName, "any"))
                     fcSetAdd(t->lambdaFieldNames, pd->name);
-            } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, cls->name, ((FcConstructorDecl*)member)->params);
+            } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, t->namedRefs, "c", cls->name, ((FcConstructorDecl*)member)->params);
         }
     }
     fcRpNoteOverloads(c, t, classes);

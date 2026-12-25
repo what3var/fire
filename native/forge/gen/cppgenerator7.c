@@ -76,7 +76,7 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
     const char* args;
     for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((argMask >> (4 * i)) & 15) == 3) addressBits |= 1u << i;
     dc.x = x; dc.rc = rc; dc.method = method; dc.kind = kind; dc.what = what;
-    selector = OverloadSelectorFor(g, rc, method, argc, kind, fgDenied, &dc, addressBits, HintBefore(g, f, ins));
+    selector = OverloadSelectorFor(g, rc, method, argc, kind, fgDenied, &dc, addressBits, HintBefore(g, f, ins), xNamesBefore(x));
     mask = ArgMask();
     first = d - argc;
     ArgsBefore(first, argc, mask);
@@ -219,8 +219,7 @@ static FgStep xCallStaticMethod(FgSC* x) {
     helper = fcIsReflectionHelper(cls);
     if (helper) NoteReflectionLiterals(g, f);
     staticNames = xNamesBefore(x);
-    if (FG_OVERLOADED(rc, method, argc)) {
-        if (staticNames) FG_NOTSUP("named arguments for %s.%s, which is overloaded by type", cls, method);
+    if (FG_OVERLOADED(rc, method, argc) || (staticNames && fgCandidates(g->c, g->rtCands, rc, method, argc)->count > 1)) {   /* (names choose between methods of any number of parameters) */
         if (helper) ES(ReflectionCallerAssign(g, f));
         return xOverloadedCall(x, rc, method, argc, FK_Static, d - argc, "Undef()", "Static method", false, NULL);
     }
@@ -508,8 +507,7 @@ static FgStep xNewObject(FgSC* x) {
     cls = RegisterClass(g, Str(ins->a[0]));
     if (fgTreeNodeClass(cls->rc->name) && !fgTreeNodeClass(f->chunk->ownerClass ? f->chunk->ownerClass->name : "")) NoteReflectionLiterals(g, f);
     newNames = xNamesBefore(x);
-    if (newNames && fgIsConstructorTypeOverloaded(g->c, cls->rc, argc)) FG_NOTSUP("named arguments for the constructors of %s, which are overloaded by type", cls->rc->name);
-    if (fgIsConstructorTypeOverloaded(g->c, cls->rc, argc)) return xOverloadedCall(x, cls->rc, "new", argc, FK_Ctor, d - argc - (owned ? 1 : 0), "", "", owned, cls);
+    if (fgIsConstructorTypeOverloaded(g->c, cls->rc, argc) || (newNames && fgConstructorCandidates(g->c, cls->rc, argc)->count > 1)) return xOverloadedCall(x, cls->rc, "new", argc, FK_Ctor, d - argc - (owned ? 1 : 0), "", "", owned, cls);
     ctor = fgFindConstructor(cls->rc, argc);
     if (!ctor) {
         int errorSlot = d - argc - (owned ? 1 : 0);
@@ -575,6 +573,15 @@ static FgStep xConstructBase(FgSC* x) {
     d = d - argc + 1; return Next();
 }
 
+/* the call of the selector that chooses among several methods of `rc` for a call with named arguments */
+static const char* xNamedChoice(FgSC* x, const FcRtClass* rc, const char* method, int argc, int slot, int64_t mask, FcList* names) {
+    uint32_t addresses = 0;
+    FgDenyCtx dc;
+    int i;
+    for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((mask >> (4 * i)) & 15) == 3) addresses |= 1u << i;
+    dc.x = x; dc.rc = rc; dc.method = method; dc.kind = FK_Method; dc.what = "Method";
+    return fcFmt(g->c, "%s(%s%s, &%s)", OverloadSelectorFor(g, rc, method, argc, FK_Method, fgDenied, &dc, addresses, NULL, names)->name, S(slot), Args(d - argc, argc), OwnerList());
+}
 /* CallMethod with named arguments: per class of the receiver its method with the arguments in the order of its parameters */
 static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, FcList* methodNames) {
     FcList* classes = ObjSlot(slot) ? InstancesOf(g, ObjClass(g, Ty(slot))) : g->classList;
@@ -594,7 +601,7 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         FgFound namedFound;
         const char* npre;
         const char* nargs;
-        if (FG_OVERLOADED(c->rc, method, argc)) continue;
+        if (fgCandidates(g->c, g->rtCands, c->rc, method, argc)->count > 1) { fcBufFmt(&line, "case %d: %s = %s; break; ", c->id, S(slot), xNamedChoice(x, c->rc, method, argc, slot, nmask, methodNames)); continue; }
         namedFound = FG_FIND(c->rc, method, argc);
         if (!namedFound.proto) continue;
         if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
@@ -622,7 +629,7 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         const char* epre;
         const char* eargs;
         const char* fits;
-        if (FG_OVERLOADED(ext->rc, method, argc)) continue;
+        if (fgCandidates(g->c, g->rtCands, ext->rc, method, argc)->count > 1) { fcBufFmt(&line, "if (%s.kind == %s) %s = %s; else ", S(slot), ext->cpp, S(slot), xNamedChoice(x, ext->rc, method, argc, slot, nmask, methodNames)); continue; }
         if (xNamedCallArgs(x, ext->proto, d - argc, argc, methodNames, nmask, S(slot), &epre, &eargs)) {
             const char* name = GetFunc(g, ext->proto, FK_Method, 0)->name;
             fits = fcFmt(g->c, "{ %s%s = %s(%s%s); }", epre, S(slot), name, S(slot), eargs);
@@ -1092,8 +1099,7 @@ static FgStep xCallBaseMethod(FgSC* x) {
     rc = FindClass(g, Str(ins->a[0]));
     method = Str(ins->a[1]);
     baseNames = xNamesBefore(x);
-    if (baseNames && FG_OVERLOADED(rc, method, argc)) FG_NOTSUP("named arguments for base.%s, which is overloaded by type", method);
-    if (FG_OVERLOADED(rc, method, argc)) return xOverloadedCall(x, rc, method, argc, FK_Method, d - argc, "self", "Method", false, NULL);
+    if (FG_OVERLOADED(rc, method, argc) || (baseNames && fgCandidates(g->c, g->rtCands, rc, method, argc)->count > 1)) return xOverloadedCall(x, rc, method, argc, FK_Method, d - argc, "self", "Method", false, NULL);
     proto = FG_FIND(rc, method, argc).proto;
     if (!proto) FG_NOTSUP("%s.%s with %d argument(s) not found", rc->name, method, argc);
     baseFound = FG_FIND(rc, method, argc);
