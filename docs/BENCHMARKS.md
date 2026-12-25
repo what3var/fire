@@ -430,6 +430,27 @@ owner. (2) A raw `List` fits a `List<int>` parameter, and `l[i]` gives the strin
 today (`Add`, `Insert` and `l[i] = ...` of a real `List<int>` check their argument already, in the VM and natively); the options are in DECISIONS 19.12.2026. Not built:
 it is a question of the design, not of a check.
 
+### Teil 6 (25 Dec 2026): what the type checker proves is no longer checked again
+
+Nothing here changes what a program does: the same exceptions with the same texts, the same bytecode format. **Measured** with callgrind on small programs that each do one
+thing (the machine was busy with other work, so there are no times); forge native `-m RELEASE`, gcc 13 `-O2`; the VM built with `-O2`. `cls` = methods of a class with fields,
+100 000 rounds; `itf` = two calls through an interface, 100 000; `lamc` = a method that takes an `int lambda<int>` and calls it twice, 20 000; `str` = two comparisons of
+strings in a method and a store into a string field, 100 000; `ldef` = `Add` and `foreach` of a `List<defined int>` with 100 000 elements; `darre` = `foreach` over a
+`defined int[]`, 100 x 1000; `dic` = a `Dictionary` and a `HashSet` with 20 000 int keys. An empty native program needs 0.4 (1.45 before item 5).
+
+1. *The guard of a returned value says that the number has no unit* (compiler2.c `EmitReturnGuard`). A declared `int` or `float` has none - the type checker or a
+   `CheckUnit` before the guard sees to it -, but the guard dropped that bit (`GuardTop` 33 instead of 161). So for the native code the result of every `defined int F()` whose value
+   comes out of a call or a sum was "a number with some unit": a `Value`, `addR`, scopes to clean up. Now it is a C number. For `lamc` alone this is slower (27.4 -> 32.3):
+   gcc then no longer inlines the check of the lambda's types with its constant text; item 3 takes that check away.
+
+**Instructions (callgrind, millions), Teil 6: before -> after.**
+
+| Program | item | native | VM |
+|---|---|---:|---:|
+| cls | 1 | 16.6 -> **6.4** | |
+| itf | 1 | 22.3 -> **14.0** | |
+<!-- teil6 -->
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are
