@@ -238,6 +238,42 @@ foreach (p in track) { print(p) }       // 3 5
 - At most one field of a class, an array with one dimension, its elements of the type of the `IEnumerable<T>`; the number is a field `defined int` of the same class. Everything else is an
   error (`E3199` to `E3202`, `TC064` to `TC066`, [errors](../tools/errors.md)).
 
+### RawAdd
+
+A class with `[RawList "count"]` can let the runtime append as well: `[RawAdd]` before the method that adds one element. `List<T>` does it.
+
+```fire
+class Scores : IEnumerable<int> {
+    [RawList "count"] private int points[]
+    private defined int count = 0
+    construct() { this.points = new int[4] }
+    [RawAdd] public undefined Add(int p) {
+        if (this.count == this.points.length) {
+            int more[] = new int[this.count * 2]
+            for (var i = 0; i < this.count; i++) { more[i] = this.points[i] }
+            this.points = take more
+        }
+        this.points[this.count] = p
+        this.count++
+    }
+    public IEnumerator<int> GetEnumerator() {
+        var all = new List<int>()
+        for (var i = 0; i < this.count; i++) { all.Add(this.points[i]) }
+        return all.GetEnumerator()
+    }
+}
+var scores = new Scores()
+for (var i = 1; i <= 5; i++) { scores.Add(i * 10) }     // the fifth finds no room: the body runs and makes some
+foreach (s in scores) { print(s) }                      // 10 20 30 40 50
+```
+
+- The runtime stores a number, a `bool`, a string or `undefined` that fits the array as it is, where there is room behind `count`, and counts up. For everything else - a full array, an object, an
+  array, a lambda, a value of a wrong type or with another unit - the body runs as without the attribute.
+- The attribute is a promise: for such values the body does nothing but store and count. A body that also adds to a sum or raises an event does not carry it.
+- The method has one parameter of the type of the elements and returns `undefined`; the array is the `[RawList "count"]` of the same class. Everything else is an error (`E3203` to `E3207`,
+  `TC067`, `TC068`).
+- A derived class that overrides the method runs its own. The attribute is not inherited.
+
 ## Generic classes
 
 A class can have **type parameters**: `class Box<T>`. `T` stands for a type that is chosen with `new Box<int>(...)`.

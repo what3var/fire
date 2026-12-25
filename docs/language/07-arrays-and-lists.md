@@ -263,7 +263,8 @@ and it does not go where a `List<int>` is declared ([a `List<any>` is no `List<i
 generic class `new T[n]` makes such an array for the type argument it runs with. `foreach` over a list or an array counts an
 index and reads the array directly, without a call per element: it is as fast as a `for` loop. It goes over the elements the list had when the loop began, also when the
 list grows meanwhile. A class derived from `List` that overrides `operator[]` (`public override int operator[](int i) { ... }`) is read through its override by `foreach` as
-well. A collection of your own gets the same loop with [`[RawList]`](09-interfaces-and-generics.md#rawlist).
+well. A collection of your own gets the same loop with [`[RawList]`](09-interfaces-and-generics.md#rawlist), and lets the runtime append like `List.Add` with
+[`[RawAdd]`](09-interfaces-and-generics.md#rawadd).
 
 An element that is destroyed after it went in (its owner ended, `delete`) stays in the list: the list may hold it, but using it is a
 `DestroyedException` (see [Ownership](13-ownership.md#destroyed-objects-in-containers)). `Count`, `list[i]`, `RemoveAt`, `Insert` and `foreach` give

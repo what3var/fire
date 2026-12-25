@@ -82,6 +82,13 @@ nächste Index. Die Anzahl ist `-1`, wenn doch ein Enumerator läuft; dann liegt
 | `ForeachNext` (182) | u16 Adresse des Rumpfs, u16 Adresse des Endes | bei Anzahl `>= 0`: springt zum Rumpf, solange der Index kleiner ist, sonst zum Ende. Bei `-1` legt es den Enumerator noch einmal oben auf und fällt durch zu `CallMethod MoveNext`, `JumpIfFalse` |
 | `ForeachItem` (183) | u16 Adresse | bei Anzahl `>= 0`: liest das Array (bei einem Objekt jedes Mal aus dem Feld), legt das Element oben auf, zählt den Index weiter und springt. Bei `-1` legt es den Enumerator oben auf und fällt durch zu `CallMethod GetCurrent` |
 
+`RawAdd` steht als erste Instruktion einer Methode mit `[RawAdd]` (SPEC 8.5, Stufe 14) und ihrer Spezialisierungen. Gelesen wird sie vom Aufruf, bevor die Methode beginnt; läuft die Methode, tut die
+Instruktion nichts.
+
+| Opcode | Operanden | Wirkung |
+|---|---|---|
+| `RawAdd` (184) | u16 Feld des Arrays, u16 Feld der Anzahl, u8 Typparameter | der Aufruf mit einem Argument, das keinen Besitzer haben kann und unverändert in das Array passt: er legt es an den Platz `Anzahl`, zählt sie hoch, und das Ergebnis ist `undefined`. In jedem anderen Fall läuft die Methode. Typparameter: der wievielte der Klasse der Parameter ist; `0xFF`: er ist `any`; `0xFE`: ein anderer Typ |
+
 ### Aufrufe
 
 | Opcode | Operanden | Wirkung |
@@ -532,6 +539,7 @@ Die Datei trägt zwei Nummern:
 | 12 | `RefOverloads` | der Typ einer Adresse (`OverloadHint` mit `\x03`): Überladungen, die sich in `ref`-Parametern unterscheiden; Aufrufe unbekannter Methoden, die eine Variable an einen `ref`-Parameter geben können |
 | 13 | `RawLists` | `ForeachBegin`, `ForeachNext`, `ForeachItem`: `foreach` über Arrays und Klassen mit `[RawList]` zählt einen Index (SPEC 8.5) |
 | 13 | `ValueUnits` | `$=int=1` im Text von `SetTypeArgs` und `TypeArrayOfParam`: die Einheit eines abgeleiteten Typarguments kommt vom Wert (SPEC 5.8) |
+| 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

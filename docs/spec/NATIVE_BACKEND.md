@@ -122,6 +122,14 @@ Wird eine Methode ohne `defined` oder ein Lambda mit einfachen Zahlen aufgerufen
 
 Messwerte: [BENCHMARKS](../BENCHMARKS.md) Teil 8.
 
+### `[RawAdd]`
+
+Eine Methode mit `[RawAdd]` ([SPEC](SPEC.md) 8.5) beginnt mit dem Opcode `RawAdd`. `RawAddEntry` (`gen/cppgenerator4.c`) setzt an den Kopf ihrer Funktion, vor Stack-Wächter und Frame, den Versuch der Laufzeit: Objekt lebt, Array lebt, hinter der Anzahl ist Platz, der Wert passt unverändert - dann speichern, zählen, zurück. Sonst läuft die Funktion wie ohne Attribut. Weil der Versuch in der Funktion steht und nicht am Aufruf, gelten Überschreibungen, Interfaces, `any` und Methodenreferenzen von selbst, auch über die Grenzen von Libraries und Plugins.
+
+* Was passt, entscheidet `rawAddTyped` der Laufzeit nach Elementtyp, Einheit und Typargument, für ein Array ohne Elementtyp `rawAddUntyped`. Bei jedem Zweifel ist die Antwort nein. Beide Engines benutzen dieselbe Funktion.
+* In den Kopien für Zahlen und in `Add<int>`, `Add<float>` ist die Art des Werts bekannt: dort stehen `rawAddInt`, `rawAddReal` und `rawAddPlain` an Ort und Stelle.
+* Ein Thread an einem Objekt der Globals nimmt immer den Rumpf, ebenso ein Objekt mit einem beobachteten Feld (`probe`).
+
 ### Kopien von Values
 
 Ein `Value` zu kopieren kostet auf einem 8086 rund 14 Bytes Code je Stelle. Der Generator liest eine Variable deshalb direkt statt über eine Kopie im Stackplatz (Alias-Plätze), und Funktionen der Laufzeit, die nur lesen, gibt es auch mit Adresse (`...P`). Auf den Zielen von Open Watcom nehmen fire-Funktionen ihre Values per Adresse (`fN_p`, `PointerCalls`).

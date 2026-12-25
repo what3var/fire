@@ -44,7 +44,16 @@ class List<T> : IEnumerable<T>, IReadOnlyList<T> {
 
 **Antwort des Besitzers zum Entwurf, 25.12.2026** (wörtlich): **"RawAdd so bauen"**
 
-**Stand:** entschieden, in Arbeit.
+**Umgesetzt** (25.12.2026), VM und nativ, auch über die Grenzen von Libraries (`static`, `shared`) und Plugins ([SPEC](spec/SPEC.md) 8.5, [Sprachreferenz](language/09-interfaces-and-generics.md#rawadd)):
+
+* Der Compiler setzt vor den Rumpf der Methode und ihrer Spezialisierungen den Opcode `RawAdd` (Stufe 14, [BYTECODE](spec/BYTECODE.md)). Weil er in der Methode steht und nicht am Aufruf, gelten
+  Überschreibungen, Interfaces, `any` und Methodenreferenzen von selbst. In der Prelude trägt nur `List.Add` das Attribut.
+* Im Zweifel läuft der Rumpf: bei `char`, bei jeder Umwandlung (`2m` in eine Liste von `int:cm`, `int` in `float`), bei `undefined` in `List<defined T>`, an einem Actor, an einem beobachteten Objekt (`probe`), bei einem
+  Thread an einem Objekt des Hauptprogramms und bei einem Parameter mit Vorgabewert.
+* Fehler: `E3203` bis `E3207` (Platz, doppelt, Argument, Zahl der Parameter, `ref`), `TC067` (kein `[RawList "count"]` in derselben Klasse), `TC068` (Typ des Parameters). `TC068` verlangt auch, dass die Methode
+  `undefined` zurückgibt. Das steht nicht im Entwurf, folgt aber aus ihm: der Aufruf hat kein anderes Ergebnis, wenn der Rumpf nicht läuft.
+* Gemessen ([BENCHMARKS](BENCHMARKS.md) Teil 9): `list` in der VM ein Drittel der Zeit (2808 -> 915 ms), wie erwartet weniger als die Hälfte. Nativ weniger als geschätzt: 215 statt 227 Instruktionen je Element, nicht
+  60 - die 227 waren das ganze Programm samt `foreach` und Wachsen des Arrays, und `Add` für Zahlen war seit Teil 8 schon klein. Strings, `undefined` und `List<byte>` gewinnen nativ ein bis zwei Drittel.
 
 ### Nachtrag 25.12.2026 (6): auch das Lesen eines Globals wartet auf `sync global`
 
