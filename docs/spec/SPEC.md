@@ -3925,7 +3925,7 @@ its queue by itself - the `fire global` jobs, the sections of its fire threads (
 
 | Mode | The queue is processed at |
 |---|---|
-| `safepoints` (default) | the **jump back of a loop** (`while`, `do`, `for`, `foreach`: after each pass), **`Sleep`** (also `Sleep(0)`) and the **wait functions** (`WaitFor`, `WaitForString`, `WaitUntil`, while they wait), `sync globals`, the end of the program |
+| `safepoints` (default) | the **jump back of a loop** (`while`, `do`, `for`, `foreach`: after each pass), **`Sleep`** (also `Sleep(0)`) and the **wait functions** (`WaitFor`, `WaitForString`, while they wait), `sync globals`, the end of the program |
 | `sleep` | `Sleep` and the wait functions, `sync globals`, the end of the program |
 | `sync` | only `sync globals` and the end of the program |
 
