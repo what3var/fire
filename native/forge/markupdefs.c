@@ -26,6 +26,7 @@ typedef struct FmPropDef {
     bool context;                 /* derived: the data context of the element (set by SetDataContext; a binding to it follows the context of the parent) */
     bool flags;                   /* derived, PK_Enum: a `flag enum` - the value may name several members (`Top, Right`, `Top|Right`), they are combined with | */
     const char* flagNone;         /* derived, flags: the member of the value 0 (`None`; NULL: none) - the designer's check boxes leave it out */
+    const char* valueType;        /* derived: the qualified type of the value as fire code (`UI.HAlign`, `generic List`, `int`, `Dog[]`; NULL: a lambda or not known): what a binding casts to */
     const char* shown;            /* derived: [Default v] of the member - the value the designer shows while the attribute is not given (NULL: none) */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
