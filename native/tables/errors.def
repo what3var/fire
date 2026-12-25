@@ -1,5 +1,5 @@
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */
+ * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")

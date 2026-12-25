@@ -1,9 +1,9 @@
-// TYPING phase 0: without FIRE_TYPES_NEXT the checker reports no TN warning - since phase 3 the rules it measured hold without it: a narrowing store
-// wants '!' or '$' (types/3101), so the program of 3101 in part says which it means
+// TYPING 4.2: a narrowing store that says which it means has no warning - '$' cuts the number, '!' checks it
+// (the same stores without a cast are errors: types/3101)
 int n = 300
 byte b = n$byte
 float f = 2.6
 int c = f!int
 print(b + " " + c)
 //# modes: Release
-//# name: types: without FIRE_TYPES_NEXT no TN warning (the phase 0 report is off by default)
+//# name: types: a narrowing store with $ or ! has no warning

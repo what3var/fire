@@ -63,7 +63,7 @@ static void prDims(FcPfReader* r, FcUnit* u) {
         int e = (int)prInt(r);
         for (k = 0; k < u->dimCount && strcmp(u->dimSym[k], sym) != 0; k++) {}
         if (k == u->dimCount) {
-            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a unit with more than 16 dimensions");
+            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a unit with more than 16 dimensions");
             u->dimSym[u->dimCount++] = sym;
         }
         u->dimExp[k] = e;
@@ -483,7 +483,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->program = p;
     p->featureLevel = level;
     linked->mode = prU8(r);
-    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a program file of an unknown mode");
+    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);

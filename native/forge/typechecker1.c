@@ -239,7 +239,6 @@ static bool Strict(FcTC* t) {
     int v = FC_VALI(fcDictGet(&t->strictBySource, fcFmt(TC_, "%d", t->source)));
     return v ? v == 1 : t->defaultStrict;
 }
-static const char* TnFileOf(FcCtx* c, int source);   /* (typechecker_next.c: with FIRE_TYPES_NEXT=all every report names its file - a measurement over packages) */
 static void Report(FcTC* t, const char* code, const char* message, int line) {
     bool warningAlways;
     FcDiagnostic* d;
@@ -249,12 +248,12 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
         || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
-    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
+    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
-    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, TnFileOf(TC_, t->source), 0));
+    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
 /* ---- the link check: a member that a source of one module uses on a class of another module, which the class does not have ----
@@ -1489,7 +1488,6 @@ static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, in
         PinSite(t, value->element->pin, false, false, TC_DefinedCopyCode, TF(t, "'%s' is a defined array (its literal holds no undefined) and %s is a plain '%s': it is copied - give '%s' its type where it is declared ('%s %s[] = [...]') if one array is meant",
             value->element->pin->name, what, S_(t, target), value->element->pin->name, fcSKindLower[value->element->kind == STK_Class || value->element->kind == STK_Enum ? STK_Class : value->element->kind], value->element->pin->name), line);
 }
-static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
 }
@@ -1694,7 +1692,6 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         return;
     }
     if (value->kind == STK_Char && target->kind == STK_Int && valueExpr != NULL) fcDictPut(t->rr->widenChars, valueExpr, (void*)1);   /* (the code of the char: CompileExpr) */
-    TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
@@ -3591,5 +3588,4 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
     return result;
 }
 
-#include "typechecker_next.c"   /* FIRE_TYPES_NEXT, the report of what a planned rule would reject */
 #include "typechecker2.c"

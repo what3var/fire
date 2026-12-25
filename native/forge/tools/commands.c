@@ -4,7 +4,7 @@
  * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides.
  *
  * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`): a process of its own.
- * What cannot be done says `unported: ...`. */
+ * A file that cannot be read or written is an error `failed: ...` (FC_ERR_INTERNAL): said without `internal:`, exit code 2. */
 
 #include "dump.c"   /* ProgramDump (`dump`) */
 
@@ -296,7 +296,7 @@ static const char* tcTextOf(FcCtx* c, const TcOptions* o, const char* path) {
         if (streq0((const char*)o->overlays->items[i], full)) {
             FcU16 t = {0};
             const char* text;
-            if (!fcReadText((const char*)o->overlays->items[i + 1], &t)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: an overlay that cannot be read ('%s')", (const char*)o->overlays->items[i + 1]));
+            if (!fcReadText((const char*)o->overlays->items[i + 1], &t)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the overlay cannot be read ('%s')", (const char*)o->overlays->items[i + 1]));
             text = fc8FromU16(c, t.p, t.len);
             fcU16Free(&t);
             return text;
@@ -320,7 +320,7 @@ static void tcApplyOverlays(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     for (i = 0; i < plan->sources->count; i++) {
         PjSource* s = (PjSource*)plan->sources->items[i];
         const char* text = tcTextOf(c, o, s->path);
-        if (text && pjIsMarkupFile(s->path)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: an overlay of a markup file");
+        if (text && pjIsMarkupFile(s->path)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: %s is markup - an overlay replaces the text of a .fire file only", s->path));
         if (text) s->text = text;
     }
     for (k = 0; k < plan->libraries->count; k++) {
@@ -574,7 +574,7 @@ static int tcCompileFailed(FcCtx* step) {
     FcBuf b = {0};
     fcBufStr(&b, "");
     tcWarnings(step);
-    if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "unported: ")) { fprintf(stderr, "forge-c: %s\n", step->err.message); return 2; }
+    if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "failed: ")) { fprintf(stderr, "forge-c: %s\n", step->err.message + 8); return 2; }
     if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "vm: ")) { fprintf(stderr, "%s\n", step->err.message + 4); return 1; }
     if (step->err.kind == FC_ERR_PACKAGE) { fprintf(stderr, "%s\n", step->err.message); return 1; }
     if (!pjIsCompileErrorKind(step->err.kind) && step->err.kind != FC_ERR_PROJECT) { fprintf(stderr, "forge-c: internal: %s\n", step->err.message ? step->err.message : "?"); return 2; }
@@ -672,7 +672,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 fcOut8(&utf8, text.p);
                 fcBufFree(&text);
                 if (o->output) {
-                    if (!nbWriteBytes(&step, o->outputFile, utf8.p, utf8.len)) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the file cannot be written ('%s')", o->outputFile));
+                    if (!nbWriteBytes(&step, o->outputFile, utf8.p, utf8.len)) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 } else fwrite(utf8.p, 1, utf8.len, stdout);
                 fcBufFree(&utf8);
             } FC_CATCH(&step) {
@@ -714,14 +714,14 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             fcBufFree(&text);
             if (o->output) {
                 f = fopen(o->outputFile, "wb");
-                if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the file cannot be written ('%s')", o->outputFile));
+                if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 fwrite(bytes.p, 1, bytes.len, f);
                 fclose(f);
             } else fwrite(bytes.p, 1, bytes.len, stdout);
         } else {
             fcProgramFileWrite(&step, linked, true, &bytes);
             f = fopen(o->outputFile, "wb");
-            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the program file cannot be written ('%s')", o->outputFile));
+            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the program file cannot be written ('%s')", o->outputFile));
             fwrite(bytes.p, 1, bytes.len, f);
             fclose(f);
             printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), bytes.len);
@@ -836,7 +836,7 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
         if (c->collecting) { c->collecting = false; for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]); }
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "%s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }
         else if (pjIsCompileErrorKind(c->err.kind)) { pjDescribeErrors(c, &err); result = 1; }
@@ -1152,7 +1152,7 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
     }
     if (output && (streq0(command, "diff") || streq0(command, "import"))) {
         FILE* f = fopen(output, "wb");
-        if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the file cannot be written ('%s')", output));
+        if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the file cannot be written ('%s')", output));
         fputs(printed, f);
         fclose(f);
         printf("written: %s\n", output);
@@ -1168,7 +1168,7 @@ static int tcUnknownCommand(int argc, char** argv) {
     fcCtxInit(&ctx);
     o = tcParse(&ctx, argc, argv);
     r = o->error ? tcUsageError(o) : 2;
-    if (!o->error) fprintf(stderr, "forge-c: unported: %s\n", argv[1]);
+    if (!o->error) fprintf(stderr, "forge-c: '%s' did not run\n", argv[1]);
     fcCtxFree(&ctx);
     return r;
 }
@@ -1442,17 +1442,17 @@ static int tcTables(const char* folder, const char* prelude) {
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
     fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
     fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
-    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */\n");
+    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
-    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */\n");
+    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {
         fcBufFmt(&texts[1], "FIRE_ERROR(%s, %s, ", tcErrorRows[i].code, tcErrorRows[i].area);
         tcCString(&texts[1], tcErrorRows[i].text);
         fcBufStr(&texts[1], ")\n");
     }
     fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.\n");
-    fcBufStr(&texts[2], " * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */\n");
+    fcBufStr(&texts[2], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcNativeRows / sizeof tcNativeRows[0]; i++) {
         fcBufFmt(&texts[2], "FIRE_NATIVE(%d, ", tcNativeRows[i].index);
         tcCString(&texts[2], tcNativeRows[i].name);
@@ -1607,7 +1607,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             nsEnsureInstalled(prelude, storeRoot, stderr);
             result = tcData(c, argc, argv, prelude, storeRoot);
         } FC_CATCH(c) {
-            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
             else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) fprintf(stderr, "%s\n", c->err.message + 4);
             else fprintf(stderr, "%s\n", c->err.message ? c->err.message : "?");
             result = c->err.kind == FC_ERR_PACKAGE ? 1 : 2;
@@ -1637,7 +1637,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             nsEnsureInstalled(prelude, storeRoot, stderr);
             result = tcBuild(c, o, prelude, storeRoot);
         } FC_CATCH(c) {
-            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
             else fprintf(stderr, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
             result = 2;
         } FC_END_TRY;
@@ -1668,7 +1668,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             else if (o->command == TC_NATIVE) result = tcNative(c, o, prelude, storeRoot);
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
         else fprintf(stderr, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;

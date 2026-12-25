@@ -518,7 +518,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
             if (!have) {
                 FgNamedText* t = (FgNamedText*)fcAlloc(c, sizeof *t);
                 const char* text = fgReadText(c, fgPkgFile(c, other->dir, (const char*)layer->items[k]));
-                if (!text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", name));
+                if (!text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the source %s cannot be read", name));
                 t->name = name; t->text = text;
                 fcListAdd(c, used, t);
             }
@@ -529,7 +529,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         FgNamedText* t = (FgNamedText*)fcAlloc(c, sizeof *t);
         t->name = (const char*)sources->items[i];
         t->text = fgReadText(c, fgPkgFile(c, imp->dir, t->name));
-        if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", t->name));
+        if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the source %s cannot be read", t->name));
         fcListAdd(c, texts, t);
     }
     /* pkCheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */

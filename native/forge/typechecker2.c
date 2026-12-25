@@ -2778,7 +2778,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const char* parameter = NULL;   /* TC037: the value goes into a parameter (a property's setter, an indexer's) */
     const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
     const FcST* indexed = NULL;
-    const FcST* indexedArray = NULL;   /* (TYPING phase 0: an element of an array of a width) */
+    const FcST* indexedArray = NULL;   /* (the target is an element of this array: its width, CheckWidthElementStore) */
     const FcST* indexedTarget = NULL;   /* (the static type of `a` in `a[i] = x`) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);

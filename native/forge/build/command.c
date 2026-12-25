@@ -212,7 +212,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         engine = pjChooseEngine(c, args.engine, config->engine, args.targetName, config, &err);
         if (!engine) result = 2;
         else if (streq0(engine, "vm")) {
-            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: -f with the engine vm");
+            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: -f is not supported with the engine vm");
             c->collecting = true;
             result = nvBuildFile(c, args.file, args.output, prelude, storeRoot, args.strict, args.mode, &out, &err);
             c->collecting = false;
@@ -241,7 +241,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]);
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "error E7003: %s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         /* (the engine vm: a library of a package that cannot be built - PackageException -, a VM that cannot be had) */
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }

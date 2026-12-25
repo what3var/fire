@@ -1,11 +1,10 @@
-// TYPING phase 0 reported a conversion inside a container (TN04, TYPING 4.1, 4.10) - an int[] into a byte[]; since phase 3 it is the error TC001 that
-// names 'copy!byte[]' (no TN04 is left). Since phase 2 a lambda type that takes less or gives more (TN06) is an error (case 3136), an int[] into an
-// IEnumerable<float> too (case 3135), and 'any' into a byte buffer (TN07) the warning TC001 that wants a cast as for every typed array.
+// TYPING 4.1, 4.10: nothing is converted inside a container - an int[] into a byte[] is the error TC001 that names 'copy!byte[]'; 'any' into a byte
+// buffer is the warning TC001 that wants a cast, as for every typed array. (A lambda type that takes less or gives more: case 3136; an int[] into
+// an IEnumerable<float>: case 3135.)
 int ints[] = new int[3]
 byte copied[] = ints
 any raw = new byte[4]
 byte bytes[] = raw
 print(copied.Length + " " + bytes.Length)
-//# env: FIRE_TYPES_NEXT=1
 //# modes: Release
-//# name: types: a conversion inside a container is an error (TN04 of phase 0 is gone); any into a buffer wants a cast (TC001)
+//# name: types: a conversion inside a container is an error; any into a buffer wants a cast (TC001)

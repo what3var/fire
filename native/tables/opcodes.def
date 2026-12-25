@@ -1,6 +1,6 @@
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
