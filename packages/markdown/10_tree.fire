@@ -121,7 +121,7 @@ namespace Markdown {
         public Markdown.Node Last { get { if (this.Children.Count == 0) { return undefined } return this.Children[this.Children.Count - 1] } }
 
         // The sibling after / before this one (undefined at the end).
-        Markdown.Node Next() {
+        public Markdown.Node Next() {
             var p = this.Parent
             if (p == undefined) { return undefined }
             var i = p.Children.IndexOf(this)

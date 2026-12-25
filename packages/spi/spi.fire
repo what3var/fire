@@ -226,7 +226,7 @@ class SpiDevice : Device {
     defined int speed = 1000000
     bool lsbFirst = false
     // how many bytes Read() reads
-    defined int ReadSize = 1
+    public defined int ReadSize = 1
 
     construct(Driver driver, string name) : base(driver, name) {
         this.device = undefined
@@ -244,7 +244,7 @@ class SpiDevice : Device {
         }
     }
 
-    defined int Mode {
+    public defined int Mode {
         get { return this.mode }
         set {
             this.mode = value
@@ -252,7 +252,7 @@ class SpiDevice : Device {
         }
     }
 
-    defined int Speed {
+    public defined int Speed {
         get { return this.speed }
         set {
             this.speed = value
@@ -260,7 +260,7 @@ class SpiDevice : Device {
         }
     }
 
-    bool LsbFirst {
+    public bool LsbFirst {
         get { return this.lsbFirst }
         set {
             this.lsbFirst = value

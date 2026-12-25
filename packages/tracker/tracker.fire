@@ -167,10 +167,10 @@ namespace Tracker {
         }
 
         // The score: what is written at `order`, `row` for `channel`: the sample number (1 .. 31, 0: none), the note's period (see Tracker.Note.Name), the effect (0 .. 15) and its parameter.
-        defined int CellSample(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 0) }
-        defined int CellPeriod(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 1) }
-        defined int CellEffect(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 2) }
-        defined int CellParam(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 3) }
+        public defined int CellSample(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 0) }
+        public defined int CellPeriod(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 1) }
+        public defined int CellEffect(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 2) }
+        public defined int CellParam(defined int order, defined int row, defined int channel) { return this.Cell(order, row, channel, 3) }
 
         // The pattern cell as text, like a tracker shows it: "C-2 01 C20".
         public string CellText(defined int order, defined int row, defined int channel) {
@@ -194,7 +194,7 @@ namespace Tracker {
 
         // The state of a channel right now, for a display: its volume (0 .. 64), its period, its instrument, and whether a sample is sounding.
         public defined int ChannelVolume(defined int channel) { return this.Cell(0, 0, channel, 4) }
-        defined int ChannelPeriod(defined int channel) { return this.Cell(0, 0, channel, 5) }
+        public defined int ChannelPeriod(defined int channel) { return this.Cell(0, 0, channel, 5) }
         public defined int ChannelSample(defined int channel) { return this.Cell(0, 0, channel, 6) }
         public bool ChannelPlaying(defined int channel) { return this.Cell(0, 0, channel, 7) == 1 }
 
@@ -278,9 +278,9 @@ namespace Tracker {
             return new Player(song, output)
         }
 
-        Audio.Output Output { get { return this.output } }
+        public Audio.Output Output { get { return this.output } }
         // The song that is played.
-        Tracker.Song Track { get { return this.song } }
+        public Tracker.Song Track { get { return this.song } }
         public bool Ended { get { return this.ended } }
 
         // Mixes and hands over as much as the output takes at the moment, without waiting. Returns true while there is more to play (or to be heard).

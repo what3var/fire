@@ -387,7 +387,7 @@ namespace Setup {
 
     /// <summary>A tool that was found (Setup.Tools.Find).</summary>
     class FoundTool {
-        string Name
+        public string Name
         /// The full path of the program.
         public string Path
         /// The version number from its output ("2.43.0"); undefined when it printed none.
@@ -407,7 +407,7 @@ namespace Setup {
     /// <summary>How a tool would be installed on a system (Setup.Tools.InstallPlan) - for the assistant to show and, once the user agrees, to run
     /// (Setup.Tools.Install). `CanRun` false: no package manager here (Manager "download": DownloadUrl is the installer to offer; "": nothing known).</summary>
     class InstallPlan {
-        string Tool
+        public string Tool
         /// The package manager ("apt", "dnf", "pacman", "winget", "brew", "xcode", ...; "download"; "" none).
         public string Manager = ""
         /// The package.

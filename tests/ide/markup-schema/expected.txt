@@ -50,6 +50,8 @@ element AutoSuggestBox  class UI.AutoSuggestBox  package -
   prop ZIndex int default=0
   event OnChange()
   event OnChosen()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -97,6 +99,8 @@ element Border  class UI.Border  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -147,6 +151,8 @@ element Button  class UI.Button  package -
   prop WordWrap bool
   prop ZIndex int default=0
   event OnClick()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -192,6 +198,8 @@ element Canvas  class UI.Canvas  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -238,6 +246,8 @@ element CheckBox  class UI.CheckBox  package -
   prop Width int
   prop ZIndex int default=0
   event OnChange()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -304,10 +314,13 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   event OnChange()
   event OnCompletion(int offset)
   event OnCtrlClick(int offset)
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnEditMenu(UI.MenuItem a1)
+  event OnFold(int a1, bool a2)
   event OnGutterMenu(int a1, UI.MenuItem a2)
   event OnHover(int offset, int line, int column)
   event OnMarker(int a1, UI.Code.MarkerKind a2, bool a3)
@@ -365,6 +378,8 @@ element ComboBox  class UI.ComboBox  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -423,6 +438,8 @@ element DataGrid  class UI.DataGrid  package -
   prop ZIndex int default=0
   event OnCellEdited(any row, UI.DataGridColumn column)
   event OnCommit(any row, UI.DataGridColumn column, any value) -> bool default=true
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -491,6 +508,8 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -537,6 +556,8 @@ element DockPanel  class UI.DockPanel  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -552,6 +573,7 @@ element Document  class UI.Docking.Document  package ui.docking
   prop IsDirty bool
   prop IsPinned bool
   prop Path text
+  prop Tag collection
   prop Title text
   prop ToolTip text
 element Documents  class UI.Docking.DocumentArea  package ui.docking
@@ -594,6 +616,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   prop MinWidth int
   prop Pen pen
   prop Shortcuts bool
+  prop SplitterSize int
   prop Style style
   prop Template template
   prop ToolTip text
@@ -604,10 +627,13 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   prop ZIndex int default=0
   event OnClosed(UI.TabItem tab)
   event OnClosing(UI.TabItem tab) -> bool default=true
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnPin(UI.TabItem tab)
+  event OnReorder(int a1, int a2)
   event OnSelect()
 element DrawingCanvas  class UI.DrawingCanvas  package -
   children none
@@ -650,6 +676,8 @@ element DrawingCanvas  class UI.DrawingCanvas  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -699,6 +727,8 @@ element Ellipse  class UI.Ellipse  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -738,6 +768,7 @@ element FindBar  class UI.Code.FindBar  package ui.code
   prop MinWidth int
   prop Padding int
   prop Pen pen
+  prop ReplaceText text
   prop ShowBorder bool
   prop Spacing int
   prop Style style
@@ -752,6 +783,8 @@ element FindBar  class UI.Code.FindBar  package ui.code
   prop Width int
   prop ZIndex int default=0
   event OnClose()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -798,6 +831,8 @@ element FlowPanel  class UI.FlowPanel  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -845,6 +880,8 @@ element Grid  class UI.Grid  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -893,6 +930,8 @@ element HostView  class UI.Host.HostView  package ui.host
   prop Width int
   prop WorkingDirectory text
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -941,6 +980,8 @@ element Image  class UI.Image  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -993,6 +1034,8 @@ element Label  class UI.Label  package -
   prop Width int
   prop WordWrap bool
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1042,6 +1085,8 @@ element Line  class UI.Line  package -
   prop Y1 int
   prop Y2 int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1085,6 +1130,8 @@ element LineBreak  class UI.LineBreak  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1136,6 +1183,8 @@ element ListBox  class UI.ListBox  package -
   prop Width int
   prop ZIndex int default=0
   event OnActivate()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1188,6 +1237,8 @@ element ListView  class UI.ListView  package -
   prop Width int
   prop ZIndex int default=0
   event OnActivate()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1238,6 +1289,8 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1292,6 +1345,8 @@ element MenuBar  class UI.MenuBar  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1360,6 +1415,8 @@ element Panel  class UI.Panel  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1406,6 +1463,8 @@ element Path  class UI.Path  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1456,6 +1515,8 @@ element ProgressBar  class UI.ProgressBar  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1503,6 +1564,8 @@ element PropertyGrid  class UI.PropertyGrid  package -
   prop Width int
   prop ZIndex int default=0
   event OnChanged(UI.PropertyItem item)
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1553,6 +1616,8 @@ element RadioButtons  class UI.RadioButtons  package -
   prop Width int
   prop ZIndex int default=0
   event OnChange()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1598,6 +1663,8 @@ element Rectangle  class UI.Rectangle  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1644,6 +1711,8 @@ element Run  class UI.Run  package -
   prop Width int
   prop WordWrap bool
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1689,6 +1758,8 @@ element ScrollViewer  class UI.ScrollViewer  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1732,6 +1803,8 @@ element Separator  class UI.Separator  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1783,6 +1856,8 @@ element Slider  class UI.Slider  package -
   prop Width int
   prop ZIndex int default=0
   event OnChange()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1834,6 +1909,8 @@ element SplitPanel  class UI.SplitPanel  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1884,6 +1961,8 @@ element Stack  class UI.Stack  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1933,6 +2012,8 @@ element StackPanel  class UI.StackPanel  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -1977,6 +2058,7 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   prop ShowBorder bool
   prop ShowGrip bool
   prop Side enum field=DockSide enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Spacing int
   prop StretchItems bool
   prop Style style
   prop Template template
@@ -1987,6 +2069,8 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2036,6 +2120,8 @@ element Stepper  class UI.Stepper  package -
   prop Wrap bool
   prop ZIndex int default=0
   event OnChange()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2062,6 +2148,7 @@ element TabControl  class UI.TabControl  package -
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
   prop Docked bool default=false
   prop Enabled bool
+  prop FillContent bool
   prop Font text
   prop FontSize int
   prop Foreground color
@@ -2095,6 +2182,8 @@ element TabControl  class UI.TabControl  package -
   prop ZIndex int default=0
   event OnClosed(UI.TabItem tab)
   event OnClosing(UI.TabItem tab) -> bool default=true
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2111,6 +2200,7 @@ element TabItem  class UI.TabItem  package -
   prop Header text
   prop IsDirty bool
   prop IsPinned bool
+  prop Tag collection
   prop ToolTip text
 element TextArea  class UI.TextArea  package -
   children none
@@ -2162,6 +2252,8 @@ element TextArea  class UI.TextArea  package -
   prop WordWrap bool
   prop ZIndex int default=0
   event OnChange()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2214,6 +2306,8 @@ element TextBox  class UI.TextBox  package -
   prop Width int
   prop ZIndex int default=0
   event OnChange()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2274,6 +2368,8 @@ element TitleBar  class UI.TitleBar  package -
   prop Width int
   prop ZIndex int default=0
   event OnClose()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2322,6 +2418,8 @@ element ToolBar  class UI.ToolBar  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2366,6 +2464,7 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   prop ShowBorder bool
   prop ShowGrip bool
   prop Side enum field=DockSide enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Spacing int
   prop StretchItems bool
   prop Style style
   prop Template template
@@ -2376,6 +2475,8 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2405,6 +2506,8 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   prop Height int
   prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
   prop Icon geometry
+  prop IconSize int
+  prop Image image
   prop IsChecked bool
   prop Left int default=0
   prop Ligatures bool
@@ -2427,6 +2530,8 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   prop Width int
   prop ZIndex int default=0
   event OnClick()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2475,6 +2580,8 @@ element ToolStripLabel  class UI.Docking.ToolStripLabel  package ui.docking
   prop Width int
   prop WordWrap bool
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2522,6 +2629,8 @@ element ToolStripProgressBar  class UI.Docking.ToolStripProgressBar  package ui.
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2567,6 +2676,8 @@ element ToolStripSeparator  class UI.Docking.ToolStripSeparator  package ui.dock
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2626,6 +2737,8 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   prop Width int
   prop ZIndex int default=0
   event OnClose()
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2690,6 +2803,8 @@ element TreeView  class UI.TreeView  package -
   prop ZIndex int default=0
   event OnActivate()
   event OnContextMenu(UI.TreeNode a1, UI.MenuItem a2)
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2743,6 +2858,8 @@ element WrapPanel  class UI.WrapPanel  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined
@@ -2751,6 +2868,7 @@ target CollectionView  class UI.CollectionView  package -
   create new UI.CollectionView(undefined)
   add {p}.Add({e})
   prop Comparer code
+  prop Count int
   prop Descending bool
   prop Filter code
   prop SortBy text method=SortBy
@@ -2796,6 +2914,8 @@ target Element  class UI.Element  package -
   prop Visible bool
   prop Width int
   prop ZIndex int default=0
+  event OnDragDone(UI.DragData a1, UI.DropEffect a2)
+  event OnDragLeave()
   event OnDragOver(UI.DragData a1, int a2, int a3) -> any default=undefined
   event OnDragStart(int a1, int a2) -> any default=undefined
   event OnDrop(UI.DragData a1, int a2, int a3) -> any default=undefined

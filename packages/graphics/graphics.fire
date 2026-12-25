@@ -154,7 +154,7 @@ class Framebuffer {
         }
         return color
     }
-    undefined SetPaletteColor(defined int index, defined int color) {
+    public undefined SetPaletteColor(defined int index, defined int color) {
         if (__GRPHFbSetPaletteColor(this.Id, index, color) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
@@ -289,7 +289,7 @@ class Slicer {
     }
 
     // Distance between adjacent tracks in mm
-    defined float StepOver { get { return this.lineWidth * (1.0 - this.overlap) } }
+    public defined float StepOver { get { return this.lineWidth * (1.0 - this.overlap) } }
 
     // Returns a List of ToolPath (empty if no place is wide enough for the line width). The mask: a framebuffer whose set pixels
     // (palette: index not 0, RGBA: visible and not black) are milled out - usually from Framebuffer.ToMask.
@@ -387,7 +387,7 @@ class Pen {
     }
 
     // PenShape.Round or PenShape.Square
-    int Shape {
+    public int Shape {
         get { return __GRPHPenGetShape(this.Id) }
         set { __GRPHPenSetShape(this.Id, value) }
     }
@@ -830,7 +830,7 @@ class Renderer {
     }
 
     // ---- Zeichnen (Stift) ----
-    undefined DrawPoint(defined int x, defined int y, Pen pen) {
+    public undefined DrawPoint(defined int x, defined int y, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dp", this.Px(x) + "," + this.Px(y), pen) }
         if (this.Scale == 1.0) { __GRPHRndDrawPoint(this.id, x, y, pen.Id); return }
         var w = this.PenOn(pen)

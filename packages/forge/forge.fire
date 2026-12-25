@@ -26,7 +26,7 @@ namespace Forge {
         public string Text
         construct() { }
         public bool IsError() { return this.Severity == "error" }
-        string ToString() { return this.Text }
+        public string ToString() { return this.Text }
     }
 
     // What a translation gives: the program file, or the errors.
@@ -80,7 +80,7 @@ namespace Forge {
         }
 
         // The command line of forge in this process (`forge <args>`): it writes to the output of this program; the result is its exit code.
-        static int Main(string args[]) {
+        public static int Main(string args[]) {
             var code = __ForgeMain(args)
             if (code < 0) { throw new Forge.ForgeException(__ForgeLoadError()) }
             return code

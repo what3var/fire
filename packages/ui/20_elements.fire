@@ -382,7 +382,7 @@ namespace UI {
         }
 
         // The resource for `key` from this element upwards (lastly that of the root), otherwise undefined. Before the first layout there are only those of the ancestors.
-        any FindResource(string key) {
+        public any FindResource(string key) {
             var e = this
             while (e != undefined) {
                 if (e.resources != undefined && e.resources.Has(key)) { return e.resources.Get(key) }
@@ -421,7 +421,7 @@ namespace UI {
             return binding
         }
 
-        undefined ClearStyle() {
+        public undefined ClearStyle() {
             if (this.StyleStates == undefined) { return }
             for (var i = 0; i < this.StyleStates.Count; i = i + 1) {
                 TriggerState state = this.StyleStates[i]
@@ -1084,8 +1084,8 @@ namespace UI {
         public bool AllowDrop = false
         public any lambda<UI.DragData, int, int> OnDragOver
         public any lambda<UI.DragData, int, int> OnDrop
-        undefined lambda OnDragLeave
-        undefined lambda<UI.DragData, UI.DropEffect> OnDragDone
+        public undefined lambda OnDragLeave
+        public undefined lambda<UI.DragData, UI.DropEffect> OnDragDone
 
         // The methods behind them; a control overrides them (a TextBox takes text).
         public UI.DragData DragStart(Root root, defined int px, defined int py) {
@@ -1802,12 +1802,12 @@ namespace UI {
             }
         }
 
-        undefined AddRow(Track track) {
+        public undefined AddRow(Track track) {
             track.TakeTo(this)
             this.Rows.Add(track)
         }
 
-        undefined AddColumn(Track track) {
+        public undefined AddColumn(Track track) {
             track.TakeTo(this)
             this.Columns.Add(track)
         }

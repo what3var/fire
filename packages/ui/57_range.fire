@@ -31,7 +31,7 @@ namespace UI {
         public override bool Focusable() { return true }
 
         // Has the value changed by the user (or SetValue) since the last query? (resets the flag)
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
@@ -229,7 +229,8 @@ namespace UI {
 
         public override bool Focusable() { return true }
 
-        int Count { get { return this.items.Count } }
+        [NoMarkup]
+        public int Count { get { return this.items.Count } }
 
         // Appends a choice to the list that is shown (the own one, or the list of `ItemsSource`). The list owns what it is given with `take` or as a new object
         // (`stepper.Add(new Choice())`); a choice that the caller keeps is only referred to. The first one is chosen.
@@ -282,7 +283,8 @@ namespace UI {
 
         string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
-        any SelectedItem {
+        [NoMarkup]
+        public any SelectedItem {
             get {
                 if (this.SelectedIndex < 0 || this.SelectedIndex >= this.items.Count) { return undefined }
                 return this.items[this.SelectedIndex]
@@ -299,14 +301,14 @@ namespace UI {
             }
         }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
         }
 
         // Chooses the element `index` (-1: none) and reports the change.
-        undefined Select(int index) {
+        public undefined Select(int index) {
             if (index >= this.items.Count) { index = this.items.Count - 1 }
             if (index < -1) { index = -1 }
             if (index == this.SelectedIndex) { return }

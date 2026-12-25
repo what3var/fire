@@ -340,7 +340,7 @@ class JsonNode {
         return undefined
     }
 
-    bool Has(string key) { return this.Get(key) != undefined }
+    public bool Has(string key) { return this.Get(key) != undefined }
 
     /// <summary>Is it a number without a fraction and an exponent?</summary>
     public bool IsWholeNumber() {

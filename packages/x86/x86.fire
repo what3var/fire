@@ -76,7 +76,7 @@ class X86 {
 
     // The linear (physical) address of the bytes of a buffer from `offset` on - to give a routine a buffer of the program (valid while the buffer
     // lives and keeps its size).
-    static defined int LinearOf(byte buffer[], defined int offset = 0) {
+    public static defined int LinearOf(byte buffer[], defined int offset = 0) {
         X86.Check()
         var at = __X86LinearOf(buffer, offset)
         if (at == undefined) { throw new ArgumentException("No such place in the buffer: " + offset + ".") }
@@ -91,11 +91,11 @@ class X86 {
         return data
     }
     // Writes the bytes to a linear address (also above 1 MB), through the protected mode.
-    static undefined WriteLinear(defined int address, byte data[]) {
+    public static undefined WriteLinear(defined int address, byte data[]) {
         if (data.length > 0) { X86.Move(X86.LinearOf(data), address, data.length) }
     }
     // `count` bytes from one linear address to another (REP MOVSB in the protected mode).
-    static undefined Move(defined int source, defined int target, defined int count) {
+    public static undefined Move(defined int source, defined int target, defined int count) {
         byte code[] = new byte[3]
         code[0] = 243
         code[1] = 164

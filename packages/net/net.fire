@@ -135,7 +135,7 @@ namespace Net {
 
     // Random bytes of the operating system - for keys and tokens (session ids), unlike the random package. Net.NetException (Net.NetCodes.Unsupported) where there is no source.
     class SecureRandom {
-        static undefined Fill(byte buffer[], defined int offset = 0, defined int count = -1) {
+        public static undefined Fill(byte buffer[], defined int offset = 0, defined int count = -1) {
             if (count < 0) { count = buffer.length - offset }
             if (__NetRandom(buffer, offset, count) != 1) { Net.NetErrors.Throw() }
         }
@@ -171,7 +171,7 @@ namespace Net {
         }
 
         // The first address of a name.
-        static string First(string host) { return Net.Dns.Resolve(host)[0] }
+        public static string First(string host) { return Net.Dns.Resolve(host)[0] }
     }
 
     // A network connection (Net.TcpClient, Tls.Stream): a stream to a remote host (an IO.IStream - Read, Write, Flush, Close - so it goes to code that only
@@ -335,7 +335,7 @@ namespace Net {
             }
         }
 
-        bool KeepAlive {
+        public bool KeepAlive {
             set {
                 this.Check()
                 var flag = 0
@@ -415,7 +415,7 @@ namespace Net {
 
         destruct() { try { this.Close() } catch (NetException e) { } }
 
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new ClosedException("The listener is closed.", Net.NetCodes.InvalidHandle) }
@@ -500,7 +500,7 @@ namespace Net {
 
         destruct() { try { this.Close() } catch (NetException e) { } }
 
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new ClosedException("The socket is closed.", Net.NetCodes.InvalidHandle) }
@@ -525,7 +525,7 @@ namespace Net {
             }
         }
 
-        bool Broadcast {
+        public bool Broadcast {
             set {
                 this.Check()
                 var flag = 0
@@ -549,7 +549,7 @@ namespace Net {
         }
 
         // true if a datagram can be received within the time (default: do not wait).
-        bool WaitReadable(any timeout = 0) {
+        public bool WaitReadable(any timeout = 0) {
             this.Check()
             var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
             var tries = 0

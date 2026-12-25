@@ -64,7 +64,7 @@ namespace Audio {
         }
 
         // true if this machine has a sound input (a microphone, a line in; the input "sim" is always there).
-        static bool InputAvailable() { return __AudioInSupported() == 1 }
+        public static bool InputAvailable() { return __AudioInSupported() == 1 }
 
         // The names of the inputs: "sim" first, then the real ones ("default", "pulse", "alsa" on Linux, "default" and the names of the devices on Windows and macOS).
         public static List<string> Inputs() {
@@ -368,10 +368,10 @@ namespace Audio {
 
         destruct() { try { this.Close() } catch (AudioException e) { } }
 
-        string Name { get { return this.name } }
-        defined int Rate { get { return this.rate } }
-        defined int Channels { get { return this.channels } }
-        bool IsClosed { get { return this.closed } }
+        public string Name { get { return this.name } }
+        public defined int Rate { get { return this.rate } }
+        public defined int Channels { get { return this.channels } }
+        public bool IsClosed { get { return this.closed } }
 
         // The bytes recorded and not read yet.
         public int Available {
@@ -388,7 +388,7 @@ namespace Audio {
         }
 
         // Takes what was recorded into the buffer (whole frames, up to `count` bytes from `offset` on) and returns the number of bytes - without waiting (0: nothing yet).
-        defined int Read(byte buffer[], defined int offset = 0, defined int count = -1) {
+        public defined int Read(byte buffer[], defined int offset = 0, defined int count = -1) {
             this.Check()
             if (count < 0) { count = buffer.length - offset }
             var n = __AudioInRead(this.handle, buffer, offset, count)
@@ -445,7 +445,7 @@ namespace Audio {
         public static any Data() { return __AudioSimData() }
 
         // Gives the simulated input sound to record (16 bit samples in the channels of the input that reads them): `count` bytes from `offset` (all without a count).
-        static undefined Feed(byte data[], defined int offset = 0, defined int count = -1) {
+        public static undefined Feed(byte data[], defined int offset = 0, defined int count = -1) {
             if (count < 0) { count = data.length - offset }
             if (__AudioSimFeed(data, offset, count) < 0) { Audio.Errors.Throw() }
         }

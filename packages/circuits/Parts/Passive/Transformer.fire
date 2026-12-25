@@ -27,7 +27,7 @@ namespace Circuits {
         public Port S1 { get { return this.ports[2] } }
         public Port S2 { get { return this.ports[3] } }
 
-        defined float:any Inductance {
+        public defined float:any Inductance {
             get { return this.l1 * 1H }
             set {
                 this.l1 = Circuits.Units.Henries(value)
@@ -42,7 +42,7 @@ namespace Circuits {
                 this.Invalidate()
             }
         }
-        defined float Coupling {
+        public defined float Coupling {
             get { return this.k }
             set {
                 this.k = value

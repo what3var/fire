@@ -8,7 +8,7 @@ namespace Circuits {
             try this.model.TakeTo(this)   // (a model made for this part - `new Zener()` passes one - belongs to it; one of the library stays there, SPEC 2.2)
         }
 
-        Circuits.Model Model { get { return this.model } }
+        public Circuits.Model Model { get { return this.model } }
 
         public override bool Compile(Circuits.Solver solver) {
             this.Index = solver.AddNonlinear(0, this.A, this.B, this.B, this.model.P0, this.model.P1, this.model.P2, this.model.P3)

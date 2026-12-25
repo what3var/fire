@@ -15,6 +15,6 @@ namespace Circuits {
         }
         public Port Trigger { get { return this.ports[0] } }
         public Port Q { get { return this.ports[1] } }
-        Port NotQ { get { return this.ports[2] } }
+        public Port NotQ { get { return this.ports[2] } }
     }
 }

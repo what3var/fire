@@ -44,7 +44,7 @@ class Member {
     public bool CanWrite
     public string Unit
     public string DeclaredIn
-    class ParamNames
+    public class ParamNames
     public class ParamTypes
     public class Attributes
 
@@ -79,7 +79,7 @@ class Member {
 
     public defined int ParamCount() { return this.ParamNames.length }
     public bool IsField() { return this.Kind == "field" }
-    bool IsProperty() { return this.Kind == "property" }
+    public bool IsProperty() { return this.Kind == "property" }
     public bool IsMethod() { return this.Kind == "method" }
 
     // Use with an instance (access rules as in normal code)
@@ -88,14 +88,14 @@ class Member {
     public any Call(class obj, any args) { return Reflect.Call(obj, this.Name, args) }
 
     // Like `probe obj.name changed|changing handler` (returns the handle for Reflect.SilenceHandle)
-    any Probe(class obj, string kind, any handler) { return Reflect.Probe(obj, this.Name, kind, handler) }
+    public any Probe(class obj, string kind, any handler) { return Reflect.Probe(obj, this.Name, kind, handler) }
 }
 
 // A class: name, base, interfaces and all (also inherited) members
 class Type {
     public string Name
     public class Base
-    bool IsActor
+    public bool IsActor
     public class Interfaces            // every interface the class reaches (also over base classes and interfaces that extend others), by full name
     public class DeclaredInterfaces    // only the ones the class names itself (`class X : Base, IFoo`)
     public class All
@@ -195,7 +195,7 @@ class Selector {
     }
 
     // The object to which the selected member belongs (for `p => p.address.city` that is `p.address`)
-    class Parent(class obj) {
+    public class Parent(class obj) {
         var o = obj
         for (var i = 0; i < this.Path.length - 1; i = i + 1) { o = Reflect.Get(o, this.Path[i]) }
         return o
@@ -228,7 +228,7 @@ class Selector {
         if (__refl_member_kind(parent, this.Name) == "method") { throw new ReflectionException("A probe cannot be registered on a method ('" + this.Name + "')") }
         return Reflect.Probe(parent, this.Name, kind, handler)
     }
-    undefined Silence(class obj) { Reflect.Silence(this.Parent(obj), this.Name) }
+    public undefined Silence(class obj) { Reflect.Silence(this.Parent(obj), this.Name) }
 }
 
 class Reflect {

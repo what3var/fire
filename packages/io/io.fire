@@ -161,7 +161,7 @@ namespace IO {
         // only have the default value `false` - that cannot be relied on.)
         destruct() { try { this.Close() } catch (IO.IOException e) { } }
 
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         public override bool CanRead { get { return !this.closed && __IOCanRead(this.Handle) } }
         public override bool CanWrite { get { return !this.closed && __IOCanWrite(this.Handle) } }
@@ -327,7 +327,7 @@ namespace IO {
 
         destruct() { try { this.Close() } catch (IO.IOException e) { } }
 
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         // true if no further character comes (reads ahead for that if necessary).
         public bool EndOfStream {
@@ -404,7 +404,7 @@ namespace IO {
         }
 
         // All remaining lines as a List.
-        generic List ReadLines() {
+        public generic List ReadLines() {
             var lines = new List<any>()
             var line = this.ReadLine()
             while (line != undefined) {
@@ -465,7 +465,7 @@ namespace IO {
 
         destruct() { try { this.Close() } catch (IO.IOException e) { } }
 
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new StreamClosedException("The writer is closed.") }
@@ -521,8 +521,8 @@ namespace IO {
     // called.
     class Stdio {
         public static IO.StdStream In() { return new IO.StdStream(0) }
-        static IO.StdStream Out() { return new IO.StdStream(1) }
-        static IO.StdStream Err() { return new IO.StdStream(2) }
+        public static IO.StdStream Out() { return new IO.StdStream(1) }
+        public static IO.StdStream Err() { return new IO.StdStream(2) }
 
         // Writes the value as text to standard output.
         public static undefined Write(any value) {
@@ -534,7 +534,7 @@ namespace IO {
         }
 
         // The same to standard error.
-        static undefined ErrorWrite(any value) {
+        public static undefined ErrorWrite(any value) {
             if (!__IOStdWrite(2, "" + value)) { IO.IOErrors.Throw() }
         }
 
@@ -556,7 +556,7 @@ namespace IO {
         }
 
         // Everything still coming on standard input, as one string.
-        static string ReadAll() {
+        public static string ReadAll() {
             var text = __IOStdReadAll()
             if (text == undefined) { IO.IOErrors.Throw() }
             return text

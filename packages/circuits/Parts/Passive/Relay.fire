@@ -28,7 +28,7 @@ namespace Circuits {
         public Port Coil1 { get { return this.ports[0] } }
         public Port Coil2 { get { return this.ports[1] } }
         public Port Common { get { return this.ports[2] } }
-        Port NormallyClosed { get { return this.ports[3] } }
+        public Port NormallyClosed { get { return this.ports[3] } }
         public Port NormallyOpen { get { return this.ports[4] } }
 
         /// <summary>Is the relay pulled in (Common on NormallyOpen)?</summary>

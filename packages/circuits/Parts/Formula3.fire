@@ -47,7 +47,7 @@ namespace Circuits {
         }
         /// <summary>The currents into X and Y.</summary>
         public float:A CurrentX { get { return this.Terminal(0) * 1A } }
-        float:A CurrentY { get { return this.Terminal(1) * 1A } }
+        public float:A CurrentY { get { return this.Terminal(1) * 1A } }
         public override defined float CurrentRaw() { return this.Terminal(0) }
     }
 }
