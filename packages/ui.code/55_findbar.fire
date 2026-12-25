@@ -104,7 +104,7 @@ namespace UI.Code {
 
         [NoMarkup]
         public string FindText { get { return this.FindBox.Text } }
-        string ReplaceText { get { return this.ReplaceBox.Text } }
+        public string ReplaceText { get { return this.ReplaceBox.Text } }
         public bool MatchCase { get { return this.caseBox.IsChecked } set { this.caseBox.IsChecked = value } }
         public bool WholeWord { get { return this.wordBox.IsChecked } set { this.wordBox.IsChecked = value } }
         public bool UseRegex { get { return this.regexBox.IsChecked } set { this.regexBox.IsChecked = value } }
@@ -170,22 +170,22 @@ namespace UI.Code {
             }
         }
 
-        undefined Next() {
+        public undefined Next() {
             if (this.target == undefined) { return }
             if (this.target.MatchCount == 0) { this.Search() } else { this.target.FindNext() }
             this.ShowCount()
         }
-        undefined Previous() {
+        public undefined Previous() {
             if (this.target == undefined) { return }
             this.target.FindPrevious()
             this.ShowCount()
         }
-        undefined ReplaceOne() {
+        public undefined ReplaceOne() {
             if (this.target == undefined) { return }
             this.target.ReplaceCurrent(this.ReplaceBox.Text)
             this.ShowCount()
         }
-        undefined ReplaceEvery() {
+        public undefined ReplaceEvery() {
             if (this.target == undefined) { return }
             this.target.ReplaceAll(this.ReplaceBox.Text)
             this.ShowCount()

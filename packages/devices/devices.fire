@@ -400,7 +400,7 @@ class DeviceManager {
         DeviceManager.Host.DevicesChanged(DeviceManager.Devices())
     }
 
-    static undefined RemoveDriver(Driver driver) {
+    public static undefined RemoveDriver(Driver driver) {
         var all = DeviceManager.Drivers()
         for (int i = 0; i < all.Count; i++) {
             if (driver == all[i]) {
@@ -443,7 +443,7 @@ class DeviceManager {
     /// <summary>Is there a device with this identifier?</summary>
     public static bool Has(string identifier) { return DeviceManager.Find(identifier) != undefined }
 
-    static Device Find(string identifier) {
+    public static Device Find(string identifier) {
         DeviceManager.EnsureDrivers()
         foreach (d in DeviceManager.drivers) {
             foreach (device in d.Devices()) {

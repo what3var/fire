@@ -21,7 +21,7 @@ namespace Circuits {
         }
 
         public Port In { get { return this.ports[0] } }
-        Port Out { get { return this.ports[1] } }
+        public Port Out { get { return this.ports[1] } }
 
         public override bool Compile(Circuits.Solver solver) {
             var nodes = new int[1]

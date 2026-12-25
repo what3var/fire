@@ -13,21 +13,21 @@ class Emitter : Object {
 
     // How many particles a second it makes (while it runs), and how many can live at once (the pool; the oldest stay, no new ones while it is full).
     public defined float Rate { get { return __S3DEmitterGet(this.H, 0) } set { __S3DEmitterSet(this.H, 0, value) } }
-    defined int MaxParticles { get { return __S3DEmitterGet(this.H, 18)!int } set { __S3DEmitterSet(this.H, 18, value * 1.0) } }
+    public defined int MaxParticles { get { return __S3DEmitterGet(this.H, 18)!int } set { __S3DEmitterSet(this.H, 18, value * 1.0) } }
     // How long a particle lives, and how much that varies (0.3: 30% more or less).
     public defined float Lifetime : s { get { return __S3DEmitterGet(this.H, 1) * 1s } set { __S3DEmitterSet(this.H, 1, S3D.Seconds(value)) } }
-    defined float LifetimeVariation { get { return __S3DEmitterGet(this.H, 2) } set { __S3DEmitterSet(this.H, 2, value) } }
+    public defined float LifetimeVariation { get { return __S3DEmitterGet(this.H, 2) } set { __S3DEmitterSet(this.H, 2, value) } }
     // How fast a particle starts, and how much that varies.
     public defined float Speed : m/s { get { return __S3DEmitterGet(this.H, 3) * 1m / 1s } set { __S3DEmitterSet(this.H, 3, S3D.Speed(value)) } }
     public defined float SpeedVariation { get { return __S3DEmitterGet(this.H, 4) } set { __S3DEmitterSet(this.H, 4, value) } }
     // The direction the particles fly in (default: up), and how far they spread from it (0deg: a ray, 180deg: all around).
-    undefined SetDirection(defined float x, defined float y, defined float z) { __S3DEmitterSet(this.H, 6, x); __S3DEmitterSet(this.H, 7, y); __S3DEmitterSet(this.H, 8, z) }
-    float Spread : any { get { return S3D.Degrees(__S3DEmitterGet(this.H, 5)) } set { __S3DEmitterSet(this.H, 5, S3D.Angle(value)) } }
+    public undefined SetDirection(defined float x, defined float y, defined float z) { __S3DEmitterSet(this.H, 6, x); __S3DEmitterSet(this.H, 7, y); __S3DEmitterSet(this.H, 8, z) }
+    public float Spread : any { get { return S3D.Degrees(__S3DEmitterGet(this.H, 5)) } set { __S3DEmitterSet(this.H, 5, S3D.Angle(value)) } }
     // What pulls on the particles (0, -9.81m/s^2, 0: they fall) and how much the air slows them (0 not at all, 1: a lot).
     public undefined SetGravity(defined float x : m/s^2, defined float y : m/s^2, defined float z : m/s^2) {
         __S3DEmitterSet(this.H, 9, x / (1m / 1s / 1s)); __S3DEmitterSet(this.H, 10, y / (1m / 1s / 1s)); __S3DEmitterSet(this.H, 11, z / (1m / 1s / 1s))
     }
-    defined float Drag { get { return __S3DEmitterGet(this.H, 12) } set { __S3DEmitterSet(this.H, 12, value) } }
+    public defined float Drag { get { return __S3DEmitterGet(this.H, 12) } set { __S3DEmitterSet(this.H, 12, value) } }
     // The box around the emitter where particles start (half its width, height and depth; 0: all from the point).
     public undefined SetArea(defined float x : any m, defined float y : any m, defined float z : any m) {
         __S3DEmitterSet(this.H, 15, S3D.Length(x)); __S3DEmitterSet(this.H, 16, S3D.Length(y)); __S3DEmitterSet(this.H, 17, S3D.Length(z))
@@ -39,7 +39,7 @@ class Emitter : Object {
     public defined int StartColor { get { return __S3DEmitterInt(this.H, 0, 0, false) } set { __S3DEmitterInt(this.H, 0, value, true) } }
     public defined int EndColor { get { return __S3DEmitterInt(this.H, 1, 0, false) } set { __S3DEmitterInt(this.H, 1, value, true) } }
     // true: the colours are added to the picture (fire, sparks, magic: they light up); false: laid over it (smoke, rain, snow).
-    bool Additive {
+    public bool Additive {
         get { return __S3DEmitterGet(this.H, 19) != 0.0 }
         set {
             var v = 0.0
@@ -49,10 +49,10 @@ class Emitter : Object {
     }
     // 0s (default): each particle is a soft disc. Above 0: a soft streak along the way it flies - from where it is back to where it was this long ago (its length is
     // its speed times Stretch: 8 m/s and 40ms are 32 cm; the size is its width). Rain falls in streaks (Emitter.Rain: 40ms). Only the look: the particles are the same.
-    defined float Stretch : s { get { return __S3DEmitterGet(this.H, 21) * 1s } set { __S3DEmitterSet(this.H, 21, S3D.Seconds(value)) } }
+    public defined float Stretch : s { get { return __S3DEmitterGet(this.H, 21) * 1s } set { __S3DEmitterSet(this.H, 21, S3D.Seconds(value)) } }
 
     // The start of the emitter's chance: the same seed and the same steps give the same particles.
-    defined int Seed { get { return __S3DEmitterInt(this.H, 2, 0, false) } set { __S3DEmitterInt(this.H, 2, value, true) } }
+    public defined int Seed { get { return __S3DEmitterInt(this.H, 2, 0, false) } set { __S3DEmitterInt(this.H, 2, value, true) } }
 
     // Whether it makes new particles (false: the ones that live fly on and go; Stop() is the animation's, as for every Object).
     public bool Running {
@@ -83,7 +83,7 @@ class Emitter : Object {
     // Sparks: fast, bright, falling.
     public static Emitter Sparks(defined float x : any m, defined float y : any m, defined float z : any m) { return Emitter.Ready(2, x, y, z, 0.0) }
     // Rain over a square of `size` (the emitter is the sky above it: put it high): falling streaks (Stretch 40ms).
-    static Emitter Rain(defined float x : any m, defined float y : any m, defined float z : any m, defined float size : any m = 10m) { return Emitter.Ready(3, x, y, z, S3D.Length(size)) }
+    public static Emitter Rain(defined float x : any m, defined float y : any m, defined float z : any m, defined float size : any m = 10m) { return Emitter.Ready(3, x, y, z, S3D.Length(size)) }
     // Snow over a square of `size` (put it high).
     public static Emitter Snow(defined float x : any m, defined float y : any m, defined float z : any m, defined float size : any m = 10m) { return Emitter.Ready(4, x, y, z, S3D.Length(size)) }
     // An explosion: `count` particles at once in all directions, then nothing more (Burst again for the next one).

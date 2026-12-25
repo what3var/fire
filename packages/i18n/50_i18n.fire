@@ -20,7 +20,7 @@ class I18nBinding {
         this.key = key
     }
 
-    string Text() {
+    public string Text() {
         if (this.Args == undefined) { return I18n.Text(this.domain, this.key) }
         return I18n.Format(this.domain, this.key, this.Args)
     }
@@ -41,17 +41,17 @@ class I18nBinding {
 
 /// <summary>The texts of one domain (I18n.Domain("ui")): the methods of I18n without the domain in front.</summary>
 class I18nDomain {
-    string Name
+    public string Name
 
     construct(string name) { this.Name = name }
 
-    string Text(string key) { return I18n.Text(this.Name, key) }
-    string Format(string key, string name1, any value1) { return I18n.Format(this.Name, key, name1, value1) }
-    string Format(string key, string name1, any value1, string name2, any value2) { return I18n.Format(this.Name, key, name1, value1, name2, value2) }
-    string Format(string key, Dictionary<string, any> args) { return I18n.Format(this.Name, key, args) }
-    string Plural(string key, any count) { return I18n.Plural(this.Name, key, count) }
-    bool Has(string key) { return I18n.Has(this.Name, key) }
-    undefined Add(string culture, string text) { I18n.Add(this.Name, culture, text) }
+    public string Text(string key) { return I18n.Text(this.Name, key) }
+    public string Format(string key, string name1, any value1) { return I18n.Format(this.Name, key, name1, value1) }
+    public string Format(string key, string name1, any value1, string name2, any value2) { return I18n.Format(this.Name, key, name1, value1, name2, value2) }
+    public string Format(string key, Dictionary<string, any> args) { return I18n.Format(this.Name, key, args) }
+    public string Plural(string key, any count) { return I18n.Plural(this.Name, key, count) }
+    public bool Has(string key) { return I18n.Has(this.Name, key) }
+    public undefined Add(string culture, string text) { I18n.Add(this.Name, culture, text) }
 }
 
 /// <summary>Translated texts, plural forms and the formats of numbers and dates for the current culture (docs/i18n/README.md).</summary>

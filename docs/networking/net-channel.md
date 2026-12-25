@@ -9,7 +9,7 @@ channel between threads - the same words, the same lending, the same end.
 record Note { string text; construct(string t) { this.text = t } }
 
 var listener = new Net.ChannelListener<any>("127.0.0.1", 0)   // port 0: any free port
-int port = listener.Port
+defined int port = listener.Port
 fire taking port {
     var ch = new Net.Channel<any>("127.0.0.1", port)          // connects (the limit: 10 s unless given)
     any note = ch.Receive()

@@ -88,10 +88,10 @@ print(node.ToJson(new JsonWriteOptions(true)))                  // indented: two
 | `JsonEscaping.Relaxed` | `UnsafeRelaxedJsonEscaping`: only `"` (`\"`), `\` and the control characters are escaped |
 | `node.kind` | a `JsonKind`: `Null`, `Bool`, `Number`, `String`, `Array`, `Object`, `Raw` (`IsNull`, `IsObject`, `IsArray`, `IsString`, `IsNumber`, `IsBool`) |
 | `Get(key)`, `GetIgnoreCase(key)`, `Has(key)` | a member of an object (the last of several of that name, as System.Text.Json reads them), undefined when there is none |
-| `Put(key, node)`, `Set(key, node)`, `Push(node)` | add a member (in order), replace or add one, add an element - the node is taken (it belongs to the tree) |
+| `Put(key, value)`, `Set(key, value)`, `Push(value)` | add a member (in order), replace or add one, add an element - the node is taken (it belongs to the tree) |
 | `Count`, `At(i)`, `KeyAt(i)`, `items`, `keys` | the elements, or the members in the order of the text |
 | `AsString()`, `AsInt()`, `AsFloat()`, `AsBool()`, `text` | the value (undefined for `null`, a `JsonException` for another kind); a number keeps its text (`1.50` stays `1.50`) |
-| `JsonNode.MakeNull()`, `MakeBool(b)`, `MakeInt(n)`, `MakeNumber(text)`, `MakeText(s)`, `MakeArray()`, `MakeObject()`, `Strings(list)` | new nodes |
+| `JsonNode.MakeNull()`, `MakeBool(b)`, `MakeInt(v)`, `MakeNumber(text)`, `MakeText(s)`, `MakeArray()`, `MakeObject()`, `Strings(list)` | new nodes |
 | `JsonNode.MakeRaw(json)` | a piece of JSON written as it is (`WriteRawValue`; in an indented array it follows the comma on the same line, as in System.Text.Json) |
 
 The messages of a text that cannot be read are those of System.Text.Json, with the line and the position in the line counted from 0

@@ -37,7 +37,7 @@ player.Y = steps.HeightAt(player.X, player.Z)         // stand on the ground
 * `new Terrain(heights, columns, rows, cell = 1m, step = 10cm, mode = TerrainMode.Smooth)` - `heights` is a **byte buffer** (`columns * rows` heights 0..255,
   or `columns * rows * 4` bytes R, G, B, A whose brightness is the height) or an **array of numbers** (any height, also negative or with fractions). A smooth terrain needs
   at least 2 x 2 heights. What does not fit is a `Scene3DException`.
-* `Terrain.FromImage(framebuffer, cell, step, mode)` - one height per pixel of a picture (its brightness): a heightmap painted in an editor and loaded with
+* `Terrain.FromImage(image, cell, step, mode)` - one height per pixel of a picture (its brightness): a heightmap painted in an editor and loaded with
   `Framebuffer.FromFile`.
 * `terrain.SetHeights(heights, columns, rows, cell, step)` - new heights (the mesh is made anew; the mode stays).
 * `Columns`, `Rows`, `Mode`.

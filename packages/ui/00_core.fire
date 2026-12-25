@@ -60,8 +60,8 @@ namespace UI {
             }
         }
 
-        defined int Horizontal() { return this.Left + this.Right }
-        defined int Vertical() { return this.Top + this.Bottom }
+        public defined int Horizontal() { return this.Left + this.Right }
+        public defined int Vertical() { return this.Top + this.Bottom }
     }
 
     // A frame that Root.Frame keeps until the element that drew it is done (its border, drawn over its content).
@@ -383,7 +383,7 @@ namespace UI {
         public bool HasText { get { return this.Text != "" } }
         public bool HasFiles { get { return this.Files.Count > 0 } }
         // Does it come from another program?
-        bool External { get { return this.Source == undefined } }
+        public bool External { get { return this.Source == undefined } }
     }
 
     // Converters of the data bindings of the markup (docs/ui/markup.md): Convert goes from the source to the property of the element, ConvertBack the other

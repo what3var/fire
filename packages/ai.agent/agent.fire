@@ -75,11 +75,11 @@ namespace AI {
         // The rounds of tool calls of one question at most.
         public int MaxSteps = 6
         // Let the model think first (Qwen 3.5, LFM 3): better for hard questions, slower; the thinking is not shown.
-        bool Thinking = false
+        public bool Thinking = false
         // The tokens it may think (per round): then its thinking is closed and it has to answer (a small model may think on and on otherwise).
-        int ThinkingBudget = 384
+        public int ThinkingBudget = 384
         // A tool's answer longer than this (characters) is cut (a long file must not fill the context: the question would go, or the prompt not fit).
-        int MaxResultLength = 3000
+        public int MaxResultLength = 3000
         List<AI.AgentTool> tools = new List<AI.AgentTool>()
         // the conversation: the turns as the model read them, and as messages
         List<any> turns = new List<any>()
@@ -104,7 +104,7 @@ namespace AI {
         bool preparing = false
         bool finalRound = false
         // What the model wrote last, as it wrote it (with the calls of tools and the thinking) - for finding out why it did what it did.
-        string LastOutput = ""
+        public string LastOutput = ""
         // Called with each call of a tool before it runs (a user interface shows "reading notes.txt ..."); undefined: none.
         public any OnToolCall = undefined
 
@@ -137,10 +137,10 @@ namespace AI {
             if (this.ownsModel && this.model != undefined) { this.model.Close() }
         }
 
-        AI.Model Model { get { return this.model } }
+        public AI.Model Model { get { return this.model } }
 
         // A tool with parameters of text: each "name: what it is" (all are required). The handler gets them as a JsonObject and returns its answer as text.
-        undefined Tool(string name, string description, string parameters[], string lambda<JsonObject> handler) {
+        public undefined Tool(string name, string description, string parameters[], string lambda<JsonObject> handler) {
             var t = new AI.AgentTool()
             t.Name = name
             t.Description = description
@@ -163,21 +163,21 @@ namespace AI {
             this.tools.Add(take t)
         }
 
-        undefined RemoveTool(string name) {
+        public undefined RemoveTool(string name) {
             for (var i = 0; i < this.tools.Count; i++) {
                 AI.AgentTool t = this.tools[i]
                 if (t.Name == name) { this.tools.RemoveAt(i); return }
             }
         }
 
-        int ToolCount { get { return this.tools.Count } }
+        public int ToolCount { get { return this.tools.Count } }
 
         // ---- the prompt ----
 
-        string Family { get { return this.model.Architecture } }
+        public string Family { get { return this.model.Architecture } }
 
         // The system message the model reads: the instructions and the tools in the format of the model.
-        string SystemPrompt { get { return this.SystemText() } }
+        public string SystemPrompt { get { return this.SystemText() } }
 
         string SystemText() {
             string text = this.Instructions
@@ -259,7 +259,7 @@ namespace AI {
         // ---- asking ----
 
         // The answer to `text`: the model may call tools first (MaxSteps rounds at most). Waits for it.
-        string Ask(string text) {
+        public string Ask(string text) {
             this.Start(text)
             string answer = ""
             while (this.Running) {
@@ -340,7 +340,7 @@ namespace AI {
         // How the last answer ended: Model (complete), MaxTokens (cut at Settings.MaxTokens), Context (the context was full), Cancelled.
         public AI.End LastEnd = AI.End.Model
         // The thinking of the last answer was closed at ThinkingBudget.
-        bool ThinkingCut { get { return this.thinkingCut } }
+        public bool ThinkingCut { get { return this.thinkingCut } }
 
         // Whether the prompt opens the thinking (Thinking, and a model that thinks first).
         bool OpensThinking() {
@@ -601,7 +601,7 @@ namespace AI {
         }
 
         // The calls of tools of the last question (name, arguments, result).
-        generic List Calls { get { return this.calls } }
+        public generic List Calls { get { return this.calls } }
 
         // Stops the answer (what came so far stays in the conversation).
         public undefined Cancel() {
@@ -650,7 +650,7 @@ namespace AI {
 
         // The index of the most likely of `options` as the answer to `question` (the model reads the options and the start of the answer and weighs
         // each option; it does not write). The conversation is not changed.
-        int Choose(string question, string options[]) {
+        public int Choose(string question, string options[]) {
             if (!this.running && this.session.Busy) { this.session.Cancel() }   // (a Prepare)
             this.preparing = false
             string q = question + "\n\nOptions:\n"
@@ -668,7 +668,7 @@ namespace AI {
         }
 
         // The answer to `question` alone, outside the conversation (nothing is remembered, no tools).
-        string Once(string question) {
+        public string Once(string question) {
             if (!this.running && this.session.Busy) { this.session.Cancel() }   // (a Prepare)
             this.preparing = false
             var s = copy this.Settings

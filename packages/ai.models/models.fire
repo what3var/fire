@@ -18,9 +18,9 @@ namespace AI {
         // A short name ("qwen3.5-0.8b"), the name to show, what it is good for.
         public string Id
         public string Name
-        string Description
+        public string Description
         // Where it comes from: the repository on Hugging Face and the file, its size and SHA-256.
-        string Repo
+        public string Repo
         public string File
         public defined int Size
         public string Sha256
@@ -67,7 +67,7 @@ namespace AI {
 
         // Where the files come from: Hugging Face, or a mirror with the same paths ("<mirror>/<repo>/resolve/main/<file>") - set here or in the variable
         // FIRE_MODELS_MIRROR (e.g. a server of the company).
-        static string Mirror = ""
+        public static string Mirror = ""
 
         public static string MirrorUrl() {
             string m = AI.Models.Mirror
@@ -81,7 +81,7 @@ namespace AI {
         }
 
         // The models fire knows, the default first (the list belongs to the package: do not change it).
-        static generic List Catalog() {
+        public static generic List Catalog() {
             if (AI.Models.all != undefined) { return AI.Models.all }
             AI.Models.all = new List<any>()
             generic List all = AI.Models.all
@@ -153,13 +153,13 @@ namespace AI {
         }
 
         // Whether a model can run here at all (enough memory).
-        static bool Fits(AI.ModelInfo m) {
+        public static bool Fits(AI.ModelInfo m) {
             int memory = AI.Machine.MemoryMB()
             return memory < 0 || memory >= m.MinMemoryMB
         }
 
         // The models that are there, in the order of the catalog.
-        static generic List Installed() {
+        public static generic List Installed() {
             var list = new List<any>()
             foreach (x in AI.Models.Catalog()) {
                 AI.ModelInfo m = x!AI.ModelInfo
@@ -188,7 +188,7 @@ namespace AI {
         }
 
         // Removes a model (and what a stopped download left).
-        static undefined Remove(AI.ModelInfo m) {
+        public static undefined Remove(AI.ModelInfo m) {
             if (IO.File.Exists(m.Path())) { IO.File.Delete(m.Path()) }
             if (IO.File.Exists(m.Path() + ".part")) { IO.File.Delete(m.Path() + ".part") }
         }
@@ -225,13 +225,13 @@ namespace AI {
             if (this.download == undefined) { return 0 }
             return this.download.Received
         }
-        int Total() { return this.Model.Size }
+        public int Total() { return this.Model.Size }
         // 0 to 100 (the download and the check each as a whole).
         public int Percent() {
             if (this.Model.Size <= 0) { return 0 }
             return this.Received() * 100 / this.Model.Size
         }
-        bool Done() { return this.State == AI.InstallState.Done || this.State == AI.InstallState.Failed }
+        public bool Done() { return this.State == AI.InstallState.Done || this.State == AI.InstallState.Failed }
         public bool Ok() { return this.State == AI.InstallState.Done }
 
         // Does a piece of the work (about a megabyte); true while there is more to do.
@@ -305,7 +305,7 @@ namespace AI {
         }
 
         // Does it all (waits); true when the model is there and right.
-        bool Run() {
+        public bool Run() {
             while (this.Step()) { }
             return this.Ok()
         }

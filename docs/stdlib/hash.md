@@ -25,10 +25,10 @@ print(Hash.Hmac.HexOf(Hash.Algorithm.Sha256, key, message))
 |---|---|
 | `Hash.Md5`, `Hash.Sha1`, `Hash.Sha256`, `Hash.Sha384`, `Hash.Sha512` | `static byte[] Of(data)`, `static string HexOf(data)`; `new Hash.Sha256()` is a hasher |
 | `Hash.Crc32`, `Hash.Adler32` | `static int Of(data)`, `static string HexOf(data)`; a hasher with `int Value` (the checksum so far, without starting anew) |
-| `Hash.Hasher(Hash.Algorithm)` | the base of all: `Update(bytes, offset = 0, count = -1)`, `UpdateText(string)`, `UpdateStream(IO.Stream)`, `UpdateAny(data)`, `byte[] Finish()`, `string FinishHex()`, `Reset()`, `Size`, `Algorithm`; `static Compute(algorithm, data)` |
+| `Hash.Hasher(Hash.Algorithm)` | the base of all: `Update(data, offset = 0, count = -1)`, `UpdateText(string)`, `UpdateStream(IO.Stream)`, `UpdateAny(data)`, `byte[] Finish()`, `string FinishHex()`, `Reset()`, `Size`, `Algorithm`; `static Compute(algorithm, data)` |
 | `Hash.Algorithm` | `Md5`, `Sha1`, `Sha256`, `Sha384`, `Sha512`, `Crc32`, `Adler32` |
 | `Hash.Hmac(algorithm, key)` | HMAC (RFC 2104) with MD5 .. SHA-512; `key` is bytes or a string; `Update`/`UpdateText`/`UpdateStream`, `Finish`/`FinishHex` (starts anew with the same key); `static Of(algorithm, key, data)`, `static HexOf(...)` |
-| `Hash.Hex.Encode(bytes)` / `Hash.Hex.Decode(text)` | lower-case hex digits; decoding takes either case and skips spaces, `:` and `-` between the bytes |
+| `Hash.Hex.Encode(data)` / `Hash.Hex.Decode(text)` | lower-case hex digits; decoding takes either case and skips spaces, `:` and `-` between the bytes |
 | `Hash.Bytes.Equal(a, b)` | the same bytes? in a time that does not depend on where they differ (for digests and MACs) |
 
 `data` is a byte buffer, a string (hashed as UTF-8; a lone surrogate as U+FFFD, like `IO.Utf8.GetBytes`) or an `IO.Stream` (read in pieces of 64 KB until

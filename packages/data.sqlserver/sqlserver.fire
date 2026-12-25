@@ -820,7 +820,7 @@ namespace Data {
             }
         }
         // How many SMP sessions the connection has (1 without MARS).
-        defined int Sessions { get { return this.channels.Count } }
+        public defined int Sessions { get { return this.channels.Count } }
 
         public defined int Byte() {
             while (this.at >= this.packet.length) { this.NextPacket() }
@@ -1558,7 +1558,7 @@ namespace Data {
         }
 
         // "TLSv1.2 ECDHE-RSA-AES256-GCM-SHA384" while TDS carries TLS (or the TLS of strict); "" in the clear.
-        string Security {
+        public string Security {
             get {
                 if (this.wrapped) { return this.engine.Info }
                 if (this.tls != undefined) { return this.tls.Info }

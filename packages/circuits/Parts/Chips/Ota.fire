@@ -47,7 +47,7 @@ namespace Circuits {
 
         public Port InPlus { get { return this.ports[0] } }
         public Port InMinus { get { return this.ports[1] } }
-        Port Bias { get { return this.ports[2] } }
+        public Port Bias { get { return this.ports[2] } }
         public Port Iabc { get { return this.ports[3] } }
         public Port Out { get { return this.ports[4] } }
     }

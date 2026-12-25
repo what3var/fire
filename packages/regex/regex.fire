@@ -139,7 +139,7 @@ class RegexMatch {
         return -1
     }
 
-    string ToString() { return this.Value }
+    public string ToString() { return this.Value }
 }
 
 /// <summary>A compiled regular expression: `new Regex("(\\d+)-(\\d+)")`, then IsMatch, Match, Matches, Replace, Split.</summary>
@@ -216,7 +216,7 @@ class Regex {
         this.Emit(Regex.OpMatch, 0, 0)
     }
 
-    string Pattern { get { return this.pattern } }
+    public string Pattern { get { return this.pattern } }
 
     /// <summary>The number of capturing groups, with group 0 (the whole match).</summary>
     public defined int GroupCount { get { return this.groups } }

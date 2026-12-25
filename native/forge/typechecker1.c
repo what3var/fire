@@ -2466,7 +2466,7 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Int: return (value->kind != STK_Int && !(target->raw && value->kind == STK_Word)) || CutsWide(t, value, target);
         case STK_Float: return value->kind != STK_Float && value->kind != STK_Int;
         case STK_Bool: return value->kind != STK_Bool;
-        case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
+        case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
         case STK_Dynamic: return target->typeParam != NULL && (!streq0(value->typeParam, target->typeParam) || value->computed);

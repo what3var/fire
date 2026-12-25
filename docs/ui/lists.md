@@ -87,14 +87,14 @@ window.Run()
 | `OnSelect` / `TakeChanged()` | the selection changed |
 | `OnActivate` / `TakeActivated()`, `Activate()` | Enter, or a double click on a row |
 | `Count`, `Rows()` | the number of rows, the rows shown |
-| `EnsureVisible(root, i)` | scrolls a row into view |
+| `EnsureVisible(root, node)` | scrolls a row into view |
 
 Keys: Up/Down, Home/End, Page Up/Down; at the first or last row Up/Down leave the list (the focus moves on). The mouse wheel scrolls, a finger
 swipes.
 
 ## ListBox
 
-The plain list. `new UI.ListBox(left, top, width, height)` (160 x 120 by default).
+The plain list. `new UI.ListBox(x, y, width, height)` (160 x 120 by default).
 
 ## ListView
 
@@ -121,7 +121,7 @@ Nodes with children that open and close:
 | `Indent` | pixels per level (16) |
 | `Clear()` | removes all nodes; the nodes of the tree and the children of its nodes are destroyed when the tree (or the node) owns them (`Add`/`AddNode` gave them), a node that belongs to somebody else is taken out and stays; `node.Clear()` does the same for the children of one node |
 | `OnContextMenu(node, holder)` (code) | a right click on a row selects its node (see below for several selected), then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
-| `NodeAt(root, x, y)` | the node of the row at a point - for the context menu and drag & drop |
+| `NodeAt(root, px, py)` | the node of the row at a point - for the context menu and drag & drop |
 
 Keys: Up/Down move, Right opens a node or goes to its first child, Left closes it or goes to its parent, Enter activates. A click on the box opens or
 closes, a click on the row selects.
@@ -145,7 +145,7 @@ closes, a click on the row selects.
 | `SelectedNodes` | the selected nodes in the order of the tree (a copy; `Single`: the selected node, or none), `SelectedCount` |
 | `selected` | the *current* node: the one of the last click or key - what Enter activates and what a context menu is about; always one of `SelectedNodes` |
 | `IsSelected(node)` | whether the node is selected |
-| `SetSelection(nodes, current)`, `ToggleNode(node)`, `SelectRange(from, to, add)`, `SelectAll()`, `ClearSelection()`, `SelectNode(node)` | change the selection from code (`SelectNode`: only that node) |
+| `SetSelection(list, current)`, `ToggleNode(node)`, `SelectRange(from, to, add)`, `SelectAll()`, `ClearSelection()`, `SelectNode(node)` | change the selection from code (`SelectNode`: only that node) |
 | `OnSelectionChanged` | another set of nodes or another current node; `OnSelect` still means another *current* node only |
 
 Nodes that a closed parent hides leave the selection (the current node stays). Without `Multiple` nothing of this applies and everything works as before
@@ -188,12 +188,12 @@ A view of a list: filtered, sorted and with a current item - without changing th
 
 | Member | Meaning |
 | --- | --- |
-| `new UI.CollectionView(list)`, `Source` | the list it shows (replaceable) |
+| `new UI.CollectionView(source)`, `Source` | the list it shows (replaceable) |
 | `Filter` | `func (item) => bool` - true keeps the item |
 | `SortBy("member", descending)`, `Descending` | sort by a property (stable) |
 | `Comparer` | `func (a, b) => int` instead of a property |
 | `Count`, `view[i]`, `items` | the items of the view |
-| `current`, `CurrentItem()`, `MoveCurrentTo(i)`, `MoveCurrentToFirst/Last/Next/Previous()` | the current item; a list showing the view selects it |
+| `current`, `CurrentItem()`, `MoveCurrentTo(index)`, `MoveCurrentToFirst/Last/Next/Previous()` | the current item; a list showing the view selects it |
 | `Refresh()`, `Invalidate()` | recompute now / at the next paint |
 
 The view updates itself when the number of items in its source changes; after other changes call `Refresh()`. In markup the view is a field of

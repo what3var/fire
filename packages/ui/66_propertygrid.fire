@@ -594,7 +594,7 @@ namespace UI {
         // ---- the items ----
 
         // Adds an item; it belongs to the grid.
-        UI.PropertyItem Add(UI.PropertyItem item) {
+        public UI.PropertyItem Add(UI.PropertyItem item) {
             item.TakeTo(this)
             this.Items.Add(item)
             this.stale = true

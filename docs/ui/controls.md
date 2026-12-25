@@ -63,7 +63,7 @@ A line of text. `Text`, `Color` (the brush of the text; else `Foreground`, else 
 ```
 
 `WordWrap` (false): true breaks the text at its spaces and at `\n` into the lines that fit the width the label gets (in a stack, a dock or a
-grid cell: the width of its place), and the label grows in height with them; a word longer than the width keeps a line of its own. `Lines(root, width)`
+grid cell: the width of its place), and the label grows in height with them; a word longer than the width keeps a line of its own. `Lines(root, room)`
 gives the lines for a width. Without `WordWrap` a label is one line, and what does not fit is cut off by its container.
 
 ## Button
@@ -113,12 +113,12 @@ A number between two ends, chosen with a thumb on a track - a volume, a speed:
 | `SetValue(v)` | sets it as the user does: snapped to `Step`, kept between the ends, `OnChange` when it changed |
 | `Step` | what a key moves and the grid the values snap to (1; 0: no grid, a key moves a hundredth) |
 | `LargeStep` | what Page Up/Down move (0: a tenth of the range) |
-| `ShowValue`, `Decimals` | the number on the right of the track; with `Decimals` digits after the point (-1: as many as `Step` has, at most 3) - `ValueText(v)` gives the text |
+| `ShowValue`, `Decimals` | the number on the right of the track; with `Decimals` digits after the point (-1: as many as `Step` has, at most 3) - `ValueText(value)` gives the text |
 | `OnChange` / `TakeChanged()` | the user changed the value |
 
 Left/Right move one `Step`, Page Up/Down one `LargeStep`, Home/End go to the ends; the mouse (or a finger) drags the thumb or clicks it to a place of
 the track. Up and Down stay free for the focus, so a slider is one row of a menu - the D-pad and the stick of a gamepad arrive as the arrow keys.
-`new UI.Slider(minimum, maximum, value, left, top, width, height)`.
+`new UI.Slider(minimum, maximum, value, x, y, width, height)`.
 
 ## Stepper
 
@@ -141,7 +141,7 @@ One of a few choices, shown in place between two arrows - no list opens: the cho
 | `OnChange` / `TakeChanged()` | the user chose |
 
 Left/Right (the D-pad) and a click on an arrow go back and on, Enter, Space (gamepad button A) and a click on the text go on. Up and Down move the
-focus. `new UI.Stepper(left, top, width, height)`.
+focus. `new UI.Stepper(x, y, width, height)`.
 
 ![Slider and Stepper in a game menu: a root without a window over a scene](../images/ui-slider-stepper.png)
 
@@ -157,7 +157,7 @@ One line of text.
 | `Hint` | a grey hint while the box is empty ("Search...") - not part of the text |
 | `OnChange` / `TakeChanged()` | the text changed by the user |
 | `OnEnter` / `TakeEntered()` | Enter was pressed |
-| `SelectionStart`, `SelectionLength`, `SelectedText`, `Select(start, length)`, `SelectAll()`, `ReplaceSelection(text)` | the selection |
+| `SelectionStart`, `SelectionLength`, `SelectedText`, `Select(start, length)`, `SelectAll()`, `ReplaceSelection(value)` | the selection |
 | `Copy()`, `Cut()`, `Paste()` | the clipboard |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `ClearUndo()`, `UndoLimit` (100; 0: no history) | undo |
 | `caret`, `anchor` | the caret position and the other end of the selection (-1: none) |
@@ -192,10 +192,10 @@ Everything of the `TextBox` (selection, clipboard, undo, drag & drop, `MaxLength
 | `AcceptsReturn` (true), `AcceptsTab` (false) | Enter inserts a line break; Tab inserts a tab (else Tab moves the focus) |
 | `TabSize` | 4: a tab reaches to the next column that is a multiple of it |
 | `FadeBottom` | 0; pixels at the bottom edge in which the text fades into the background while more text follows below (not scrolled to the end) |
-| `LineCount`, `GetLine(i)`, `CaretLine`, `CaretColumn` | the lines (`Text` separates them with `"\n"`; `"\r\n"` and `"\r"` become `"\n"`) |
+| `LineCount`, `GetLine(index)`, `CaretLine`, `CaretColumn` | the lines (`Text` separates them with `"\n"`; `"\r\n"` and `"\r"` become `"\n"`) |
 | `SetText(text)` | sets the text, the caret to the start |
 | `ContentHeight(root, width)` | the height the text needs in an area that wide (wrapped rows, padding and border) - for an area that grows with its text |
-| `AppendText(text)` | appends and scrolls to the end - for a log |
+| `AppendText(value)` | appends and scrolls to the end - for a log |
 | `vbar`, `hbar` | the scroll bars (`UI.Scroller`) |
 | `OnKey(key, modifiers)` | called for every key before the area acts on it; returns `true` to take the key (the area then ignores it), anything else lets the area go on (typed text does not come here) |
 
@@ -287,9 +287,9 @@ A thin line between the items of a [tool bar](menus.md#toolbar) or a stack.
 
 Every control has a constructor with its most used properties - `new UI.Button("OK", left, top, width, height)`, `new UI.Label("text", left, top)`,
 `new UI.CheckBox("text", left, top, isChecked)`, `new UI.TextBox("text", left, top, width, height)`, `new UI.TextArea("text", left, top, width, height)`,
-`new UI.ComboBox(left, top, width, height)`, `new UI.RadioButtons(left, top)`, `new UI.Slider(minimum, maximum, value, left, top, width, height)`,
-`new UI.Stepper(left, top, width, height)`, `new UI.AutoSuggestBox("text", left, top, width, height)`,
-`new UI.Image(framebuffer, left, top, width, height)` - and the same fields as in markup:
+`new UI.ComboBox(x, y, width, height)`, `new UI.RadioButtons(x, y)`, `new UI.Slider(minimum, maximum, value, x, y, width, height)`,
+`new UI.Stepper(x, y, width, height)`, `new UI.AutoSuggestBox("text", left, top, width, height)`,
+`new UI.Image(source, x, y, width, height)` - and the same fields as in markup:
 
 ```fire
 #import "ui"

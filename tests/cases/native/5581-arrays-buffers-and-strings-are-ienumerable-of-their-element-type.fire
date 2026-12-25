@@ -1,4 +1,4 @@
-// TYPING 4.8 at run time (R2, R3, X3, X4 of the inventory): an array is an IEnumerable<T> of its element type, a buffer of byte, a string of char - checked
+// TYPING 4.8 at run time: an array is an IEnumerable<T> of its element type, a buffer of byte, a string of char - checked
 // where a value whose type is not known goes into an IEnumerable<T> (a parameter, a cast, 'is of', a type parameter T), the same in VM and native;
 // at run time a number is read as its plain kind there (`T` is `out`), so a buffer also passes for an IEnumerable<int>
 class Animal { }

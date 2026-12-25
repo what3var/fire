@@ -25,6 +25,11 @@ namespace Demo.Sub {
         public undefined Add(UI.Element item, bool front = false) { this.x = 1 }
         public override string StyleKey() { return "Widget" }
         public Widget[] Items
+        // units: behind the type (also a calculated one) or behind the name, of a member and of a parameter
+        public static defined float:V Volts(float:A amps, defined float room : m/s = 2, int[64] ticks = 1) { return 1V }
+        public float:m/s^2 Pull { get { return 1m / 1s / 1s } }
+        public defined float Width : mm { get { return 1mm } }
+        public float:any Raw
     }
     interface IThing { undefined Poke() }
     class Gen<T> : Base<T>, IThing where T : Widget { }

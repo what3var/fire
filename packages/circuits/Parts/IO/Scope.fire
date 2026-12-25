@@ -132,6 +132,6 @@ namespace Circuits {
         /// <summary>The last sample of a channel.</summary>
         public defined float Last(string name) { return __CirRecLast(this.recorder, this.ChannelOf(name)) }
 
-        undefined Clear() { __CirRecClear(this.recorder) }
+        public undefined Clear() { __CirRecClear(this.recorder) }
     }
 }

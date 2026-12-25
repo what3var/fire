@@ -1,6 +1,6 @@
 // try/catch, a class of exceptions, resume, an error of the runtime as an exception
 class MyError : Exception {
-    int code
+    public int code
     construct(string m, int c) { this.Message = m; this.code = c }
 }
 var g = func (int x) => {
@@ -30,7 +30,7 @@ try {
     print("runtime: " + e.Message)
 }
 class D {
-    static int Depth(int n) { if (n == 0) { throw new MyError("deep", 0) } return D.Depth(n - 1) + 1 }
+    public static int Depth(int n) { if (n == 0) { throw new MyError("deep", 0) } return D.Depth(n - 1) + 1 }
 }
 try { print(D.Depth(5)) } catch (Exception e) { print("deep caught " + e.Message) }
 print("end")

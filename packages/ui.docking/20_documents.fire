@@ -99,7 +99,7 @@ namespace UI.Docking {
         [NoMarkup]
         public UI.Docking.DocumentGroup CurrentGroup
         public bool Horizontal = true
-        defined int SplitterSize = 5
+        public defined int SplitterSize = 5
         public string EmptyText = ""
         public bool Shortcuts = true
         public bool AllowPin = true
@@ -108,7 +108,7 @@ namespace UI.Docking {
         public bool lambda<UI.TabItem> OnClosing
         [Names "tab"]
         public undefined lambda<UI.TabItem> OnClosed
-        undefined lambda<int, int> OnReorder
+        public undefined lambda<int, int> OnReorder
         [Names "tab"]
         public undefined lambda<UI.TabItem> OnPin
         // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
@@ -205,7 +205,7 @@ namespace UI.Docking {
         }
 
         // Moves the document into the group `target` (at the end; it becomes the active one there).
-        undefined MoveToGroup(UI.TabItem document, UI.Docking.DocumentGroup target) {
+        public undefined MoveToGroup(UI.TabItem document, UI.Docking.DocumentGroup target) {
             var from = this.GroupOf(document)
             if (from == undefined || target == undefined || from == target) { return }
             var root = this.Host
@@ -266,7 +266,7 @@ namespace UI.Docking {
         }
 
         // All documents, group by group.
-        List<UI.TabItem> Documents() {
+        public List<UI.TabItem> Documents() {
             var list = new List<UI.TabItem>()
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 UI.Docking.DocumentGroup g = this.groups[i]
@@ -437,7 +437,7 @@ namespace UI.Docking {
         }
 
         // Ctrl+Tab, Ctrl+Shift+Tab (in the order of use), Ctrl+PageDown/PageUp (in the active group), Ctrl+W, Ctrl+F4 - true if the key did something.
-        bool HandleKey(UI.Keys key, UI.KeyMods mod) {
+        public bool HandleKey(UI.Keys key, UI.KeyMods mod) {
             if (!UI.Keyboard.Shortcut(mod) || this.Count == 0) { return false }
             if (key == UI.Keys.Tab) {
                 this.SelectRecent(UI.Keyboard.Shift(mod))

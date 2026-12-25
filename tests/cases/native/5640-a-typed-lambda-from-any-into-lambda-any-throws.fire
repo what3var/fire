@@ -1,4 +1,4 @@
-// DECISIONS Nachtrag 21.12.2026 (4), TYPING phase 4 R4: at run time a lambda going into 'lambda<any>' (from 'any', where the compiler cannot see it)
+// DECISIONS Nachtrag 21.12.2026 (4), TYPING phase 4: at run time a lambda going into 'lambda<any>' (from 'any', where the compiler cannot see it)
 // must take every value: a typed parameter is the ArgumentException; one without a type or 'any' passes. VM and native alike.
 class Animal { }
 class Tools {

@@ -203,7 +203,7 @@ namespace UI {
         }
 
         // Has the button been clicked since the last query? (resets the flag)
-        bool TakeClicked() {
+        public bool TakeClicked() {
             var was = this.clicked
             this.clicked = false
             return was
@@ -584,7 +584,8 @@ namespace UI {
 
         // ---- Undo/Redo: typing makes one step per word (or until a pause of a second), deleting single characters likewise; pasting, cutting, deleting a
         // selection and drops are steps of their own. Setting Text (or SetText) from the program clears the history. ReadOnly: nothing is undone. ----
-        bool CanUndo {
+        [NoMarkup]
+        public bool CanUndo {
             get {
                 this.history.Check(this.Text)
                 return !this.ReadOnly && this.history.CanUndo
@@ -597,7 +598,7 @@ namespace UI {
                 return !this.ReadOnly && this.history.CanRedo
             }
         }
-        undefined ClearUndo() {
+        public undefined ClearUndo() {
             this.history.Clear()
             this.history.Applied(this.Text)
         }
@@ -666,7 +667,8 @@ namespace UI {
                 return UI.M.Min(this.anchor, this.caret)
             }
         }
-        defined int SelectionLength {
+        [NoMarkup]
+        public defined int SelectionLength {
             get {
                 if (!this.HasSelection()) { return 0 }
                 return UI.M.Abs(this.caret - this.anchor)
@@ -686,7 +688,7 @@ namespace UI {
         public undefined SelectAll() { this.Select(0, this.Text.Length) }
 
         // Replaces the selection (or inserts at the caret) with `value`; MaxLength cuts what does not fit. The caret goes behind it.
-        undefined ReplaceSelection(string value) {
+        public undefined ReplaceSelection(string value) {
             this.Clamp()
             var start = this.SelectionStart
             var count = this.SelectionLength

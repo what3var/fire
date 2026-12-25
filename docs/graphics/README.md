@@ -47,18 +47,18 @@ r 0x33, g 0x66, b 0x99; the theme's `0xRRGGBB` values such as `SetColors(dark, a
 transparent is the smallest number that is no palette index with alpha 0, `0x00000100` - which is why `UI.Color.Transparent()` is `256`.
 
 The default palette is in the style of xterm-256: 0-15 the 16 classic CGA colours, 16-231 a 6x6x6 colour cube, 232-255 a grey ramp. It can be
-changed: `fb.SetPaletteColor(i, color)`, `SetPaletteRgb(i, r, g, b)`, `GetPaletteColor(i)`, `ReadPalette(withAlpha)` / `WritePalette(bytes)`.
+changed: `fb.SetPaletteColor(index, color)`, `SetPaletteRgb(index, r, g, b)`, `GetPaletteColor(index)`, `ReadPalette(withAlpha)` / `WritePalette(data)`.
 
 ## Framebuffer
 
 | Member | Meaning |
 | --- | --- |
 | `new Framebuffer(width, height, mode = ColorMode.Rgba)` | a new picture; `ColorMode.Palette`: one byte per pixel, an index into the palette (changing a palette entry recolours every pixel with that index - palette animation) |
-| `Framebuffer.FromFile(path)`, `FromImage(bytes)`, `FromResource(resource)` | a picture from a PNG, BMP or GIF (the format is recognised by its first bytes; GIF: the first frame). An indexed picture becomes a palette framebuffer with the file's palette, everything else RGBA; a `mode` forces one: `FromFile(path, ColorMode.Palette)` |
+| `Framebuffer.FromFile(path)`, `FromImage(data)`, `FromResource(resource)` | a picture from a PNG, BMP or GIF (the format is recognised by its first bytes; GIF: the first frame). An indexed picture becomes a palette framebuffer with the file's palette, everything else RGBA; a `mode` forces one: `FromFile(path, ColorMode.Palette)` |
 | `Framebuffer.FromPixels(width, height, bytes, mode = ColorMode.Rgba, palette)` | from raw pixels (RGBA: 4 bytes per pixel, palette: 1) |
 | `Width()`, `Height()`, `Mode()`, `Resize(w, h)` | size and mode |
 | `ToPng()` | the picture as the bytes of a PNG file - `IO.File.WriteAllBytes("x.png", fb.ToPng())` ([files](../stdlib/filesystem.md)) |
-| `ReadBytes()`, `WriteBytes(bytes)`, `ReadByte(i)`, `WriteByte(i, v)`, `ByteCount()` | raw access, row by row from the top |
+| `ReadBytes()`, `WriteBytes(data)`, `ReadByte(offset)`, `WriteByte(i, v)`, `ByteCount()` | raw access, row by row from the top |
 | `Tinted(color)` | a NEW framebuffer, every channel multiplied by `color` (alpha too): a white icon becomes `color` and keeps its transparency, black stays black; a palette picture keeps its indices and gets a tinted palette. It goes over every pixel - make it when the colour changes and keep it (e.g. an icon in the [accent's text colour](../ui/windows.md)) |
 | `ToMask(threshold, darkIsRemoved, alphaThreshold)` | a black/white mask (for the [slicer](#slicer-pictures-to-tool-paths)) |
 | `TransparentIndex` | the transparent palette index of a loaded picture (-1: none) |
@@ -79,9 +79,9 @@ Errors are a `GraphicsException`; a picture that cannot be read is an `ImageExce
 | --- | --- |
 | clear | `Clear()`, `ClearTo(color)` |
 | pixels | `SetPixel(x, y, color)`, `GetPixel(x, y)`, `GetPixelIndex(x, y)` |
-| areas (brush) | `FillRect`, `Fill(brush)` (everything), `FillCircle(cx, cy, r, b)`, `FillEllipse(cx, cy, rx, ry, b)`, `FillTriangle`, `FillPolygon(points, b)`, `FloodFill(x, y, b)`, `FloodFillBorder(x, y, b, borderColor)`, `FillRoundRect(x, y, w, h, radius, b)` |
-| lines (pen) | `DrawPoint`, `DrawLine(x0, y0, x1, y1, p)`, `DrawPath(points, p, closed)`, `DrawRect`, `DrawCircle`, `DrawEllipse`, `DrawTriangle`, `DrawPolygon(points, p, closed)`, `DrawRoundRect(x, y, w, h, radius, p)` |
-| text | `DrawText(x, y, text, brush, background, font, size)`, `TextWidth(text, font, size)`, `TextHeight(font, size)`, `TextAscent(font, size)` - see [fonts](fonts.md) |
+| areas (brush) | `FillRect`, `Fill(brush)` (everything), `FillCircle(cx, cy, r, brush)`, `FillEllipse(cx, cy, rx, ry, brush)`, `FillTriangle`, `FillPolygon(points, brush)`, `FloodFill(x, y, brush)`, `FloodFillBorder(x, y, brush, border)`, `FillRoundRect(x, y, w, h, radius, brush)` |
+| lines (pen) | `DrawPoint`, `DrawLine(x0, y0, x1, y1, pen)`, `DrawPath(points, pen, closed)`, `DrawRect`, `DrawCircle`, `DrawEllipse`, `DrawTriangle`, `DrawPolygon(points, pen, closed)`, `DrawRoundRect(x, y, w, h, radius, pen)` |
+| text | `DrawText(x, y, text, foreground, background, font, size)`, `TextWidth(text, font, size)`, `TextHeight(font, size)`, `TextAscent(font, size)` - see [fonts](fonts.md) |
 | pictures | `Blit(source, x, y, mode, key)`, `BlitRegion(source, sx, sy, sw, sh, dx, dy, mode, key)`, `BlitScaled(source, sx, sy, sw, sh, dx, dy, dw, dh, mode, key)` with a `BlitMode` (`BlitMode.Copy` the default; or its number) (a negative width or height mirrors) |
 | effects | `DrawShadow`, `Blur`, `DrawMaterial` (below) |
 | clipping | `SetClip(x, y, w, h)`, `ResetClip()` - every drawing call stays inside |
@@ -176,21 +176,21 @@ while (win.Tick()) {                       // shows the frame, fetches the event
 | `Show(modal)`, `Run()` | on the window manager (below) |
 | `Close()`, `IsClosed`, `AutoClose` | closing; with `AutoClose = false` a click on the close button only reports `CloseRequest` and the program decides |
 | `AutoResize` | `AutoResizeMode`: `None` (default) the picture is stretched; `Trivial` the framebuffer follows the window's size (when the user resizes it); `Fluent` the same, and the program keeps drawing while the edge is dragged, where the desktop allows (Windows, see the layer spec) |
-| `SetSize(w, h)`, `Scale` | the window's size; the display scale |
+| `SetSize(width, height)`, `Scale` | the window's size; the display scale |
 | `Resizable`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | what the user may do with the size: `Resizable` (default true) false takes away the sizing border and the maximize button; the smallest and the largest size of the content in pixels as `SetSize` takes it (0, the default: no limit; the smallest wins where they contradict). `SetSize` stays inside them, a window that is outside new limits is brought inside (a resize event follows); settable before the window is shown and while it is open, reading gives the last value. Not supported in the browser (the values are kept, `SetSize` is clamped) |
 | `Cursor` | the mouse pointer (0 arrow, 1 text, 2 wait, 3 cross, 4 progress, 5-9 sizes and move, 10 not allowed, 11 hand) |
 | `Backdrop` | what the desktop shows behind the window: `Backdrop.None`, `Transparent`, `Blur`, `Acrylic`, `Mica` (what was given) |
 | `Frameless`, `TopMost` | without the frame and title bar of the desktop; above the other windows (Wayland: no frame, but the compositor decides what is on top) |
 | `ShowInTaskbar` | true; false: no button in the task bar and not in Alt+Tab (Windows: a tool window; X11: skip taskbar and pager; macOS: the program becomes an accessory without a Dock icon; Wayland: the compositor decides) |
 | `Activate()`, `IsActive`, `ActivateOnShow` | `Activate()` brings the window forward and gives it the keyboard (Windows `SetForegroundWindow`, X11 `_NET_ACTIVE_WINDOW`; Wayland and macOS: the desktop decides); `IsActive` is live (those two: what was asked for); `ActivateOnShow` (true) activates a window when it opens; a closing modal window hands the activation to its `Owner` - [Focus and activation](../ui/windows.md#focus-and-activation) |
-| `SetIcon(framebuffer)` | the picture of the window in the task bar, the title bar and Alt+Tab - a copy of the pixels with their alpha (32 x 32 or 64 x 64; `undefined`: the program's own again). macOS shows the bundle's, Wayland the one of the .desktop file |
+| `SetIcon(icon)` | the picture of the window in the task bar, the title bar and Alt+Tab - a copy of the pixels with their alpha (32 x 32 or 64 x 64; `undefined`: the program's own again). macOS shows the bundle's, Wayland the one of the .desktop file |
 | `Position()` | where the window is: its top left corner `[x, y]` on the screen, also after the user moved it (`-1` while not known; from the first call on a managed window says it with every cycle). Wayland does not say |
 | `SetPosition(x, y)`, `WorkArea()` | the top left corner on the screen; the desktop without its panels and task bars, `[x, y, width, height]` (`-1` while not known: a window on a manager's thread answers after a cycle). Screen pixels (macOS: points). Wayland places windows itself and says nothing |
 | `BeginMove()` | in a MouseDown: the desktop moves the window with the mouse until the button is let go - the title bar of a frameless window |
-| `PresentArea(x, y, w, h)` | show only this area at the next tick (the UI uses it) |
+| `PresentArea(x, y, width, height)` | show only this area at the next tick (the UI uses it) |
 | `PresentsShown`, `PresentsUnchanged`, `LastPresented()` | what the cycles of a managed window handed over to the display: the number of cycles that handed over a frame (the area named by `PresentArea`, else the whole frame), the number whose area was empty (nothing new), and the last area as `[x, y, w, h]` (`[0, 0, -1, -1]`: no area named, the whole frame; zeros before the first). A program that traces its window uses them to tell "nothing was painted" from "nothing was shown" |
 | `TouchMouse` | touches also arrive as mouse events (default on) |
-| `SetTextInputArea(x, y, w, h)` | where the input method (IME) shows its candidates |
+| `SetTextInputArea(x, y, width, height)` | where the input method (IME) shows its candidates |
 | `StartDrag(text, files)`, `CanStartDrag()` | drag text or files into another program |
 
 ### Events
@@ -246,7 +246,7 @@ On macOS windows may only live on the main thread: there the manager's thread on
 | Member | Meaning |
 | --- | --- |
 | `GetText()`, `SetText(text)`, `HasText` | text |
-| `GetImage()`, `SetImage(framebuffer)`, `HasImage` | a picture |
+| `GetImage()`, `SetImage(fb)`, `HasImage` | a picture |
 | `GetFiles()`, `SetFiles(paths)`, `HasFiles` | files (for a file manager) |
 
 It holds one thing at a time. Without a desktop (a board, a test) the program has a clipboard of its own.
@@ -277,7 +277,7 @@ print(first.Kind == PathKind.Outline || first.Kind == PathKind.Fill)   // True
 ```
 
 `Slicer(lineWidth, pixelSize, strategy = FillStrategy.Contour)` with `overlap` (0.5), `Strategy` (a `FillStrategy`; the constructor also takes it as its number 0, 1, 2 and converts it), `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
-`ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `new ToolPath(PathKind.Outline, closed, points)` makes one), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
+`ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `new ToolPath(PathKind.Outline, closed, points)` makes one), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(index)`, `Y(index)`.
 
 ## See also
 

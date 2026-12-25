@@ -74,10 +74,10 @@ namespace Usb {
 
     // The request types of control transfers (bmRequestType): direction, kind and recipient.
     class Request {
-        static defined int StandardIn { get { return 0x80 } }
-        static defined int StandardOut { get { return 0x00 } }
-        static defined int ClassIn { get { return 0xA1 } }
-        static defined int ClassOut { get { return 0x21 } }
+        public static defined int StandardIn { get { return 0x80 } }
+        public static defined int StandardOut { get { return 0x00 } }
+        public static defined int ClassIn { get { return 0xA1 } }
+        public static defined int ClassOut { get { return 0x21 } }
         public static defined int VendorIn { get { return 0xC0 } }
         public static defined int VendorOut { get { return 0x40 } }
     }
@@ -123,7 +123,7 @@ namespace Usb {
         }
 
 
-        string ToString() {
+        public string ToString() {
             return Usb.Format.Hex(this.VendorId) + ":" + Usb.Format.Hex(this.ProductId) + " " + this.Manufacturer + " " + this.Product + " (" + this.Id + ")"
         }
     }
@@ -155,9 +155,9 @@ namespace Usb {
         // A value of Usb.TransferType (as a number: 2 bulk, 3 interrupt).
         public defined int Type { get { return this.type } }
         public defined int MaxPacketSize { get { return this.maxPacketSize } }
-        defined int InterfaceClass { get { return this.interfaceClass } }
+        public defined int InterfaceClass { get { return this.interfaceClass } }
 
-        string ToString() {
+        public string ToString() {
             var kinds = ["control", "isochronous", "bulk", "interrupt"]
             var dir = "out"
             if (this.IsIn) { dir = "in" }
@@ -168,7 +168,7 @@ namespace Usb {
     // The USB devices of this machine.
     class Bus {
         // true if libusb (Linux, macOS) or WinUSB (Windows) is there (the device "sim" is always there).
-        static bool Available() { return __UsbSupported() == 1 }
+        public static bool Available() { return __UsbSupported() == 1 }
 
         // The devices: "sim" first, then those of the machine.
         public static List<Usb.DeviceInfo> Devices() {
@@ -223,7 +223,7 @@ namespace Usb {
 
         destruct() { try { this.Close() } catch (UsbException e) { } }
 
-        string Id { get { return this.id } }
+        public string Id { get { return this.id } }
         public bool IsClosed { get { return this.closed } }
 
         undefined CheckOpen() {
@@ -247,20 +247,20 @@ namespace Usb {
             if (this.claimed.IndexOf(number) < 0) { this.claimed.Add(number) }
         }
 
-        undefined ReleaseInterface(defined int number = 0) {
+        public undefined ReleaseInterface(defined int number = 0) {
             this.CheckOpen()
             if (!__UsbInterface(this.handle, 1, number, 0)) { Usb.Errors.Throw() }
             this.claimed.Remove(number)
         }
 
-        undefined SetAlternateSetting(defined int interfaceNumber, defined int alternate) {
+        public undefined SetAlternateSetting(defined int interfaceNumber, defined int alternate) {
             this.CheckOpen()
             if (!__UsbInterface(this.handle, 2, interfaceNumber, alternate)) { Usb.Errors.Throw() }
         }
 
         // A control transfer on endpoint 0 with its data stage in data[offset .. offset + length) - read into it or written from it, as bit 7 of requestType says (see Usb.Request).
         // Returns the bytes moved.
-        defined int Control(defined int requestType, defined int request, defined int value, defined int index, byte data[], defined int offset = 0, defined int length = -1, any timeout = 1000) {
+        public defined int Control(defined int requestType, defined int request, defined int value, defined int index, byte data[], defined int offset = 0, defined int length = -1, any timeout = 1000) {
             this.CheckOpen()
             if (length < 0) { length = data.length - offset }
             return Usb.Errors.Check(__UsbControl(this.handle, requestType, request, value, index, data, offset, length, Usb.Clock.Millis(timeout)))
@@ -332,13 +332,13 @@ namespace Usb {
             return shorter
         }
 
-        defined int InterruptWrite(defined int endpoint, byte buffer[], defined int offset = 0, defined int count = -1, any timeout = undefined) {
+        public defined int InterruptWrite(defined int endpoint, byte buffer[], defined int offset = 0, defined int count = -1, any timeout = undefined) {
             if (count < 0) { count = buffer.length - offset }
             return this.Move(3, endpoint & 0x7F, buffer, offset, count, timeout)
         }
 
         // A stalled endpoint goes on.
-        undefined ClearHalt(defined int endpoint) {
+        public undefined ClearHalt(defined int endpoint) {
             this.CheckOpen()
             if (!__UsbClearHalt(this.handle, endpoint)) { Usb.Errors.Throw() }
         }
@@ -364,7 +364,7 @@ namespace Usb {
         }
 
         // Two given bulk endpoints as a stream (-1: none in that direction); the interface must be claimed.
-        Usb.UsbStream EndpointStream(defined int outEndpoint, defined int inEndpoint, defined int maxPacketSize = 512) {
+        public Usb.UsbStream EndpointStream(defined int outEndpoint, defined int inEndpoint, defined int maxPacketSize = 512) {
             return new Usb.UsbStream(this, outEndpoint, inEndpoint, maxPacketSize)
         }
 
@@ -413,16 +413,16 @@ namespace Usb {
             set { this.readLimit = value }
         }
 
-        any WriteTimeout {
+        public any WriteTimeout {
             get { return this.writeLimit }
             set { this.writeLimit = value }
         }
 
-        defined int OutEndpoint { get { return this.outEndpoint } }
-        defined int InEndpoint { get { return this.inEndpoint } }
+        public defined int OutEndpoint { get { return this.outEndpoint } }
+        public defined int InEndpoint { get { return this.inEndpoint } }
 
         // How many bytes have come and wait to be read.
-        int Available { get { return this.pendingCount } }
+        public int Available { get { return this.pendingCount } }
 
         public override defined int Read(byte buffer[], defined int offset, int count) {
             if (this.closed) { throw new IO.StreamClosedException("The USB stream is closed.") }

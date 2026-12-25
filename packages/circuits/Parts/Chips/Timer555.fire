@@ -67,7 +67,7 @@ namespace Circuits {
         public Port Threshold { get { return this.ports[1] } }
         public Port Discharge { get { return this.ports[2] } }
         public Port Output { get { return this.ports[3] } }
-        Port Control { get { return this.ports[4] } }
+        public Port Control { get { return this.ports[4] } }
         public Port Reset { get { return this.ports[5] } }
         /// <summary>The supply pin (only with `vccPin`).</summary>
         public Port Vcc { get { return this.ports[6] } }

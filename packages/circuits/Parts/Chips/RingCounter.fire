@@ -16,7 +16,7 @@ namespace Circuits {
         }
         public Port Clock { get { return this.ports[0] } }
         public Port Reset { get { return this.ports[1] } }
-        Port Q(defined int i) { return this.ports[i + 2] }
+        public Port Q(defined int i) { return this.ports[i + 2] }
         /// <summary>The output that is high.</summary>
         public defined int Position {
             get {

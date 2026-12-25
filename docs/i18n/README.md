@@ -94,20 +94,20 @@ menu, the property grid), `ui.docking`, `ui.code`, `dialogs`, and `app` for the 
 |---|---|
 | `I18n.Text(domain, key)`, `I18n.Text(key)` | the text in the current culture; the lookup goes culture (`de-AT`) → language (`de`) → English → the key itself (and the key is noted in `I18n.Missing()`) |
 | `I18n.Format(domain, key, "name", value, ...)` | the text with values in its placeholders - one to three pairs of name and value, or a `Dictionary<string, any>` (`I18n.Format(domain, key, args)`); numbers are written for the culture (`{count}` of 1234 is "1.234" in German) |
-| `I18n.Plural(domain, key, n)`, `I18n.Plural(domain, key, n, "name", value)` | the plural form of `key` for the count `n` (`key.one`, `key.other`, ...), with `{count}` = `n`; a form the resource lacks falls back to `key.other`, then to `key` |
+| `I18n.Plural(domain, key, count)`, `I18n.Plural(domain, key, n, "name", value)` | the plural form of `key` for the count `count` (`key.one`, `key.other`, ...), with `{count}` = `count`; a form the resource lacks falls back to `key.other`, then to `key` |
 | `I18n.Has(domain, key)` | whether a text is there (in the chain or in English) |
 | `I18n.Culture` | the name of the current culture (`"de-AT"`); setting it (`"de"`, `"fr_FR.UTF-8"`, `"zh-Hans-CN"`) switches - names are normalized |
 | `I18n.Info` | the current culture as an `I18nCulture`: `Name`, `Language`, `Script`, `Region`, `NativeName`, separators, patterns, month and day names |
 | `I18n.Get(name)` | the `I18nCulture` of a name (one object per name, valid while the program runs) |
 | `I18n.Subscribe(handler)`, `I18n.Unsubscribe(id)` | a lambda called after every change of the culture; bind it to its object (`func () on this => { ... }`) |
-| `I18n.Bind(object, "Property", domain, key)` (and with a `Dictionary` of values) | sets a text property now and again after every change; a second `Bind` of the same property replaces the first, `I18n.Unbind(object, property)` ends it, one whose object is gone is dropped |
+| `I18n.Bind(object, "Property", domain, key)` (and with a `Dictionary` of values) | sets a text property now and again after every change; a second `Bind` of the same property replaces the first, `I18n.Unbind(target, property)` ends it, one whose object is gone is dropped |
 | `I18n.Version` | counts the changes of the culture (a `UI.Root` compares it and lays itself out again) |
-| `I18n.Number(x)`, `I18n.Number(x, decimals)` | 1234.5 → `1,234.5` (en), `1.234,5` (de, es), `1 234,5` (fr, U+202F), `1’234.5` (de-CH); without `decimals` at most three, trailing zeros left out |
+| `I18n.Number(value)`, `I18n.Number(value, decimals)` | 1234.5 → `1,234.5` (en), `1.234,5` (de, es), `1 234,5` (fr, U+202F), `1’234.5` (de-CH); without `decimals` at most three, trailing zeros left out |
 | `I18n.Percent(share)`, `I18n.Percent(share, decimals)` | 0.25 → `25%` (en), `25 %` (de, es: U+00A0), `25 %` (fr: U+202F) |
 | `I18n.Size(bytes)` | `512 B`, `1.5 KB`, `12 MB` (1 KB = 1024 bytes; one decimal below 10; French `ko`, `Mo`, `Go`) |
-| `I18n.Date(date)`, `I18n.Date(date, style)`, `I18n.Date(y, m, d, style)` | a date (an object with `Year`, `Month`, `Day` - a `DateTime` of `time`) in the style `"short"` (the default), `"medium"`, `"long"`, `"full"`, or a pattern |
+| `I18n.Date(date)`, `I18n.Date(date, style)`, `I18n.Date(year, month, day, style)` | a date (an object with `Year`, `Month`, `Day` - a `DateTime` of `time`) in the style `"short"` (the default), `"medium"`, `"long"`, `"full"`, or a pattern |
 | `I18n.Time(date)`, `I18n.Time(date, "long")`, `I18n.DateAndTime(date)` | the time without and with seconds, and the short date with the short time |
-| `I18n.PluralCategory(n)`, `I18nPluralRules.Category(language, n)` | the category itself (`"one"`, `"few"`, `"many"`, `"other"`, ...) |
+| `I18n.PluralCategory(count)`, `I18nPluralRules.Category(language, n)` | the category itself (`"one"`, `"few"`, `"many"`, `"other"`, ...) |
 | `I18n.Missing()`, `I18n.ClearMissing()` | the keys asked for that had no text (`"ui:menu.copy"`) |
 | `I18n.Untranslated(domain, culture)` | the keys the English resource has and the culture's own resource lacks - for translators and tests |
 | `I18n.Cultures(domain)` | the cultures that have a resource of the domain (`"en|de|fr|es"`) |
@@ -152,7 +152,7 @@ Spanish: CLDR does not group four digits (`minimumGroupingDigits` 2: "1234,5" bu
 
 ## In `ui` and the markup
 
-The controls of `ui` take their texts from the domain `ui` (`UI.Texts.Get(key)`, `UI.Texts.Bind(element, property, key)`): the edit menu that a right
+The controls of `ui` take their texts from the domain `ui` (`UI.Texts.Get(key)`, `UI.Texts.Bind(target, property, key)`): the edit menu that a right
 click opens on a `TextBox`, a `TextArea` and the editor of `ui.code` (Undo, Redo, Cut, Copy, Paste, Select all - `UI.Texts.EditMenu`), the buttons of
 `dialogs` (`button.ok`, `button.cancel`, `button.yes`, `button.no`), the category "Misc" of the `PropertyGrid`. `ui.docking` has the menu of the
 document tabs and the menu of the caption of a tool window pane (Float/Dock, Close), `ui.code` the find bar, `dialogs` the file and folder dialogs

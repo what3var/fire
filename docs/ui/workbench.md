@@ -49,10 +49,10 @@ Pages with tabs on top; one page is shown at a time.
 
 | Member | Meaning |
 | --- | --- |
-| `AddTab(header, content, canClose = false)`, `Add(tabItem, at = -1)` | a page (`UI.TabItem`: `Header`, `Content`, `CanClose`, `IsDirty`, `IsPinned`, `ToolTip`, `Tag`); it belongs to the control |
+| `AddTab(header, content, canClose = false)`, `Add(tab, at = -1)` | a page (`UI.TabItem`: `Header`, `Content`, `CanClose`, `IsDirty`, `IsPinned`, `ToolTip`, `Tag`); it belongs to the control |
 | `SelectedIndex`, `SelectedTab`, `Select(i)`, `SelectNext(backwards)` | the page shown (setting `SelectedIndex` from outside works like `Select`) |
-| `Close(i)` | as the close button: `OnClosing` may keep the page, then `OnClosed`, then it is destroyed |
-| `Remove(i, destroy = true)` | takes the page out without asking |
+| `Close(index)` | as the close button: `OnClosing` may keep the page, then `OnClosed`, then it is destroyed |
+| `Remove(index, destroy = true)` | takes the page out without asking |
 | `Move(from, to)` | another order (the selection goes with its page) |
 | `AllowReorder` (true) | tabs are dragged to another place |
 | `Shortcuts` (true) | Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown/PageUp go through the pages, Ctrl+W and Ctrl+F4 close the selected one - wherever the focus is inside the control |
@@ -75,7 +75,7 @@ Two panes and a splitter that the user drags: `new UI.SplitPanel(horizontal = tr
 
 | Member | Meaning |
 | --- | --- |
-| `SetFirst(e)`, `SetSecond(e)`, `Add(e)` | the panes (they belong to the panel; the one before is destroyed); `Add` fills the first, then the second |
+| `SetFirst(element)`, `SetSecond(element)`, `Add(e)` | the panes (they belong to the panel; the one before is destroyed); `Add` fills the first, then the second |
 | `Position` (-1) | the length of the first pane in pixels; -1: `Ratio` (0.5) of the room |
 | `MinFirst`, `MinSecond` (40) | the least each pane keeps while the splitter is dragged or the panel shrinks |
 | `KeepRatio` | a drag changes `Ratio` instead of `Position`: the panes keep their shares when the panel is resized |
@@ -89,7 +89,7 @@ The properties of one object or of several, grouped by category, with an editor 
 
 | Member | Meaning |
 | --- | --- |
-| `SetObject(obj)`, `SetObjects(list)` | the public fields and properties of the kinds `int`, `float`, `bool`, `string` and `Brush`, and of the enums the grid knows (those of ui - `HAlign`, `VAlign`, `Dock`, `Cursor`, `SelectionMode`, the flag enum `Anchor` - and the ones added with `UI.PropertyGrid.AddEnumType("App.Mode", App.Mode.Values(), flags)`), read by reflection; `[Category "..."]`, `[Description "..."]` (the tooltip of the row) and `[Browsable false]` are read from the attributes. Several objects: what they have in common; a value that differs shows `(mixed)`, an edit sets it in all |
+| `SetObject(target)`, `SetObjects(targets)` | the public fields and properties of the kinds `int`, `float`, `bool`, `string` and `Brush`, and of the enums the grid knows (those of ui - `HAlign`, `VAlign`, `Dock`, `Cursor`, `SelectionMode`, the flag enum `Anchor` - and the ones added with `UI.PropertyGrid.AddEnumType("App.Mode", App.Mode.Values(), flags)`), read by reflection; `[Category "..."]`, `[Description "..."]` (the tooltip of the row) and `[Browsable false]` are read from the attributes. Several objects: what they have in common; a value that differs shows `(mixed)`, an edit sets it in all |
 | `AddText`, `AddNumber`, `AddInteger`, `AddBool`, `AddColor (category, name, target, member = name)` | an item (`UI.PropertyItem`) of the program; `member` may be a path `a.b` |
 | `AddEnum(category, name, target, choices)` | a choice of values: an array (`UI.HAlign.Values()`) or a `List` |
 | `AddFlags(category, name, target, choices)` | the members of a flag enum: a check box for each choice that is not `None` (`UI.Anchor.Values()`; the value is the checked ones combined with `\|`). Choices that are texts (`["Top", "Left"]`) work on a text value: the checked names joined with `, ` |
@@ -112,9 +112,9 @@ A table that can be edited, with virtual rows: only the rows that can be seen ar
 | --- | --- |
 | `AddColumn(header, member, width)`, `InsertColumn(column)` | a column (`UI.DataGridColumn`: `Header`, `Member` - a path, "" the row itself -, `Width`, `MinWidth`, `ReadOnly`, `Sortable`, `Kind` - `UI.ColumnKind.Auto` (the kind of the value there), `Text`, `Number`, `Integer`, `Bool` (check boxes) -, `Format` - a `lambda<any>` giving the text of a value, `Icon` - a `lambda<any>` giving a `UI.Geometry` (a glyph of a font of icons) for a value, drawn 16 px big and centred instead of the text, in the colour of `IconBrush` (a `lambda<any>` giving a `Brush`; selected rows and `undefined`: the colour of the text); both only in code, not in markup); in markup `<DataGridColumn Header="..." Member="..." Width="..." Type="Integer"/>` |
 | `Add(row)`, `ItemsSource` | the rows: objects of the table, or a list of the program (it stays its owner's) |
-| `Sort(column, descending = undefined)`, `SortDescending` | sorted by the values of the column (a stable sort; a click on the header, again: the other way); `OnSort` (`lambda<UI.DataGridColumn, bool>`): the program puts its list in order itself |
-| `SelectedIndex`, `SelectedItem`, `CurrentColumn`, `RowAt(i)`, `Select(i)`, `OnSelect` | the selection (as shown) |
-| `BeginEdit(row, column)`, `CommitEdit()`, `CancelEdit()`, `IsEditing` | editing in place |
+| `Sort(columnIndex, descending = undefined)`, `SortDescending` | sorted by the values of the column (a stable sort; a click on the header, again: the other way); `OnSort` (`lambda<UI.DataGridColumn, bool>`): the program puts its list in order itself |
+| `SelectedIndex`, `SelectedItem`, `CurrentColumn`, `RowAt(display)`, `Select(i)`, `OnSelect` | the selection (as shown) |
+| `BeginEdit(row, columnIndex)`, `CommitEdit()`, `CancelEdit()`, `IsEditing` | editing in place |
 | `OnCommit` (`lambda<any, UI.DataGridColumn, any>` -> `bool`), `OnCellEdited` (`lambda<any, UI.DataGridColumn>`) | refuse a value, hear of a change |
 | `RowHeight` (-1: from the font), `Refresh()` | the look; after a change inside the rows |
 

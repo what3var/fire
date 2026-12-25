@@ -463,11 +463,11 @@ namespace Data {
         destruct() { this.Close() }
 
         // Is the connection encrypted (TLS)?
-        bool Secure { get { return this.secure } }
+        public bool Secure { get { return this.secure } }
         // The version of the server (server_version).
-        string ServerVersion { get { return this.serverVersion } }
+        public string ServerVersion { get { return this.serverVersion } }
         // The state of the transaction as the server reports it: 'I' (none), 'T' (in one), 'E' (failed, until ROLLBACK).
-        string TransactionState {
+        public string TransactionState {
             get {
                 if (this.State == 84) { return "T" }
                 if (this.State == 69) { return "E" }

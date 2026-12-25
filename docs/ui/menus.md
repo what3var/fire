@@ -64,7 +64,7 @@ window.Run()
 | `<MenuSeparator/>` | `menu.Add(UI.MenuItem.Separator())` | a line |
 | `Shortcut="Ctrl+O"` | `item.Shortcut = "Ctrl+O"` | the short key: shown on the right, and the key runs the row of a `MenuBar` of the window (below) |
 | `Checkable`, `IsChecked` | the same | a check mark; a click toggles it before the action runs |
-| `Radio="true"` | `item.Radio = true` | a choice of one: a dot instead of the check mark; a click checks the row (a checked one stays checked) and unchecks the other radio rows of the menu between the same separators (`UI.MenuItem.CheckRadio(rows, item)` does the same in code) |
+| `Radio="true"` | `item.Radio = true` | a choice of one: a dot instead of the check mark; a click checks the row (a checked one stays checked) and unchecks the other radio rows of the menu between the same separators (`UI.MenuItem.CheckRadio(rows, chosen)` does the same in code) |
 | `OnOpen="Fill"` | `item.OnOpen = func () => { ... }` | called right before the submenu of the row opens (a menu of the bar too): it may fill `item.Items` anew - a list that changes (what is installed, the files of a folder). A row with it is a submenu while it has no rows yet; it opens only when it has rows after the call |
 | `Enabled="false"` | `item.Enabled = false` | greyed, cannot be chosen |
 | `ToolTip="Writes the file"` | `item.ToolTip = "Writes the file"` | a hint next to the row ([tooltips of menu rows](#tooltips)); `{I18n spark:menu.save.tip}` as for `Header` |
@@ -151,9 +151,9 @@ Anything can float above the interface:
 
 | Call | Meaning |
 | --- | --- |
-| `ui.ShowPopup(element, x, y, transient = true, owner = undefined)` | shows the element at (x, y), drawn last and hit first; `transient`: it is destroyed when it closes |
-| `ui.ClosePopup(element)`, `ui.CloseAllPopups()`, `ui.IsPopup(element)` | closing |
-| `element.PopupOutside(root, x, y)` | called for a click outside; by default the popup closes (and the click is used up if it hit `owner`) |
+| `ui.ShowPopup(popup, x, y, transient = true, owner = undefined)` | shows the element at (x, y), drawn last and hit first; `transient`: it is destroyed when it closes |
+| `ui.ClosePopup(popup)`, `ui.CloseAllPopups()`, `ui.IsPopup(popup)` | closing |
+| `element.PopupOutside(root, px, py)` | called for a click outside; by default the popup closes (and the click is used up if it hit `owner`) |
 | `element.GrabsKeys = true` | the popup gets the keys first while it is on top |
 
 Menus, the list of a `ComboBox` and the suggestions of an `AutoSuggestBox` are such popups. A popup has the rounded corners of

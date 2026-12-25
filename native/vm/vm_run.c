@@ -398,8 +398,56 @@ static void vmTTextSplit(const char* t, size_t len, VmTText* out) {
 static bool g_vmOpenTArgs;   /* (vmSpecTArg: VM_TARG_OPEN for what the call does not know) */
 static bool vmTTextIsOpen(const char* a, size_t n) { return n == 1 && a[0] == VM_TARG_OPEN[0]; }
 static bool vmTTextIsAny(const char* a, size_t n) { return n == 0 || (n == 3 && !memcmp(a, "any", 3)); }
+/* A lambda type with type parameters, `undefined lambda<T>` (feature level 12): "lambda/1/<its text with places>" and the type arguments for them in `<...>`
+ * (BareTypeArgText). out + start .. end: with them known the text of the lambda type as the compiler writes it; one is `any` or not known: "lambda/1", its number of
+ * parameters (or, where a declaration asks, what is not checked). */
+static size_t vmLambdaFill(char* out, size_t start, size_t end, size_t cap) {
+    Vm* vm = g_vmCur;
+    VmTText x;
+    LamPlace items[16];
+    char head[500], tmpl[400], types[500];
+    char* args;
+    size_t pos;
+    const char* s;
+    int i;
+    bool known = true;
+    vmTTextSplit(out + start, end - start, &x);
+    if (!vm || x.headLen >= sizeof head) return start;
+    memcpy(head, out + start, x.headLen); head[x.headLen] = 0;
+    args = (char*)malloc(end - start + 1);
+    if (!args) outOfMemory();
+    memcpy(args, out + start, end - start); args[end - start] = 0;
+    for (i = 0; i < x.n; i++) {
+        char* a = args + (x.arg[i] - (out + start));
+        size_t n = x.argLen[i], hn;
+        const char* name;
+        VmTText of;
+        uint32_t e;
+        a[n] = 0;
+        if (memchr(a, VM_TARG_OPEN[0], n) && g_vmOpenTArgs) { free(args); out[start] = VM_TARG_OPEN[0]; return start + 1; }
+        if (vmTTextIsAny(a, n) || memchr(a, VM_TARG_OPEN[0], n)) { known = false; continue; }
+        items[i].text = a; items[i].isA = NULL; items[i].kind = 'i';
+        if (*a == '!') a++;
+        vmTTextSplit(a, strlen(a), &of);
+        hn = of.headLen;
+        name = vmIntern(vm->prog, a, hn);
+        if (vmClassNamed(vm->prog, name)) items[i].kind = 'c';
+        else for (e = 0; e < g_enumCount; e++) if (!strcmp(g_enums[e].name, name)) { items[i].kind = 'e'; break; }
+    }
+    pos = start + (size_t)snprintf(out + start, cap - start, "lambda/%d", atoi(head + 7));
+    if (known && lamTArgDecode(head, tmpl, sizeof tmpl) && lamTemplateFill(tmpl, items, (uint32_t)x.n, types, sizeof types) && pos + 1 + strlen(types) * 3 < cap) {
+        out[pos++] = '/';
+        for (s = types; *s; s++) {
+            if ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9')) out[pos++] = *s;
+            else pos += (size_t)snprintf(out + pos, 4, "_%02X", (unsigned)(unsigned char)*s);
+        }
+    }
+    free(args);
+    return pos;
+}
 /* the text with `$k...` replaced by args[k] (NULL: `any`) into out (cap bytes); nested: `any` for one that is not known, "" at the top */
 static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args, uint32_t nargs, bool nested, char* out, size_t pos, size_t cap) {
+    size_t start;
     VmTText x;
     int i;
     if (len && (t[0] == '!' || t[0] == '?')) {
@@ -438,6 +486,7 @@ static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args,
         return pos;
     }
     vmTTextSplit(t, len, &x);
+    start = pos;
     for (i = 0; i < (int)x.headLen && pos + 1 < cap; i++) out[pos++] = t[i];
     if (!x.n) return pos;
     if (pos + 1 < cap) out[pos++] = '<';
@@ -446,6 +495,7 @@ static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args,
         pos = vmTTextSubstAt(x.arg[i], x.argLen[i], args, nargs, true, out, pos, cap);
     }
     if (pos + 1 < cap) out[pos++] = '>';
+    if (x.headLen > 7 && !memcmp(t, "lambda/", 7)) return vmLambdaFill(out, start, pos, cap);
     return pos;
 }
 /* the interned text of `t` (len bytes) with the type parameters replaced (NULL: `any`, the text "" at the top) */
@@ -859,7 +909,7 @@ static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, 
                     const char* got;
                     while (s[tl] && s[tl] != ',' && s[tl] != '>' && s[tl] != '<') tl++;
                     got = vmWantedTypeArg(vm, s, tl, self, ctargs, one, sizeof one);
-                    args[m++] = got ? vmName(vm->prog, got) : g_vmOpenTArgs && tl > 0 && s[tl - 1] == '@' ? VM_TARG_OPEN : NULL;
+                    args[m++] = got ? vmName(vm->prog, got) : g_vmOpenTArgs && tl > 0 && (s[tl - 1] == '@' || self.kind == K_Undefined) ? VM_TARG_OPEN : NULL;
                 }
             }
             {   /* (renumber: the m-th token is `$m`) */
@@ -874,8 +924,7 @@ static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, 
                 re[pos] = 0;
                 r = vmTTextSubst(vm, re, pos, args, m);
             }
-            if (!r) return NULL;
-            snprintf(buf, cap, "%s", r);
+            return r;   /* (interned: it can be longer than `buf`) */
         }
         return buf;
     }
@@ -1251,7 +1300,7 @@ static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs 
 }
 
 /* Arrays of a class, a string or an enum (ROADMAP 19): the runtime's g_arrClasses, whose `fits`/`zero` have no context - the VM
- * keeps a fixed pool of trampolines, one per DeclaredType text of the program (VM_SPIKE point 1). */
+ * keeps a fixed pool of trampolines, one per DeclaredType text of the program (docs/spec/VM_C.md: callbacks without context). */
 #define VM_ARRCLASSES 256
 /* (an entry for arrays whose elements are arrays, `int[][]` - DECISIONS Nachtrag 22.12.2026 (2): its text is `[<ArrayElem code>]<text>`, the TypeArray
  * operands of the arrays that are its elements - "[4]" arrays of int, "[13]Dog..." arrays of Dog, "[13][4]" arrays of arrays of int; `of`: these, resolved) */
@@ -1467,6 +1516,7 @@ static const struct { bool (*fits)(Value); Value (*zero)(void); } g_vmAcFns[VM_A
     VM_ACR64(1), VM_ACR64(2), VM_ACR64(3) };
 static bool vmArrayParams(Vm* vm, uint32_t code, const char* t, uint8_t* elem, uint32_t* unit, uint8_t* fl, Value* unitText);
 static const char* vmDtTextOfTArg(Vm* vm, const char* targ);
+static bool vmArrOperandsOfTArg(Vm* vm, const char* targ, bool inner, uint32_t* code, const char** text);
 /* the 1-based entry of a DeclaredType text in g_arrClasses (0: no room) */
 static uint32_t vmArrClassOf(Vm* vm, const char* text) {
     uint32_t k;
@@ -1611,12 +1661,23 @@ static const char* vmArrTextResolved(Vm* vm, Value v, const char* t, Value self,
         for (i = 0; i < k; i++) w = strchr(w, '\x06') + 1;
         wn = strcspn(w, "\x06");
         r = vmSpecTArg(vm, sp, k, self, ctargs, one, sizeof one);
-        if (!r) r = !wn || (w[0] == '$' && w[wn - 1] == '@') ? VM_TARG_OPEN : "any";
+        if (!r) r = !wn || (w[0] == '$' && (w[wn - 1] == '@' || self.kind == K_Undefined)) ? VM_TARG_OPEN : "any";
         if (strchr(r, VM_TARG_OPEN[0])) open = true;
+        if (sp->alts[0] == '.') {   /* (`T a[][]`: an array of the type argument `T[]`; T not known, `any`, a byte or a word: not looked at, typeArrayOfArraysAt) */
+            uint32_t inner;
+            const char* text;
+            return !open && !fireIsBufferText(r) && vmArrOperandsOfTArg(vm, r, true, &inner, &text) && inner == 13 ? text : NULL;
+        }
+        if (open && !strncmp(sp->alts, "lambda/", 7)) { r = "any"; open = false; }
         n += (size_t)snprintf(targ + n, sizeof targ - n, "%s%s", k ? "," : "", r[0] ? r : "any");
     }
     if (n + 1 >= sizeof targ) return NULL;
     targ[n++] = '>'; targ[n] = 0;
+    if (!strncmp(targ, "lambda/", 7)) {   /* (`undefined lambda<T> l[]`; not known: an array of lambdas with so many parameters) */
+        n = vmLambdaFill(targ, 0, n, sizeof targ);
+        targ[n] = 0;
+        return vmDtTextOfTArg(vm, targ);
+    }
     if (!open) return vmDtTextOfTArg(vm, targ);
     {
         const ArrTyped* typed = v.kind == K_Array && leafAlive(v) ? arrOf(v)->typed : NULL;

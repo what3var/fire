@@ -30,9 +30,9 @@ name the system finds - and `Get(name, signature)` gives one of its functions as
 ```fire
 #if linux
 var libm = Library.Load("libm.so.6")
-float lambda<float> cos = libm.Get("cos", "float(float)")
+any cos = libm.Get("cos", "float(float)")
 print(cos(0.0))                                     // 1
-int lambda<int, int> add = Library.Load("./libmine.so").Get("add", "int[32](int[32], int[32])")
+any add = Library.Load("./libmine.so").Get("add", "int[32](int[32], int[32])")
 print(add(40, 2))                                   // 42
 #endif
 ```

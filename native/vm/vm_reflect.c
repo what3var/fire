@@ -1,4 +1,4 @@
-/* fire VM in C: reflection and probes (`#import "reflection"`, SPEC 8.13/8.14, docs/spec/DESIGN_LAMBDA_REFLECTION_PROBE.md).
+/* fire VM in C: reflection and probes (`#import "reflection"`, SPEC 8.13/8.14).
  *
  * The natives behind the reflection library (native/tables/bridges.def): the descriptions come
  * from what the compiler wrote per class (ClassMeta, kept by the loader: VmMeta), reading, writing and calling by name go the ways of the interpreter - the
@@ -7,7 +7,7 @@
  *
  * Probes (`probe obj.member changed|changing handler`, Reflect.Probe, `silence`): the runtime keeps them (fire_rt.h, FIRE_REFLECTION: ProbeNode per object,
  * flag 2 on the object); a write to a member of an object with probes goes through vmProbedSet - the VM's version of the runtime's probedSet, by the name of
- * the member instead of the callbacks without context the generated code gives it (VM_SPIKE point 1: ProbeRawSet/Get): `changing` handlers (one that returns
+ * the member instead of the callbacks without context the generated code gives it (ProbeRawSet/Get, one C function per member - the VM cannot make functions): `changing` handlers (one that returns
  * false cancels the write), the write, `changed` handlers when the value is another, then the probes on computed properties that read the member
  * (from the class's thisReads). */
 

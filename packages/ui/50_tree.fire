@@ -77,8 +77,8 @@ namespace UI {
             return d
         }
 
-        undefined Expand() { this.Expanded = true }
-        undefined Collapse() { this.Expanded = false }
+        public undefined Expand() { this.Expanded = true }
+        public undefined Collapse() { this.Expanded = false }
     }
 
     // A tree: `AddNode` appends nodes of the top level. A click on the box expands and collapses, a click on the row selects, a double click on the row
@@ -562,7 +562,7 @@ namespace UI {
             if (keep.Count != this.picked.Count) { this.Apply_(keep, this.Selected) }
         }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.changed
             this.changed = false
             return was
@@ -608,7 +608,7 @@ namespace UI {
         }
 
         // Scrolls until the node is visible (it must be visible, i.e. its parent path expanded).
-        undefined EnsureVisible(Root root, TreeNode node) {
+        public undefined EnsureVisible(Root root, TreeNode node) {
             var index = this.VisibleNodes.IndexOf(node)
             if (index < 0) { return }
             var h = this.RowHeight(root)

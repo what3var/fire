@@ -17,7 +17,7 @@ namespace Hash {
         }
 
         // The algorithm of this hasher.
-        Hash.Algorithm Algorithm { get { return this.algorithm } }
+        public Hash.Algorithm Algorithm { get { return this.algorithm } }
 
         // The length of the digest in bytes (16 for MD5, 20 for SHA-1, 32 for SHA-256, 48 for SHA-384, 64 for SHA-512, 4 for CRC-32 and Adler-32).
         public defined int Size { get { return Hash.Hasher.SizeOf(this.algorithm) } }
@@ -60,7 +60,7 @@ namespace Hash {
         public string FinishHex() { return __HashToHex(__HashFinal(this.state)) }
 
         // Forgets what was hashed so far.
-        undefined Reset() { this.state = __HashInit(this.algorithm) }
+        public undefined Reset() { this.state = __HashInit(this.algorithm) }
 
         // The digest of `data` (bytes, a string as UTF-8, or a stream to its end) with `algorithm`.
         public static byte[] Compute(Hash.Algorithm algorithm, any data) {
@@ -69,7 +69,7 @@ namespace Hash {
             return h.Finish()
         }
 
-        static defined int SizeOf(Hash.Algorithm algorithm) {
+        public static defined int SizeOf(Hash.Algorithm algorithm) {
             if (algorithm == Hash.Algorithm.Md5) { return 16 }
             if (algorithm == Hash.Algorithm.Sha1) { return 20 }
             if (algorithm == Hash.Algorithm.Sha256) { return 32 }
@@ -105,13 +105,13 @@ namespace Hash {
 
     class Sha384 : Hash.Hasher {
         construct() : base(Hash.Algorithm.Sha384) { }
-        static byte[] Of(any data) { return Hash.Hasher.Compute(Hash.Algorithm.Sha384, data) }
+        public static byte[] Of(any data) { return Hash.Hasher.Compute(Hash.Algorithm.Sha384, data) }
         public static string HexOf(any data) { return __HashToHex(Hash.Hasher.Compute(Hash.Algorithm.Sha384, data)) }
     }
 
     class Sha512 : Hash.Hasher {
         construct() : base(Hash.Algorithm.Sha512) { }
-        static byte[] Of(any data) { return Hash.Hasher.Compute(Hash.Algorithm.Sha512, data) }
+        public static byte[] Of(any data) { return Hash.Hasher.Compute(Hash.Algorithm.Sha512, data) }
         public static string HexOf(any data) { return __HashToHex(Hash.Hasher.Compute(Hash.Algorithm.Sha512, data)) }
     }
 
@@ -139,7 +139,7 @@ namespace Hash {
     class Adler32 : Hash.Hasher {
         construct() : base(Hash.Algorithm.Adler32) { }
 
-        int Value {
+        public int Value {
             get {
                 var twin = new Hash.Adler32()
                 twin.state = copy this.state
@@ -148,7 +148,7 @@ namespace Hash {
         }
 
         public static defined int Of(any data) { return Hash.Crc32.Number(Hash.Hasher.Compute(Hash.Algorithm.Adler32, data)) }
-        static string HexOf(any data) { return __HashToHex(Hash.Hasher.Compute(Hash.Algorithm.Adler32, data)) }
+        public static string HexOf(any data) { return __HashToHex(Hash.Hasher.Compute(Hash.Algorithm.Adler32, data)) }
     }
 
     // HMAC (RFC 2104) with one of the hash functions MD5 .. SHA-512: a key and a message give a code that only someone with the key can make.
@@ -177,7 +177,7 @@ namespace Hash {
             this.inner.Update(ipad)
         }
 
-        Hash.Hmac Update(byte data[], defined int offset = 0, defined int count = -1) {
+        public Hash.Hmac Update(byte data[], defined int offset = 0, defined int count = -1) {
             this.inner.Update(data, offset, count)
             return this
         }
@@ -185,13 +185,13 @@ namespace Hash {
             this.inner.UpdateText(text)
             return this
         }
-        Hash.Hmac UpdateStream(IO.Stream stream) {
+        public Hash.Hmac UpdateStream(IO.Stream stream) {
             this.inner.UpdateStream(stream)
             return this
         }
 
         // The code; afterwards the HMAC starts anew with the same key.
-        byte[] Finish() {
+        public byte[] Finish() {
             var innerDigest = this.inner.Finish()
             this.outer.Update(this.outerPad)
             this.outer.Update(innerDigest)

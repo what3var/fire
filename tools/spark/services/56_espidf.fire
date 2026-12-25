@@ -429,7 +429,7 @@ namespace Spark.Services {
             if (this.Mismatch != undefined) { return EspIdf.MismatchText(this.Target, this.Mismatch) }
             if (this.Wanted() == EspIdf.Rtos) {
                 return "ESP8266_RTOS_SDK not found: the target " + this.Target + " needs ESP8266_RTOS_SDK (not ESP-IDF). Install it (docs/targets/esp8266.md) "
-                    + "and set its folder in Options > General (\"idf8266Path\"), or set IDF_PATH to it. Looked in: " + ", ".Join(this.Looked)
+                    + "and set its folder in Options > Boards (\"idf8266Path\"), or set IDF_PATH to it. Looked in: " + ", ".Join(this.Looked)
             }
             return "ESP-IDF not found: set IDF_PATH (or \"idfPath\" in spark's settings) to the ESP-IDF folder - the one with tools/idf.py -, or install it "
                 + "with Espressif's installer (EIM). Looked in: " + ", ".Join(this.Looked)
@@ -469,10 +469,10 @@ namespace Spark.Services {
         public static string MismatchText(string target, EspIdfInstall other) {
             if (EspIdf.KindFor(target) == EspIdf.Rtos) {
                 return "The target " + target + " needs ESP8266_RTOS_SDK; found only " + other.Describe() + " at " + other.Root + ". Install ESP8266_RTOS_SDK or "
-                    + "set its folder in Options > General (or pick target esp32 for an ESP32 board)."
+                    + "set its folder in Options > Boards (or pick target esp32 for an ESP32 board)."
             }
             return "The target " + target + " needs ESP-IDF; found only " + other.Describe() + " at " + other.Root + ". Install ESP-IDF (Espressif's installer "
-                + "EIM) or set its folder in Options > General (or pick target esp8266 for an ESP8266 board)."
+                + "EIM) or set its folder in Options > Boards (or pick target esp8266 for an ESP8266 board)."
         }
 
         /// idf.py as a program of the PATH: Windows idf.py.exe (the launcher of ESP-IDF; a .py cannot be started there), elsewhere idf.py.
@@ -713,7 +713,7 @@ namespace Spark.Services {
             if (problem == "") { return "" }
             var where = os == "windows" ? "C:\\Espressif" : "~/esp"
             var name = rtos ? "ESP8266_RTOS_SDK" : "ESP-IDF"
-            var way = "(Tools > Install Additional Targets puts it into " + where + "), or copy the SDK folder there and set it in Options > General."
+            var way = "(Tools > Install Additional Targets puts it into " + where + "), or copy the SDK folder there and set it in Options > Boards."
             if (!rtos && major >= 5) {
                 return "Warning: the " + name + " path contains " + problem + ": " + path + ". Espressif recommends a path without spaces and parentheses (on Windows at most "
                     + EspIdf.MaxPathLength + " characters); if the build or the flash fails, install the SDK in a folder without them " + way

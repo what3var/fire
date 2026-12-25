@@ -389,8 +389,8 @@ typedef struct Vm {
     struct VmDgSeen* dgSeen;   /* Debug: the places of references to dead objects this strand reported (vm_dangle.c; each once per strand) */
 } Vm;
 
-/* A type argument of the VM: the runtime's TArg (its `display` is the text, `holds`/`adapt` stay NULL - the VM checks with its own fitsTArg, VM_SPIKE
- * point 1) and what the VM knows about it. */
+/* A type argument of the VM: the runtime's TArg (its `display` is the text, `holds`/`adapt` stay NULL - the VM checks with its own vmFitsDeclared: it
+ * cannot make a function per type argument) and what the VM knows about it. */
 typedef struct VmTArg { TArg ta; const char* text; VmClass* cls; struct VmTArg* next; } VmTArg;
 
 /* the debugger (vm_debug.c) */

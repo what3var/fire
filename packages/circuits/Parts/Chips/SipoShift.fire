@@ -6,7 +6,7 @@ namespace Circuits {
         }
         public Port D { get { return this.ports[0] } }
         public Port Clock { get { return this.ports[1] } }
-        Port Q(defined int i) { return this.ports[i + 2] }
+        public Port Q(defined int i) { return this.ports[i + 2] }
         public int Value { get { return this.Number(2, this.bits) } }
     }
 }

@@ -47,7 +47,7 @@ moves the body.
 
 **Moving it:** `VelocityX/Y/Z` (m/s), `SetVelocity(x, y, z)`, `Push(x, y, z)` (adds to the velocity: a kick, a jump pad).
 
-**What happened** (in the last step): `OnGround` (it stands on something), `Touches(obj)`, `TouchCount`, `TouchingIn(scene)` (the objects).
+**What happened** (in the last step): `OnGround` (it stands on something), `Touches(other)`, `TouchCount`, `TouchingIn(scene)` (the objects).
 
 **Triggers:** `body.Trigger = true` - it is touched but pushes nothing: a goal, a door sensor, a coin (`player.Touches(coin)`).
 

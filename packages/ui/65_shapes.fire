@@ -67,7 +67,7 @@ namespace UI {
             }
         }
 
-        Figure Begin(defined int x, defined int y) {
+        public Figure Begin(defined int x, defined int y) {
             var f = new Figure()
             f.TakeTo(this)
             this.Figures.Add(f)
@@ -81,9 +81,9 @@ namespace UI {
             return f
         }
 
-        undefined MoveTo(defined int x, defined int y) { this.Begin(x, y) }
+        public undefined MoveTo(defined int x, defined int y) { this.Begin(x, y) }
 
-        undefined LineTo(defined int x, defined int y) {
+        public undefined LineTo(defined int x, defined int y) {
             if (this.current == undefined) { this.Begin(this.cx, this.cy) }
             this.current.Points.Add(x)
             this.current.Points.Add(y)
@@ -92,7 +92,7 @@ namespace UI {
         }
 
         // Quadratic curve to the point (x, y) with the control point (qx, qy).
-        undefined QuadTo(defined int qx, defined int qy, defined int x, defined int y) {
+        public undefined QuadTo(defined int qx, defined int qy, defined int x, defined int y) {
             var x0 = this.cx
             var y0 = this.cy
             for (var i = 1; i <= this.segments; i = i + 1) {
@@ -105,7 +105,7 @@ namespace UI {
         }
 
         // Cubic curve to the point (x, y) with the control points (c1x, c1y) and (c2x, c2y).
-        undefined CubicTo(defined int c1x, defined int c1y, defined int c2x, defined int c2y, defined int x, defined int y) {
+        public undefined CubicTo(defined int c1x, defined int c1y, defined int c2x, defined int c2y, defined int x, defined int y) {
             var x0 = this.cx
             var y0 = this.cy
             for (var i = 1; i <= this.segments; i = i + 1) {
@@ -122,7 +122,7 @@ namespace UI {
         }
 
         // Closes the current figure (the end is connected to the start).
-        undefined Close() {
+        public undefined Close() {
             if (this.current == undefined) { return }
             this.current.Closed = true
             this.cx = this.startX
@@ -131,7 +131,7 @@ namespace UI {
         }
 
         // An arc of an ellipse around (mx, my) with the semi-axes rx and ry, from `start` degrees (0 = right, growing downwards) by `sweep` degrees.
-        undefined AddArc(defined int mx, defined int my, defined int rx, defined int ry, defined int start, defined int sweep) {
+        public undefined AddArc(defined int mx, defined int my, defined int rx, defined int ry, defined int start, defined int sweep) {
             var steps = UI.M.Max(2, this.segments * UI.M.Max(1, sweep / 90))
             if (sweep < 0) { steps = UI.M.Max(2, this.segments * UI.M.Max(1, -sweep / 90)) }
             for (var i = 0; i <= steps; i = i + 1) {
@@ -142,14 +142,14 @@ namespace UI {
             }
         }
 
-        undefined AddEllipse(defined int mx, defined int my, defined int rx, defined int ry) {
+        public undefined AddEllipse(defined int mx, defined int my, defined int rx, defined int ry) {
             this.AddArc(mx, my, rx, ry, 0, 360)
             this.current.Points.RemoveAt(this.current.Points.Count - 1)
             this.current.Points.RemoveAt(this.current.Points.Count - 1)
             this.Close()
         }
 
-        undefined AddRect(defined int x, defined int y, defined int w, defined int h) {
+        public undefined AddRect(defined int x, defined int y, defined int w, defined int h) {
             this.Begin(x, y)
             this.LineTo(x + w, y)
             this.LineTo(x + w, y + h)
@@ -267,7 +267,7 @@ namespace UI {
 
         // An arc of an ellipse (the radii rx, ry; its axes those of the grid) from the current point to (x, y), as SVG's A: `large` the longer of the two
         // arcs, `sweep` clockwise (y grows downwards). Radii too small to reach are enlarged; a radius 0 is a line.
-        undefined ArcTo(defined int radiusX, defined int radiusY, bool large, bool sweep, defined int x, defined int y) {
+        public undefined ArcTo(defined int radiusX, defined int radiusY, bool large, bool sweep, defined int x, defined int y) {
             defined float x1 = this.cx
             defined float y1 = this.cy
             defined float rx = UI.M.Abs(radiusX)
@@ -527,7 +527,7 @@ namespace UI {
         }
 
         // Shows `source` (a framebuffer that you own yourself) instead of the own surface.
-        undefined SetSource(any source) {
+        public undefined SetSource(any source) {
             this.DropOwn()
             this.Framebuffer = source!Framebuffer
             this.external = true

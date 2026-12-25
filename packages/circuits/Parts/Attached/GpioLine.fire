@@ -18,7 +18,7 @@ namespace Circuits {
 
         destruct() { this.LetGo() }
 
-        defined int Line { get { return this.line } }
+        public defined int Line { get { return this.line } }
         public Port P { get { return this.ports[0] } }
 
         undefined LetGo() {

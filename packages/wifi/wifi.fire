@@ -162,7 +162,7 @@ namespace WiFi {
         destruct() { try { this.Close() } catch (WiFiException e) { } }
 
         public string Name { get { return this.name } }
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new WiFiException("The station is closed.", 2) }
@@ -300,8 +300,8 @@ namespace WiFi {
 
         destruct() { try { this.Close() } catch (WiFiException e) { } }
 
-        string Name { get { return this.name } }
-        bool IsClosed { get { return this.closed } }
+        public string Name { get { return this.name } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new WiFiException("The access point is closed.", 2) }
@@ -348,7 +348,7 @@ namespace WiFi {
             return t
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             this.closed = true
             if (this.handle >= 0) { __WiFiClose(this.handle) }
@@ -380,13 +380,13 @@ namespace WiFi {
             return n
         }
 
-        static defined int ClientLeaves() {
+        public static defined int ClientLeaves() {
             var n = __WiFiSimApClients(-1)
             if (n < 0) { WiFi.Errors.Throw() }
             return n
         }
 
         // Removes all networks and takes the radio back to the start.
-        static undefined Reset() { __WiFiSimReset() }
+        public static undefined Reset() { __WiFiSimReset() }
     }
 }
