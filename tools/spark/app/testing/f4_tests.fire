@@ -132,7 +132,7 @@ class F4Tests {
         Testing.Assert.IsTrue(m.Fills(0, false) && !m.Fills(0, true))
     }
 
-    [Test "an attribute set, changed and taken away as an edit of the start tag (MarkupText.SetAttribute of the C# designer)"]
+    [Test "an attribute set, changed and taken away as an edit of the start tag"]
     undefined Change() {
         var text = "<Button Text=\"OK\"/>"
         var e = new SparkMarkup.Element()

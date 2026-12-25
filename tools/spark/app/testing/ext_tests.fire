@@ -332,7 +332,7 @@ class ExtTests {
         Testing.Assert.IsTrue(n > 0, what)
     }
 
-    [Test "the symbols of the tools: the commands of the editors (a script, markdown, a circuit, blocks, a mesh, a data model, markup) and of spark's panels are the Material Design Icons of spark's font (as the C# spark has them), not drawn lines; path data still draws for an extension of someone else, an unknown name shows the text"]
+    [Test "the symbols of the tools: the commands of the editors (a script, markdown, a circuit, blocks, a mesh, a data model, markup) and of spark's panels are the Material Design Icons of spark's font, not drawn lines; path data still draws for an extension of someone else, an unknown name shows the text"]
     undefined ToolSymbols() {
         var w = Ext.Window("symbols")
         var dir = F4Blocks.Folder("symbols")

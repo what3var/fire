@@ -1,5 +1,5 @@
 // The sample projects (48_samples.fire, Help > Samples): found in a folder, their title and description from sample.json, the categories, the copy into a
-// folder of the user's choice. A port of the SampleCatalog tests of the C# spark (ProjectTests) and a look at the samples that ship in the repository.
+// folder of the user's choice. The catalog of the samples, and a look at the samples that ship in the repository.
 #import "testing"
 #import "filesystem"
 

@@ -1037,8 +1037,7 @@
     "clear": "Vaciar el registro",
     "window": "Ventana de compilación",
     "window.tip": "El registro de compilación en una ventana propia (otra vez: de vuelta a su borde)",
-    "noStats": "La compilación no escribió estadísticas (forge build --stats).",
-    "statsRefused": "Este forge aún no puede escribir las estadísticas de una compilación para spark (--report json --stats) - compilado sin ellas."
+    "noStats": "La compilación no escribió estadísticas (forge build --stats)."
   },
   "test": {
     "running": "Probando {file} ...",
