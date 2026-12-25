@@ -474,7 +474,21 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
 #else
 #define FIRE_SLOT_THREAD_VARS(X)
 #endif
+#if defined(FIRE_VM) && defined(FIRE_TLS_STRUCT)
+/* The VM's own state of a thread where the compiler has no thread-local storage (TinyCC): a member like the others (native/vm/vm.h names its parts). */
+typedef struct VmTraceNat { const struct Vm* vm; int32_t frame; const FireFnInfo* fn; } VmTraceNat;
+typedef struct VmTls {
+    struct Vm* cur; const char* castElem; const char* paramElem; const FireFnInfo* pkgNat;
+    int pkgDepth, pkgBarrier, sbHitCap, traceNnats;
+    char sbHitWhat[300];
+    VmTraceNat traceNats[16];
+} VmTls;
+#define FIRE_VM_THREAD_VARS(X) X(VmTls, g_vmTls, FIRE_ZERO_INIT)
+#else
+#define FIRE_VM_THREAD_VARS(X)
+#endif
 #define FIRE_THREAD_VARS(X) \
+    FIRE_VM_THREAD_VARS(X) \
     FIRE_DEBUG_THREAD_VARS(X) \
     FIRE_SLOT_THREAD_VARS(X) \
     X(uintptr_t, g_stackLimit, 0)       /* the guards (FIRE_STACK_LOW): a call whose stack pointer is below this address trips them - the reserve of the stack \

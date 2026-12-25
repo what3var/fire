@@ -47,9 +47,11 @@ static VmPkgPosted* g_vmPkgPosted = NULL;
 static VmPkgPosted** g_vmPkgPostedTail = &g_vmPkgPosted;
 static fire_atomic32 g_vmPkgService;
 static fire_atomic32 g_vmPkgHolds;
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS int g_vmPkgDepth = 0;  /* the natives of packages running on this thread (nested through callbacks) */
 static FIRE_TLS int g_vmPkgBarrier = 0;   /* natives up to this depth wait for no callback (a service or an idle turn runs inside them) */
 static FIRE_TLS const FireFnInfo* g_vmPkgNat = NULL;   /* the innermost of them: the frame of a native below its callbacks (vm_trace.c) */
+#endif
 static void vmTraceNatPush(const FireFnInfo* fn);
 static void vmTraceNatPop(void);
 static Value g_vmPkgDeferred;          /* the exception of a callback, kept for the native that waits for it */
@@ -198,8 +200,10 @@ static Value vmPkgFromNative(const fire_val* in, OwnList* list) {
 /* The sandbox (docs/spec/SANDBOX.md): the files a package opens are asked here. A write or delete is of the category file-write, a read or a listing file-read; a denied
  * one is noted (the first, per thread) and the call that is running (vmPkgCall) throws the SandboxException when the native is back - the natives report it as their own
  * error until then. */
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS int g_vmSbHitCap = 0;
 static FIRE_TLS char g_vmSbHitWhat[300];
+#endif
 static int32_t vmHostIoAllow(const char* path, int32_t access, char* reason, int32_t size) {
     int cap = (access & (2 | 4)) ? FIRE_CAP_FILE_WRITE : FIRE_CAP_FILE_READ;
     if (FIRE_LIKELY(!(g_fireDeny & FIRE_CAP_BIT(cap)))) return 1;

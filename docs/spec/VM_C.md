@@ -197,6 +197,10 @@ Systems, aber fire-Code führt immer nur einer aus. Abgegeben wird sie am Eintri
 Die GIL ist eine Ticket-Sperre, und eine Freigabe weckt nur den nächsten Wartenden. Mit einer gemeinsamen Bedingung für alle weckte jede Übergabe alle Threads, und Dutzende Threads
 waren vor allem mit Aufwecken beschäftigt.
 
+TinyCC kennt keinen thread-lokalen Speicher. Eine damit gebaute VM hält, was je Thread gilt, in der Struktur der Laufzeit für einen Thread (`FIRE_TLS_STRUCT`; der Teil der VM ist `VmTls`). Neue
+Variablen je Thread gehören deshalb dorthin und nach `vm.h`, nicht nur hinter `FIRE_TLS`. Ein Programm aus TinyCC gibt außerdem alle seine Symbole an geladene Bibliotheken weiter; die Bibliotheken
+der Packages sind darum mit `-Bsymbolic` gebunden und bleiben bei ihrer eigenen Laufzeit.
+
 ## Natives
 
 Ein Native hat im Bytecode eine Nummer: zuerst die festen aus `native/tables/natives.def`, dann die der eingebauten Importe (`bridges.def`: graphics, windows, reflection), dann die der Packages,
