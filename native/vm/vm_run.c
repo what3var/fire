@@ -946,7 +946,7 @@ static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos,
         if (pos >= cap) return cap - 1;
         a++; len--;
     }
-    if (fireIsArrText(a, len) && (fireIsDefinedArrText(a, len) || memchr(a, '<', len))) {   /* ("int![]": `defined int[]`; "List<int>[]") */
+    if (fireIsArrText(a, len) && (fireIsDefinedArrText(a, len) || memchr(a, '<', len) || !strncmp(a, "lambda/", 7))) {   /* ("int![]": `defined int[]`; "List<int>[]"; "lambda/1/...[]") */
         bool defined = fireIsDefinedArrText(a, len);
         if (defined) { pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "defined "); if (pos >= cap) return cap - 1; }
         pos = vmTTextDisplayAt(a, len - (defined ? 3 : 2), out, pos, cap);

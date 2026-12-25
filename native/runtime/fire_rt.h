@@ -7006,7 +7006,7 @@ FIRE_FN bool fire_bitsRaw(Value x, const char* name, uint64_t* out, Value* error
 FIRE_FN Value bitsCall(int64_t method, Value x, Value y, Value z) {
     const char* name = method >= 1 && method <= 13 ? g_bitsNames[method] : "?";
     char text[200];
-    double d;
+    double d = 0;
     uint64_t raw, bits, mask, r;
     int w, dflt, i, s;
     bool word, rotate;

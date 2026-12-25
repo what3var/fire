@@ -342,7 +342,8 @@ static const char* fgDisplayOf(FcCtx* c, const char* typeArg) {
     if (fcStartsWith(typeArg, "int") || fcStartsWith(typeArg, "float")) { const char* colon = strchr(typeArg, ':'); if (colon && !strchr(typeArg, '<')) return typeArg; }   /* ("float:kg.m[]": the dot is the unit's) */
     return fcPlainName(c, typeArg);
 }
-static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") ? atoi(name + 7) : -1; }
+/* the number of parameters of a lambda type as a type argument ("lambda/2", "lambda/1/..."); -1: another type, also an array of lambdas ("lambda/1/...[]") */
+static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") && !fcEndsWith(name, "[]") ? atoi(name + 7) : -1; }
 /* TypedElementOf: the array width code of `int`/`float`/`bool`/`char` (TypeRef.ArrayWidthCode(1)); 0: none */
 static int fgTypedElementOf(const char* typeArg) {
     if (FG_STREQ(typeArg, "int")) return 0x10000 | (1 << 8) | AE_I64;

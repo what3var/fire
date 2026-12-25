@@ -2024,7 +2024,7 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     int k;
     const char* definedOf = fcTArgDefinedOf(g->c, text);
     if (definedOf) return fcFmt(g->c, "defined %s", fgDisplayNested(g, definedOf));
-    if (fgIsArrayText(text) && strchr(text, '<')) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
+    if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
         return types ? fcLambdaTypesDisplay(g->c, types, fgLambdaParamsOf(text)) : fcFmt(g->c, "lambda with %d parameter(s)", fgLambdaParamsOf(text));

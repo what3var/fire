@@ -298,6 +298,7 @@ static Value vmPrintRecord(Value v, OwnList* list) {
     buf = p.n <= 256 ? small : (fire_char16*)fire_malloc((size_t)p.n * sizeof(fire_char16));
     if (!buf) outOfMemory();
     for (i = 0; i < p.n; i++) buf[i] = p.p[i] == '\n' ? (fire_char16)0x1F : p.p[i];
+    if (p.n == 0) small[0] = 0;   /* (no text is read from it: it only has a value) */
     writeUtf16(buf, p.n, stdout);
     fputc('\n', stdout);
     if (buf != small) free(buf);

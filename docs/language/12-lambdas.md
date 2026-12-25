@@ -46,6 +46,8 @@ gives nothing is `undefined lambda<...>`, one that gives values of different kin
 | `undefined lambda<ref int>` | gets the variable of the caller and may change it ([`ref` parameters](#ref-parameters)) |
 | `any lambda<int[]>`, `any lambda<List<int>>`, `any lambda<int[16]>` | an array, a generic class, a width - written as for a parameter |
 | `int lambda<int lambda<string>>` | a lambda type as parameter type, with its own parameters and result |
+| `undefined lambda<float:m>`, `List<undefined lambda<float:m>>` | a number with a unit: a length in another unit is converted, a time is an error |
+| `List<int lambda<int>[]>`, `int lambda<int>[] Steps()` | an array of lambdas as a type argument or as the result of a method (a variable: `int lambda<int> fs[]`) |
 | `List<int> lambda<int>`, `Dictionary<string, int> lambda`, `int[] lambda<string>` | the result is a whole type: with type arguments, an array |
 | `int lambda<int> lambda<string>` | the result is a lambda type: takes a string, gives an `int lambda<int>` |
 

@@ -995,6 +995,16 @@ the whole type: `List<int> lambda<any> m = (any x) => x` throws for a `List<stri
 `int[] lambda<any>` for an array of texts, an `int lambda<int> lambda` for a lambda with another number of parameters. The check is left out where the
 type checker has proven the result of the lambda the variable holds.
 
+**Units and arrays inside a lambda type.** A number among the parameter types can have a unit, as a parameter has: `undefined lambda<float:m> f`,
+`undefined lambda<ref int:cm, List<float:km/h>> g`. A value of another dimension at a call is `TC006`, a value of the same dimension is converted, as at the call
+of a method. The unit belongs to the declaration: the signature a lambda value carries at run time does not hold it (`is of List<undefined lambda<float:m>>` is
+true for a `List<undefined lambda<float:s>>`), the lambda itself converts or refuses the value. The result of a lambda type names neither a unit nor a width. `defined`
+stands neither before a lambda type nor before its parameter types. **An array of lambdas** is written with the
+brackets after the name in a variable, a field or a parameter (`int lambda<int> fs[]`), and behind the lambda type where no name follows: as a type
+argument (`List<undefined lambda<T>[]>`, `Dictionary<string, int lambda<int>[]>`), as a parameter type of another lambda type and as the return type of a method
+(`int lambda<int>[] Steps()`). Every lambda type is a type argument like that: after `new`, in a declaration, in `is of`, a cast and the type arguments of a call
+(`F<undefined lambda<float:m>>(...)`).
+
 Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
 checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):
 in a declaration with an initializer, an assignment, a return, and in every function call for a parameter typed this way (right at the start of the
