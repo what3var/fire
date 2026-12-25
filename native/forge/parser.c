@@ -3579,7 +3579,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     }
     if (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket) {
         /* `class extends T[]` (ARRAY_EXTENSIONS, DECISIONS Nachtrag 21.12.2026 (5)): every array and buffer, `T` its element type - a type parameter
-         * the block declares, no concrete element type for now */
+         * the block declares, no concrete element type */
         if (isBaseType || strchr(targetName, '.'))
             Error(p, S(p, "'class extends %s[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)", targetName), Previous(p));
         Advance(p); Advance(p);

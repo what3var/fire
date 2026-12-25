@@ -398,7 +398,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
     }
     free(text);
     if (!k->title) k->title = k->id;
-    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the test program runs these in release) */
+    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the cases of this group are written for release) */
     path = cfSibling(dir, k->id, ".expected"); k->expected = cfReadText(path, &k->expectedLen); k->hasExpected = k->expected != NULL; free(path);
     if (!k->expected) { k->expected = cfDup(""); k->expectedLen = 0; }
     path = cfSibling(dir, k->id, ".diagnostics"); k->diagnostics = cfReadText(path, &k->diagnosticsLen); k->hasDiagnostics = k->diagnostics != NULL; free(path);
@@ -967,7 +967,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     cfBufInit(&expected);
     cfBufInit(&actual);
     if (k->varies) {
-        /* (an output that differs from machine to machine: the native program against the VM, as the test program compares them) */
+        /* (an output that differs from machine to machine: the native program against the VM) */
         char* fbc = cfPrintf("%s/native-bin/%s.fbc", R->cache, k->id);
         char* cargv[24];
         CfRun compile, vm;
@@ -1325,17 +1325,17 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     R.compileTimeout = 120;
     R.buildTimeout = 1200;
     R.runTimeout = 120;
-    /* (a program under Wine: its start costs a second or two, a busy machine more - the timeout of the test program, 120 s) */
+    /* (a program under Wine: its start costs a second or two, a busy machine more: 120 s) */
     if (wine && R.vmTimeout < 120) R.vmTimeout = 120;
     /* the processes of the cases run in the folders of the cases: the tables, the store and the native root of this forge-c as full paths */
     setenv("FIRE_TABLES", fcDirectoryName(c, fcFullPath(c, ".", prelude)), 1);
     setenv("FIRE_PACKAGES", fcFullPath(c, ".", storeRoot), 1);
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
-    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the test program and the scripts); the libraries of the packages' natives next to forge-c */
+    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the scripts tests/run-cases*.sh do); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
     /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
     if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
-    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf, as the test program had them), not the machine's */
+    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf), not the machine's */
     if (!getenv("FIRE_FONT_DIRS") || !*getenv("FIRE_FONT_DIRS")) {
         const char* fonts = nbCombine(c, casesRoot, "native/resources/fonts");
         if (nbDirExists(fonts)) setenv("FIRE_FONT_DIRS", fonts, 1);

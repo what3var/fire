@@ -1556,8 +1556,6 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
     }
 }
 
-/* `T items[]`, `new T[n]`: the array is typed by the type argument when that is int, float, bool or char
- * (an array of a class: not yet). `text`: `$k@Class` or `$k@`. */
 /* the DeclaredType text of an array of the class type argument `targ` ("Dog", "List<int>", "lambda/1", an enum), as the compiler writes it for `Dog ds[]`
  * (ClassArrayCode): the same text, so the same entry of g_arrClasses */
 static const char* vmDtTextOfTArg(Vm* vm, const char* targ) {

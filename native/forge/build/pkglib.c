@@ -767,7 +767,7 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
 }
 
 /* ---- the commands ---- */
-/* The import of the store by its name (nlFindImport), as an InstalledImport */
+/* The import of the store by its name (nlFindImport) */
 static FgInstImport* nlFindImport(FcCtx* c, FcDict* cache, FcStore* store, const char* name) {
     FcPkgImport* pi = fcStoreFindImport(c, store, name);
     return pi ? fgInstalledImport(c, cache, pi) : NULL;

@@ -148,7 +148,7 @@ static const char* fgReadText(FcCtx* c, const char* path) {
 }
 /* a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths) */
 static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { return file[0] == '/' ? file : fcFmt(c, "%s/%s", dir, file); }
-/* The InstalledImport of an import of the store (its package's manifest read again) */
+/* The installed import of a name in the store (its package's manifest read again) */
 static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
 static FgInstImport* fgInstalledImport(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
     FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
@@ -567,7 +567,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         for (k = 0; k < h->native->headers->count; k++) {
             const char* name = fgFileNameOf(c, (const char*)h->native->headers->items[k]);
             if (fcDictHas(inStore, name) || fcDictHas(inlineH, name)) continue;
-            /* (every import of the store is in the store: IsInStore) */
+            /* (every import of the store is in the store) */
             fcDictPut(inStore, name, (void*)fcFmt(c, "pkg/%s/%s", h->name, name));
         }
     }

@@ -474,7 +474,7 @@ static int RelVariance(FcTC* t, const char* cls, int k) {
     int v = InterfaceVariance(t, cls, k);
     return v != 0 || cls == NULL ? v : InterfaceVariance(t, PlainName(t, cls), k);
 }
-/* single values and value types inside containers: the conversions of before (phase 3 of TYPING 8 changes them) - a type argument the same type, a
+/* single values and value types inside containers: a type argument is the same type (nothing converts inside a container, TYPING 4.1), a
  * value or an element of an array, a lambda's parameter or result as a value */
 static bool IsValueOrText(const FcST* x) { return stIsValueKind(x) || x->kind == STK_String || x->kind == STK_Enum; }
 /* the same value type inside a container: the kind (an enum by its name), a buffer's byte as a byte, the unit - none and `unitless` the same, `: any`
@@ -607,7 +607,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     if (IsValueOrText(a) && IsValueOrText(b)) return SameValueType(a, b) && SameWidth(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
-/* the element of an array where an array is declared: invariant - value types inside keep the conversions of before (phase 3) */
+/* the element of an array where an array is declared: invariant - nothing converts inside, value types neither (ValueFits) */
 static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
     /* (`any` is the same element type only as `any`: an `int[]` is no `any[]`, nor the other way - as a `List<int>` is no `List<any>`; DECISIONS Nachtrag
      * 22.12.2026 (2), rule 1) */
@@ -651,7 +651,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
     if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(v, w) ? true : RelNo(why, NULL);
     if (w->kind == STK_String) {
-        if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container the conversions of before: phase 3) */
+        if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container nothing converts) */
         if (IsValueOrText(v) || v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array || v->kind == STK_Lambda) return ValueFits(t, v, w, pos);
     }
     if (w->kind == STK_Object) {
@@ -3531,5 +3531,5 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
     return result;
 }
 
-#include "typechecker_next.c"   /* TYPING phase 0: FIRE_TYPES_NEXT, the report of what the new rules reject */
+#include "typechecker_next.c"   /* FIRE_TYPES_NEXT, the report of what a planned rule would reject */
 #include "typechecker2.c"

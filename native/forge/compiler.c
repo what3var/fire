@@ -1869,8 +1869,8 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it can be of
- * any type: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
+/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it is of the
+ * same type, TC002, or `any`: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
  * holds then what the parameter declares, as an array is typed in place. */
 static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     FcCtx* c = inner->sh->c;

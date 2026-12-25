@@ -8835,7 +8835,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     }
     if (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket) {
         /* `class extends T[]` (ARRAY_EXTENSIONS, DECISIONS Nachtrag 21.12.2026 (5)): every array and buffer, `T` its element type - a type parameter
-         * the block declares, no concrete element type for now */
+         * the block declares, no concrete element type */
         if (isBaseType || strchr(targetName, '.'))
             Error(p, S(p, "'class extends %s[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)", targetName), Previous(p));
         Advance(p); Advance(p);
@@ -16947,7 +16947,7 @@ static int RelVariance(FcTC* t, const char* cls, int k) {
     int v = InterfaceVariance(t, cls, k);
     return v != 0 || cls == NULL ? v : InterfaceVariance(t, PlainName(t, cls), k);
 }
-/* single values and value types inside containers: the conversions of before (phase 3 of TYPING 8 changes them) - a type argument the same type, a
+/* single values and value types inside containers: a type argument is the same type (nothing converts inside a container, TYPING 4.1), a
  * value or an element of an array, a lambda's parameter or result as a value */
 static bool IsValueOrText(const FcST* x) { return stIsValueKind(x) || x->kind == STK_String || x->kind == STK_Enum; }
 /* the same value type inside a container: the kind (an enum by its name), a buffer's byte as a byte, the unit - none and `unitless` the same, `: any`
@@ -17080,7 +17080,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
     if (IsValueOrText(a) && IsValueOrText(b)) return SameValueType(a, b) && SameWidth(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
 }
-/* the element of an array where an array is declared: invariant - value types inside keep the conversions of before (phase 3) */
+/* the element of an array where an array is declared: invariant - nothing converts inside, value types neither (ValueFits) */
 static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
     /* (`any` is the same element type only as `any`: an `int[]` is no `any[]`, nor the other way - as a `List<int>` is no `List<any>`; DECISIONS Nachtrag
      * 22.12.2026 (2), rule 1) */
@@ -17124,7 +17124,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
     if (v->kind == STK_Object && pos == REL_VALUE) return true;   /* (`class` as a value: like `any` - CheckDynamicAssignable, the run time) */
     if (pos == REL_ARG && (IsValueOrText(v) || IsValueOrText(w))) return ValueFits(t, v, w, REL_ARG) && SameWidth(v, w) ? true : RelNo(why, NULL);
     if (w->kind == STK_String) {
-        if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container the conversions of before: phase 3) */
+        if (pos == REL_VALUE || v->kind == STK_String) return true;   /* (a value becomes its text, D14; inside a container nothing converts) */
         if (IsValueOrText(v) || v->kind == STK_Class || v->kind == STK_Object || v->kind == STK_Array || v->kind == STK_Lambda) return ValueFits(t, v, w, pos);
     }
     if (w->kind == STK_Object) {
@@ -32614,8 +32614,8 @@ static uint32_t RefMaskOf(FcComp* cm, FcList* parms) {
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit);
 static void EmitStoreVariable(FcComp* cm, const FcResolvedRef* local);
 
-/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it can be of
- * any type: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
+/* A `ref` parameter with a type: what the variable of the caller holds is checked as a value given to the parameter without `ref` would be (it is of the
+ * same type, TC002, or `any`: `any s = "Ann"; F(s)`). What is converted (an int for a `ref float`, the text of a value for a `ref string`) is written back - the variable
  * holds then what the parameter declares, as an array is typed in place. */
 static void EmitRefParamCheck(FcComp* inner, FcLambdaParam* p, int i) {
     FcCtx* c = inner->sh->c;
@@ -40450,7 +40450,7 @@ static const char* fgReadText(FcCtx* c, const char* path) {
 }
 /* a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths) */
 static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { return file[0] == '/' ? file : fcFmt(c, "%s/%s", dir, file); }
-/* The InstalledImport of an import of the store (its package's manifest read again) */
+/* The installed import of a name in the store (its package's manifest read again) */
 static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
 static FgInstImport* fgInstalledImport(FcCtx* c, FcDict* cache, const FcPkgImport* pi) {
     FgInstImport* r = (FgInstImport*)fcDictGet(cache, pi);
@@ -40869,7 +40869,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         for (k = 0; k < h->native->headers->count; k++) {
             const char* name = fgFileNameOf(c, (const char*)h->native->headers->items[k]);
             if (fcDictHas(inStore, name) || fcDictHas(inlineH, name)) continue;
-            /* (every import of the store is in the store: IsInStore) */
+            /* (every import of the store is in the store) */
             fcDictPut(inStore, name, (void*)fcFmt(c, "pkg/%s/%s", h->name, name));
         }
     }
@@ -70295,7 +70295,7 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
 }
 
 /* ---- the commands ---- */
-/* The import of the store by its name (nlFindImport), as an InstalledImport */
+/* The import of the store by its name (nlFindImport) */
 static FgInstImport* nlFindImport(FcCtx* c, FcDict* cache, FcStore* store, const char* name) {
     FcPkgImport* pi = fcStoreFindImport(c, store, name);
     return pi ? fgInstalledImport(c, cache, pi) : NULL;
@@ -72920,7 +72920,7 @@ static FmAttr* fmFind(const FmElement* e, const char* name) {
 /* native/forge/markupdefs.c - the definitions the markup is built from: PropertyKind, PropertyDef, ChildMode, EventDef, ElementDef and the schema the context keeps
  * (FmSchema), the converters, the reserved names, the patterns of names. The elements with their properties and events are **not** here: they are derived from
  * the annotated code of the packages (markupderive.c, docs/ROADMAP_FXML.md); this file only has the few rows that are no classes (the parts Item, Suggestion,
- * Column, Menu, MenuSeparator, ContextMenu - the "overlay", docs/ROADMAP_FXML.md 3.5). (It was markupschema.c, the hand-written table, until phase 8.) */
+ * Column, Menu, MenuSeparator, ContextMenu - the "overlay", docs/ROADMAP_FXML.md 3.5). */
 
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,
@@ -76052,8 +76052,8 @@ static _Noreturn void fjThrowInvalid(FcCtx* c, const FjError* e) {
 }
 /* ---- (native/forge/json.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupvalue.c ---- */
-/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share of the first reader of markup (markupparser.c, removed in phase 8 of
- * docs/ROADMAP_FXML.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
+/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share for reading markup (the markup:
+ * docs/ui/markup.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
  * attribute value - `{Binding ...}`, `{I18n ...}`, `[Type ...]`, numbers, plain text - into an FmValue (fmReadValue). */
 
 #define FM_NAMESPACE_PREFIX_URI "urn:fire:namespace"
@@ -78085,7 +78085,7 @@ static FC_LATER const char* fmUiGeneratePreviewReal(FcCtx* c, FmDocument* docume
  * resources - into the FmDocument that the generator (fireuigenerator.c, the Emit step) prints. Nothing is thrown: whatever is wrong is a problem with a code (E8xxx,
  * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
  *
- * The elements are classes (what the first reader, markupparser.c, did with a hand-written table until phase 8):
+ * The elements are classes:
  *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
  *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
  *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a
@@ -97394,7 +97394,7 @@ static FrOutcome frPublish(FcCtx* c, const TcOptions* o, const char* prelude, co
     pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
     options.toolchain = o->toolchainName; options.includeDisabled = projects != NULL; options.quick = o->quick; options.rebuild = false;
     pjPublishSummary = NULL;
-    /* (ProjectPublisher collects the warnings of each build with its result: nothing is reported as it comes) */
+    /* (publish collects the warnings of each build with its result: nothing is reported as it comes) */
     fcOnReport = NULL;
     pjOnWarning = NULL;
     results = pjPublish(c, po, w, projects, &options, prelude, storeRoot, &ok);
@@ -97428,7 +97428,7 @@ static bool tcWantsReport(int argc, char** argv) {
     }
     return false;
 }
-/* BeginReport (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
+/* The start of a report (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
 static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -98590,7 +98590,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
     }
     free(text);
     if (!k->title) k->title = k->id;
-    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the test program runs these in release) */
+    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the cases of this group are written for release) */
     path = cfSibling(dir, k->id, ".expected"); k->expected = cfReadText(path, &k->expectedLen); k->hasExpected = k->expected != NULL; free(path);
     if (!k->expected) { k->expected = cfDup(""); k->expectedLen = 0; }
     path = cfSibling(dir, k->id, ".diagnostics"); k->diagnostics = cfReadText(path, &k->diagnosticsLen); k->hasDiagnostics = k->diagnostics != NULL; free(path);
@@ -99159,7 +99159,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     cfBufInit(&expected);
     cfBufInit(&actual);
     if (k->varies) {
-        /* (an output that differs from machine to machine: the native program against the VM, as the test program compares them) */
+        /* (an output that differs from machine to machine: the native program against the VM) */
         char* fbc = cfPrintf("%s/native-bin/%s.fbc", R->cache, k->id);
         char* cargv[24];
         CfRun compile, vm;
@@ -100235,17 +100235,17 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     R.compileTimeout = 120;
     R.buildTimeout = 1200;
     R.runTimeout = 120;
-    /* (a program under Wine: its start costs a second or two, a busy machine more - the timeout of the test program, 120 s) */
+    /* (a program under Wine: its start costs a second or two, a busy machine more: 120 s) */
     if (wine && R.vmTimeout < 120) R.vmTimeout = 120;
     /* the processes of the cases run in the folders of the cases: the tables, the store and the native root of this forge-c as full paths */
     setenv("FIRE_TABLES", fcDirectoryName(c, fcFullPath(c, ".", prelude)), 1);
     setenv("FIRE_PACKAGES", fcFullPath(c, ".", storeRoot), 1);
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
-    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the test program and the scripts); the libraries of the packages' natives next to forge-c */
+    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the scripts tests/run-cases*.sh do); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
     /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
     if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
-    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf, as the test program had them), not the machine's */
+    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf), not the machine's */
     if (!getenv("FIRE_FONT_DIRS") || !*getenv("FIRE_FONT_DIRS")) {
         const char* fonts = nbCombine(c, casesRoot, "native/resources/fonts");
         if (nbDirExists(fonts)) setenv("FIRE_FONT_DIRS", fonts, 1);

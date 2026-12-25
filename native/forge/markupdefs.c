@@ -1,7 +1,7 @@
 /* native/forge/markupdefs.c - the definitions the markup is built from: PropertyKind, PropertyDef, ChildMode, EventDef, ElementDef and the schema the context keeps
  * (FmSchema), the converters, the reserved names, the patterns of names. The elements with their properties and events are **not** here: they are derived from
  * the annotated code of the packages (markupderive.c, docs/ROADMAP_FXML.md); this file only has the few rows that are no classes (the parts Item, Suggestion,
- * Column, Menu, MenuSeparator, ContextMenu - the "overlay", docs/ROADMAP_FXML.md 3.5). (It was markupschema.c, the hand-written table, until phase 8.) */
+ * Column, Menu, MenuSeparator, ContextMenu - the "overlay", docs/ROADMAP_FXML.md 3.5). */
 
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,

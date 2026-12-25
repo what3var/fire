@@ -772,7 +772,7 @@ static FrOutcome frPublish(FcCtx* c, const TcOptions* o, const char* prelude, co
     pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
     options.toolchain = o->toolchainName; options.includeDisabled = projects != NULL; options.quick = o->quick; options.rebuild = false;
     pjPublishSummary = NULL;
-    /* (ProjectPublisher collects the warnings of each build with its result: nothing is reported as it comes) */
+    /* (publish collects the warnings of each build with its result: nothing is reported as it comes) */
     fcOnReport = NULL;
     pjOnWarning = NULL;
     results = pjPublish(c, po, w, projects, &options, prelude, storeRoot, &ok);
@@ -806,7 +806,7 @@ static bool tcWantsReport(int argc, char** argv) {
     }
     return false;
 }
-/* BeginReport (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
+/* The start of a report (the report on stdout, cancelling listened for, the standard packages installed with their messages on the log), then RunReported */
 static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;

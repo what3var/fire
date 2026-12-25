@@ -21,7 +21,7 @@ static const char* const g_vmNativeNames[] = {
 #define VM_NNATIVES ((uint32_t)(sizeof g_vmNativeNames / sizeof g_vmNativeNames[0]))
 
 /* The VM whose program runs (the runtime's callbacks - destructors, catch blocks, the exceptions it makes - have no context of their own; with fire threads,
- * phase B step 3, one per thread). */
+ * one per thread). */
 static FIRE_TLS Vm* g_vmCur = NULL;   /* (the strand's: a fire thread has a Vm of its own - vm_threads.c) */
 static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose entry (a safe point) started an unwinding: it goes at once (vm_run.c) */
 

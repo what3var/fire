@@ -1,5 +1,5 @@
-/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share of the first reader of markup (markupparser.c, removed in phase 8 of
- * docs/ROADMAP_FXML.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
+/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share for reading markup (the markup:
+ * docs/ui/markup.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
  * attribute value - `{Binding ...}`, `{I18n ...}`, `[Type ...]`, numbers, plain text - into an FmValue (fmReadValue). */
 
 #define FM_NAMESPACE_PREFIX_URI "urn:fire:namespace"
