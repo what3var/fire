@@ -160,7 +160,7 @@ var dot = new SolidBrush(0xFF0080FF)
 r.ClearTo(0xFFFFFFFF)
 win.EnableEvents()
 while (win.Tick()) {                       // shows the frame, fetches the events; false when closed
-    var e = win.NextEvent()
+    any e = win.NextEvent()
     while (e != undefined) {
         if (e[0] == EventType.MouseDown) { r.FillCircle(e[2], e[3], 6, dot) }
         if (e[0] == EventType.KeyDown) { print("key " + e[1]) }
