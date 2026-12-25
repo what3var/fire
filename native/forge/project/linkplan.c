@@ -443,7 +443,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     P->plan = plan;
     P->projectImports = fcListNew(c);
     P->ownBuiltIn = fcDictNew(c, FC_KEY_STR);
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -600,7 +600,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         if (errors->count > 0) fcThrow(c, FC_ERR_LINKER, 1, 0, NULL, fgJoin(c, errors, "\n"));
     }
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    resolved = fcResolve(c, program, &L->natives, NULL);
+    resolved = fcResolve(c, program, &L->natives);
     intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     c->programWordWidth = t ? t->wordWidth : 64;

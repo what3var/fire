@@ -1,0 +1,21 @@
+class TheVeryLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes { }
+class TheOtherLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes { }
+
+class T {
+    public static undefined Show(undefined lambda<> f) { try { f() } catch (Exception e) { print(e.Message) } }
+    public static undefined Take(IEnumerable<List<TheOtherLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes>> xs) { print("taken") }
+}
+
+any one = new TheVeryLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes()
+T.Show(func () => { print(one!TheOtherLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes) })
+any list = new List<TheVeryLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes>()
+T.Show(func () => { print(list!List<TheOtherLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes>) })
+T.Show(func () => { print(one!List<Dictionary<string, TheOtherLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes>>) })
+any numbers = [1, 2]
+var give = func (any xs) => { T.Take(xs) }
+int typed[] = [1, 2]
+T.Show(func () => { give(typed) })
+TheVeryLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes grid[][][] = [[[new TheVeryLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes()]]]
+print(grid[0][0].length)
+T.Show(func () => { any g = grid; TheOtherLongNameOfAClassThatNobodyWouldWriteByHandButAGeneratorDoesButAGeneratorDoesButAGeneratorDoesButAGeneratorDoes h[][] = g })
+//# name: a message with long names of types is whole

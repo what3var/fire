@@ -5,19 +5,15 @@
 
 typedef struct MdResource { const char* path; const uint8_t* data; size_t n; struct MdResource* next; } MdResource;
 
-/* A new resource: a model is converted now - an error of its content (mdCaught) is the error of the line */
+/* A new resource: a model is converted now - an error of its content is the error of the line */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
-    const char *type, *message;
+    const char* message;
     size_t n = 0;
     const uint8_t* data;
     MdResource* r;
     if (!mdIsModelSource(fullPath)) { gxConvertResource(c, fullPath, name); return; }   /* (a converter of a package: tools/generate.c) */
-    data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
-    if (!data) {
-        if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
-        /* (any other error is no compile error: `internal: <type>: <message>`) */
-        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: %s: %s", strrchr(type, '.') ? strrchr(type, '.') + 1 : type, message));
-    }
+    data = mdConvertFile(c, fullPath, MD_FPS, &n, &message);
+    if (!data) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
     r = (MdResource*)fcAlloc(c, sizeof *r);
     r->path = fullPath;
     r->data = data;
@@ -66,21 +62,16 @@ static const char* mdChangeExtension(FcCtx* c, const char* path) {
 /* `model <file.gltf|file.glb|file.fblocks|file.fmesh> [-o <file.f3d>] [--fps n]` (args: argv[1] is "model") */
 static int mdModelCommand(int argc, char** argv) {
     FcCtx ctx;
-    int o = -1, f = -1, i, fps = MD_FPS, n, result = 0;
-    const char *type, *message, *output;
+    int o = -1, f = -1, i, fps = MD_FPS, n;
+    const char *message, *output;
     size_t size = 0;
     const uint8_t* data;
     fcCtxInit(&ctx);
     for (i = argc - 1; i >= 1; i--) { if (strcmp(argv[i], "-o") == 0) o = i - 1; if (strcmp(argv[i], "--fps") == 0) f = i - 1; }
     /* (the indices into args, which starts at "model") */
     if (f >= 0 && f + 1 < argc - 1 && mdTryParseInt(argv[f + 2], &n) && n > 0 && n <= 240) fps = n;
-    data = mdConvertFile(&ctx, argv[2], fps, &size, &type, &message);
-    if (!data) {
-        if (mdCaught(type)) { fprintf(stderr, "%s: %s\n", argv[2], message); result = 1; }
-        else { fprintf(stderr, "Unhandled exception. %s: %s\n", type, message); result = 134; }
-        fcCtxFree(&ctx);
-        return result;
-    }
+    data = mdConvertFile(&ctx, argv[2], fps, &size, &message);
+    if (!data) { fprintf(stderr, "%s: %s\n", argv[2], message); fcCtxFree(&ctx); return 1; }
     output = o >= 0 && o + 1 < argc - 1 ? argv[o + 2] : mdChangeExtension(&ctx, argv[2]);
     {
         FILE* w = fopen(output, "wb");

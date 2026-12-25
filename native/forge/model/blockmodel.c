@@ -200,11 +200,12 @@ static bool bmBlank(const char* text) {
     return true;
 }
 
-/* JsonDocument.Parse with AllowTrailingCommas and comments skipped: the root, or the InvalidDataException with `what` before the reader's message */
+/* the root (trailing commas and comments are allowed), or the error with `what` before the reader's message */
 static FjValue* bmParseJson(FcCtx* c, const char* text, const char* what) {
     FjError e;
     FjValue* root = fjParse(c, text, &e, NULL);
-    if (!root) mdInvalidData(c, fcFmt(c, "%s%s", what, e.message));
+    if (!root) mdInvalidData(c, fcFmt(c, "%s%s", what, fjErrorText(c, &e)));
+    c->modelRoot = root;
     return root;
 }
 

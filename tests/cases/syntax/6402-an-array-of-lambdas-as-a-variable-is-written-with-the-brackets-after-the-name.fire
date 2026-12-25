@@ -1,0 +1,2 @@
+undefined lambda<int>[] fs
+//# name: an array of lambdas as a variable is written with the brackets after the name

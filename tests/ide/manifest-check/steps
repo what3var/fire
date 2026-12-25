@@ -26,11 +26,11 @@ err-contains "spark.generators is not read: declare the generators at the top le
 # ein Wert falscher Art: was dort stehen muss und was dort steht
 cd $OUT/kinds
 forge! run $ROOT/tools/ember/ember.fireproj -- forge list.json -o $OUT/kinds-out
-err-contains "The package description is not valid: The file must be an object that describes a package, not a list."
+err-contains "list.json' is not valid: The file must be an object that describes a package, not a list."
 forge! run $ROOT/tools/ember/ember.fireproj -- forge texts.json -o $OUT/kinds-out
-err-contains "The package description is not valid: 'dependencies[1]' must be a string, not true."
+err-contains "texts.json' is not valid: 'dependencies[1]' must be a string, not true."
 forge! run $ROOT/tools/ember/ember.fireproj -- forge functions.json -o $OUT/kinds-out
-err-contains "The package description is not valid: 'imports[0].native.functions' must be a list of native functions, not the number 3."
+err-contains "functions.json' is not valid: 'imports[0].native.functions' must be a list of native functions, not the number 3."
 cd $OUT/bad
 # forge: dieselben Meldungen fuer das Projekt (die Probleme des Projekts im Plan, der Build scheitert daran)
 forge plan --json bad.fireproj --relative

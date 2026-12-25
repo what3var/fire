@@ -113,8 +113,10 @@ class NativeSourceList {
 
     public static NativeSourceList Read(JsonNode v, string path) {
         var list = new NativeSourceList()
-        if (v.Kind != JsonKind.Array) { throw new JsonException("A list of native sources is a list ([\"native/x.h\", { \"file\": \"native/y.h\", \"order\": 10 }]).") }
-        foreach (item in v.Items) {
+        if (v.Kind != JsonKind.Array) { throw Json2.Mismatch(v, "a list of native sources ([\"native/x.h\", { \"file\": \"native/y.h\", \"order\": 10 }])", path) }
+        for (int n = 0; n < v.Items.Count; n++) {
+            var item = v.Items[n]
+            string at = path + "[" + n + "]"
             if (item.Kind == JsonKind.String) { list.Add(item.Text) }
             else if (item.Kind == JsonKind.Object) {
                 string file = undefined
@@ -123,16 +125,16 @@ class NativeSourceList {
                     string name = item.Keys[i]
                     var x = item.Items[i]
                     if (Ci.Eq(name, "file")) {
-                        if (x.Kind != JsonKind.String) { throw new JsonException("'file' of a native source is a path.") }
+                        if (x.Kind != JsonKind.String) { throw Json2.Mismatch(x, "a path", at + ".file") }
                         file = x.Text
                     } else if (Ci.Eq(name, "order")) {
-                        if (!x.IsWholeNumber() || x.Text.TryToInt() == undefined) { throw new JsonException("'order' of a native source is a whole number.") }
+                        if (!x.IsWholeNumber() || x.Text.TryToInt() == undefined) { throw Json2.Mismatch(x, "a whole number", at + ".order") }
                         order = x.Text.ToInt()
-                    } else { throw new JsonException("A native source has 'file' and 'order', not '" + name + "'.") }
+                    } else { throw new JsonException(Json2.Where(at) + " has 'file' and 'order', not '" + name + "'.") }
                 }
-                if (Ci.IsBlank(file)) { throw new JsonException("A native source { ... } needs 'file'.") }
+                if (Ci.IsBlank(file)) { throw new JsonException(Json2.Where(at) + " needs 'file'.") }
                 list.Add(file, order)
-            } else { throw new JsonException("A native source is \"path\" or { \"file\": \"path\", \"order\": n }.") }
+            } else { throw Json2.Mismatch(item, "\"path\" or { \"file\": \"path\", \"order\": n }", at) }
         }
         return list
     }
@@ -153,31 +155,31 @@ class NativeUse {
     string import = ""
     List<string> platforms = new List<string>()
 
-    public static NativeUse Read(JsonNode v) {
+    public static NativeUse Read(JsonNode v, string path) {
         var use = new NativeUse()
         if (v.Kind == JsonKind.String) {
             use.import = v.Text
             return use
         }
-        if (v.Kind != JsonKind.Object) { throw new JsonException("An entry of 'uses' is \"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }.") }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "\"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }", path) }
         for (int i = 0; i < v.Keys.Count; i++) {
             string name = v.Keys[i]
             var x = v.Items[i]
             if (Ci.Eq(name, "import")) {
-                if (x.Kind != JsonKind.String) { throw new JsonException("'import' of an entry of 'uses' is the name of an import.") }
+                if (x.Kind != JsonKind.String) { throw Json2.Mismatch(x, "the name of an import", path + ".import") }
                 use.import = x.Text
             } else if (Ci.Eq(name, "platforms")) {
                 if (x.Kind == JsonKind.Null) { use.platforms = new List<string>() }
                 else {
-                    if (x.Kind != JsonKind.Array) { throw new JsonException("'platforms' of an entry of 'uses' is a list of strings.") }
+                    if (x.Kind != JsonKind.Array) { throw Json2.Mismatch(x, "a list of strings", path + ".platforms") }
                     foreach (p in x.Items) {
-                        if (p.Kind != JsonKind.String) { throw new JsonException("'platforms' of an entry of 'uses' is a list of strings.") }
+                        if (p.Kind != JsonKind.String) { throw Json2.Mismatch(p, "a string", path + ".platforms") }
                         use.platforms.Add(p.Text)
                     }
                 }
-            } else { throw new JsonException("An entry of 'uses' has 'import' and 'platforms', not '" + name + "'.") }
+            } else { throw new JsonException(Json2.Where(path) + " has 'import' and 'platforms', not '" + name + "'.") }
         }
-        if (Ci.IsBlank(use.import)) { throw new JsonException("An entry of 'uses' { ... } needs 'import'.") }
+        if (Ci.IsBlank(use.import)) { throw new JsonException(Json2.Where(path) + " needs 'import'.") }
         return use
     }
 
@@ -298,7 +300,7 @@ class PackageNative {
         var uses = v.Get("uses")
         if (uses != undefined && uses.Kind != JsonKind.Null) {
             if (uses.Kind != JsonKind.Array) { throw Json2.Mismatch(uses, "a list of imports", path + ".uses") }
-            foreach (u in uses.Items) { n.uses.Add(NativeUse.Read(u)) }
+            for (int i = 0; i < uses.Items.Count; i++) { n.uses.Add(NativeUse.Read(uses.Items[i], path + ".uses[" + i + "]")) }
         }
         var headers = Json2.StrList(v, "headers", path)
         if (headers != undefined) { n.Headers = take headers }
@@ -497,15 +499,17 @@ class PackageManifest {
         return named && (ext == "" || ext == ".md" || ext == ".txt")
     }
 
-    public static PackageManifest Parse(string json) {
+    /// <summary>The text of a package.json; `file`: how a message names it.</summary>
+    public static PackageManifest Parse(string json, string file = "package.json") {
+        string what = "The package description '" + file + "' is "
         JsonNode root = undefined
         try {
             root = JsonReader.Parse(json)
-        } catch (JsonException e) { throw new PackageException("The package description is not valid JSON: " + e.Message) }
-        if (root.Kind == JsonKind.Null) { throw new PackageException("The package description is empty.") }
+        } catch (JsonException e) { throw new PackageException(what + "not valid: " + e.Message) }
+        if (root.Kind == JsonKind.Null) { throw new PackageException(what + "empty.") }
         try {
             return PackageManifest.FromNode(root)
-        } catch (JsonException e) { throw new PackageException("The package description is not valid: " + e.Message) }
+        } catch (JsonException e) { throw new PackageException(what + "not valid: " + e.Message) }
     }
 
     static PackageManifest FromNode(JsonNode v) {
@@ -539,7 +543,7 @@ class PackageManifest {
         try {
             text = IO.File.ReadAllText(path)
         } catch (IO.IOException e) { throw new PackageException("Cannot read '" + path + "': " + e.Message) }
-        return PackageManifest.Parse(text)
+        return PackageManifest.Parse(text, path)
     }
 
     JsonNode ToNode() {

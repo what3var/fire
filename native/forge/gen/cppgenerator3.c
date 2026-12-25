@@ -280,7 +280,6 @@ static void GenerateChunk(FgGen* g, FgFunc* f) {
 static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
 static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals);
 static const char* CatchName(FgGen* g, FgFunc* f, FgRegion* region) { return fcFmt(g->c, "C_%s_%d", f->name, region->template_); }
-static const char* fgMaxStr(const char* a) { return a; }
 
 /* ---- the two passes over a chunk ---- */
 typedef struct FgWork { int* items; int count, cap; } FgWork;

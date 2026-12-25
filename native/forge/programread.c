@@ -15,9 +15,9 @@ typedef struct FcPfReader {
     FcDict* interned;
 } FcPfReader;
 #define PR_FAIL(r, m) fcThrow((r)->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((r)->c, "pf: %s", (m)))
-#define PR_INDEX "The program file is damaged (Index was outside the bounds of the array.)."
-#define PR_RANGE "The program file is damaged (Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index'))."
-#define PR_OVERFLOW "The program file is damaged (Arithmetic operation resulted in an overflow.)."
+#define PR_INDEX "The program file is damaged (a number points past the end of a list)."
+#define PR_RANGE "The program file is damaged (a number points past the end of a list)."
+#define PR_OVERFLOW "The program file is damaged (a number is too large)."
 static size_t prNeed(FcPfReader* r, int64_t n) {
     size_t at = r->at;
     if (n < 0 || (uint64_t)n > r->n - r->at) PR_FAIL(r, "The program file is damaged (it ends too early).");
@@ -552,16 +552,16 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
         for (n = prCount(r); n > 0; n--) { fcListAdd(c, p->variances, (void*)prName(r)); fcListAdd(c, p->variances, (void*)prName(r)); }
     }
     if (r->at != r->n) PR_FAIL(r, "The program file is damaged (bytes behind its end).");
-    /* RelinkAfterDeserialize: the enums by their names (ToDictionary: a name twice is an ArgumentException), the base of a class is the class of its name */
+    /* RelinkAfterDeserialize: the enums by their names (a name twice is an error), the base of a class is the class of its name */
     for (i = 0; i < p->enums->count; i++)
         for (n = 0; n < i; n++)
             if (streq0(((FcEnumType*)p->enums->items[i])->name, ((FcEnumType*)p->enums->items[n])->name))
-                PR_FAIL(r, fcFmt(c, "The program file is damaged (An item with the same key has already been added. Key: %s).", ((FcEnumType*)p->enums->items[i])->name));
+                PR_FAIL(r, fcFmt(c, "The program file is damaged (the enum '%s' is there twice).", ((FcEnumType*)p->enums->items[i])->name));
     FC_DICT_EACH(p->classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
         if (rc->base) {
             FcRtClass* canonical = (FcRtClass*)fcDictGet(p->classes, rc->base->name);
-            if (!canonical) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: InvalidOperationException: Base class '%s' of '%s' is missing in Classes - corrupt/incomplete program cache?", rc->base->name, rc->name));
+            if (!canonical) PR_FAIL(r, fcFmt(c, "The program file is damaged (the base class '%s' of '%s' is missing).", rc->base->name, rc->name));
             rc->base = canonical;
         }
     }

@@ -553,7 +553,6 @@ static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
     if (!types) return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", n, n);
     return fcFmt(c, "%s" DT_DisplayEnd "%s", fcLambdaTypesDisplay(c, types, n), targ);
 }
-static const char* fcDtOfLambda(FcCtx* c, int paramCount) { return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", paramCount, paramCount); }
 /* What the run time can ask a value (`T (is of Animal)`): the outer name of a type - not an array, a lambda type or another type parameter (resolveName
  * gives NULL), which the type checker alone compares (CheckWhere). A group of which nothing is left would refuse or let through every value: then the
  * parameter has no conditions at run time. */
@@ -686,8 +685,8 @@ static int fcArrayNumKindOf(const FcTypeRef* t) {
 }
 
 /* ---- NativeRegistry: the names in the order of their indexes ---- */
-typedef struct FcNatives { FcDict* index; FcList* names; FcDict* tryable; } FcNatives;   /* name -> index + 1 */
-static void fcNativesInit(FcCtx* c, FcNatives* n) { n->index = fcDictNew(c, FC_KEY_STR); n->names = fcListNew(c); n->tryable = fcDictNew(c, FC_KEY_STR); }
+typedef struct FcNatives { FcDict* index; FcList* names; } FcNatives;   /* name -> index + 1 */
+static void fcNativesInit(FcCtx* c, FcNatives* n) { n->index = fcDictNew(c, FC_KEY_STR); n->names = fcListNew(c); }
 static void fcNativesRegister(FcCtx* c, FcNatives* n, const char* name) {
     fcListAdd(c, n->names, (void*)name);
     fcDictPut(n->index, name, FC_IVAL(n->names->count));

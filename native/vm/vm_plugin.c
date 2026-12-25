@@ -7,7 +7,7 @@
  *     modules - flag 8; a program file without them is not checked);
  *   - its classes must be new to the program, its base classes are the program's (the copies it was compiled with have the same interface);
  *   - its natives in C++ the program does not have come from the libraries next to its bytecode (C ABI, like those of a package), the native calls of its
- *     code get the program's numbers (by name); code that uses variables of the top level or tryable/extern natives does not load;
+ *     code get the program's numbers (by name); code that uses variables of the top level or extern functions does not load;
  *   - what its `class extends` adds to classes of the program, of libraries and of base types: the methods (a method the class has already: refused);
  *   - its units and enums become the program's (by dimensions, scale, symbol, offset and the classes of their conversion functions; by name), the units a text
  *     may name join the program's;
@@ -282,7 +282,7 @@ static VmPluginFile* vmPluginOf(int64_t handle) {
 
 /* ---- the native calls of its code: the program's numbers (Renumber) ---- */
 static const char* const g_vmOpOperands[] = {
-#define FIRE_OP(name, number, operands, feature) operands,
+#define FIRE_OP(name, number, operands, feature) [number] = operands,   /* (a number no opcode has: NULL) */
 #include "../tables/opcodes.def"
 #undef FIRE_OP
 };
@@ -305,7 +305,7 @@ static const char* vmPlRenumber(VmChunk* c, const VmPluginFile* f, char* why, si
         uint32_t op = code[ip], at = ip, k;
         const char* sizes;
         uint32_t operands[8];
-        if (op >= VM_NOPS) { snprintf(why, cap, "its code has an instruction this VM does not know (%u).", op); return why; }
+        if (op >= VM_NOPS || !g_vmOpOperands[op]) { snprintf(why, cap, "its code has an instruction this VM does not know (%u).", op); return why; }
         sizes = g_vmOpOperands[op];
         ip++;
         for (k = 0; sizes[k] && k < 8; k++) {
@@ -327,8 +327,8 @@ static const char* vmPlRenumber(VmChunk* c, const VmPluginFile* f, char* why, si
                 code[at + 2] = (uint8_t)(index >> 8);
                 break;
             }
-            case OP_CallTryableNative: case OP_CallExtern:
-                return "its code calls natives that a plugin cannot call in the VM yet (tryable or extern functions).";
+            case OP_CallExtern:
+                return "its code calls natives that a plugin cannot call in the VM yet (extern functions).";
             case OP_LoadGlobal: case OP_StoreGlobal: case OP_StoreGlobalPop: case OP_AddressOfGlobal: case OP_ArithGlobalConstPop:
                 return "its classes use variables of the top level of its file (a plugin has no top level).";
             default: break;
@@ -512,7 +512,7 @@ static int32_t vmPlRank(const VmChunk* top, VmClass* c, const char* field) {
     while (ip < top->ncode) {
         uint32_t op = top->code[ip], k, operands[8];
         const char* sizes;
-        if (op >= VM_NOPS) return 0x7FFFFFFF;
+        if (op >= VM_NOPS || !g_vmOpOperands[op]) return 0x7FFFFFFF;
         sizes = g_vmOpOperands[op];
         ip++;
         for (k = 0; sizes[k] && k < 8; k++) {

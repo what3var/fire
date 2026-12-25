@@ -249,7 +249,6 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
 }
 
 /* The statements that pick a candidate by the scores of the arguments `a0` ... and run `call(index)` (a statement that returns). */
-static const char* fgArgA(void* ctx, int i) { return fcFmt((FcCtx*)ctx, "a%d", i); }
 static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i, int j) {
     return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, j), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, j)
         && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, j));

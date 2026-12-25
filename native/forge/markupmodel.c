@@ -193,13 +193,6 @@ static bool fmIsBlank(const char* s) {
     while (*p) if (!fcIsWhiteSpace(fc8Next(&p))) return false;
     return true;
 }
-/* string.Concat of a unit's fc8 */
-static FC_LATER const char* fmUnitText(FcCtx* c, uint16_t u) {
-    FcBuf b = {0};
-    fcBufStr(&b, "");
-    fcBufUnit(&b, u);
-    return fcBufDone(c, &b);
-}
 /* the units of an fc8 text (in the arena) */
 static uint16_t* fmUnits(FcCtx* c, const char* s, int* n) {
     FcU16 u = {0};

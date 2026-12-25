@@ -489,18 +489,3 @@ void fcThrow(FcCtx* c, FcErrKind kind, int line, int column, const char* file, c
     c->err.list = NULL;
     fcRethrow(c);
 }
-void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* fmt, ...) {
-    FcBuf b = {0};
-    va_list ap;
-    char* big;
-    int n;
-    va_start(ap, fmt);
-    n = vsnprintf(NULL, 0, fmt, ap);
-    va_end(ap);
-    big = (char*)fcAlloc(c, (size_t)(n > 0 ? n : 0) + 1);
-    va_start(ap, fmt);
-    vsnprintf(big, (size_t)(n > 0 ? n : 0) + 1, fmt, ap);
-    va_end(ap);
-    (void)b;
-    fcThrow(c, kind, line, column, file, big);
-}

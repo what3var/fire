@@ -382,11 +382,12 @@ static bool vmPkgScan(const char* dir, const char* sub, const char* tail, const 
     char path[1024];
     DIR* d;
     struct dirent* e;
-    snprintf(path, sizeof path, "%s%s%s", dir, *sub ? "/" : "", sub);
-    if (!(d = opendir(path))) return false;
+    int n = snprintf(path, sizeof path, "%s%s%s", dir, *sub ? "/" : "", sub);
+    if (n < 0 || (size_t)n >= sizeof path || !(d = opendir(path))) return false;
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
-        snprintf(out, cap, "%s/%s/%s/%s", path, e->d_name, tail, file);
+        n = snprintf(out, cap, "%s/%s/%s/%s", path, e->d_name, tail, file);
+        if (n < 0 || (size_t)n >= cap) continue;   /* (no path of a file: longer than any the VM opens) */
         if (vmPkgExists(out)) { closedir(d); return true; }
     }
     closedir(d);

@@ -10,7 +10,6 @@
 /* (one translation unit with the frontend: its macros that would meet names of the generator) */
 #undef Check
 #define MethodKey fgMethodKey
-#define FieldType fgFieldType
 
 /* ---- the target (TargetProfile, NativeTarget, EntryPoint) ---- */
 typedef struct FgTarget {
@@ -34,7 +33,6 @@ typedef struct FgTarget {
     const char* toolchain;
     bool lineDirectives, supportsThreads;
     bool pointerCalls;            /* NativeTarget.PointerCalls (the PC targets of Open Watcom) */
-    const char* memoryModel;
     /* (the builder) */
     const char* const* linkLibs; int linkLibCount;
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
@@ -154,7 +152,7 @@ struct FgRegion {
     int catchScopeId;
     bool hasFinally;
     int finallyAddr; bool hasFinallyAddr;
-    FgCatch* catches; int catchCount, catchCap;
+    FgCatch* catches; int catchCount;
     int start, end;
     FcDict* exitLabels;         /* SortedSet<int> */
     bool deferCatchRelease, returnExit;
@@ -439,7 +437,6 @@ struct FgGen {
     FcDict* specCache;          /* text -> FgSpec* */
     FcDict* condCache;          /* text -> FgCond* */
     FcDict* nativeImportOf;     /* native -> import key */
-    FcDict* typeIsOfNamesCache;
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
     /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */
     FbArena flowArena;

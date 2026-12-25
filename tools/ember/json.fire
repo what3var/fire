@@ -34,10 +34,12 @@ class Json2 {
         return n.Kind == JsonKind.Array ? "a list" : "an object"
     }
 
+    /// <summary>"'imports[0].name'", or "The file" ("$").</summary>
+    public static string Where(string path) { return path == "$" ? "The file" : "'" + (path.StartsWith("$.") ? path.Substring(2) : path) + "'" }
+
     /// <summary>"'imports[0].name' must be a string, not the number 5." - `expected`: what belongs there; `path`: where it stands ("$": the whole file).</summary>
     public static JsonException Mismatch(JsonNode n, string expected, string path) {
-        string where = path == "$" ? "The file" : "'" + (path.StartsWith("$.") ? path.Substring(2) : path) + "'"
-        return new JsonException(where + " must be " + expected + ", not " + Json2.Found(n) + ".")
+        return new JsonException(Json2.Where(path) + " must be " + expected + ", not " + Json2.Found(n) + ".")
     }
 
     /// <summary>A string member: undefined when it is missing (then `fallback`) or null.</summary>

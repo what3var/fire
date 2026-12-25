@@ -232,7 +232,7 @@ static FIRE_NOINLINE bool vmSectReads(const Vm* vm, const uint8_t* ip, const Val
             if (sp[-1].kind != K_Class || sp[-2].kind != K_Class) return false;
             n = 2; break;
         case OP_ForeachItem: return sharedValue(sp[-3]);
-        case OP_CallNative: case OP_CallTryableNative: case OP_CallExtern: n = ip[3]; break;
+        case OP_CallNative: case OP_CallExtern: n = ip[3]; break;
         case OP_CallMethod: n = ip[3] + 1; break;
         default: return false;
     }

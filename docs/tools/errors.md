@@ -115,7 +115,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3033` | Invalid assignment target |
 | `E3034` | Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is' |
 | `E3035` | 'try sync globals' does not exist |
-| `E3036` | Expected 'sync', 'process' or a function call after 'try' |
+| `E3036` | 'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'try { ... } catch (e) { ... }' |
 | `E3037` | '.' at the start of an expression is only valid inside a 'with' block |
 | `E3038` | Expected '[' after 'byte' in 'new' |
 | `E3039` | 'new byte[...]' expects exactly ONE size (no multidimensional byte buffer, no unspecified size) |
@@ -312,7 +312,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E4017` | A bit width is only valid for 'int'/'float', not for '…' |
 | `E4018` | Invalid bit width … (allowed: 8/16/32/64) |
 | `E4019` | '…' is already declared in this scope |
-| `E4020` | '…' is registered as 'tryable' - it can only be called with 'try …(...)', not as a direct call. |
+| `E4020` | (no longer reported: `try Name(...)` for functions registered as "tryable" is gone, see `E3036`; the code is not used again) |
 | `E4021` | '…' is an instance member - it is not reachable in a static method or static field initializer without a bound 'this' |
 | `E4022` | Unknown identifier '…' |
 | `E4023` | 'readonly …' needs an initializer (or an array size) |
@@ -341,7 +341,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E4046` | 'new Type[...]' needs a size at least for the first dimension (e.g. 'new int[3]' or 'new int[3][]' - not 'new int[]'). |
 | `E4047` | Unknown expression type … |
 | `E4048` | 'try …(...)' expects … |
-| `E4049` | 'try' before a call expects a direct call of a registered function (no method call except obj.TakeLocal/TakeUpwards/TakeGlobal/TakeTo, no lambda call) |
+| `E4049` | (no longer reported: `try Name(...)` for functions registered as "tryable" is gone, see `E3036`; the code is not used again) |
 | `E4050` | '…' is a COPY of the outer variable inside the lambda (capture) and cannot be assigned there (declare a new local variable with a different name) |
 | `E4051` | '…' is 'readonly' and cannot be assigned after its declaration |
 | `E4052` | '….…' is 'readonly' and can only be assigned inside a constructor of the declaring class (`this.f = ...` outside a constructor; `obj.f = ...` where the class of `obj` is known - the type checker checks the member of that class, an error in lax mode too) |
@@ -391,7 +391,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E5002` | Internal error: 'class extends …' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()). |
 | `E5003` | Statement … is not supported. |
 | `E5004` | 'base' is only valid as 'base.Method(...)', not as a standalone value. |
-| `E5005` | TryCallExpr without a resolved TryableNative reference - the resolver should have caught this. |
+| `E5005` | (no longer reported: `try Name(...)` for functions registered as "tryable" is gone, see `E3036`; the code is not used again) |
 | `E5006` | Expression type … is not supported. |
 | `E5007` | A lambda can capture at most 255 outer variables. |
 | `E5008` | A 'ref' argument is only possible for the first 16 arguments of a call. |

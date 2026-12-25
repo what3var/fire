@@ -549,7 +549,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
     /* ("print" and the base natives: natives.def) */
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 #include "../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
@@ -580,7 +580,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
-    fe->resolved = fcResolve(c, fe->program, &L->natives, NULL);
+    fe->resolved = fcResolve(c, fe->program, &L->natives);
     fe->firstUserSource = firstUserSource;
     fe->processed = processed;
     intWidth = L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : 64;

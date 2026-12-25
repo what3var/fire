@@ -386,12 +386,6 @@ static void fgJsonStrList(FcBuf* b, const FcList* l) {
     for (i = 0; l && i < l->count; i++) { if (i) fcBufChar(b, ','); fgJsonStr(b, (const char*)l->items[i]); }
     fcBufChar(b, ']');
 }
-static void fgJsonStrArr(FcBuf* b, int n, const char* const* items) {
-    int i;
-    fcBufChar(b, '[');
-    for (i = 0; i < n; i++) { if (i) fcBufChar(b, ','); fgJsonStr(b, items[i]); }
-    fcBufChar(b, ']');
-}
 
 /* the target as JsonSerializer.Serialize(target.Native) writes it */
 static void fgJsonCArr(FcBuf* b, const char* const* items, int n) { int i; fcBufChar(b, '['); for (i = 0; i < n; i++) { if (i) fcBufChar(b, ','); fgJsonStr(b, items[i]); } fcBufChar(b, ']'); }

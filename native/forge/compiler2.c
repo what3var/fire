@@ -682,23 +682,10 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TryCallExpr: {
             FcTryCallExpr* tce = (FcTryCallExpr*)expr;
             FcCallExpr* innerCall = (FcCallExpr*)tce->call;
-            FcResolvedRef* takeRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, expr);
-            if (takeRef && takeRef->kind == RR_TryTake) {
-                FcMemberExpr* takeMember = (FcMemberExpr*)innerCall->callee;
-                FcCallExpr* call = FC_NEW(c, FcCallExpr, .h = { EK_CallExpr, innerCall->h.line },
-                    .callee = (FcExpr*)fcNewMember(c, takeMember->h.line, takeMember->target, fcFmt(c, "try%s", takeRef->name)), .args = innerCall->args);
-                CompileCall(cm, call);
-                break;
-            }
-            for (i = 0; i < innerCall->args->count; i++) CompileExpr(cm, (FcExpr*)innerCall->args->items[i]);
-            if (takeRef && takeRef->kind == RR_TryableNative) {
-                void* idx;
-                if (!fcDictTry(cm->sh->natives->tryable, takeRef->name, &idx)) fcCompNotSupported(cm, "No 'tryable' native function named '%s' is registered.", takeRef->name);
-                fcChunkUseFeature(CH_, fcNativeLevel(takeRef->name, -1));
-                E_op(cm, OP_CallTryableNative);
-                E_u16(cm, FC_VALI(idx) - 1);
-                E_u8(cm, innerCall->args->count);
-            } else fcCompNotSupported(cm, "TryCallExpr without a resolved TryableNative reference - the resolver should have caught this.");
+            FcMemberExpr* takeMember = (FcMemberExpr*)innerCall->callee;
+            FcCallExpr* call = FC_NEW(c, FcCallExpr, .h = { EK_CallExpr, innerCall->h.line },
+                .callee = (FcExpr*)fcNewMember(c, takeMember->h.line, takeMember->target, fcFmt(c, "try%s", takeMember->name)), .args = innerCall->args);
+            CompileCall(cm, call);
             break;
         }
         case EK_UntilExpr: {
@@ -1495,7 +1482,7 @@ static void EmitAddressOfLocal(FcComp* cm, const FcResolvedRef* local) {
 
 static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     switch (r->kind) {
         case RR_Local: EmitLoadVariable(cm, r); break;
         case RR_Global: E_op(cm, OP_LoadGlobal); E_u16(cm, r->slot); break;
@@ -1630,7 +1617,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         return;
     }
     r = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     if (r->kind == RR_ImplicitThisMember && (MayBeUnclaimed(cm, a->value) || IsSetterClaim(cm, a))) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
@@ -1847,7 +1834,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     if (e->target->kind != EK_IdentifierExpr) fcCompNotSupported(cm, "Invalid target for '++'/'--' in the bytecode compiler.");
     id = (FcIdentifierExpr*)e->target;
     refKind = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!refKind) fcThrow(c, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(c, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!refKind) fcThrow(c, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(c, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     if (refKind->kind == RR_StaticMember) {
         int classNameConstIdx = E_str(cm, refKind->className);
         int fieldNameConstIdx = E_str(cm, id->name);

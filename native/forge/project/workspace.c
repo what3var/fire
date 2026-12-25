@@ -52,7 +52,6 @@ static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
         if (pjFolderStateOfFile(c, l->folderMap, pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i])) != PJ_FS_UNDECIDED) fcListAdd(c, r, l->contentFiles->items[i]);
     return r;
 }
-static FC_LATER bool pjLoadedContains(FcCtx* c, const PjLoaded* l, const char* path) { return fcDictHas(l->fileSet, pjFull(c, path, ".")); }
 
 /* the generators of the libraries a project references (over other libraries): their project files are read, not loaded into the workspace */
 static void pjRegisterReferencedGenerators(PjWorkspace* w, const PjProject* p, int depth) {

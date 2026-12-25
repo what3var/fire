@@ -43,7 +43,6 @@ static bool IsOwnClass(FgGen* g, const FcRtClass* rc);
 static bool ProtoKey(FgGen* g, const FcProto* proto, FgModuleSpec** module, const char** key);
 static const char* ExportName(FgGen* g, const FgModuleSpec* module, const char* key);
 static const char* ModuleBase(FgGen* g, const FgModuleSpec* m);
-typedef struct FgClassInfo FgClassInfoT;
 static FgClassInfo* ForeignClass(FgGen* g, const char* name, FcRtClass* rc);
 static const char* DbgSrcOf(FgGen* g, int src);
 static void NoteMadeBy(FgGen* g, const char* cls);
@@ -101,8 +100,6 @@ typedef struct FgRawLayout { int* off; int count; } FgRawLayout;
 static FgRawLayout* RawLayoutOf(FgGen* g, const FcRtClass* rc);
 static bool DefinedEverywhere(FgGen* g, const char* name);
 static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int argc);
-static bool UseOperatorIn(FgGen* g, const char* method);
-static const char* ArrClassIdText(FgGen* g, const char* text);
 static int ArrClassId(FgGen* g, const char* text);
 static bool ArrTextOfParam(const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
@@ -480,7 +477,6 @@ static int DemandedUnitId(FgGen* g, const char* demand) {
 }
 
 /* ---- specialisations of generic methods ---- */
-static int CutAll(int t) { return t & ~(NarrowBit | CutBit); }
 /* SpecKind: the kind and unit a value of a type argument certainly has; false when its unit is open or it is no number */
 static bool SpecKind(FgGen* g, const char* typeArg, int* kind, int* unit) {
     const char* nk;
@@ -1385,11 +1381,6 @@ static bool MayBeProbed(FgGen* g, const FcRtClass* rc, const char* name) {
     return false;
 }
 
-/* With probes: an object that has some takes the field helper instead of the direct store or setter call that follows; empty without probes. */
-static const char* ProbedSetter(FgGen* g, const FcRtClass* rc, const char* obj, const char* field, const char* value, FgFunc* f, const char* list) {
-    return MayBeProbed(g, rc, field) ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, %s%s); else ", obj, FieldFn(g, "sf", field), obj, value, FieldTail(g, field, f, list)) : "";
-}
-
 /* The one accessor of the property `name` that every object an `rc` can be runs, when the code of `from` may use it on each of them; NULL otherwise. */
 static FcProto* DirectAccessor(FgGen* g, const FcRtClass* rc, const char* name, bool setter, FgFunc* from) {
     const char* method;
@@ -1491,7 +1482,6 @@ static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     }
     return result == INT32_MIN ? TypeUnknown : result;
 }
-static int FieldType(FgGen* g, const char* name) { return FieldTypeIn(g, NULL, name); }
 
 /* ---- the guards of declarations ---- */
 static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c);
@@ -2034,7 +2024,7 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     int k;
     const char* definedOf = fcTArgDefinedOf(g->c, text);
     if (definedOf) return fcFmt(g->c, "defined %s", fgDisplayNested(g, definedOf));
-    if (fgIsArrayText(text) && strchr(text, '<')) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
+    if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
         return types ? fcLambdaTypesDisplay(g->c, types, fgLambdaParamsOf(text)) : fcFmt(g->c, "lambda with %d parameter(s)", fgLambdaParamsOf(text));

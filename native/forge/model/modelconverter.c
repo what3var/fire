@@ -3,101 +3,66 @@
  * bytes of the file, the helpers of the poses (quaternion, pose matrix, product, decomposition). model/blockmodel.c and
  * model/meshmodel.c write their models through the same writer.
  *
- * What can be wrong in a glTF is thrown as a FcError of kind FC_ERR_INTERNAL (mdThrow): `file` is the kind of the error as a type name (`System.IO.InvalidDataException`, ...)
- * (System.FormatException, System.IO.FileNotFoundException, ...), `message` its text - a wrong kind, a missing key, an index past the end, a number
- * that is no int. mdConvertFile catches it and hands both to the caller, which decides by the kind whether it is an error of the file (mdCaught) or an
- * internal one. The arithmetic is spelled out so that a file gets the same bytes everywhere: rounding to even, conversions that saturate (NaN: 0),
+ * What can be wrong in a model file is thrown as a FcError (mdInvalidData) whose text says what and where: a wrong kind, a missing member, a number past the end of a list.
+ * mdConvertFile catches it and hands the text to the caller. The arithmetic is spelled out so that a file gets the same bytes everywhere: rounding to even, conversions that saturate (NaN: 0),
  * minimum and maximum with NaN and -0. */
 
 #include <float.h>
 
 #define MD_FPS 30   /* frames per second of an animation */
 
-/* ---- the errors: a type (its name says what went wrong, callers test it) and a message ---- */
-static _Noreturn void mdThrow(FcCtx* c, const char* type, const char* message) { fcThrow(c, FC_ERR_INTERNAL, 0, 0, type, message); }
-static _Noreturn void mdInvalidData(FcCtx* c, const char* message) { mdThrow(c, "System.IO.InvalidDataException", message); }
-static _Noreturn void mdIndexOut(FcCtx* c) { mdThrow(c, "System.IndexOutOfRangeException", "Index was outside the bounds of the array."); }
-static _Noreturn void mdListIndexOut(FcCtx* c) {
-    mdThrow(c, "System.ArgumentOutOfRangeException", "Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')");
-}
-static _Noreturn void mdFormat(FcCtx* c) { mdThrow(c, "System.FormatException", "One of the identified items was in an invalid format."); }
-/* the errors that say what is wrong with the file (the callers of mdConvertFile report them; any other is internal): IOException (and FileNotFoundException, ...), InvalidDataException,
- * FormatException, KeyNotFoundException, InvalidOperationException, IndexOutOfRangeException */
-static bool mdCaught(const char* type) {
-    return type && (strcmp(type, "System.IO.InvalidDataException") == 0 || strcmp(type, "System.IO.IOException") == 0 || strcmp(type, "System.IO.FileNotFoundException") == 0
-        || strcmp(type, "System.IO.DirectoryNotFoundException") == 0 || strcmp(type, "System.FormatException") == 0 || strcmp(type, "System.Collections.Generic.KeyNotFoundException") == 0
-        || strcmp(type, "System.InvalidOperationException") == 0 || strcmp(type, "System.IndexOutOfRangeException") == 0);
-}
+/* ---- the errors of the file ---- */
+static _Noreturn void mdInvalidData(FcCtx* c, const char* message) { fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, message); }
+static const char* mdNative(FcCtx* c, const char* fc8) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, fc8); return fcBufDone(c, &b); }
 
-/* ---- JsonElement (a NULL value is default(JsonElement), ValueKind Undefined) ---- */
-static const char* mdKindName(const FjValue* v) {
-    if (!v) return "Undefined";
-    switch (v->kind) {
-        case FJK_OBJECT: return "Object";
-        case FJK_ARRAY: return "Array";
-        case FJK_STRING: return "String";
-        case FJK_NUMBER: return "Number";
-        case FJK_TRUE: return "True";
-        case FJK_FALSE: return "False";
-        default: return "Null";
-    }
+/* ---- the values of the file (c->modelRoot: the whole file, for where a value stands) ---- */
+static const char* mdPath(FcCtx* c, const FjValue* v) {
+    const char* path = c->modelRoot && v ? fjPathBelow(c, (const FjValue*)c->modelRoot, v, "") : NULL;
+    return path ? path : "";
 }
-static void mdCheckValid(FcCtx* c, const FjValue* v) {
-    if (!v) mdThrow(c, "System.InvalidOperationException", "Operation is not valid due to the current state of the object.");
-}
-static void mdWrongType(FcCtx* c, const char* expected, const FjValue* v) {
-    mdThrow(c, "System.InvalidOperationException", fcFmt(c, "The requested operation requires an element of type '%s', but the target element has type '%s'.", expected, mdKindName(v)));
-}
-/* TryGetProperty */
+static void mdWrongType(FcCtx* c, const char* expected, const FjValue* v) { mdInvalidData(c, mdNative(c, fjExpected(c, v, expected, mdPath(c, v)))); }
+/* a member that need not be there (NULL) */
 static FjValue* mdTry(FcCtx* c, const FjValue* v, const char* name) {
-    mdCheckValid(c, v);
-    if (v->kind != FJK_OBJECT) mdWrongType(c, "Object", v);
+    if (v->kind != FJK_OBJECT) mdWrongType(c, "an object", v);
     return fjProp(v, name);
 }
-/* GetProperty */
 static FjValue* mdGet(FcCtx* c, const FjValue* v, const char* name) {
     FjValue* p = mdTry(c, v, name);
-    if (!p) mdThrow(c, "System.Collections.Generic.KeyNotFoundException", "The given key was not present in the dictionary.");
-    return p;
+    const char* path;
+    if (p) return p;
+    path = mdNative(c, mdPath(c, v));
+    mdInvalidData(c, *path ? fcFmt(c, "'%s' has no '%s'.", path, name) : fcFmt(c, "The file has no '%s'.", name));
 }
-/* GetArrayLength, EnumerateArray */
 static int mdLen(FcCtx* c, const FjValue* v) {
-    mdCheckValid(c, v);
-    if (v->kind != FJK_ARRAY) mdWrongType(c, "Array", v);
+    if (v->kind != FJK_ARRAY) mdWrongType(c, "a list", v);
     return v->items->count;
 }
-/* the indexer */
-static FjValue* mdAt(FcCtx* c, const FjValue* v, int i) {
-    int n = mdLen(c, v);
-    if ((unsigned)i >= (unsigned)n) mdIndexOut(c);
+/* element `i` of the list `name` (`v`; NULL: the file has none) */
+static FjValue* mdAt(FcCtx* c, const FjValue* v, int i, const char* name) {
+    int n = v ? mdLen(c, v) : 0;
+    if (i < 0 || i >= n) mdInvalidData(c, fcFmt(c, "The file uses element %d of '%s', which has %d.", i, name, n));
     return (FjValue*)v->items->items[i];
 }
 static int mdInt(FcCtx* c, const FjValue* v) {
     int x;
-    mdCheckValid(c, v);
-    if (v->kind != FJK_NUMBER) mdWrongType(c, "Number", v);
-    if (!fjTryGetInt32(v, &x)) mdFormat(c);
+    if (!fjTryGetInt32(v, &x)) mdWrongType(c, "a whole number", v);
     return x;
 }
 static double mdDouble(FcCtx* c, const FjValue* v) {
     double x;
-    mdCheckValid(c, v);
-    if (v->kind != FJK_NUMBER) mdWrongType(c, "Number", v);
-    if (!fjTryGetDouble(v, &x)) mdFormat(c);
+    if (!fjTryGetDouble(v, &x)) mdWrongType(c, "a number", v);
     return x;
 }
 /* GetString: null for a JSON null */
 static const char* mdStr(FcCtx* c, const FjValue* v) {
-    mdCheckValid(c, v);
     if (v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_STRING) mdWrongType(c, "String", v);
+    if (v->kind != FJK_STRING) mdWrongType(c, "a string", v);
     return v->text;
 }
 static bool mdBool(FcCtx* c, const FjValue* v) {
-    mdCheckValid(c, v);
     if (v->kind == FJK_TRUE) return true;
     if (v->kind == FJK_FALSE) return false;
-    mdWrongType(c, "Boolean", v);
+    mdWrongType(c, "true or false", v);
     return false;
 }
 
@@ -128,8 +93,8 @@ static short mdShort(double v) { return (short)mdToInt(mdClamp(mdRound(v), -3276
 typedef struct MdVec { double* v; int n; } MdVec;
 static MdVec mdVec(FcCtx* c, int n) { MdVec r; r.n = n; r.v = (double*)fcAlloc(c, sizeof(double) * (size_t)(n > 0 ? n : 1)); return r; }
 static MdVec mdVecOf(FcCtx* c, int n, const double* values) { MdVec r = mdVec(c, n); memcpy(r.v, values, sizeof(double) * (size_t)n); return r; }
-static double mdV(FcCtx* c, MdVec a, int i) { if (i < 0 || i >= a.n) mdIndexOut(c); return a.v[i]; }
-static void mdSetV(FcCtx* c, MdVec a, int i, double x) { if (i < 0 || i >= a.n) mdIndexOut(c); a.v[i] = x; }
+static double mdV(FcCtx* c, MdVec a, int i) { if (i < 0 || i >= a.n) mdInvalidData(c, fcFmt(c, "A vector of the model has %d numbers, which is too few.", a.n)); return a.v[i]; }
+static void mdSetV(FcCtx* c, MdVec a, int i, double x) { if (i < 0 || i >= a.n) mdInvalidData(c, fcFmt(c, "A vector of the model has %d numbers, which is too few.", a.n)); a.v[i] = x; }
 /* x.EnumerateArray().Select(e => e.GetDouble()).ToArray() */
 static MdVec mdDoubles(FcCtx* c, const FjValue* x) {
     int n = mdLen(c, x), i;
@@ -276,7 +241,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
         int pi;
         mdPoseMatrix(c, parts[i]->t, parts[i]->r, parts[i]->s, m);
         if (parts[i]->parent >= 0) {
-            if (parts[i]->parent >= i) mdIndexOut(c);   /* (never: the parents come first) */
+            if (parts[i]->parent >= i) mdInvalidData(c, "A part comes before its parent.");
             mdMul(world + 16 * parts[i]->parent, m, world + 16 * i);
         } else memcpy(world + 16 * i, m, sizeof m);
         for (pi = 0; pi < parts[i]->positions.count; pi++) {
@@ -306,7 +271,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
         for (k = 0; k < p->t.n; k++) mdWF(&w, p->t.v[k]);
         mdWriteQuat(c, &w, p->r);
         for (k = 0; k < p->s.n; k++) mdWF(&w, p->s.v[k]);
-        if (colN < 3) mdIndexOut(c);
+        if (colN < 3) mdInvalidData(c, fcFmt(c, "The colour of the part '%s' has fewer than three numbers.", p->name));
         mdW8(&w, col[0]); mdW8(&w, col[1]); mdW8(&w, col[2]); mdW8(&w, colN > 3 ? col[3] : 255);
         mdW16(&w, (uint16_t)p->positions.count); mdW32(&w, (uint32_t)p->indices.count);
         if (p->positions.count > 0)
@@ -335,11 +300,11 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
                 double q = fsize > 0 ? mdRound((double)(((float)mdV(c, p->positions.items[j], k) - flo) / fsize) * 65535.0) - 32768 : -32768;
                 mdW16(&w, (uint16_t)(short)mdToInt(mdClamp(q, -32768, 32767)));
             }
-            if (j >= p->normals.count) mdListIndexOut(c);
+            if (j >= p->normals.count) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer normals than corners.", p->name));
             mdOctNormal(c, p->normals.items[j], &a, &b);
             mdW8(&w, (uint8_t)a); mdW8(&w, (uint8_t)b);
             if (p->hasUv) {
-                if (j >= p->uvs.count) mdListIndexOut(c);
+                if (j >= p->uvs.count) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer texture coordinates than corners.", p->name));
                 mdW16(&w, (uint16_t)mdShort(mdV(c, p->uvs.items[j], 0) * 1024));
                 mdW16(&w, (uint16_t)mdShort(mdV(c, p->uvs.items[j], 1) * 1024));
             }
@@ -356,7 +321,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
             for (j = 0; j < partCount; j++) {
                 MdVec pose = cl->poses[f][j], q;
                 for (k = 0; k < 3; k++) mdWF(&w, mdV(c, pose, k));
-                if (pose.n < 7) mdThrow(c, "System.ArgumentOutOfRangeException", "Specified argument was out of the range of valid values. (Parameter 'length')");
+                if (pose.n < 7) mdInvalidData(c, "A pose of an animation has too few numbers.");
                 q.v = pose.v + 3; q.n = 4;
                 mdWriteQuat(c, &w, q);
                 for (k = 7; k < 10; k++) mdW16(&w, (uint16_t)mdShort(mdV(c, pose, k) * 4096));
@@ -392,7 +357,7 @@ static int mdBinarySearch(const double* a, int n, double value) {
 }
 static MdVec mdSampleValue(FcCtx* c, MdVecList* values, bool cubic, int i) {
     int at = cubic ? i * 3 + 1 : i;
-    if (at < 0 || at >= values->count) mdIndexOut(c);
+    if (at < 0 || at >= values->count) mdInvalidData(c, "An animation has fewer values than keys.");
     return values->items[at];
 }
 static MdVec mdSample(FcCtx* c, const double* times, int nt, MdVecList* values, const char* interp, double time, bool rotation) {
@@ -406,7 +371,7 @@ static MdVec mdSample(FcCtx* c, const double* times, int nt, MdVecList* values, 
     if (k >= 0) return mdSampleValue(c, values, cubic, k);
     k = ~k - 1;
     if (strcmp(interp, "STEP") == 0) return mdSampleValue(c, values, cubic, k);
-    if (k + 1 >= nt || k < 0) mdIndexOut(c);
+    if (k + 1 >= nt || k < 0) mdInvalidData(c, "The times of an animation do not rise.");
     f = (time - times[k]) / (times[k + 1] - times[k]);
     a = mdSampleValue(c, values, cubic, k);
     b = mdSampleValue(c, values, cubic, k + 1);
@@ -471,7 +436,7 @@ static uint32_t mdU32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1
 
 /* Convert.FromBase64String (white space skipped, padding at the end) */
 static MdBytes mdBase64(FcCtx* c, const char* s) {
-    static const char* bad = "The input is not a valid Base-64 string as it contains a non-base 64 character, more than two padding characters, or an illegal character among the padding characters.";
+    static const char* bad = "The data of a buffer is not valid base64.";
     FcBuf out = {0};
     uint32_t acc = 0;
     int bits = 0, count = 0, pad = 0;
@@ -483,19 +448,19 @@ static MdBytes mdBase64(FcCtx* c, const char* s) {
         int v;
         if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') continue;
         if (ch == '=') { pad++; count++; continue; }
-        if (pad > 0) { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
+        if (pad > 0) { fcBufFree(&out); mdInvalidData(c, bad); }
         if (ch >= 'A' && ch <= 'Z') v = ch - 'A';
         else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 26;
         else if (ch >= '0' && ch <= '9') v = ch - '0' + 52;
         else if (ch == '+') v = 62;
         else if (ch == '/') v = 63;
-        else { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
+        else { fcBufFree(&out); mdInvalidData(c, bad); }
         acc = (acc << 6) | (uint32_t)v;
         bits += 6;
         count++;
         if (bits >= 8) { bits -= 8; mdW8(&out, (uint8_t)(acc >> bits)); }
     }
-    if (count % 4 != 0 || pad > 2) { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
+    if (count % 4 != 0 || pad > 2) { fcBufFree(&out); mdInvalidData(c, bad); }
     if (pad > 0 && (acc & ((1u << bits) - 1)) != 0) { /* (non-zero bits before the padding are accepted) */ }
     r.n = out.len;
     r.p = (const uint8_t*)fcBufDone(c, &out);
@@ -535,7 +500,6 @@ static const char* mdUnescape(FcCtx* c, const char* s) {
     }
     return fcBufDone(c, &b);
 }
-static const char* mdNative(FcCtx* c, const char* fc8) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, fc8); return fcBufDone(c, &b); }
 
 /* a file as bytes; an error for what is missing */
 static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
@@ -544,14 +508,9 @@ static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
     uint8_t* data;
     const char* full = fcFullPath(c, ".", path);
     struct stat st;
-    if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) mdThrow(c, "System.UnauthorizedAccessException", fcFmt(c, "Access to the path '%s' is denied.", full));
+    if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) mdInvalidData(c, fcFmt(c, "'%s' is a folder, not a file.", full));
     data = fbReadFile(full, &n);
-    if (!data) {
-        /* (a folder of the path missing: DirectoryNotFoundException) */
-        const char* dir = fcDirectoryName(c, full);
-        if (stat(dir, &st) != 0) mdThrow(c, "System.IO.DirectoryNotFoundException", fcFmt(c, "Could not find a part of the path '%s'.", full));
-        mdThrow(c, "System.IO.FileNotFoundException", fcFmt(c, "Could not find file '%s'.", full));
-    }
+    if (!data) mdInvalidData(c, fcFmt(c, "Could not find file '%s'.", full));
     r.p = (const uint8_t*)fcAlloc(c, n + 1);
     if (n) memcpy((void*)r.p, data, n);
     free(data);
@@ -562,7 +521,7 @@ static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
 /* Read: an accessor as numbers */
 static MdVec* mdRead(MdGltf* g, int index, int* countOut) {
     FcCtx* c = g->c;
-    FjValue* acc = mdAt(c, g->accessors, index);
+    FjValue* acc = mdAt(c, g->accessors, index, "accessors");
     int count = mdInt(c, mdGet(c, acc, "count"));
     int comp = mdInt(c, mdGet(c, acc, "componentType"));
     const char* type = mdStr(c, mdGet(c, acc, "type"));
@@ -584,7 +543,7 @@ static MdVec* mdRead(MdGltf* g, int index, int* countOut) {
     *countOut = count;
     bvEl = mdTry(c, acc, "bufferView");
     if (!bvEl) { for (i = 0; i < count; i++) { result[i] = mdVec(c, n); memset(result[i].v, 0, sizeof(double) * (size_t)n); } return result; }
-    bv = mdAt(c, g->views, mdInt(c, bvEl));
+    bv = mdAt(c, g->views, mdInt(c, bvEl), "bufferViews");
     bufIndex = mdInt(c, mdGet(c, bv, "buffer"));
     if (bufIndex < 0 || bufIndex >= g->bufferCount) mdInvalidData(c, fcFmt(c, "A buffer view names the buffer %d, which does not exist.", bufIndex));
     buf = g->buffers[bufIndex];
@@ -648,9 +607,9 @@ static void mdReadMesh(MdGltf* g, FjValue* mesh, MdPart* p) {
         }
         for (i = 0; i < npos; i++) mdVecAdd(c, &p->positions, pos[i]);
         for (i = 0; i < npos; i++) {
-            if (nrm) { if (i >= nn) mdIndexOut(c); mdVecAdd(c, &p->normals, nrm[i]); }
+            if (nrm) { if (i >= nn) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer normals than corners.", p->name)); mdVecAdd(c, &p->normals, nrm[i]); }
             else { MdVec z = mdVec(c, 3); z.v[0] = z.v[1] = z.v[2] = 0; mdVecAdd(c, &p->normals, z); }
-            if (uv) { if (i >= nu) mdIndexOut(c); mdVecAdd(c, &p->uvs, uv[i]); }
+            if (uv) { if (i >= nu) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer texture coordinates than corners.", p->name)); mdVecAdd(c, &p->uvs, uv[i]); }
             else { MdVec z = mdVec(c, 2); z.v[0] = z.v[1] = 0; mdVecAdd(c, &p->uvs, z); }
         }
         if (uv) p->hasUv = true;
@@ -660,7 +619,7 @@ static void mdReadMesh(MdGltf* g, FjValue* mesh, MdPart* p) {
         }
         if (!nrm) mdSmoothNormals(c, p, baseIndex, idx, nidx);
         if (!p->color && (matEl = mdTry(c, prim, "material")) != NULL && g->materials && g->materials->kind == FJK_ARRAY) {
-            FjValue* mat = mdAt(c, g->materials, mdInt(c, matEl));
+            FjValue* mat = mdAt(c, g->materials, mdInt(c, matEl), "materials");
             FjValue *pbr, *bc;
             MdVec col;
             static const double white[4] = { 1, 1, 1, 1 };
@@ -686,7 +645,7 @@ static void mdVisit(MdGltf* g, int node, int parent) {
     MdPart* p;
     int index, i;
     if (node >= 0 && node < mdLen(c, g->nodes) && g->partOfNode[node] >= 0) mdInvalidData(c, "A node is in the tree twice.");
-    nd = mdAt(c, g->nodes, node);
+    nd = mdAt(c, g->nodes, node, "nodes");
     p = mdPartNew(c);
     p->parent = parent;
     nm = mdTry(c, nd, "name");
@@ -697,7 +656,7 @@ static void mdVisit(MdGltf* g, int node, int parent) {
     if ((t = mdTry(c, nd, "translation")) != NULL) p->t = mdNodeNumbers(c, t, p, "translation", 3);
     if ((r = mdTry(c, nd, "rotation")) != NULL) p->r = mdNodeNumbers(c, r, p, "rotation", 4);
     if ((s = mdTry(c, nd, "scale")) != NULL) p->s = mdNodeNumbers(c, s, p, "scale", 3);
-    if ((meshEl = mdTry(c, nd, "mesh")) != NULL) mdReadMesh(g, mdAt(c, g->meshes, mdInt(c, meshEl)), p);
+    if ((meshEl = mdTry(c, nd, "mesh")) != NULL) mdReadMesh(g, mdAt(c, g->meshes, mdInt(c, meshEl), "meshes"), p);
     index = g->partCount;
     mdPartPush(c, &g->parts, &g->partCount, &g->partCap, p);
     g->partOfNode[node] = index;
@@ -757,12 +716,13 @@ static const uint8_t* mdConvert(FcCtx* c, const uint8_t* file, size_t fileLen, c
         if (!json) mdInvalidData(c, "The .glb file has no JSON.");
         json = mdNative(c, json);
         root = fjParseStrict(c, (const unsigned char*)json, strlen(json), &jerr);
-        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF (%s).", jerr.message));
+        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF: %s", fjErrorText(c, &jerr)));
     } else {
         root = fjParseStrict(c, file, fileLen, &jerr);
-        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF (%s).", jerr.message));
+        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF: %s", fjErrorText(c, &jerr)));
     }
     g->root = root;
+    c->modelRoot = root;
     asset = mdTry(c, root, "asset");
     ver = asset ? mdTry(c, asset, "version") : NULL;
     vs = ver ? mdStr(c, ver) : NULL;
@@ -806,7 +766,7 @@ static const uint8_t* mdConvert(FcCtx* c, const uint8_t* file, size_t fileLen, c
     roots = NULL;
     if ((scenes = mdTry(c, root, "scenes")) != NULL && mdLen(c, scenes) > 0) {
         int si = (sc = mdTry(c, root, "scene")) != NULL ? mdInt(c, sc) : 0;
-        FjValue* rn = mdGet(c, mdAt(c, scenes, si), "nodes");
+        FjValue* rn = mdGet(c, mdAt(c, scenes, si, "scenes"), "nodes");
         int n = mdLen(c, rn);
         roots = (int*)fcAlloc(c, sizeof(int) * (size_t)(n > 0 ? n : 1));
         for (i = 0; i < n; i++) roots[rootCount++] = mdInt(c, (FjValue*)rn->items->items[i]);
@@ -862,7 +822,7 @@ static const uint8_t* mdConvert(FcCtx* c, const uint8_t* file, size_t fileLen, c
                 path = mdStr(c, mdGet(c, target, "path"));
                 if (!path) path = "";
                 if (strcmp(path, "translation") != 0 && strcmp(path, "rotation") != 0 && strcmp(path, "scale") != 0) continue;
-                smp = mdAt(c, samplers, mdInt(c, mdGet(c, ch, "sampler")));
+                smp = mdAt(c, samplers, mdInt(c, mdGet(c, ch, "sampler")), "samplers");
                 tv = mdRead(g, mdInt(c, mdGet(c, smp, "input")), &nt);
                 vv = mdRead(g, mdInt(c, mdGet(c, smp, "output")), &nv);
                 m = &channels[chCount];
@@ -929,11 +889,9 @@ static bool mdExtIs(const char* path, const char* ext) {
 static bool mdIsModelSource(const char* path) { return mdExtIs(path, ".gltf") || mdExtIs(path, ".glb") || mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh"); }
 
 /* ConvertBytes: the .f3d of the content of a model file (`bytes`: NULL reads the file; else the text of an editor - serve's generate with an
- * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the error (its type, its message) when it cannot be
- * read */
-static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errType, const char** errMessage) {
+ * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the error when it cannot be read */
+static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errMessage) {
     const uint8_t* volatile result = NULL;
-    *errType = NULL;
     *errMessage = NULL;
     FC_TRY(c) {
         MdBytes data;
@@ -950,13 +908,12 @@ static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* 
             result = mdConvert(c, data.p, data.n, fcDirectoryName(c, fcFullPath(c, ".", path)), fps, size);
         }
     } FC_CATCH(c) {
-        *errType = c->err.file ? c->err.file : "System.Exception";
         *errMessage = c->err.message ? c->err.message : "";
         result = NULL;
     } FC_END_TRY;
     return result;
 }
 /* ConvertFile: the .f3d of a model file */
-static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errType, const char** errMessage) {
-    return mdConvertBytes(c, path, NULL, 0, fps, size, errType, errMessage);
+static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errMessage) {
+    return mdConvertBytes(c, path, NULL, 0, fps, size, errMessage);
 }

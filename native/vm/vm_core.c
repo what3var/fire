@@ -3,12 +3,12 @@
  * the callbacks of the runtime (destructors, ToString, lambdas a native calls, the exceptions the runtime makes). */
 
 static const char* const g_vmOpNames[] = {
-#define FIRE_OP(name, number, operands, feature) #name,
+#define FIRE_OP(name, number, operands, feature) [number] = #name,   /* (a number no opcode has: NULL) */
 #include "../tables/opcodes.def"
 #undef FIRE_OP
 };
 static const char* const g_vmNativeNames[] = {
-#define FIRE_NATIVE(index, name, tryable) name,
+#define FIRE_NATIVE(index, name) name,
 #include "../tables/natives.def"
 #undef FIRE_NATIVE
 };

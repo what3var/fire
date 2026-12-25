@@ -225,11 +225,6 @@ static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     if (fcOnReport) fcOnReport(d);
 }
 
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file) {
-    if (!c->collecting) return;
-    fcCollect(c, fcDiagNew(c, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
-}
-
 /* a diagnostic at line `line` of source `source` (the text after the preprocessor): the line of its file, an included file's path (preprocessor.c) */
 static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file);
 static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {

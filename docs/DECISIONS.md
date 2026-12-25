@@ -32,7 +32,20 @@ den Codegenerator weiter).
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Mir persönlich sind Punkt 12 und 5-8 am wichtigsten. 4 kann aktuell sowieso nicht genutzt werden, oder? ich hab schon ideen für alternative verwendungen, aber vielleicht ist es besser, das erstmal zu entfernen."**
 
-**Stand:** in Arbeit. `try Name(...)` wird entfernt (keine Native ist so markiert, niemand kann es benutzen); die Schreibweise bleibt damit für eine spätere Verwendung frei. Zu Punkt 12 kommt erst ein Vorschlag.
+**Stand:** 4 bis 8 umgesetzt, 12 offen. `try Name(...)` ist entfernt (keine Native ist so markiert, niemand kann es benutzen); die Schreibweise bleibt damit für eine spätere Verwendung frei. Zu Punkt 12 kommt erst ein Vorschlag.
+
+**Umgesetzt** (25.12.2026, Punkte 4 bis 8; Punkt 12 ist offen):
+
+* **4:** `try Name(...)` ist entfernt, samt Opcode 43 und den Codes E4020, E4049 und E5005 (die Nummern bleiben frei). `try` steht in einem Ausdruck nur noch vor `sync`, `process`, `take`, `delete` und
+  vor `TakeTo`, `TakeLocal`, `TakeUpwards` und `TakeGlobal`; alles andere ist der Fehler `E3036` (SPEC 8.1.3).
+* **5:** Meldungen zu fehlerhaften Dateien nennen die Datei, die Stelle, was dort stehen muss und was dort steht: Projekt, Lösung, Package, glTF, `.fblocks` und `.fdata`, in forge und ember mit denselben Worten
+  (`'imports[0].name' must be a string, not the number 5.`). Die Leser von `package.json` in forge sind jetzt so streng wie die von ember. Auch das Package `json` meldet eine fehlerhafte Datei in eigenen
+  Worten mit Zeile und Spalte ab 1.
+* **6:** Rund 40 unbenutzte Funktionen, Deklarationen und Felder in `native/forge`, `native/vm` und `native/base` sind entfernt; ember hatte keine.
+* **7:** Die acht Warnungen waren berechtigt: siebenmal konnte ein langer Typname die Meldung abschneiden, einmal ein langer Pfad die Suche nach einem Package. Diese Meldungen haben jetzt keine feste
+  Länge mehr; ein zu langer Pfad wird übersprungen. forge und die VM bauen mit gcc `-O2 -Wall` ohne Warnung.
+* **8:** `List<undefined lambda<T>[]>` und `undefined lambda<float:m>` gehen überall, wo ein Typ steht, auch als Rückgabetyp (`int lambda<int>[] F()`) und in `is of`, Casts und den Typargumenten eines Aufrufs (SPEC 4.3).
+  Keine neue Stufe des Bytecodes. Das Ergebnis eines Lambda-Typs hat weiterhin weder Einheit noch Breite.
 
 ### Nachtrag 25.12.2026 (7): `[RawAdd]` - das Anhängen an eine Liste ist ein Schritt der Laufzeit
 

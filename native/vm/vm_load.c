@@ -195,6 +195,7 @@ static Value rdConstant(VmReader* r, const char** name) {
             b = rdNeed(r, (size_t)n * 2);
             if (n > 256) d = (fire_char16*)fire_malloc(n * sizeof(fire_char16));
             for (i = 0; i < n; i++) d[i] = (fire_char16)(b[2 * i] | (b[2 * i + 1] << 8));
+            if (n == 0) small[0] = 0;   /* (no text is read from it: it only has a value) */
             v = vmConstStr(r->p, d, n);
             if (d != small) free(d);
             /* the same text as a name (a field, a method, a class): interned */

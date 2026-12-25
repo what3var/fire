@@ -75,14 +75,11 @@ static const char* fmDataLit(FcCtx* c, const char* text) {
 }
 static bool fmDataBool(const FjValue* e, const char* name) { const FjValue* v = fjProp(e, name); return v && v->kind == FJK_TRUE; }
 
-/* (a number or a text was wanted, the value is of another kind: an internal error) */
-static _Noreturn void fmDataKindError(FcCtx* c, const char* wanted, const FjValue* v) {
-    static const char* const kinds[] = { "Object", "Array", "String", "Number", "True", "False", "Null" };
-    fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "Unhandled exception. System.InvalidOperationException: The requested operation requires an element of type '%s', but the target element has type '%s'.", wanted, kinds[v->kind]));
-}
-/* f.TryGetInt32(out v) on a property that is there */
-static bool fmDataTryInt(FcCtx* c, const FjValue* v, int* out) {
-    if (v->kind != FJK_NUMBER) fmDataKindError(c, "Number", v);
+/* a value of the wrong kind: "'format' must be a number, not a string." */
+static _Noreturn void fmDataKindError(FcCtx* c, const FjValue* v, const char* expected, const char* path, int line) { fmThrow1(c, line, fjExpected(c, v, expected, path)); }
+/* a whole number; false: a number with a fraction or out of the range */
+static bool fmDataTryInt(FcCtx* c, const FjValue* v, const char* path, int line, int* out) {
+    if (v->kind != FJK_NUMBER) fmDataKindError(c, v, "a number", path, line);
     return fjTryGetInt32(v, out);
 }
 
@@ -178,7 +175,7 @@ static FcList* fmDataReadFields(FcCtx* c, const FjValue* owner, const FmLineInde
         int lv;
         f->name = fmJsonStr(fd, "name"); if (!f->name) f->name = "";
         f->type = fmJsonStr(fd, "type"); if (!f->type) f->type = "string";
-        f->length = l && fmDataTryInt(c, l, &lv) ? lv : 0;
+        f->length = l && fmDataTryInt(c, l, fcFmt(c, "%s.length", it->path), it->line, &lv) ? lv : 0;
         f->key = fmDataBool(fd, "key");
         f->generated = !g || g->kind != FJK_FALSE;
         f->check = fmJsonStr(fd, "check");
@@ -337,7 +334,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     if (!root) fjThrowInvalid(c, &jerr);
     if (root->kind != FJK_OBJECT) fmThrow1(c, 1, "A .fdata file is a JSON object.");
     lines = fmLineIndex(c, text, tokens);
-    if ((f = fjProp(root, "format")) != NULL) { int fv; if (fmDataTryInt(c, f, &fv)) format = fv; }
+    if ((f = fjProp(root, "format")) != NULL) { int fv; if (fmDataTryInt(c, f, "format", 1, &fv)) format = fv; }
     if (format > FM_DATA_CURRENT_FORMAT) fcListAdd(c, g->errors, fmDiag(c, 1, fcFmt(c, "The format %d is newer than this forge knows (%d).", format, FM_DATA_CURRENT_FORMAT)));
     ns = fmJsonStr(root, "namespace");
     if (!ns) ns = fmFileNameWithoutExtension(c, path);
@@ -362,7 +359,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
         if (vs && vs->kind == FJK_ARRAY)
             for (k = 0; k < vs->items->count; k++) {
                 const FjValue* v = (const FjValue*)vs->items->items[k];
-                if (v->kind != FJK_STRING && v->kind != FJK_NULL) fmDataKindError(c, "String", v);
+                if (v->kind != FJK_STRING && v->kind != FJK_NULL) fmDataKindError(c, v, "a string", fcFmt(c, "%s.values[%d]", it->path, k), it->line);
                 fcListAdd(c, values, (void*)(v->kind == FJK_STRING ? v->text : ""));
             }
         if (!fmDataIsName(name)) fcListAdd(c, g->errors, fmDiag(c, it->line, fcFmt(c, "The enum '%s' needs a name that fire allows.", name)));

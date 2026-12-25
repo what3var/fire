@@ -352,7 +352,7 @@ class F4MeshModelTests {
         Testing.Assert.AreEqual("An accessor reaches before the start of its buffer.", F4MeshModelTests.Error(w, IO.Path.Combine(dir, "offset.gltf")), "glTF: ein negativer Offset eines Accessors ist ein Fehler mit Grund")
         IO.File.WriteAllBytes(IO.Path.Combine(dir, "json.glb"), F4MeshModelTests.Glb("{\"a\": 1,", 8, false))
         var e = F4MeshModelTests.Error(w, IO.Path.Combine(dir, "json.glb"))
-        Testing.Assert.IsTrue(e.StartsWith("Not glTF ("), "glb: kaputtes JSON ist wie bei .gltf \"Not glTF (...)\": " + e)
+        Testing.Assert.IsTrue(e.StartsWith("Not glTF: "), "glb: kaputtes JSON ist wie bei .gltf \"Not glTF: ...\": " + e)
         IO.File.WriteAllBytes(IO.Path.Combine(dir, "chunk.glb"), F4MeshModelTests.Glb(good, good.Length, true))
         Testing.Assert.AreEqual("A chunk of the .glb file has a negative length.", F4MeshModelTests.Error(w, IO.Path.Combine(dir, "chunk.glb")), "glb: eine negative Laenge eines unbekannten Chunks endet mit einem Fehler")
     }

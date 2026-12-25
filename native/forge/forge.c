@@ -252,8 +252,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
                 fcBufChar(err, '\n');
             }
         } else {
-            /* (an error nobody expected: a message that says so itself stays as it is, any other gets "internal: ") */
-            if (!ctx.err.message || !fcStartsWith(ctx.err.message, "Unhandled exception.")) fcBufStr(err, "internal: ");
+            fcBufStr(err, "internal: ");   /* (an error nobody expected) */
             fcOut8(err, ctx.err.message ? ctx.err.message : "?");
             fcBufChar(err, '\n');
         }
@@ -273,14 +272,8 @@ static void tcWriteAllText(const char* path, FcBuf* text, FcBuf* err, int* resul
     fcCtxInit(&scratch);
     full = fcFullPath(&scratch, ".", path);
     if (!f) {
-        if (errno == EACCES || errno == EISDIR || errno == EPERM || errno == EROFS) {
-            /* (no access: not a message of the file but the end of forge, exit 134) */
-            fcBufFmt(err, "Unhandled exception. System.UnauthorizedAccessException: Access to the path '%s' is denied.\n", full);
-            *result = 134;
-        } else {
-            fcBufFmt(err, "Could not find a part of the path '%s'.\n", full);
-            *result = 1;
-        }
+        fcBufFmt(err, "The file '%s' cannot be written: %s.\n", full, strerror(errno));
+        *result = 1;
         fcCtxFree(&scratch);
         return;
     }
@@ -423,13 +416,6 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
         if (strcmp(command, "ast") == 0) o.len = 0, o.p[0] = 0;   /* (the tree is written only when the parse is done) */
         if (strcmp(command, "diagnostics") == 0) { o.len = 0; o.p[0] = 0; for (i = 0; i < ctx.diags->count; i++) fcDiagLogLine(&o, (const FcDiagnostic*)ctx.diags->items[i]); }
         if (strncmp(command, "fbc:", 4) == 0) { o.len = 0; fcBufStr(&o, "error\n"); }
-        if ((strncmp(command, "fbc:", 4) == 0 || strncmp(command, "cgen:", 5) == 0 || strncmp(command, "buildplan:", 10) == 0) && ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message
-            && fcStartsWith(ctx.err.message, "unhandled: ")) {
-            /* (an unexpected error of a model resource: `internal: <kind>: <message>`) */
-            o.len = 0; fcBufStr(&o, "internal: "); fcOut8(&o, ctx.err.message + 11); fcBufChar(&o, '\n');
-            fwrite(o.p, 1, o.len, out); fcBufFree(&o); fcCtxFree(&ctx);
-            return 1;
-        }
         if (strncmp(command, "cgen:", 5) == 0 || strncmp(command, "buildplan:", 10) == 0) {
             /* (a program the backend refuses, what forge cannot do, a compile error) */
             o.len = 0;
@@ -437,7 +423,7 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "failed: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "native-config: ")) {
                 /* (an error of the configuration of the builder: no compile error) */
-                fcBufStr(&o, "internal: NativeConfigException: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
+                fcBufStr(&o, "internal: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
             }
             else fcBufStr(&o, "error\n");
         }

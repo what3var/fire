@@ -1,0 +1,11 @@
+var l = new List<undefined lambda<float:m>[]>()
+l.Add([func (string s) => { }])
+List<undefined lambda<float:s>[]> k = l
+List<undefined lambda<string>[]> n = l
+List<undefined lambda<float:m>> o = l
+l[0][0](3s)
+string t = l[0]
+var byName = new Dictionary<string, undefined lambda<int:cm>>()
+byName.Add("a", func (int:s x) => { })
+byName["a"](3kg)
+//# name: a lambda type with a unit and an array of lambda types as type arguments are checked

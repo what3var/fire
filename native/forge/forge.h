@@ -78,7 +78,6 @@ struct FcCtx {
     /* the namespaces the program declares */
     FbMap declaredNamespaces;
     FbMap unitWords;       /* DefineUnits: the symbols and names of the declared units */
-    bool hasDeclaredNamespaces;
     /* by the index of a source, its import namespaces (NULL: none) */
     FcList* sourceImportNamespaces;
     /* the qualifier of each source (what its names in messages begin with), set by the linker before ParseMultiple; NULL: none */
@@ -96,6 +95,7 @@ struct FcCtx {
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     FcList* filesSeen;       /* (the list of `fileSeen`) */
+    const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
     /* (`forge test`, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
@@ -195,13 +195,11 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for byt
 _Noreturn void fcRethrow(FcCtx* c);
 extern void (*fcFatal)(const char* what, const char* detail);   /* (util.c; forge serve) */
 _Noreturn void fcThrow(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* message);
-_Noreturn void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* fmt, ...);
 
 /* diagnostics */
 const char* fcCodeOf(FcCtx* c, FcArea area, const char* rawMessage);
 void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d);           /* the diagnostic as a line of the log, with '\n' */
 FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file);   /* the diagnostics of an error */
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file);   /* fcWarn */
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w);
 /* a function that not every build calls (no warning about it) */
 #if defined(__GNUC__) || defined(__clang__)

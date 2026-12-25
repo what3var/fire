@@ -29,7 +29,6 @@ void fbArenaFree(FbArena* a);
 typedef struct FbInterns { FbArena* arena; const char** tab; uint32_t cap, count; } FbInterns;
 uint32_t fbHash(const char* s, size_t n);
 const char* fbIntern(FbInterns* t, const char* s, size_t n);   /* the one copy of the text (made when it is new) */
-const char* fbInternFind(const FbInterns* t, const char* s, size_t n);   /* NULL when it is not there */
 
 /* ---- ordered map: interned (or any stable) key text -> value; the order of insertion is kept ---- */
 typedef struct FbMapEntry { const char* key; void* value; uint32_t hash; } FbMapEntry;
@@ -91,13 +90,6 @@ uint32_t fbHash(const char* s, size_t n) {
     return h;
 }
 static bool fbSame(const char* e, const char* s, size_t n) { return strncmp(e, s, n) == 0 && e[n] == 0; }
-const char* fbInternFind(const FbInterns* t, const char* s, size_t n) {
-    uint32_t i;
-    if (!t->cap) return NULL;
-    for (i = fbHash(s, n) & (t->cap - 1); t->tab[i]; i = (i + 1) & (t->cap - 1))
-        if (fbSame(t->tab[i], s, n)) return t->tab[i];
-    return NULL;
-}
 const char* fbIntern(FbInterns* t, const char* s, size_t n) {
     uint32_t i;
     if (t->count * 2 + 2 > t->cap) {

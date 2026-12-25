@@ -995,6 +995,16 @@ the whole type: `List<int> lambda<any> m = (any x) => x` throws for a `List<stri
 `int[] lambda<any>` for an array of texts, an `int lambda<int> lambda` for a lambda with another number of parameters. The check is left out where the
 type checker has proven the result of the lambda the variable holds.
 
+**Units and arrays inside a lambda type.** A number among the parameter types can have a unit, as a parameter has: `undefined lambda<float:m> f`,
+`undefined lambda<ref int:cm, List<float:km/h>> g`. A value of another dimension at a call is `TC006`, a value of the same dimension is converted, as at the call
+of a method. The unit belongs to the declaration: the signature a lambda value carries at run time does not hold it (`is of List<undefined lambda<float:m>>` is
+true for a `List<undefined lambda<float:s>>`), the lambda itself converts or refuses the value. The result of a lambda type names neither a unit nor a width. `defined`
+stands neither before a lambda type nor before its parameter types. **An array of lambdas** is written with the
+brackets after the name in a variable, a field or a parameter (`int lambda<int> fs[]`), and behind the lambda type where no name follows: as a type
+argument (`List<undefined lambda<T>[]>`, `Dictionary<string, int lambda<int>[]>`), as a parameter type of another lambda type and as the return type of a method
+(`int lambda<int>[] Steps()`). Every lambda type is a type argument like that: after `new`, in a declaration, in `is of`, a cast and the type arguments of a call
+(`F<undefined lambda<float:m>>(...)`).
+
 Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
 checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):
 in a declaration with an initializer, an assignment, a return, and in every function call for a parameter typed this way (right at the start of the
@@ -2502,21 +2512,13 @@ class of the code-behind with the elements, handlers and data bindings of the in
 
 The rule "only once" holds for the whole program, not per root file.
 
-### 8.1.3 Timeout-capable native APIs (`try Name(...)`)
+### 8.1.3 `try` in an expression
 
-```
-var value = try ReadSensor(500ms)
-if (value == undefined) { print("Timeout or failure") }
-```
+`try` followed by `{` is a try/catch block (statement); in front of these forms it is an expression, a `defined bool` or `bool` that says whether it
+happened, instead of an exception: `try sync x` (below), `try process x` ([Threads and actors](../language/15-threads-and-actors.md)), `try take x`,
+`try x.TakeTo(owner)`, `try x.TakeLocal()`, `try x.TakeUpwards()` and `try x.TakeGlobal()`, also after `?.` (2.2), and `try delete x` (2.5). In front of anything else, such as a call `try Name(...)`, it is an error (`E3036`).
 
-A native function can be marked **tryable** (the third column of `native/tables/natives.def`). It can ONLY be called via
-`try Name(...)`; a call without `try` is the error `E4020`. On success the expression is the result, on
-failure or timeout `undefined` - **no exception**. **No native is marked so today**, and a package cannot mark one of its own:
-a native that may fail throws, or returns a value that says so.
-
-`try Name(...)` is an expression like `try sync` and `try process`, not a try/catch block; the parser
-tells them apart by whether a `{` follows directly after `try`. `try sync`/`try process` return a `bool`,
-`try Name(...)` the result of the native. `try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
+`try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
 for the next safe point of the owner and writes (`undefined`: the original is gone; DECISIONS Nachtrag 25.12.2026 (4), THREADING_DESIGN 4.5).
 
 While a `fire` thread is inside `sync global { }`, another `fire` thread that reads a global variable, a static field or an object or array of the globals waits until that block is over (also when a method
