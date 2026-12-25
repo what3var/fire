@@ -33,6 +33,7 @@ typedef struct SvMember {
     int declLine;
     const char* typeName;      /* NULL: none */
     bool typeIsArray;
+    const char* typeText;      /* a lambda type as it is written, `undefined lambda<int>` (typeName: "lambda"); NULL: another type */
     bool isStatic;
     SvAccess access;
     const char* signature;     /* NULL: none */
@@ -616,12 +617,20 @@ static int svExpressionEnd(SvIndex* x, int startIdx, int limit) {
 static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool isStatic, SvAccess access) {
     int start = i, nameAt, nameIdx, afterName;
     const char* typeName;
+    const char* typeText = NULL;
     const char* name;
     bool returnsArray, isArray;
     SvMember* m;
     if (SVTY(x, i) == TT_Readonly) i++;
     if (i >= bodyEnd) return bodyEnd;
     nameAt = svReadTypeThenName(x, i, bodyEnd, &typeName, &returnsArray);
+    if (nameAt >= 0 && typeName && !strcmp(typeName, "lambda")) {
+        FcBuf b = {0};
+        int k;
+        fcBufStr(&b, "");
+        for (k = i > 0 && SVTY(x, i - 1) == TT_Undefined ? i - 1 : i; k < nameAt; k++) svTypeToken(&b, SVT(x, k));   /* (the caller has read an `undefined` in front) */
+        typeText = fcBufDone(x->c, &b);
+    }
     if (nameAt >= 0) i = nameAt;
     else if (svIsTypeKeyword(SVTY(x, i))) return start + 1;
     if (i >= bodyEnd || SVTY(x, i) != TT_Identifier) return start + 1;
@@ -635,7 +644,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         bodyOpen = svFindBodyBrace(x, afterParams);
         bodyClose = bodyOpen >= 0 && bodyOpen < bodyEnd ? svMatchBrace(x, bodyOpen) : -1;
         m = svMemberNew(x, name, SM_METHOD, paramCount, SVT(x, nameIdx)->line);
-        m->typeName = typeName; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
         svSetParams(x, m, parms, true);
         m->bodyStart = bodyClose >= 0 ? bodyOpen : -1;
         m->bodyEnd = bodyClose;
@@ -649,7 +658,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     }
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_LBrace) {
         m = svMemberNew(x, name, SM_PROPERTY, 0, SVT(x, nameIdx)->line);
-        m->typeName = typeName; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
         svAddMember(x, info, m);
         return svMatchBrace(x, afterName) + 1;
     }
@@ -670,13 +679,14 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         }
         afterName = svExpressionEnd(x, afterName + 1, bodyEnd);
     }
+    if (typeText && isArray) typeText = fcFmt(x->c, "%s[]", typeText);
     m = svMemberNew(x, name, SM_FIELD, 0, SVT(x, nameIdx)->line);
-    m->typeName = typeName; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+    m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
     svAddMember(x, info, m);
     while (afterName + 1 < bodyEnd && SVTY(x, afterName) == TT_Comma && SVTY(x, afterName + 1) == TT_Identifier) {
         int more = afterName + 1;
         m = svMemberNew(x, SVT(x, more)->lexeme, SM_FIELD, 0, SVT(x, more)->line);
-        m->typeName = typeName; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
         svAddMember(x, info, m);
         afterName = more + 1;
         while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket) afterName = svSkipBrackets(x, afterName, bodyEnd);
