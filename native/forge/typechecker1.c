@@ -1861,12 +1861,31 @@ static const FcST* DefinedArrayArg(FcTC* t, const FcST* d) {
     if (stIsValueKind(e)) r->element = stWithNull(TC_, e, NUL_Defined);
     return r;
 }
+/* `T[]` in a type argument, `T` = `int`: an `int[]` as a written one, whose elements have the plain width (a `List<int[8][]>` is no `List<T[]>` of a `Box<int>`) */
+static const FcST* PlainArrayArg(FcTC* t, const FcST* d) {
+    const FcST* e = d->element;
+    FcST* r;
+    if (e == NULL || d->argBits) return d;
+    if (e->kind == STK_Array) {
+        const FcST* inner = PlainArrayArg(t, e);
+        if (inner == e) return d;
+        r = stCopy(TC_, d);
+        r->element = inner;
+        return r;
+    }
+    if (!stIsNumber(e) || e->raw || e->bits) return d;
+    r = stCopy(TC_, d);
+    r->argBits = 64;
+    if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) r->element = stWithUnit(TC_, e, NULL, false);   /* (an array written `int[]` says no unit) */
+    return r;
+}
 /* a type argument as written: `defined int` is one of its own (`da`); of a plain one nothing says that a value of it is defined */
 static const FcST* TypeArgOf(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     const FcST* d = Declared(t, ref, 0, map);
     if (d == NULL) return ST_DYNAMIC;
     d = stOpenArray(TC_, d);
     if (d->kind == STK_Array) {
+        if (ref->arrayRank > 0 && map != NULL && fcDictHas(map, ref->baseName)) d = PlainArrayArg(t, d);
         if (ref->nonNull && !d->da) return DefinedArrayArg(t, d);
         if (!d->da && d->element && d->element->nul == NUL_Defined) {   /* (`List<T>` with the `T` of a defined array given to `T a`: a list of `int[]`) */
             FcST* r = stCopy(TC_, d);

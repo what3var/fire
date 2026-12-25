@@ -93,6 +93,7 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     else if (stIsNumber(t->element) && !t->element->raw && t->element->bits && t->element->bits != 64) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
         FcST* e = stCopy(c, t->element);
         e->bits = 0;
+        if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) e->unit = NULL;   /* (written so it says none) */
         r->element = e;
         r->argBits = t->element->bits;
     }
