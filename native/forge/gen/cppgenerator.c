@@ -580,7 +580,7 @@ static FgFunc* Specialize(FgGen* g, FgFunc* f, const FgInstr* ins, FgFunc* gener
     return spec;
 }
 
-/* ---- copies for numbers (docs/spec/NATIVE_BACKEND.md, "Copies for numbers") ----
+/* ---- copies for numbers (docs/spec/NATIVE_BACKEND.md, "Kopien für Zahlen") ----
  * A parameter without a type (`func (a, b)`, `f(x)`) or of a type parameter of the class (`Add(T value)` of a List<any>) is a Value of any kind: the body
  * retains it, asks for its kind, keeps scope lists for what may become of it. A call whose argument is certainly a plain number (or a bool) goes to a copy of the
  * function in which that parameter has this type: `value is of int` is a constant there, the branch for the other kinds is not generated (FgFlow.topConst).

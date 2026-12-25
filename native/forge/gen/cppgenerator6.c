@@ -28,7 +28,7 @@ static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k) {
     for (i = 0; i < inst->count; i++) if (FG_FIND(((FgClassInfo*)inst->items[i])->rc, opMethod, 1).proto) return true;
     return false;
 }
-/* `v = v + w` (and `-`, `*`) where the static types say nothing but the values are mostly ints: v a variable of this function, w a variable or a constant,
+/* `v = v + w` (and `-`) where the static types say nothing but the values are mostly ints: v a variable of this function, w a variable or a constant,
  * between the operation and the store nothing but the check of v's declared kind `int`. Two plain ints (no unit, no width of their own, no enum) are computed in
  * place - only the number of v is written, its kind stays, no temporary was made - and the code goes on behind the store; everything else goes the way it always
  * went. `*r`: the step with that jump. */

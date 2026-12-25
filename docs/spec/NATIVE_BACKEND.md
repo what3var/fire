@@ -110,6 +110,18 @@ Ein `defined`-Feld mit fester Einheit hat Art und Einheit seines Platzes ab dem 
 Eine Methode mit `defined int`-, `defined float`- oder `defined word`-Parametern oder einer `defined`-Rückgabe bekommt einen C-Rumpf `fN_c` mit diesen Typen (`gen/cabi.c`). Ein direkter Aufruf geht dorthin; was die Zahl nicht beweist, prüft die Aufrufstelle. `fN` bleibt die Hülle mit Values für Weichen, Interfaces, Lambdas und Reflection.
 Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try`, Module und Debug-Builds. `trust x` lässt die Prüfung in Release weg.
 
+### Kopien für Zahlen
+
+Wird eine Methode ohne `defined` oder ein Lambda mit einfachen Zahlen aufgerufen, bekommt sie eine Kopie `fN_c`, deren Parameter an diesen Stellen C-Zahlen sind (`NumberCopy` in `gen/cppgenerator.c`). In der Kopie steht das Ergebnis von `value is of int` fest, der andere Zweig wird nicht erzeugt, und die Zahl hat keinen Besitzer. Gibt jedes `return` eine Zahl derselben Art, ist auch die Rückgabe eine C-Zahl.
+
+* Ein Parameter vom Typ `T` einer Klasse: die Aufrufstelle fragt, ob die Liste kein Typargument hat (`List<any>`), sonst geht der Aufruf in die allgemeine Funktion, die prüft.
+* Grenzen: 3 Kopien je Funktion, 200 je Programm, 700 Bytes Bytecode. Nicht für Module, Bibliotheken, Debug-Builds, `--optimize size` und Funktionen mit `try`.
+* Eine kleine Kopie mit einer oder zwei Aufrufstellen steht als `FIRE_ALWAYS_INLINE` in ihrem Aufrufer. Eine Kopie, die eine andere Kopie aufruft, nie (sonst könnten sich zwei gegenseitig enthalten).
+* Lambdas: der Generator merkt sich je Variable, Parameter und Feld, aus welchem Literal das Lambda wahrscheinlich kommt (`lamGuesses`). `xCallKnownLambda` prüft mit `lamIs`, ob es dieses ist, lebt, an kein Objekt gebunden ist und in diesem Thread zu Hause ist, und ruft dann die Kopie. Sonst läuft der gewöhnliche Aufruf. Steht das Literal fest (`KindLam`), ist das Ergebnis auf beiden Wegen eine Zahl.
+* `v = v + w` (auch `-`) mit zwei einfachen ints schreibt nur die Zahl von `v` (`xIntInPlace`).
+
+Messwerte: [BENCHMARKS](../BENCHMARKS.md) Teil 8.
+
 ### Kopien von Values
 
 Ein `Value` zu kopieren kostet auf einem 8086 rund 14 Bytes Code je Stelle. Der Generator liest eine Variable deshalb direkt statt über eine Kopie im Stackplatz (Alias-Plätze), und Funktionen der Laufzeit, die nur lesen, gibt es auch mit Adresse (`...P`). Auf den Zielen von Open Watcom nehmen fire-Funktionen ihre Values per Adresse (`fN_p`, `PointerCalls`).
