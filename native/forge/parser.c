@@ -5173,7 +5173,6 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 widthTok = Advance(p);
                 Advance(p);
                 w = widthTok->intValue;
-                if (w < INT32_MIN || w > INT32_MAX) fcThrow(p->ctx, FC_ERR_INTERNAL, widthTok->line, widthTok->column, NULL, "OverflowException: Value was either too large or too small for an Int32.");
                 if (!(w == 8 || w == 16 || w == 32 || w == 64))
                     Error(p, typeKw == TT_KwInt ? "A bit width after '!int' is 8, 16, 32 or 64" : "A bit width after '!float' is 8, 16, 32 or 64", widthTok);
                 if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
@@ -5252,17 +5251,16 @@ static FcExpr* ParsePrimary(FcParser* p) {
             if (dot == 4) {
                 FcToken* widthToken;
                 const char* q;
-                int64_t w = 0;
                 Advance(p);
                 widthToken = Advance(p);
-                /* digits only (a `_`, a prefix or a unit: an internal error) */
+                /* digits only (0, which is no width: a `_`, a prefix, a unit or a number that is too long) */
+                width = 0;
                 for (q = widthToken->lexeme; *q; q++) {
-                    if (*q < '0' || *q > '9' || w > 100000000) fcThrow(p->ctx, FC_ERR_INTERNAL, widthToken->line, widthToken->column, NULL, "FormatException: int.Parse of the width");
-                    w = w * 10 + (*q - '0');
+                    if (*q < '0' || *q > '9' || width > 1000) { width = 0; break; }
+                    width = width * 10 + (*q - '0');
                 }
-                width = (int)w;
                 if (!(tok->type == TT_KwInt || tok->type == TT_KwFloat) || !(width == 8 || width == 16 || width == 32 || width == 64) || (tok->type == TT_KwFloat && width == 8))
-                    Error(p, S(p, "'%s[%d]' is no type: a width in brackets is 8, 16, 32 or 64 for int and 16, 32 or 64 for float", tok->lexeme, width), widthToken);
+                    Error(p, S(p, "'%s[%s]' is no type: a width in brackets is 8, 16, 32 or 64 for int and 16, 32 or 64 for float", tok->lexeme, widthToken->lexeme), widthToken);
                 Advance(p);
             }
             Advance(p);

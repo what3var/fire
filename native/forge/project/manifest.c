@@ -215,167 +215,198 @@ static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     return fcBufDone(c, &w.b);
 }
 
-/* ---- a manifest read (the names as they are written: camelCase, no other case) ---- */
-_Noreturn static void pkInvalid(FcCtx* c, const char* message) { pkThrow(c, fcFmt(c, "The package description is not valid JSON: %s", message)); }
-static const char* pkStr(FcCtx* c, const FjValue* o, const char* name, const char* otherwise) {
+/* ---- a manifest read (the names as they are written: camelCase, no other case; `path`: where the object stands, "" the whole file) ---- */
+typedef struct PkSource { FcCtx* c; const char* file; } PkSource;
+_Noreturn static void pkInvalid(PkSource* r, const char* message) { pkThrow(r->c, fcFmt(r->c, "The package description '%s' is not valid: %s", r->file, message)); }
+_Noreturn static void pkBadValue(PkSource* r, const FjValue* v, const char* expected, const char* path) { pkInvalid(r, fjExpected(r->c, v, expected, path)); }
+static const char* pkAt(PkSource* r, const char* path, const char* name) { return *path ? fcFmt(r->c, "%s.%s", path, name) : name; }
+/* a member that is there and not null, of the kind it must have; else NULL */
+static FjValue* pkMember(PkSource* r, const FjValue* o, const char* name, const char* path, FjKind kind, const char* expected) {
+    FjValue* v = fjProp(o, name);
+    if (!v || v->kind == FJK_NULL) return NULL;
+    if (v->kind != kind) pkBadValue(r, v, expected, pkAt(r, path, name));
+    return v;
+}
+static const char* pkStr(PkSource* r, const FjValue* o, const char* name, const char* path, const char* otherwise) {
+    FjValue* v = pkMember(r, o, name, path, FJK_STRING, "a string");
+    return v ? v->text : otherwise;
+}
+static int pkBool(PkSource* r, const FjValue* o, const char* name, const char* path, int otherwise) {
     FjValue* v = fjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
-    if (v->kind != FJK_STRING) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.String. Path: $.%s.", name));
-    return v->text;
-}
-static bool pkBool(FcCtx* c, const FjValue* o, const char* name) {
-    FjValue* v = fjProp(o, name);
-    if (!v || v->kind == FJK_NULL) return false;
-    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.Boolean. Path: $.%s.", name));
+    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pkBadValue(r, v, "true or false", pkAt(r, path, name));
     return v->kind == FJK_TRUE;
 }
-static FcList* pkStrList(FcCtx* c, const FjValue* o, const char* name, bool nullable) {
+static int pkInt(PkSource* r, const FjValue* o, const char* name, const char* path, int otherwise) {
     FjValue* v = fjProp(o, name);
-    FcList* l;
+    int x;
+    if (!v || v->kind == FJK_NULL) return otherwise;
+    if (!fjTryGetInt32(v, &x)) pkBadValue(r, v, "a whole number", pkAt(r, path, name));
+    return x;
+}
+/* the strings of a list */
+static FcList* pkStrings(PkSource* r, const FjValue* v, const char* path) {
+    FcList* l = fcListNew(r->c);
     int i;
-    if (!v || v->kind == FJK_NULL) return nullable ? NULL : fcListNew(c);
-    if (v->kind != FJK_ARRAY) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.Collections.Generic.List`1[System.String]. Path: $.%s.", name));
-    l = fcListNew(c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
-        if (e->kind != FJK_STRING) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.String. Path: $.%s[%d].", name, i));
-        fcListAdd(c, l, (void*)e->text);
+        if (e->kind != FJK_STRING) pkBadValue(r, e, "a string", fcFmt(r->c, "%s[%d]", path, i));
+        fcListAdd(r->c, l, (void*)e->text);
     }
     return l;
 }
-static FgSrcList* pkSrcList(FcCtx* c, const FjValue* v) {
-    PjJson j = { c, "package", "" };
-    FgSrcList* l;
-    if (!v || v->kind == FJK_NULL) return pkSrcListNew(c);
-    FC_TRY(c) {
-        l = pjSrcList(&j, v, "$");
-    } FC_CATCH(c) {
-        /* ("The package file is not valid: ..." of the reader of the project: the converter's message for a package description) */
-        const char* m = c->err.message;
-        const char* colon = strstr(m, "not valid: ");
-        pkInvalid(c, colon ? colon + 11 : m);
+static FcList* pkStrList(PkSource* r, const FjValue* o, const char* name, const char* path, bool nullable) {
+    FjValue* v = pkMember(r, o, name, path, FJK_ARRAY, "a list of strings");
+    return v ? pkStrings(r, v, pkAt(r, path, name)) : nullable ? NULL : fcListNew(r->c);
+}
+static FgSrcList* pkSrcList(PkSource* r, const FjValue* v, const char* path) {
+    PjJson j;
+    FgSrcList* l = NULL;
+    if (!v || v->kind == FJK_NULL) return pkSrcListNew(r->c);
+    j.c = r->c; j.what = "package"; j.file = r->file;
+    FC_TRY(r->c) {
+        l = pjSrcList(&j, v, path);
+    } FC_CATCH(r->c) {
+        /* ("The package file '...' is not valid: ..." of the reader of the project: the same as an error of a package) */
+        const char* colon = strstr(r->c->err.message, "' is not valid: ");
+        pkInvalid(r, colon ? colon + 16 : r->c->err.message);
     } FC_END_TRY;
     return l;
 }
-static FcList* pkKeyed(FcCtx* c, const FjValue* v, int kind /* 0 source lists, 1 strings, 2 lists of strings */) {
-    FcList* l = fcListNew(c);
+static FcList* pkKeyed(PkSource* r, const FjValue* o, const char* name, const char* path, int kind /* 0 source lists, 1 strings, 2 lists of strings */) {
+    static const char* const expected[] = { "an object with a list of sources for each platform", "an object whose members are strings", "an object with a list of strings for each platform" };
+    const FjValue* v = pkMember(r, o, name, path, FJK_OBJECT, expected[kind]);
+    FcList* l = fcListNew(r->c);
     int i;
-    if (!v || v->kind == FJK_NULL) return l;
-    if (v->kind != FJK_OBJECT) pkInvalid(c, "The JSON value could not be converted to System.Collections.Generic.Dictionary`2.");
+    if (!v) return l;
+    path = pkAt(r, path, name);
     for (i = 0; i < v->names->count; i++) {
         FgKeyed* k = NULL;
         FjValue* x = (FjValue*)v->items->items[i];
+        const char* key = (const char*)v->names->items[i];
         int n;
-        for (n = 0; n < l->count; n++) if (streq0(((FgKeyed*)l->items[n])->key, (const char*)v->names->items[i])) k = (FgKeyed*)l->items[n];
-        if (!k) { k = (FgKeyed*)fcAlloc(c, sizeof *k); k->key = (const char*)v->names->items[i]; fcListAdd(c, l, k); }
-        if (kind == 0) k->value = pkSrcList(c, x);
-        else if (kind == 1) { if (x->kind != FJK_STRING) pkInvalid(c, "The JSON value could not be converted to System.String."); k->value = (void*)x->text; }
-        else {
-            FcList* s = fcListNew(c);
-            int m;
-            if (x->kind != FJK_ARRAY) pkInvalid(c, "The JSON value could not be converted to System.Collections.Generic.List`1[System.String].");
-            for (m = 0; m < x->items->count; m++) fcListAdd(c, s, (void*)((FjValue*)x->items->items[m])->text);
-            k->value = s;
-        }
+        for (n = 0; n < l->count; n++) if (streq0(((FgKeyed*)l->items[n])->key, key)) k = (FgKeyed*)l->items[n];
+        if (!k) { k = (FgKeyed*)fcAlloc(r->c, sizeof *k); k->key = key; fcListAdd(r->c, l, k); }
+        if (kind == 0) k->value = pkSrcList(r, x, pkAt(r, path, key));
+        else if (kind == 1) { if (x->kind != FJK_STRING) pkBadValue(r, x, "a string", pkAt(r, path, key)); k->value = (void*)x->text; }
+        else { if (x->kind != FJK_ARRAY) pkBadValue(r, x, "a list of strings", pkAt(r, path, key)); k->value = pkStrings(r, x, pkAt(r, path, key)); }
     }
     return l;
 }
-static FcList* pkFunctions(FcCtx* c, const FjValue* v) {
-    FcList* l = fcListNew(c);
+static FcList* pkFunctions(PkSource* r, const FjValue* o, const char* name, const char* path) {
+    const FjValue* v = pkMember(r, o, name, path, FJK_ARRAY, "a list of native functions");
+    FcList* l = fcListNew(r->c);
     int i;
-    if (!v || v->kind == FJK_NULL) return l;
-    for (i = 0; v->kind == FJK_ARRAY && i < v->items->count; i++) {
+    if (!v) return l;
+    for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
-        FgPkgFn* fn = (FgPkgFn*)fcAlloc(c, sizeof *fn);
-        FjValue* a = fjProp(e, "arguments");
-        fn->name = pkStr(c, e, "name", "");
-        if (a && a->kind != FJK_NULL && !fjTryGetInt32(a, &fn->arguments)) pkInvalid(c, "The JSON value could not be converted to System.Int32.");
-        fn->cpp = pkStr(c, e, "cpp", "");
-        fn->cfn = pkStr(c, e, "c", NULL);
-        fn->needsList = pkBool(c, e, "needsList");
-        fn->returnsReference = pkBool(c, e, "returnsReference");
-        fn->host = pkBool(c, e, "host");
-        fn->returns = pkStr(c, e, "returns", NULL);
-        fn->parameters = pkStrList(c, e, "parameters", true);
-        fn->capability = pkStr(c, e, "capability", NULL);
-        fcListAdd(c, l, fn);
+        FgPkgFn* fn = (FgPkgFn*)fcAlloc(r->c, sizeof *fn);
+        const char* at = fcFmt(r->c, "%s[%d]", pkAt(r, path, name), i);
+        if (e->kind != FJK_OBJECT) pkBadValue(r, e, "an object that describes a native function", at);
+        fn->name = pkStr(r, e, "name", at, "");
+        fn->arguments = pkInt(r, e, "arguments", at, 0);
+        fn->cpp = pkStr(r, e, "cpp", at, "");
+        fn->cfn = pkStr(r, e, "c", at, NULL);
+        fn->needsList = pkBool(r, e, "needsList", at, 0) == 1;
+        fn->returnsReference = pkBool(r, e, "returnsReference", at, 0) == 1;
+        fn->host = pkBool(r, e, "host", at, 0) == 1;
+        fn->returns = pkStr(r, e, "returns", at, NULL);
+        fn->parameters = pkStrList(r, e, "parameters", at, true);
+        fn->capability = pkStr(r, e, "capability", at, NULL);
+        fcListAdd(r->c, l, fn);
     }
     return l;
 }
-static PkNative* pkNativeParse(FcCtx* c, const FjValue* v) {
+static PkNative* pkNativeParse(PkSource* r, const FjValue* v, const char* path) {
+    FcCtx* c = r->c;
     PkNative* n = pkNativeNew(c);
     FjValue* x;
     int i;
-    n->m.language = pkStr(c, v, "language", NULL);
+    n->m.language = pkStr(r, v, "language", path, NULL);
     n->m.isC = n->m.language && streq0(n->m.language, "c");
-    if ((x = fjProp(v, "sources")) != NULL) n->m.sources = pkSrcList(c, x);
-    n->m.platformSources = pkKeyed(c, fjProp(v, "platformSources"), 0);
-    n->m.platforms = pkStrList(c, v, "platforms", false);
-    n->libraries = pkKeyed(c, fjProp(v, "libraries"), 1);
-    n->m.linkLibraries = pkKeyed(c, fjProp(v, "linkLibraries"), 2);
-    n->m.functions = pkFunctions(c, fjProp(v, "functions"));
-    n->m.bridge = pkFunctions(c, fjProp(v, "bridge"));
-    n->m.exceptions = pkStrList(c, v, "exceptions", false);
-    n->m.threadSafe = pkBool(c, v, "threadSafe");
-    n->m.capability = pkStr(c, v, "capability", NULL);
-    n->reset = pkStr(c, v, "reset", NULL);
-    if ((x = fjProp(v, "uses")) != NULL && x->kind == FJK_ARRAY)
+    n->m.sources = pkSrcList(r, fjProp(v, "sources"), pkAt(r, path, "sources"));
+    n->m.platformSources = pkKeyed(r, v, "platformSources", path, 0);
+    n->m.platforms = pkStrList(r, v, "platforms", path, false);
+    n->libraries = pkKeyed(r, v, "libraries", path, 1);
+    n->m.linkLibraries = pkKeyed(r, v, "linkLibraries", path, 2);
+    n->m.functions = pkFunctions(r, v, "functions", path);
+    n->m.bridge = pkFunctions(r, v, "bridge", path);
+    n->m.exceptions = pkStrList(r, v, "exceptions", path, false);
+    n->m.threadSafe = pkBool(r, v, "threadSafe", path, 0) == 1;
+    n->m.capability = pkStr(r, v, "capability", path, NULL);
+    n->reset = pkStr(r, v, "reset", path, NULL);
+    if ((x = pkMember(r, v, "uses", path, FJK_ARRAY, "a list of imports")) != NULL)
         for (i = 0; i < x->items->count; i++) {
             FjValue* e = (FjValue*)x->items->items[i];
             FgNativeUse* u = (FgNativeUse*)fcAlloc(c, sizeof *u);
-            if (e->kind == FJK_STRING) { u->import = e->text; u->platforms = fcListNew(c); }
+            const char* at = fcFmt(c, "%s.uses[%d]", path, i);
+            u->platforms = fcListNew(c);
+            if (e->kind == FJK_STRING) u->import = e->text;
             else if (e->kind == FJK_OBJECT) {
                 FjValue* im = pjProp(e, "import");
                 FjValue* pl = pjProp(e, "platforms");
-                u->import = im && im->kind == FJK_STRING ? im->text : "";
-                u->platforms = fcListNew(c);
-                if (pl && pl->kind == FJK_ARRAY) { int m; for (m = 0; m < pl->items->count; m++) fcListAdd(c, u->platforms, (void*)((FjValue*)pl->items->items[m])->text); }
-                if (pjIsWhite(u->import)) pkInvalid(c, "An entry of 'uses' { ... } needs 'import'.");
-            } else pkInvalid(c, "An entry of 'uses' is \"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }.");
+                if (im && im->kind != FJK_STRING) pkBadValue(r, im, "the name of an import", pkAt(r, at, "import"));
+                if (!im || pjIsWhite(im->text)) pkInvalid(r, fcFmt(c, "'%s' needs 'import'.", at));
+                u->import = im->text;
+                if (pl && pl->kind != FJK_NULL) {
+                    if (pl->kind != FJK_ARRAY) pkBadValue(r, pl, "a list of strings", pkAt(r, at, "platforms"));
+                    u->platforms = pkStrings(r, pl, pkAt(r, at, "platforms"));
+                }
+            } else pkBadValue(r, e, "\"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }", at);
             fcListAdd(c, n->m.uses, u);
         }
-    n->m.headers = pkStrList(c, v, "headers", false);
-    n->m.units = pkStrList(c, v, "units", false);
+    n->m.headers = pkStrList(r, v, "headers", path, false);
+    n->m.units = pkStrList(r, v, "units", path, false);
     return n;
 }
-static PkManifest* pkManifestParse(FcCtx* c, const char* json) {
+/* the text of a package.json; `file`: how a message names it */
+static PkManifest* pkManifestParse(FcCtx* c, const char* json, const char* file) {
+    PkSource read, *r = &read;
     FjError error;
     FjValue* root = fjParse(c, json, &error, NULL);
     PkManifest* m;
     FjValue* x;
     int i;
-    if (!root) pkInvalid(c, pjReaderMessage(c, &error));
-    if (root->kind == FJK_NULL) pkThrow(c, "The package description is empty.");
-    if (root->kind != FJK_OBJECT) pkInvalid(c, "The JSON value could not be converted to fire.Package.Manager.PackageManifest. Path: $.");
+    read.c = c; read.file = file;
+    if (!root) pkInvalid(r, fjErrorText(c, &error));
+    if (root->kind == FJK_NULL) pkThrow(c, fcFmt(c, "The package description '%s' is empty.", file));
+    if (root->kind != FJK_OBJECT) pkBadValue(r, root, "an object that describes a package", "");
     m = pkManifestNew(c);
-    if ((x = fjProp(root, "format")) != NULL && x->kind != FJK_NULL && !fjTryGetInt32(x, &m->format)) pkInvalid(c, "The JSON value could not be converted to System.Int32. Path: $.format.");
-    m->name = pkStr(c, root, "name", "");
-    m->version = pkStr(c, root, "version", "");
-    m->author = pkStr(c, root, "author", "");
-    m->description = pkStr(c, root, "description", "");
-    m->license = pkStr(c, root, "license", "");
-    m->homepage = pkStr(c, root, "homepage", "");
-    m->dependencies = pkStrList(c, root, "dependencies", false);
-    if ((x = fjProp(root, "imports")) != NULL && x->kind == FJK_ARRAY)
+    m->format = pkInt(r, root, "format", "", m->format);
+    m->name = pkStr(r, root, "name", "", "");
+    m->version = pkStr(r, root, "version", "", "");
+    m->author = pkStr(r, root, "author", "", "");
+    m->description = pkStr(r, root, "description", "", "");
+    m->license = pkStr(r, root, "license", "", "");
+    m->homepage = pkStr(r, root, "homepage", "", "");
+    m->dependencies = pkStrList(r, root, "dependencies", "", false);
+    if ((x = pkMember(r, root, "imports", "", FJK_ARRAY, "a list of imports")) != NULL)
         for (i = 0; i < x->items->count; i++) {
             FjValue* e = (FjValue*)x->items->items[i];
-            PkImport* imp = pkImportNew(c, pkStr(c, e, "name", ""));
+            const char* at = fcFmt(c, "imports[%d]", i);
+            PkImport* imp;
             FjValue* y;
-            imp->standard = pkBool(c, e, "standard");
-            imp->prelude = pkStr(c, e, "prelude", NULL);
-            imp->requires = pkStrList(c, e, "requires", false);
-            if ((y = fjProp(e, "native")) != NULL && y->kind == FJK_OBJECT) imp->native = pkNativeParse(c, y);
-            if ((y = fjProp(e, "resources")) != NULL && y->kind == FJK_OBJECT) {
+            if (e->kind != FJK_OBJECT) pkBadValue(r, e, "an object that describes an import", at);
+            imp = pkImportNew(c, pkStr(r, e, "name", at, ""));
+            imp->standard = pkBool(r, e, "standard", at, 0) == 1;
+            imp->prelude = pkStr(r, e, "prelude", at, NULL);
+            imp->requires = pkStrList(r, e, "requires", at, false);
+            if ((y = pkMember(r, e, "native", at, FJK_OBJECT, "an object that describes the native part of an import")) != NULL) imp->native = pkNativeParse(r, y, pkAt(r, at, "native"));
+            if ((y = pkMember(r, e, "resources", at, FJK_OBJECT, "an object whose members are strings")) != NULL) {
                 int k;
                 imp->resourceKeys = fcListNew(c); imp->resourceValues = fcListNew(c);
-                for (k = 0; k < y->names->count; k++) { fcListAdd(c, imp->resourceKeys, y->names->items[k]); fcListAdd(c, imp->resourceValues, (void*)((FjValue*)y->items->items[k])->text); }
+                for (k = 0; k < y->names->count; k++) {
+                    const FjValue* file = (const FjValue*)y->items->items[k];
+                    if (file->kind != FJK_STRING) pkBadValue(r, file, "a string", fcFmt(c, "%s.resources.%s", at, (const char*)y->names->items[k]));
+                    fcListAdd(c, imp->resourceKeys, y->names->items[k]); fcListAdd(c, imp->resourceValues, (void*)file->text);
+                }
             }
-            imp->drivers = pkStrList(c, e, "drivers", true);
-            if ((y = fjProp(e, "serializable")) != NULL && y->kind != FJK_NULL) imp->serializable = y->kind == FJK_TRUE;
+            imp->drivers = pkStrList(r, e, "drivers", at, true);
+            imp->serializable = pkBool(r, e, "serializable", at, imp->serializable);
             fcListAdd(c, m->imports, imp);
         }
-    m->templates = pkStr(c, root, "templates", NULL);
-    m->documents = pkStrList(c, root, "documents", true);
+    m->templates = pkStr(r, root, "templates", "", NULL);
+    m->documents = pkStrList(r, root, "documents", "", true);
     if ((x = fjProp(root, "generators")) != NULL && x->kind != FJK_NULL) m->generators = x;
     if ((x = fjProp(root, "spark")) != NULL && x->kind != FJK_NULL) m->spark = x;
     return m;

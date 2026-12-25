@@ -1482,7 +1482,7 @@ static void EmitAddressOfLocal(FcComp* cm, const FcResolvedRef* local) {
 
 static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     switch (r->kind) {
         case RR_Local: EmitLoadVariable(cm, r); break;
         case RR_Global: E_op(cm, OP_LoadGlobal); E_u16(cm, r->slot); break;
@@ -1617,7 +1617,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         return;
     }
     r = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     if (r->kind == RR_ImplicitThisMember && (MayBeUnclaimed(cm, a->value) || IsSetterClaim(cm, a))) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
@@ -1834,7 +1834,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     if (e->target->kind != EK_IdentifierExpr) fcCompNotSupported(cm, "Invalid target for '++'/'--' in the bytecode compiler.");
     id = (FcIdentifierExpr*)e->target;
     refKind = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!refKind) fcThrow(c, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(c, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!refKind) fcThrow(c, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(c, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     if (refKind->kind == RR_StaticMember) {
         int classNameConstIdx = E_str(cm, refKind->className);
         int fieldNameConstIdx = E_str(cm, id->name);

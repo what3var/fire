@@ -386,8 +386,8 @@ class JsonNode {
         return "" + this.Kind
     }
 
-    /// <summary>Reads JSON text strictly (RFC 8259, as System.Text.Json does by default). A JsonException says what is wrong and where, in the words of
-    /// System.Text.Json (`... LineNumber: 0 | BytePositionInLine: 5.`, both counted from 0).</summary>
+    /// <summary>Reads JSON text strictly (RFC 8259). A JsonException says what is wrong and where: `... (line 1, column 6).`, both counted
+    /// from 1.</summary>
     public static JsonNode Parse(string text) { return JsonTextReader.Read(text, new JsonReadOptions()) }
 
     /// <summary>Reads JSON text with these options (comments, trailing commas, the depth).</summary>
@@ -419,10 +419,10 @@ class JsonTextReader {
     public static JsonNode Read(string text, JsonReadOptions options) {
         var r = new JsonTextReader(text, options)
         r.Space()
-        if (r.pos >= r.n) { throw new JsonException(r.Where("The input does not contain any JSON tokens.")) }
+        if (r.pos >= r.n) { throw new JsonException(r.Where("The text is empty.")) }
         var v = r.Value(0)
         r.Space()
-        if (r.pos < r.n) { throw new JsonException(r.Where("'" + r.s[r.pos] + "' is invalid after a single JSON value. Expected end of data.")) }
+        if (r.pos < r.n) { throw new JsonException(r.Where("'" + r.s[r.pos] + "' stands after the end of the value.")) }
         return v
     }
 
@@ -500,15 +500,15 @@ class JsonTextReader {
     }
 
     private string Where(string what) {
-        int line = 0
-        int col = 0
+        int line = 1
+        int col = 1
         for (int i = 0; i < this.pos && i < this.n; i++) {
             if (this.s[i] == '\n') {
                 line++
-                col = 0
+                col = 1
             } else { col++ }
         }
-        return what + " LineNumber: " + line + " | BytePositionInLine: " + col + "."
+        return what.Substring(0, what.Length - 1) + " (line " + line + ", column " + col + ")."
     }
 
     private undefined Space() {
@@ -524,7 +524,7 @@ class JsonTextReader {
             }
             if (this.options.Comments && c == '/' && this.pos + 1 < this.n && this.s[this.pos + 1] == '*') {
                 int end = this.s.IndexOf("*/", this.pos + 2)
-                if (end < 0) { throw new JsonException(this.Where("Expected end of comment, but instead reached end of data.")) }
+                if (end < 0) { throw new JsonException(this.Where("The comment '/*' has no '*/'.")) }
                 this.pos = end + 2
                 continue
             }
@@ -533,9 +533,9 @@ class JsonTextReader {
     }
 
     private JsonNode Value(defined int depth) {
-        if (depth > this.options.MaxDepth) { throw new JsonException(this.Where("The maximum configured depth of " + this.options.MaxDepth + " has been exceeded.")) }
+        if (depth > this.options.MaxDepth) { throw new JsonException(this.Where("Objects and lists stand in each other more than " + this.options.MaxDepth + " times.")) }
         this.Space()
-        if (this.pos >= this.n) { throw new JsonException(this.Where("Expected a value, but instead reached end of data.")) }
+        if (this.pos >= this.n) { throw new JsonException(this.Where("The text ends where a value is expected.")) }
         char c = this.s[this.pos]
         if (c == '{') {
             this.pos++
@@ -543,18 +543,18 @@ class JsonTextReader {
             bool afterComma = false
             while (true) {
                 this.Space()
-                if (this.pos >= this.n) { throw new JsonException(this.Where("Expected a property name, but instead reached end of data.")) }
+                if (this.pos >= this.n) { throw new JsonException(this.Where("The text ends inside an object: a '}' is missing.")) }
                 if (this.s[this.pos] == '}') {
                     if (afterComma && !this.options.TrailingCommas) {
-                        throw new JsonException(this.Where("The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options."))
+                        throw new JsonException(this.Where("A comma after the last member of an object is not allowed here (JsonReadOptions.TrailingCommas)."))
                     }
                     this.pos++
                     return obj
                 }
-                if (this.s[this.pos] != '"') { throw new JsonException(this.Where("'" + this.s[this.pos] + "' is an invalid start of a property name. Expected a '\"'.")) }
+                if (this.s[this.pos] != '"') { throw new JsonException(this.Where("'" + this.s[this.pos] + "' stands where the name of a member in '\"' or a '}' is expected.")) }
                 string key = this.Str()
                 this.Space()
-                if (this.pos >= this.n || this.s[this.pos] != ':') { throw new JsonException(this.Where("Expected ':' after a property name.")) }
+                if (this.pos >= this.n || this.s[this.pos] != ':') { throw new JsonException(this.Where("':' is expected after the name of a member.")) }
                 this.pos++
                 obj.Put(key, this.Value(depth + 1))
                 this.Space()
@@ -567,7 +567,7 @@ class JsonTextReader {
                     this.pos++
                     return obj
                 }
-                throw new JsonException(this.Where("Expected either ',' or '}' after a property value."))
+                throw new JsonException(this.Where("',' or '}' is expected after a member."))
             }
         }
         if (c == '[') {
@@ -576,10 +576,10 @@ class JsonTextReader {
             bool afterComma = false
             while (true) {
                 this.Space()
-                if (this.pos >= this.n) { throw new JsonException(this.Where("Expected a value, but instead reached end of data.")) }
+                if (this.pos >= this.n) { throw new JsonException(this.Where("The text ends where a value is expected.")) }
                 if (this.s[this.pos] == ']') {
                     if (afterComma && !this.options.TrailingCommas) {
-                        throw new JsonException(this.Where("The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options."))
+                        throw new JsonException(this.Where("A comma after the last element of a list is not allowed here (JsonReadOptions.TrailingCommas)."))
                     }
                     this.pos++
                     return arr
@@ -595,7 +595,7 @@ class JsonTextReader {
                     this.pos++
                     return arr
                 }
-                throw new JsonException(this.Where("Expected either ',' or ']' after a value."))
+                throw new JsonException(this.Where("',' or ']' is expected after an element."))
             }
         }
         if (c == '"') { return JsonNode.MakeText(this.Str()) }
@@ -607,7 +607,7 @@ class JsonTextReader {
             if (this.s[this.pos] == '-') { this.pos++ }
             int digits = this.pos
             while (this.pos < this.n && this.s[this.pos].IsDigit()) { this.pos++ }
-            if (this.pos == digits) { throw new JsonException(this.Where("'-' is an invalid start of a value.")) }
+            if (this.pos == digits) { throw new JsonException(this.Where("'-' stands where a value is expected.")) }
             if (this.pos < this.n && this.s[this.pos] == '.') {
                 this.pos++
                 while (this.pos < this.n && this.s[this.pos].IsDigit()) { this.pos++ }
@@ -619,7 +619,7 @@ class JsonTextReader {
             }
             return JsonNode.MakeNumber(this.s.Substring(start, this.pos - start))
         }
-        throw new JsonException(this.Where("'" + c + "' is an invalid start of a value."))
+        throw new JsonException(this.Where("'" + c + "' stands where a value is expected."))
     }
 
     private bool Word(string w) {
@@ -640,16 +640,16 @@ class JsonTextReader {
         this.pos++
         var sb = new StringBuilder()
         while (true) {
-            if (this.pos >= this.n) { throw new JsonException(this.Where("Expected end of string, but instead reached end of data.")) }
+            if (this.pos >= this.n) { throw new JsonException(this.Where("The string has no '\"' at its end.")) }
             char c = this.s[this.pos]
             this.pos++
             if (c == '"') { return sb.ToString() }
-            if (c.ToInt() < 32) { throw new JsonException(this.Where("'" + c + "' is invalid within a JSON string. The string should be correctly escaped.")) }
+            if (c.ToInt() < 32) { throw new JsonException(this.Where("'" + c + "' cannot stand in a string: write it as an escape ('\\n', '\\u0009').")) }
             if (c != '\\') {
                 sb.Append(c)
                 continue
             }
-            if (this.pos >= this.n) { throw new JsonException(this.Where("Expected end of string, but instead reached end of data.")) }
+            if (this.pos >= this.n) { throw new JsonException(this.Where("The string has no '\"' at its end.")) }
             char e = this.s[this.pos]
             this.pos++
             if (e == '"') { sb.Append('"') }
@@ -670,7 +670,7 @@ class JsonTextReader {
                 }
                 this.pos += 4
                 sb.Append(code.ToChar())
-            } else { throw new JsonException(this.Where("'" + e + "' is an invalid escapable character within a JSON string. The string should be correctly escaped.")) }
+            } else { throw new JsonException(this.Where("'\\" + e + "' is no escape of a string.")) }
         }
     }
 }

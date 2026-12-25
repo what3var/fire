@@ -315,6 +315,7 @@ struct FcCtx {
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     FcList* filesSeen;       /* (the list of `fileSeen`) */
+    const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
     /* (`forge test`, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
@@ -2390,7 +2391,7 @@ static FcToken lxReadRadixNumber(FcLexer* l, int line, int col, bool nl, int sta
     if (l->pos == digitsStart)
         lxError(l, fcFmt(l->ctx, "Expected at least one valid digit after '%s'", lxText(l, start, l->pos)), line, col);
     if (!lxNumberText(l, digitsStart, l->pos, digits, sizeof digits) || strlen(digits) > (radix == 16 ? 16u : 64u))
-        fcThrow(l->ctx, FC_ERR_INTERNAL, line, col, NULL, "OverflowException: the literal does not fit into 64 bits (Convert.ToInt64)");
+        lxError(l, fcFmt(l->ctx, "The whole number '%s' does not fit into 64 bits", lxText(l, start, l->pos)), line, col);
     for (i = 0; digits[i]; i++) {
         char d = digits[i];
         value = value * (uint64_t)radix + (uint64_t)(d >= 'a' ? d - 'a' + 10 : d >= 'A' ? d - 'A' + 10 : d - '0');
@@ -2432,7 +2433,7 @@ static FcToken lxReadNumber(FcLexer* l, int line, int col, bool nl) {
         lxSkipDigits(l, lxIsDecDigit);
     }
     if (!lxNumberText(l, start, l->pos, text, sizeof text))
-        fcThrow(l->ctx, FC_ERR_INTERNAL, line, col, NULL, "FormatException: a number with digits that are not ASCII");
+        lxError(l, fcFmt(l->ctx, "A number is written with the digits 0 to 9, not '%s'", lxText(l, start, l->pos)), line, col);
     unit = lxReadUnitSuffix(l, line, col);
     t = lxTok(isFloat ? TT_FloatLiteral : TT_IntLiteral, lxText(l, start, l->pos), line, col, nl);
     t.unitSuffix = unit;
@@ -10430,7 +10431,6 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 widthTok = Advance(p);
                 Advance(p);
                 w = widthTok->intValue;
-                if (w < INT32_MIN || w > INT32_MAX) fcThrow(p->ctx, FC_ERR_INTERNAL, widthTok->line, widthTok->column, NULL, "OverflowException: Value was either too large or too small for an Int32.");
                 if (!(w == 8 || w == 16 || w == 32 || w == 64))
                     Error(p, typeKw == TT_KwInt ? "A bit width after '!int' is 8, 16, 32 or 64" : "A bit width after '!float' is 8, 16, 32 or 64", widthTok);
                 if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
@@ -10509,17 +10509,16 @@ static FcExpr* ParsePrimary(FcParser* p) {
             if (dot == 4) {
                 FcToken* widthToken;
                 const char* q;
-                int64_t w = 0;
                 Advance(p);
                 widthToken = Advance(p);
-                /* digits only (a `_`, a prefix or a unit: an internal error) */
+                /* digits only (0, which is no width: a `_`, a prefix, a unit or a number that is too long) */
+                width = 0;
                 for (q = widthToken->lexeme; *q; q++) {
-                    if (*q < '0' || *q > '9' || w > 100000000) fcThrow(p->ctx, FC_ERR_INTERNAL, widthToken->line, widthToken->column, NULL, "FormatException: int.Parse of the width");
-                    w = w * 10 + (*q - '0');
+                    if (*q < '0' || *q > '9' || width > 1000) { width = 0; break; }
+                    width = width * 10 + (*q - '0');
                 }
-                width = (int)w;
                 if (!(tok->type == TT_KwInt || tok->type == TT_KwFloat) || !(width == 8 || width == 16 || width == 32 || width == 64) || (tok->type == TT_KwFloat && width == 8))
-                    Error(p, S(p, "'%s[%d]' is no type: a width in brackets is 8, 16, 32 or 64 for int and 16, 32 or 64 for float", tok->lexeme, width), widthToken);
+                    Error(p, S(p, "'%s[%s]' is no type: a width in brackets is 8, 16, 32 or 64 for int and 16, 32 or 64 for float", tok->lexeme, widthToken->lexeme), widthToken);
                 Advance(p);
             }
             Advance(p);
@@ -36143,7 +36142,7 @@ static void EmitAddressOfLocal(FcComp* cm, const FcResolvedRef* local) {
 
 static void CompileIdentifierLoad(FcComp* cm, FcIdentifierExpr* id) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     switch (r->kind) {
         case RR_Local: EmitLoadVariable(cm, r); break;
         case RR_Global: E_op(cm, OP_LoadGlobal); E_u16(cm, r->slot); break;
@@ -36278,7 +36277,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         return;
     }
     r = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!r) fcThrow(CC_, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(CC_, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     if (r->kind == RR_ImplicitThisMember && (MayBeUnclaimed(cm, a->value) || IsSetterClaim(cm, a))) {
         E_op(cm, OP_LoadThis);
         CompileExpr(cm, a->value);
@@ -36495,7 +36494,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     if (e->target->kind != EK_IdentifierExpr) fcCompNotSupported(cm, "Invalid target for '++'/'--' in the bytecode compiler.");
     id = (FcIdentifierExpr*)e->target;
     refKind = (FcResolvedRef*)fcDictGet(cm->sh->refs, id);
-    if (!refKind) fcThrow(c, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(c, "The given key '%s' was not present in the dictionary.", id->name));
+    if (!refKind) fcThrow(c, FC_ERR_INTERNAL, id->h.line, 0, NULL, fcFmt(c, "The variable '%s' has no place in the program (an error of the compiler).", id->name));
     if (refKind->kind == RR_StaticMember) {
         int classNameConstIdx = E_str(cm, refKind->className);
         int fieldNameConstIdx = E_str(cm, id->name);
@@ -37686,9 +37685,9 @@ typedef struct FcPfReader {
     FcDict* interned;
 } FcPfReader;
 #define PR_FAIL(r, m) fcThrow((r)->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((r)->c, "pf: %s", (m)))
-#define PR_INDEX "The program file is damaged (Index was outside the bounds of the array.)."
-#define PR_RANGE "The program file is damaged (Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index'))."
-#define PR_OVERFLOW "The program file is damaged (Arithmetic operation resulted in an overflow.)."
+#define PR_INDEX "The program file is damaged (a number points past the end of a list)."
+#define PR_RANGE "The program file is damaged (a number points past the end of a list)."
+#define PR_OVERFLOW "The program file is damaged (a number is too large)."
 static size_t prNeed(FcPfReader* r, int64_t n) {
     size_t at = r->at;
     if (n < 0 || (uint64_t)n > r->n - r->at) PR_FAIL(r, "The program file is damaged (it ends too early).");
@@ -38223,16 +38222,16 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
         for (n = prCount(r); n > 0; n--) { fcListAdd(c, p->variances, (void*)prName(r)); fcListAdd(c, p->variances, (void*)prName(r)); }
     }
     if (r->at != r->n) PR_FAIL(r, "The program file is damaged (bytes behind its end).");
-    /* RelinkAfterDeserialize: the enums by their names (ToDictionary: a name twice is an ArgumentException), the base of a class is the class of its name */
+    /* RelinkAfterDeserialize: the enums by their names (a name twice is an error), the base of a class is the class of its name */
     for (i = 0; i < p->enums->count; i++)
         for (n = 0; n < i; n++)
             if (streq0(((FcEnumType*)p->enums->items[i])->name, ((FcEnumType*)p->enums->items[n])->name))
-                PR_FAIL(r, fcFmt(c, "The program file is damaged (An item with the same key has already been added. Key: %s).", ((FcEnumType*)p->enums->items[i])->name));
+                PR_FAIL(r, fcFmt(c, "The program file is damaged (the enum '%s' is there twice).", ((FcEnumType*)p->enums->items[i])->name));
     FC_DICT_EACH(p->classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
         if (rc->base) {
             FcRtClass* canonical = (FcRtClass*)fcDictGet(p->classes, rc->base->name);
-            if (!canonical) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: InvalidOperationException: Base class '%s' of '%s' is missing in Classes - corrupt/incomplete program cache?", rc->base->name, rc->name));
+            if (!canonical) PR_FAIL(r, fcFmt(c, "The program file is damaged (the base class '%s' of '%s' is missing).", rc->base->name, rc->name));
             rc->base = canonical;
         }
     }
@@ -77506,7 +77505,7 @@ static FcXNode* fmpToXmlLoose(FcCtx* c, FmpDoc* d) {
  * error as its text with the line and the byte in it, both from 0), the start of every token (from which the data model generator knows the line of an
  * element), fjProp (the last property of a name wins), numbers as int and as double,
  * and writing an element (compact, only what JSON demands is escaped) and a string (everything outside ASCII and what HTML gives a meaning is escaped too).
- * The rules and the error texts are those of System.Text.Json: files and messages must not change with the reader. The JSON is read as UTF-8; strings are fc8. */
+ * The JSON is read as UTF-8; strings are fc8. fjExpected is the message about a value of the wrong kind - ember says it the same way (tools/ember/json.fire). */
 
 typedef enum FjKind { FJK_OBJECT, FJK_ARRAY, FJK_STRING, FJK_NUMBER, FJK_TRUE, FJK_FALSE, FJK_NULL } FjKind;
 
@@ -77546,7 +77545,7 @@ static _Noreturn void fjFailAt(FjReader* r, size_t at, const char* message) {
     int64_t line = 0;
     size_t ls = 0;
     for (k = 0; k < at && k < r->n; k++) if (r->s[k] == '\n') { line++; ls = k + 1; }
-    r->error.message = fcFmt(r->c, "%s LineNumber: %" PRId64 " | BytePositionInLine: %" PRId64 ".", message, line, (int64_t)(at - ls));
+    r->error.message = message;
     r->error.line = line;
     r->error.pos = (int64_t)(at - ls);
     if (r->pending) { fcBufFree(r->pending); r->pending = NULL; }
@@ -77569,7 +77568,7 @@ static void fjSkip(FjReader* r) {
         while (r->i < r->n && (r->s[r->i] == ' ' || r->s[r->i] == '\t' || r->s[r->i] == '\n' || r->s[r->i] == '\r')) r->i++;
         if (r->i < r->n && r->s[r->i] == '/' && !r->strict) {
             size_t at = r->i;
-            if (r->i + 1 >= r->n) fjFailAt(r, at, "'/' is an invalid start of a value.");
+            if (r->i + 1 >= r->n) fjFailAt(r, at, "'/' stands where a value is expected.");
             if (r->s[r->i + 1] == '/') {
                 r->i += 2;
                 while (r->i < r->n && r->s[r->i] != '\n' && r->s[r->i] != '\r') r->i++;
@@ -77578,11 +77577,11 @@ static void fjSkip(FjReader* r) {
             if (r->s[r->i + 1] == '*') {
                 size_t k = r->i + 2;
                 while (k + 1 < r->n && !(r->s[k] == '*' && r->s[k + 1] == '/')) k++;
-                if (k + 1 >= r->n) fjFailAt(r, at, "Expected end of comment, but instead reached end of data.");
+                if (k + 1 >= r->n) fjFailAt(r, at, "The comment '/*' has no '*/'.");
                 r->i = k + 2;
                 continue;
             }
-            fjFailAt(r, at, "'/' is an invalid start of a value.");
+            fjFailAt(r, at, "'/' stands where a value is expected.");
         }
         return;
     }
@@ -77598,13 +77597,13 @@ static const char* fjString(FjReader* r) {
     r->i++;
     for (;;) {
         unsigned char ch;
-        if (r->i >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "Expected end of string, but instead reached end of data."); }
+        if (r->i >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "The string has no '\"' at its end."); }
         ch = r->s[r->i];
         if (ch == '"') { r->i++; break; }
-        if (ch < 0x20) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a JSON string. The string should be correctly escaped.", fjPrintable(r->c, ch))); }
+        if (ch < 0x20) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i, fcFmt(r->c, "'%s' cannot stand in a string: write it as an escape ('\\n', '\\u0009').", fjPrintable(r->c, ch))); }
         if (ch == '\\') {
             unsigned char e;
-            if (r->i + 1 >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "Expected end of string, but instead reached end of data."); }
+            if (r->i + 1 >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "The string has no '\"' at its end."); }
             e = r->s[r->i + 1];
             r->i += 2;
             switch (e) {
@@ -77620,9 +77619,9 @@ static const char* fjString(FjReader* r) {
                     int k, v = 0;
                     for (k = 0; k < 4; k++) {
                         int h;
-                        if (r->i + (size_t)k >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "Expected end of string, but instead reached end of data."); }
+                        if (r->i + (size_t)k >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "The string has no '\"' at its end."); }
                         h = fjHex(r->s[r->i + (size_t)k]);
-                        if (h < 0) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i + (size_t)k, fcFmt(r->c, "'%s' is not a hex digit following '\\u' within a JSON string. The string should be correctly escaped.", fjPrintable(r->c, r->s[r->i + (size_t)k]))); }
+                        if (h < 0) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i + (size_t)k, fcFmt(r->c, "'%s' is no hexadecimal digit: '\\u' takes four of them.", fjPrintable(r->c, r->s[r->i + (size_t)k]))); }
                         v = v * 16 + h;
                     }
                     r->i += 4;
@@ -77631,7 +77630,7 @@ static const char* fjString(FjReader* r) {
                 }
                 default:
                     fcBufFree(&b); r->pending = NULL;
-                    fjFailAt(r, r->i - 1, fcFmt(r->c, "'%s' is an invalid escapable character within a JSON string. The string should be correctly escaped.", fjPrintable(r->c, e)));
+                    fjFailAt(r, r->i - 1, fcFmt(r->c, "'\\%s' is no escape of a string.", fjPrintable(r->c, e)));
             }
             continue;
         }
@@ -77658,52 +77657,50 @@ static bool fjDelimiter(unsigned char b) { return b == ',' || b == '}' || b == '
 /* a number (the reader stands on '-' or a digit) */
 static const char* fjNumber(FjReader* r) {
     size_t start = r->i;
-    bool fraction = false, exponent = false;
     if (r->s[r->i] == '-') {
         r->i++;
-        if (r->i >= r->n) fjFailAt(r, r->n, "Expected a digit ('0'-'9'), but instead reached end of data.");
+        if (r->i >= r->n) fjFailAt(r, r->n, "The number ends where a digit is expected.");
         if (!(r->s[r->i] >= '0' && r->s[r->i] <= '9'))
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a number, immediately after a sign character ('+' or '-'). Expected a digit ('0'-'9').", fjPrintable(r->c, r->s[r->i])));
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the number needs a digit.", fjPrintable(r->c, r->s[r->i])));
     }
     if (r->s[r->i] == '0') {
         r->i++;
-        if (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') fjFailAt(r, r->i, fcFmt(r->c, "Invalid leading zero before '%s'.", fjPrintable(r->c, r->s[r->i])));
+        if (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') fjFailAt(r, r->i, fcFmt(r->c, "A number does not start with '0' before other digits ('%s').", fjPrintable(r->c, r->s[r->i])));
     } else while (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') r->i++;
     if (r->i < r->n && r->s[r->i] == '.') {
         r->i++;
-        if (r->i >= r->n) fjFailAt(r, r->n, "Expected a digit ('0'-'9'), but instead reached end of data.");
+        if (r->i >= r->n) fjFailAt(r, r->n, "The number ends where a digit is expected.");
         if (!(r->s[r->i] >= '0' && r->s[r->i] <= '9'))
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a number, immediately after a decimal point ('.'). Expected a digit ('0'-'9').", fjPrintable(r->c, r->s[r->i])));
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the number needs a digit.", fjPrintable(r->c, r->s[r->i])));
         while (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') r->i++;
-        fraction = true;
     }
     if (r->i < r->n && (r->s[r->i] == 'e' || r->s[r->i] == 'E')) {
-        exponent = true;
         r->i++;
         if (r->i < r->n && (r->s[r->i] == '+' || r->s[r->i] == '-')) r->i++;
-        if (r->i >= r->n) fjFailAt(r, r->n, "Expected a digit ('0'-'9'), but instead reached end of data.");
+        if (r->i >= r->n) fjFailAt(r, r->n, "The number ends where a digit is expected.");
         if (!(r->s[r->i] >= '0' && r->s[r->i] <= '9'))
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a number, immediately after a sign character ('+' or '-'). Expected a digit ('0'-'9').", fjPrintable(r->c, r->s[r->i])));
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the number needs a digit.", fjPrintable(r->c, r->s[r->i])));
         while (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') r->i++;
     }
     if (r->i < r->n && !fjDelimiter(r->s[r->i]))   /* (after the fraction the reader still takes an exponent) */
-        fjFailAt(r, r->i, fcFmt(r->c, fraction && !exponent ? "'%s' is an invalid end of a number. Expected 'E' or 'e'." : "'%s' is an invalid end of a number. Expected a delimiter.",
+        fjFailAt(r, r->i, fcFmt(r->c, "'%s' cannot follow a number.",
             fjPrintable(r->c, r->s[r->i])));
     /* (a number that ends with the data inside an object or array: the reader cannot know it ended) */
     if (r->i >= r->n && r->depth > 0)
-        fjFailAt(r, r->n, fcFmt(r->c, "'%s' is an invalid end of a number. Expected a delimiter.", fjPrintable(r->c, r->s[r->n - 1])));
+        fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
     return fcStrN(r->c, (const char*)r->s + start, r->i - start);
 }
 
-/* a literal: a mismatch shows the rest of the data from its start (CheckLiteral) */
+/* a literal: a mismatch shows the word that stands there */
 static void fjLiteral(FjReader* r, const char* lit, const char* what) {
     size_t k, len = strlen(lit);
     for (k = 0; k < len; k++)
         if (r->i + k >= r->n || r->s[r->i + k] != (unsigned char)lit[k]) {
             FcBuf b = {0};
             fcBufStr(&b, "'");
-            fcBufPut(&b, (const char*)r->s + r->i, r->n - r->i);
-            fcBufFmt(&b, "' is an invalid JSON literal. Expected the literal '%s'.", what);
+            for (len = 0; r->i + len < r->n && !fjDelimiter(r->s[r->i + len]) && r->s[r->i + len] >= 0x20; len++) {}
+            fcBufPut(&b, (const char*)r->s + r->i, len);
+            fcBufFmt(&b, "' is no value: '%s' is expected.", what);
             fjFailAt(r, r->i + k, (r->pending = NULL, fcBufDone(r->c, &b)));
         }
     r->i += len;
@@ -77715,11 +77712,11 @@ static FjValue* fjValue(FjReader* r);
 static void fjAfterComma(FjReader* r) {
     size_t at = r->i;
     r->i++;
-    if (r->i >= r->n) fjFailAt(r, at, "Expected start of a property name or value, but instead reached end of data.");
+    if (r->i >= r->n) fjFailAt(r, at, "The text ends after a ','.");
     fjSkip(r);
-    if (r->i >= r->n) fjFailAt(r, r->n, "Expected start of a property name or value, but instead reached end of data.");
-    if (r->strict && r->s[r->i] == '}') fjFailAt(r, r->i, "The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options.");
-    if (r->strict && r->s[r->i] == ']') fjFailAt(r, r->i, "The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options.");
+    if (r->i >= r->n) fjFailAt(r, r->n, "The text ends after a ','.");
+    if (r->strict && r->s[r->i] == '}') fjFailAt(r, r->i, "A comma after the last member of an object is not allowed here.");
+    if (r->strict && r->s[r->i] == ']') fjFailAt(r, r->i, "A comma after the last element of a list is not allowed here.");
 }
 
 static FjValue* fjNew(FjReader* r, FjKind kind) {
@@ -77733,8 +77730,8 @@ static FjValue* fjValue(FjReader* r) {
     FjValue* v;
     unsigned char ch;
     fjSkip(r);
-    if (r->i >= r->n) fjFailAt(r, r->n, r->depth == 0 ? "The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true."
-        : "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+    if (r->i >= r->n) fjFailAt(r, r->n, r->depth == 0 ? "The text is empty."
+        : "The text ends inside an object or a list: a '}' or ']' is missing.");
     ch = r->s[r->i];
     if (ch == '{') {
         v = fjNew(r, FJK_OBJECT);
@@ -77743,31 +77740,31 @@ static FjValue* fjValue(FjReader* r) {
         fjToken(r, FJT_START_OBJECT, r->i, NULL);
         r->i++;
         r->depth++;
-        if (r->depth > 64) fjFailAt(r, r->i - 1, "The maximum configured depth of 64 has been exceeded. Cannot read next JSON object.");
+        if (r->depth > 64) fjFailAt(r, r->i - 1, "Objects and lists stand in each other more than 64 times.");
         for (;;) {
             const char* name;
             size_t at;
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == '}') { fjToken(r, FJT_END_OBJECT, r->i, NULL); r->i++; break; }
             if (r->s[r->i] != '"')
-                fjFailAt(r, r->i, fcFmt(r->c, "'%s' is an invalid start of a property name. Expected a '\"'.", fjPrintable(r->c, r->s[r->i])));
+                fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the name of a member in '\"' or a '}' is expected.", fjPrintable(r->c, r->s[r->i])));
             at = r->i;
             name = fjString(r);
             fjToken(r, FJT_PROPERTY, at, name);
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected a value, but instead reached end of data.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends after the name of a member: ':' and a value are missing.");
             if (r->s[r->i] != ':')
-                fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid after a property name. Expected a ':'.", fjPrintable(r->c, r->s[r->i])));
+                fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands after the name of a member, where a ':' is expected.", fjPrintable(r->c, r->s[r->i])));
             r->i++;
             fcListAdd(r->c, v->names, (void*)name);
             fcListAdd(r->c, v->items, fjValue(r));
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == ',') { fjAfterComma(r); continue; }
             if (r->s[r->i] == '}') continue;
-            if (r->s[r->i] == ']') fjFailAt(r, r->i, "']' is invalid without a matching open.");
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid after a value. Expected either ',', '}', or ']'.", fjPrintable(r->c, r->s[r->i])));
+            if (r->s[r->i] == ']') fjFailAt(r, r->i, "']' stands inside an object: ',' or '}' is expected.");
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands after a value, where ',' or '}' is expected.", fjPrintable(r->c, r->s[r->i])));
         }
         r->depth--;
         return v;
@@ -77778,18 +77775,18 @@ static FjValue* fjValue(FjReader* r) {
         fjToken(r, FJT_START_ARRAY, r->i, NULL);
         r->i++;
         r->depth++;
-        if (r->depth > 64) fjFailAt(r, r->i - 1, "The maximum configured depth of 64 has been exceeded. Cannot read next JSON array.");
+        if (r->depth > 64) fjFailAt(r, r->i - 1, "Objects and lists stand in each other more than 64 times.");
         for (;;) {
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == ']') { fjToken(r, FJT_END_ARRAY, r->i, NULL); r->i++; break; }
             fcListAdd(r->c, v->items, fjValue(r));
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == ',') { fjAfterComma(r); continue; }
             if (r->s[r->i] == ']') continue;
-            if (r->s[r->i] == '}') fjFailAt(r, r->i, "'}' is invalid without a matching open.");
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid after a value. Expected either ',', '}', or ']'.", fjPrintable(r->c, r->s[r->i])));
+            if (r->s[r->i] == '}') fjFailAt(r, r->i, "'}' stands inside a list: ',' or ']' is expected.");
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands after a value, where ',' or ']' is expected.", fjPrintable(r->c, r->s[r->i])));
         }
         r->depth--;
         return v;
@@ -77799,7 +77796,7 @@ static FjValue* fjValue(FjReader* r) {
     if (ch == 't') { v = fjNew(r, FJK_TRUE); fjToken(r, FJT_VALUE, r->i, NULL); fjLiteral(r, "true", "true"); return v; }
     if (ch == 'f') { v = fjNew(r, FJK_FALSE); fjToken(r, FJT_VALUE, r->i, NULL); fjLiteral(r, "false", "false"); return v; }
     if (ch == 'n') { v = fjNew(r, FJK_NULL); fjToken(r, FJT_VALUE, r->i, NULL); fjLiteral(r, "null", "null"); return v; }
-    fjFailAt(r, r->i, fcFmt(r->c, "'%s' is an invalid start of a value.", fjPrintable(r->c, ch)));
+    fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where a value is expected.", fjPrintable(r->c, ch)));
 }
 
 /* the text (fc8) as UTF-8 bytes (a lone surrogate: U+FFFD) */
@@ -77827,7 +77824,7 @@ static FjValue* fjParse(FcCtx* c, const char* text, FjError* error, FcList* toke
     root = fjValue(r);
     fjSkip(r);
     if (r->i < r->n)
-        fjFailAt(r, r->i, fcFmt(c, "'%s' is invalid after a single JSON value. Expected end of data.", fjPrintable(c, r->s[r->i])));
+        fjFailAt(r, r->i, fcFmt(c, "'%s' stands after the end of the value.", fjPrintable(c, r->s[r->i])));
     return root;
 }
 
@@ -77846,7 +77843,7 @@ static FjValue* fjParseStrict(FcCtx* c, const unsigned char* bytes, size_t n, Fj
     root = fjValue(r);
     fjSkip(r);
     if (r->i < r->n)
-        fjFailAt(r, r->i, fcFmt(c, "'%s' is invalid after a single JSON value. Expected end of data.", fjPrintable(c, r->s[r->i])));
+        fjFailAt(r, r->i, fcFmt(c, "'%s' stands after the end of the value.", fjPrintable(c, r->s[r->i])));
     return root;
 }
 
@@ -77931,12 +77928,46 @@ static void fjWrite(FcBuf* b, const FjValue* v) {
     }
 }
 
-/* "The file is no valid JSON: " + ex.Message.Split(" Path:")[0], at the line ex.LineNumber + 1 */
-static _Noreturn void fjThrowInvalid(FcCtx* c, const FjError* e) {
-    const char* m = e->message;
-    const char* path = strstr(m, " Path:");
-    if (path) m = fcStrN(c, m, (size_t)(path - m));
-    fmThrow1(c, (int)(e->line + 1), fcFmt(c, "The file is no valid JSON: %s", m));
+/* the error of a file that has its line itself (the markup generators) */
+static _Noreturn void fjThrowInvalid(FcCtx* c, const FjError* e) { fmThrow1(c, (int)(e->line + 1), fcFmt(c, "The file is no valid JSON: %s", e->message)); }
+/* the error with its place, both counted from 1: "']' stands inside an object: ',' or '}' is expected (line 3, column 7)." */
+static FC_LATER const char* fjErrorText(FcCtx* c, const FjError* e) {
+    size_t n = strlen(e->message);
+    if (n && e->message[n - 1] == '.') n--;
+    return fcFmt(c, "%.*s (line %" PRId64 ", column %" PRId64 ").", (int)n, e->message, e->line + 1, e->pos + 1);
+}
+
+/* what a value is, for a message */
+static const char* fjFound(FcCtx* c, const FjValue* v) {
+    if (!v) return "nothing";
+    switch (v->kind) {
+        case FJK_OBJECT: return "an object";
+        case FJK_ARRAY: return "a list";
+        case FJK_STRING: return "a string";
+        case FJK_NUMBER: return fcFmt(c, "the number %s", v->text);
+        case FJK_TRUE: return "true";
+        case FJK_FALSE: return "false";
+        default: return "null";
+    }
+}
+/* where a value stands in the file: "imports[0].native.sources" ("": the whole file); NULL: not below `at` */
+static const char* fjPathBelow(FcCtx* c, const FjValue* at, const FjValue* v, const char* path) {
+    int i;
+    if (at == v) return path;
+    if (at->kind != FJK_OBJECT && at->kind != FJK_ARRAY) return NULL;
+    for (i = 0; i < at->items->count; i++) {
+        const FjValue* x = (const FjValue*)at->items->items[i];
+        const char* found;
+        if (x != v && x->kind != FJK_OBJECT && x->kind != FJK_ARRAY) continue;
+        found = fjPathBelow(c, x, v, at->kind == FJK_ARRAY ? fcFmt(c, "%s[%d]", path, i) : fcFmt(c, *path ? "%s.%s" : "%s%s", path, (const char*)at->names->items[i]));
+        if (found) return found;
+    }
+    return NULL;
+}
+/* "'imports[0].name' must be a string, not the number 5." - `path` as fjPathBelow gives it, also with "$." in front ("" or "$": the whole file) */
+static const char* fjExpected(FcCtx* c, const FjValue* v, const char* expected, const char* path) {
+    if (*path == '$') path += path[1] == '.' ? 2 : 1;
+    return fcFmt(c, "%s must be %s, not %s.", *path ? fcFmt(c, "'%s'", path) : "The file", expected, fjFound(c, v));
 }
 /* ---- (native/forge/json.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupvalue.c ---- */
@@ -82380,14 +82411,11 @@ static const char* fmDataLit(FcCtx* c, const char* text) {
 }
 static bool fmDataBool(const FjValue* e, const char* name) { const FjValue* v = fjProp(e, name); return v && v->kind == FJK_TRUE; }
 
-/* (a number or a text was wanted, the value is of another kind: an internal error) */
-static _Noreturn void fmDataKindError(FcCtx* c, const char* wanted, const FjValue* v) {
-    static const char* const kinds[] = { "Object", "Array", "String", "Number", "True", "False", "Null" };
-    fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "Unhandled exception. System.InvalidOperationException: The requested operation requires an element of type '%s', but the target element has type '%s'.", wanted, kinds[v->kind]));
-}
-/* f.TryGetInt32(out v) on a property that is there */
-static bool fmDataTryInt(FcCtx* c, const FjValue* v, int* out) {
-    if (v->kind != FJK_NUMBER) fmDataKindError(c, "Number", v);
+/* a value of the wrong kind: "'format' must be a number, not a string." */
+static _Noreturn void fmDataKindError(FcCtx* c, const FjValue* v, const char* expected, const char* path, int line) { fmThrow1(c, line, fjExpected(c, v, expected, path)); }
+/* a whole number; false: a number with a fraction or out of the range */
+static bool fmDataTryInt(FcCtx* c, const FjValue* v, const char* path, int line, int* out) {
+    if (v->kind != FJK_NUMBER) fmDataKindError(c, v, "a number", path, line);
     return fjTryGetInt32(v, out);
 }
 
@@ -82483,7 +82511,7 @@ static FcList* fmDataReadFields(FcCtx* c, const FjValue* owner, const FmLineInde
         int lv;
         f->name = fmJsonStr(fd, "name"); if (!f->name) f->name = "";
         f->type = fmJsonStr(fd, "type"); if (!f->type) f->type = "string";
-        f->length = l && fmDataTryInt(c, l, &lv) ? lv : 0;
+        f->length = l && fmDataTryInt(c, l, fcFmt(c, "%s.length", it->path), it->line, &lv) ? lv : 0;
         f->key = fmDataBool(fd, "key");
         f->generated = !g || g->kind != FJK_FALSE;
         f->check = fmJsonStr(fd, "check");
@@ -82642,7 +82670,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     if (!root) fjThrowInvalid(c, &jerr);
     if (root->kind != FJK_OBJECT) fmThrow1(c, 1, "A .fdata file is a JSON object.");
     lines = fmLineIndex(c, text, tokens);
-    if ((f = fjProp(root, "format")) != NULL) { int fv; if (fmDataTryInt(c, f, &fv)) format = fv; }
+    if ((f = fjProp(root, "format")) != NULL) { int fv; if (fmDataTryInt(c, f, "format", 1, &fv)) format = fv; }
     if (format > FM_DATA_CURRENT_FORMAT) fcListAdd(c, g->errors, fmDiag(c, 1, fcFmt(c, "The format %d is newer than this forge knows (%d).", format, FM_DATA_CURRENT_FORMAT)));
     ns = fmJsonStr(root, "namespace");
     if (!ns) ns = fmFileNameWithoutExtension(c, path);
@@ -82667,7 +82695,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
         if (vs && vs->kind == FJK_ARRAY)
             for (k = 0; k < vs->items->count; k++) {
                 const FjValue* v = (const FjValue*)vs->items->items[k];
-                if (v->kind != FJK_STRING && v->kind != FJK_NULL) fmDataKindError(c, "String", v);
+                if (v->kind != FJK_STRING && v->kind != FJK_NULL) fmDataKindError(c, v, "a string", fcFmt(c, "%s.values[%d]", it->path, k), it->line);
                 fcListAdd(c, values, (void*)(v->kind == FJK_STRING ? v->text : ""));
             }
         if (!fmDataIsName(name)) fcListAdd(c, g->errors, fmDiag(c, it->line, fcFmt(c, "The enum '%s' needs a name that fire allows.", name)));
@@ -84071,101 +84099,66 @@ static FmFalstadResult fmFalstadConvert(FcCtx* c, const char* text, const char* 
  * bytes of the file, the helpers of the poses (quaternion, pose matrix, product, decomposition). model/blockmodel.c and
  * model/meshmodel.c write their models through the same writer.
  *
- * What can be wrong in a glTF is thrown as a FcError of kind FC_ERR_INTERNAL (mdThrow): `file` is the kind of the error as a type name (`System.IO.InvalidDataException`, ...)
- * (System.FormatException, System.IO.FileNotFoundException, ...), `message` its text - a wrong kind, a missing key, an index past the end, a number
- * that is no int. mdConvertFile catches it and hands both to the caller, which decides by the kind whether it is an error of the file (mdCaught) or an
- * internal one. The arithmetic is spelled out so that a file gets the same bytes everywhere: rounding to even, conversions that saturate (NaN: 0),
+ * What can be wrong in a model file is thrown as a FcError (mdInvalidData) whose text says what and where: a wrong kind, a missing member, a number past the end of a list.
+ * mdConvertFile catches it and hands the text to the caller. The arithmetic is spelled out so that a file gets the same bytes everywhere: rounding to even, conversions that saturate (NaN: 0),
  * minimum and maximum with NaN and -0. */
 
 #include <float.h>
 
 #define MD_FPS 30   /* frames per second of an animation */
 
-/* ---- the errors: a type (its name says what went wrong, callers test it) and a message ---- */
-static _Noreturn void mdThrow(FcCtx* c, const char* type, const char* message) { fcThrow(c, FC_ERR_INTERNAL, 0, 0, type, message); }
-static _Noreturn void mdInvalidData(FcCtx* c, const char* message) { mdThrow(c, "System.IO.InvalidDataException", message); }
-static _Noreturn void mdIndexOut(FcCtx* c) { mdThrow(c, "System.IndexOutOfRangeException", "Index was outside the bounds of the array."); }
-static _Noreturn void mdListIndexOut(FcCtx* c) {
-    mdThrow(c, "System.ArgumentOutOfRangeException", "Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')");
-}
-static _Noreturn void mdFormat(FcCtx* c) { mdThrow(c, "System.FormatException", "One of the identified items was in an invalid format."); }
-/* the errors that say what is wrong with the file (the callers of mdConvertFile report them; any other is internal): IOException (and FileNotFoundException, ...), InvalidDataException,
- * FormatException, KeyNotFoundException, InvalidOperationException, IndexOutOfRangeException */
-static bool mdCaught(const char* type) {
-    return type && (strcmp(type, "System.IO.InvalidDataException") == 0 || strcmp(type, "System.IO.IOException") == 0 || strcmp(type, "System.IO.FileNotFoundException") == 0
-        || strcmp(type, "System.IO.DirectoryNotFoundException") == 0 || strcmp(type, "System.FormatException") == 0 || strcmp(type, "System.Collections.Generic.KeyNotFoundException") == 0
-        || strcmp(type, "System.InvalidOperationException") == 0 || strcmp(type, "System.IndexOutOfRangeException") == 0);
-}
+/* ---- the errors of the file ---- */
+static _Noreturn void mdInvalidData(FcCtx* c, const char* message) { fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, message); }
+static const char* mdNative(FcCtx* c, const char* fc8) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, fc8); return fcBufDone(c, &b); }
 
-/* ---- JsonElement (a NULL value is default(JsonElement), ValueKind Undefined) ---- */
-static const char* mdKindName(const FjValue* v) {
-    if (!v) return "Undefined";
-    switch (v->kind) {
-        case FJK_OBJECT: return "Object";
-        case FJK_ARRAY: return "Array";
-        case FJK_STRING: return "String";
-        case FJK_NUMBER: return "Number";
-        case FJK_TRUE: return "True";
-        case FJK_FALSE: return "False";
-        default: return "Null";
-    }
+/* ---- the values of the file (c->modelRoot: the whole file, for where a value stands) ---- */
+static const char* mdPath(FcCtx* c, const FjValue* v) {
+    const char* path = c->modelRoot && v ? fjPathBelow(c, (const FjValue*)c->modelRoot, v, "") : NULL;
+    return path ? path : "";
 }
-static void mdCheckValid(FcCtx* c, const FjValue* v) {
-    if (!v) mdThrow(c, "System.InvalidOperationException", "Operation is not valid due to the current state of the object.");
-}
-static void mdWrongType(FcCtx* c, const char* expected, const FjValue* v) {
-    mdThrow(c, "System.InvalidOperationException", fcFmt(c, "The requested operation requires an element of type '%s', but the target element has type '%s'.", expected, mdKindName(v)));
-}
-/* TryGetProperty */
+static void mdWrongType(FcCtx* c, const char* expected, const FjValue* v) { mdInvalidData(c, mdNative(c, fjExpected(c, v, expected, mdPath(c, v)))); }
+/* a member that need not be there (NULL) */
 static FjValue* mdTry(FcCtx* c, const FjValue* v, const char* name) {
-    mdCheckValid(c, v);
-    if (v->kind != FJK_OBJECT) mdWrongType(c, "Object", v);
+    if (v->kind != FJK_OBJECT) mdWrongType(c, "an object", v);
     return fjProp(v, name);
 }
-/* GetProperty */
 static FjValue* mdGet(FcCtx* c, const FjValue* v, const char* name) {
     FjValue* p = mdTry(c, v, name);
-    if (!p) mdThrow(c, "System.Collections.Generic.KeyNotFoundException", "The given key was not present in the dictionary.");
-    return p;
+    const char* path;
+    if (p) return p;
+    path = mdNative(c, mdPath(c, v));
+    mdInvalidData(c, *path ? fcFmt(c, "'%s' has no '%s'.", path, name) : fcFmt(c, "The file has no '%s'.", name));
 }
-/* GetArrayLength, EnumerateArray */
 static int mdLen(FcCtx* c, const FjValue* v) {
-    mdCheckValid(c, v);
-    if (v->kind != FJK_ARRAY) mdWrongType(c, "Array", v);
+    if (v->kind != FJK_ARRAY) mdWrongType(c, "a list", v);
     return v->items->count;
 }
-/* the indexer */
-static FjValue* mdAt(FcCtx* c, const FjValue* v, int i) {
-    int n = mdLen(c, v);
-    if ((unsigned)i >= (unsigned)n) mdIndexOut(c);
+/* element `i` of the list `name` (`v`; NULL: the file has none) */
+static FjValue* mdAt(FcCtx* c, const FjValue* v, int i, const char* name) {
+    int n = v ? mdLen(c, v) : 0;
+    if (i < 0 || i >= n) mdInvalidData(c, fcFmt(c, "The file uses element %d of '%s', which has %d.", i, name, n));
     return (FjValue*)v->items->items[i];
 }
 static int mdInt(FcCtx* c, const FjValue* v) {
     int x;
-    mdCheckValid(c, v);
-    if (v->kind != FJK_NUMBER) mdWrongType(c, "Number", v);
-    if (!fjTryGetInt32(v, &x)) mdFormat(c);
+    if (!fjTryGetInt32(v, &x)) mdWrongType(c, "a whole number", v);
     return x;
 }
 static double mdDouble(FcCtx* c, const FjValue* v) {
     double x;
-    mdCheckValid(c, v);
-    if (v->kind != FJK_NUMBER) mdWrongType(c, "Number", v);
-    if (!fjTryGetDouble(v, &x)) mdFormat(c);
+    if (!fjTryGetDouble(v, &x)) mdWrongType(c, "a number", v);
     return x;
 }
 /* GetString: null for a JSON null */
 static const char* mdStr(FcCtx* c, const FjValue* v) {
-    mdCheckValid(c, v);
     if (v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_STRING) mdWrongType(c, "String", v);
+    if (v->kind != FJK_STRING) mdWrongType(c, "a string", v);
     return v->text;
 }
 static bool mdBool(FcCtx* c, const FjValue* v) {
-    mdCheckValid(c, v);
     if (v->kind == FJK_TRUE) return true;
     if (v->kind == FJK_FALSE) return false;
-    mdWrongType(c, "Boolean", v);
+    mdWrongType(c, "true or false", v);
     return false;
 }
 
@@ -84196,8 +84189,8 @@ static short mdShort(double v) { return (short)mdToInt(mdClamp(mdRound(v), -3276
 typedef struct MdVec { double* v; int n; } MdVec;
 static MdVec mdVec(FcCtx* c, int n) { MdVec r; r.n = n; r.v = (double*)fcAlloc(c, sizeof(double) * (size_t)(n > 0 ? n : 1)); return r; }
 static MdVec mdVecOf(FcCtx* c, int n, const double* values) { MdVec r = mdVec(c, n); memcpy(r.v, values, sizeof(double) * (size_t)n); return r; }
-static double mdV(FcCtx* c, MdVec a, int i) { if (i < 0 || i >= a.n) mdIndexOut(c); return a.v[i]; }
-static void mdSetV(FcCtx* c, MdVec a, int i, double x) { if (i < 0 || i >= a.n) mdIndexOut(c); a.v[i] = x; }
+static double mdV(FcCtx* c, MdVec a, int i) { if (i < 0 || i >= a.n) mdInvalidData(c, fcFmt(c, "A vector of the model has %d numbers, which is too few.", a.n)); return a.v[i]; }
+static void mdSetV(FcCtx* c, MdVec a, int i, double x) { if (i < 0 || i >= a.n) mdInvalidData(c, fcFmt(c, "A vector of the model has %d numbers, which is too few.", a.n)); a.v[i] = x; }
 /* x.EnumerateArray().Select(e => e.GetDouble()).ToArray() */
 static MdVec mdDoubles(FcCtx* c, const FjValue* x) {
     int n = mdLen(c, x), i;
@@ -84344,7 +84337,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
         int pi;
         mdPoseMatrix(c, parts[i]->t, parts[i]->r, parts[i]->s, m);
         if (parts[i]->parent >= 0) {
-            if (parts[i]->parent >= i) mdIndexOut(c);   /* (never: the parents come first) */
+            if (parts[i]->parent >= i) mdInvalidData(c, "A part comes before its parent.");
             mdMul(world + 16 * parts[i]->parent, m, world + 16 * i);
         } else memcpy(world + 16 * i, m, sizeof m);
         for (pi = 0; pi < parts[i]->positions.count; pi++) {
@@ -84374,7 +84367,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
         for (k = 0; k < p->t.n; k++) mdWF(&w, p->t.v[k]);
         mdWriteQuat(c, &w, p->r);
         for (k = 0; k < p->s.n; k++) mdWF(&w, p->s.v[k]);
-        if (colN < 3) mdIndexOut(c);
+        if (colN < 3) mdInvalidData(c, fcFmt(c, "The colour of the part '%s' has fewer than three numbers.", p->name));
         mdW8(&w, col[0]); mdW8(&w, col[1]); mdW8(&w, col[2]); mdW8(&w, colN > 3 ? col[3] : 255);
         mdW16(&w, (uint16_t)p->positions.count); mdW32(&w, (uint32_t)p->indices.count);
         if (p->positions.count > 0)
@@ -84403,11 +84396,11 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
                 double q = fsize > 0 ? mdRound((double)(((float)mdV(c, p->positions.items[j], k) - flo) / fsize) * 65535.0) - 32768 : -32768;
                 mdW16(&w, (uint16_t)(short)mdToInt(mdClamp(q, -32768, 32767)));
             }
-            if (j >= p->normals.count) mdListIndexOut(c);
+            if (j >= p->normals.count) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer normals than corners.", p->name));
             mdOctNormal(c, p->normals.items[j], &a, &b);
             mdW8(&w, (uint8_t)a); mdW8(&w, (uint8_t)b);
             if (p->hasUv) {
-                if (j >= p->uvs.count) mdListIndexOut(c);
+                if (j >= p->uvs.count) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer texture coordinates than corners.", p->name));
                 mdW16(&w, (uint16_t)mdShort(mdV(c, p->uvs.items[j], 0) * 1024));
                 mdW16(&w, (uint16_t)mdShort(mdV(c, p->uvs.items[j], 1) * 1024));
             }
@@ -84424,7 +84417,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
             for (j = 0; j < partCount; j++) {
                 MdVec pose = cl->poses[f][j], q;
                 for (k = 0; k < 3; k++) mdWF(&w, mdV(c, pose, k));
-                if (pose.n < 7) mdThrow(c, "System.ArgumentOutOfRangeException", "Specified argument was out of the range of valid values. (Parameter 'length')");
+                if (pose.n < 7) mdInvalidData(c, "A pose of an animation has too few numbers.");
                 q.v = pose.v + 3; q.n = 4;
                 mdWriteQuat(c, &w, q);
                 for (k = 7; k < 10; k++) mdW16(&w, (uint16_t)mdShort(mdV(c, pose, k) * 4096));
@@ -84460,7 +84453,7 @@ static int mdBinarySearch(const double* a, int n, double value) {
 }
 static MdVec mdSampleValue(FcCtx* c, MdVecList* values, bool cubic, int i) {
     int at = cubic ? i * 3 + 1 : i;
-    if (at < 0 || at >= values->count) mdIndexOut(c);
+    if (at < 0 || at >= values->count) mdInvalidData(c, "An animation has fewer values than keys.");
     return values->items[at];
 }
 static MdVec mdSample(FcCtx* c, const double* times, int nt, MdVecList* values, const char* interp, double time, bool rotation) {
@@ -84474,7 +84467,7 @@ static MdVec mdSample(FcCtx* c, const double* times, int nt, MdVecList* values, 
     if (k >= 0) return mdSampleValue(c, values, cubic, k);
     k = ~k - 1;
     if (strcmp(interp, "STEP") == 0) return mdSampleValue(c, values, cubic, k);
-    if (k + 1 >= nt || k < 0) mdIndexOut(c);
+    if (k + 1 >= nt || k < 0) mdInvalidData(c, "The times of an animation do not rise.");
     f = (time - times[k]) / (times[k + 1] - times[k]);
     a = mdSampleValue(c, values, cubic, k);
     b = mdSampleValue(c, values, cubic, k + 1);
@@ -84539,7 +84532,7 @@ static uint32_t mdU32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1
 
 /* Convert.FromBase64String (white space skipped, padding at the end) */
 static MdBytes mdBase64(FcCtx* c, const char* s) {
-    static const char* bad = "The input is not a valid Base-64 string as it contains a non-base 64 character, more than two padding characters, or an illegal character among the padding characters.";
+    static const char* bad = "The data of a buffer is not valid base64.";
     FcBuf out = {0};
     uint32_t acc = 0;
     int bits = 0, count = 0, pad = 0;
@@ -84551,19 +84544,19 @@ static MdBytes mdBase64(FcCtx* c, const char* s) {
         int v;
         if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') continue;
         if (ch == '=') { pad++; count++; continue; }
-        if (pad > 0) { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
+        if (pad > 0) { fcBufFree(&out); mdInvalidData(c, bad); }
         if (ch >= 'A' && ch <= 'Z') v = ch - 'A';
         else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 26;
         else if (ch >= '0' && ch <= '9') v = ch - '0' + 52;
         else if (ch == '+') v = 62;
         else if (ch == '/') v = 63;
-        else { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
+        else { fcBufFree(&out); mdInvalidData(c, bad); }
         acc = (acc << 6) | (uint32_t)v;
         bits += 6;
         count++;
         if (bits >= 8) { bits -= 8; mdW8(&out, (uint8_t)(acc >> bits)); }
     }
-    if (count % 4 != 0 || pad > 2) { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
+    if (count % 4 != 0 || pad > 2) { fcBufFree(&out); mdInvalidData(c, bad); }
     if (pad > 0 && (acc & ((1u << bits) - 1)) != 0) { /* (non-zero bits before the padding are accepted) */ }
     r.n = out.len;
     r.p = (const uint8_t*)fcBufDone(c, &out);
@@ -84603,7 +84596,6 @@ static const char* mdUnescape(FcCtx* c, const char* s) {
     }
     return fcBufDone(c, &b);
 }
-static const char* mdNative(FcCtx* c, const char* fc8) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, fc8); return fcBufDone(c, &b); }
 
 /* a file as bytes; an error for what is missing */
 static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
@@ -84612,14 +84604,9 @@ static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
     uint8_t* data;
     const char* full = fcFullPath(c, ".", path);
     struct stat st;
-    if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) mdThrow(c, "System.UnauthorizedAccessException", fcFmt(c, "Access to the path '%s' is denied.", full));
+    if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) mdInvalidData(c, fcFmt(c, "'%s' is a folder, not a file.", full));
     data = fbReadFile(full, &n);
-    if (!data) {
-        /* (a folder of the path missing: DirectoryNotFoundException) */
-        const char* dir = fcDirectoryName(c, full);
-        if (stat(dir, &st) != 0) mdThrow(c, "System.IO.DirectoryNotFoundException", fcFmt(c, "Could not find a part of the path '%s'.", full));
-        mdThrow(c, "System.IO.FileNotFoundException", fcFmt(c, "Could not find file '%s'.", full));
-    }
+    if (!data) mdInvalidData(c, fcFmt(c, "Could not find file '%s'.", full));
     r.p = (const uint8_t*)fcAlloc(c, n + 1);
     if (n) memcpy((void*)r.p, data, n);
     free(data);
@@ -84630,7 +84617,7 @@ static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
 /* Read: an accessor as numbers */
 static MdVec* mdRead(MdGltf* g, int index, int* countOut) {
     FcCtx* c = g->c;
-    FjValue* acc = mdAt(c, g->accessors, index);
+    FjValue* acc = mdAt(c, g->accessors, index, "accessors");
     int count = mdInt(c, mdGet(c, acc, "count"));
     int comp = mdInt(c, mdGet(c, acc, "componentType"));
     const char* type = mdStr(c, mdGet(c, acc, "type"));
@@ -84652,7 +84639,7 @@ static MdVec* mdRead(MdGltf* g, int index, int* countOut) {
     *countOut = count;
     bvEl = mdTry(c, acc, "bufferView");
     if (!bvEl) { for (i = 0; i < count; i++) { result[i] = mdVec(c, n); memset(result[i].v, 0, sizeof(double) * (size_t)n); } return result; }
-    bv = mdAt(c, g->views, mdInt(c, bvEl));
+    bv = mdAt(c, g->views, mdInt(c, bvEl), "bufferViews");
     bufIndex = mdInt(c, mdGet(c, bv, "buffer"));
     if (bufIndex < 0 || bufIndex >= g->bufferCount) mdInvalidData(c, fcFmt(c, "A buffer view names the buffer %d, which does not exist.", bufIndex));
     buf = g->buffers[bufIndex];
@@ -84716,9 +84703,9 @@ static void mdReadMesh(MdGltf* g, FjValue* mesh, MdPart* p) {
         }
         for (i = 0; i < npos; i++) mdVecAdd(c, &p->positions, pos[i]);
         for (i = 0; i < npos; i++) {
-            if (nrm) { if (i >= nn) mdIndexOut(c); mdVecAdd(c, &p->normals, nrm[i]); }
+            if (nrm) { if (i >= nn) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer normals than corners.", p->name)); mdVecAdd(c, &p->normals, nrm[i]); }
             else { MdVec z = mdVec(c, 3); z.v[0] = z.v[1] = z.v[2] = 0; mdVecAdd(c, &p->normals, z); }
-            if (uv) { if (i >= nu) mdIndexOut(c); mdVecAdd(c, &p->uvs, uv[i]); }
+            if (uv) { if (i >= nu) mdInvalidData(c, fcFmt(c, "The part '%s' has fewer texture coordinates than corners.", p->name)); mdVecAdd(c, &p->uvs, uv[i]); }
             else { MdVec z = mdVec(c, 2); z.v[0] = z.v[1] = 0; mdVecAdd(c, &p->uvs, z); }
         }
         if (uv) p->hasUv = true;
@@ -84728,7 +84715,7 @@ static void mdReadMesh(MdGltf* g, FjValue* mesh, MdPart* p) {
         }
         if (!nrm) mdSmoothNormals(c, p, baseIndex, idx, nidx);
         if (!p->color && (matEl = mdTry(c, prim, "material")) != NULL && g->materials && g->materials->kind == FJK_ARRAY) {
-            FjValue* mat = mdAt(c, g->materials, mdInt(c, matEl));
+            FjValue* mat = mdAt(c, g->materials, mdInt(c, matEl), "materials");
             FjValue *pbr, *bc;
             MdVec col;
             static const double white[4] = { 1, 1, 1, 1 };
@@ -84754,7 +84741,7 @@ static void mdVisit(MdGltf* g, int node, int parent) {
     MdPart* p;
     int index, i;
     if (node >= 0 && node < mdLen(c, g->nodes) && g->partOfNode[node] >= 0) mdInvalidData(c, "A node is in the tree twice.");
-    nd = mdAt(c, g->nodes, node);
+    nd = mdAt(c, g->nodes, node, "nodes");
     p = mdPartNew(c);
     p->parent = parent;
     nm = mdTry(c, nd, "name");
@@ -84765,7 +84752,7 @@ static void mdVisit(MdGltf* g, int node, int parent) {
     if ((t = mdTry(c, nd, "translation")) != NULL) p->t = mdNodeNumbers(c, t, p, "translation", 3);
     if ((r = mdTry(c, nd, "rotation")) != NULL) p->r = mdNodeNumbers(c, r, p, "rotation", 4);
     if ((s = mdTry(c, nd, "scale")) != NULL) p->s = mdNodeNumbers(c, s, p, "scale", 3);
-    if ((meshEl = mdTry(c, nd, "mesh")) != NULL) mdReadMesh(g, mdAt(c, g->meshes, mdInt(c, meshEl)), p);
+    if ((meshEl = mdTry(c, nd, "mesh")) != NULL) mdReadMesh(g, mdAt(c, g->meshes, mdInt(c, meshEl), "meshes"), p);
     index = g->partCount;
     mdPartPush(c, &g->parts, &g->partCount, &g->partCap, p);
     g->partOfNode[node] = index;
@@ -84825,12 +84812,13 @@ static const uint8_t* mdConvert(FcCtx* c, const uint8_t* file, size_t fileLen, c
         if (!json) mdInvalidData(c, "The .glb file has no JSON.");
         json = mdNative(c, json);
         root = fjParseStrict(c, (const unsigned char*)json, strlen(json), &jerr);
-        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF (%s).", jerr.message));
+        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF: %s", fjErrorText(c, &jerr)));
     } else {
         root = fjParseStrict(c, file, fileLen, &jerr);
-        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF (%s).", jerr.message));
+        if (!root) mdInvalidData(c, fcFmt(c, "Not glTF: %s", fjErrorText(c, &jerr)));
     }
     g->root = root;
+    c->modelRoot = root;
     asset = mdTry(c, root, "asset");
     ver = asset ? mdTry(c, asset, "version") : NULL;
     vs = ver ? mdStr(c, ver) : NULL;
@@ -84874,7 +84862,7 @@ static const uint8_t* mdConvert(FcCtx* c, const uint8_t* file, size_t fileLen, c
     roots = NULL;
     if ((scenes = mdTry(c, root, "scenes")) != NULL && mdLen(c, scenes) > 0) {
         int si = (sc = mdTry(c, root, "scene")) != NULL ? mdInt(c, sc) : 0;
-        FjValue* rn = mdGet(c, mdAt(c, scenes, si), "nodes");
+        FjValue* rn = mdGet(c, mdAt(c, scenes, si, "scenes"), "nodes");
         int n = mdLen(c, rn);
         roots = (int*)fcAlloc(c, sizeof(int) * (size_t)(n > 0 ? n : 1));
         for (i = 0; i < n; i++) roots[rootCount++] = mdInt(c, (FjValue*)rn->items->items[i]);
@@ -84930,7 +84918,7 @@ static const uint8_t* mdConvert(FcCtx* c, const uint8_t* file, size_t fileLen, c
                 path = mdStr(c, mdGet(c, target, "path"));
                 if (!path) path = "";
                 if (strcmp(path, "translation") != 0 && strcmp(path, "rotation") != 0 && strcmp(path, "scale") != 0) continue;
-                smp = mdAt(c, samplers, mdInt(c, mdGet(c, ch, "sampler")));
+                smp = mdAt(c, samplers, mdInt(c, mdGet(c, ch, "sampler")), "samplers");
                 tv = mdRead(g, mdInt(c, mdGet(c, smp, "input")), &nt);
                 vv = mdRead(g, mdInt(c, mdGet(c, smp, "output")), &nv);
                 m = &channels[chCount];
@@ -84997,11 +84985,9 @@ static bool mdExtIs(const char* path, const char* ext) {
 static bool mdIsModelSource(const char* path) { return mdExtIs(path, ".gltf") || mdExtIs(path, ".glb") || mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh"); }
 
 /* ConvertBytes: the .f3d of the content of a model file (`bytes`: NULL reads the file; else the text of an editor - serve's generate with an
- * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the error (its type, its message) when it cannot be
- * read */
-static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errType, const char** errMessage) {
+ * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the error when it cannot be read */
+static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errMessage) {
     const uint8_t* volatile result = NULL;
-    *errType = NULL;
     *errMessage = NULL;
     FC_TRY(c) {
         MdBytes data;
@@ -85018,15 +85004,14 @@ static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* 
             result = mdConvert(c, data.p, data.n, fcDirectoryName(c, fcFullPath(c, ".", path)), fps, size);
         }
     } FC_CATCH(c) {
-        *errType = c->err.file ? c->err.file : "System.Exception";
         *errMessage = c->err.message ? c->err.message : "";
         result = NULL;
     } FC_END_TRY;
     return result;
 }
 /* ConvertFile: the .f3d of a model file */
-static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errType, const char** errMessage) {
-    return mdConvertBytes(c, path, NULL, 0, fps, size, errType, errMessage);
+static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t* size, const char** errMessage) {
+    return mdConvertBytes(c, path, NULL, 0, fps, size, errMessage);
 }
 /* ---- (native/forge/model/modelconverter.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/model/blockmodel.c ---- */
@@ -85232,11 +85217,12 @@ static bool bmBlank(const char* text) {
     return true;
 }
 
-/* JsonDocument.Parse with AllowTrailingCommas and comments skipped: the root, or the InvalidDataException with `what` before the reader's message */
+/* the root (trailing commas and comments are allowed), or the error with `what` before the reader's message */
 static FjValue* bmParseJson(FcCtx* c, const char* text, const char* what) {
     FjError e;
     FjValue* root = fjParse(c, text, &e, NULL);
-    if (!root) mdInvalidData(c, fcFmt(c, "%s%s", what, e.message));
+    if (!root) mdInvalidData(c, fcFmt(c, "%s%s", what, fjErrorText(c, &e)));
+    c->modelRoot = root;
     return root;
 }
 
@@ -85703,19 +85689,15 @@ static const uint8_t* mdConvertMesh(FcCtx* c, const char* text, size_t* n) { ret
 
 typedef struct MdResource { const char* path; const uint8_t* data; size_t n; struct MdResource* next; } MdResource;
 
-/* A new resource: a model is converted now - an error of its content (mdCaught) is the error of the line */
+/* A new resource: a model is converted now - an error of its content is the error of the line */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
-    const char *type, *message;
+    const char* message;
     size_t n = 0;
     const uint8_t* data;
     MdResource* r;
     if (!mdIsModelSource(fullPath)) { gxConvertResource(c, fullPath, name); return; }   /* (a converter of a package: tools/generate.c) */
-    data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
-    if (!data) {
-        if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
-        /* (any other error is no compile error: `internal: <type>: <message>`) */
-        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: %s: %s", strrchr(type, '.') ? strrchr(type, '.') + 1 : type, message));
-    }
+    data = mdConvertFile(c, fullPath, MD_FPS, &n, &message);
+    if (!data) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
     r = (MdResource*)fcAlloc(c, sizeof *r);
     r->path = fullPath;
     r->data = data;
@@ -85764,21 +85746,16 @@ static const char* mdChangeExtension(FcCtx* c, const char* path) {
 /* `model <file.gltf|file.glb|file.fblocks|file.fmesh> [-o <file.f3d>] [--fps n]` (args: argv[1] is "model") */
 static int mdModelCommand(int argc, char** argv) {
     FcCtx ctx;
-    int o = -1, f = -1, i, fps = MD_FPS, n, result = 0;
-    const char *type, *message, *output;
+    int o = -1, f = -1, i, fps = MD_FPS, n;
+    const char *message, *output;
     size_t size = 0;
     const uint8_t* data;
     fcCtxInit(&ctx);
     for (i = argc - 1; i >= 1; i--) { if (strcmp(argv[i], "-o") == 0) o = i - 1; if (strcmp(argv[i], "--fps") == 0) f = i - 1; }
     /* (the indices into args, which starts at "model") */
     if (f >= 0 && f + 1 < argc - 1 && mdTryParseInt(argv[f + 2], &n) && n > 0 && n <= 240) fps = n;
-    data = mdConvertFile(&ctx, argv[2], fps, &size, &type, &message);
-    if (!data) {
-        if (mdCaught(type)) { fprintf(stderr, "%s: %s\n", argv[2], message); result = 1; }
-        else { fprintf(stderr, "Unhandled exception. %s: %s\n", type, message); result = 134; }
-        fcCtxFree(&ctx);
-        return result;
-    }
+    data = mdConvertFile(&ctx, argv[2], fps, &size, &message);
+    if (!data) { fprintf(stderr, "%s: %s\n", argv[2], message); fcCtxFree(&ctx); return 1; }
     output = o >= 0 && o + 1 < argc - 1 ? argv[o + 2] : mdChangeExtension(&ctx, argv[2]);
     {
         FILE* w = fopen(output, "wb");
@@ -86213,8 +86190,8 @@ static bool pjListHasIgnoreCase(const FcList* l, const char* s) {
     return false;
 }
 
-/* ---- reading the JSON as JsonSerializer does with the options of the project files ---- */
-typedef struct PjJson { FcCtx* c; const char* what; const char* text; } PjJson;
+/* ---- reading the JSON of a project or a solution (`what`; the names of the members in any case) ---- */
+typedef struct PjJson { FcCtx* c; const char* what; const char* file; } PjJson;
 /* the property of an object by name in any case (the last one wins) */
 static FjValue* pjProp(const FjValue* o, const char* name) {
     int i;
@@ -86222,57 +86199,26 @@ static FjValue* pjProp(const FjValue* o, const char* name) {
     for (i = o->names->count - 1; i >= 0; i--) if (pjIEq((const char*)o->names->items[i], name)) return (FjValue*)o->items->items[i];
     return NULL;
 }
-/* the message of a JsonException of the reader: its text without the position, then the path and the position (" Path: $ | LineNumber: ...") */
-static const char* pjReaderMessage(FcCtx* c, const FjError* e) {
-    const char* m = e->message;
-    const char* at = strstr(m, " LineNumber: ");
-    if (at) m = fcStrN(c, m, (size_t)(at - m));
-    return fcFmt(c, "%s Path: $ | LineNumber: %lld | BytePositionInLine: %lld.", m, (long long)e->line, (long long)e->pos);
-}
-/* the end of the token of a value in the raw text (the reader's position when the deserializer gives up on it: after a scalar, after the `{` or `[` of a container) */
-static size_t pjTokenEnd(const unsigned char* s, size_t n, const FjValue* v) {
-    size_t i = v->start;
-    if (v->kind == FJK_OBJECT || v->kind == FJK_ARRAY) return i + 1;
-    if (i < n && s[i] == '"') {
-        for (i++; i < n && s[i] != '"'; i++) if (s[i] == '\\') i++;
-        return i + 1;
-    }
-    while (i < n && !(s[i] == ',' || s[i] == '}' || s[i] == ']' || s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t' || s[i] == '/')) i++;
-    return i;
-}
-/* "The JSON value could not be converted to ...": the message of the deserializer */
-_Noreturn static void pjBadValue(PjJson* j, const FjValue* v, const char* type, const char* path) {
-    int64_t line = 0;
-    size_t i, start = 0, end;
-    FcBuf b = {0};
-    const unsigned char* s;
-    size_t n;
-    fcBufStr(&b, "");
-    fcOut8(&b, j->text);
-    s = (const unsigned char*)b.p;
-    n = b.len;
-    end = pjTokenEnd(s, n, v);
-    for (i = 0; i < end && i < n; i++) if (s[i] == '\n') { line++; start = i + 1; }
-    fcBufFree(&b);
-    pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: The JSON value could not be converted to %s. Path: %s | LineNumber: %lld | BytePositionInLine: %lld.", j->what, type, path, (long long)line, (long long)(end - start)));
-}
+/* "The project file '/x/a.fireproj' is not valid: ..." */
+_Noreturn static void pjInvalid(PjJson* j, const char* message) { pjThrow(j->c, fcFmt(j->c, "The %s file '%s' is not valid: %s", j->what, j->file, message)); }
+_Noreturn static void pjBadValue(PjJson* j, const FjValue* v, const char* expected, const char* path) { pjInvalid(j, fjExpected(j->c, v, expected, path)); }
 static const char* pjStr(PjJson* j, const FjValue* o, const char* name, const char* path) {
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_STRING) pjBadValue(j, v, "System.String", fcFmt(j->c, "%s.%s", path, name));
+    if (v->kind != FJK_STRING) pjBadValue(j, v, "a string", fcFmt(j->c, "%s.%s", path, name));
     return v->text;
 }
 static int pjInt(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {
     FjValue* v = pjProp(o, name);
     int x;
     if (!v || v->kind == FJK_NULL) return otherwise;
-    if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, otherwise == FC_NULL_INT ? "System.Nullable`1[System.Int32]" : "System.Int32", fcFmt(j->c, "%s.%s", path, name));
+    if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, "a whole number", fcFmt(j->c, "%s.%s", path, name));
     return x;
 }
 static int pjBool(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {   /* -1: null / not there */
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
-    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pjBadValue(j, v, otherwise < 0 ? "System.Nullable`1[System.Boolean]" : "System.Boolean", fcFmt(j->c, "%s.%s", path, name));
+    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pjBadValue(j, v, "true or false", fcFmt(j->c, "%s.%s", path, name));
     return v->kind == FJK_TRUE;
 }
 static FcList* pjStrList(PjJson* j, const FjValue* o, const char* name, const char* path) {   /* NULL: null / not there */
@@ -86280,12 +86226,12 @@ static FcList* pjStrList(PjJson* j, const FjValue* o, const char* name, const ch
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "System.Collections.Generic.List`1[System.String]", fcFmt(j->c, "%s.%s", path, name));
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of strings", fcFmt(j->c, "%s.%s", path, name));
     l = fcListNew(j->c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
         if (e->kind == FJK_NULL) { fcListAdd(j->c, l, NULL); continue; }
-        if (e->kind != FJK_STRING) pjBadValue(j, e, "System.String", fcFmt(j->c, "%s.%s[%d]", path, name, i));
+        if (e->kind != FJK_STRING) pjBadValue(j, e, "a string", fcFmt(j->c, "%s.%s[%d]", path, name, i));
         fcListAdd(j->c, l, (void*)e->text);
     }
     return l;
@@ -86295,7 +86241,7 @@ static FgSrcList* pjSrcList(PjJson* j, const FjValue* v, const char* path) {
     FgSrcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A list of native sources is a list ([\"native/x.h\", { \"file\": \"native/y.h\", \"order\": 10 }]).", j->what));
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of native sources ([\"native/x.h\", { \"file\": \"native/y.h\", \"order\": 10 }])", path);
     l = (FgSrcList*)fcAlloc(j->c, sizeof *l);
     l->files = fcListNew(j->c);
     l->orders = fcListNew(j->c);
@@ -86309,26 +86255,25 @@ static FgSrcList* pjSrcList(PjJson* j, const FjValue* v, const char* path) {
                 const char* name = (const char*)e->names->items[k];
                 FjValue* x = (FjValue*)e->items->items[k];
                 if (pjIEq(name, "file")) {
-                    if (x->kind != FJK_STRING) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: 'file' of a native source is a path.", j->what));
+                    if (x->kind != FJK_STRING) pjBadValue(j, x, "a path", fcFmt(j->c, "%s[%d].file", path, i));
                     file = x->text;
                 } else if (pjIEq(name, "order")) {
-                    if (!fjTryGetInt32(x, &order)) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: 'order' of a native source is a whole number.", j->what));
-                } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A native source has 'file' and 'order', not '%s'.", j->what, name));
+                    if (!fjTryGetInt32(x, &order)) pjBadValue(j, x, "a whole number", fcFmt(j->c, "%s[%d].order", path, i));
+                } else pjInvalid(j, fcFmt(j->c, "'%s[%d]' has 'file' and 'order', not '%s'.", *path == '$' ? path + 2 : path, i, name));
             }
-            if (pjIsWhite(file)) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A native source { ... } needs 'file'.", j->what));
+            if (pjIsWhite(file)) pjInvalid(j, fcFmt(j->c, "'%s[%d]' needs 'file'.", *path == '$' ? path + 2 : path, i));
             /* (SetOrder of an entry that is there twice: the last order counts - fgSrcOrderOf takes the last) */
             fcListAdd(j->c, l->files, (void*)file);
             fcListAdd(j->c, l->orders, FC_IVAL(order));
-        } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A native source is \"path\" or { \"file\": \"path\", \"order\": n }.", j->what));
+        } else pjBadValue(j, e, "\"path\" or { \"file\": \"path\", \"order\": n }", fcFmt(j->c, "%s[%d]", path, i));
     }
-    (void)path;
     return l;
 }
 static FcList* pjKeyed(PjJson* j, const FjValue* v, bool sourceLists, const char* path) {
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "System.Collections.Generic.Dictionary`2", path);
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, sourceLists ? "an object with a list of sources for each platform" : "an object with a list of strings for each platform", path);
     l = fcListNew(j->c);
     for (i = 0; i < v->names->count; i++) {
         const char* key = (const char*)v->names->items[i];
@@ -86337,31 +86282,31 @@ static FcList* pjKeyed(PjJson* j, const FjValue* v, bool sourceLists, const char
         int n;
         for (n = 0; n < l->count; n++) if (streq0(((FgKeyed*)l->items[n])->key, key)) k = (FgKeyed*)l->items[n];
         if (!k) { k = (FgKeyed*)fcAlloc(j->c, sizeof *k); k->key = key; fcListAdd(j->c, l, k); }
-        if (sourceLists) k->value = pjSrcList(j, x, path);
+        if (sourceLists) k->value = pjSrcList(j, x, fcFmt(j->c, "%s.%s", path, key));
         else {
             FjValue wrap;
             FcList* names = fcListNew(j->c);
             FcList* items = fcListNew(j->c);
             memset(&wrap, 0, sizeof wrap);
             wrap.kind = FJK_OBJECT; wrap.names = names; wrap.items = items;
-            fcListAdd(j->c, names, (void*)"v"); fcListAdd(j->c, items, x);
-            k->value = pjStrList(j, &wrap, "v", path);
+            fcListAdd(j->c, names, (void*)key); fcListAdd(j->c, items, x);
+            k->value = pjStrList(j, &wrap, key, path);
         }
     }
     return l;
 }
-/* PackageNativeFunction (System.Text.Json, the options of the project file: names in any case) */
+/* a list of native functions (names in any case) */
 static FcList* pjFunctions(PjJson* j, const FjValue* v, const char* path) {
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "System.Collections.Generic.List`1[fire.Package.Manager.PackageNativeFunction]", path);
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of native functions", path);
     l = fcListNew(j->c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
         FgPkgFn* fn = (FgPkgFn*)fcAlloc(j->c, sizeof *fn);
         const char* p = fcFmt(j->c, "%s[%d]", path, i);
-        if (e->kind != FJK_OBJECT) pjBadValue(j, e, "fire.Package.Manager.PackageNativeFunction", p);
+        if (e->kind != FJK_OBJECT) pjBadValue(j, e, "an object that describes a native function", p);
         fn->name = pjStr(j, e, "name", p); if (!fn->name) fn->name = "";
         fn->arguments = pjInt(j, e, "arguments", p, 0);
         fn->cpp = pjStr(j, e, "cpp", p); if (!fn->cpp) fn->cpp = "";
@@ -86380,7 +86325,7 @@ static FcList* pjUses(PjJson* j, const FjValue* v, const char* path) {
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "System.Collections.Generic.List`1[fire.Package.Manager.NativeUse]", path);
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of imports", path);
     l = fcListNew(j->c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
@@ -86397,9 +86342,11 @@ static FcList* pjUses(PjJson* j, const FjValue* v, const char* path) {
                 else if (pjIEq(name, "platforms") && x->kind == FJK_ARRAY) {
                     int m;
                     for (m = 0; m < x->items->count; m++) if (((FjValue*)x->items->items[m])->kind == FJK_STRING) fcListAdd(j->c, u->platforms, (void*)((FjValue*)x->items->items[m])->text);
-                } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: An entry of 'uses' has 'import' and 'platforms'.", j->what));
+                } else if (pjIEq(name, "import")) pjBadValue(j, x, "the name of an import", fcFmt(j->c, "%s[%d].import", path, i));
+                else if (pjIEq(name, "platforms")) pjBadValue(j, x, "a list of strings", fcFmt(j->c, "%s[%d].platforms", path, i));
+                else pjInvalid(j, fcFmt(j->c, "'%s[%d]' has 'import' and 'platforms', not '%s'.", *path == '$' ? path + 2 : path, i, name));
             }
-        } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: An entry of 'uses' is \"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }.", j->what));
+        } else pjBadValue(j, e, "\"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }", fcFmt(j->c, "%s[%d]", path, i));
         fcListAdd(j->c, l, u);
     }
     return l;
@@ -86413,7 +86360,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     PjSettings* s = pjSettingsNew(j->c);
     FjValue* x;
     if (!v || v->kind == FJK_NULL) return s;
-    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "fire.Projects.ProjectSettings", path);
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the settings", path);
     s->subsystem = pjStr(j, v, "subsystem", path);
     s->mode = pjStr(j, v, "mode", path);
     s->floatWidth = pjInt(j, v, "floatWidth", path, FC_NULL_INT);
@@ -86437,7 +86384,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     if ((x = pjProp(v, "stripping")) != NULL && x->kind != FJK_NULL) {
         if (x->kind == FJK_STRING) s->stripping = x->text;
         else if (x->kind == FJK_NUMBER) s->stripping = x->text;   /* (the text of the number as it stands) */
-        else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: settings.stripping: a number (0-3) or a name (none, protected, methods, all).", j->what));
+        else pjBadValue(j, x, "a number (0-3) or a name (none, protected, methods, all)", fcFmt(j->c, "%s.stripping", path));
     }
     s->optimize = pjStr(j, v, "optimize", path);
     s->output = pjStr(j, v, "output", path);
@@ -86637,7 +86584,7 @@ static bool pjActionIsCopy(int a) { return a == PJ_ACT_COPY || a == PJ_ACT_COPYA
 static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
     PjPublish* p;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "fire.Projects.PublishSettings", "$.publish");
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the settings of the publishing", "$.publish");
     p = (PjPublish*)fcAlloc(j->c, sizeof *p);
     p->enabled = pjBool(j, v, "enabled", "$.publish", 0) == 1;
     p->targets = pjStrList(j, v, "targets", "$.publish");
@@ -86670,15 +86617,15 @@ static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIs
 
 /* a .fireproj read */
 static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
-    PjJson j = { c, "project", text };
+    PjJson j = { c, "project", full };
     FjError error;
     FjValue* root = fjParse(c, text, &error, NULL);
     PjProject* p;
     FjValue* v;
     int i;
-    if (!root) pjThrow(c, fcFmt(c, "The project file is not valid: %s", pjReaderMessage(c, &error)));
-    if (root->kind == FJK_NULL) pjThrow(c, "The project file is empty.");
-    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "fire.Projects.FireProject", "$");
+    if (!root) pjInvalid(&j, fjErrorText(c, &error));
+    if (root->kind == FJK_NULL) pjThrow(c, fcFmt(c, "The project file '%s' is empty.", full));
+    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "an object that describes a project", "$");
     p = (PjProject*)fcAlloc(c, sizeof *p);
     p->format = pjInt(&j, root, "format", "$", 1);
     p->name = pjStr(&j, root, "name", "$");
@@ -86690,7 +86637,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
         if (v->kind == FJK_STRING && pjIEq(v->text, "exe")) p->type = PJ_EXE;
         else if (v->kind == FJK_STRING && pjIEq(v->text, "library")) p->type = PJ_LIBRARY;
         else if (fjTryGetInt32(v, &n)) p->type = n;
-        else pjBadValue(&j, v, "fire.Projects.OutputType", "$.type");
+        else pjBadValue(&j, v, "\"exe\" or \"library\"", "$.type");
     }
     p->import = pjStr(&j, root, "import", "$");
     p->files = pjStrList(&j, root, "files", "$");
@@ -86704,12 +86651,12 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->entry = pjStr(&j, root, "entry", "$");
     p->references = fcListNew(c);
     if ((v = pjProp(root, "references")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "System.Collections.Generic.List`1[fire.Projects.ProjectReference]", "$.references");
+        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "a list of references", "$.references");
         for (i = 0; i < v->items->count; i++) {
             FjValue* e = (FjValue*)v->items->items[i];
             PjReference* r = (PjReference*)fcAlloc(c, sizeof *r);
             const char* at = fcFmt(c, "$.references[%d]", i);
-            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "fire.Projects.ProjectReference", at);
+            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "an object with 'project' or 'package'", at);
             r->project = pjStr(&j, e, "project", at);
             r->package = pjStr(&j, e, "package", at);
             r->version = pjStr(&j, e, "version", at);
@@ -86719,7 +86666,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->settings = pjReadSettings(&j, pjProp(root, "settings"), "$.settings");
     if ((v = pjProp(root, "native")) != NULL && v->kind != FJK_NULL) {
         PjNative* n = (PjNative*)fcAlloc(c, sizeof *n);
-        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "fire.Projects.ProjectNative", "$.native");
+        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "an object that describes the native part of the project", "$.native");
         n->sources = pjSrcList(&j, pjProp(v, "sources"), "$.native.sources");
         n->language = pjStr(&j, v, "language", "$.native");
         n->platformSources = pjKeyed(&j, pjProp(v, "platformSources"), true, "$.native.platformSources");
@@ -86742,14 +86689,14 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->notes = pjStr(&j, root, "notes", "$");
     p->serializable = pjBool(&j, root, "serializable", "$", -1);
     if ((v = pjProp(root, "buildActions")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "System.Collections.Generic.Dictionary`2[System.String,System.String]", "$.buildActions");
+        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "an object with an action for each file", "$.buildActions");
         p->buildActionKeys = fcListNew(c);
         p->buildActionValues = fcListNew(c);
         for (i = 0; i < v->names->count; i++) {
             const char* key = (const char*)v->names->items[i];
             FjValue* x = (FjValue*)v->items->items[i];
             int k;
-            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "System.String", fcFmt(c, "$.buildActions.%s", key));
+            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "a string", fcFmt(c, "$.buildActions.%s", key));
             for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
             if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)(x->kind == FJK_STRING ? x->text : NULL);
             else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)(x->kind == FJK_STRING ? x->text : NULL)); }
@@ -86768,7 +86715,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
         else p->desktopEntry = pjBool(&j, root, "desktopEntry", "$", -1);
     }
     if ((v = pjProp(root, "fileTypes")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_ARRAY) pjThrow(c, fcFmt(c, "The %s file is not valid: 'fileTypes' is a list of { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "a list of { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }", "$.fileTypes");
         p->fileTypes = fcListNew(c);
         for (i = 0; i < v->items->count; i++) {
             FjValue* e = (FjValue*)v->items->items[i];
@@ -86777,7 +86724,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             const char* one;
             FcList* more;
             int k;
-            if (e->kind != FJK_OBJECT) pjThrow(c, fcFmt(c, "The %s file is not valid: an entry of 'fileTypes' is { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "{ \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }", at);
             t->extensions = fcListNew(c);
             one = pjStr(&j, e, "extension", at);
             more = pjStrList(&j, e, "extensions", at);
@@ -87021,15 +86968,15 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
 static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     const char* full = pjFull(c, path, ".");
     const char* text = pjReadAllText(c, full);
-    PjJson j = { c, "solution", text };
+    PjJson j = { c, "solution", full };
     FjError error;
     FjValue* root;
     PjSolution* s;
     if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", full, full));
     root = fjParse(c, text, &error, NULL);
-    if (!root) pjThrow(c, fcFmt(c, "The solution file is not valid: %s", pjReaderMessage(c, &error)));
-    if (root->kind == FJK_NULL) pjThrow(c, "The solution file is empty.");
-    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "fire.Projects.FireSolution", "$");
+    if (!root) pjInvalid(&j, fjErrorText(c, &error));
+    if (root->kind == FJK_NULL) pjThrow(c, fcFmt(c, "The solution file '%s' is empty.", full));
+    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "an object that describes a solution", "$");
     s = (PjSolution*)fcAlloc(c, sizeof *s);
     s->format = pjInt(&j, root, "format", "$", 1);
     s->name = pjStr(&j, root, "name", "$");
@@ -87883,167 +87830,198 @@ static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     return fcBufDone(c, &w.b);
 }
 
-/* ---- a manifest read (the names as they are written: camelCase, no other case) ---- */
-_Noreturn static void pkInvalid(FcCtx* c, const char* message) { pkThrow(c, fcFmt(c, "The package description is not valid JSON: %s", message)); }
-static const char* pkStr(FcCtx* c, const FjValue* o, const char* name, const char* otherwise) {
+/* ---- a manifest read (the names as they are written: camelCase, no other case; `path`: where the object stands, "" the whole file) ---- */
+typedef struct PkSource { FcCtx* c; const char* file; } PkSource;
+_Noreturn static void pkInvalid(PkSource* r, const char* message) { pkThrow(r->c, fcFmt(r->c, "The package description '%s' is not valid: %s", r->file, message)); }
+_Noreturn static void pkBadValue(PkSource* r, const FjValue* v, const char* expected, const char* path) { pkInvalid(r, fjExpected(r->c, v, expected, path)); }
+static const char* pkAt(PkSource* r, const char* path, const char* name) { return *path ? fcFmt(r->c, "%s.%s", path, name) : name; }
+/* a member that is there and not null, of the kind it must have; else NULL */
+static FjValue* pkMember(PkSource* r, const FjValue* o, const char* name, const char* path, FjKind kind, const char* expected) {
+    FjValue* v = fjProp(o, name);
+    if (!v || v->kind == FJK_NULL) return NULL;
+    if (v->kind != kind) pkBadValue(r, v, expected, pkAt(r, path, name));
+    return v;
+}
+static const char* pkStr(PkSource* r, const FjValue* o, const char* name, const char* path, const char* otherwise) {
+    FjValue* v = pkMember(r, o, name, path, FJK_STRING, "a string");
+    return v ? v->text : otherwise;
+}
+static int pkBool(PkSource* r, const FjValue* o, const char* name, const char* path, int otherwise) {
     FjValue* v = fjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
-    if (v->kind != FJK_STRING) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.String. Path: $.%s.", name));
-    return v->text;
-}
-static bool pkBool(FcCtx* c, const FjValue* o, const char* name) {
-    FjValue* v = fjProp(o, name);
-    if (!v || v->kind == FJK_NULL) return false;
-    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.Boolean. Path: $.%s.", name));
+    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pkBadValue(r, v, "true or false", pkAt(r, path, name));
     return v->kind == FJK_TRUE;
 }
-static FcList* pkStrList(FcCtx* c, const FjValue* o, const char* name, bool nullable) {
+static int pkInt(PkSource* r, const FjValue* o, const char* name, const char* path, int otherwise) {
     FjValue* v = fjProp(o, name);
-    FcList* l;
+    int x;
+    if (!v || v->kind == FJK_NULL) return otherwise;
+    if (!fjTryGetInt32(v, &x)) pkBadValue(r, v, "a whole number", pkAt(r, path, name));
+    return x;
+}
+/* the strings of a list */
+static FcList* pkStrings(PkSource* r, const FjValue* v, const char* path) {
+    FcList* l = fcListNew(r->c);
     int i;
-    if (!v || v->kind == FJK_NULL) return nullable ? NULL : fcListNew(c);
-    if (v->kind != FJK_ARRAY) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.Collections.Generic.List`1[System.String]. Path: $.%s.", name));
-    l = fcListNew(c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
-        if (e->kind != FJK_STRING) pkInvalid(c, fcFmt(c, "The JSON value could not be converted to System.String. Path: $.%s[%d].", name, i));
-        fcListAdd(c, l, (void*)e->text);
+        if (e->kind != FJK_STRING) pkBadValue(r, e, "a string", fcFmt(r->c, "%s[%d]", path, i));
+        fcListAdd(r->c, l, (void*)e->text);
     }
     return l;
 }
-static FgSrcList* pkSrcList(FcCtx* c, const FjValue* v) {
-    PjJson j = { c, "package", "" };
-    FgSrcList* l;
-    if (!v || v->kind == FJK_NULL) return pkSrcListNew(c);
-    FC_TRY(c) {
-        l = pjSrcList(&j, v, "$");
-    } FC_CATCH(c) {
-        /* ("The package file is not valid: ..." of the reader of the project: the converter's message for a package description) */
-        const char* m = c->err.message;
-        const char* colon = strstr(m, "not valid: ");
-        pkInvalid(c, colon ? colon + 11 : m);
+static FcList* pkStrList(PkSource* r, const FjValue* o, const char* name, const char* path, bool nullable) {
+    FjValue* v = pkMember(r, o, name, path, FJK_ARRAY, "a list of strings");
+    return v ? pkStrings(r, v, pkAt(r, path, name)) : nullable ? NULL : fcListNew(r->c);
+}
+static FgSrcList* pkSrcList(PkSource* r, const FjValue* v, const char* path) {
+    PjJson j;
+    FgSrcList* l = NULL;
+    if (!v || v->kind == FJK_NULL) return pkSrcListNew(r->c);
+    j.c = r->c; j.what = "package"; j.file = r->file;
+    FC_TRY(r->c) {
+        l = pjSrcList(&j, v, path);
+    } FC_CATCH(r->c) {
+        /* ("The package file '...' is not valid: ..." of the reader of the project: the same as an error of a package) */
+        const char* colon = strstr(r->c->err.message, "' is not valid: ");
+        pkInvalid(r, colon ? colon + 16 : r->c->err.message);
     } FC_END_TRY;
     return l;
 }
-static FcList* pkKeyed(FcCtx* c, const FjValue* v, int kind /* 0 source lists, 1 strings, 2 lists of strings */) {
-    FcList* l = fcListNew(c);
+static FcList* pkKeyed(PkSource* r, const FjValue* o, const char* name, const char* path, int kind /* 0 source lists, 1 strings, 2 lists of strings */) {
+    static const char* const expected[] = { "an object with a list of sources for each platform", "an object whose members are strings", "an object with a list of strings for each platform" };
+    const FjValue* v = pkMember(r, o, name, path, FJK_OBJECT, expected[kind]);
+    FcList* l = fcListNew(r->c);
     int i;
-    if (!v || v->kind == FJK_NULL) return l;
-    if (v->kind != FJK_OBJECT) pkInvalid(c, "The JSON value could not be converted to System.Collections.Generic.Dictionary`2.");
+    if (!v) return l;
+    path = pkAt(r, path, name);
     for (i = 0; i < v->names->count; i++) {
         FgKeyed* k = NULL;
         FjValue* x = (FjValue*)v->items->items[i];
+        const char* key = (const char*)v->names->items[i];
         int n;
-        for (n = 0; n < l->count; n++) if (streq0(((FgKeyed*)l->items[n])->key, (const char*)v->names->items[i])) k = (FgKeyed*)l->items[n];
-        if (!k) { k = (FgKeyed*)fcAlloc(c, sizeof *k); k->key = (const char*)v->names->items[i]; fcListAdd(c, l, k); }
-        if (kind == 0) k->value = pkSrcList(c, x);
-        else if (kind == 1) { if (x->kind != FJK_STRING) pkInvalid(c, "The JSON value could not be converted to System.String."); k->value = (void*)x->text; }
-        else {
-            FcList* s = fcListNew(c);
-            int m;
-            if (x->kind != FJK_ARRAY) pkInvalid(c, "The JSON value could not be converted to System.Collections.Generic.List`1[System.String].");
-            for (m = 0; m < x->items->count; m++) fcListAdd(c, s, (void*)((FjValue*)x->items->items[m])->text);
-            k->value = s;
-        }
+        for (n = 0; n < l->count; n++) if (streq0(((FgKeyed*)l->items[n])->key, key)) k = (FgKeyed*)l->items[n];
+        if (!k) { k = (FgKeyed*)fcAlloc(r->c, sizeof *k); k->key = key; fcListAdd(r->c, l, k); }
+        if (kind == 0) k->value = pkSrcList(r, x, pkAt(r, path, key));
+        else if (kind == 1) { if (x->kind != FJK_STRING) pkBadValue(r, x, "a string", pkAt(r, path, key)); k->value = (void*)x->text; }
+        else { if (x->kind != FJK_ARRAY) pkBadValue(r, x, "a list of strings", pkAt(r, path, key)); k->value = pkStrings(r, x, pkAt(r, path, key)); }
     }
     return l;
 }
-static FcList* pkFunctions(FcCtx* c, const FjValue* v) {
-    FcList* l = fcListNew(c);
+static FcList* pkFunctions(PkSource* r, const FjValue* o, const char* name, const char* path) {
+    const FjValue* v = pkMember(r, o, name, path, FJK_ARRAY, "a list of native functions");
+    FcList* l = fcListNew(r->c);
     int i;
-    if (!v || v->kind == FJK_NULL) return l;
-    for (i = 0; v->kind == FJK_ARRAY && i < v->items->count; i++) {
+    if (!v) return l;
+    for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
-        FgPkgFn* fn = (FgPkgFn*)fcAlloc(c, sizeof *fn);
-        FjValue* a = fjProp(e, "arguments");
-        fn->name = pkStr(c, e, "name", "");
-        if (a && a->kind != FJK_NULL && !fjTryGetInt32(a, &fn->arguments)) pkInvalid(c, "The JSON value could not be converted to System.Int32.");
-        fn->cpp = pkStr(c, e, "cpp", "");
-        fn->cfn = pkStr(c, e, "c", NULL);
-        fn->needsList = pkBool(c, e, "needsList");
-        fn->returnsReference = pkBool(c, e, "returnsReference");
-        fn->host = pkBool(c, e, "host");
-        fn->returns = pkStr(c, e, "returns", NULL);
-        fn->parameters = pkStrList(c, e, "parameters", true);
-        fn->capability = pkStr(c, e, "capability", NULL);
-        fcListAdd(c, l, fn);
+        FgPkgFn* fn = (FgPkgFn*)fcAlloc(r->c, sizeof *fn);
+        const char* at = fcFmt(r->c, "%s[%d]", pkAt(r, path, name), i);
+        if (e->kind != FJK_OBJECT) pkBadValue(r, e, "an object that describes a native function", at);
+        fn->name = pkStr(r, e, "name", at, "");
+        fn->arguments = pkInt(r, e, "arguments", at, 0);
+        fn->cpp = pkStr(r, e, "cpp", at, "");
+        fn->cfn = pkStr(r, e, "c", at, NULL);
+        fn->needsList = pkBool(r, e, "needsList", at, 0) == 1;
+        fn->returnsReference = pkBool(r, e, "returnsReference", at, 0) == 1;
+        fn->host = pkBool(r, e, "host", at, 0) == 1;
+        fn->returns = pkStr(r, e, "returns", at, NULL);
+        fn->parameters = pkStrList(r, e, "parameters", at, true);
+        fn->capability = pkStr(r, e, "capability", at, NULL);
+        fcListAdd(r->c, l, fn);
     }
     return l;
 }
-static PkNative* pkNativeParse(FcCtx* c, const FjValue* v) {
+static PkNative* pkNativeParse(PkSource* r, const FjValue* v, const char* path) {
+    FcCtx* c = r->c;
     PkNative* n = pkNativeNew(c);
     FjValue* x;
     int i;
-    n->m.language = pkStr(c, v, "language", NULL);
+    n->m.language = pkStr(r, v, "language", path, NULL);
     n->m.isC = n->m.language && streq0(n->m.language, "c");
-    if ((x = fjProp(v, "sources")) != NULL) n->m.sources = pkSrcList(c, x);
-    n->m.platformSources = pkKeyed(c, fjProp(v, "platformSources"), 0);
-    n->m.platforms = pkStrList(c, v, "platforms", false);
-    n->libraries = pkKeyed(c, fjProp(v, "libraries"), 1);
-    n->m.linkLibraries = pkKeyed(c, fjProp(v, "linkLibraries"), 2);
-    n->m.functions = pkFunctions(c, fjProp(v, "functions"));
-    n->m.bridge = pkFunctions(c, fjProp(v, "bridge"));
-    n->m.exceptions = pkStrList(c, v, "exceptions", false);
-    n->m.threadSafe = pkBool(c, v, "threadSafe");
-    n->m.capability = pkStr(c, v, "capability", NULL);
-    n->reset = pkStr(c, v, "reset", NULL);
-    if ((x = fjProp(v, "uses")) != NULL && x->kind == FJK_ARRAY)
+    n->m.sources = pkSrcList(r, fjProp(v, "sources"), pkAt(r, path, "sources"));
+    n->m.platformSources = pkKeyed(r, v, "platformSources", path, 0);
+    n->m.platforms = pkStrList(r, v, "platforms", path, false);
+    n->libraries = pkKeyed(r, v, "libraries", path, 1);
+    n->m.linkLibraries = pkKeyed(r, v, "linkLibraries", path, 2);
+    n->m.functions = pkFunctions(r, v, "functions", path);
+    n->m.bridge = pkFunctions(r, v, "bridge", path);
+    n->m.exceptions = pkStrList(r, v, "exceptions", path, false);
+    n->m.threadSafe = pkBool(r, v, "threadSafe", path, 0) == 1;
+    n->m.capability = pkStr(r, v, "capability", path, NULL);
+    n->reset = pkStr(r, v, "reset", path, NULL);
+    if ((x = pkMember(r, v, "uses", path, FJK_ARRAY, "a list of imports")) != NULL)
         for (i = 0; i < x->items->count; i++) {
             FjValue* e = (FjValue*)x->items->items[i];
             FgNativeUse* u = (FgNativeUse*)fcAlloc(c, sizeof *u);
-            if (e->kind == FJK_STRING) { u->import = e->text; u->platforms = fcListNew(c); }
+            const char* at = fcFmt(c, "%s.uses[%d]", path, i);
+            u->platforms = fcListNew(c);
+            if (e->kind == FJK_STRING) u->import = e->text;
             else if (e->kind == FJK_OBJECT) {
                 FjValue* im = pjProp(e, "import");
                 FjValue* pl = pjProp(e, "platforms");
-                u->import = im && im->kind == FJK_STRING ? im->text : "";
-                u->platforms = fcListNew(c);
-                if (pl && pl->kind == FJK_ARRAY) { int m; for (m = 0; m < pl->items->count; m++) fcListAdd(c, u->platforms, (void*)((FjValue*)pl->items->items[m])->text); }
-                if (pjIsWhite(u->import)) pkInvalid(c, "An entry of 'uses' { ... } needs 'import'.");
-            } else pkInvalid(c, "An entry of 'uses' is \"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }.");
+                if (im && im->kind != FJK_STRING) pkBadValue(r, im, "the name of an import", pkAt(r, at, "import"));
+                if (!im || pjIsWhite(im->text)) pkInvalid(r, fcFmt(c, "'%s' needs 'import'.", at));
+                u->import = im->text;
+                if (pl && pl->kind != FJK_NULL) {
+                    if (pl->kind != FJK_ARRAY) pkBadValue(r, pl, "a list of strings", pkAt(r, at, "platforms"));
+                    u->platforms = pkStrings(r, pl, pkAt(r, at, "platforms"));
+                }
+            } else pkBadValue(r, e, "\"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }", at);
             fcListAdd(c, n->m.uses, u);
         }
-    n->m.headers = pkStrList(c, v, "headers", false);
-    n->m.units = pkStrList(c, v, "units", false);
+    n->m.headers = pkStrList(r, v, "headers", path, false);
+    n->m.units = pkStrList(r, v, "units", path, false);
     return n;
 }
-static PkManifest* pkManifestParse(FcCtx* c, const char* json) {
+/* the text of a package.json; `file`: how a message names it */
+static PkManifest* pkManifestParse(FcCtx* c, const char* json, const char* file) {
+    PkSource read, *r = &read;
     FjError error;
     FjValue* root = fjParse(c, json, &error, NULL);
     PkManifest* m;
     FjValue* x;
     int i;
-    if (!root) pkInvalid(c, pjReaderMessage(c, &error));
-    if (root->kind == FJK_NULL) pkThrow(c, "The package description is empty.");
-    if (root->kind != FJK_OBJECT) pkInvalid(c, "The JSON value could not be converted to fire.Package.Manager.PackageManifest. Path: $.");
+    read.c = c; read.file = file;
+    if (!root) pkInvalid(r, fjErrorText(c, &error));
+    if (root->kind == FJK_NULL) pkThrow(c, fcFmt(c, "The package description '%s' is empty.", file));
+    if (root->kind != FJK_OBJECT) pkBadValue(r, root, "an object that describes a package", "");
     m = pkManifestNew(c);
-    if ((x = fjProp(root, "format")) != NULL && x->kind != FJK_NULL && !fjTryGetInt32(x, &m->format)) pkInvalid(c, "The JSON value could not be converted to System.Int32. Path: $.format.");
-    m->name = pkStr(c, root, "name", "");
-    m->version = pkStr(c, root, "version", "");
-    m->author = pkStr(c, root, "author", "");
-    m->description = pkStr(c, root, "description", "");
-    m->license = pkStr(c, root, "license", "");
-    m->homepage = pkStr(c, root, "homepage", "");
-    m->dependencies = pkStrList(c, root, "dependencies", false);
-    if ((x = fjProp(root, "imports")) != NULL && x->kind == FJK_ARRAY)
+    m->format = pkInt(r, root, "format", "", m->format);
+    m->name = pkStr(r, root, "name", "", "");
+    m->version = pkStr(r, root, "version", "", "");
+    m->author = pkStr(r, root, "author", "", "");
+    m->description = pkStr(r, root, "description", "", "");
+    m->license = pkStr(r, root, "license", "", "");
+    m->homepage = pkStr(r, root, "homepage", "", "");
+    m->dependencies = pkStrList(r, root, "dependencies", "", false);
+    if ((x = pkMember(r, root, "imports", "", FJK_ARRAY, "a list of imports")) != NULL)
         for (i = 0; i < x->items->count; i++) {
             FjValue* e = (FjValue*)x->items->items[i];
-            PkImport* imp = pkImportNew(c, pkStr(c, e, "name", ""));
+            const char* at = fcFmt(c, "imports[%d]", i);
+            PkImport* imp;
             FjValue* y;
-            imp->standard = pkBool(c, e, "standard");
-            imp->prelude = pkStr(c, e, "prelude", NULL);
-            imp->requires = pkStrList(c, e, "requires", false);
-            if ((y = fjProp(e, "native")) != NULL && y->kind == FJK_OBJECT) imp->native = pkNativeParse(c, y);
-            if ((y = fjProp(e, "resources")) != NULL && y->kind == FJK_OBJECT) {
+            if (e->kind != FJK_OBJECT) pkBadValue(r, e, "an object that describes an import", at);
+            imp = pkImportNew(c, pkStr(r, e, "name", at, ""));
+            imp->standard = pkBool(r, e, "standard", at, 0) == 1;
+            imp->prelude = pkStr(r, e, "prelude", at, NULL);
+            imp->requires = pkStrList(r, e, "requires", at, false);
+            if ((y = pkMember(r, e, "native", at, FJK_OBJECT, "an object that describes the native part of an import")) != NULL) imp->native = pkNativeParse(r, y, pkAt(r, at, "native"));
+            if ((y = pkMember(r, e, "resources", at, FJK_OBJECT, "an object whose members are strings")) != NULL) {
                 int k;
                 imp->resourceKeys = fcListNew(c); imp->resourceValues = fcListNew(c);
-                for (k = 0; k < y->names->count; k++) { fcListAdd(c, imp->resourceKeys, y->names->items[k]); fcListAdd(c, imp->resourceValues, (void*)((FjValue*)y->items->items[k])->text); }
+                for (k = 0; k < y->names->count; k++) {
+                    const FjValue* file = (const FjValue*)y->items->items[k];
+                    if (file->kind != FJK_STRING) pkBadValue(r, file, "a string", fcFmt(c, "%s.resources.%s", at, (const char*)y->names->items[k]));
+                    fcListAdd(c, imp->resourceKeys, y->names->items[k]); fcListAdd(c, imp->resourceValues, (void*)file->text);
+                }
             }
-            imp->drivers = pkStrList(c, e, "drivers", true);
-            if ((y = fjProp(e, "serializable")) != NULL && y->kind != FJK_NULL) imp->serializable = y->kind == FJK_TRUE;
+            imp->drivers = pkStrList(r, e, "drivers", at, true);
+            imp->serializable = pkBool(r, e, "serializable", at, imp->serializable);
             fcListAdd(c, m->imports, imp);
         }
-    m->templates = pkStr(c, root, "templates", NULL);
-    m->documents = pkStrList(c, root, "documents", true);
+    m->templates = pkStr(r, root, "templates", "", NULL);
+    m->documents = pkStrList(r, root, "documents", "", true);
     if ((x = fjProp(root, "generators")) != NULL && x->kind != FJK_NULL) m->generators = x;
     if ((x = fjProp(root, "spark")) != NULL && x->kind != FJK_NULL) m->spark = x;
     return m;
@@ -91233,7 +91211,7 @@ static const char* pkAbsoluteRead(void* state, const char* path) { const char* a
 static PkManifest* pkManifestLoad(FcCtx* c, const char* path) {
     const char* text = pjReadAllText(c, path);
     if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", path, path));
-    return pkManifestParse(c, text);
+    return pkManifestParse(c, text, path);
 }
 typedef struct PkPlace { FcCtx* c; PkForge* forge; FcDict* used /* lower */; FcDict* byFile /* lower abs -> entry */; FcList* sources; FcList* entries; const char* importName; } PkPlace;
 static const char* pkPlace(void* state, const char* source) {
@@ -91303,7 +91281,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         }
     if (problems->count > 0) pkThrow(c, fcFmt(c, "The package description has problems:\n  %s", fgJoin(c, problems, "\n  ")));
     /* the forge copy: the same file with every path absolute */
-    forgeCopy = pkManifestParse(c, pkManifestToJson(c, manifest));
+    forgeCopy = pkManifestParse(c, pkManifestToJson(c, manifest), "package.json");
     for (i = 0; i < forgeCopy->imports->count; i++) {
         PkImport* imp = (PkImport*)forgeCopy->imports->items[i];
         if (!pjIsWhite(imp->prelude)) imp->prelude = pkAbsolute(&f, imp->prelude);
@@ -91316,7 +91294,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         if (!nbDirExists(templatesDir)) pkThrow(c, fcFmt(c, "The templates folder '%s' does not exist.", manifest->templates));
     } else if (nbDirExists(nbCombine(c, f.baseDir, "templates"))) templatesDir = nbCombine(c, f.baseDir, "templates");
     /* the package: every file below a folder of its import */
-    packaged = pkManifestParse(c, pkManifestToJson(c, manifest));
+    packaged = pkManifestParse(c, pkManifestToJson(c, manifest), "package.json");
     memset(&place, 0, sizeof place);
     place.c = c; place.forge = &f; place.used = fcDictNew(c, FC_KEY_STR); place.byFile = fcDictNew(c, FC_KEY_STR); place.sources = fcListNew(c); place.entries = fcListNew(c);
     fcSetAdd(place.used, "package.json");
@@ -91425,7 +91403,7 @@ static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkP
     free(data);
     json = fc8FromU16(c, text.p, text.len);
     fcU16Free(&text);
-    m = pkManifestParse(c, json);
+    m = pkManifestParse(c, json, fcFmt(c, "%s/package.json", fpkPath));
     problems = pkValidate(c, m, pkInZip, &in);
     if (problems->count > 0) pkThrow(c, fcFmt(c, "The package '%s' has problems:\n  %s", fpkPath, fgJoin(c, problems, "\n  ")));
     return m;
@@ -97075,13 +97053,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             } FC_CATCH(&step) {
                 const char* m = step.err.message ? step.err.message : "?";
                 if (fcStartsWith(m, "pf: ")) { fprintf(stderr, "%s: ", file); tcErrLine(m + 4); result = 1; }
-                else if (fcStartsWith(m, "unhandled: ")) {
-                    /* (an unexpected error of the reader: forge ends with it) */
-                    const char* colon = strstr(m + 11, ": ");
-                    fprintf(stderr, "Unhandled exception. System.%.*s", colon ? (int)(colon - (m + 11)) : 0, m + 11);
-                    tcErrLine(colon ? colon : m + 11);
-                    result = 134;
-                } else { const char* again = fcStr(c, m); FcErrKind kind = step.err.kind; free(bytes); fcCtxFree(&step); fcThrow(c, kind, 0, 0, NULL, again); }
+                else { const char* again = fcStr(c, m); FcErrKind kind = step.err.kind; free(bytes); fcCtxFree(&step); fcThrow(c, kind, 0, 0, NULL, again); }
             } FC_END_TRY;
             free(bytes);
             fcCtxFree(&step);
@@ -103956,10 +103928,10 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         return;
     }
     if (mdIsModelSource(path)) {
-        const char *type, *message;
+        const char* message;
         size_t m = 0;
         /* (the text given - an editor's unsaved one -, not the file on the disk) */
-        const uint8_t* data = mdConvertBytes(c, path, bytes, n, MD_FPS, &m, &type, &message);
+        const uint8_t* data = mdConvertBytes(c, path, bytes, n, MD_FPS, &m, &message);
         r->generator = "model";
         r->resource = true;
         r->log = "";
@@ -106036,8 +106008,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
                 fcBufChar(err, '\n');
             }
         } else {
-            /* (an error nobody expected: a message that says so itself stays as it is, any other gets "internal: ") */
-            if (!ctx.err.message || !fcStartsWith(ctx.err.message, "Unhandled exception.")) fcBufStr(err, "internal: ");
+            fcBufStr(err, "internal: ");   /* (an error nobody expected) */
             fcOut8(err, ctx.err.message ? ctx.err.message : "?");
             fcBufChar(err, '\n');
         }
@@ -106057,14 +106028,8 @@ static void tcWriteAllText(const char* path, FcBuf* text, FcBuf* err, int* resul
     fcCtxInit(&scratch);
     full = fcFullPath(&scratch, ".", path);
     if (!f) {
-        if (errno == EACCES || errno == EISDIR || errno == EPERM || errno == EROFS) {
-            /* (no access: not a message of the file but the end of forge, exit 134) */
-            fcBufFmt(err, "Unhandled exception. System.UnauthorizedAccessException: Access to the path '%s' is denied.\n", full);
-            *result = 134;
-        } else {
-            fcBufFmt(err, "Could not find a part of the path '%s'.\n", full);
-            *result = 1;
-        }
+        fcBufFmt(err, "The file '%s' cannot be written: %s.\n", full, strerror(errno));
+        *result = 1;
         fcCtxFree(&scratch);
         return;
     }
@@ -106207,13 +106172,6 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
         if (strcmp(command, "ast") == 0) o.len = 0, o.p[0] = 0;   /* (the tree is written only when the parse is done) */
         if (strcmp(command, "diagnostics") == 0) { o.len = 0; o.p[0] = 0; for (i = 0; i < ctx.diags->count; i++) fcDiagLogLine(&o, (const FcDiagnostic*)ctx.diags->items[i]); }
         if (strncmp(command, "fbc:", 4) == 0) { o.len = 0; fcBufStr(&o, "error\n"); }
-        if ((strncmp(command, "fbc:", 4) == 0 || strncmp(command, "cgen:", 5) == 0 || strncmp(command, "buildplan:", 10) == 0) && ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message
-            && fcStartsWith(ctx.err.message, "unhandled: ")) {
-            /* (an unexpected error of a model resource: `internal: <kind>: <message>`) */
-            o.len = 0; fcBufStr(&o, "internal: "); fcOut8(&o, ctx.err.message + 11); fcBufChar(&o, '\n');
-            fwrite(o.p, 1, o.len, out); fcBufFree(&o); fcCtxFree(&ctx);
-            return 1;
-        }
         if (strncmp(command, "cgen:", 5) == 0 || strncmp(command, "buildplan:", 10) == 0) {
             /* (a program the backend refuses, what forge cannot do, a compile error) */
             o.len = 0;
@@ -106221,7 +106179,7 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "failed: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "native-config: ")) {
                 /* (an error of the configuration of the builder: no compile error) */
-                fcBufStr(&o, "internal: NativeConfigException: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
+                fcBufStr(&o, "internal: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
             }
             else fcBufStr(&o, "error\n");
         }

@@ -2,7 +2,7 @@
  * error as its text with the line and the byte in it, both from 0), the start of every token (from which the data model generator knows the line of an
  * element), fjProp (the last property of a name wins), numbers as int and as double,
  * and writing an element (compact, only what JSON demands is escaped) and a string (everything outside ASCII and what HTML gives a meaning is escaped too).
- * The rules and the error texts are those of System.Text.Json: files and messages must not change with the reader. The JSON is read as UTF-8; strings are fc8. */
+ * The JSON is read as UTF-8; strings are fc8. fjExpected is the message about a value of the wrong kind - ember says it the same way (tools/ember/json.fire). */
 
 typedef enum FjKind { FJK_OBJECT, FJK_ARRAY, FJK_STRING, FJK_NUMBER, FJK_TRUE, FJK_FALSE, FJK_NULL } FjKind;
 
@@ -42,7 +42,7 @@ static _Noreturn void fjFailAt(FjReader* r, size_t at, const char* message) {
     int64_t line = 0;
     size_t ls = 0;
     for (k = 0; k < at && k < r->n; k++) if (r->s[k] == '\n') { line++; ls = k + 1; }
-    r->error.message = fcFmt(r->c, "%s LineNumber: %" PRId64 " | BytePositionInLine: %" PRId64 ".", message, line, (int64_t)(at - ls));
+    r->error.message = message;
     r->error.line = line;
     r->error.pos = (int64_t)(at - ls);
     if (r->pending) { fcBufFree(r->pending); r->pending = NULL; }
@@ -65,7 +65,7 @@ static void fjSkip(FjReader* r) {
         while (r->i < r->n && (r->s[r->i] == ' ' || r->s[r->i] == '\t' || r->s[r->i] == '\n' || r->s[r->i] == '\r')) r->i++;
         if (r->i < r->n && r->s[r->i] == '/' && !r->strict) {
             size_t at = r->i;
-            if (r->i + 1 >= r->n) fjFailAt(r, at, "'/' is an invalid start of a value.");
+            if (r->i + 1 >= r->n) fjFailAt(r, at, "'/' stands where a value is expected.");
             if (r->s[r->i + 1] == '/') {
                 r->i += 2;
                 while (r->i < r->n && r->s[r->i] != '\n' && r->s[r->i] != '\r') r->i++;
@@ -74,11 +74,11 @@ static void fjSkip(FjReader* r) {
             if (r->s[r->i + 1] == '*') {
                 size_t k = r->i + 2;
                 while (k + 1 < r->n && !(r->s[k] == '*' && r->s[k + 1] == '/')) k++;
-                if (k + 1 >= r->n) fjFailAt(r, at, "Expected end of comment, but instead reached end of data.");
+                if (k + 1 >= r->n) fjFailAt(r, at, "The comment '/*' has no '*/'.");
                 r->i = k + 2;
                 continue;
             }
-            fjFailAt(r, at, "'/' is an invalid start of a value.");
+            fjFailAt(r, at, "'/' stands where a value is expected.");
         }
         return;
     }
@@ -94,13 +94,13 @@ static const char* fjString(FjReader* r) {
     r->i++;
     for (;;) {
         unsigned char ch;
-        if (r->i >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "Expected end of string, but instead reached end of data."); }
+        if (r->i >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "The string has no '\"' at its end."); }
         ch = r->s[r->i];
         if (ch == '"') { r->i++; break; }
-        if (ch < 0x20) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a JSON string. The string should be correctly escaped.", fjPrintable(r->c, ch))); }
+        if (ch < 0x20) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i, fcFmt(r->c, "'%s' cannot stand in a string: write it as an escape ('\\n', '\\u0009').", fjPrintable(r->c, ch))); }
         if (ch == '\\') {
             unsigned char e;
-            if (r->i + 1 >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "Expected end of string, but instead reached end of data."); }
+            if (r->i + 1 >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "The string has no '\"' at its end."); }
             e = r->s[r->i + 1];
             r->i += 2;
             switch (e) {
@@ -116,9 +116,9 @@ static const char* fjString(FjReader* r) {
                     int k, v = 0;
                     for (k = 0; k < 4; k++) {
                         int h;
-                        if (r->i + (size_t)k >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "Expected end of string, but instead reached end of data."); }
+                        if (r->i + (size_t)k >= r->n) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->n, "The string has no '\"' at its end."); }
                         h = fjHex(r->s[r->i + (size_t)k]);
-                        if (h < 0) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i + (size_t)k, fcFmt(r->c, "'%s' is not a hex digit following '\\u' within a JSON string. The string should be correctly escaped.", fjPrintable(r->c, r->s[r->i + (size_t)k]))); }
+                        if (h < 0) { fcBufFree(&b); r->pending = NULL; fjFailAt(r, r->i + (size_t)k, fcFmt(r->c, "'%s' is no hexadecimal digit: '\\u' takes four of them.", fjPrintable(r->c, r->s[r->i + (size_t)k]))); }
                         v = v * 16 + h;
                     }
                     r->i += 4;
@@ -127,7 +127,7 @@ static const char* fjString(FjReader* r) {
                 }
                 default:
                     fcBufFree(&b); r->pending = NULL;
-                    fjFailAt(r, r->i - 1, fcFmt(r->c, "'%s' is an invalid escapable character within a JSON string. The string should be correctly escaped.", fjPrintable(r->c, e)));
+                    fjFailAt(r, r->i - 1, fcFmt(r->c, "'\\%s' is no escape of a string.", fjPrintable(r->c, e)));
             }
             continue;
         }
@@ -154,52 +154,50 @@ static bool fjDelimiter(unsigned char b) { return b == ',' || b == '}' || b == '
 /* a number (the reader stands on '-' or a digit) */
 static const char* fjNumber(FjReader* r) {
     size_t start = r->i;
-    bool fraction = false, exponent = false;
     if (r->s[r->i] == '-') {
         r->i++;
-        if (r->i >= r->n) fjFailAt(r, r->n, "Expected a digit ('0'-'9'), but instead reached end of data.");
+        if (r->i >= r->n) fjFailAt(r, r->n, "The number ends where a digit is expected.");
         if (!(r->s[r->i] >= '0' && r->s[r->i] <= '9'))
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a number, immediately after a sign character ('+' or '-'). Expected a digit ('0'-'9').", fjPrintable(r->c, r->s[r->i])));
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the number needs a digit.", fjPrintable(r->c, r->s[r->i])));
     }
     if (r->s[r->i] == '0') {
         r->i++;
-        if (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') fjFailAt(r, r->i, fcFmt(r->c, "Invalid leading zero before '%s'.", fjPrintable(r->c, r->s[r->i])));
+        if (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') fjFailAt(r, r->i, fcFmt(r->c, "A number does not start with '0' before other digits ('%s').", fjPrintable(r->c, r->s[r->i])));
     } else while (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') r->i++;
     if (r->i < r->n && r->s[r->i] == '.') {
         r->i++;
-        if (r->i >= r->n) fjFailAt(r, r->n, "Expected a digit ('0'-'9'), but instead reached end of data.");
+        if (r->i >= r->n) fjFailAt(r, r->n, "The number ends where a digit is expected.");
         if (!(r->s[r->i] >= '0' && r->s[r->i] <= '9'))
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a number, immediately after a decimal point ('.'). Expected a digit ('0'-'9').", fjPrintable(r->c, r->s[r->i])));
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the number needs a digit.", fjPrintable(r->c, r->s[r->i])));
         while (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') r->i++;
-        fraction = true;
     }
     if (r->i < r->n && (r->s[r->i] == 'e' || r->s[r->i] == 'E')) {
-        exponent = true;
         r->i++;
         if (r->i < r->n && (r->s[r->i] == '+' || r->s[r->i] == '-')) r->i++;
-        if (r->i >= r->n) fjFailAt(r, r->n, "Expected a digit ('0'-'9'), but instead reached end of data.");
+        if (r->i >= r->n) fjFailAt(r, r->n, "The number ends where a digit is expected.");
         if (!(r->s[r->i] >= '0' && r->s[r->i] <= '9'))
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid within a number, immediately after a sign character ('+' or '-'). Expected a digit ('0'-'9').", fjPrintable(r->c, r->s[r->i])));
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the number needs a digit.", fjPrintable(r->c, r->s[r->i])));
         while (r->i < r->n && r->s[r->i] >= '0' && r->s[r->i] <= '9') r->i++;
     }
     if (r->i < r->n && !fjDelimiter(r->s[r->i]))   /* (after the fraction the reader still takes an exponent) */
-        fjFailAt(r, r->i, fcFmt(r->c, fraction && !exponent ? "'%s' is an invalid end of a number. Expected 'E' or 'e'." : "'%s' is an invalid end of a number. Expected a delimiter.",
+        fjFailAt(r, r->i, fcFmt(r->c, "'%s' cannot follow a number.",
             fjPrintable(r->c, r->s[r->i])));
     /* (a number that ends with the data inside an object or array: the reader cannot know it ended) */
     if (r->i >= r->n && r->depth > 0)
-        fjFailAt(r, r->n, fcFmt(r->c, "'%s' is an invalid end of a number. Expected a delimiter.", fjPrintable(r->c, r->s[r->n - 1])));
+        fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
     return fcStrN(r->c, (const char*)r->s + start, r->i - start);
 }
 
-/* a literal: a mismatch shows the rest of the data from its start (CheckLiteral) */
+/* a literal: a mismatch shows the word that stands there */
 static void fjLiteral(FjReader* r, const char* lit, const char* what) {
     size_t k, len = strlen(lit);
     for (k = 0; k < len; k++)
         if (r->i + k >= r->n || r->s[r->i + k] != (unsigned char)lit[k]) {
             FcBuf b = {0};
             fcBufStr(&b, "'");
-            fcBufPut(&b, (const char*)r->s + r->i, r->n - r->i);
-            fcBufFmt(&b, "' is an invalid JSON literal. Expected the literal '%s'.", what);
+            for (len = 0; r->i + len < r->n && !fjDelimiter(r->s[r->i + len]) && r->s[r->i + len] >= 0x20; len++) {}
+            fcBufPut(&b, (const char*)r->s + r->i, len);
+            fcBufFmt(&b, "' is no value: '%s' is expected.", what);
             fjFailAt(r, r->i + k, (r->pending = NULL, fcBufDone(r->c, &b)));
         }
     r->i += len;
@@ -211,11 +209,11 @@ static FjValue* fjValue(FjReader* r);
 static void fjAfterComma(FjReader* r) {
     size_t at = r->i;
     r->i++;
-    if (r->i >= r->n) fjFailAt(r, at, "Expected start of a property name or value, but instead reached end of data.");
+    if (r->i >= r->n) fjFailAt(r, at, "The text ends after a ','.");
     fjSkip(r);
-    if (r->i >= r->n) fjFailAt(r, r->n, "Expected start of a property name or value, but instead reached end of data.");
-    if (r->strict && r->s[r->i] == '}') fjFailAt(r, r->i, "The JSON object contains a trailing comma at the end which is not supported in this mode. Change the reader options.");
-    if (r->strict && r->s[r->i] == ']') fjFailAt(r, r->i, "The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options.");
+    if (r->i >= r->n) fjFailAt(r, r->n, "The text ends after a ','.");
+    if (r->strict && r->s[r->i] == '}') fjFailAt(r, r->i, "A comma after the last member of an object is not allowed here.");
+    if (r->strict && r->s[r->i] == ']') fjFailAt(r, r->i, "A comma after the last element of a list is not allowed here.");
 }
 
 static FjValue* fjNew(FjReader* r, FjKind kind) {
@@ -229,8 +227,8 @@ static FjValue* fjValue(FjReader* r) {
     FjValue* v;
     unsigned char ch;
     fjSkip(r);
-    if (r->i >= r->n) fjFailAt(r, r->n, r->depth == 0 ? "The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true."
-        : "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+    if (r->i >= r->n) fjFailAt(r, r->n, r->depth == 0 ? "The text is empty."
+        : "The text ends inside an object or a list: a '}' or ']' is missing.");
     ch = r->s[r->i];
     if (ch == '{') {
         v = fjNew(r, FJK_OBJECT);
@@ -239,31 +237,31 @@ static FjValue* fjValue(FjReader* r) {
         fjToken(r, FJT_START_OBJECT, r->i, NULL);
         r->i++;
         r->depth++;
-        if (r->depth > 64) fjFailAt(r, r->i - 1, "The maximum configured depth of 64 has been exceeded. Cannot read next JSON object.");
+        if (r->depth > 64) fjFailAt(r, r->i - 1, "Objects and lists stand in each other more than 64 times.");
         for (;;) {
             const char* name;
             size_t at;
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == '}') { fjToken(r, FJT_END_OBJECT, r->i, NULL); r->i++; break; }
             if (r->s[r->i] != '"')
-                fjFailAt(r, r->i, fcFmt(r->c, "'%s' is an invalid start of a property name. Expected a '\"'.", fjPrintable(r->c, r->s[r->i])));
+                fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where the name of a member in '\"' or a '}' is expected.", fjPrintable(r->c, r->s[r->i])));
             at = r->i;
             name = fjString(r);
             fjToken(r, FJT_PROPERTY, at, name);
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected a value, but instead reached end of data.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends after the name of a member: ':' and a value are missing.");
             if (r->s[r->i] != ':')
-                fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid after a property name. Expected a ':'.", fjPrintable(r->c, r->s[r->i])));
+                fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands after the name of a member, where a ':' is expected.", fjPrintable(r->c, r->s[r->i])));
             r->i++;
             fcListAdd(r->c, v->names, (void*)name);
             fcListAdd(r->c, v->items, fjValue(r));
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == ',') { fjAfterComma(r); continue; }
             if (r->s[r->i] == '}') continue;
-            if (r->s[r->i] == ']') fjFailAt(r, r->i, "']' is invalid without a matching open.");
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid after a value. Expected either ',', '}', or ']'.", fjPrintable(r->c, r->s[r->i])));
+            if (r->s[r->i] == ']') fjFailAt(r, r->i, "']' stands inside an object: ',' or '}' is expected.");
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands after a value, where ',' or '}' is expected.", fjPrintable(r->c, r->s[r->i])));
         }
         r->depth--;
         return v;
@@ -274,18 +272,18 @@ static FjValue* fjValue(FjReader* r) {
         fjToken(r, FJT_START_ARRAY, r->i, NULL);
         r->i++;
         r->depth++;
-        if (r->depth > 64) fjFailAt(r, r->i - 1, "The maximum configured depth of 64 has been exceeded. Cannot read next JSON array.");
+        if (r->depth > 64) fjFailAt(r, r->i - 1, "Objects and lists stand in each other more than 64 times.");
         for (;;) {
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == ']') { fjToken(r, FJT_END_ARRAY, r->i, NULL); r->i++; break; }
             fcListAdd(r->c, v->items, fjValue(r));
             fjSkip(r);
-            if (r->i >= r->n) fjFailAt(r, r->n, "Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+            if (r->i >= r->n) fjFailAt(r, r->n, "The text ends inside an object or a list: a '}' or ']' is missing.");
             if (r->s[r->i] == ',') { fjAfterComma(r); continue; }
             if (r->s[r->i] == ']') continue;
-            if (r->s[r->i] == '}') fjFailAt(r, r->i, "'}' is invalid without a matching open.");
-            fjFailAt(r, r->i, fcFmt(r->c, "'%s' is invalid after a value. Expected either ',', '}', or ']'.", fjPrintable(r->c, r->s[r->i])));
+            if (r->s[r->i] == '}') fjFailAt(r, r->i, "'}' stands inside a list: ',' or ']' is expected.");
+            fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands after a value, where ',' or ']' is expected.", fjPrintable(r->c, r->s[r->i])));
         }
         r->depth--;
         return v;
@@ -295,7 +293,7 @@ static FjValue* fjValue(FjReader* r) {
     if (ch == 't') { v = fjNew(r, FJK_TRUE); fjToken(r, FJT_VALUE, r->i, NULL); fjLiteral(r, "true", "true"); return v; }
     if (ch == 'f') { v = fjNew(r, FJK_FALSE); fjToken(r, FJT_VALUE, r->i, NULL); fjLiteral(r, "false", "false"); return v; }
     if (ch == 'n') { v = fjNew(r, FJK_NULL); fjToken(r, FJT_VALUE, r->i, NULL); fjLiteral(r, "null", "null"); return v; }
-    fjFailAt(r, r->i, fcFmt(r->c, "'%s' is an invalid start of a value.", fjPrintable(r->c, ch)));
+    fjFailAt(r, r->i, fcFmt(r->c, "'%s' stands where a value is expected.", fjPrintable(r->c, ch)));
 }
 
 /* the text (fc8) as UTF-8 bytes (a lone surrogate: U+FFFD) */
@@ -323,7 +321,7 @@ static FjValue* fjParse(FcCtx* c, const char* text, FjError* error, FcList* toke
     root = fjValue(r);
     fjSkip(r);
     if (r->i < r->n)
-        fjFailAt(r, r->i, fcFmt(c, "'%s' is invalid after a single JSON value. Expected end of data.", fjPrintable(c, r->s[r->i])));
+        fjFailAt(r, r->i, fcFmt(c, "'%s' stands after the end of the value.", fjPrintable(c, r->s[r->i])));
     return root;
 }
 
@@ -342,7 +340,7 @@ static FjValue* fjParseStrict(FcCtx* c, const unsigned char* bytes, size_t n, Fj
     root = fjValue(r);
     fjSkip(r);
     if (r->i < r->n)
-        fjFailAt(r, r->i, fcFmt(c, "'%s' is invalid after a single JSON value. Expected end of data.", fjPrintable(c, r->s[r->i])));
+        fjFailAt(r, r->i, fcFmt(c, "'%s' stands after the end of the value.", fjPrintable(c, r->s[r->i])));
     return root;
 }
 
@@ -427,10 +425,44 @@ static void fjWrite(FcBuf* b, const FjValue* v) {
     }
 }
 
-/* "The file is no valid JSON: " + ex.Message.Split(" Path:")[0], at the line ex.LineNumber + 1 */
-static _Noreturn void fjThrowInvalid(FcCtx* c, const FjError* e) {
-    const char* m = e->message;
-    const char* path = strstr(m, " Path:");
-    if (path) m = fcStrN(c, m, (size_t)(path - m));
-    fmThrow1(c, (int)(e->line + 1), fcFmt(c, "The file is no valid JSON: %s", m));
+/* the error of a file that has its line itself (the markup generators) */
+static _Noreturn void fjThrowInvalid(FcCtx* c, const FjError* e) { fmThrow1(c, (int)(e->line + 1), fcFmt(c, "The file is no valid JSON: %s", e->message)); }
+/* the error with its place, both counted from 1: "']' stands inside an object: ',' or '}' is expected (line 3, column 7)." */
+static FC_LATER const char* fjErrorText(FcCtx* c, const FjError* e) {
+    size_t n = strlen(e->message);
+    if (n && e->message[n - 1] == '.') n--;
+    return fcFmt(c, "%.*s (line %" PRId64 ", column %" PRId64 ").", (int)n, e->message, e->line + 1, e->pos + 1);
+}
+
+/* what a value is, for a message */
+static const char* fjFound(FcCtx* c, const FjValue* v) {
+    if (!v) return "nothing";
+    switch (v->kind) {
+        case FJK_OBJECT: return "an object";
+        case FJK_ARRAY: return "a list";
+        case FJK_STRING: return "a string";
+        case FJK_NUMBER: return fcFmt(c, "the number %s", v->text);
+        case FJK_TRUE: return "true";
+        case FJK_FALSE: return "false";
+        default: return "null";
+    }
+}
+/* where a value stands in the file: "imports[0].native.sources" ("": the whole file); NULL: not below `at` */
+static const char* fjPathBelow(FcCtx* c, const FjValue* at, const FjValue* v, const char* path) {
+    int i;
+    if (at == v) return path;
+    if (at->kind != FJK_OBJECT && at->kind != FJK_ARRAY) return NULL;
+    for (i = 0; i < at->items->count; i++) {
+        const FjValue* x = (const FjValue*)at->items->items[i];
+        const char* found;
+        if (x != v && x->kind != FJK_OBJECT && x->kind != FJK_ARRAY) continue;
+        found = fjPathBelow(c, x, v, at->kind == FJK_ARRAY ? fcFmt(c, "%s[%d]", path, i) : fcFmt(c, *path ? "%s.%s" : "%s%s", path, (const char*)at->names->items[i]));
+        if (found) return found;
+    }
+    return NULL;
+}
+/* "'imports[0].name' must be a string, not the number 5." - `path` as fjPathBelow gives it, also with "$." in front ("" or "$": the whole file) */
+static const char* fjExpected(FcCtx* c, const FjValue* v, const char* expected, const char* path) {
+    if (*path == '$') path += path[1] == '.' ? 2 : 1;
+    return fcFmt(c, "%s must be %s, not %s.", *path ? fcFmt(c, "'%s'", path) : "The file", expected, fjFound(c, v));
 }

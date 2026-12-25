@@ -153,8 +153,8 @@ static bool pjListHasIgnoreCase(const FcList* l, const char* s) {
     return false;
 }
 
-/* ---- reading the JSON as JsonSerializer does with the options of the project files ---- */
-typedef struct PjJson { FcCtx* c; const char* what; const char* text; } PjJson;
+/* ---- reading the JSON of a project or a solution (`what`; the names of the members in any case) ---- */
+typedef struct PjJson { FcCtx* c; const char* what; const char* file; } PjJson;
 /* the property of an object by name in any case (the last one wins) */
 static FjValue* pjProp(const FjValue* o, const char* name) {
     int i;
@@ -162,57 +162,26 @@ static FjValue* pjProp(const FjValue* o, const char* name) {
     for (i = o->names->count - 1; i >= 0; i--) if (pjIEq((const char*)o->names->items[i], name)) return (FjValue*)o->items->items[i];
     return NULL;
 }
-/* the message of a JsonException of the reader: its text without the position, then the path and the position (" Path: $ | LineNumber: ...") */
-static const char* pjReaderMessage(FcCtx* c, const FjError* e) {
-    const char* m = e->message;
-    const char* at = strstr(m, " LineNumber: ");
-    if (at) m = fcStrN(c, m, (size_t)(at - m));
-    return fcFmt(c, "%s Path: $ | LineNumber: %lld | BytePositionInLine: %lld.", m, (long long)e->line, (long long)e->pos);
-}
-/* the end of the token of a value in the raw text (the reader's position when the deserializer gives up on it: after a scalar, after the `{` or `[` of a container) */
-static size_t pjTokenEnd(const unsigned char* s, size_t n, const FjValue* v) {
-    size_t i = v->start;
-    if (v->kind == FJK_OBJECT || v->kind == FJK_ARRAY) return i + 1;
-    if (i < n && s[i] == '"') {
-        for (i++; i < n && s[i] != '"'; i++) if (s[i] == '\\') i++;
-        return i + 1;
-    }
-    while (i < n && !(s[i] == ',' || s[i] == '}' || s[i] == ']' || s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t' || s[i] == '/')) i++;
-    return i;
-}
-/* "The JSON value could not be converted to ...": the message of the deserializer */
-_Noreturn static void pjBadValue(PjJson* j, const FjValue* v, const char* type, const char* path) {
-    int64_t line = 0;
-    size_t i, start = 0, end;
-    FcBuf b = {0};
-    const unsigned char* s;
-    size_t n;
-    fcBufStr(&b, "");
-    fcOut8(&b, j->text);
-    s = (const unsigned char*)b.p;
-    n = b.len;
-    end = pjTokenEnd(s, n, v);
-    for (i = 0; i < end && i < n; i++) if (s[i] == '\n') { line++; start = i + 1; }
-    fcBufFree(&b);
-    pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: The JSON value could not be converted to %s. Path: %s | LineNumber: %lld | BytePositionInLine: %lld.", j->what, type, path, (long long)line, (long long)(end - start)));
-}
+/* "The project file '/x/a.fireproj' is not valid: ..." */
+_Noreturn static void pjInvalid(PjJson* j, const char* message) { pjThrow(j->c, fcFmt(j->c, "The %s file '%s' is not valid: %s", j->what, j->file, message)); }
+_Noreturn static void pjBadValue(PjJson* j, const FjValue* v, const char* expected, const char* path) { pjInvalid(j, fjExpected(j->c, v, expected, path)); }
 static const char* pjStr(PjJson* j, const FjValue* o, const char* name, const char* path) {
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_STRING) pjBadValue(j, v, "System.String", fcFmt(j->c, "%s.%s", path, name));
+    if (v->kind != FJK_STRING) pjBadValue(j, v, "a string", fcFmt(j->c, "%s.%s", path, name));
     return v->text;
 }
 static int pjInt(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {
     FjValue* v = pjProp(o, name);
     int x;
     if (!v || v->kind == FJK_NULL) return otherwise;
-    if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, otherwise == FC_NULL_INT ? "System.Nullable`1[System.Int32]" : "System.Int32", fcFmt(j->c, "%s.%s", path, name));
+    if (!fjTryGetInt32(v, &x)) pjBadValue(j, v, "a whole number", fcFmt(j->c, "%s.%s", path, name));
     return x;
 }
 static int pjBool(PjJson* j, const FjValue* o, const char* name, const char* path, int otherwise) {   /* -1: null / not there */
     FjValue* v = pjProp(o, name);
     if (!v || v->kind == FJK_NULL) return otherwise;
-    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pjBadValue(j, v, otherwise < 0 ? "System.Nullable`1[System.Boolean]" : "System.Boolean", fcFmt(j->c, "%s.%s", path, name));
+    if (v->kind != FJK_TRUE && v->kind != FJK_FALSE) pjBadValue(j, v, "true or false", fcFmt(j->c, "%s.%s", path, name));
     return v->kind == FJK_TRUE;
 }
 static FcList* pjStrList(PjJson* j, const FjValue* o, const char* name, const char* path) {   /* NULL: null / not there */
@@ -220,12 +189,12 @@ static FcList* pjStrList(PjJson* j, const FjValue* o, const char* name, const ch
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "System.Collections.Generic.List`1[System.String]", fcFmt(j->c, "%s.%s", path, name));
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of strings", fcFmt(j->c, "%s.%s", path, name));
     l = fcListNew(j->c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
         if (e->kind == FJK_NULL) { fcListAdd(j->c, l, NULL); continue; }
-        if (e->kind != FJK_STRING) pjBadValue(j, e, "System.String", fcFmt(j->c, "%s.%s[%d]", path, name, i));
+        if (e->kind != FJK_STRING) pjBadValue(j, e, "a string", fcFmt(j->c, "%s.%s[%d]", path, name, i));
         fcListAdd(j->c, l, (void*)e->text);
     }
     return l;
@@ -235,7 +204,7 @@ static FgSrcList* pjSrcList(PjJson* j, const FjValue* v, const char* path) {
     FgSrcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A list of native sources is a list ([\"native/x.h\", { \"file\": \"native/y.h\", \"order\": 10 }]).", j->what));
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of native sources ([\"native/x.h\", { \"file\": \"native/y.h\", \"order\": 10 }])", path);
     l = (FgSrcList*)fcAlloc(j->c, sizeof *l);
     l->files = fcListNew(j->c);
     l->orders = fcListNew(j->c);
@@ -249,26 +218,25 @@ static FgSrcList* pjSrcList(PjJson* j, const FjValue* v, const char* path) {
                 const char* name = (const char*)e->names->items[k];
                 FjValue* x = (FjValue*)e->items->items[k];
                 if (pjIEq(name, "file")) {
-                    if (x->kind != FJK_STRING) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: 'file' of a native source is a path.", j->what));
+                    if (x->kind != FJK_STRING) pjBadValue(j, x, "a path", fcFmt(j->c, "%s[%d].file", path, i));
                     file = x->text;
                 } else if (pjIEq(name, "order")) {
-                    if (!fjTryGetInt32(x, &order)) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: 'order' of a native source is a whole number.", j->what));
-                } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A native source has 'file' and 'order', not '%s'.", j->what, name));
+                    if (!fjTryGetInt32(x, &order)) pjBadValue(j, x, "a whole number", fcFmt(j->c, "%s[%d].order", path, i));
+                } else pjInvalid(j, fcFmt(j->c, "'%s[%d]' has 'file' and 'order', not '%s'.", *path == '$' ? path + 2 : path, i, name));
             }
-            if (pjIsWhite(file)) pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A native source { ... } needs 'file'.", j->what));
+            if (pjIsWhite(file)) pjInvalid(j, fcFmt(j->c, "'%s[%d]' needs 'file'.", *path == '$' ? path + 2 : path, i));
             /* (SetOrder of an entry that is there twice: the last order counts - fgSrcOrderOf takes the last) */
             fcListAdd(j->c, l->files, (void*)file);
             fcListAdd(j->c, l->orders, FC_IVAL(order));
-        } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: A native source is \"path\" or { \"file\": \"path\", \"order\": n }.", j->what));
+        } else pjBadValue(j, e, "\"path\" or { \"file\": \"path\", \"order\": n }", fcFmt(j->c, "%s[%d]", path, i));
     }
-    (void)path;
     return l;
 }
 static FcList* pjKeyed(PjJson* j, const FjValue* v, bool sourceLists, const char* path) {
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "System.Collections.Generic.Dictionary`2", path);
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, sourceLists ? "an object with a list of sources for each platform" : "an object with a list of strings for each platform", path);
     l = fcListNew(j->c);
     for (i = 0; i < v->names->count; i++) {
         const char* key = (const char*)v->names->items[i];
@@ -277,31 +245,31 @@ static FcList* pjKeyed(PjJson* j, const FjValue* v, bool sourceLists, const char
         int n;
         for (n = 0; n < l->count; n++) if (streq0(((FgKeyed*)l->items[n])->key, key)) k = (FgKeyed*)l->items[n];
         if (!k) { k = (FgKeyed*)fcAlloc(j->c, sizeof *k); k->key = key; fcListAdd(j->c, l, k); }
-        if (sourceLists) k->value = pjSrcList(j, x, path);
+        if (sourceLists) k->value = pjSrcList(j, x, fcFmt(j->c, "%s.%s", path, key));
         else {
             FjValue wrap;
             FcList* names = fcListNew(j->c);
             FcList* items = fcListNew(j->c);
             memset(&wrap, 0, sizeof wrap);
             wrap.kind = FJK_OBJECT; wrap.names = names; wrap.items = items;
-            fcListAdd(j->c, names, (void*)"v"); fcListAdd(j->c, items, x);
-            k->value = pjStrList(j, &wrap, "v", path);
+            fcListAdd(j->c, names, (void*)key); fcListAdd(j->c, items, x);
+            k->value = pjStrList(j, &wrap, key, path);
         }
     }
     return l;
 }
-/* PackageNativeFunction (System.Text.Json, the options of the project file: names in any case) */
+/* a list of native functions (names in any case) */
 static FcList* pjFunctions(PjJson* j, const FjValue* v, const char* path) {
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "System.Collections.Generic.List`1[fire.Package.Manager.PackageNativeFunction]", path);
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of native functions", path);
     l = fcListNew(j->c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
         FgPkgFn* fn = (FgPkgFn*)fcAlloc(j->c, sizeof *fn);
         const char* p = fcFmt(j->c, "%s[%d]", path, i);
-        if (e->kind != FJK_OBJECT) pjBadValue(j, e, "fire.Package.Manager.PackageNativeFunction", p);
+        if (e->kind != FJK_OBJECT) pjBadValue(j, e, "an object that describes a native function", p);
         fn->name = pjStr(j, e, "name", p); if (!fn->name) fn->name = "";
         fn->arguments = pjInt(j, e, "arguments", p, 0);
         fn->cpp = pjStr(j, e, "cpp", p); if (!fn->cpp) fn->cpp = "";
@@ -320,7 +288,7 @@ static FcList* pjUses(PjJson* j, const FjValue* v, const char* path) {
     FcList* l;
     int i;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "System.Collections.Generic.List`1[fire.Package.Manager.NativeUse]", path);
+    if (v->kind != FJK_ARRAY) pjBadValue(j, v, "a list of imports", path);
     l = fcListNew(j->c);
     for (i = 0; i < v->items->count; i++) {
         FjValue* e = (FjValue*)v->items->items[i];
@@ -337,9 +305,11 @@ static FcList* pjUses(PjJson* j, const FjValue* v, const char* path) {
                 else if (pjIEq(name, "platforms") && x->kind == FJK_ARRAY) {
                     int m;
                     for (m = 0; m < x->items->count; m++) if (((FjValue*)x->items->items[m])->kind == FJK_STRING) fcListAdd(j->c, u->platforms, (void*)((FjValue*)x->items->items[m])->text);
-                } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: An entry of 'uses' has 'import' and 'platforms'.", j->what));
+                } else if (pjIEq(name, "import")) pjBadValue(j, x, "the name of an import", fcFmt(j->c, "%s[%d].import", path, i));
+                else if (pjIEq(name, "platforms")) pjBadValue(j, x, "a list of strings", fcFmt(j->c, "%s[%d].platforms", path, i));
+                else pjInvalid(j, fcFmt(j->c, "'%s[%d]' has 'import' and 'platforms', not '%s'.", *path == '$' ? path + 2 : path, i, name));
             }
-        } else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: An entry of 'uses' is \"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }.", j->what));
+        } else pjBadValue(j, e, "\"import\" or { \"import\": \"name\", \"platforms\": [ \"posix\", ... ] }", fcFmt(j->c, "%s[%d]", path, i));
         fcListAdd(j->c, l, u);
     }
     return l;
@@ -353,7 +323,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     PjSettings* s = pjSettingsNew(j->c);
     FjValue* x;
     if (!v || v->kind == FJK_NULL) return s;
-    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "fire.Projects.ProjectSettings", path);
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the settings", path);
     s->subsystem = pjStr(j, v, "subsystem", path);
     s->mode = pjStr(j, v, "mode", path);
     s->floatWidth = pjInt(j, v, "floatWidth", path, FC_NULL_INT);
@@ -377,7 +347,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     if ((x = pjProp(v, "stripping")) != NULL && x->kind != FJK_NULL) {
         if (x->kind == FJK_STRING) s->stripping = x->text;
         else if (x->kind == FJK_NUMBER) s->stripping = x->text;   /* (the text of the number as it stands) */
-        else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: settings.stripping: a number (0-3) or a name (none, protected, methods, all).", j->what));
+        else pjBadValue(j, x, "a number (0-3) or a name (none, protected, methods, all)", fcFmt(j->c, "%s.stripping", path));
     }
     s->optimize = pjStr(j, v, "optimize", path);
     s->output = pjStr(j, v, "output", path);
@@ -577,7 +547,7 @@ static bool pjActionIsCopy(int a) { return a == PJ_ACT_COPY || a == PJ_ACT_COPYA
 static PjPublish* pjReadPublish(PjJson* j, const FjValue* v) {
     PjPublish* p;
     if (!v || v->kind == FJK_NULL) return NULL;
-    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "fire.Projects.PublishSettings", "$.publish");
+    if (v->kind != FJK_OBJECT) pjBadValue(j, v, "an object with the settings of the publishing", "$.publish");
     p = (PjPublish*)fcAlloc(j->c, sizeof *p);
     p->enabled = pjBool(j, v, "enabled", "$.publish", 0) == 1;
     p->targets = pjStrList(j, v, "targets", "$.publish");
@@ -610,15 +580,15 @@ static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIs
 
 /* a .fireproj read */
 static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
-    PjJson j = { c, "project", text };
+    PjJson j = { c, "project", full };
     FjError error;
     FjValue* root = fjParse(c, text, &error, NULL);
     PjProject* p;
     FjValue* v;
     int i;
-    if (!root) pjThrow(c, fcFmt(c, "The project file is not valid: %s", pjReaderMessage(c, &error)));
-    if (root->kind == FJK_NULL) pjThrow(c, "The project file is empty.");
-    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "fire.Projects.FireProject", "$");
+    if (!root) pjInvalid(&j, fjErrorText(c, &error));
+    if (root->kind == FJK_NULL) pjThrow(c, fcFmt(c, "The project file '%s' is empty.", full));
+    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "an object that describes a project", "$");
     p = (PjProject*)fcAlloc(c, sizeof *p);
     p->format = pjInt(&j, root, "format", "$", 1);
     p->name = pjStr(&j, root, "name", "$");
@@ -630,7 +600,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
         if (v->kind == FJK_STRING && pjIEq(v->text, "exe")) p->type = PJ_EXE;
         else if (v->kind == FJK_STRING && pjIEq(v->text, "library")) p->type = PJ_LIBRARY;
         else if (fjTryGetInt32(v, &n)) p->type = n;
-        else pjBadValue(&j, v, "fire.Projects.OutputType", "$.type");
+        else pjBadValue(&j, v, "\"exe\" or \"library\"", "$.type");
     }
     p->import = pjStr(&j, root, "import", "$");
     p->files = pjStrList(&j, root, "files", "$");
@@ -644,12 +614,12 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->entry = pjStr(&j, root, "entry", "$");
     p->references = fcListNew(c);
     if ((v = pjProp(root, "references")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "System.Collections.Generic.List`1[fire.Projects.ProjectReference]", "$.references");
+        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "a list of references", "$.references");
         for (i = 0; i < v->items->count; i++) {
             FjValue* e = (FjValue*)v->items->items[i];
             PjReference* r = (PjReference*)fcAlloc(c, sizeof *r);
             const char* at = fcFmt(c, "$.references[%d]", i);
-            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "fire.Projects.ProjectReference", at);
+            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "an object with 'project' or 'package'", at);
             r->project = pjStr(&j, e, "project", at);
             r->package = pjStr(&j, e, "package", at);
             r->version = pjStr(&j, e, "version", at);
@@ -659,7 +629,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->settings = pjReadSettings(&j, pjProp(root, "settings"), "$.settings");
     if ((v = pjProp(root, "native")) != NULL && v->kind != FJK_NULL) {
         PjNative* n = (PjNative*)fcAlloc(c, sizeof *n);
-        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "fire.Projects.ProjectNative", "$.native");
+        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "an object that describes the native part of the project", "$.native");
         n->sources = pjSrcList(&j, pjProp(v, "sources"), "$.native.sources");
         n->language = pjStr(&j, v, "language", "$.native");
         n->platformSources = pjKeyed(&j, pjProp(v, "platformSources"), true, "$.native.platformSources");
@@ -682,14 +652,14 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     p->notes = pjStr(&j, root, "notes", "$");
     p->serializable = pjBool(&j, root, "serializable", "$", -1);
     if ((v = pjProp(root, "buildActions")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "System.Collections.Generic.Dictionary`2[System.String,System.String]", "$.buildActions");
+        if (v->kind != FJK_OBJECT) pjBadValue(&j, v, "an object with an action for each file", "$.buildActions");
         p->buildActionKeys = fcListNew(c);
         p->buildActionValues = fcListNew(c);
         for (i = 0; i < v->names->count; i++) {
             const char* key = (const char*)v->names->items[i];
             FjValue* x = (FjValue*)v->items->items[i];
             int k;
-            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "System.String", fcFmt(c, "$.buildActions.%s", key));
+            if (x->kind != FJK_STRING && x->kind != FJK_NULL) pjBadValue(&j, x, "a string", fcFmt(c, "$.buildActions.%s", key));
             for (k = 0; k < p->buildActionKeys->count; k++) if (streq0((const char*)p->buildActionKeys->items[k], key)) break;
             if (k < p->buildActionKeys->count) p->buildActionValues->items[k] = (void*)(x->kind == FJK_STRING ? x->text : NULL);
             else { fcListAdd(c, p->buildActionKeys, (void*)key); fcListAdd(c, p->buildActionValues, (void*)(x->kind == FJK_STRING ? x->text : NULL)); }
@@ -708,7 +678,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
         else p->desktopEntry = pjBool(&j, root, "desktopEntry", "$", -1);
     }
     if ((v = pjProp(root, "fileTypes")) != NULL && v->kind != FJK_NULL) {
-        if (v->kind != FJK_ARRAY) pjThrow(c, fcFmt(c, "The %s file is not valid: 'fileTypes' is a list of { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+        if (v->kind != FJK_ARRAY) pjBadValue(&j, v, "a list of { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }", "$.fileTypes");
         p->fileTypes = fcListNew(c);
         for (i = 0; i < v->items->count; i++) {
             FjValue* e = (FjValue*)v->items->items[i];
@@ -717,7 +687,7 @@ static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
             const char* one;
             FcList* more;
             int k;
-            if (e->kind != FJK_OBJECT) pjThrow(c, fcFmt(c, "The %s file is not valid: an entry of 'fileTypes' is { \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }.", j.what));
+            if (e->kind != FJK_OBJECT) pjBadValue(&j, e, "{ \"extension\": \".ext\", \"mimeType\": \"type/name\", ... }", at);
             t->extensions = fcListNew(c);
             one = pjStr(&j, e, "extension", at);
             more = pjStrList(&j, e, "extensions", at);
@@ -961,15 +931,15 @@ static FcList* pjProjectValidate(FcCtx* c, const PjProject* p) {
 static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     const char* full = pjFull(c, path, ".");
     const char* text = pjReadAllText(c, full);
-    PjJson j = { c, "solution", text };
+    PjJson j = { c, "solution", full };
     FjError error;
     FjValue* root;
     PjSolution* s;
     if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", full, full));
     root = fjParse(c, text, &error, NULL);
-    if (!root) pjThrow(c, fcFmt(c, "The solution file is not valid: %s", pjReaderMessage(c, &error)));
-    if (root->kind == FJK_NULL) pjThrow(c, "The solution file is empty.");
-    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "fire.Projects.FireSolution", "$");
+    if (!root) pjInvalid(&j, fjErrorText(c, &error));
+    if (root->kind == FJK_NULL) pjThrow(c, fcFmt(c, "The solution file '%s' is empty.", full));
+    if (root->kind != FJK_OBJECT) pjBadValue(&j, root, "an object that describes a solution", "$");
     s = (PjSolution*)fcAlloc(c, sizeof *s);
     s->format = pjInt(&j, root, "format", "$", 1);
     s->name = pjStr(&j, root, "name", "$");

@@ -70,7 +70,7 @@ System.Text.Json, byte for byte (ember writes its `package.json`, lock file and 
 
 var text = "{ // the package\n  \"name\": \"kit\", \"tags\": [\"a\", \"b\",], }"
 try { JsonNode.Parse(text) } catch (JsonException e) { print(e.Message) }
-// '/' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 2.
+// '/' stands where the name of a member in '"' or a '}' is expected (line 1, column 3).
 var node = JsonNode.Parse(text, new JsonReadOptions(true))     // comments and trailing commas allowed
 print(node.Get("name").AsString())                              // kit
 node.Put("version", JsonNode.MakeText("1.0.0"))
@@ -94,8 +94,8 @@ print(node.ToJson(new JsonWriteOptions(true)))                  // (indented: tw
 | `JsonNode.MakeNull()`, `MakeBool(b)`, `MakeInt(v)`, `MakeNumber(text)`, `MakeText(s)`, `MakeArray()`, `MakeObject()`, `Strings(list)` | new nodes |
 | `JsonNode.MakeRaw(json)` | a piece of JSON written as it is (`WriteRawValue`; in an indented array it follows the comma on the same line, as in System.Text.Json) |
 
-The messages of a text that cannot be read are those of System.Text.Json, with the line and the position in the line counted from 0
-(`Expected either ',' or ']' after a value. LineNumber: 0 | BytePositionInLine: 5.`); positions count characters, not UTF-8 bytes.
+The message of a text that cannot be read says what is wrong and where, with the line and the column counted from 1
+(`',' or ']' is expected after an element (line 1, column 6).`); a column counts characters, not UTF-8 bytes.
 
 **Lenient reading for objects:** `Json.Parse(text, options)` and `Json.Deserialize<T>(text, options)` take the same `JsonReadOptions`: the comments and trailing
 commas they allow are blanked out (lines and columns stay) before the reader of the runtime runs, so its messages keep pointing at the right place. Without

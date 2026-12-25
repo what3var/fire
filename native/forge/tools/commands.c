@@ -678,13 +678,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             } FC_CATCH(&step) {
                 const char* m = step.err.message ? step.err.message : "?";
                 if (fcStartsWith(m, "pf: ")) { fprintf(stderr, "%s: ", file); tcErrLine(m + 4); result = 1; }
-                else if (fcStartsWith(m, "unhandled: ")) {
-                    /* (an unexpected error of the reader: forge ends with it) */
-                    const char* colon = strstr(m + 11, ": ");
-                    fprintf(stderr, "Unhandled exception. System.%.*s", colon ? (int)(colon - (m + 11)) : 0, m + 11);
-                    tcErrLine(colon ? colon : m + 11);
-                    result = 134;
-                } else { const char* again = fcStr(c, m); FcErrKind kind = step.err.kind; free(bytes); fcCtxFree(&step); fcThrow(c, kind, 0, 0, NULL, again); }
+                else { const char* again = fcStr(c, m); FcErrKind kind = step.err.kind; free(bytes); fcCtxFree(&step); fcThrow(c, kind, 0, 0, NULL, again); }
             } FC_END_TRY;
             free(bytes);
             fcCtxFree(&step);

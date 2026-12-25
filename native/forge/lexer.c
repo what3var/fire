@@ -226,7 +226,7 @@ static FcToken lxReadRadixNumber(FcLexer* l, int line, int col, bool nl, int sta
     if (l->pos == digitsStart)
         lxError(l, fcFmt(l->ctx, "Expected at least one valid digit after '%s'", lxText(l, start, l->pos)), line, col);
     if (!lxNumberText(l, digitsStart, l->pos, digits, sizeof digits) || strlen(digits) > (radix == 16 ? 16u : 64u))
-        fcThrow(l->ctx, FC_ERR_INTERNAL, line, col, NULL, "OverflowException: the literal does not fit into 64 bits (Convert.ToInt64)");
+        lxError(l, fcFmt(l->ctx, "The whole number '%s' does not fit into 64 bits", lxText(l, start, l->pos)), line, col);
     for (i = 0; digits[i]; i++) {
         char d = digits[i];
         value = value * (uint64_t)radix + (uint64_t)(d >= 'a' ? d - 'a' + 10 : d >= 'A' ? d - 'A' + 10 : d - '0');
@@ -268,7 +268,7 @@ static FcToken lxReadNumber(FcLexer* l, int line, int col, bool nl) {
         lxSkipDigits(l, lxIsDecDigit);
     }
     if (!lxNumberText(l, start, l->pos, text, sizeof text))
-        fcThrow(l->ctx, FC_ERR_INTERNAL, line, col, NULL, "FormatException: a number with digits that are not ASCII");
+        lxError(l, fcFmt(l->ctx, "A number is written with the digits 0 to 9, not '%s'", lxText(l, start, l->pos)), line, col);
     unit = lxReadUnitSuffix(l, line, col);
     t = lxTok(isFloat ? TT_FloatLiteral : TT_IntLiteral, lxText(l, start, l->pos), line, col, nl);
     t.unitSuffix = unit;

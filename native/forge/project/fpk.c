@@ -168,7 +168,7 @@ static const char* pkAbsoluteRead(void* state, const char* path) { const char* a
 static PkManifest* pkManifestLoad(FcCtx* c, const char* path) {
     const char* text = pjReadAllText(c, path);
     if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", path, path));
-    return pkManifestParse(c, text);
+    return pkManifestParse(c, text, path);
 }
 typedef struct PkPlace { FcCtx* c; PkForge* forge; FcDict* used /* lower */; FcDict* byFile /* lower abs -> entry */; FcList* sources; FcList* entries; const char* importName; } PkPlace;
 static const char* pkPlace(void* state, const char* source) {
@@ -238,7 +238,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         }
     if (problems->count > 0) pkThrow(c, fcFmt(c, "The package description has problems:\n  %s", fgJoin(c, problems, "\n  ")));
     /* the forge copy: the same file with every path absolute */
-    forgeCopy = pkManifestParse(c, pkManifestToJson(c, manifest));
+    forgeCopy = pkManifestParse(c, pkManifestToJson(c, manifest), "package.json");
     for (i = 0; i < forgeCopy->imports->count; i++) {
         PkImport* imp = (PkImport*)forgeCopy->imports->items[i];
         if (!pjIsWhite(imp->prelude)) imp->prelude = pkAbsolute(&f, imp->prelude);
@@ -251,7 +251,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         if (!nbDirExists(templatesDir)) pkThrow(c, fcFmt(c, "The templates folder '%s' does not exist.", manifest->templates));
     } else if (nbDirExists(nbCombine(c, f.baseDir, "templates"))) templatesDir = nbCombine(c, f.baseDir, "templates");
     /* the package: every file below a folder of its import */
-    packaged = pkManifestParse(c, pkManifestToJson(c, manifest));
+    packaged = pkManifestParse(c, pkManifestToJson(c, manifest), "package.json");
     memset(&place, 0, sizeof place);
     place.c = c; place.forge = &f; place.used = fcDictNew(c, FC_KEY_STR); place.byFile = fcDictNew(c, FC_KEY_STR); place.sources = fcListNew(c); place.entries = fcListNew(c);
     fcSetAdd(place.used, "package.json");
@@ -360,7 +360,7 @@ static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkP
     free(data);
     json = fc8FromU16(c, text.p, text.len);
     fcU16Free(&text);
-    m = pkManifestParse(c, json);
+    m = pkManifestParse(c, json, fcFmt(c, "%s/package.json", fpkPath));
     problems = pkValidate(c, m, pkInZip, &in);
     if (problems->count > 0) pkThrow(c, fcFmt(c, "The package '%s' has problems:\n  %s", fpkPath, fgJoin(c, problems, "\n  ")));
     return m;

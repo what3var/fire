@@ -1,5 +1,5 @@
-strict: '/' is an invalid start of a property name. Expected a '"'. LineNumber: 1 | BytePositionInLine: 2.
-strict: The JSON array contains a trailing comma at the end which is not supported in this mode. Change the reader options. LineNumber: 0 | BytePositionInLine: 6.
+strict: '/' stands where the name of a member in '"' or a '}' is expected (line 2, column 3).
+strict: A comma after the last element of a list is not allowed here (JsonReadOptions.TrailingCommas) (line 1, column 7).
 kit 2 1.50 True True
 {"name":"kit","tags":["a","b"],"n":1.50,"ok":true,"none":null}
 {
@@ -23,5 +23,5 @@ kit 2 1.50 True True
 kit 2
 runtime strict fails
 kit b 1.5
-strict: Expected either ',' or '}' after a property value. LineNumber: 0 | BytePositionInLine: 8.
-Expected either ',' or ']' after a value. LineNumber: 0 | BytePositionInLine: 5.
+strict: ',' or '}' is expected after a member (line 1, column 9).
+',' or ']' is expected after an element (line 1, column 6).

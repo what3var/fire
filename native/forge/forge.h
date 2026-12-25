@@ -96,6 +96,7 @@ struct FcCtx {
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     FcList* filesSeen;       /* (the list of `fileSeen`) */
+    const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
     /* (`forge test`, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);

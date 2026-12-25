@@ -1195,10 +1195,10 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         return;
     }
     if (mdIsModelSource(path)) {
-        const char *type, *message;
+        const char* message;
         size_t m = 0;
         /* (the text given - an editor's unsaved one -, not the file on the disk) */
-        const uint8_t* data = mdConvertBytes(c, path, bytes, n, MD_FPS, &m, &type, &message);
+        const uint8_t* data = mdConvertBytes(c, path, bytes, n, MD_FPS, &m, &message);
         r->generator = "model";
         r->resource = true;
         r->log = "";

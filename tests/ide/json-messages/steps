@@ -1,0 +1,53 @@
+title: Fehlerhafte JSON-Dateien (Projekt, Loesung, Package, Modell, Datenmodell): jede Meldung nennt die Datei, die Stelle, was dort stehen muss und was dort steht
+# (native/forge/json.c fjExpected, fjErrorText; dieselben Worte wie ember: tests/ide/manifest-check)
+cd $OUT
+sh printf '%s' '{"name":"p","type":5.5}' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: 'type' must be \"exe\" or \"library\", not the number 5.5."
+sh printf '%s' '{"name":"p","settings":{"floatWidth":"x"}}' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: 'settings.floatWidth' must be a whole number, not a string."
+sh printf '%s' '{"name":"p","files":["a.fire",1]}' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: 'files[1]' must be a string, not the number 1."
+sh printf '%s' '{"name":"p","native":{"platformSources":{"posix":[{"file":true}]}}}' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: 'native.platformSources.posix[0].file' must be a path, not true."
+sh printf '%s' '{"name":"p","native":{"linkLibraries":{"posix":"m"}}}' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: 'native.linkLibraries.posix' must be a list of strings, not a string."
+sh printf '%s' '[1]' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: The file must be an object that describes a project, not a list."
+sh printf '%s' '{"name":"p" "x":1}' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: '\"' stands after a value, where ',' or '}' is expected (line 1, column 13)."
+sh printf '%s' '{"name":"p"' > $OUT/p.fireproj
+forge! build p.fireproj --check
+err-contains "The project file '$OUT/p.fireproj' is not valid: The text ends inside an object or a list: a '}' or ']' is missing (line 1, column 12)."
+sh printf '%s' '{"name":"s","projects":{}}' > $OUT/s.firesln
+forge! build s.firesln --check
+err-contains "The solution file '$OUT/s.firesln' is not valid: 'projects' must be a list of strings, not an object."
+sh printf '%s' '{"name":"kit","version":"1.0.0","imports":[{"name":"kit","native":{"functions":[{"name":5}]}}]}' > $OUT/package.json
+sh zip -q $OUT/kit.fpk package.json
+forge! install kit.fpk
+err-contains "The package description 'kit.fpk/package.json' is not valid: 'imports[0].native.functions[0].name' must be a string, not the number 5."
+sh printf '%s' '{"asset":{"version":"2.0"},"nodes":[{"mesh":4}],"scenes":[{"nodes":[0]}]}' > $OUT/m.gltf
+forge! model m.gltf
+err-contains "m.gltf: The file uses element 4 of 'meshes', which has 0."
+sh printf '%s' '{"asset":{"version":"2.0"},"nodes":[{"mesh":"a"}],"scenes":[{"nodes":[0]}]}' > $OUT/m.gltf
+forge! model m.gltf
+err-contains "m.gltf: 'nodes[0].mesh' must be a whole number, not a string."
+sh printf '%s' '{"asset":{"version":"2.0"},"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"meshes":[{}]}' > $OUT/m.gltf
+forge! model m.gltf
+err-contains "m.gltf: 'meshes[0]' has no 'primitives'."
+sh printf '%s' '{"asset":,}' > $OUT/m.gltf
+forge! model m.gltf
+err-contains "m.gltf: Not glTF: ',' stands where a value is expected (line 1, column 10)."
+sh printf '%s' '{"fblocks":1,"size":[1,"a",2]}' > $OUT/b.fblocks
+forge! model b.fblocks
+err-contains "b.fblocks: 'size[1]' must be a whole number, not a string."
+sh printf '%s' '{"entities":[{"name":"A", "fields":[{"name":"id","length":"5"}]}]}' > $OUT/d.fdata
+sh printf '#include "d.fdata"\n' > $OUT/d.fire
+forge! build d.fire --engine vm -o d.out
+err-contains "'entities[0].fields[0].length' must be a number, not a string."
