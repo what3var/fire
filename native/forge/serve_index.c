@@ -536,6 +536,21 @@ static int svSkipEmptyBrackets(SvIndex* x, int i, int end, bool* found) {
     return i;
 }
 
+/* the unit behind a number type (`int : any`, `float:km/h`, `float : m/s^2`), i behind the colon: the place behind it */
+static int svSkipUnit(SvIndex* x, int i, int end) {
+    while (i < end && SVTY(x, i) == TT_Identifier && !SVT(x, i)->newlineBefore) {
+        i++;
+        if (i + 1 < end && SVTY(x, i) == TT_Caret) {
+            i++;
+            if (SVTY(x, i) == TT_Minus) i++;
+            if (i < end && SVTY(x, i) == TT_IntLiteral) i++;
+        }
+        if (i < end && (SVTY(x, i) == TT_Slash || SVTY(x, i) == TT_Star)) { i++; continue; }
+        break;
+    }
+    return i;
+}
+
 static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName, bool* isArray) {
     int j = i;
     const char* baseName;
@@ -573,6 +588,7 @@ static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName,
         if (j < end && SVTY(x, j) == TT_Lt) j = svSkipAngleBrackets(x, j);
     }
     j = svSkipEmptyBrackets(x, j, end, isArray);
+    if (j + 2 < end && SVTY(x, j) == TT_Colon && (strcmp(baseName, "int") == 0 || strcmp(baseName, "float") == 0)) j = svSkipEmptyBrackets(x, svSkipUnit(x, j + 1, end), end, isArray);
     if (j < end && SVTY(x, j) == TT_Identifier && !SVT(x, j)->newlineBefore) { *typeName = baseName; return j; }
     *isArray = false;
     return -1;
