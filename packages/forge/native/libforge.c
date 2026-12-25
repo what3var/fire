@@ -58373,7 +58373,8 @@ static FgStep xMakeLambda(FgSC* x) {
                 fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount || (t && t[0] == '&') ? fgLamResultDesc(g, t) : t ? t : ""));
                 fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
             }
-            pt = fcFmt(g->c, " static const char* const pt[] = {%s}; static const char* const ps[] = {%s}; l->ptypes = pt; l->psigs = ps;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "));
+            /* (one array: its address stands for the types and the signature - lamTypesSeen) */
+            pt = fcFmt(g->c, " static const char* const pt[] = {%s, %s}; l->ptypes = pt; l->psigs = pt + %d;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "), proto->paramTypes->count);
         }
         if (proto->refMask != 0) dI = fcFmt(g->c, " l->refs = %uu;%s", (unsigned)proto->refMask, dI);
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
@@ -59238,7 +59239,7 @@ static FgStep StepCore4(FgSC* x) {
             int n;
             Need(1);
             text = xLamTypesText(x, fgConstStr(x->chunk, ins->a[0]), &fill, &n);
-            if (n == 0) E("checkLambdaTypes(%s, %s, NULL, NULL);", S(d - 1), CString(g, text));
+            if (n == 0) E("{ static const char* const* volatile ok_; if (FIRE_UNLIKELY(!lamTypesSeen(%s, ok_))) checkLambdaTypesAt(%s, %s, &ok_); }", S(d - 1), S(d - 1), CString(g, text));
             else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
             Check(); return Next();
         }

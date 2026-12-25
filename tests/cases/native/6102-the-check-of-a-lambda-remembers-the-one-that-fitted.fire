@@ -1,0 +1,32 @@
+// The check of a lambda's types at one place remembers the lambda that passed there last: another one is still checked, also after it, and in every order
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+class C {
+    public static int Use(int lambda<int> f) { return f(1) }
+    public static string Pet(string lambda<Dog> f) { return f(new Dog()) }
+    public static int Item<T>(T lambda<T> f, T v) { any r = f(v); if (r is of int i) { return i } return -1 }
+    public static int Plain(int lambda<int, int> f) { return f(1, 2) }
+    public static int Twice(int v) { return v * 2 }
+}
+class T { public static undefined Try(string what, any lambda f) {
+    try { print(what + ": " + f()) } catch (Exception e) { print(what + ": " + e.Message) }
+} }
+int lambda<int> tw = C.Twice
+any fs[] = [(int x) => x + 1, (string s) => 5, (int x) => x + 2, x => 7, (float f) => 1, (int x) => "text", tw, 5, undefined, (int a, int b) => a + b]
+for (int round = 0; round < 2; round++) {
+    foreach (f in fs) { any g = f; T.Try("use", () => C.Use(g)) }
+}
+any ps[] = [(Dog d) => d.Name, (Animal a) => a.Name + "!", (string s) => s, (Dog d) => d.Name]
+foreach (p in ps) { any g = p; T.Try("pet", () => C.Pet(g)) }
+any gi = (int x) => x + 1
+any gs = (string s) => s + "?"
+for (int round = 0; round < 2; round++) {
+    T.Try("T int", () => C.Item<int>(gi, 4))
+    T.Try("T string of an int lambda", () => C.Item<string>(gi, "a"))
+    T.Try("T string", () => C.Item<string>(gs, "a"))
+    T.Try("T int of a string lambda", () => C.Item<int>(gs, 4))
+}
+// (the same lambda many times, others between)
+int sum = 0
+for (int i = 0; i < 100; i++) { sum += C.Use(x => x + i); if (i % 10 == 0) { sum += C.Use((int y) => y * 2) } }
+print(sum)

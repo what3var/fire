@@ -445,6 +445,9 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 2. *The VM checks a value going into a field or a class parameter without making texts* (vm_run.c). Every store into a typed field formatted "Field 'x'" for a
    message that is almost never needed, and a class parameter compared names on every call. The text is made when the value does not fit; what a declaration asks is found by a
    hash instead of a list, and it remembers the two classes that fitted last (forgotten when a plugin brings classes).
+3. *The check of a lambda's types remembers the lambda that passed last* (fire_rt.h `lamTypesSeen`; the VM in its inline cache). A method with a parameter `int lambda<int>`
+   compared the texts of both signatures at every call. Each place keeps one pointer, the types of the last lambda that fitted; another lambda is checked as before. A
+   declaration with a type parameter (`T lambda<T>`) and a lambda with a `ref` parameter are always checked.
 
 **Instructions (callgrind, millions), Teil 6: before -> after.**
 
@@ -458,6 +461,7 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 | ldef | 2 | | 782.0 -> 686.2 |
 | darre | 2 | | 392.9 -> 344.6 |
 | dic | 2 | | 1569.2 -> 1476.0 |
+| lamc | 1 + 3 | 27.4 -> **17.1** | 117.4 -> 95.2 |
 <!-- teil6 -->
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)

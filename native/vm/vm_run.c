@@ -2420,10 +2420,20 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_CheckLambdaSignature: { uint32_t n = *ip++; SYNC(); checkLambda(sp[-1], (int)n); CHECK(); break; }
         case OP_CheckLambdaTypes: {
             const char* declared = KNAME(U16(ip));
+            const uint8_t* at = ip;
+            bool hit;
             ip += 2;
+            /* (the lambda that passed here last - lamTypesSeen of the runtime; never one of a text with a type parameter) */
+            {   void* seen = vmIc(fr->chunk, at, 0, prog, &hit);
+                if (hit && lamTypesSeen(sp[-1], (const char* const*)seen)) break;
+            }
             SYNC();
             if (strstr(declared, "t:")) { VmLamT r; r.vm = vm; r.self = fr->self; r.ctargs = fr->ctargs; checkLambdaTypesT(sp[-1], declared, vmLamTRes, &r, vmLamTypeIsOf, vm); }
-            else checkLambdaTypes(sp[-1], declared, vmLamTypeIsOf, vm);
+            else {
+                checkLambdaTypes(sp[-1], declared, vmLamTypeIsOf, vm);
+                CHECK();
+                if (sp[-1].kind == K_Lambda) vmIcSet(fr->chunk, at, 0, (void*)lamOf(sp[-1])->ptypes);
+            }
             CHECK();
             break;
         }

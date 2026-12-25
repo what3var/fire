@@ -5149,6 +5149,16 @@ FIRE_FN size_t lamTArgDesc(const char* display, const char* const* isA, char* ou
 #undef FIRE_LTD_
     return n;
 }
+/* ... at one place of the program, whose text is always the same: `*seen` keeps the types of the lambda that passed there last (Lam.ptypes - the types and the
+ * full signature are one constant array per lambda in the code, which stays while the program runs; an unloaded plugin's too). One pointer, so that a thread
+ * reads all of it or none. Not a lambda with a `ref` parameter; one whose types are not known passes by itself. */
+FIRE_FN bool lamTypesSeen(Value v, const char* const* seen) {
+    return v.kind == K_Lambda && lamOf(v)->ptypes == seen && seen != NULL && lamOf(v)->refs == 0;
+}
+FIRE_FN void checkLambdaTypesAt(Value v, const char* declared, const char* const* volatile* seen) {
+    checkLambdaTypes(v, declared, NULL, NULL);
+    if (!g_unwind.active && v.kind == K_Lambda && lamOf(v)->refs == 0 && lamOf(v)->ptypes != NULL) *seen = lamOf(v)->ptypes;
+}
 /* checkLambdaTypes (and its test) of a declaration with `t:<token>` parameters: each resolved by `res` (the VM: the token's text; the native code: the index
  * of a type argument it passes) */
 typedef const char* (*LamTRes)(void* rctx, const char* token, size_t n, const char* const** isA);
