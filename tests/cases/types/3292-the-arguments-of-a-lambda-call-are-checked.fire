@@ -1,13 +1,13 @@
 // TC002: a known type that does not fit the parameter of a lambda value is an error where it is called, as for a method (the run time refused it before);
 // an 'any' wants a cast, a number for a string is TC037
-class Dog { construct() { } }
+class Dog { construct() { } public static any Three() { return 3 } }
 undefined lambda<int> l = (int a) => { print(a) }
 undefined lambda<Dog> d = (Dog a) => { print("dog") }
 undefined lambda<List<int>> li = (List<int> a) => { print("list") }
 undefined lambda<string> s = (string a) => { print(a) }
 undefined lambda<IEnumerable<int>> e = (IEnumerable<int> a) => { print("numbers") }
 undefined lambda<float> f = (float a) => { print(a) }
-any x = 3
+any x = Dog.Three()
 l("text")
 l(1.5)
 l(x)
