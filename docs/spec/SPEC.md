@@ -1037,7 +1037,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   generated base class (`public override undefined Ok(any sender)`).
 - **Classes and interfaces go up, not down:** a value whose static type is a class or an interface goes - as a variable's initializer, an assignment,
   an argument, a return value, a field's initializer, an element - only where its own class or interface is declared, a base class of it or an
-  interface it implements or extends (an upcast, no cast needed). Since December 2026 the other directions are compile errors, in lax mode too: a
+  interface it implements or extends (an upcast, no cast needed). The other directions are compile errors, in lax mode too: a
   *downcast* - an interface into a class that implements it, a base class into a class derived from it, an interface into one that extends it
   (`IShape s = ...; Circle c = s`) - needs the cast `s!Circle` (checked at run time: an `ArgumentException` for an object of another class); a class
   or an interface without such a relation in either direction (`Rock r = circle`) is no assignment at all. The code is the one of the place
@@ -1137,7 +1137,7 @@ members, parameters and locals are usually camelCase (`message`, `count`). This 
 packages and the documentation keep -, **not a rule of the language**: the compiler does not check it and reports nothing (no error, no warning, no
 diagnostic in any mode), and a lowercase public member works as before. Since December 2026 the exceptions of the prelude follow it (7.1:
 `Exception.Message`, `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line`), and so do the
-public members of the standard packages, the tools and the examples (December 2026). What stays lowercase is not a public member of the code: the object name that
+public members of the standard packages, the tools and the examples. What stays lowercase is not a public member of the code: the object name that
 `Name="..."` gives an element in markup (it names an object, not a member of the class), the keys of data formats (JSON, SQL columns, i18n keys), and
 protected or private fields (`Exception.message`, which the runtime reads by name).
 
@@ -1470,7 +1470,7 @@ lambda without types (`x => x`) fits every lambda type of its parameter count: w
 lambda type, the call throws an `ArgumentException` (`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that
 came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').`).
 
-**`ref` parameters** (since 25 December 2026; DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
+**`ref` parameters** (DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
 overloads. An overload with a `ref` parameter is a candidate only for a variable, and only if the variable is **declared with exactly the type of the parameter** (5.4.2) - for the type checker and at run time alike:
 
 ```
@@ -2906,7 +2906,7 @@ n `undefined` elements and is an array of Dog from the start, also where no decl
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
-assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and (since 23 December 2026) a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
+assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
@@ -3071,7 +3071,7 @@ class List : IEnumerable<any> {
   declared variance, invariant without one: `List<Dog>` is no `List<Animal>`),
   what the interface lets a caller set must fit the property's type (`Animal A { set; }` for `Dog A { set; }`), so `get; set;` means the same type.
   `any` in the interface and an untyped property are not compared. What the written names do not say - the `T` of `IBox<int>`, the signature of a
-  lambda, `byte[]` and `int[]`, the type arguments through another interface - is the error `TC041` (since 24 December 2026). Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
+  lambda, `byte[]` and `int[]`, the type arguments through another interface - is the error `TC041`. Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
   interface declares without `set` is `TC016` (also in lax mode - even if the class of the object has a setter). At run time nothing is special: `x.Limit`
   calls `get_Limit` of the object's class, as for any property (VM and native alike).
 - **Declared variance** (since December 2026, [TYPING](TYPING.md) 3.2): a type parameter of an interface may be declared `out T` (it only gives values of
@@ -3109,7 +3109,7 @@ class List : IEnumerable<any> {
   result of the method fits the interface's (a class derived from it, with type arguments that fit; anything for an interface's
   `undefined` or `any`). Nothing converts a result on its way through the interface: what a declaration would convert does not fit here - an `int` or a
   `bool` is no `string` result, a `char` no `int`, an `int` no `float` (write `float` and return the `int`: a `return` converts it). Without
-  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
+  such a method the class is the compile error `TC041` (in lax mode too). Where the interface's result is never undefined
   (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
   base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). An override and a
   method that replaces one of `class extends IFoo<T>` follow the same rule for the result (5.1, 5.5.2). A parameter may also be **more general** than the

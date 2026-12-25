@@ -223,7 +223,7 @@ static Value vmCallExtern(VmProgram* p, const char* name, int argc, const Value*
         return fireError("ArgumentException", text);
     }
     if (!e->lib) {
-        snprintf(text, sizeof text, "'%s' is declared extern, but neither linked manually (ExternRegistry.Register in the host) nor assigned to a native library with '#extern \"libName\"'.", name);
+        snprintf(text, sizeof text, "'%s' is declared extern, but not assigned to a native library with '#extern \"libName\"'.", name);
         return fireError("ArgumentException", text);
     }
 #ifdef VM_LIB_CALLS

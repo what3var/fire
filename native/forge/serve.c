@@ -1,4 +1,4 @@
-/* native/forge/serve.c - `forge-c serve`: the language services as a process (docs/spec/FORGE_SERVE.md).
+/* native/forge/serve.c - `forge serve`: the language services as a process (docs/spec/FORGE_SERVE.md).
  * One JSON message per line over stdio. Three threads: the reader (stdin -> the queue of messages; a `cancel` marks a queued request), the main
  * thread (the documents, the projects, the answers to the requests - completion and the other questions run here, on the symbol index, in the
  * order of the messages), the analysis thread (the diagnostics: debounced, latest wins, one at a time, pushed as `diagnostics`).

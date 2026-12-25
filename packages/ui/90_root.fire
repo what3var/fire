@@ -535,7 +535,7 @@ namespace UI {
             // (a root without a window leaves all of this to its program: it hands over the events itself and shows the framebuffer)
             if (window != undefined) {
                 // Events are polled, not delivered by callback: this way they run in the main program, and an
-                // onClick lambda sees the real global variables (a callback, by contrast, works on a copy, SPEC 8.1.4)
+                // onClick lambda sees the global variables as they are at that point
                 window.EnableEvents()
                 // the cycle of the window's manager (Window.Show/Run, WindowManager): the events of the window are distributed and the interface is drawn
                 window.OnCycle = func () on this => { this.Cycle() }

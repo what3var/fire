@@ -245,7 +245,7 @@ with `where` conditions, or (on an object) a class derived from the receiver's t
 a hinted call tests the assumptions and calls the method directly. `FIRE_NO_OVERLOAD_HINTS=1` switches the hints off (to compare or to find a
 wrong one).
 
-**The full type of a parameter** (22.12.2026, SPEC 5.4.3, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). Overloads differ by the full type of each
+**The full type of a parameter** (SPEC 5.4.3, [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md)). Overloads differ by the full type of each
 parameter. The checker's choice (`StaticScore`) compares the argument's static type with it through the relation (`TypeFits`); the overload
 descriptor of a method keeps its kind (`k:array`, `c:List`, ...) and carries, behind it, the signature (`int[]`, `List<string>`,
 `(int lambda<int>)`, `float:m`) and the test the run time makes for it (BYTECODE "Überladungs-Deskriptoren"). Three things follow from the
@@ -257,7 +257,7 @@ of its own that fits two overloads alike is `TC056`. Where the values decide, VM
 (`native/runtime/fire_rt.h`, `ovArrayScoreU`, `ovLambdaSigScore` and their neighbours). A method reference in an overloaded call is tried
 against the lambda type of every candidate (`InferOverloadMethodRef`): one fits - that overload; several - `TC056`; none - `TC038`.
 
-**A lambda at run time** (22.12.2026, SPEC 4.3; DECISIONS Nachtrag 22.12.2026 (3), point 1). A lambda value (`Lam` in `fire_rt.h`) carries,
+**A lambda at run time** (SPEC 4.3; DECISIONS Nachtrag 22.12.2026 (3), point 1). A lambda value (`Lam` in `fire_rt.h`) carries,
 besides the number of its parameters, one type descriptor per parameter and one for its result (`ptypes`: `k:int`, `c:Dog,Animal`, `a`
 for `any`, empty for "not known") and the type texts next to them (`psigs`: `int[]`, `List<int>`, `(int lambda<int>)` - what says more than
 the kind). The compiler writes both into the lambda's prototype (`LambdaFullSignature`): the declared parameter types, the result the checker
@@ -292,7 +292,7 @@ The unit stays static in the type either way.
     (SPEC 8.4.2), so `a[i] = "x"` is the `ArgumentException` of a declared array; the backends need no escape analysis for it: the element type is a fact (the native build reads and writes the elements of such an array of a top-level `var` unboxed, with the array and the
     counters in C variables when only the main program uses them). The literal `[1, 2]` and `new any[n]` stay untyped.
   - **Every `new T[n]` is that array, in every position**: `any a = new int[n]`, an argument, a return value, a field, a temporary. The compiler types the array right after its allocation (`NewArray`, `TypeArray` of the kind: `int`, `float`, `bool`, `char` of the program's width and no unit; natively packed from the start, `newTypedArray`).
-    **An array keeps its element type for life** (decision of 13.12.2026): a declaration never retypes it - `int[8] b[] = a` for an `a` made by `new int[n]`, `float c[] = a`, `float:m c[] = a` are errors, `int` stays `int` and `int[8]` stays `int[8]`.
+    **An array keeps its element type for life**: a declaration never retypes it - `int[8] b[] = a` for an `a` made by `new int[n]`, `float c[] = a`, `float:m c[] = a` are errors, `int` stays `int` and `int[8]` stays `int[8]`.
     The checker reports it where it knows both types (`E4088`, always an error: `new int[n]`, or the value of a variable, field, parameter or call that declares an array of numbers; not a literal, a cast or a type argument),
     otherwise it is the `ArgumentException` "An array of int cannot be stored where an array of int[8] is declared." (VM and native the same, `typeArraySlow`). Only a literal (`[1, 2]`, which has no element type of its own)
     is typed by the declaration that takes it. The array of a width or unit is made by the declaration with its size (`int[8] a[n]`, `float:m c[3]`). The variable that holds it is `any` and free; the array is not. Where the checker knows the type of the array, a wrong element is `TC001` on the store.
