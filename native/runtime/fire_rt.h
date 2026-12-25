@@ -443,7 +443,14 @@ typedef struct DbgThread DbgThread;
 typedef struct FireTFrame FireTFrame;
 typedef struct FireFnInfo FireFnInfo;
 #ifdef FIRE_DEBUG
+#ifdef FIRE_VM
+/* (the VM looks at both before every instruction, with one load: a debugger is attached; a fire thread is inside a section of the globals - see g_sectRun) */
+typedef union VmLook { volatile uint16_t any; struct { volatile uint8_t dbg, sect; } on; } VmLook;
+extern FIRE_RT_DATA VmLook g_vmLook;
+#define g_dbgArmed g_vmLook.on.dbg
+#else
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached */
+#endif
 extern FIRE_RT_DATA volatile int g_dbgThrown;    /* it stops at a caught `throw` too */
 #define FIRE_DEBUG_THREAD_VARS(X) \
     X(DbgFrame*, g_dbgTop, NULL) \
@@ -2125,8 +2132,22 @@ FIRE_FN void domReadEnter(void);
 #define FIRE_DOM_TOUCH(h) ((void)0)
 #define FIRE_FLAGS_READ(h) (((const Owned*)(h))->flags)
 #define FIRE_FLAGS_OR(h, bits) ((void)(((Owned*)(h))->flags |= (uint8_t)(bits)))
-#define FIRE_DOM_READ() ((void)0)
 #define FIRE_DOM_THREAD FIRE_UNLIKELY(g_isThread)
+#if defined(FIRE_THREADS) && !defined(FIRE_VM)
+/* With the GIL a thread that reads the domain waits for a section another thread runs just so: the GIL goes round at the safe points, inside a section too
+ * (g_sectRun: one test of a flag). The VM asks before the instruction (vm_threads.c vmSectReads). */
+#define FIRE_SECT_READS 1
+extern FIRE_RT_DATA volatile int g_sectRun;
+FIRE_FN void sectReadWait(void);
+#define FIRE_DOM_READ() do { if (FIRE_UNLIKELY(g_sectRun)) sectReadWait(); } while (0)
+#define FIRE_DOM_ENDED FIRE_DOM_THREAD
+#else
+#define FIRE_DOM_READ() ((void)0)
+#endif
+#endif
+/* `if (FIRE_DOM_ENDED) FIRE_UW(...)` after a read of a global: may the wait of the read have ended with an exception (terminate, a cancelled token)? */
+#ifndef FIRE_DOM_ENDED
+#define FIRE_DOM_ENDED 0
 #endif
 /* What a fire thread reads out of the shared domain it *takes* (the rule of the loads, see "Strings without the GIL" at struct Ref): a string or a lambda
  * gets a count of the thread's own while the thread holds the read side (or the GIL) - on its temporary pool, let go of when the scope ends, like any
@@ -2217,7 +2238,14 @@ FIRE_COLD FIRE_FN bool leafAliveDom(Value v) {
     return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
 }
 #endif
+#ifdef FIRE_SECT_READS
+/* (an object or array while a section runs: a fire thread waits for the end of another thread's before it reads one of the domain) */
+FIRE_COLD FIRE_FN bool leafAliveSect(Value v);
+#endif
 FIRE_FN bool leafAlive(Value v) {
+#ifdef FIRE_SECT_READS
+    if (FIRE_UNLIKELY(g_sectRun)) return leafAliveSect(v);
+#endif
 #ifdef FIRE_UNCHECKED
     (void)v;
     return true;
@@ -7264,6 +7292,7 @@ FIRE_COLD FIRE_FN bool guardElemsFailed(Value v, const char* display, const char
  * type arguments of its own given an object of its class with other ones: "is of type T (List<int>), not List<any>." */
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
     char display[300];
+    if (g_unwind.active) return;   /* (the elements of an array literal in another dimension: thrown already, arrMakeTyped) */
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
     if (ta->elems && guardElemsFailed(v, display, what)) return;
     if (ta->nargs && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && targHolds(v, ta)) { guardEnumFailed(v, display, what); return; }
@@ -7497,7 +7526,7 @@ FIRE_FN bool targArrayHolds(Value v, const TArg* t) {
     }
     if (t->lam) return v.kind == K_Lambda && lamOf(v)->nparams == t->nlam && lambdaTypesFit(v, t->lam, NULL, NULL, NULL, NULL);
     e = t->args[0];
-    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, TU_UNIT, Undef());
+    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, TU_UNIT, StrV(((const fire_TArgComposed*)((const char*)e - offsetof(fire_TArgComposed, ta)))->unitText));
     ac = targArrClass(e);
     return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, ac ? TU_CLASS : 0, Undef());
 }
@@ -7513,6 +7542,33 @@ FIRE_FN uint32_t fire_arrClassOfMade(const TArg* t, bool (*fits)(Value), Value (
     return fire_arrClassAdd(entry);
 }
 FIRE_FN Value fire_arrNoZero(void) { return Undef(); }
+/* A text of the run time that is never freed, one per text: the unit demand of an array the reader of JSON types */
+typedef struct fire_KeptText { struct fire_KeptText* next; Str* s; const char* text; } fire_KeptText;
+extern FIRE_RT_DATA fire_KeptText* g_keptTexts;
+FIRE_FN Value fireImmortalText(const char* text) {
+    fire_KeptText* e;
+    size_t n = strlen(text);
+    for (e = g_keptTexts; e; e = e->next) if (!strcmp(e->text, text)) return StrV(e->s);
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_keptTexts; e; e = e->next) if (!strcmp(e->text, text)) { fire_mutex_unlock(&g_targsM); return StrV(e->s); }
+#endif
+    e = (fire_KeptText*)fire_malloc(sizeof *e + n + 1);
+    if (FIRE_UNLIKELY(!e)) allocFailed();
+    e->s = (Str*)fire_malloc(sizeof(Str) + (n + 2) * sizeof(fire_char16));
+    if (FIRE_UNLIKELY(!e->s)) allocFailed();
+    memcpy((char*)(e + 1), text, n + 1);
+    e->text = (const char*)(e + 1);
+    e->s->h.rc = IMMORTAL; e->s->h.type = R_Str;
+    e->s->length = utf8ToUtf16(text, (fire_char16*)(e->s + 1), (uint32_t)n + 2);
+    e->s->data = (const fire_char16*)(e->s + 1);
+    e->next = g_keptTexts;
+    g_keptTexts = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return StrV(e->s);
+}
 FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     fire_TArgComposed* e;
     TArgs args;
@@ -7532,7 +7588,8 @@ FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     e = (fire_TArgComposed*)fire_malloc(sizeof *e);
     display = (char*)fire_malloc(len);
     if (FIRE_UNLIKELY(!e || !display)) allocFailed();
-    snprintf(display, len, "%s[]", t->display);
+    if (t->numOf) snprintf(display, len, "%s:%s[]", t->numOf->display, g_ud[t->unit].name);   /* (as the text of one the program names: "int:cm[]") */
+    else snprintf(display, len, "%s[]", t->display);
     memset(&e->ta, 0, sizeof e->ta);
     e->ta.display = display;
     e->ta.args = args;
@@ -9436,6 +9493,8 @@ FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint3
 FIRE_FN bool typeArrayOfArg(Value v, const TArg* ta) {
     uint32_t ac = ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass;
     if (v.kind != K_Array) return true;   /* (a buffer: `T items[]` of a `Box<byte>` - vmTypeArrayOfParam of the VM) */
+    if (ta->numOf) return typeArray(v, (uint8_t)(ta->numOf->arrElem - 1), 1, ta->unit, TU_UNIT, StrV(((const fire_TArgComposed*)((const char*)ta - offsetof(fire_TArgComposed, ta)))->unitText), 1);   /* (made at run time: "int : cm") */
+    if (!ac && !(leafAlive(v) && arrOf(v)->typed)) return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, 0, 0, fireImmortalText("unitless"), 1);   /* (the exception names it) */
     return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, ac, ac ? TU_CLASS : 0, Undef(), 1);
 }
 /* `undefined lambda<T> l[]`: the declaration knows how many parameters its lambdas have and not what `T` stands for ("lambda with 1 parameter(s)") - an array of
@@ -10057,6 +10116,7 @@ FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
     }
     if (v.kind == K_Int && v.reserved && (ta->kind == K_Int || ta->isFloat)) r = Int(v.i, 0);   /* (an enum: its number, as `x!int`) */
     if (fitsTArg(&r, ta)) return r;
+    if (g_unwind.active) return v;
     if (!strcmp(ta->display, "string")) return guardStr(v);
     if (ta->nargs && targHolds(v, ta)) castTArgsFailed(v, ta);
     else castFailed(v, ta->display);
@@ -15712,6 +15772,28 @@ FIRE_FN void ensureDomain(void) {
 #endif
     if (g_domainRoot) for (c = g_domainRoot->head; c; c = c->next) markOwnedShared(c);
 }
+#ifdef FIRE_SECT_READS
+/* (Inside an operation of the runtime: only the wait - no section of this thread's originals is granted meanwhile and nothing ends it, as at the lock of
+ * the globals without the GIL. The section ends in any case: a thread that waits inside one gives it back.) */
+FIRE_COLD FIRE_FN bool leafAliveSect(Value v) {
+    for (;;) {
+        bool alive = true;
+        uint64_t seen;
+#ifndef FIRE_UNCHECKED
+        alive = slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
+#endif
+        if (!alive || !g_sectRun || !g_isThread || g_curSection || !(((const Owned*)v.p)->flags & F_SHARED)) return alive;
+        fire_mutex_lock(&g_evM);
+        seen = g_evCount;
+        fire_mutex_unlock(&g_evM);
+        gilRelease();
+        fire_mutex_lock(&g_evM);
+        if (g_evCount == seen) fire_cond_waitFor(&g_evCv, &g_evM, 5);
+        fire_mutex_unlock(&g_evM);
+        gilAcquire();
+    }
+}
+#endif
 FIRE_FN bool sharedValue(Value v) {
     if (v.kind == K_Class) return leafAlive(v) && (FIRE_FLAGS_READ(&asObj(v)->h) & F_SHARED) != 0;   /* (a destroyed one: its memory may be gone - the access says so) */
     if (v.kind == K_Array && ownedOf(v)) return (FIRE_FLAGS_READ(&arrOf(v)->h) & F_SHARED) != 0;
@@ -15724,6 +15806,15 @@ typedef struct Req { SectionReq* sec; JobReq* job; } Req;
 /* The requests of the threads (a ring queue). */
 typedef struct ReqQueue { Req* items; uint32_t head, count, cap; } ReqQueue;
 extern FIRE_RT_DATA ReqQueue g_reqs;
+#ifndef FIRE_NO_GIL
+/* A fire thread is inside a section (g_curSection is its own; one at a time). With the GIL the lock of the globals does not exist: a thread that reads the
+ * domain looks at this flag instead and waits (sectReadWait). The VM keeps it beside g_dbgArmed: one load before an instruction for both. */
+#ifdef FIRE_VM
+#define g_sectRun g_vmLook.on.sect
+#else
+extern FIRE_RT_DATA volatile int g_sectRun;
+#endif
+#endif
 extern FIRE_RT_DATA fire_atomic32 g_sectBusy;   /* how many threads hold a section of the globals or wait for one: from before the request until the end of the section (`try sync`) */
 FIRE_FN void reqPush(Req r) {
     fire_mutex_lock(&g_reqM);
@@ -15854,6 +15945,18 @@ FIRE_FN bool sectionGiveUp(SectionReq* q) {
     sectionReqDrop(q);
     return true;
 }
+#ifndef FIRE_NO_GIL
+FIRE_FN bool fire_sectionOver(void* ctx) { (void)ctx; return !g_sectRun; }
+/* A fire thread reads the globals: it waits until the section another thread runs is over (its own does not hold it up). terminate and the token of the
+ * thread end the wait as they end the one of `sync` - g_unwind is active then. */
+FIRE_COLD FIRE_FN void sectReadWait(void) {
+    SyncWait w;
+    if (!g_isThread || g_curSection) return;
+    w.granted = fire_sectionOver; w.q = NULL; w.token = g_leaving ? NULL : fire_curToken();
+    blockUntil(fire_syncWaitPred, &w, !g_leaving, w.token ? cancelDeadline(w.token) : 0);
+    if (g_sectRun) sectionWaitEnded();
+}
+#endif
 FIRE_FN bool sectionTake(bool ends) {
     SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;
@@ -15874,6 +15977,8 @@ FIRE_FN bool sectionTake(bool ends) {
     if (!ok && sectionGiveUp(r)) { fire_atomic_add(&g_sectBusy, (uint32_t)-1); return false; }
 #ifdef FIRE_NO_GIL
     domWriterEnter();
+#else
+    g_sectRun = 1;
 #endif
     g_curSection = r;
     return true;
@@ -15900,10 +16005,11 @@ FIRE_FN void sectionRelease(void) {
     fire_atomic_add(&g_sectBusy, (uint32_t)-1);
     sectFree();   /* (before the notification: the main program that waits for the end grants the next one at once) */
 #else
+    g_sectRun = 0;
     fire_atomic_storeRelease(&r->done, 1);
     fire_atomic_add(&g_sectBusy, (uint32_t)-1);
 #endif
-    notifyKey(r);
+    notifyKey(r);   /* (with the GIL the readers wait for any event: sectReadWait) */
     sectionReqDrop(r);
 }
 FIRE_FN void sectionAbort(void) { if (g_curSection) { g_secDepth = 0; sectionRelease(); } }
@@ -18093,6 +18199,7 @@ int g_argc = 0;
 char** g_argv = NULL;
 fire_TArgsEntry* g_targsHead = NULL;
 fire_TArgComposed* g_targsComposed = NULL;
+fire_KeptText* g_keptTexts = NULL;   /* fireImmortalText */
 #ifdef FIRE_REFLECTION
 ProbeNode* g_probeNodes = NULL;
 int64_t g_probeNextId = 1;
@@ -18184,6 +18291,9 @@ PtrMap g_mailboxes;
 OwnList* g_domainRoot = NULL;
 ReqQueue g_reqs;
 fire_atomic32 g_sectBusy;
+#if !defined(FIRE_NO_GIL) && !defined(FIRE_VM)
+volatile int g_sectRun;
+#endif
 PtrMap g_originOf;
 PtrMap g_copiesOf;
 fire_mutex g_originM;

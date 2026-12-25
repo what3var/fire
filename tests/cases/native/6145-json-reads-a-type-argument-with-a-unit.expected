@@ -15,4 +15,4 @@
 {"$type":"Box<int:cm>","v":{"$value":7,"$unit":"cm"}}
 {"$type":"Box<int:cm>","v":{"$value":500,"$unit":"cm"}}
 $.v: expected 'int:cm', found 'int:kg'.
-{"$type":"Box<int>","v":{"$value":5,"$unit":"kg"}}
+$.v: expected 'int', found 'int:kg'.

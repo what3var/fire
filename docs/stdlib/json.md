@@ -117,7 +117,8 @@ options both stay strict.
 - **Numbers** keep their kind: an `int` is written without a point, a `float` always with a `.` or an exponent (`2.0`, `1E+30`); `NaN` and the infinities are the
   strings `"NaN"`, `"Infinity"`, `"-Infinity"`.
 - **Units**: a number in a field declared with its unit is a plain number (`"x": 1.5` for `float x : cm`); anywhere else a number with a unit is
-  `{"$value": 5, "$unit": "m"}`.
+  `{"$value": 5, "$unit": "m"}`. Reading checks the unit like an assignment to the field, the element or the type argument: `5m` becomes `500cm` in an
+  `int v : cm` and in a `Box<int:cm>`; in an `int v` and a `Box<int>` it is a `JsonException` (`$.v: expected 'int', found 'int:m'.`). `: any` takes every unit.
 - **`char`** is a one-character string in a field declared `char`, `{"$char": "c"}` in an untyped slot; a **buffer** (`byte data[]`) is base64 text in a field
   declared `byte[]`, `{"$buffer": "..."}` otherwise. Reading also takes a byte array written as numbers (`[1, 2, 3]`).
 - An **enum** is its number. Reading takes the number or the member's name (`"Green"`; a flag enum also `"Read, Exec"`) wherever the field, the

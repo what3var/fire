@@ -159,6 +159,8 @@ static void xForgetArray(FgSC* x, const char* v) {
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
+/* (after FIRE_DOM_LOAD: with the GIL the read waits for a section of another thread, and terminate or the token of the thread ends that) */
+static void xCheckRead(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_DOM_ENDED) FIRE_UW(%s);", ExitLabel(g, f, st, locals)); }
 static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }

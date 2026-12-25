@@ -2,7 +2,7 @@
 5
 5
 5cm
-Expected unit 'unitless', got: cm.
+5cm
 3
 3
 3
@@ -10,4 +10,8 @@ Expected unit 'unitless', got: cm.
 3
 6
 3cm
-Expected unit 'unitless', got: cm.
+3cm
+3cm
+3cm
+3cm
+6cm

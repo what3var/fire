@@ -217,6 +217,28 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
 
 /* ---- the main program's globals from a fire thread ---- */
 static VmScope* vmGlobalsOf(Vm* vm, uint32_t slot) { return slot < vm->sharedCount ? vm->top->global : vm->global; }
+/* Does the instruction at `ip` read the shared domain - a global or a static field of the main program, an object or array of the domain? False unless
+ * another thread is inside a section (g_sectRun; vmRun asks): then the thread waits first, as natively without the GIL (THREADING_DESIGN 4.5). Between two
+ * instructions, so what others ask of the thread meanwhile is served in peace. A call of a method that writes is a section of its own and waits there. */
+static FIRE_NOINLINE bool vmSectReads(const Vm* vm, const uint8_t* ip, const Value* sp) {
+    int n = 0, i;
+    if (!g_sectRun || !g_isThread) return false;
+    switch (*ip) {
+        case OP_LoadGlobal: case OP_ArithGlobalConstPop: case OP_AddressOfGlobal: return (uint32_t)(ip[1] | (ip[2] << 8)) < vm->sharedCount;
+        case OP_GetStaticField: return true;
+        case OP_GetField: case OP_HasMember: case OP_ForeachBegin: case OP_CopyValue: case OP_FormatValue: case OP_AddressOfField: n = 1; break;
+        case OP_ArrayGet: case OP_AddressOfIndex: case OP_Add: n = 2; break;
+        case OP_Eq: case OP_NotEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:   /* (two objects: a record compares what it holds) */
+            if (sp[-1].kind != K_Class || sp[-2].kind != K_Class) return false;
+            n = 2; break;
+        case OP_ForeachItem: return sharedValue(sp[-3]);
+        case OP_CallNative: case OP_CallTryableNative: case OP_CallExtern: n = ip[3]; break;
+        case OP_CallMethod: n = ip[3] + 1; break;
+        default: return false;
+    }
+    for (i = 1; i <= n; i++) if (sharedValue(sp[-i])) return true;
+    return false;
+}
 /* A store into a global variable of the main program from a thread (a slot below sharedCount): one section; an object goes there by rule 10 (fresh or
  * taken: moved, else the ArgumentException). False: the exception is set. */
 static bool vmStoreShared(Vm* vm, VmScope* s, uint32_t slot, Value v, const char* what) {

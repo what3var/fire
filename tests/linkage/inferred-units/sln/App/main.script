@@ -16,6 +16,21 @@ class App {
 App.Go(3)
 App.Go(5cm)
 App.Go(7kg)
+class More {
+    public static undefined Go(any x) {
+        print("arrays: " + Api.Lists.Kind(Api.Lists.Of([x!int])) + ", " + Api.Lists.Kind(Api.Lists.MadeOfArrays(x)))
+        print("written any: " + Api.Lists.Kind(Api.Lists.Map("" + x, s => s.ToInt())) + ", " + Api.Lists.Kind(Api.Lists.Of(Api.Lists.Number("" + x))))
+        try {
+            print("written cm: " + Api.Lists.Map<int:cm>("" + x, s => s.ToInt())[0])
+        } catch (e) { print("written cm: " + e.Message) }
+        try {
+            print("result: " + Api.Lists.Count((any y) => y, Api.Lists.Made(x)))
+        } catch (e) { print("result: " + e.Message) }
+    }
+}
+More.Go(3)
+More.Go(5cm)
+More.Go(7m)
 any path = Environment.Get("FIRE_TEST_PLUGIN")
 if (path != undefined) {
     Library.Load(path)
@@ -25,4 +40,6 @@ if (path != undefined) {
     App.Show("plugin", m.Make(7kg))
     print(m.Take(Api.Lists.Made(3)))
     print(m.Take(Api.Lists.Made(5cm)))
+    print("plugin: " + Api.Lists.Kind(m.Arrays(3)) + ", " + Api.Lists.Kind(m.Arrays(5cm)))
+    print("plugin: " + Api.Lists.Kind(m.Texts("5cm")))
 }

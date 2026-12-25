@@ -1478,8 +1478,10 @@ static FgStep StepCore4(FgSC* x) {
         case OP_TypeArrayOfParam: {
             const char* targs;
             Need(1);
+            g->argSlots = x;   /* ("$=int=1/ *": by the array itself, vmTypeArrayOfValue) */
             targs = TArgsExpr(g, f, Str(ins->a[0]));
-            E("{ TArgs ta_ = %s; if (ta_ && ta_[0] && ta_[0]->arrElem) typeArrayOfArg(%s, ta_[0]); }", targs, S(d - 1));
+            g->argSlots = NULL;
+            E("{ TArgs ta_ = %s; if (ta_ && ta_[0] && (ta_[0]->arrElem || (ta_[0]->numOf && ta_[0]->numOf->arrElem))) typeArrayOfArg(%s, ta_[0]); }", targs, S(d - 1));
             Check();
             return Next();
         }

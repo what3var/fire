@@ -1344,7 +1344,8 @@ static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs 
 static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
     if (!text) return false;
     if (v->kind == K_Class && !leafAlive(*v)) return vmGuardDead(vm, *v, text, self, ctargs, what);
-    return !vmFitsDeclared(vm, *v, text, self, ctargs) && vmGuardMisfit(vm, v, text, self, ctargs, what, slot);
+    if (vmFitsDeclared(vm, *v, text, self, ctargs)) return false;
+    return g_unwind.active || vmGuardMisfit(vm, v, text, self, ctargs, what, slot);   /* (the elements of an array literal in another dimension: thrown already) */
 }
 /* ... a value that does not fit as it is: converted, or the exception */
 static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs ctargs, const char* what, bool slot) {
@@ -1947,6 +1948,18 @@ static void vmTypeArrayOfParam(Vm* vm, Value arr, const char* text, Value self, 
     vmTypeArrayCode(vm, &arr, code, 1, t, NULL, NULL, Undef(), NULL);
 }
 
+/* ... a `T` with the unit of the first element (`[u!int].ToList()`: "$=int=1/ *", without the space; "[" in front: `T` is an array of it) */
+static void vmTypeArrayOfValue(Vm* vm, VmFrame* fr, const Value* sp, const char* text) {
+    const TArg* ta;
+    const char* t;
+    uint32_t code;
+    Value arr = sp[-1];
+    if (arr.kind != K_Array || !leafAlive(arr)) return;
+    ta = text[0] == '[' ? vmTArgOfNested(vm, fr, sp, text, strlen(text)) : vmTArgOfToken(vm, fr, sp, text, strlen(text));
+    if (!ta || !ta->display || !vmArrOperandsOfTArg(vm, vmPlainTArg(ta->display), true, &code, &t)) return;
+    vmTypeArrayCode(vm, &arr, code, 1, t, NULL, NULL, Undef(), NULL);
+}
+
 static const char* vmFieldWhat(const VmFieldInfo* fi, const char* name, char* what, size_t cap) {
     if (fi->flags & 1) snprintf(what, cap, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name);
     else snprintf(what, cap, "Field '%s'", name);
@@ -2104,7 +2117,11 @@ static void vmRun(Vm* vm, int32_t base) {
     RELOAD();
     for (;;) {
         uint32_t op;
-        if (FIRE_UNLIKELY(g_dbgArmed)) { SYNC(); vmDbgStep(vm); RELOAD(); }   /* (the debugger, vm_debug.c) */
+        if (FIRE_UNLIKELY(g_vmLook.any)) {
+            if (g_dbgArmed) { SYNC(); vmDbgStep(vm); RELOAD(); }   /* (the debugger, vm_debug.c) */
+            /* (another thread is inside a section of the globals: a fire thread that reads them waits until it is over - vm_threads.c) */
+            if (!g_curSection && vmSectReads(vm, ip, sp)) { SYNC(); sectReadWait(); CHECK(); }
+        }
         op = *ip++;
         switch (op) {
         case OP_LoadConst: PUSH(fr->chunk->k[U16(ip)]); ip += 2; break;
@@ -3521,7 +3538,14 @@ static void vmRun(Vm* vm, int32_t base) {
             CHECK();
             break;
         }
-        case OP_TypeArrayOfParam: { const char* t = KNAME(U16(ip)); ip += 2; SYNC(); vmTypeArrayOfParam(vm, sp[-1], t, fr->self, fr->ctargs); CHECK(); break; }
+        case OP_TypeArrayOfParam: {
+            const char* t = KNAME(U16(ip));
+            ip += 2;
+            SYNC();
+            if (t && (t[0] == '[' || (t[0] == '$' && t[1] == '='))) vmTypeArrayOfValue(vm, fr, sp, t); else vmTypeArrayOfParam(vm, sp[-1], t, fr->self, fr->ctargs);
+            CHECK();
+            break;
+        }
         case OP_ArrayGet: {
             Value i = sp[-1], a = sp[-2];
             if (FIRE_UNLIKELY(a.kind == K_Class)) {

@@ -714,9 +714,11 @@ in it always happens in that dimension **and** factor:
 - For a `var` and for an **`any` variable** the type checker keeps the unit of the last assignment, for `any` also the kind of number: after `any u = 3` the value `u!int` is an
   `int` without a unit, after `u = 5cm` it is an `int:cm`, and a wrong unit is reported there (`TC006`). A pattern variable (`u is of int i`) has the unit of the
   tested value. The declared type does not change. After a branch, a loop, a `try` or a lambda that assigns the variable, and for a variable given to a `ref` parameter
-  the unit is not known; the run time has it.
+  the unit is not known; the run time has it. A value whose type is written `int:any` (`"3cm".ToInt()`, a parameter `int:any q`) has the known type `int:any`, also after
+  `var v = "3cm".ToInt()`.
 - A `float` declaration holds a float: `float f = 3` holds `3.0` (`f / 2` is `1.5`), the same for parameters and return values.
 - `: any` takes every unit unchanged, `: any m` takes every unit of the dimension of `m` (`3km`, `20cm`, ...) without converting it - the code then asks `is in` or converts itself.
+  An array `int a[] : any` (`int:any a[]`) keeps the unit of every element (`[2cm, 3kg]`). It is a type of its own: an array of `int` or `int:cm` is none.
 
 ```
 float len : any m = 3km        // stays 3km
@@ -988,8 +990,10 @@ lambda<int>`, and a lambda type again (`int lambda<int> lambda<string>`: a lambd
 declaration, in a type argument, in the cast `x!(List<int> lambda<int>)` and the test `x is of (List<int> lambda<int>) f`. The word `lambda`
 after a lambda type is its type only before `<`, another `lambda` or a name on the same line (`int lambda<int> lambda = f` still declares the
 variable `lambda`). The type checker checks the result as written (a `List<int> lambda<int>` is no `List<string> lambda<int>`; what a call
-gives is a `List<int>`); at run time a lambda value is tested by the number of its parameters as before, and the check of a call's result
-(above) covers the results with a name alone - one with type arguments, an array or a lambda type is not checked at the call.
+gives is a `List<int>`); at run time a lambda value is tested by the number of its parameters as before, and a call checks its result (above) against
+the whole type: `List<int> lambda<any> m = (any x) => x` throws for a `List<string>` (`The result of the lambda 'm' is of type List<int>, not List<string>.`), an
+`int[] lambda<any>` for an array of texts, an `int lambda<int> lambda` for a lambda with another number of parameters. The check is left out where the
+type checker has proven the result of the lambda the variable holds.
 
 Unlike other type annotations (SPEC 8.1: purely syntactic, not enforced at run time), for `lambda` the **number and the types of the parameters are
 checked** wherever a lambda goes into a `lambda` declaration whose type checker could not prove it fits (5.1, *A lambda into a lambda declaration*):
@@ -1940,12 +1944,18 @@ of its own (`List<int>`), an array and a lambda type (`int[8][]`, `int lambda<in
 type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
 it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
 widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
-(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). **The unit of an inferred type argument always comes from the value**; `int:any` is one only where it
-is written (`M.L<int:any>(x)`). Where the type checker does not know the unit (a parameter `any`, a value from JSON), `T` takes the unit that the
+(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). **The unit of an inferred type argument always comes from its value, unless
+its type is written `int:any`**: then `T` is `int:any`. It can be written at the call (`M.L<int:any>(x)`) or be the type of the argument, the declared result of a
+method, a variable, a field, a parameter, an element or a type argument (`M.L("3cm".ToInt())`, `texts.Select(s => s.ToInt())`). The result of a lambda whose unit the
+type checker does not know (`x => x!int` of an `any x`) is `int:any` too. Such a list goes into no `List<int>` and no `List<int:cm>` (`TC001`).
+Where the type leaves the unit open (`u!int` of a parameter `any`, of a value from JSON), `T` takes the unit that the
 argument has when the method is called: `M.L(u!int)` is a `List<int>` for `3` and a `List<int:cm>` for `5cm`. The unit also comes from inside
 an argument: a type argument of an object (`List<T> l`), an element of an array (`T a[]`, the first one that is not `undefined`). Of several
-arguments the first that has a value decides, and the others are converted into its unit or refused. Without such a value - `undefined`, an empty array,
-the result of a lambda that has not run yet (`s => s.ToInt()`) - `T` is a number without a unit.
+arguments the first that has a value decides, and the others are converted into its unit or refused. Without such a value - `undefined`, an empty array -
+`T` is a number without a unit. An array given to `T` itself makes `T` an array type with the unit of its elements: `M.L([u!int])` is a
+`List<int[]>` or a `List<int:cm[]>`. The receiver of an extension of arrays counts like an argument (`[u!int].ToList()`).
+A written type argument is a declaration: `M.Map<int:cm>("3cm", s => s.ToInt())` accepts the lambda with the result `int:any`, and each result is converted into cm or
+is the `UnitMismatchException` when it runs. A result of a known wrong unit (`s => 3kg`) is `TC006`.
 The unit is fixed from then on: after `var l = M.L(u!int)` with `u = 3`, `l.Add(5cm)` is the `UnitMismatchException`. Where a definite type is declared
 for the result (`List<int> l = M.L(u!int)`, a field, a parameter, a `return`, the result of a lambda) and the unit is not proven, it is checked there:
 `Variable 'l' is of type List<int>, not List<int : cm>.`
@@ -2508,6 +2518,9 @@ a native that may fail throws, or returns a value that says so.
 tells them apart by whether a `{` follows directly after `try`. `try sync`/`try process` return a `bool`,
 `try Name(...)` the result of the native. `try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
 for the next safe point of the owner and writes (`undefined`: the original is gone; DECISIONS Nachtrag 25.12.2026 (4), THREADING_DESIGN 4.5).
+
+While a `fire` thread is inside `sync global { }`, another `fire` thread that reads a global variable, a static field or an object or array of the globals waits until that block is over (also when a method
+or a lambda it calls reads; DECISIONS Nachtrag 25.12.2026 (6), THREADING_DESIGN 4.5); the block itself reads at once.
 
 ### 8.1.4 Native callbacks
 

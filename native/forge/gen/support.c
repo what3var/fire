@@ -371,6 +371,8 @@ static const char* fgFieldRequiredType(const FcRtClass* rc, const char* name) { 
 static const char* fgFieldArrayOfParam(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->arrayOfParam : NULL; }
 static const char* fgFieldArrayUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? (f->requiredArrayType ? f->requiredArrayType : f->requiredUnit) : NULL; }
 static const char* fgFieldRequiredArrayType(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArrayType : NULL; }
+/* do the numbers of an array field have a unit (`int a[] : cm`, `int a[] : any`)? */
+static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f && (f->requiredUnit || (f->requiredArrayType && (f->requiredArray & 0x3F) != 13)); }
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
 static int fgFieldRequiredKind(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredKind : 0; }
 static const char* fgDerivedFieldWhat(FcCtx* c, const char* name) { return fcFmt(c, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name); }

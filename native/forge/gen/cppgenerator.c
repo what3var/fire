@@ -1294,7 +1294,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     declaredKind = fgFieldRequiredKind(rc, name);
     cutWide = kind == 0 && declaredKind != 0 && fgDkTagOf(declaredKind) == TAG_Int && !fgDkKeepsWidth(declaredKind) && g->program->intWidth < 64;
     requiredArray = fgFieldRequiredArray(rc, name);
-    arrayKnown = requiredArray != 0 && (requiredArray >> 8) == 1 && fgFieldRequiredUnit(rc, name) == NULL && BaseKindOfType(valueType) == KindArr
+    arrayKnown = requiredArray != 0 && (requiredArray >> 8) == 1 && !fgFieldArrayHasUnit(rc, name) && BaseKindOfType(valueType) == KindArr
         && (valueType & TypeNone) == 0 && UnitOfType(valueType) == (requiredArray & 0xFF)
         /* (a plain field: the value known as a plain array may be a defined one that a site kept - the store makes the copy, typeArrayAt) */
         && (fgAeIsDefined(requiredArray & 0xFF) || fgAeTypeOf(requiredArray & 0xFF) == AE_U8 || fgAeTypeOf(requiredArray & 0xFF) == AE_Word);
@@ -1466,7 +1466,7 @@ static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
         if (declared == 0 && (requiredArray = fgFieldRequiredArray(cls->rc, name)) != 0) {
             int arrType;
             const char* elemText;
-            if ((requiredArray >> 8) != 1 || fgFieldRequiredUnit(cls->rc, name) != NULL || fgAeTypeOf(requiredArray) == AE_Untyped) return TypeUnknown;
+            if ((requiredArray >> 8) != 1 || fgFieldArrayHasUnit(cls->rc, name) || fgAeTypeOf(requiredArray) == AE_Untyped) return TypeUnknown;
             if (fgAeTypeOf(requiredArray) != AE_Class) arrType = TypeOf(KindArr, requiredArray & 0xFF) | NullableBit;
             else if ((elemText = fgFieldRequiredArrayType(cls->rc, name)) != NULL && (arrType = ClassArrType(g, elemText)) != -1) {}
             else return TypeUnknown;
@@ -2220,7 +2220,7 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
     fcBufStr(&sb, "    if (v.kind != K_Array || (t_ = arrOf(v)->typed) == NULL) return NULL;\n");
     fcBufStr(&sb, "    if (t_->flags & TU_CLASS) {\n");
     for (i = 0; i < refs->count; i++) fcBufFmt(&sb, "        if (t_->unit == (uint32_t)%s) return %s;\n", ArrClassC(g, FC_VALI(ids->items[i])), (const char*)refs->items[i]);
-    fcBufStr(&sb, "        return NULL;\n    }\n");
+    fcBufStr(&sb, "        return g_arrClasses[t_->unit - 1].targ;\n    }\n");   /* (arrays of an array type made at run time: `[[u!int]].ToList()`) */
     fcBufStr(&sb, "    if (t_->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {\n");
     {
         FcList* units = fgSortedKeys(g->c, g->arrUnitTArgs, true);

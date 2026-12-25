@@ -9,7 +9,7 @@ FIRE_BEGIN
 
 /* A field as JSON sees it: the name in the JSON text, the slot in the object, the declared type (`int`, `Point`, `List<Point>`, `$0`, "" for
  * an untyped one) and the unit it is declared with (0: none). */
-/* `arr`: a field declared as a typed array without a unit (FieldInfo.RequiredArray: the element | the rank << 8; 0: none) - what is read for it is typed */
+/* `arr`: a field declared as a typed array (FieldInfo.RequiredArray: the element | the rank << 8; 0: none) - what is read for it is typed */
 typedef struct JsonFieldInfo { const char* name; uint32_t slot; const char* type; uint32_t unit; uint16_t arr; uint8_t defined; uint8_t raw; uint16_t rawOff; int8_t half; uint32_t arrClass; const uint32_t* arrMap; } JsonFieldInfo;   /* (arrClass: `Dog pets[]` - the entry of the elements in g_arrClasses, 0: a number array; arrMap: a library module's - the entry is arrMap[arrClass], see TArg) */   /* (half: a narrow field - nvGet/nvSet, 0 or 1; -1: a whole slot) */   /* (raw: a packed field - FIRE_RAW_*, at rawOff of objRaw) */   /* (defined: the kind of a `defined` field, SPEC 8.10b) */
 /* A class: its name (as the program knows it, `Box`1` for a generic one whose plain name is taken), the plain name, its fields, `flags` (1 actor, 2 has
  * OnDeserialized(), 4 the List of the prelude, 8 JsonObject, 16 not serializable: `[NotSerializable]` or `"serializable": false` in its package) and the number of its
@@ -1059,20 +1059,41 @@ static bool jsEnumParse(const FireEnum* e, const fire_char16* s, size_t n, int64
     return true;
 }
 
-static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path) {
+/* What a type text demands of the unit of its numbers ("int", "float:cm", "int:any", "int:any m"), as the declaration does (SPEC 4.3): JU_NONE no unit, JU_ONE the unit
+ * *want, JU_DIM one of its dimension, JU_ANY every one - also a unit the program does not know; `unit`: that of a field of an older program, whose text names none.
+ * *head: how much of the text is the number. JU_ANY and *head 0: the text is no number type ("", "any", a class). */
+enum { JU_ANY, JU_NONE, JU_ONE, JU_DIM };
+static int jsUnitDemand(const char* type, uint32_t unit, uint32_t* want, size_t* head) {
+    TNum num;
+    *want = unit; *head = 0;
+    if (!targNumParse(type, strlen(type), &num)) return jsEq(type, "word") ? JU_NONE : JU_ANY;
+    *head = num.head;
+    if (num.demand == NULL) return unit ? JU_ONE : JU_NONE;
+    if (jsEq(num.demand, "any")) return JU_ANY;
+    if (strncmp(num.demand, "any ", 4) == 0) return jsUnitNamed(num.demand + 4, want) ? JU_DIM : JU_ANY;
+    if (unit || jsUnitNamed(num.demand, want)) return unitIsUnitless(*want) ? JU_NONE : JU_ONE;
+    return JU_ANY;
+}
+#define JS_NO_UNIT 0xFFFFFFFFu
+static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path);
+/* A number for the type `type`; `unit`: the unit of the field, `given`: the one written in the text (`$unit`; JS_NO_UNIT: none). It is checked as an assignment to
+ * the field is: converted into the unit of the type, an error where it is no unit of it - a number without one in the text has that of the type. */
+static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, uint32_t given, const char* path) {
+    size_t head;
+    uint32_t want;
+    int demand = jsUnitDemand(type, unit, &want, &head);
+    Value v = jsReadPlain(r, text, isInt, head ? jsDup(r->J, type, head) : type, given != JS_NO_UNIT ? given : demand == JU_ONE ? want : unit, path);
+    if (r->J->failed || given == JS_NO_UNIT || demand == JU_ANY || (demand == JU_NONE ? unitIsUnitless(given) : unitEq(given, want))) return v;
+    if (demand == JU_NONE ? !(head && g_ud[given].ulconv >= 0) : !unitCompatible(given, want))   /* (dB becomes the plain number it stands for) */
+        return jsMismatch(r, path, type, jsCat5(r->J, "'", v.kind == K_Float ? "float" : "int", ":", g_ud[given].name, "'"));
+    return adaptUnit(v, demand == JU_NONE ? 0 : want, demand == JU_DIM, v.kind == K_Float, Undef());
+}
+/* ... the number itself, in the unit `unit` */
+static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path) {
     static const char* const ints[] = {"int", "byte", "long", "short", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"};
     static const char* const floats[] = {"float", "double", "float32", "float64"};
     size_t k;
     int64_t i;
-    TNum num;
-    if (targNumParse(type, strlen(type), &num) && num.head < strlen(type)) {   /* (the T of a `Box<int:cm>`: the number, then its unit - the unit of the type where the text says none) */
-        const char* head = jsDup(r->J, type, num.head);
-        uint32_t want = unit;
-        bool one = jsUnitNamed(num.demand, &want);
-        Value v = jsReadNumber(r, text, isInt, head, unit ? unit : want, path);
-        if (r->J->failed || !one || v.unit == want) return v;
-        return unitCompatible(v.unit, want) ? adaptUnit(v, want, false, num.isFloat, Undef()) : jsMismatch(r, path, type, jsCat5(r->J, "'", num.isFloat ? "float" : "int", ":", g_ud[v.unit].name, "'"));
-    }
     for (k = 0; k < sizeof ints / sizeof ints[0]; k++)
         if (jsEq(type, ints[k])) {
             double d;
@@ -1109,7 +1130,10 @@ static Value jsFromString(JsReader* r, const fire_char16* s, size_t n, const cha
         if (n == 1) return Char(s[0]);
         return jsReadFail(r, jsCat5(r->J, path, ": expected one character, found \"", jsUtf8(r->J, s, n), "\".", ""));
     }
-    if (jsEq(type, "float") || jsEq(type, "double") || jsEq(type, "float32") || jsEq(type, "float64")) {
+    if (jsEq(type, "float") || strncmp(type, "float:", 6) == 0 || jsEq(type, "double") || jsEq(type, "float32") || jsEq(type, "float64")) {
+        uint32_t want;
+        size_t head;
+        if (jsUnitDemand(type, unit, &want, &head) == JU_ONE) unit = want;
         if (js16IsAscii(s, n, "NaN")) return fire_FloatU((Real)NAN, unit);
         if (js16IsAscii(s, n, "Infinity")) return fire_FloatU((Real)INFINITY, unit);
         if (js16IsAscii(s, n, "-Infinity")) return fire_FloatU((Real)-INFINITY, unit);
@@ -1248,7 +1272,7 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
                 JsNode* item = a->items[i];
                 Value wv;
                 if (item->kind != JN_NUMBER) return jsReadFail(r, jsCat(J, jsIndexPath(J, path, i), ": expected a whole number."));
-                wv = jsReadNumber(r, item->num, true, "word", 0, jsIndexPath(J, path, i));
+                wv = jsReadNumber(r, item->num, true, "word", 0, JS_NO_UNIT, jsIndexPath(J, path, i));
                 if (J->failed) return bv;
                 bufWordSet(buf, (uint32_t)i, wv.w);
             }
@@ -1334,6 +1358,23 @@ static bool jsFirstValue(JsCtx* J, const char* type, OwnList* owner, Value* v) {
     else return false;
     return true;
 }
+/* an array of numbers read for a field that declares one (`int a[]`, `int a[] : cm`): typed as the declaration types it, with the unit its messages name */
+static void jsTypeNumbers(Value v, const JsonFieldInfo* field) {
+    char text[200];
+    size_t n = strcspn(field->type, "["), head;
+    uint32_t want;
+    uint8_t flags = (field->arr & 0x40) ? TU_DEFINED : 0;
+    const char* shown = "(no unit)";
+    int demand;
+    if (n >= sizeof text) return;
+    memcpy(text, field->type, n); text[n] = 0;
+    demand = jsUnitDemand(text, field->unit, &want, &head);
+    if (demand == JU_ANY && head && !jsEq(text + head, ":any")) return;   /* (a unit that is not known here) */
+    if (demand == JU_ANY && head) { flags |= TU_ANY; shown = "any"; }
+    else if (demand == JU_ONE) { flags |= TU_UNIT; shown = g_ud[want].display ? g_ud[want].display : g_ud[want].name; }
+    else if (demand == JU_DIM) { flags |= TU_UNIT | TU_DIMONLY; shown = text + head + 1; }
+    typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, (flags & TU_UNIT) ? want : 0, flags, fireImmortalText(shown), 1);
+}
 static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* owner, const char* path, bool hasId, int64_t id) {
     JsCtx* J = r->J;
     JsStrs args = {NULL, 0, 0};
@@ -1389,7 +1430,8 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
         /* (`defined int a[]`: 0x40 beside the element type - its elements are never undefined) */
         if (field->arr && !J->failed && v.kind == K_Array) {
             uint32_t ac = field->arrClass && field->arrMap ? field->arrMap[field->arrClass] : field->arrClass;
-            typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
+            if (ac || (field->arr & 0x3F) == 13) typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
+            else jsTypeNumbers(v, field);
         }
         if ((field->defined & 0x40) && !J->failed && v.kind == K_Undefined) {   /* (`defined Dog d`: null is no object) */
             jsFail(J, jsCat3(J, jsCat3(J, path, ".", key), " is ", jsCat3(J, fire_typeArticle(field->type), " ", jsCat3(J, field->type, " and never undefined.", ""))), "ArgumentException");
@@ -1478,6 +1520,8 @@ static bool jsNoObjectType(JsCtx* J, const char* type) {
     static const char* const values[] = {"int", "byte", "long", "short", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double",
         "float32", "float64", "bool", "char", "string", "word", "buffer", "lambda"};
     size_t k;
+    TNum num;
+    if (targNumParse(type, strlen(type), &num)) return true;   /* ("int:cm") */
     for (k = 0; k < sizeof values / sizeof values[0]; k++) if (jsEq(type, values[k])) return true;
     return jsEndsWith(type, "[]") || jsEq(jsPlain(J, type), "List") || jsEnumIndex(type) != 0;
 }
@@ -1511,7 +1555,7 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
     }
     if ((idNode = jsNodeGet(o, "$id")) != NULL) { if (!jsIdOfNode(r, idNode, path, &id)) return Undef(); hasId = true; }
     if ((numberNode = jsNodeGet(o, "$value")) != NULL) {
-        uint32_t withUnit = unit;
+        uint32_t withUnit = JS_NO_UNIT;
         JsNode* u = jsNodeGet(o, "$unit");
         if (u && u->kind == JN_STRING) {
             const char* name = jsUtf8(J, u->str, u->slen);
@@ -1522,7 +1566,7 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
             if (!found) return jsReadFail(r, jsCat5(J, path, ": unknown unit '", name, "'.", ""));
         }
         if (numberNode->kind != JN_NUMBER) return jsReadFail(r, jsCat(J, path, ": '$value' is no number."));
-        return jsReadNumber(r, numberNode->num, numberNode->isInt, type, withUnit, path);
+        return jsReadNumber(r, numberNode->num, numberNode->isInt, type, unit, withUnit, path);
     }
     ch = jsNodeGet(o, "$char");
     if (ch && ch->kind == JN_STRING) {
@@ -1569,7 +1613,7 @@ static Value jsBuild(JsReader* r, JsNode* node, const char* type, OwnList* owner
         case JN_BOOL:
             if (bare[0] == 0 || jsEq(bare, "bool") || jsEq(bare, "any")) return Bool(node->b);
             return jsMismatch(r, path, bare, "true/false");
-        case JN_NUMBER: return jsReadNumber(r, node->num, node->isInt, bare, unit, path);
+        case JN_NUMBER: return jsReadNumber(r, node->num, node->isInt, bare, unit, JS_NO_UNIT, path);
         case JN_STRING: return jsFromString(r, node->str, node->slen, bare, owner, path, unit);
         case JN_ARRAY: return jsBuildArray(r, node, bare, owner, path, false, 0);
         case JN_OBJECT: return jsBuildObject(r, node, bare, owner, path, unit, slot);
