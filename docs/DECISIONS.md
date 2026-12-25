@@ -10,6 +10,16 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (8): offene Punkte, `try Name(...)` entfällt vorerst
+
+**Frage:** Welche der offenen Punkte zuerst? Genannt waren unter anderem 4 (die tote Sprachform `try Name(...)`, SPEC 8.1.3), 5 (.NET-Typnamen in Meldungen zu fehlerhaften Projekt- und Paketdateien),
+6 (unbenutzte C-Funktionen in `native/forge`), 7 (gcc-Warnungen beim Bau der VM), 8 (`List<undefined lambda<T>[]>` und `undefined lambda<float:m>` als Typargumente) und 12 (der Typprüfer gibt seine Ergebnisse an
+den Codegenerator weiter).
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Mir persönlich sind Punkt 12 und 5-8 am wichtigsten. 4 kann aktuell sowieso nicht genutzt werden, oder? ich hab schon ideen für alternative verwendungen, aber vielleicht ist es besser, das erstmal zu entfernen."**
+
+**Stand:** in Arbeit. `try Name(...)` wird entfernt (keine Native ist so markiert, niemand kann es benutzen); die Schreibweise bleibt damit für eine spätere Verwendung frei. Zu Punkt 12 kommt erst ein Vorschlag.
+
 ### Nachtrag 25.12.2026 (7): `[RawAdd]` - das Anhängen an eine Liste ist ein Schritt der Laufzeit
 
 **Frage:** Soll `List.Add` ein fest eingebauter Schritt der Laufzeit werden? Die VM führt den Rumpf von `Add` je Element als Bytecode aus (rund 4600 Instruktionen je Element mit `foreach`,
