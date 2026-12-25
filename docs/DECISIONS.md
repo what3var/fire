@@ -53,7 +53,7 @@ Vorgeschlagen wurde darauf:
   Zweig, einer Schleife, einem `try` oder einem Lambda und ein `ref`-Parameter beenden das Wissen; dann prüft die Laufzeit. Eine falsche Einheit meldet wie sonst `TC006`, ein falsches Typargument `TC001` bis
   `TC003`. Wo die Einheit bewiesen ist, fällt die Prüfung zur Laufzeit weg.
 * Zur Laufzeit: `SetTypeArgs` sagt, an welchem Argument die Einheit steht (`$=int=1`, Stufe 13 `ValueUnits`, [BYTECODE](spec/BYTECODE.md)): an der Zahl selbst, am Typargument eines Objekts oder am Element eines
-  Arrays. Bei mehreren Argumenten entscheidet das erste mit einem Wert. Ohne Wert (`undefined`, ein leeres Array, das Ergebnis eines Lambdas, das noch nicht gelaufen ist) hat `T` keine Einheit.
+  Arrays. Bei mehreren Argumenten entscheidet das erste mit einem Wert. Ohne Wert (`undefined`, ein leeres Array) hat `T` keine Einheit.
 * Das Ergebnis wird geprüft, wo ein bestimmter Typ steht und die Einheit nicht bewiesen ist: Variable, Feld, Parameter, `return`, Ergebnis eines Lambdas.
 * `List<int>` und `List<int:any>` sind verschiedene Typen: `List<int:any> l = ListOf(u!int)` ist `TC001`, richtig ist `ListOf<int:any>(...)`.
 * JSON liest ein Typargument mit Einheit (`Box<int:cm>`); vorher war das ein Fehler. `TC063` gibt es nicht mehr, die Nummer bleibt frei.
@@ -70,7 +70,22 @@ ordentliche Deklaration und geradliniges Verhalten."**
 Die Köpfe sind schon so. Der Typprüfer unterscheidet aber ein geschriebenes `int:any` nicht von "Einheit unbekannt" und fragt den Wert. Es gilt: ein geschriebenes `int:any` (Ergebnis, Variable, Feld,
 Parameter) ist ein bewiesener Typ, `T` ist dann `int:any`. Nur wo der Typ die Einheit offen lässt (`u!int` mit einem unbekannten `any`), entscheidet der Wert.
 
-Stand: in Arbeit.
+Geklärt dazu: ein geschriebenes Typargument ist eine Deklaration. `Map<int:cm>("3cm", s => s.ToInt())` übersetzt, das Ergebnis wird bei der Ausführung geprüft.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das klingt gut. Bei der Ausführung wird dann geprüft, ob der return-typ des lambdas zu dem explizit deklarierten typargument "int:cm" passt."**
+
+**Umgesetzt** (25.12.2026), VM und nativ, auch über die Grenzen von Libraries und Plugins ([SPEC](spec/SPEC.md) 3.5, 5.8):
+
+* Ein geschriebenes `int:any` bleibt der Typ des Ausdrucks, auch nach `var v = "3cm".ToInt()` und in einem Array oder einer Liste. `texte.Select(s => s.ToInt()).ToList()` ist eine `List<int:any>`, jeder Wert
+  behält seine Einheit; in eine `List<int>` oder `List<int:cm>` geht sie nicht (`TC001`).
+* Das Ergebnis eines Lambdas, dessen Einheit der Typprüfer nicht kennt (`(any x) => x!int`), ist ebenfalls `int:any`.
+* Mit `Map<int:cm>` bleibt `3cm`, `3m` wird `300cm`, eine andere Dimension wirft. Ein Lambda mit bekannter falscher Einheit (`=> 3kg`) bleibt `TC006`.
+* An den Köpfen im Prelude und in den Packages war nichts zu ändern.
+
+Ältere Lücken, die denselben Regeln widersprachen, sind geschlossen: `int a[] : any = [2cm]` behält die Einheiten; `ListOf([u!int])` ist eine `List<int:cm[]>`; JSON prüft die gelesene Einheit wie eine
+Zuweisung; der Aufruf eines `List<int> lambda<any>` prüft das Ergebnis gegen den ganzen Typ, außer der Typprüfer hat es bewiesen (SPEC 4.3).
+
+Fälle: `native/6150` bis `6157`, `types/6150`, `linkage/inferred-units`.
 
 ### Nachtrag 25.12.2026 (4): `try sync`, die Einheit eines Lambda-Ergebnisses
 

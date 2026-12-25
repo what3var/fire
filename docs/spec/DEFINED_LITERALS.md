@@ -193,7 +193,7 @@ Cases: `tests/cases/types/3277` to `3280`.
   `Math.Sum([1m, 50cm])` agree. For scales with an offset (`C`, `F`) that is the unit of the first element. Floats are treated alike (`[1.5m, 50cm]` is
   `[150cm, 50cm]`; a whole number beside a float becomes a float). Nested literals share one unit: `[[1m], [50cm]]` is `[[100cm], [50cm]]`.
 - **It holds wherever no unit is declared**: a `var`, an argument of type `any` or `T a[]`, the receiver of a method. A declared unit decides
-  (`int:mm a[]`, a parameter, a return type, the `T` of `new List<T>([...])`), and in `any a[] = [1m, 50cm]` and `int : any a[]` every element keeps its unit.
+  (`int:mm a[]`, a parameter, a return type, the `T` of `new List<T>([...])`), and in `any a[] = [1m, 50cm]` and `int a[] : any = [1m, 50cm]` every element keeps its unit.
 - **Every element keeps its unit** too when units of different dimensions meet (`[1m, 2kg]`), when a number without a unit or another value is among them
   (`[1m, 2]`), and when the unit of an element is known only at run time (`any u = 50cm`, then `[1m, u]`). Nothing is converted then; `Sum()` of `[1m, 2kg]`
   throws the `UnitMismatchException` of `+`.
