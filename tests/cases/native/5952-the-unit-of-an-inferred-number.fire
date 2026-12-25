@@ -1,0 +1,45 @@
+class Dog { public int:any A; public int F() { return 3 } }
+class M {
+	public static List<T> L<T>(T x) { return new List<T>() }
+	public static string I(List<int> l) { return "i" }
+	public static string F(List<float> l) { return "f" }
+	public static string A(List<int:any> l) { return "a" }
+}
+enum E { A, B }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+int a = 6; int b = 4; float f = 1.5; char c = 'x'; bool t = true; byte y = 3; word w = 5
+int:cm q = 3cm; int:cm q2 = 6cm
+string s = "abc"; int arr[] = [1, 2]; byte buf[4]
+any u = 3
+P.Try("len", () => M.I(M.L(s.length)))
+P.Try("Length", () => M.I(M.L(s.Length)))
+P.Try("arr", () => M.I(M.L(arr.length)))
+P.Try("buf", () => M.I(M.L(buf.length)))
+P.Try("list", () => M.I(M.L(new List<int>().Count)))
+P.Try("len+1", () => M.I(M.L(s.length + 1)))
+P.Try("len*2", () => M.I(M.L(s.length * 2)))
+P.Try("+", () => M.I(M.L(a + b)))
+P.Try("%", () => M.I(M.L(a % b)))
+P.Try("&", () => M.I(M.L(a & b)))
+P.Try("|", () => M.I(M.L(a | 1)))
+P.Try("<<", () => M.I(M.L(a << 1)))
+P.Try("~", () => M.I(M.L(~a)))
+P.Try("neg", () => M.I(M.L(-a)))
+P.Try("-c", () => M.I(M.L(-c)))
+P.Try("c+1", () => M.I(M.L(c + 1)))
+P.Try("c-c", () => M.I(M.L(c - c)))
+P.Try("a/b", () => M.I(M.L(a / b)))
+P.Try("f*a", () => M.F(M.L(f * a)))
+P.Try("q/q", () => M.I(M.L(q / q2)))
+P.Try("cast", () => M.I(M.L(u!int)))
+P.Try("castf", () => M.I(M.L(f!int)))
+P.Try("ternary", () => M.I(M.L(t ? 1 : 2)))
+P.Try("ternary len", () => M.I(M.L(t ? s.length : 2)))
+P.Try("F", () => M.I(M.L(new Dog().F())))
+P.Try("any field", () => M.A(M.L(new Dog().A)))
+P.Try("indexof", () => M.I(M.L(s.IndexOf("b"))))
+P.Try("enum", () => M.I(M.L(E.B!int)))
+P.Try("abs", () => M.I(M.L(Math.Abs(a))))
+P.Try("max", () => M.I(M.L(Math.Max(a, b))))
+P.Try("floor", () => M.I(M.L(Math.Floor(f)!int)))
+//# name: The unit of a number a type argument is inferred from

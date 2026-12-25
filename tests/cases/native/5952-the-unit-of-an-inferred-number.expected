@@ -1,0 +1,31 @@
+len: i
+Length: i
+arr: i
+buf: i
+list: i
+len+1: i
+len*2: i
++: i
+%: i
+&: i
+|: i
+<<: i
+~: i
+neg: i
+-c: i
+c+1: i
+c-c: i
+a/b: i
+f*a: f
+q/q: i
+cast: Parameter 'l' is of type List<int>, not List<int : any>.
+castf: i
+ternary: i
+ternary len: i
+F: i
+any field: a
+indexof: i
+enum: i
+abs: i
+max: i
+floor: i
