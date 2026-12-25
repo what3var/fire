@@ -707,13 +707,26 @@ FIRE_THREAD_VARS(FIRE_X)
  *  * The crash handler (fire_guardInit): SIGSEGV, SIGBUS, SIGFPE, SIGILL on POSIX (on a stack of its own, sigaltstack), a vectored exception handler on
  *    Windows. It writes `Fatal error: <what>` and the fire stack trace as far as it can be read (else the raw return addresses) to stderr and ends the
  *    process with FIRE_CRASH_EXIT.
- * Only where the platform has what it takes (Linux, macOS, the BSDs, Windows; gcc, clang, MSVC, TinyCC); FIRE_NO_GUARDS leaves them out. */
+ * Only where the platform has what it takes (Linux, macOS, the BSDs, Windows; gcc, clang, MSVC, TinyCC); FIRE_NO_GUARDS leaves them out.
+ * The small targets (DOS, the microcontrollers) have neither the check at the entry of a function nor the crash handler, but a small reserve of their own
+ * (FIRE_OOM_SMALL bytes, written by the generator: `--memory-reserve`, only for a program with a catch block that takes the exception): the pending
+ * exception is thrown at a loop's jump back, at the end of a `try` block (its `return` too) and at the end of the program (fire_oomPoll, generated;
+ * with threads also pollSignals/pollLoop). Without FIRE_OOM_SMALL the allocations are malloc itself. */
 #define FIRE_CRASH_EXIT 70   /* the exit code of a crash (EX_SOFTWARE of sysexits.h) - spark reports it as one */
-enum { FIRE_GUARD_SO = 1, FIRE_GUARD_OOM = 2, FIRE_GUARD_FRAMES = 4, FIRE_GUARD_RESERVE = 8 };
+enum { FIRE_GUARD_SO = 1, FIRE_GUARD_OOM = 2, FIRE_GUARD_FRAMES = 4, FIRE_GUARD_RESERVE = 8, FIRE_GUARD_RETAKE = 16 };
 #if !defined(FIRE_NO_GUARDS) && !defined(FIRE_LIBRARY) && !defined(__cplusplus) && !defined(__EMSCRIPTEN__) && !defined(FIRE_GREEN_THREADS) \
     && !defined(FIRE_TLS_STRUCT) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(_WIN32)) \
     && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER) || defined(__TINYC__))
 #define FIRE_GUARDS 1
+#endif
+#if defined(FIRE_OOM_SMALL) && (defined(FIRE_GUARDS) || defined(FIRE_LIBRARY) || defined(__cplusplus))
+#undef FIRE_OOM_SMALL
+#endif
+/* (what a safe point with threads looks at: the exception; on the small targets also a reserve that could not be taken again yet) */
+#ifdef FIRE_OOM_SMALL
+#define FIRE_GUARD_POLL (FIRE_GUARD_OOM | FIRE_GUARD_RETAKE)
+#else
+#define FIRE_GUARD_POLL FIRE_GUARD_OOM
 #endif
 #ifdef FIRE_GUARDS
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -755,9 +768,23 @@ FIRE_FN void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return 
 #else
 #define FIRE_SP() ((uintptr_t)0)
 #define FIRE_STACK_LOW() 0
+#ifdef FIRE_OOM_SMALL
+/* (functions, not inline: a call of them is as long as one of malloc) */
+FIRE_RT_FN void* fire_malloc(size_t n);
+FIRE_RT_FN void* fire_calloc(size_t count, size_t size);
+FIRE_RT_FN void* fire_realloc(void* p, size_t n);
+/* (generated, where g_guard is not 0: a loop's jump back, the end of a `try` block, the end of the program) Throws the pending OutOfMemoryException -
+ * true: something is unwinding now - or tries again to take the reserve that a catch block could not get back. */
+FIRE_RT_FN bool fire_oomPoll(void);
+/* (generated, behind a catch block that takes the exception) Only the latter: what the `try` block made is destroyed there. */
+FIRE_RT_FN void fire_oomRetake(void);
+/* The exception is pending without an allocation that needed the reserve (a table of the runtime cannot grow, but still has room). Not while it is handled. */
+FIRE_RT_FN void fire_oomPending(void);
+#else
 #define fire_malloc malloc
 #define fire_calloc calloc
 #define fire_realloc realloc
+#endif
 #endif
 /* The guards of the calling strand: the bounds of its stack (`low`, `size` bytes above it - NULL: those of the system thread it runs on). */
 FIRE_RT_FN void fire_stackGuardSet(const void* low, size_t size);
@@ -1080,7 +1107,9 @@ FIRE_FN const char* unitSuffix(uint32_t u) { return unitIsUnitless(u) ? "" : g_u
 /* Memory that cannot be had any more, where the runtime cannot go on without it (and the reserve did not help - it is used up, or the strand could not
  * take the exception): a native program ends as after a crash (fire_crash); the VM ends the script (fatal). */
 FIRE_NORETURN FIRE_COLD FIRE_FN void outOfMemory(void) {
-#if defined(FIRE_GUARDS) && !defined(FIRE_VM)
+#if defined(FIRE_GUARDS) && !defined(FIRE_VM) && FIRE_OOM_RESERVE == 0
+    fire_crash("Out of memory.");
+#elif defined(FIRE_GUARDS) && !defined(FIRE_VM)
     fire_crash("Out of memory (the reserve for the OutOfMemoryException is used up).");
 #else
     fatal("Out of memory.");
@@ -2003,8 +2032,14 @@ FIRE_COLD FIRE_FN void slotSpill(uint32_t keep) {
     while (g_slotCache.n > keep) {
         if (g_slots.nfree == g_slots.freedCap) {
             uint32_t cap = g_slots.freedCap ? g_slots.freedCap * 2 : 256;
+#if defined(FIRE_OOM_SMALL) || defined(FIRE_GUARDS)
+            /* (destroying never fails for want of memory: a small step, else the slots are not used again) */
+            uint32_t* freed = (uint32_t*)realloc(g_slots.freed, cap * sizeof(uint32_t));
+            if (!freed && !(freed = (uint32_t*)realloc(g_slots.freed, (cap = g_slots.freedCap + 32) * sizeof(uint32_t)))) { g_slotCache.n = keep; break; }
+#else
             uint32_t* freed = (uint32_t*)fire_realloc(g_slots.freed, cap * sizeof(uint32_t));
             if (!freed) { fire_mutex_unlock(&g_slotM); outOfMemory(); }
+#endif
             g_slots.freed = freed;
             g_slots.freedCap = cap;
         }
@@ -2055,6 +2090,30 @@ extern FIRE_RT_DATA SlotTable g_slots;
 #define slotHdr(slot) (g_slots.e[slot].hdr)
 #endif
 
+#ifdef FIRE_OOM_SMALL
+/* Little memory: the reserve is smaller than a big table, so the table grows while FIRE_SLOT_SPARE slots are still free - to the double size, else by a
+ * step; when there is no room for either, the OutOfMemoryException is pending and those slots serve the program until its next safe point. */
+#define FIRE_SLOT_SPARE 32u
+FIRE_FN bool slotTableTo(uint32_t cap) {
+    SlotEntry* e = (SlotEntry*)realloc(g_slots.e, cap * sizeof(SlotEntry));
+    FireGen* born;
+    if (!e) return false;
+    g_slots.e = e;
+    born = (FireGen*)realloc(g_slots.born, cap * sizeof(FireGen));
+    if (!born) {   /* (the entries keep the size they had) */
+        if (g_slots.cap && (e = (SlotEntry*)realloc(g_slots.e, g_slots.cap * sizeof(SlotEntry))) != NULL) g_slots.e = e;
+        return false;
+    }
+    g_slots.born = born;
+    g_slots.cap = cap;
+    return true;
+}
+FIRE_COLD FIRE_FN void slotGrow(void) {
+    if (slotTableTo(g_slots.cap ? g_slots.cap * 2 : 256) || slotTableTo(g_slots.cap + g_slots.cap / 8 + FIRE_SLOT_SPARE)) return;
+    if (g_slots.count >= g_slots.cap) outOfMemory();
+    fire_oomPending();
+}
+#else
 FIRE_COLD FIRE_FN uint32_t slotGrow(void) {
     uint32_t cap = g_slots.cap ? g_slots.cap * 2 : 256;
     SlotEntry* e = (SlotEntry*)fire_realloc(g_slots.e, cap * sizeof(SlotEntry));
@@ -2067,11 +2126,13 @@ FIRE_COLD FIRE_FN uint32_t slotGrow(void) {
     g_slots.cap = cap;
     return cap;
 }
+#define FIRE_SLOT_SPARE 0u
+#endif
 FIRE_FN void slotAcquire(Owned* o) {
     uint32_t slot;
     if (g_slots.nfree) slot = g_slots.freed[--g_slots.nfree];
     else {
-        if (FIRE_UNLIKELY(g_slots.count >= g_slots.cap)) slotGrow();
+        if (FIRE_UNLIKELY(g_slots.count + FIRE_SLOT_SPARE >= g_slots.cap)) slotGrow();
         if (FIRE_UNLIKELY(g_slots.count >= FIRE_SLOT_MAX)) fatal("Too many objects, arrays and buffers at once.");
         slot = g_slots.count++;
         memset(&g_slots.e[slot], 0, sizeof(SlotEntry));
@@ -2092,8 +2153,15 @@ FIRE_FN void slotRelease(Owned* o) {
     slotBornSet(slot, slotGenGet(slot));
     if (g_slots.nfree == g_slots.freedCap) {
         uint32_t cap = g_slots.freedCap ? g_slots.freedCap * 2 : 256;
+#if defined(FIRE_OOM_SMALL) || defined(FIRE_GUARDS)
+        /* (destroying never fails for want of memory - what a caught OutOfMemoryException leaves is destroyed while there is none: a small step, else the
+         * slot is not used again) */
+        uint32_t* freed = (uint32_t*)realloc(g_slots.freed, cap * sizeof(uint32_t));
+        if (!freed && !(freed = (uint32_t*)realloc(g_slots.freed, (cap = g_slots.freedCap + 32) * sizeof(uint32_t)))) return;
+#else
         uint32_t* freed = (uint32_t*)fire_realloc(g_slots.freed, cap * sizeof(uint32_t));
         if (!freed) outOfMemory();
+#endif
         g_slots.freed = freed;
         g_slots.freedCap = cap;
     }
@@ -2428,8 +2496,15 @@ FIRE_FN void refShare(Value v) { if (isRef(v) && !(refOf(v)->type & R_SHARED) &&
 #endif
 
 FIRE_COLD FIRE_FN void poolGrow(void) {
+#ifdef FIRE_OOM_SMALL
+    /* (the first string of a thread may be the message of the OutOfMemoryException: the first step fits the reserve, and where the double size is not there a small one) */
+    uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 32;
+    Ref** items = (Ref**)realloc(g_pool.items, cap * sizeof(Ref*));
+    if (!items) items = (Ref**)fire_realloc(g_pool.items, (cap = g_pool.cap + 32) * sizeof(Ref*));
+#else
     uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 256;
     Ref** items = (Ref**)fire_realloc(g_pool.items, cap * sizeof(Ref*));
+#endif
     if (!items) outOfMemory();
     g_pool.items = items;
     g_pool.cap = cap;
@@ -17947,7 +18022,7 @@ FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
 /* A safe point for the signals (function entry, after a native function that waits): now and then the GIL is offered to the other threads, and the signals are
  * looked at - not the queue (ATTN_SECT). True when a leave/an exception is unwinding because of it. */
 FIRE_FN bool pollSignals(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_OOM)) { fire_guardTrip(); return g_unwind.active != 0; } }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; } }
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask & ~(uint32_t)ATTN_SECT))) return false;
     return pollSlow(false);
 }
@@ -17979,7 +18054,7 @@ FIRE_FN bool pollSignals(void) {
 
 /* A loop's jump back: like pollSignals, and the main program serves its queue there (ATTN_SECT is in its mask only in the mode `safepoints`). */
 FIRE_FN bool pollLoop(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_OOM)) { fire_guardTrip(); return g_unwind.active != 0; } }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; } }
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask))) return false;
     return pollSlow(true);
 }
@@ -19741,6 +19816,9 @@ static bool fire_reserveTake(void) {
     held = g_oomReserve != NULL;
     fire_oomLockGive();
     if (held) return true;
+#if FIRE_OOM_RESERVE == 0
+    return true;   /* (`--memory-reserve 0`: there is none) */
+#else
     r = malloc(FIRE_OOM_RESERVE);
     if (!r) return false;
     /* (touched, a byte per page: the pages are the program's, not only promised) */
@@ -19750,6 +19828,7 @@ static bool fire_reserveTake(void) {
     fire_oomLockGive();
     free(r);
     return true;
+#endif
 }
 /* An allocation that worked only with the reserve: the OutOfMemoryException is pending on this strand - its next function entry or safe point throws it
  * (a strand of a package that is not attached to the runtime has none: the reserve is gone without an exception). */
@@ -20204,10 +20283,105 @@ void fire_guardCaught(void) {
 /* (no guards on this platform: the checks are constants, the program ends as before) */
 void fire_stackGuardSet(const void* low, size_t size) { (void)low; (void)size; }
 void fire_stackGuardEnd(void) {}
+#ifdef FIRE_OOM_SMALL
+/* The small reserve (see FIRE_OOM_SMALL above). The strand whose allocation needed it gets the exception (g_guard is per strand); the block is one for the
+ * program. With threads its state is exchanged, never waited for: who finds another one at work (OOM_BUSY) goes on without the reserve. */
+static void* g_oomReserve = NULL;
+#ifdef FIRE_THREADS
+enum { OOM_NONE = 0, OOM_HELD = 1, OOM_BUSY = 2 };
+static fire_atomic32 g_oomState;
+#endif
+/* Gives the reserve back (true: there was one). */
+static bool fire_reserveDrop(void) {
+#ifdef FIRE_THREADS
+    uint32_t was = fire_atomic_exchange(&g_oomState, OOM_BUSY);
+    if (was == OOM_BUSY) return false;
+    if (was == OOM_HELD) { free(g_oomReserve); g_oomReserve = NULL; }
+    fire_atomic_store(&g_oomState, OOM_NONE);
+    return was == OOM_HELD;
+#else
+    if (!g_oomReserve) return false;
+    free(g_oomReserve);
+    g_oomReserve = NULL;
+    return true;
+#endif
+}
+/* Takes the reserve again (true: it is held). */
+static bool fire_reserveTake(void) {
+#ifdef FIRE_THREADS
+    uint32_t was;
+    if (fire_atomic_load(&g_oomState) == OOM_HELD) return true;
+    was = fire_atomic_exchange(&g_oomState, OOM_BUSY);
+    if (was == OOM_BUSY) return false;
+    if (was == OOM_NONE) g_oomReserve = malloc(FIRE_OOM_SMALL);
+    was = g_oomReserve ? OOM_HELD : OOM_NONE;
+    fire_atomic_store(&g_oomState, was);
+    return was == OOM_HELD;
+#else
+    if (!g_oomReserve) g_oomReserve = malloc(FIRE_OOM_SMALL);
+    return g_oomReserve != NULL;
+#endif
+}
+void fire_oomPending(void) {
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    if (g_guard & (FIRE_GUARD_OOM | FIRE_GUARD_RESERVE)) return;
+    fire_reserveDrop();   /* (the exception needs it) */
+    g_guard |= FIRE_GUARD_OOM;
+    g_tick = 0;   /* (with threads: the next safe point looks at the guards) */
+}
+/* The second attempt of an allocation that failed, without the reserve: the block, the exception pending - or NULL, the reserve taken again. */
+static void* fire_oomAgain(void* q, size_t n) {
+    void* p;
+    if (n == 0 || !fire_reserveDrop()) return NULL;
+    p = q ? realloc(q, n) : malloc(n);
+    if (!p) { fire_reserveTake(); return NULL; }
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return p;
+#endif
+    g_guard |= FIRE_GUARD_OOM;
+    g_tick = 0;   /* (with threads: the next safe point looks at the guards) */
+    return p;
+}
+void* fire_malloc(size_t n) { void* p = malloc(n); return p ? p : fire_oomAgain(NULL, n); }
+void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return p ? p : fire_oomAgain(q, n); }
+void* fire_calloc(size_t count, size_t size) {
+    void* p = calloc(count, size);
+    if (p || (size != 0 && count > (size_t)-1 / size)) return p;
+    p = fire_oomAgain(NULL, count * size);
+    if (p) memset(p, 0, count * size);
+    return p;
+}
+/* (what the exception itself, its message and its trace need comes from the reserve; it is taken again when the catch block ended) */
+Value fire_oomThrow(void) {
+    fire_reserveDrop();
+    g_guard = (uint8_t)((g_guard & ~(FIRE_GUARD_OOM | FIRE_GUARD_RETAKE)) | FIRE_GUARD_RESERVE);
+    return fireError("OutOfMemoryException", "Out of memory.");
+}
+void fire_oomRetake(void) { if ((g_guard & FIRE_GUARD_RETAKE) && fire_reserveTake()) g_guard &= (uint8_t)~FIRE_GUARD_RETAKE; }
+Value fire_guardTrip(void) {
+    if (g_guard & FIRE_GUARD_OOM) return fire_oomThrow();
+    fire_oomRetake();
+    return Undef();
+}
+bool fire_oomPoll(void) {
+    if (g_unwind.active) return true;   /* (the end of the program while something unwinds: it ends because of that) */
+    fire_guardTrip();
+    return g_unwind.active != 0;
+}
+void fire_guardInit(void) { fire_pipeSignalIgnore(); fire_crashAuto(); fire_reserveTake(); }
+#else
 void fire_guardInit(void) { fire_pipeSignalIgnore(); fire_crashAuto(); }
 Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
 Value fire_guardTrip(void) { return Undef(); }
+#endif
 void fire_guardCaught(void) {
+#ifdef FIRE_OOM_SMALL
+    /* (what the `try` block made is destroyed only after its catch block: when the memory is not there yet, the code behind the catch block and the next
+     * safe point try again) */
+    if (g_guard & FIRE_GUARD_RESERVE) { g_guard = (uint8_t)((g_guard & ~FIRE_GUARD_RESERVE) | FIRE_GUARD_RETAKE); fire_oomRetake(); }
+#endif
 #ifdef FIRE_VM
     if (g_guard & FIRE_GUARD_FRAMES) { g_guard &= (uint8_t)~FIRE_GUARD_FRAMES; fire_vmGuardCaught(); }
 #endif

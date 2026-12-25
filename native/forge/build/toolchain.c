@@ -705,6 +705,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
         else fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"optimize\" must be \"speed\" or \"size\", not \"%s\".", name, s));
     }
     if ((v = fcJsonGet(d, "stackBytes")) && v->kind == FJ_NUM) t->defaultStackBytes = (int)v->n;
+    if ((v = fcJsonGet(d, "memoryReserve")) != NULL) {
+        t->memoryReserve = v->kind == FJ_NUM ? (int)v->n : v->kind == FJ_STR ? fcMemoryReserveParse(v->s) : FC_RESERVE_BAD;
+        if (t->memoryReserve < 0) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"memoryReserve\" must be a size (bytes, or \"4 KB\"), 0 for none.", name));
+    }
     if ((list = nbJsonArray(c, d, "imports", &n)) != NULL) { t->imports = list; t->importCount = n; }
     if ((v = fcJsonGet(d, "embedded")) && v->kind == FJ_BOOL) t->isEmbedded = v->b;
     s = fcJsonStr(d, "displayName");

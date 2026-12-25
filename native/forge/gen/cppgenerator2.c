@@ -2,6 +2,8 @@
  * the head, RegisterTargets, default values, the dispatchers, the field helpers, the class descriptors, the runtime hooks. */
 
 static void GenerateChunk(FgGen* g, FgFunc* f);
+static bool fgHasGuards(FgGen* g);
+static int fgSmallReserve(FgGen* g);
 static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg);
 static const char* FieldHelpers(FgGen* g, const char* name);
 static const char* Dispatcher(FgGen* g, const char* name, int argc);
@@ -709,6 +711,9 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
+    /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
+    if (fgHasGuards(g)) { if (g->program->memoryReserve) fcBufFmt(&sb, "#define FIRE_OOM_RESERVE %du\n", g->program->memoryReserve - 1); }
+    else if (fgSmallReserve(g) > 0) fcBufFmt(&sb, "#define FIRE_OOM_SMALL %du\n", fgSmallReserve(g));
     if (Modular) fcBufStr(&sb, "#define FIRE_MODULES 1   // modules (ROADMAP 9): the members of the classes of other modules by name, through the class descriptors\n");
     /* (the feature level of the runtime the modules are built for - native/tables/features.def: a shared library or plugin of a higher one is refused) */
     if (Modular) fcBufFmt(&sb, "#define FIRE_FEATURE_LEVEL %d   // the feature level of this runtime (native/tables/features.def)\n", fcFeatureMax());
