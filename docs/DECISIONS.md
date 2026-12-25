@@ -6,7 +6,41 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Offen
 
-(Zurzeit nichts; unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
+(Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
+
+### `[RawAdd]`: das Anhängen an eine Liste als Schritt der Laufzeit (Entwurf, 25.12.2026)
+
+**Frage:** Soll `List.Add` ein fest eingebauter Schritt der Laufzeit werden? Die VM führt den Rumpf von `Add` je Element als Bytecode aus (rund 4600 Instruktionen je Element mit `foreach`,
+[BENCHMARKS](BENCHMARKS.md) Teil 8).
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Add einbauen"** - der genaue Entwurf wird vor dem Bauen gezeigt:
+
+```fire norun
+class List<T> : IEnumerable<T>, IReadOnlyList<T> {
+    [RawList "count"] private T items[]
+    private defined int count
+
+    [RawAdd] public undefined Add(T value) {
+        if (this.count >= this.items.length) { this.Grow() }
+        ...                                   // Besitz übernehmen, wie heute
+        this.items[this.count] = value
+        this.count = this.count + 1
+    }
+}
+```
+
+* `[RawAdd]` steht vor einer Instanzmethode mit einem Parameter, in einer Klasse mit `[RawList "count"]`. Beim Aufruf legt die Laufzeit den Wert selbst hinter das letzte Element und zählt `count` hoch, wenn
+  1. der Wert keinen Besitzer haben kann: Zahl, `bool`, String oder `undefined`,
+  2. er in das Array passt (Typ und Einheit) und
+  3. hinter `count` noch Platz ist.
+* In jedem anderen Fall läuft der Rumpf wie heute: volles Array (`Grow`), Objekte, Arrays und Lambdas, falscher Typ. Dort bleiben Besitz, `Owns.Values`, Ausnahmen und Stacktraces, wie sie sind.
+* Wer das Attribut an eine eigene Klasse schreibt, verspricht: für solche Werte tut der Rumpf nichts anderes. Der Compiler prüft Platz, Parameter (Typ der Elemente) und das `[RawList "count"]`, nicht den
+  Rumpf.
+* Überschreibt eine abgeleitete Klasse `Add`, gilt deren Methode; das Attribut wird nicht geerbt.
+* `sync`, `sync global` und zerstörte Listen verhalten sich wie beim Rumpf. Der Debugger springt nicht in ein `Add`, das die Laufzeit erledigt.
+* Es braucht eine neue Bytecode-Stufe (14). Erwartet (geschätzt, nicht gemessen): in der VM weniger als die halbe Zeit für `list`, nativ etwa 60 statt 227 Instruktionen je Element.
+
+**Offen:** ob der Entwurf so gebaut wird.
 
 ## Entschieden
 
