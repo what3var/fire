@@ -18919,6 +18919,7 @@ static bool fire_reserveDrop(void) {
 /* Takes the reserve again (true: it is held). */
 static bool fire_reserveTake(void) {
     void* r;
+    size_t at;
     bool held;
     fire_oomLockTake();
     held = g_oomReserve != NULL;
@@ -18926,7 +18927,8 @@ static bool fire_reserveTake(void) {
     if (held) return true;
     r = malloc(FIRE_OOM_RESERVE);
     if (!r) return false;
-    memset(r, 0xA5, FIRE_OOM_RESERVE);   /* (touched: the pages are the program's, not only promised) */
+    /* (touched, a byte per page: the pages are the program's, not only promised) */
+    for (at = 0; at < FIRE_OOM_RESERVE; at += 4096u) ((volatile char*)r)[at] = (char)0xA5;
     fire_oomLockTake();
     if (!g_oomReserve) { g_oomReserve = r; r = NULL; }
     fire_oomLockGive();

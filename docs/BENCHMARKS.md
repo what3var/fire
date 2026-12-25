@@ -449,6 +449,8 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
    compared the texts of both signatures at every call. Each place keeps one pointer, the types of the last lambda that fitted; another lambda is checked as before. A
    declaration with a type parameter (`T lambda<T>`) and a lambda with a `ref` parameter are always checked.
 4. *Two strings are compared first of all* (fire_rt.h `opEq`): `==` asked for records, words, chars and numbers before.
+5. *The memory kept for an OutOfMemoryException is touched once per page* (fire_rt.h `fire_reserveTake`) instead of filled: 1 of the 1.45 million instructions of an empty program.
+   The megabyte belongs to the program as before.
 
 **Instructions (callgrind, millions), Teil 6: before -> after.**
 
@@ -464,7 +466,20 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 | dic | 2 | | 1569.2 -> 1476.0 |
 | lamc | 1 + 3 | 27.4 -> **17.1** | 117.4 -> 95.2 |
 | str | 4 | 37.0 -> 32.7 | |
-<!-- teil6 -->
+| an empty program | 5 | 1.45 -> **0.41** | |
+| all of it: cls | | 16.6 -> **5.3** | 524.6 -> **393.3** |
+| all of it: itf | | 22.3 -> **12.9** | 550.9 -> **378.2** |
+| all of it: lamc | | 27.4 -> **16.1** | 117.4 -> **95.2** |
+| all of it: str | | 37.0 -> **31.6** | 709.6 -> **611.4** |
+| all of it: dic | | 151.5 -> 148.8 | 1569.2 -> 1476.9 |
+
+The text of the native programs shrinks with item 1: cls 73.1 -> 56.3 KB, itf 69.8 -> 52.6 KB.
+
+**Tried and left out.** `defined` fields in the enumerators of the prelude (`ListEnumerator`, `ListIter`, `DictionaryIter`, `HashSetIter`): native `darre` 20.6 -> 15.6, `ldef` 37.5 -> 36.6,
+but the VM checks each store into a `defined` field and gets 0.3 to 1.8 % slower. Typed specialisations of `Dictionary` for string keys: native -9 %, the VM +22 %. A constructor writes the
+default value of a field and then the parameter: two C stores, and the default must be there when the constructor throws before it assigns.
+
+**Not touched** by this: `foreach` over an array goes through an enumerator (about six times what an index loop costs), see DECISIONS "Nachtrag 25.12.2026 (3)".
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
