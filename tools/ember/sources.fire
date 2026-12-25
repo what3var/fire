@@ -131,19 +131,19 @@ class PackageIndex {
         try {
             root = JsonReader.Parse(json)
             if (root.Kind == JsonKind.Null) { return result }
-            if (root.Kind != JsonKind.Object) { throw Json2.Mismatch(root, "fire.Package.Manager.PackageIndex+IndexFile", "$") }
+            if (root.Kind != JsonKind.Object) { throw Json2.Mismatch(root, "an object with the list 'packages'", "$") }
             format = Json2.IntOf(root, "format", "$", 1, true)
         } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.Message) }
         if (format > PackageIndex.Format) { throw new PackageException("The index of '" + sourceName + "' has format " + format + "; this version of ember reads format " + PackageIndex.Format + " - a newer ember is needed.") }
         try {
             var packages = root.GetIgnoreCase("packages")
             if (packages == undefined || packages.Kind == JsonKind.Null) { return result }
-            if (packages.Kind != JsonKind.Array) { throw Json2.Mismatch(packages, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexPackage]", "$.packages") }
+            if (packages.Kind != JsonKind.Array) { throw Json2.Mismatch(packages, "a list of packages", "$.packages") }
             for (int i = 0; i < packages.Items.Count; i++) {
                 var p = packages.Items[i]
                 string path = "$.packages[" + i + "]"
                 if (p.Kind == JsonKind.Null) { continue }
-                if (p.Kind != JsonKind.Object) { throw Json2.Mismatch(p, "fire.Package.Manager.PackageIndex+IndexPackage", path) }
+                if (p.Kind != JsonKind.Object) { throw Json2.Mismatch(p, "an object that describes a package", path) }
                 string name = Json2.Str(p, "name", path, "", true)
                 if (Ci.IsBlank(name)) { continue }
                 var listing = new PackageListing(name)
@@ -154,12 +154,12 @@ class PackageIndex {
                 listing.Source = sourceName
                 var versions = p.GetIgnoreCase("versions")
                 if (versions != undefined && versions.Kind != JsonKind.Null) {
-                    if (versions.Kind != JsonKind.Array) { throw Json2.Mismatch(versions, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexVersion]", path + ".versions") }
+                    if (versions.Kind != JsonKind.Array) { throw Json2.Mismatch(versions, "a list of versions", path + ".versions") }
                     for (int k = 0; k < versions.Items.Count; k++) {
                         var v = versions.Items[k]
                         string vpath = path + ".versions[" + k + "]"
                         if (v.Kind == JsonKind.Null) { continue }
-                        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageIndex+IndexVersion", vpath) }
+                        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes a version", vpath) }
                         string url = Json2.Str(v, "url", vpath, "", true)
                         if (Ci.IsBlank(url)) { continue }
                         any yanked = Json2.BoolOf(v, "yanked", vpath, undefined, true)

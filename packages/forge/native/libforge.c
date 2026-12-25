@@ -1387,7 +1387,7 @@ static const FcCatalogSource fcCatalogSource[] = {
 #define FIRE_ERROR(code, area, text) { #code, FC_AREA_##area, text },
 /* ---- native/tables/errors.def ---- */
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */
+ * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")
@@ -1917,7 +1917,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TN05",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -5401,9 +5401,6 @@ static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, it
 /* ---- low-level token handling ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
-/* (typechecker_next.c, TYPING phase 0: where `!` is written with whitespace - a report only, FIRE_TYPES_NEXT) */
-static void TnParserBang(FcCtx* c, int source, const FcToken* before, const FcToken* bang, const FcToken* after);
-static void TnParserCopyBang(FcCtx* c, int source, const FcToken* copyTok, const FcToken* bang, const FcToken* after);
 static bool Check(FcParser* p, FcTokenType type) { return Peek(p)->type == type; }
 static FcToken* PeekAt(FcParser* p, int offset) {
     int idx = p->pos + offset;
@@ -7251,6 +7248,7 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
     FcList* args = L(p);
     bool lambda = streq(Previous(p)->lexeme, "lambda");   /* (`x!lambda<ref int>`: CastLambdaSignature) */
     Expect(p, TT_Lt, "Expected '<'");
+    if (lambda && Match(p, TT_Gt)) return args;   /* (`x is of lambda<>`) */
     do {
         FcTypeRef* arg;
         FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
@@ -7313,7 +7311,9 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_Gt:
-                if (expectName) return -1;
+                /* (`List<int lambda<>>`, `x is of lambda<>`: a lambda type without parameters) */
+                if (expectName && !(PeekAt(p, i - 1)->type == TT_Lt && PeekAt(p, i - 2)->type == TT_Identifier && streq(PeekAt(p, i - 2)->lexeme, "lambda"))) return -1;
+                expectName = false;
                 if (--depth == 0) return i + 1;
                 break;
             case TT_Comma:
@@ -10126,7 +10126,6 @@ static FcExpr* ParseUnary(FcParser* p) {
         FcToken* copyTok = Advance(p);
         FcUnaryOp copyOp = copyTok->type == TT_Flat ? UOP_FlatCopy : UOP_DeepCopy;
         FcExpr* copied;
-        if (Check(p, TT_Bang)) TnParserCopyBang(p->ctx, p->sourceIndex, copyTok, Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
         if ((Check(p, TT_Bang) || Check(p, TT_Dollar)) && !Peek(p)->newlineBefore) {
             /* the typed copy (docs/spec/TYPING.md 4.9): `copy!List<byte> x`, `copy! x` (the type from the target), `copy$byte[] x` (cutting); `copy !x` is the
              * copy of the negation, `copy ! x` an error - `!` and `$` are a prefix or a suffix, never alone */
@@ -10324,7 +10323,6 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int typeKw = -1;
             /* (`!` is a suffix - the cast `x!int`, `x!` - or a prefix `!x`, never alone: `x ! int`, `x !int`, `x! int` are errors; TYPING 4.2.1) */
             if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) && PeekAt(p, 1)->line == op->line ? S(p, "x!%s", PeekAt(p, 1)->lexeme) : "x!");
-            TnParserBang(p->ctx, p->sourceIndex, Previous(p), Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
             line = Advance(p)->line;
             if (LineContinues(p) && !Peek(p)->newlineBefore && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0)) AloneError(p, op, S(p, "x!%s", Peek(p)->lexeme));
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {
@@ -12456,6 +12454,7 @@ typedef struct FcResolveResult {
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* refArgTypes;           /* Expr* (a variable given to a call whose method may take it by `ref`) -> FcTypeRef*: its declared type (SPEC 5.4.3) */
+    FcDict* refUnknownCalls;       /* Expr* (a call with a variable that may go to a `ref` parameter, whose method the type checker does not know) */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */
@@ -16298,6 +16297,7 @@ struct FcST {
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
+    bool openUnit;   /* (a type argument the call inferred from a number whose unit is not known here: the run time gets `int : any` for it - fcPutMethodTypeArgs, CheckOpenUnit) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -16329,7 +16329,7 @@ static bool stIsValueKind(const FcST* t) { return t->kind == STK_Int || t->kind 
 static bool stIsNumber(const FcST* t) { return t->kind == STK_Int || t->kind == STK_Float; }
 static bool stIsDynamic(const FcST* t) { return t->kind == STK_Dynamic; }
 static const FcST* stWithNull(FcCtx* c, const FcST* t, FcNull n) { FcST* r; if (n == t->nul) return t; r = stCopy(c, t); r->nul = n; return r; }
-static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dimensionOnly) { FcST* r = stCopy(c, t); r->unit = unit; r->unitIsDimension = dimensionOnly; return r; }
+static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dimensionOnly) { FcST* r = stCopy(c, t); r->unit = unit; r->unitIsDimension = dimensionOnly; r->openUnit = false; return r; }
 static const FcST* stArrayOf(FcCtx* c, const FcST* element) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Array; r->element = element; return r; }
 /* The type of an array as a type of its own (a cast, a type argument, the parameter of a lambda type) says no more than its element type: it does not know the array is closed (closedArray) */
 static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
@@ -16560,6 +16560,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
 #define TC_RefToActorCode "TC061"         /* a variable given by `ref` to an actor without `await`: the message runs when the variable may be gone (SPEC 5.4.2) */
+#define TC_OpenUnitCode "TC063"           /* a type argument inferred from a number whose unit is not known (`int : any`) goes where `int` or `int:m` is declared */
 #define TC_RefAwayCode "TC062"            /* the same where it is likely, not certain: a `ref` parameter of an actor's method, a reference to it, ... */
 #define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
@@ -16754,7 +16755,6 @@ static bool Strict(FcTC* t) {
     int v = FC_VALI(fcDictGet(&t->strictBySource, fcFmt(TC_, "%d", t->source)));
     return v ? v == 1 : t->defaultStrict;
 }
-static const char* TnFileOf(FcCtx* c, int source);   /* (typechecker_next.c: with FIRE_TYPES_NEXT=all every report names its file - a measurement over packages) */
 static void Report(FcTC* t, const char* code, const char* message, int line) {
     bool warningAlways;
     FcDiagnostic* d;
@@ -16763,13 +16763,13 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
-    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode) || streq0(code, TC_OpenUnitCode);
+    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
-    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, TnFileOf(TC_, t->source), 0));
+    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
 /* ---- the link check: a member that a source of one module uses on a class of another module, which the class does not have ----
@@ -18004,7 +18004,6 @@ static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, in
         PinSite(t, value->element->pin, false, false, TC_DefinedCopyCode, TF(t, "'%s' is a defined array (its literal holds no undefined) and %s is a plain '%s': it is copied - give '%s' its type where it is declared ('%s %s[] = [...]') if one array is meant",
             value->element->pin->name, what, S_(t, target), value->element->pin->name, fcSKindLower[value->element->kind == STK_Class || value->element->kind == STK_Enum ? STK_Class : value->element->kind], value->element->pin->name), line);
 }
-static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
 }
@@ -18123,7 +18122,38 @@ static bool NumberForNumberParam(FcTC* t, const FcST* value, const FcST* target)
     }
     return true;
 }
+/* TC063: a class whose type argument was inferred from a number with an unknown unit (openUnit: a `List<int : any>` at run time) goes where the type
+ * argument is a number without a unit or with one. A warning in both modes: the checker does not know the unit, so it cannot say the two differ - the run
+ * time refuses the object. In the elements of an array literal and the result of a lambda too. Not where the target takes a number of any unit (`int : any`), is `any`, a type parameter, or says no type arguments. */
+static const FcST* OpenUnitArg(FcTC* t, const FcST* value, const FcST* target, const FcST** wanted, int depth) {
+    const FcST* view;
+    int i;
+    if (value == NULL || target == NULL || depth > 8) return NULL;
+    if (value->kind == STK_Array && target->kind == STK_Array) return OpenUnitArg(t, value->element, target->element, wanted, depth + 1);
+    if (value->kind == STK_Lambda && target->kind == STK_Lambda) return OpenUnitArg(t, value->ret, target->ret, wanted, depth + 1);
+    if (value->kind != STK_Class || target->kind != STK_Class || value->cls == NULL || target->cls == NULL || target->args == NULL) return NULL;
+    view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
+    if (view == NULL || view->args == NULL) return NULL;
+    for (i = 0; i < view->args->count && i < target->args->count; i++) {
+        const FcST* a = (const FcST*)view->args->items[i];
+        const FcST* b = (const FcST*)target->args->items[i];
+        const FcST* inner;
+        if (a->openUnit && a->unit == NULL && !a->anyUnit && a->kind == b->kind && stIsNumber(b) && !b->anyUnit && !b->openUnit) { *wanted = b; return a; }
+        if ((inner = OpenUnitArg(t, a, b, wanted, depth + 1)) != NULL) return inner;
+    }
+    return NULL;
+}
+static void CheckOpenUnit(FcTC* t, const FcST* value, const FcST* target, int line, const char* what) {
+    const FcST* wanted = NULL;
+    const FcST* open = OpenUnitArg(t, value, target, &wanted, 0);
+    const char* kind;
+    if (open == NULL) return;
+    kind = NumberText(t, open);
+    Report(t, TC_OpenUnitCode, TF(t, "The unit of the inferred type argument '%s' is not known here: it is '%s : any' at run time, but %s is of type '%s', which takes only '%s' there: where it is checked at run time it is refused - write the type argument in the call ('F<%s>(...)'), or declare '%s : any'",
+        kind, kind, what, S_(t, target), NumberText(t, wanted), NumberText(t, wanted), kind), line);
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
+    const FcST* given = value;
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
@@ -18193,6 +18223,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
+    CheckOpenUnit(t, given, target, line, what);
     if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     if (CheckNumberAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -18209,7 +18240,6 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         return;
     }
     if (value->kind == STK_Char && target->kind == STK_Int && valueExpr != NULL) fcDictPut(t->rr->widenChars, valueExpr, (void*)1);   /* (the code of the char: CompileExpr) */
-    TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
@@ -19973,8 +20003,9 @@ static bool IsActorClass(FcTC* t, const char* name) {
  * constructor: "#new") of that name has a `ref` parameter at all */
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
 static const FcLambdaParam* FirstRefParam(const FcList* params);
-static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
+static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* true: a variable of the call may go to a `ref` parameter */
     int i, k;
+    bool any = false;
     if (t->refNames == NULL) {
         t->refNames = fcDictNew(TC_, FC_KEY_STR);
         FC_DICT_EACH(t->classes, e) {
@@ -19986,17 +20017,20 @@ static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
             }
         }
     }
-    if (args == NULL || args->count == 0 || fcDictCount(t->refNames) == 0 || name == NULL || !fcDictHas(t->refNames, name)) return;
+    if (args == NULL || args->count == 0) return false;
+    if ((name == NULL || !fcDictHas(t->refNames, name)) && (args->count > 16 || TC_->lambdaRefs[args->count] == 0)) return false;   /* (a method, or a lambda in a variable of any name) */
     for (k = 0; k < args->count; k++) {
         FcExpr* a = (FcExpr*)args->items[k];
         const FcST* type;
         FcTypeRef* r;
         if (!IsRefVariable(a)) continue;
+        any = true;
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
         r = type->kind == STK_Object ? fcTcTypeRef(t, "class", FC_NULL_INT) : ContextParamType(t, type);
         if (r != NULL) fcDictPut(t->rr->refArgTypes, a, r); else fcDictRemove(t->rr->refArgTypes, a);
     }
+    return any;
 }
 static void ReportOnce(FcTC* t, const char* code, const char* message, int line, bool error) {
     int i;
@@ -20114,382 +20148,6 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
     return result;
 }
 
-/* ---- native/forge/typechecker_next.c ---- */
-/* native/forge/typechecker_next.c - the switch FIRE_TYPES_NEXT (docs/spec/TYPING.md section 8): a pure report of places that a planned rule of the type
- * checker would reject and today's checker accepts, as warnings TN01..TN07. It changes nothing that compiles or runs.
- *
- * Off by default. FIRE_TYPES_NEXT=1 reports the places in the sources the checker reports for (the program's own); FIRE_TYPES_NEXT=all also those of the
- * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md. Today every rule of the
- * table is an error or a warning of the checker itself (TC001-TC003, TC038; TypeFits and NumberWhy in typechecker1.c) or deliberate (a compound
- * assignment cuts), so TnReport drops all codes but TN05 - and those forms the parser refuses first (E3178). The walk stays for the next rule.
- *
- *   TN01  covariance of a type argument of a class or of an interface without declared variance (List<Dog> -> List<Animal>; TYPING 3.1)
- *   TN02  covariance of an array (Dog[] -> Animal[]; TYPING 3.4)
- *   TN03  a narrowing store of a single number without a cast: int -> byte/int[N] where the value is not proven to fit, a wider width into a narrower
- *         one, word <-> int, word -> byte/float (TYPING 4.2, 4.3, 4.5)
- *   TN04  a conversion inside a container: byte b[] = intArray, int[] -> IEnumerable<float>, an array into IEnumerable<string> (TYPING 4.1, 4.10)
- *   TN05  '!' written alone, with whitespace on both or on the wrong side: 'x ! int', 'x !int', 'x! int', 'copy ! x', and 'copy! x' (TYPING 4.2.1, 4.9)
- *   TN06  a lambda type whose parameter is narrower or whose result is wider than the target's (lambda<Dog> -> lambda<Animal>; TYPING 3.3)
- *   TN07  anything else the new relation rejects: a downcast inside IEnumerable<..>, 'class' into 'string' silently, 'any' into a byte buffer without a
- *         cast (TYPING 2) */
-
-static int tnModeValue = -1;
-/* 0 off, 1 the program's sources, 2 every source */
-static int TnMode(void) {
-    if (tnModeValue < 0) {
-        const char* v = getenv("FIRE_TYPES_NEXT");
-        tnModeValue = !v || !*v || strcmp(v, "0") == 0 ? 0 : strcmp(v, "all") == 0 ? 2 : 1;
-    }
-    return tnModeValue;
-}
-static bool TnOn(void) { return TnMode() != 0; }
-
-/* ---- what the parser notes (TN05): kept until the type checker of the same context reports it ---- */
-typedef struct TnNote { FcCtx* c; int source, line; const char* message; } TnNote;
-static TnNote* tnParserNotes;
-static int tnParserNoteCount, tnParserNoteCap;
-static void TnParserNote(FcCtx* c, int source, int line, const char* message) {
-    if (tnParserNoteCount == tnParserNoteCap) {
-        int cap = tnParserNoteCap ? tnParserNoteCap * 2 : 32;
-        TnNote* n = (TnNote*)realloc(tnParserNotes, sizeof(TnNote) * (size_t)cap);
-        if (!n) return;
-        tnParserNotes = n; tnParserNoteCap = cap;
-    }
-    tnParserNotes[tnParserNoteCount].c = c;
-    tnParserNotes[tnParserNoteCount].source = source;
-    tnParserNotes[tnParserNoteCount].line = line;
-    tnParserNotes[tnParserNoteCount].message = message;
-    tnParserNoteCount++;
-}
-/* The postfix '!' of a cast at `bang` (the operand ends with `before`, `after` follows it): the new rule wants it a suffix, without whitespace before it,
- * and the type right after it (TYPING 4.2.1). Called by the parser before it reads the cast. */
-static void TnParserBang(FcCtx* c, int source, const FcToken* before, const FcToken* bang, const FcToken* after) {
-    bool spaceBefore, spaceAfter, typeAfter;
-    if (!TnOn() || before == NULL || bang == NULL || after == NULL) return;
-    spaceBefore = before->line == bang->line && bang->column > before->column + before->length;
-    typeAfter = after->line == bang->line && !after->newlineBefore && (after->type == TT_Identifier || IsTypeKeyword(after->type));
-    spaceAfter = typeAfter && after->column > bang->column + bang->length;
-    if (!spaceBefore && !spaceAfter) return;
-    TnParserNote(c, source, bang->line, spaceBefore && spaceAfter ? "'!' stands alone between whitespace ('x ! T'): '!' must be a prefix or a suffix - write 'x!T' (TYPING 4.2.1)"
-        : spaceBefore ? (typeAfter ? "a cast written 'x !T': '!' with whitespace before it is read as a prefix - write 'x!T' (TYPING 4.2.1)"
-                                   : "a cast written 'x !' (the type from the target): '!' alone after whitespace - write 'x!' (TYPING 4.2.1)")
-        : "a cast written 'x! T': whitespace between '!' and its type - write 'x!T' (TYPING 4.2.1)");
-}
-/* `copy`/`flat` followed by '!': 'copy ! x' is an error under the new rule, 'copy! x' becomes the typed copy (today the copy of the negated x) */
-static void TnParserCopyBang(FcCtx* c, int source, const FcToken* copyTok, const FcToken* bang, const FcToken* after) {
-    bool spaceBefore, spaceAfter;
-    if (!TnOn() || bang == NULL || after == NULL || bang->line != copyTok->line) return;
-    spaceBefore = bang->column > copyTok->column + copyTok->length;
-    spaceAfter = after->line == bang->line && after->column > bang->column + bang->length;
-    if (spaceBefore && spaceAfter)
-        TnParserNote(c, source, bang->line, fcFmt(c, "'%s ! x': '!' stands alone - write '%s !x' for the copy of the negated value, '%s! x' for the typed copy (TYPING 4.9)", copyTok->lexeme, copyTok->lexeme, copyTok->lexeme));
-    else if (!spaceBefore && spaceAfter)
-        TnParserNote(c, source, bang->line, fcFmt(c, "'%s! x' is today the copy of the negated value; under the new rule it is the typed copy - write '%s !x' (TYPING 4.9)", copyTok->lexeme, copyTok->lexeme));
-}
-
-/* ---- reporting ---- */
-/* the file of a source, named only in the mode `all` (a measurement over the prelude and the packages: the place needs its file): "[module] name",
- * "[-] name" for a source of the program itself, "prelude.fire" for the prelude */
-static const char* TnFileOf(FcCtx* c, int source) {
-    if (TnMode() < 2) return NULL;
-    if (source == 0) return "prelude.fire";
-    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || !c->lineSources[source])
-        return source == 0 ? "prelude.fire" : fcFmt(c, "(source %d)", source);   /* (source 0: the prelude, which has no file of its own here) */
-    return fcFmt(c, "[%s] %s", c->lineSources[source]->module ? c->lineSources[source]->module : "-", c->lineSources[source]->name ? c->lineSources[source]->name : "?");
-}
-static FcTC* tnLastChecker;
-static int tnLastSource = -1, tnLastLine = -1;
-static const char* tnLastCode;
-static void TnReport(FcTC* t, const char* code, const char* message, int line) {
-    if (TnMode() < 2 && t->source < t->reportFrom) return;
-    /* (TN01, TN02, TN06, TN07: errors of the relation - TypeFits, CheckDynamicAssignable; TN03, TN04: of NumberWhy, of ValueFits inside a container - or
-     * deliberate: a compound assignment cuts) */
-    if (!streq0(code, "TN05")) return;
-    /* (one finding per place: a lambda literal is seen as the lambda and again as the value of its target) */
-    if (tnLastChecker == t && tnLastSource == t->source && tnLastLine == line && streq0(tnLastCode, code)) return;
-    tnLastChecker = t; tnLastSource = t->source; tnLastLine = line; tnLastCode = code;
-    fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0));
-}
-/* the notes of the parser for this context, once its program is checked */
-static void TnFlushParserNotes(FcTC* t) {
-    int i, k = 0;
-    if (!TnOn()) return;
-    for (i = 0; i < tnParserNoteCount; i++) {
-        TnNote* n = &tnParserNotes[i];
-        if (n->c != TC_) { tnParserNotes[k++] = *n; continue; }
-        if (TnMode() >= 2 || n->source >= t->reportFrom)
-            fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, n->source, n->line, n->message, FC_SEV_WARNING, "TN05", TnFileOf(TC_, n->source), 0));
-    }
-    tnParserNoteCount = k;
-}
-
-/* ---- the relation ---- */
-static bool TnOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
-static bool TnSameName(FcTC* t, const char* a, const char* b) { return streq0(a, b) || (a && b && streq0(PlainName(t, a), PlainName(t, b))); }
-static bool TnIsOutInterface(FcTC* t, const char* cls) {
-    const char* n = cls ? PlainName(t, cls) : NULL;
-    return streq0(n, "IEnumerable") || streq0(n, "IEnumerator") || streq0(n, "IReadOnlyList");
-}
-typedef struct TnFinding { const char* code; const char* why; } TnFinding;
-static TnFinding TnNone(void) { TnFinding f; f.code = NULL; f.why = NULL; return f; }
-static TnFinding TnFound(const char* code, const char* why) { TnFinding f; f.code = code; f.why = why; return f; }
-
-/* the range of int values a type holds: false when it is no integer */
-static bool TnIntRange(FcTC* t, const FcST* x, double* lo, double* hi) {
-    int bits;
-    if (x->kind == STK_Int) {
-        if (x->raw) { *lo = 0; *hi = 255; return true; }
-        bits = x->bits ? x->bits : x->wide ? x->wide : t->programIntWidth;
-        *lo = -ldexp(1.0, bits - 1); *hi = ldexp(1.0, bits - 1) - 1;
-        return true;
-    }
-    if (x->kind == STK_Word) { *lo = 0; *hi = ldexp(1.0, t->programWordWidth) - 1; return true; }
-    if (x->kind == STK_Char) { *lo = 0; *hi = 0x10FFFF; return true; }
-    return false;
-}
-/* the values an expression certainly has, where a literal (or a mask) says so */
-static bool TnConstRange(FcExpr* e, double* lo, double* hi) {
-    double a, b, c, d;
-    if (e == NULL) return false;
-    switch (e->kind) {
-        case EK_LiteralExpr: {
-            const FcValue* v = &((FcLiteralExpr*)e)->value;
-            if (v->kind == VK_Int || v->kind == VK_Char) { *lo = *hi = (double)v->i; return true; }
-            if (v->kind == VK_Float) { *lo = *hi = v->f; return true; }
-            return false;
-        }
-        case EK_UnaryExpr: {
-            FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Negate && TnConstRange(u->operand, &a, &b)) { *lo = -b; *hi = -a; return true; }
-            return false;
-        }
-        case EK_BinaryExpr: {
-            FcBinaryExpr* bx = (FcBinaryExpr*)e;
-            if (bx->op == BOP_BitAnd) {
-                if (TnConstRange(bx->right, &a, &b) && a == b && a >= 0) { *lo = 0; *hi = a; return true; }
-                if (TnConstRange(bx->left, &a, &b) && a == b && a >= 0) { *lo = 0; *hi = a; return true; }
-                return false;
-            }
-            if ((bx->op == BOP_BitOr || bx->op == BOP_BitXor) && TnConstRange(bx->left, &a, &b) && TnConstRange(bx->right, &c, &d) && a >= 0 && c >= 0 && !(a == b && c == d)) {
-                double m = b > d ? b : d, p = 1;
-                while (p <= m) p *= 2;
-                *lo = 0; *hi = p - 1;
-                return true;
-            }
-            if (bx->op == BOP_Mod && TnConstRange(bx->right, &a, &b) && a == b && a != 0) { *hi = fabs(a) - 1; *lo = -*hi; return true; }
-            if ((bx->op == BOP_Add || bx->op == BOP_Sub || bx->op == BOP_Mul || bx->op == BOP_BitOr) && TnConstRange(bx->left, &a, &b) && TnConstRange(bx->right, &c, &d) && a == b && c == d) {
-                *lo = *hi = bx->op == BOP_Add ? a + c : bx->op == BOP_Sub ? a - c : bx->op == BOP_Mul ? a * c : (double)((int64_t)a | (int64_t)c);
-                return true;
-            }
-            return false;
-        }
-        case EK_TypeCoerceExpr: {   /* (a cast to a width: 'x!byte', 'x!int[8]' - the value fits it) */
-            FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)e;
-            if (tc->targetTypeKeyword != TT_KwInt || tc->width <= 0 || tc->width > 64) return false;
-            if (tc->isUnsigned) { *lo = 0; *hi = ldexp(1.0, tc->width) - 1; }
-            else { *lo = -ldexp(1.0, tc->width - 1); *hi = ldexp(1.0, tc->width - 1) - 1; }
-            return true;
-        }
-        case EK_ConditionalExpr: {
-            FcConditionalExpr* ce = (FcConditionalExpr*)e;
-            if (TnConstRange(ce->then, &a, &b) && TnConstRange(ce->otherwise, &c, &d)) { *lo = a < c ? a : c; *hi = b > d ? b : d; return true; }
-            return false;
-        }
-        default: return false;
-    }
-}
-static const char* TnNumText(FcTC* t, const FcST* x) {
-    if (x->kind == STK_Int && x->raw) return "byte";
-    if ((x->kind == STK_Int || x->kind == STK_Float) && x->bits) return TF(t, "%s[%d]", x->kind == STK_Int ? "int" : "float", x->bits);
-    if (x->kind == STK_Int && x->wide) return TF(t, "int[%d]", x->wide);
-    return fcSKindLower[x->kind];
-}
-/* a single number into a number (TYPING 4.2, 4.3, 4.5): NULL when the new rule takes it implicitly */
-static const char* TnNarrowing(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
-    double vlo, vhi, wlo, whi, clo, chi;
-    bool known = TnConstRange(e, &clo, &chi);
-    if (w->kind == STK_Word && v->kind == STK_Int) {
-        if (known && clo >= 0 && TnIntRange(t, w, &wlo, &whi) && chi <= whi) return NULL;
-        return TF(t, "'%s' into 'word' without a cast: word <-> int only by '!' or '$'", TnNumText(t, v));
-    }
-    if (v->kind == STK_Word && w->kind == STK_Int) return TF(t, "'word' into '%s' without a cast", TnNumText(t, w));
-    if (v->kind == STK_Word && w->kind == STK_Float) return TF(t, "'word' into '%s' without a cast", TnNumText(t, w));
-    if (v->kind == STK_Int && w->kind == STK_Char) {
-        if (known && clo >= 0 && chi <= 0x10FFFF) return NULL;
-        return TF(t, "'%s' into 'char' without a cast", TnNumText(t, v));
-    }
-    if ((v->kind == STK_Int || v->kind == STK_Char) && w->kind == STK_Int) {
-        if (!TnIntRange(t, v, &vlo, &vhi) || !TnIntRange(t, w, &wlo, &whi)) return NULL;
-        if (vlo >= wlo && vhi <= whi) return NULL;
-        if (known && clo >= wlo && chi <= whi) return NULL;
-        return TF(t, "'%s' into '%s' without a cast, the value is not proven to fit ('x!%s' checks, 'x$%s' cuts)", TnNumText(t, v), TnNumText(t, w), TnNumText(t, w), TnNumText(t, w));
-    }
-    if (v->kind == STK_Float && w->kind == STK_Float && w->bits) {
-        int vb = v->bits ? v->bits : t->programFloatWidth;
-        if (vb <= w->bits || known) return NULL;
-        return TF(t, "'%s' into '%s' without a cast", TnNumText(t, v), TnNumText(t, w));
-    }
-    return NULL;
-}
-/* the same type for an invariant place (a type argument, an element of an array); code: what a class that derives is (TN01, TN02) */
-static TnFinding TnRelation(FcTC* t, const FcST* v, const FcST* w, bool inside, FcExpr* e);
-static TnFinding TnInvariant(FcTC* t, const FcST* a, const FcST* b, const char* code) {
-    int i;
-    if (TnOpen(a) || TnOpen(b)) return TnNone();
-    if (a->kind == STK_Class && b->kind == STK_Class) {
-        if (TnSameName(t, a->cls, b->cls)) {
-            if (a->args && b->args)
-                for (i = 0; i < a->args->count && i < b->args->count; i++) {
-                    TnFinding f = TnInvariant(t, (const FcST*)a->args->items[i], (const FcST*)b->args->items[i], "TN01");
-                    if (f.code) return f;
-                }
-            return TnNone();
-        }
-        if (IsProgramClassOrInterface(t, a->cls) && IsProgramClassOrInterface(t, b->cls) && DerivesFrom(t, a->cls, b->cls))
-            return TnFound(code, TF(t, "'%s' is no '%s' here - type arguments and arrays are invariant", S_(t, a), S_(t, b)));
-        return TnNone();
-    }
-    if (a->kind == STK_Array && b->kind == STK_Array) return TnInvariant(t, a->element, b->element, "TN02");
-    if (a->kind == STK_Lambda && b->kind == STK_Lambda) {
-        TnFinding f = TnRelation(t, a, b, true, NULL);
-        if (f.code) return f;
-        return TnNone();
-    }
-    if (stIsValueKind(a) || stIsValueKind(b) || a->kind == STK_String || b->kind == STK_String) {
-        if (a->kind != b->kind || a->raw != b->raw || (a->bits && b->bits && a->bits != b->bits))
-            return TnFound("TN04", TF(t, "'%s' is no '%s' inside a container - no conversion there", S_(t, a), S_(t, b)));
-    }
-    return TnNone();
-}
-/* the elements of two arrays */
-static TnFinding TnArrays(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
-    const FcST* ve = v->element;
-    const FcST* we = w->element;
-    if (TnOpen(ve) || TnOpen(we)) return TnNone();
-    if (e != NULL && e->kind == EK_ArrayLiteralExpr) return TnNone();   /* (a literal takes the type of its target) */
-    if (ve->kind == STK_Class && we->kind == STK_Class) return TnInvariant(t, ve, we, "TN02");
-    if (ve->kind == STK_Array && we->kind == STK_Array) return TnArrays(t, ve, we, NULL);
-    if (stIsValueKind(ve) || stIsValueKind(we) || ve->kind == STK_String || we->kind == STK_String) {
-        if (ve->kind != we->kind || ve->raw != we->raw)
-            return TnFound("TN04", TF(t, "an array of '%s' goes where an array of '%s' is declared: a conversion inside a container (write 'copy!%s')", S_(t, ve), S_(t, we), S_(t, w)));
-        if (v->closedArray && w->closedArray && v->elemBits != w->elemBits)
-            return TnFound("TN04", TF(t, "an array of '%s' goes where an array of another width is declared", S_(t, ve)));
-    }
-    if (ve->kind == STK_Lambda && we->kind == STK_Lambda) return TnRelation(t, ve, we, true, NULL);
-    return TnNone();
-}
-/* v <= w by TYPING section 2; inside: the place is inside a container or a lambda type (no conversion) */
-static TnFinding TnRelation(FcTC* t, const FcST* v, const FcST* w, bool inside, FcExpr* e) {
-    int i;
-    if (v == NULL || w == NULL) return TnNone();
-    if (w->kind == STK_String) {
-        if (v->kind == STK_Object && !inside) return TnFound("TN07", "a value of type 'class' goes into a 'string' silently (it is checked like 'any': a cast or a test)");
-        if (TnOpen(v) || v->kind == STK_String) return TnNone();
-        if (inside) return TnFound("TN04", TF(t, "'%s' is no 'string' inside a container or a lambda type - no conversion to text there", S_(t, v)));
-        return TnNone();
-    }
-    if (IsDynamicValue(v) && w->kind == STK_Array && w->element && w->element->kind == STK_Int && w->element->raw && !inside)
-        return TnFound("TN07", "a value whose type is not known ('any') goes into a byte buffer without a cast (write 'x!byte[]')");
-    if (TnOpen(v) || TnOpen(w)) return TnNone();
-    if (w->kind == STK_Object) {
-        if (v->kind == STK_String || v->kind == STK_Lambda) return TnFound("TN07", TF(t, "'%s' into 'class' - 'class' takes objects, arrays and buffers only", S_(t, v)));
-        return TnNone();
-    }
-    if (v->kind == STK_Array && w->kind == STK_Array) return TnArrays(t, v, w, e);
-    if (v->kind == STK_Array && w->kind == STK_Class && TnIsOutInterface(t, w->cls)) {
-        if (!w->args || w->args->count != 1) return TnNone();
-        if (e != NULL && e->kind == EK_ArrayLiteralExpr) return TnNone();
-        return TnRelation(t, v->element, (const FcST*)w->args->items[0], true, NULL);
-    }
-    if (v->kind == STK_Class && w->kind == STK_Class) {
-        const FcST* view;
-        bool out = TnIsOutInterface(t, w->cls);
-        if (!TnSameName(t, v->cls, w->cls)) {
-            if (!IsProgramClassOrInterface(t, v->cls) || !IsProgramClassOrInterface(t, w->cls)) return TnNone();
-            if (!DerivesFrom(t, v->cls, w->cls)) {
-                if (inside && DerivesFrom(t, w->cls, v->cls))
-                    return TnFound("TN07", TF(t, "'%s' is no '%s' - a downcast inside a container or a lambda type", S_(t, v), S_(t, w)));
-                return TnNone();
-            }
-        }
-        if (!w->args) return TnNone();
-        view = TnSameName(t, v->cls, w->cls) ? v : AsBase(t, v, w->cls);
-        if (view == NULL || view->args == NULL) return TnNone();
-        for (i = 0; i < view->args->count && i < w->args->count; i++) {
-            const FcST* a = (const FcST*)view->args->items[i];
-            const FcST* b = (const FcST*)w->args->items[i];
-            TnFinding f;
-            if (TnOpen(a) || TnOpen(b)) continue;
-            f = out ? TnRelation(t, a, b, true, NULL) : TnInvariant(t, a, b, "TN01");
-            if (f.code) {
-                if (streq0(f.code, "TN01") && !out)
-                    f.why = TF(t, "its type argument '%s' is no '%s' - the type arguments of '%s' are invariant (a reader takes an IEnumerable or IReadOnlyList)",
-                        S_(t, a), S_(t, b), PlainName(t, w->cls));
-                return f;
-            }
-        }
-        return TnNone();
-    }
-    if (v->kind == STK_Lambda && w->kind == STK_Lambda) {
-        if (v->params && w->params && v->params->count == w->params->count)
-            for (i = 0; i < v->params->count; i++) {
-                const FcST* vp = (const FcST*)v->params->items[i];
-                const FcST* wp = (const FcST*)w->params->items[i];
-                TnFinding f = i < 32 && ((v->refs >> i) & 1u) ? TnNone() : TnRelation(t, wp, vp, true, NULL);
-                if (f.code) return TnFound("TN06", TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with", i + 1, S_(t, vp), S_(t, wp)));
-            }
-        if (v->ret && w->ret && w->ret->kind != STK_Undefined) {
-            TnFinding f = TnRelation(t, v->ret, w->ret, true, NULL);
-            if (f.code) return TnFound("TN06", TF(t, "the lambda gives '%s', the target '%s' - a lambda gives at most what its target gives", S_(t, v->ret), S_(t, w->ret)));
-        }
-        return TnNone();
-    }
-    if (inside) {
-        if ((stIsValueKind(v) || stIsValueKind(w)) && (v->kind != w->kind || v->raw != w->raw || (v->bits && w->bits && v->bits != w->bits)))
-            return TnFound("TN04", TF(t, "'%s' is no '%s' inside a container or a lambda type - no conversion there", S_(t, v), S_(t, w)));
-        return TnNone();
-    }
-    if (stIsValueKind(v) && stIsValueKind(w)) {
-        const char* why = TnNarrowing(t, v, w, e);
-        if (why) return TnFound("TN03", why);
-    }
-    return TnNone();
-}
-
-/* the hook of CheckAssignableAt (and of the argument check of an extension method): a value the checker of today took */
-static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr) {
-    TnFinding f;
-    if (!TnOn()) return;
-    f = TnRelation(t, value, target, false, valueExpr);
-    if (f.code) TnReport(t, f.code, TF(t, "a value of type '%s' into %s of type '%s': %s", S_(t, value), what, S_(t, target), f.why), line);
-}
-/* a lambda literal with a declared parameter, called with the type of its context (the parameter type of the target) */
-static void TnLambdaParameter(FcTC* t, const FcST* context, const FcST* declared, const char* what, int line) {
-    TnFinding f;
-    if (!TnOn() || context == NULL || declared == NULL) return;
-    f = TnRelation(t, context, declared, true, NULL);
-    if (f.code) TnReport(t, "TN06", TF(t, "%s is '%s', but it is called with '%s' - a lambda (a method used as one) takes at least what it is called with", what, S_(t, declared), S_(t, context)), line);
-}
-/* the result of a method used as a value (a method reference) against the result of its lambda type */
-static void TnMethodRefResult(FcTC* t, const FcST* result, const FcST* expected, const char* text, int line) {
-    TnFinding f;
-    if (!TnOn() || result == NULL || expected == NULL || expected->kind == STK_Undefined) return;
-    f = TnRelation(t, result, expected, true, NULL);
-    if (f.code) TnReport(t, "TN06", TF(t, "'%s' gives '%s', its lambda type '%s' - a method used as a lambda gives at most what the lambda type gives", text, S_(t, result), S_(t, expected)), line);
-}
-/* an element of an array of a width (`int[8] a[]`, `float[32] f[]`): the element type alone does not carry the width */
-static void TnElementStore(FcTC* t, const FcST* array, const FcST* value, FcExpr* valueExpr, int line) {
-    const char* why;
-    FcST* w;
-    if (!TnOn() || array == NULL || array->kind != STK_Array || !array->closedArray || array->elemBits == 0 || array->element == NULL) return;
-    if (!(array->element->kind == STK_Int || array->element->kind == STK_Float) || array->element->bits) return;
-    if (TnOpen(value) || !stIsValueKind(value)) return;
-    w = stCopy(TC_, array->element);
-    w->bits = array->elemBits;
-    if ((why = TnNarrowing(t, value, w, valueExpr)) != NULL)
-        TnReport(t, "TN03", TF(t, "a value of type '%s' into an element of '%s[%d][]': %s", S_(t, value), w->kind == STK_Int ? "int" : "float", array->elemBits, why), line);
-}
-/* ---- (native/forge/typechecker_next.c ends: native/forge/typechecker1.c) ---- */
 /* ---- native/forge/typechecker2.c ---- */
 /* native/forge/typechecker2.c - second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
 
@@ -23289,7 +22947,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const char* parameter = NULL;   /* TC037: the value goes into a parameter (a property's setter, an indexer's) */
     const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
     const FcST* indexed = NULL;
-    const FcST* indexedArray = NULL;   /* (TYPING phase 0: an element of an array of a width) */
+    const FcST* indexedArray = NULL;   /* (the target is an element of this array: its width, CheckWidthElementStore) */
     const FcST* indexedTarget = NULL;   /* (the static type of `a` in `a[i] = x`) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
@@ -23792,12 +23450,10 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         FcLambdaParam* p = (FcLambdaParam*)best->method->params->items[k];
         const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, bestMap);
         const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
-        if (TnOn() && !p->byRef) TnLambdaParameter(t, want, have, TF(t, "parameter '%s' of '%s'", p->name, text), line);   /* (TYPING phase 0) */
         /* (the parameter of the reference is typed like the one of a lambda that goes to the target: its value is converted and checked as for `(int x)`) */
         if (p->byRef) { fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) ? NULL : ContextParamType(t, want)); continue; }
         fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) || stIsDynamic(have) ? NULL : ContextParamType(t, want));
     }
-    if (TnOn() && expected->ret) TnMethodRefResult(t, ResultOf(t, best->method, bestMap), expected->ret, text, line);   /* (TYPING phase 0) */
     if (best->method->typeParams && best->method->typeParams->count > 0) {
         ref->typeArgTexts = fcListNew(TC_);
         for (k = 0; k < best->method->typeParams->count; k++) {
@@ -24906,7 +24562,6 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
                     : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
-            else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
             FcTypeRef* contextType;
@@ -25226,7 +24881,9 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
-    NoteRefArgs(t, name, c->args);
+    if (NoteRefArgs(t, name, c->args)) {
+        if (fcDictHas(&t->notedCalls, c)) fcDictRemove(t->rr->refUnknownCalls, c); else fcSetAdd(t->rr->refUnknownCalls, c);
+    }
     if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
         FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
         if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {
@@ -25431,6 +25088,34 @@ static FcList* fcTakeParams(FcTC* t, FcList* params, int n) {
     return l;
 }
 
+/* a type argument whose text for the run time says `int : any` though no declaration says so: marked (openUnit), in the class `List<T>` too */
+static const FcST* fcMarkOpenUnit(FcTC* t, const FcST* s, int depth) {
+    FcST* r;
+    FcList* args = NULL;
+    int i;
+    if (s == NULL || depth > 8) return s;
+    if (s->kind == STK_Int || s->kind == STK_Float) {
+        if (s->raw || s->unit != NULL || s->anyUnit || s->openUnit) return s;
+        r = stCopy(TC_, s);
+        r->openUnit = true;
+        return r;
+    }
+    if (s->kind != STK_Class || s->args == NULL) return s;
+    for (i = 0; i < s->args->count; i++) {
+        const FcST* a = (const FcST*)s->args->items[i];
+        const FcST* m = fcMarkOpenUnit(t, a, depth + 1);
+        if (m != a && args == NULL) {
+            int k;
+            args = fcListNew(TC_);
+            for (k = 0; k < i; k++) fcListAdd(TC_, args, s->args->items[k]);
+        }
+        if (args != NULL) fcListAdd(TC_, args, (void*)m);
+    }
+    if (args == NULL) return s;
+    r = stCopy(TC_, s);
+    r->args = args;
+    return r;
+}
 /* _methodTypeArgs[c]: the type arguments found, as the run time takes them */
 static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* map) {
     FcList* texts = fcListNew(TC_);
@@ -25440,6 +25125,11 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
         fcListAdd(TC_, texts, (void*)(fcDictTry(map, ((FcTypeParam*)typeParams->items[i])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
     }
     fcDictPut(t->rr->methodTypeArgs, c, texts);
+    for (i = 0; i < typeParams->count; i++) {
+        const char* name = ((FcTypeParam*)typeParams->items[i])->name;
+        void* found;
+        if (fcDictTry(map, name, &found)) fcDictPut(map, name, (void*)fcMarkOpenUnit(t, (const FcST*)found, 0));
+    }
 }
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
@@ -25800,7 +25490,6 @@ static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, c
     if (declared == NULL || stIsDynamic(declared) || arg->kind == STK_Undefined) return;
     if (CheckClassAssignable(t, arg, declared, ae->line, what, TC_ArgumentCode, ae) || CheckArrayKeepsType(t, arg, declared, ae->line, what)) return;
     if (!TypeFits(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
-    TnAssign(t, arg, declared, ae->line, what, ae);
     CheckNumberAsText(t, arg, declared, what, ae->line);
 }
 /* An argument whose type is not known (`any`) for the single extension method: what every single method says of it - a warning in lax mode, an error in
@@ -28260,6 +27949,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->refUnknownCalls) resolved->refUnknownCalls = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->refArgTypes) resolved->refArgTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadExact) resolved->overloadExact = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->receiverTypeArgs) resolved->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
@@ -28302,7 +27992,6 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
-    TnFlushParserNotes(t);
     if (t->deriveDefined) Derive(t, resolved);
     return t->diagnostics;
 }
@@ -29382,7 +29071,7 @@ typedef enum FcOp {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -29629,7 +29318,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29672,7 +29361,7 @@ static const uint16_t fcOpLevel[OP__COUNT] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -29915,7 +29604,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30017,7 +29706,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30113,7 +29802,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30214,7 +29903,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30954,6 +30643,7 @@ typedef struct FcCompError { const char* message; int line; int source; } FcComp
 typedef struct FcRefParams {
     FcDict* methods;        /* "name\x01argc" -> bool* (FcBoolMask) */
     FcDict* constructors;   /* "class\x01argc" -> FcBoolMask* */
+    FcDict* namedRefs;      /* "m|c \x01 name \x01 argc \x01 parameter": some method (constructor) declares this parameter `ref` - named arguments */
     FcDict* methodNames;
     FcDict* lambdaFieldNames;
     FcDict* fieldWidths;    /* name -> int */
@@ -30963,7 +30653,7 @@ typedef struct FcRefParams {
     FcDict* enumNames;
     FcDict* classDecls;     /* name -> ClassDecl* */
 } FcRefParams;
-typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ } FcBoolMask;
+typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ bool unknown; /* the callee is not known when compiling: it compares the types itself (requireRefOf) */ } FcBoolMask;
 
 typedef struct FcCompShared {
     FcCtx* c;
@@ -31160,12 +30850,13 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
 
 /* ---- RefParamTable ---- */
 static const char* fcRpKey(FcCtx* c, const char* name, int argc) { return fcFmt(c, "%s\x01%d", name, argc); }
-static void fcRpRegister(FcCtx* c, FcDict* map, const char* key, FcList* parms) {
+static void fcRpRegister(FcCtx* c, FcDict* map, FcDict* named, const char* kind, const char* key, FcList* parms) {
     int required = 0, argc, i;
     while (required < parms->count && ((FcLambdaParam*)parms->items[required])->defaultValue == NULL) required++;
     for (argc = required; argc <= parms->count; argc++) {
         const char* k = fcRpKey(c, key, argc);
         FcBoolMask* existing = (FcBoolMask*)fcDictGet(map, k);
+        for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) fcSetAdd(named, fcFmt(c, "%s\x01%s\x01%s", kind, k, ((FcLambdaParam*)parms->items[i])->name));
         if (existing) { for (i = 0; i < argc; i++) existing->items[i] = existing->items[i] || ((FcLambdaParam*)parms->items[i])->byRef; }
         else {
             FcBoolMask* m = (FcBoolMask*)fcAlloc(c, sizeof *m);
@@ -31247,7 +30938,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
     t->methods = fcDictNew(c, FC_KEY_STR); t->constructors = fcDictNew(c, FC_KEY_STR); t->methodNames = fcDictNew(c, FC_KEY_STR);
     t->lambdaFieldNames = fcDictNew(c, FC_KEY_STR); t->fieldWidths = fcDictNew(c, FC_KEY_STR); t->fieldUnits = fcDictNew(c, FC_KEY_STR);
     t->typeParamNames = fcDictNew(c, FC_KEY_STR); t->interfaceNames = fcDictNew(c, FC_KEY_STR); t->enumNames = fcDictNew(c, FC_KEY_STR);
-    t->classDecls = fcDictNew(c, FC_KEY_STR);
+    t->classDecls = fcDictNew(c, FC_KEY_STR); t->namedRefs = fcDictNew(c, FC_KEY_STR);
     FC_DICT_EACH(classes, e) {
         FcClassDecl* cls = (FcClassDecl*)e->value;
         fcDictPut(t->classDecls, cls->name, cls);
@@ -31274,7 +30965,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             }
             if (member->kind == SK_MethodDecl) {
                 FcMethodDecl* md = (FcMethodDecl*)member;
-                fcRpRegister(c, t->methods, md->name, md->params);
+                fcRpRegister(c, t->methods, t->namedRefs, "m", md->name, md->params);
                 fcSetAdd(t->methodNames, md->name);
             } else if (member->kind == SK_FieldDecl) {
                 FcFieldDecl* fd = (FcFieldDecl*)member;
@@ -31284,7 +30975,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
                 FcPropertyDecl* pd = (FcPropertyDecl*)member;
                 if (pd->type == NULL || pd->type->lambdaSignature != NULL || streq0(pd->type->baseName, "lambda") || streq0(pd->type->baseName, "any"))
                     fcSetAdd(t->lambdaFieldNames, pd->name);
-            } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, cls->name, ((FcConstructorDecl*)member)->params);
+            } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, t->namedRefs, "c", cls->name, ((FcConstructorDecl*)member)->params);
         }
     }
     fcRpNoteOverloads(c, t, classes);
@@ -34640,6 +34331,7 @@ static void CompileStandaloneCoercion(FcComp* cm, FcExpr* expr);
 static void CompileIncDec(FcComp* cm, FcIncDecExpr* e);
 static void CompileCall(FcComp* cm, FcCallExpr* call);
 static void EmitArgNames(FcComp* cm, FcList* names);
+static FcBoolMask* fcRpNamed(FcComp* cm, FcBoolMask* m, const char* kind, const char* name, int argc, FcList* argNames);
 static bool fcProvenMember(FcComp* cm, FcExpr* e) { return cm->sh->rr->provenMembers && fcDictHas(cm->sh->rr->provenMembers, e); }
 
 static const char* fcExprKindName(FcExprKind k) {
@@ -34876,7 +34568,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         }
         case EK_NewExpr: {
             FcNewExpr* ne = (FcNewExpr*)expr;
-            uint64_t newCopyMask = CompileArgs(cm, ne->args, true, fcRpForConstructor(cm, ResolveNewClassName(cm, ne), ne->args->count));
+            uint64_t newCopyMask = CompileArgs(cm, ne->args, true, fcRpNamed(cm, fcRpForConstructor(cm, ResolveNewClassName(cm, ne), ne->args->count), "c", ResolveNewClassName(cm, ne), ne->args->count, ne->argNames));
             EmitTypeArgs(cm, ne);
             EmitCopyArgsPrefix(cm, newCopyMask);
             EmitArgNames(cm, ne->argNames);
@@ -35370,21 +35062,43 @@ static bool IsSetterClaim(FcComp* cm, void* node) { return cm->setterClaims && f
 /* Which arguments of a call of a lambda are passed by `ref`: those the lambda type says where it is known (rr->lambdaCallRefs), else - a lambda that is `any` -
  * those that some lambda or lambda type of the program with as many parameters declares `ref` (a lambda that does not gets the value), as a call of a method
  * asks the methods of its name (SPEC 5.4.2). `method`: `obj.name(x)`, a method of that name or a field that holds a lambda. */
-static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
-    int argc = call->args->count, i;
-    FcBoolMask* m = method ? fcRpForMethod(cm, method, argc) : NULL;
-    void* known;
-    unsigned refs = 0;
-    FcBoolMask* r;
-    if (argc == 0 || argc > 32) return m;
-    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) refs = (unsigned)(FC_VALI(known) - 1);
-    else if (argc <= 16 && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
-    if (refs == 0) return m;
-    r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+static FcBoolMask* fcRpCopy(FcComp* cm, const FcBoolMask* m, int argc) {
+    FcBoolMask* r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+    int i;
     r->overloaded = m != NULL && m->overloaded;
+    r->unknown = m != NULL && m->unknown;
     r->count = argc;
     r->items = (bool*)fcAlloc(CC_, sizeof(bool) * (size_t)(argc + 1));
-    for (i = 0; i < argc; i++) r->items[i] = ((refs >> i) & 1u) != 0 || (m != NULL && i < m->count && m->items[i]);
+    for (i = 0; i < argc; i++) r->items[i] = m != NULL && i < m->count && m->items[i];
+    return r;
+}
+/* named arguments: a parameter of this name is `ref`, not one of this place (kind: "m" a method, "c" a constructor) */
+static FcBoolMask* fcRpNamed(FcComp* cm, FcBoolMask* m, const char* kind, const char* name, int argc, FcList* argNames) {
+    FcBoolMask* r;
+    int i;
+    if (m == NULL || argNames == NULL) return m;
+    r = fcRpCopy(cm, m, argc);
+    for (i = 0; i < argc && i < argNames->count; i++)
+        if (argNames->items[i]) r->items[i] = fcDictHas(cm->sh->refParams->namedRefs, fcFmt(CC_, "%s\x01%s\x01%d\x01%s", kind, name, argc, (const char*)argNames->items[i]));
+    return r;
+}
+static FcBoolMask* fcRpForCall(FcComp* cm, const char* name, FcCallExpr* call) {
+    return fcRpNamed(cm, fcRpForMethod(cm, name, call->args->count), "m", name, call->args->count, call->argNames);
+}
+static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
+    int argc = call->args->count, i;
+    FcBoolMask* m = method ? fcRpForCall(cm, method, call) : NULL;
+    void* known;
+    unsigned refs = 0;
+    bool typed = false, unknown = cm->sh->rr->refUnknownCalls && fcDictHas(cm->sh->rr->refUnknownCalls, call);
+    FcBoolMask* r;
+    if (argc == 0 || argc > 32) return m;
+    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) { refs = (unsigned)(FC_VALI(known) - 1); typed = true; }
+    else if (argc <= 16 && call->argNames == NULL && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
+    if (refs == 0 && (m == NULL || !unknown)) return m;
+    r = fcRpCopy(cm, m, argc);
+    r->unknown = unknown && !typed;
+    for (i = 0; i < argc; i++) if (((refs >> i) & 1u) != 0) r->items[i] = true;
     return r;
 }
 /* An address for a call whose overloads differ in `ref` parameters: it carries the type its variable is declared with (OverloadHint "\x03<descriptor>"), the
@@ -35413,7 +35127,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
         if (refs && i < refs->count && refs->items[i] && IsAddressable(cm, arg)) {
             if (i >= 16) fcCompNotSupported(cm, "A 'ref' argument is only possible for the first 16 arguments of a call.");
             CompileRefArgument(cm, arg, i);
-            if (refs->overloaded) EmitRefType(cm, arg);
+            if (refs->overloaded || refs->unknown) EmitRefType(cm, arg);
             mask |= (uint64_t)3 << (4 * i);
         } else if (arg->kind == EK_UnaryExpr && ((FcUnaryExpr*)arg)->op == UOP_TryTake) {
             CompileExpr(cm, ((FcUnaryExpr*)arg)->operand);
@@ -35597,7 +35311,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 return;
             }
             if (resolved->kind == RR_StaticMember) {
-                uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, calleeId->name, call->args->count));
+                uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, calleeId->name, call));
                 EmitCallTypeArgs(cm, call);
                 EmitCopyArgsPrefix(cm, callCopyMask);
                 EmitArgNames(cm, call->argNames);
@@ -35654,7 +35368,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             return;
         }
         if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember) {
-            uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+            uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, me->name, call));
             EmitCallTypeArgs(cm, call);
             EmitCopyArgsPrefix(cm, memberCopyMask);
             EmitArgNames(cm, call->argNames);
@@ -35668,7 +35382,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             uint64_t staticCopyMask;
             if (cm->enclosingClass == NULL || cm->enclosingClass->base == NULL)
                 fcCompNotSupported(cm, "'base.Method(...)' outside of a class with a base class - the resolver should have caught this.");
-            staticCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+            staticCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, me->name, call));
             EmitCallTypeArgs(cm, call);
             EmitCopyArgsPrefix(cm, staticCopyMask);
             EmitArgNames(cm, call->argNames);
@@ -37406,7 +37120,7 @@ static void prDims(FcPfReader* r, FcUnit* u) {
         int e = (int)prInt(r);
         for (k = 0; k < u->dimCount && strcmp(u->dimSym[k], sym) != 0; k++) {}
         if (k == u->dimCount) {
-            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a unit with more than 16 dimensions");
+            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a unit with more than 16 dimensions");
             u->dimSym[u->dimCount++] = sym;
         }
         u->dimExp[k] = e;
@@ -37826,7 +37540,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->program = p;
     p->featureLevel = level;
     linked->mode = prU8(r);
-    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a program file of an unknown mode");
+    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);
@@ -38659,7 +38373,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -39679,8 +39393,6 @@ static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
 #define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
 #define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
 #define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
-/* what the generator cannot do: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
-#define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 
 #endif
 /* ---- (native/forge/gen/gen.h ends: native/forge/forge.c) ---- */
@@ -39822,7 +39534,7 @@ static const char* fgOperandSizes(int op) {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -40015,7 +39727,7 @@ static const char* fgOpName(int op) {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -41177,7 +40889,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
             if (!have) {
                 FgNamedText* t = (FgNamedText*)fcAlloc(c, sizeof *t);
                 const char* text = fgReadText(c, fgPkgFile(c, other->dir, (const char*)layer->items[k]));
-                if (!text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", name));
+                if (!text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the source %s cannot be read", name));
                 t->name = name; t->text = text;
                 fcListAdd(c, used, t);
             }
@@ -41188,7 +40900,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         FgNamedText* t = (FgNamedText*)fcAlloc(c, sizeof *t);
         t->name = (const char*)sources->items[i];
         t->text = fgReadText(c, fgPkgFile(c, imp->dir, t->name));
-        if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", t->name));
+        if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the source %s cannot be read", t->name));
         fcListAdd(c, texts, t);
     }
     /* pkCheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */
@@ -43898,7 +43610,6 @@ static bool AnyClassHasMethod(FgGen* g, const char* name, int argc) {
 }
 
 /* ---- the natives of the packages ---- */
-#define FG_UNPORTED(...) fcThrow(g->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(g->c, "unported: " __VA_ARGS__))
 typedef struct FgNativeThunk { int index, argc; bool needsList; } FgNativeThunk;
 /* The name of the C function that calls the C++ native `cppFunction`. */
 static const char* NativeThunk(FgGen* g, const char* cppFunction, int argc, bool needsList) {
@@ -44471,6 +44182,8 @@ static const char* ExactPrototypes(FgGen* g, const FgExactCall* x);
 static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix);
 static const char* InterfaceDispatcherSignature(FgGen* g, const char* iface, const char* name, int argc);
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
@@ -44488,7 +44201,7 @@ static const char* Nested(FgGen* g, const char* statement);
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text);
 static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const char* addrOfSlot, const char* obj);
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name);
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name);
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name, int** maps);
 static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
@@ -45738,7 +45451,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
             fcBufFmt(&sb, "        case %s: {\n", x->cpp);
             d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
             fcBufStr(&sb, "        }\n");
         }
         else fcBufFmt(&sb, "        case %s: %s\n", x->cpp, fgDispCallImpl(&d, ((FgFunc*)fcDictGet(g->funcByProto, x->proto))->name, x->proto, x->rc, true, NULL));
@@ -45781,7 +45494,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "                case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
                 fcBufStr(&sb, "                {\n");
                 d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name));
+                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name, NULL));
                 fcBufStr(&sb, "                }\n");
             }
             fcBufStr(&sb, "                default: break;\n");
@@ -49004,8 +48717,10 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
         }
     }
     if (!(testName = (const char*)fcDictGet(g->ovGenericTests, body))) {
+        fgPermIn(g);   /* (it lives for the whole generation: the selectors and the dispatchers of a build with modules are written between the chunks) */
         testName = fcFmt(g->c, "%sovg_%d", Px, fcDictCount(g->ovGenericTests));
-        fcDictPut(g->ovGenericTests, body, (void*)testName);
+        fcDictPut(g->ovGenericTests, fcStr(g->c, body), (void*)testName);
+        fgPermOut(g);
     }
     *usesOwnerOut = usesOwner;
     return testName;
@@ -49130,9 +48845,9 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
 
 /* The statements that pick a candidate by the scores of the arguments `a0` ... and run `call(index)` (a statement that returns). */
 static const char* fgArgA(void* ctx, int i) { return fcFmt((FcCtx*)ctx, "a%d", i); }
-static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i) {
-    return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, i), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, i)
-        && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, i));
+static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i, int j) {
+    return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, j), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, j)
+        && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, j));
 }
 /* the score of an argument for a `ref` parameter ("&k:int"): `a` as it was passed (its address carries the type of the variable), `v` what the variable holds */
 static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const FcProto* p, int i, const char* ownerObj) {
@@ -49140,41 +48855,49 @@ static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const 
     return fcFmt(g->c, "(isPtr(%s) ? ovRefScore(%s, %s, %s, %s) : %d)", a, a, CString(g, d), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))),
         OverloadScoreExpr(g, v, d, fcOverloadOpAt(p, i), ownerObj, p->typeParamCount > 0), FGOV_NoMatch);
 }
+/* maps: named arguments - per candidate the parameter of each argument, NULL: the names do not fit it; maps NULL: argument i goes to parameter i */
+#define OV_AT(c, i) (maps ? maps[c][i] : (i))
+#define OV_ARGS(c, i) (maps ? maps[c] != NULL && (i) < argc : (i) < argc && (i) < candidates[c]->paramCount)
 static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent,
-    const char* (*argValue)(void* ctx, int i), const char* name) {
+    const char* (*argValue)(void* ctx, int i), const char* name, int** maps) {
     FcBuf sb = {0};
-    int c, c2, i;
+    int c, c2, i, fallback = 0;
     bool typedArrays = false, lambdaPairs = false, refs = false;
     for (c = 0; c < count; c++) {
-        for (i = 0; i < argc && i < candidates[c]->paramCount; i++) {
-            if (fcOverloadOpAt(candidates[c], i)[0] == 'A') typedArrays = true;
-            if (fcOverloadTypeAt(candidates[c], i)[0] == '&') refs = true;
-            for (c2 = c + 1; c2 < count; c2++) if (i < candidates[c2]->paramCount && fgLambdaSigsDiffer(candidates[c], candidates[c2], i)) lambdaPairs = true;
+        for (i = 0; OV_ARGS(c, i); i++) {
+            if (fcOverloadOpAt(candidates[c], OV_AT(c, i))[0] == 'A') typedArrays = true;
+            if (fcOverloadTypeAt(candidates[c], OV_AT(c, i))[0] == '&') refs = true;
+            for (c2 = c + 1; c2 < count; c2++) if (OV_ARGS(c2, i) && fgLambdaSigsDiffer(candidates[c], candidates[c2], OV_AT(c, i), OV_AT(c2, i))) lambdaPairs = true;
         }
     }
     fcBufFmt(&sb, "%sint ovN = g_explicitTArgs; g_explicitTArgs = 0; (void)ovN;\n", indent);
     fcBufFmt(&sb, "%sint64_t ovBest = INT64_MIN; int ovWin = -1;%s%s\n", indent, typedArrays ? " int ovU = 0;" : "", lambdaPairs ? " int ovTie = -1;" : "");
     for (c = 0; c < count; c++) {
         FcProto* proto = candidates[c];
-        const char* typeCondition = proto->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "ovN == 0 || ovN == %d", proto->typeParamCount);
+        const char* typeCondition;
+        if (maps && !maps[c]) continue;
+        typeCondition = proto->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "ovN == 0 || ovN == %d", proto->typeParamCount);
         fcBufFmt(&sb, "%sdo { if (!(%s)) break; int64_t t = 0; int s; (void)s;", indent, typeCondition);
-        for (i = 0; i < argc && i < proto->paramCount; i++)
-            fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", fcOverloadTypeAt(proto, i)[0] == '&'
-                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, i, ownerObj)
-                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, i), fcOverloadOpAt(proto, i), ownerObj, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
+        for (i = 0; OV_ARGS(c, i); i++)
+            fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", fcOverloadTypeAt(proto, OV_AT(c, i))[0] == '&'
+                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, OV_AT(c, i), ownerObj)
+                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, OV_AT(c, i)), fcOverloadOpAt(proto, OV_AT(c, i)), ownerObj, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
         if (lambdaPairs) fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; ovTie = -1; } else if (t == ovBest) ovTie = %d; } while (0);\n", c, c);
         else fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; } } while (0);\n", c);
     }
     /* (no overload takes the call, and one refused an array without an element type: the exception asks for the cast - SPEC 5.4.3, like the VM) */
     if (typedArrays) fcBufFmt(&sb, "%sif (ovWin < 0 && ovU) { ovUntypedArrayError(%s); return Undef(); }\n", indent, CString(g, name));
-    if (refs) {   /* (no overload fits: the first whose `ref` parameters have the types of the variables says what does not - as vmSelect) */
+    if (refs) {
+        bool any = false;   /* (no overload fits: the first whose `ref` parameters have the types of the variables says what does not - as vmSelect) */
         fcBufFmt(&sb, "%sif (ovWin < 0) {\n", indent);
         for (c = 0; c < count; c++) {
-            fcBufFmt(&sb, "%s    %sif (%s", indent, c ? "else " : "", candidates[c]->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "(ovN == 0 || ovN == %d)", candidates[c]->typeParamCount));
-            for (i = 0; i < argc && i < candidates[c]->paramCount; i++)
-                if (fcOverloadTypeAt(candidates[c], i)[0] == '&')
-                    fcBufFmt(&sb, " && ovRefMay(a%d, %s, %s)", i, CString(g, fcOverloadTypeAt(candidates[c], i) + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(candidates[c], i))));
+            if (maps && !maps[c]) continue;
+            fcBufFmt(&sb, "%s    %sif (%s", indent, any ? "else " : "", candidates[c]->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "(ovN == 0 || ovN == %d)", candidates[c]->typeParamCount));
+            for (i = 0; OV_ARGS(c, i); i++)
+                if (fcOverloadTypeAt(candidates[c], OV_AT(c, i))[0] == '&')
+                    fcBufFmt(&sb, " && ovRefMay(a%d, %s, %s)", i, CString(g, fcOverloadTypeAt(candidates[c], OV_AT(c, i)) + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(candidates[c], OV_AT(c, i)))));
             fcBufFmt(&sb, ") ovWin = %d;\n", c);
+            any = true;
         }
         fcBufFmt(&sb, "%s    else { ovRefError(%s); return Undef(); }\n%s}\n", indent, CString(g, name), indent);
     }
@@ -49182,13 +48905,14 @@ static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int
     if (lambdaPairs)
         for (c = 0; c < count; c++)
             for (c2 = c + 1; c2 < count; c2++)
-                for (i = 0; i < argc && i < candidates[c]->paramCount && i < candidates[c2]->paramCount; i++)
-                    if (fgLambdaSigsDiffer(candidates[c], candidates[c2], i))
+                for (i = 0; OV_ARGS(c, i) && OV_ARGS(c2, i); i++)
+                    if (fgLambdaSigsDiffer(candidates[c], candidates[c2], OV_AT(c, i), OV_AT(c2, i)))
                         fcBufFmt(&sb, "%sif (ovWin == %d && ovTie == %d && %s.kind == K_Lambda) { ovLambdaTieError(%s); return Undef(); }\n", indent, c, c2,
                             argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), CString(g, name));
+    if (maps) for (c = count - 1; c >= 0; c--) if (maps[c]) fallback = c;   /* (nothing fits by its types: the first the names fit says what does not) */
     fcBufFmt(&sb, "%sswitch (ovWin) {\n", indent);
-    for (c = 1; c < count; c++) fcBufFmt(&sb, "%s    case %d: %s%s\n", indent, c, ClearCallTArgs(candidates[c]), call(ctx, c));
-    fcBufFmt(&sb, "%s    default: %s%s\n", indent, ClearCallTArgs(candidates[0]), call(ctx, 0));
+    for (c = 0; c < count; c++) if (c != fallback) fcBufFmt(&sb, "%s    case %d: %s%s\n", indent, c, ClearCallTArgs(candidates[c]), call(ctx, c));
+    fcBufFmt(&sb, "%s    default: %s%s\n", indent, ClearCallTArgs(candidates[fallback]), call(ctx, fallback));
     fcBufFmt(&sb, "%s}\n", indent);
     return fcBufDone(g->c, &sb);
 }
@@ -49374,12 +49098,22 @@ static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(vo
 struct FgSelector {
     const char* name; const FcRtClass* rc; FcProto** candidates; const FcRtClass** declaring; int count; int argc; FgFuncKind kind;
     const char** denied; uint32_t addresses; const char* method; FgHint* hint;
+    FcList* names;   /* (named arguments: of the last ones) */
 };
 typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, int access);
-static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint) {
+static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names);
+static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names);
+/* `Value dvN = ...;` of a parameter without an argument, in a selector */
+static void fgDefaultArg(FgGen* g, FcProto* proto, int p, FcBuf* pre, bool* calls) {
+    FcProto* defaultProto = (FcProto*)proto->paramDefaults->items[p];
+    const char* constant = ConstantDefault(g, defaultProto);
+    if (constant) fcBufFmt(pre, "Value dv%d = %s; ", p, constant);
+    else { fcBufFmt(pre, "Value dv%d = adoptV(%s(self), list); ", p, GetFunc(g, defaultProto, FK_Init, 0)->name); *calls = true; }
+}
+static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint, FcList* names) {
     FcProto** protos;
     const FcRtClass** declaring;
-    int n, i, hinted = -1;
+    int n, i, p, hinted = -1;
     const char** deniedMessages;
     FcBuf key = {0};
     FgSelector* selector;
@@ -49402,13 +49136,22 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
     for (i = 0; i < n; i++) { if (i) fcBufChar(&key, '|'); fcBufStr(&key, deniedMessages[i]); }
     fcBufChar(&key, '|');
     if (hint) fcBufFmt(&key, "%s@%d", fgJoin(g->c, hint->assumptions, ","), hinted);
+    if (names) fcBufFmt(&key, "|names %s", fgJoin(g->c, names, "|"));
     {
         const char* k = fcBufDone(g->c, &key);
         if ((selector = (FgSelector*)fcDictGet(g->overloadSelectors, k)) != NULL) return selector;
         for (i = 0; i < n; i++) {
             const char* args;
             if (kind == FK_Static && !protos[i]->isStatic) continue;
-            GetFunc(g, protos[i], kind, 0);
+            GetFunc(g, protos[i], kind == FK_Method && protos[i]->isStatic ? FK_Static : kind, 0);
+            if (names) {   /* (the default values of the parameters that have no argument) */
+                int* argOf = fgNameMap(g, protos[i], argc, names);
+                FcBuf unused = {0};
+                bool calls = false;
+                for (p = 0; argOf && p < protos[i]->paramCount; p++) if (argOf[p] < 0) fgDefaultArg(g, protos[i], p, &unused, &calls);
+                fcBufFree(&unused);
+                continue;
+            }
             DefaultArgsPre(g, protos[i], argc, "self", "list", &args);
         }
         fgPermIn(g);   /* (a selector lives for the whole generation: copies of what the call made) */
@@ -49422,6 +49165,8 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
         selector->addresses = addresses; selector->method = fcStr(g->c, name);
         if (hint) hint = fgHintKeep(g, hint);
         selector->hint = hint;
+        selector->names = NULL;
+        if (names) { selector->names = fcListNew(g->c); for (i = 0; i < names->count; i++) fcListAdd(g->c, selector->names, (void*)fcStr(g->c, (const char*)names->items[i])); }
         fcDictPut(g->overloadSelectors, k, selector);
         fgPermOut(g);
     }
@@ -49464,14 +49209,25 @@ static const char* fgSelCall(void* ctx, int c) {
     if (s->kind == FK_Static && !proto->isStatic)
         return fcFmt(g->c, "{ fatal(%s); return Undef(); }", CString(g, fcFmt(g->c, "'%s' on '%s' is not a static method - 'ClassName.%s(...)' can only be used to call 'static' methods.", s->method, s->rc->name, s->method)));
     if (*s->denied[c]) return fcFmt(g->c, "return accessDenied(%s);", CString(g, s->denied[c]));
-    pre = DefaultArgsPre(g, proto, s->argc, "self", "list", &defaults);
     fcBufStr(&args, "");
-    for (i = 0; i < s->argc; i++) fcBufFmt(&args, fgSelIsAddress(s, i) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", i);
+    if (s->names) {
+        int* argOf = fgNameMap(g, proto, s->argc, s->names);
+        FcBuf dv = {0};
+        bool calls = false;
+        if (!argOf) return fcFmt(g->c, "{ fireError(\"ArgumentException\", %s); return Undef(); }", CString(g, NamedMismatch(g, proto, s->argc, s->names)));
+        fcBufStr(&dv, "");
+        for (i = 0; i < proto->paramCount; i++) {
+            if (argOf[i] < 0) { fgDefaultArg(g, proto, i, &dv, &calls); fcBufFmt(&args, ", dv%d", i); }
+            else fcBufFmt(&args, fgSelIsAddress(s, argOf[i]) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", argOf[i]);
+        }
+        pre = KeepArgIn(g, fcBufDone(g->c, &dv), calls);
+    } else pre = DefaultArgsPre(g, proto, s->argc, "self", "list", &defaults);
+    for (i = 0; !s->names && i < s->argc; i++) fcBufFmt(&args, fgSelIsAddress(s, i) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", i);
     target = ((FgFunc*)fcDictGet(g->funcByProto, proto))->name;
     {
         const char* a = fcBufDone(g->c, &args);
         if (s->kind == FK_Ctor) return fcFmt(g->c, "{ %s%s(self%s%s); return Undef(); }", pre, target, a, defaults);
-        if (s->kind == FK_Static) { const char* all = fcFmt(g->c, "%s%s", a, defaults); while (*all == ',' || *all == ' ') all++; return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, target, all); }
+        if (s->kind == FK_Static || (s->kind == FK_Method && proto->isStatic)) { const char* all = fcFmt(g->c, "%s%s", a, defaults); while (*all == ',' || *all == ' ') all++; return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, target, all); }
         return fcFmt(g->c, "{ %sreturn %s(self%s%s); }", pre, target, a, defaults);
     }
 }
@@ -49482,6 +49238,7 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
     const char* ownerObj = selector->kind == FK_Static ? "NULL" : "(self.kind == K_Class ? objAt(self) : NULL)";
     FgSelCtx ctx;
     FcProto* hintedProto;
+    int** maps = NULL;
     int i;
     ctx.g = g; ctx.selector = selector;
     fcBufFmt(&sb, "%s\n{\n", SelectorSignature(g, selector));
@@ -49496,7 +49253,19 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
             fcBufFmt(&sb, "    if (%s) { g_explicitTArgs = 0; %s%s }\n", holds, clear, fgSelCall(&ctx, c));
         }
     }
-    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method));
+    if (selector->names) {
+        maps = (int**)fcAlloc(g->c, sizeof(int*) * (size_t)(selector->count + 1));
+        for (i = 0; i < selector->count; i++) {
+            const FcProto* proto = selector->candidates[i];
+            int* argOf = fgNameMap(g, proto, selector->argc, selector->names);
+            int p;
+            maps[i] = NULL;
+            if (!argOf) continue;
+            maps[i] = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(selector->argc + 1));
+            for (p = 0; p < proto->paramCount; p++) if (argOf[p] >= 0) maps[i][argOf[p]] = p;
+        }
+    }
+    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method, maps));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }
@@ -54972,23 +54741,30 @@ static const char* xArgs(FgSC* x, int first, int count) {
 }
 #define Args(first, count) xArgs(x, (first), (count))
 /* A call with named arguments of a callee that is known; false when the names do not fit the callee. */
-static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList* names, int64_t mask, const char* self, const char** preOut, const char** argsOut) {
+/* named arguments: per parameter the argument it gets, -1: its default value; NULL: the names do not fit (NamedMismatch says how) */
+static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names) {
     int positional = argc - names->count, i, k, p;
     int* argOf;
-    FcBuf pre = {0};
-    FcBuf args = {0};
-    bool namedCalls = false;
-    if (!proto->paramNames) return false;
-    if (positional > proto->paramCount) return false;
-    argOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(proto->paramCount + 1));
+    if (!proto->paramNames || positional > proto->paramCount) return NULL;
+    argOf = (int*)fcAlloc(gg->c, sizeof(int) * (size_t)(proto->paramCount + 1));
     for (p = 0; p < proto->paramCount; p++) argOf[p] = -1;
     for (i = 0; i < positional; i++) argOf[i] = i;
     for (k = 0; k < names->count; k++) {
         int at = -1;
         for (p = 0; p < proto->paramNames->count; p++) if (streq0((const char*)proto->paramNames->items[p], (const char*)names->items[k])) { at = p; break; }
-        if (at < 0 || argOf[at] >= 0) return false;
+        if (at < 0 || argOf[at] >= 0) return NULL;
         argOf[at] = positional + k;
     }
+    for (p = 0; p < proto->paramCount; p++) if (argOf[p] < 0 && (p >= proto->paramDefaults->count || !proto->paramDefaults->items[p])) return NULL;
+    return argOf;
+}
+static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList* names, int64_t mask, const char* self, const char** preOut, const char** argsOut) {
+    int p;
+    int* argOf = fgNameMap(g, proto, argc, names);
+    FcBuf pre = {0};
+    FcBuf args = {0};
+    bool namedCalls = false;
+    if (!argOf) return false;
     fcBufStr(&pre, ""); fcBufStr(&args, "");
     for (p = 0; p < proto->paramCount; p++) {
         int j = argOf[p];
@@ -57140,7 +56916,7 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
     const char* args;
     for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((argMask >> (4 * i)) & 15) == 3) addressBits |= 1u << i;
     dc.x = x; dc.rc = rc; dc.method = method; dc.kind = kind; dc.what = what;
-    selector = OverloadSelectorFor(g, rc, method, argc, kind, fgDenied, &dc, addressBits, HintBefore(g, f, ins));
+    selector = OverloadSelectorFor(g, rc, method, argc, kind, fgDenied, &dc, addressBits, HintBefore(g, f, ins), xNamesBefore(x));
     mask = ArgMask();
     first = d - argc;
     ArgsBefore(first, argc, mask);
@@ -57283,8 +57059,7 @@ static FgStep xCallStaticMethod(FgSC* x) {
     helper = fcIsReflectionHelper(cls);
     if (helper) NoteReflectionLiterals(g, f);
     staticNames = xNamesBefore(x);
-    if (FG_OVERLOADED(rc, method, argc)) {
-        if (staticNames) FG_NOTSUP("named arguments for %s.%s, which is overloaded by type", cls, method);
+    if (FG_OVERLOADED(rc, method, argc) || (staticNames && fgCandidates(g->c, g->rtCands, rc, method, argc)->count > 1)) {   /* (names choose between methods of any number of parameters) */
         if (helper) ES(ReflectionCallerAssign(g, f));
         return xOverloadedCall(x, rc, method, argc, FK_Static, d - argc, "Undef()", "Static method", false, NULL);
     }
@@ -57572,8 +57347,7 @@ static FgStep xNewObject(FgSC* x) {
     cls = RegisterClass(g, Str(ins->a[0]));
     if (fgTreeNodeClass(cls->rc->name) && !fgTreeNodeClass(f->chunk->ownerClass ? f->chunk->ownerClass->name : "")) NoteReflectionLiterals(g, f);
     newNames = xNamesBefore(x);
-    if (newNames && fgIsConstructorTypeOverloaded(g->c, cls->rc, argc)) FG_NOTSUP("named arguments for the constructors of %s, which are overloaded by type", cls->rc->name);
-    if (fgIsConstructorTypeOverloaded(g->c, cls->rc, argc)) return xOverloadedCall(x, cls->rc, "new", argc, FK_Ctor, d - argc - (owned ? 1 : 0), "", "", owned, cls);
+    if (fgIsConstructorTypeOverloaded(g->c, cls->rc, argc) || (newNames && fgConstructorCandidates(g->c, cls->rc, argc)->count > 1)) return xOverloadedCall(x, cls->rc, "new", argc, FK_Ctor, d - argc - (owned ? 1 : 0), "", "", owned, cls);
     ctor = fgFindConstructor(cls->rc, argc);
     if (!ctor) {
         int errorSlot = d - argc - (owned ? 1 : 0);
@@ -57639,6 +57413,51 @@ static FgStep xConstructBase(FgSC* x) {
     d = d - argc + 1; return Next();
 }
 
+/* the call of the selector that chooses among several methods of `rc` for a call with named arguments */
+static const char* xNamedChoice(FgSC* x, const FcRtClass* rc, const char* method, int argc, int slot, int64_t mask, FcList* names) {
+    uint32_t addresses = 0;
+    FgDenyCtx dc;
+    int i;
+    for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((mask >> (4 * i)) & 15) == 3) addresses |= 1u << i;
+    dc.x = x; dc.rc = rc; dc.method = method; dc.kind = FK_Method; dc.what = "Method";
+    return fcFmt(g->c, "%s(%s%s, &%s)", OverloadSelectorFor(g, rc, method, argc, FK_Method, fgDenied, &dc, addresses, NULL, names)->name, S(slot), Args(d - argc, argc), OwnerList());
+}
+/* with modules: an object of a class this module has no number for (another module derived it, or made the object) - it goes to the dispatcher with the arguments in
+ * the order of the parameters, where the methods of a class it is of all have the same places for these names */
+static const char* xNamedElsewhere(FgSC* x, const char* method, int argc, int slot, FcList* names) {
+    FcList* classes = fgClassesByName(g);
+    FcBuf b = {0};
+    int i, k, p;
+    fcBufStr(&b, "");
+    for (i = 0; i < classes->count; i++) {
+        const FcRtClass* rc = (const FcRtClass*)classes->items[i];
+        FgCands* set = fgCandidates(g->c, g->rtCands, rc, method, argc);
+        int* first = NULL;
+        int n = 0;
+        bool same = true;
+        FcBuf args = {0};
+        for (k = 0; k < set->count && same; k++) {
+            int* at = fgNameMap(g, set->protos[k], argc, names);
+            int count = 0;
+            if (!at) continue;
+            if (set->protos[k]->isStatic) same = false;
+            for (p = 0; p < set->protos[k]->paramCount; p++) if (at[p] >= 0) { if (p != count) same = false; count++; }   /* (a default value in the middle: only the method knows it) */
+            for (p = 0; same && first && p < argc; p++) if (at[p] != first[p]) same = false;
+            if (!first) first = at;
+            n = count;
+        }
+        if (!first || !same || n != argc) continue;
+        fcBufStr(&args, "");
+        for (p = 0; p < argc; p++) fcBufFmt(&args, ", %s", S(d - argc + first[p]));
+        xAddDispatcher(x, method, argc);
+        for (p = 0; p < argc && p < 16; p++) if (((ArgMask() >> (4 * p)) & 15) == 3) { fgAddNameArgc(g, g->refCallSites, method, argc); break; }
+        fcBufFmt(&b, "if (fireIsOf(objAt(%s)->cls, %s)) { %s = %s(%s%s%s); break; } ", S(slot), CString(g, rc->name), S(slot), CallFn(g, method, argc, "call_"), S(slot), fcBufDone(g->c, &args),
+            DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f)));
+    }
+    fcBufFmt(&b, "if (!(%s)) { %s = fireError(\"ArgumentException\", %s); break; } ", OwnRangeTest(g, OwnLocal(g, fcFmt(g->c, "objAt(%s)->cls", S(slot)))), S(slot),
+        CString(g, fcFmt(g->c, "Named arguments are not possible for '%s' here: the code that calls it is of a module that does not know the class of the object. Pass the arguments by position.", method)));
+    return fcBufDone(g->c, &b);
+}
 /* CallMethod with named arguments: per class of the receiver its method with the arguments in the order of its parameters */
 static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, FcList* methodNames) {
     FcList* classes = ObjSlot(slot) ? InstancesOf(g, ObjClass(g, Ty(slot))) : g->classList;
@@ -57652,20 +57471,23 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
     int i;
     ArgsBefore(d - argc, argc, nmask);
     s = S(slot);
-    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s)) { switch (objAt(%s)->cls) { ", s, s, s);
+    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s)) { switch (%s) { ", s, s, OwnLocal(g, fcFmt(g->c, "objAt(%s)->cls", s)));
     for (i = 0; i < classes->count; i++) {
         FgClassInfo* c = (FgClassInfo*)classes->items[i];
         FgFound namedFound;
         const char* npre;
         const char* nargs;
-        if (FG_OVERLOADED(c->rc, method, argc)) continue;
+        if (fgCandidates(g->c, g->rtCands, c->rc, method, argc)->count > 1) { fcBufFmt(&line, "case %d: %s = %s; break; ", c->id, S(slot), xNamedChoice(x, c->rc, method, argc, slot, nmask, methodNames)); continue; }
         namedFound = FG_FIND(c->rc, method, argc);
         if (!namedFound.proto) continue;
         if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
             fcBufFmt(&line, "case %d: %s = accessDenied(%s); break; ", c->id, S(slot), CString(g, fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", method, namedFound.declaring->name, DescribeAccess(namedFound.access))));
             continue;
         }
-        if (!xNamedCallArgs(x, namedFound.proto, d - argc, argc, methodNames, nmask, S(slot), &npre, &nargs)) continue;
+        if (!xNamedCallArgs(x, namedFound.proto, d - argc, argc, methodNames, nmask, S(slot), &npre, &nargs)) {
+            fcBufFmt(&line, "case %d: %s = fireError(\"ArgumentException\", %s); break; ", c->id, S(slot), CString(g, NamedMismatch(g, namedFound.proto, argc, methodNames)));
+            continue;
+        }
         {
             const char* clear = ClearCallTArgs(namedFound.proto);
             const char* name = GetFunc(g, namedFound.proto, namedFound.proto->isStatic ? FK_Static : FK_Method, 0)->name;
@@ -57679,14 +57501,14 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
     }
     noFit = CString(g, anyProto ? NamedMismatch(g, anyProto, argc, methodNames) : fcFmt(g->c, "Named arguments do not fit '%s'.", method));
     notObject = CString(g, fcFmt(g->c, "Named arguments are not possible for the built-in method '%s'.", method));
-    fcBufFmt(&line, "default: %s = fireError(\"ArgumentException\", %s); break; } } else if (%s.kind == K_Class) %s = destroyedError(%s); else ", s, noFit, s, s, s);
+    fcBufFmt(&line, "default: %s%s = fireError(\"ArgumentException\", %s); break; } } else if (%s.kind == K_Class) %s = destroyedError(%s); else ", Modular ? xNamedElsewhere(x, method, argc, slot, methodNames) : "", s, noFit, s, s, s);
     exts = ExtensionMethods(g, method, argc);
     for (i = 0; i < exts->count; i++) {
         FgExtension* ext = (FgExtension*)exts->items[i];
         const char* epre;
         const char* eargs;
         const char* fits;
-        if (FG_OVERLOADED(ext->rc, method, argc)) continue;
+        if (fgCandidates(g->c, g->rtCands, ext->rc, method, argc)->count > 1) { fcBufFmt(&line, "if (%s.kind == %s) %s = %s; else ", S(slot), ext->cpp, S(slot), xNamedChoice(x, ext->rc, method, argc, slot, nmask, methodNames)); continue; }
         if (xNamedCallArgs(x, ext->proto, d - argc, argc, methodNames, nmask, S(slot), &epre, &eargs)) {
             const char* name = GetFunc(g, ext->proto, FK_Method, 0)->name;
             fits = fcFmt(g->c, "{ %s%s = %s(%s%s); }", epre, S(slot), name, S(slot), eargs);
@@ -58156,8 +57978,7 @@ static FgStep xCallBaseMethod(FgSC* x) {
     rc = FindClass(g, Str(ins->a[0]));
     method = Str(ins->a[1]);
     baseNames = xNamesBefore(x);
-    if (baseNames && FG_OVERLOADED(rc, method, argc)) FG_NOTSUP("named arguments for base.%s, which is overloaded by type", method);
-    if (FG_OVERLOADED(rc, method, argc)) return xOverloadedCall(x, rc, method, argc, FK_Method, d - argc, "self", "Method", false, NULL);
+    if (FG_OVERLOADED(rc, method, argc) || (baseNames && fgCandidates(g->c, g->rtCands, rc, method, argc)->count > 1)) return xOverloadedCall(x, rc, method, argc, FK_Method, d - argc, "self", "Method", false, NULL);
     proto = FG_FIND(rc, method, argc).proto;
     if (!proto) FG_NOTSUP("%s.%s with %d argument(s) not found", rc->name, method, argc);
     baseFound = FG_FIND(rc, method, argc);
@@ -59696,7 +59517,11 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_RequireRefParam: {
             const char* v = Var(g, st, 0, ins->a[0], locals);
-            E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
+            const char* rd = f->proto ? fcOverloadTypeAt(f->proto, ins->a[0]) : "";
+            const char* ta = rd[0] == '&' && rd[1] == 'g' && rd[2] == ':' && rd[3] ? TypeArgOfSpec(g, FG_SPEC(rd + 3), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL) : NULL;
+            if (ta) E("requireRefTArg(%s, %s, %s.wide && %s != NULL ? (%s)->display : NULL);", v, CString(g, fgConstStr(x->chunk, ins->a[1])), v, ta, ta);
+            else if (rd[0] == '&') E("requireRefOf(%s, %s, %s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])), CString(g, rd + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(f->proto, ins->a[0]))));
+            else E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
             Check();
             return Next();
         }
@@ -61241,7 +61066,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
         for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "        case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
         fcBufStr(&sb, "        {\n");
         d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-        fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+        fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
         fcBufStr(&sb, "        }\n");
     }
     /* a class that has the method with other numbers of arguments: an ArgumentException (like the VM) */
@@ -61269,7 +61094,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
                 FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
                 fcBufFmt(&sb, "        case %s: {\n", x->cpp);
                 d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-                fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+                fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
                 fcBufStr(&sb, "        }\n");
             }
             else if (ForeignPrivate(g, x->proto)) fcBufFmt(&sb, "        case %s: %s\n", x->cpp, ModForeignPrivateCall(&d, x->proto, x->rc, true, NULL));
@@ -64089,7 +63914,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -69495,7 +69320,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         engine = pjChooseEngine(c, args.engine, config->engine, args.targetName, config, &err);
         if (!engine) result = 2;
         else if (streq0(engine, "vm")) {
-            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: -f with the engine vm");
+            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: -f is not supported with the engine vm");
             c->collecting = true;
             result = nvBuildFile(c, args.file, args.output, prelude, storeRoot, args.strict, args.mode, &out, &err);
             c->collecting = false;
@@ -69524,7 +69349,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]);
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "error E7003: %s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         /* (the engine vm: a library of a package that cannot be built - PackageException -, a VM that cannot be had) */
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }
@@ -88302,7 +88127,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -90659,8 +90484,8 @@ static int pjBuildAll(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjWorkspace* w,
                 }
             } FC_CATCH(c) {
                 if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) failure = c->err.message + 15;
-                /* (a part forge-c does not port yet: that project fails and says so, the others go on) */
-                else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) failure = fcFmt(c, "forge-c: %s", c->err.message);
+                /* (a file that cannot be read or written: that project fails and says so, the others go on) */
+                else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) failure = fcFmt(c, "forge-c: %s", c->err.message + 8);
                 else if (c->err.kind == FC_ERR_PACKAGE || c->err.kind == FC_ERR_PROJECT) failure = c->err.message;
                 else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) failure = c->err.message + 4;
                 else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE) {
@@ -90764,7 +90589,7 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
             } FC_END_TRY;
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         else { fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?"); result = 2; }
     } FC_END_TRY;
     pjMonitorOut = NULL;
@@ -91781,7 +91606,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
             result = ok ? 0 : 1;
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8);
         else fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -93159,7 +92984,7 @@ static int niInstallMain(int argc, char** argv, const char* prelude, const char*
             }
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8);
         else fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -94230,7 +94055,7 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
  * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides.
  *
  * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`): a process of its own.
- * What cannot be done says `unported: ...`. */
+ * A file that cannot be read or written is an error `failed: ...` (FC_ERR_INTERNAL): said without `internal:`, exit code 2. */
 
 /* ---- native/forge/tools/dump.c ---- */
 /* native/forge/tools/dump.c - `forge-c dump`: a linked program as text, everything a program
@@ -94394,7 +94219,7 @@ static const char* const tdOpNames[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -94584,7 +94409,7 @@ static const char* const tdOpSizes[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -95323,7 +95148,7 @@ static const char* tcTextOf(FcCtx* c, const TcOptions* o, const char* path) {
         if (streq0((const char*)o->overlays->items[i], full)) {
             FcU16 t = {0};
             const char* text;
-            if (!fcReadText((const char*)o->overlays->items[i + 1], &t)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: an overlay that cannot be read ('%s')", (const char*)o->overlays->items[i + 1]));
+            if (!fcReadText((const char*)o->overlays->items[i + 1], &t)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the overlay cannot be read ('%s')", (const char*)o->overlays->items[i + 1]));
             text = fc8FromU16(c, t.p, t.len);
             fcU16Free(&t);
             return text;
@@ -95347,7 +95172,7 @@ static void tcApplyOverlays(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     for (i = 0; i < plan->sources->count; i++) {
         PjSource* s = (PjSource*)plan->sources->items[i];
         const char* text = tcTextOf(c, o, s->path);
-        if (text && pjIsMarkupFile(s->path)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: an overlay of a markup file");
+        if (text && pjIsMarkupFile(s->path)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: %s is markup - an overlay replaces the text of a .fire file only", s->path));
         if (text) s->text = text;
     }
     for (k = 0; k < plan->libraries->count; k++) {
@@ -95601,7 +95426,7 @@ static int tcCompileFailed(FcCtx* step) {
     FcBuf b = {0};
     fcBufStr(&b, "");
     tcWarnings(step);
-    if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "unported: ")) { fprintf(stderr, "forge-c: %s\n", step->err.message); return 2; }
+    if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "failed: ")) { fprintf(stderr, "forge-c: %s\n", step->err.message + 8); return 2; }
     if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "vm: ")) { fprintf(stderr, "%s\n", step->err.message + 4); return 1; }
     if (step->err.kind == FC_ERR_PACKAGE) { fprintf(stderr, "%s\n", step->err.message); return 1; }
     if (!pjIsCompileErrorKind(step->err.kind) && step->err.kind != FC_ERR_PROJECT) { fprintf(stderr, "forge-c: internal: %s\n", step->err.message ? step->err.message : "?"); return 2; }
@@ -95699,7 +95524,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 fcOut8(&utf8, text.p);
                 fcBufFree(&text);
                 if (o->output) {
-                    if (!nbWriteBytes(&step, o->outputFile, utf8.p, utf8.len)) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the file cannot be written ('%s')", o->outputFile));
+                    if (!nbWriteBytes(&step, o->outputFile, utf8.p, utf8.len)) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 } else fwrite(utf8.p, 1, utf8.len, stdout);
                 fcBufFree(&utf8);
             } FC_CATCH(&step) {
@@ -95741,14 +95566,14 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             fcBufFree(&text);
             if (o->output) {
                 f = fopen(o->outputFile, "wb");
-                if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the file cannot be written ('%s')", o->outputFile));
+                if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 fwrite(bytes.p, 1, bytes.len, f);
                 fclose(f);
             } else fwrite(bytes.p, 1, bytes.len, stdout);
         } else {
             fcProgramFileWrite(&step, linked, true, &bytes);
             f = fopen(o->outputFile, "wb");
-            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the program file cannot be written ('%s')", o->outputFile));
+            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the program file cannot be written ('%s')", o->outputFile));
             fwrite(bytes.p, 1, bytes.len, f);
             fclose(f);
             printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), bytes.len);
@@ -95863,7 +95688,7 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
         if (c->collecting) { c->collecting = false; for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]); }
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "%s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }
         else if (pjIsCompileErrorKind(c->err.kind)) { pjDescribeErrors(c, &err); result = 1; }
@@ -96179,7 +96004,7 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
     }
     if (output && (streq0(command, "diff") || streq0(command, "import"))) {
         FILE* f = fopen(output, "wb");
-        if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the file cannot be written ('%s')", output));
+        if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the file cannot be written ('%s')", output));
         fputs(printed, f);
         fclose(f);
         printf("written: %s\n", output);
@@ -96195,7 +96020,7 @@ static int tcUnknownCommand(int argc, char** argv) {
     fcCtxInit(&ctx);
     o = tcParse(&ctx, argc, argv);
     r = o->error ? tcUsageError(o) : 2;
-    if (!o->error) fprintf(stderr, "forge-c: unported: %s\n", argv[1]);
+    if (!o->error) fprintf(stderr, "forge-c: '%s' did not run\n", argv[1]);
     fcCtxFree(&ctx);
     return r;
 }
@@ -96442,7 +96267,7 @@ static const TcErrorRow tcErrorRows[] = {
 #define FIRE_ERROR(code, area, text) { #code, #area, text },
 /* ---- native/tables/errors.def ---- */
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */
+ * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")
@@ -96809,7 +96634,7 @@ static const TcNativeRow tcNativeRows[] = {
 #define FIRE_NATIVE(index, name, tryable) { index, name, tryable },
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -96857,7 +96682,7 @@ static const TcOpRow tcOpRows[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -97056,17 +96881,17 @@ static int tcTables(const char* folder, const char* prelude) {
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
     fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
     fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
-    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */\n");
+    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
-    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */\n");
+    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {
         fcBufFmt(&texts[1], "FIRE_ERROR(%s, %s, ", tcErrorRows[i].code, tcErrorRows[i].area);
         tcCString(&texts[1], tcErrorRows[i].text);
         fcBufStr(&texts[1], ")\n");
     }
     fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.\n");
-    fcBufStr(&texts[2], " * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */\n");
+    fcBufStr(&texts[2], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcNativeRows / sizeof tcNativeRows[0]; i++) {
         fcBufFmt(&texts[2], "FIRE_NATIVE(%d, ", tcNativeRows[i].index);
         tcCString(&texts[2], tcNativeRows[i].name);
@@ -97221,7 +97046,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             nsEnsureInstalled(prelude, storeRoot, stderr);
             result = tcData(c, argc, argv, prelude, storeRoot);
         } FC_CATCH(c) {
-            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
             else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) fprintf(stderr, "%s\n", c->err.message + 4);
             else fprintf(stderr, "%s\n", c->err.message ? c->err.message : "?");
             result = c->err.kind == FC_ERR_PACKAGE ? 1 : 2;
@@ -97251,7 +97076,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             nsEnsureInstalled(prelude, storeRoot, stderr);
             result = tcBuild(c, o, prelude, storeRoot);
         } FC_CATCH(c) {
-            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
             else fprintf(stderr, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
             result = 2;
         } FC_END_TRY;
@@ -97282,7 +97107,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             else if (o->command == TC_NATIVE) result = tcNative(c, o, prelude, storeRoot);
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
         else fprintf(stderr, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -97897,7 +97722,7 @@ static FrOutcome frBuildAll(FcCtx* c, const TcOptions* o, PjWorkspace* w, const 
                 }
             } FC_CATCH(c) {
                 if (frIsKind(c, "native-config: ")) failure = c->err.message + 15;
-                else if (frIsKind(c, "unported: ")) failure = fcFmt(c, "forge-c: %s", c->err.message);
+                else if (frIsKind(c, "failed: ")) failure = fcFmt(c, "forge-c: %s", c->err.message + 8);
                 else if (c->err.kind == FC_ERR_PACKAGE) failure = c->err.message;
                 else if (frIsKind(c, "vm: ")) failure = c->err.message + 4;
                 else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE || c->err.kind == FC_ERR_PROJECT) {
@@ -98014,7 +97839,7 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             fcProgramFileWrite(c, linked, true, &bytes);
             nbMkdirs(c, fcDirectoryName(c, full));
             f = fopen(full, "wb");
-            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the program file cannot be written ('%s')", full));
+            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the program file cannot be written ('%s')", full));
             fwrite(bytes.p, 1, bytes.len, f);
             fclose(f);
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
@@ -98144,9 +97969,9 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
             FC_TRY(c) {
                 outcome = o->command == TC_PUBLISH ? frPublish(c, o, prelude, storeRoot, &po) : o->command == TC_BYTECODE ? frBytecode(c, o, prelude, storeRoot) : frBuild(c, o, prelude, storeRoot, &po);
             } FC_CATCH(c) {
-                /* (a part forge-c does not port: the report ends with it as its error) */
+                /* (the report ends with it as its error) */
                 const char* m = c->err.message ? c->err.message : "?";
-                const char* message = frIsKind(c, "unported: ") ? fcFmt(c, "forge-c: %s", m) : fcFmt(c, "forge-c: internal: %s", m);
+                const char* message = frIsKind(c, "failed: ") ? fcFmt(c, "forge-c: %s", m + 8) : fcFmt(c, "forge-c: internal: %s", m);
                 outcome = frFailure(c, 2, message);
             } FC_END_TRY;
             frCancelArmed = false;
@@ -98901,7 +98726,7 @@ typedef struct CfCase {
     char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
     int buildCount;
     const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
-    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TYPES_NEXT=1, TYPING phase 0); env[0] NULL: none */
+    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TEST_PROGRAM_LEVEL=max); env[0] NULL: none */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
@@ -101216,7 +101041,7 @@ static int pdRunForge(const char* forge, char* const* argv) {
 
 static const char* const pdUsage =
     "usage: forge-c package-dist <folder> [--dry-run] [--name <program>] [--packages <folder>] [--no-vm] [--no-prebuilt] [--no-embed]\n"
-    "Puts the forge/VM part of fire into <folder> without .NET: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
+    "Puts the forge/VM part of fire into <folder>: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
     "sources), Source/ (the standard packages) and Prebuilt/ (the libraries of their natives for this machine) - the files setup.iss installs next to\n"
     "spark, and libforge/libfirevm (build-embed; --no-embed: not). --dry-run lists the layout and builds nothing. --packages: the standard packages (default: packages/ of the repository of native/, else\n"
     "Source/ next to forge-c).\n";
@@ -104841,7 +104666,7 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
             /* (a program the backend refuses, what forge cannot do, a compile error) */
             o.len = 0;
             if (ctx.err.kind == FC_ERR_NATIVE) { fcBufStr(&o, "unsupported: "); fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
-            else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "unported: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
+            else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "failed: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "native-config: ")) {
                 /* (an error of the configuration of the builder: no compile error) */
                 fcBufStr(&o, "internal: NativeConfigException: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
@@ -108035,7 +107860,7 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -115763,7 +115588,7 @@ FIRE_EMBED_API FireCompilation* fire_forge_compile(FireForge* f, const char* pat
             const char* m = step.err.message ? step.err.message : "the translation failed";
             memset(&d, 0, sizeof d);
             d.severity = FC_SEV_ERROR; d.code = "";
-            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "unported: ")) m += 10;
+            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "failed: ")) m += 8;
             else if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "vm: ")) m += 4;
             else if (step.err.kind == FC_ERR_INTERNAL) m = fcFmt(&step, "internal: %s", m);
             d.message = m;

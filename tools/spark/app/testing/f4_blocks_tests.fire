@@ -58,7 +58,7 @@ class F4BlocksTests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
-    [Test "the block model: the sample read and written byte for byte as the C# editor writes it; a new model, blocks set and removed, the layer filled, mirrored, resized, a part and a key - and written so that it reads back the same"]
+    [Test "the block model: the sample read and written byte for byte; a new model, blocks set and removed, the layer filled, mirrored, resized, a part and a key - and written so that it reads back the same"]
     undefined Model() {
         var text = IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks"))
         var m = SparkBlocks.BlockModel.Parse(text)

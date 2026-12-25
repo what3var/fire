@@ -15,6 +15,8 @@ static const char* ExactPrototypes(FgGen* g, const FgExactCall* x);
 static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix);
 static const char* InterfaceDispatcherSignature(FgGen* g, const char* iface, const char* name, int argc);
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
@@ -32,7 +34,7 @@ static const char* Nested(FgGen* g, const char* statement);
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text);
 static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const char* addrOfSlot, const char* obj);
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name);
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name);
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name, int** maps);
 static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
@@ -1282,7 +1284,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
             fcBufFmt(&sb, "        case %s: {\n", x->cpp);
             d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
             fcBufStr(&sb, "        }\n");
         }
         else fcBufFmt(&sb, "        case %s: %s\n", x->cpp, fgDispCallImpl(&d, ((FgFunc*)fcDictGet(g->funcByProto, x->proto))->name, x->proto, x->rc, true, NULL));
@@ -1325,7 +1327,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "                case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
                 fcBufStr(&sb, "                {\n");
                 d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name));
+                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name, NULL));
                 fcBufStr(&sb, "                }\n");
             }
             fcBufStr(&sb, "                default: break;\n");

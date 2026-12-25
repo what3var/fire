@@ -204,12 +204,15 @@ word w = 5                                  // still the type
 the start of a line continues the expression of the line before, so the binding may stand on the next line:
 
 ```fire
+class Dog { public string Name = "Rex" }
+var dog = new Dog()
 var h = func () => { print(this.Name) }
     on dog
+h()                       // Rex
 ```
 
 Some words stay keywords although they look contextual, because a name there would be ambiguous: `in` (`foreach (x in xs)`: a loop variable
-`in` could not be told from the `in` after it - `foreach (d in in)`, and `foreach (Dog d in dogs)` reads a type and a name before it), the other type
+`in` could not be told from the `in` after it: `foreach (d in in)`), the other type
 names (`int`, `float`, `bool`, `char`, `string`, `byte`), `copy` and `flat` (prefixes in front of an operand: `copy (a)` would be the call of a lambda
 `copy` or the copy of `a`, `copy [0]` an index or the copy of an array, `copy -x` a subtraction or the copy of `-x`), `and`/`or` (operators between
 two operands: `a or b`).

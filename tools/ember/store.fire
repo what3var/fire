@@ -147,7 +147,7 @@ class GitHubLockEntry {
     public string Verified = ""
     public string Package = ""
     public string Version = ""
-    /// <summary>The time of the install as System.Text.Json writes a DateTime ("2026-11-18T10:00:00.1234567Z").</summary>
+    /// <summary>The time of the install, in UTC, with the fraction of the second ("2026-11-18T10:00:00.1234567Z").</summary>
     public string Installed = "0001-01-01T00:00:00"
 
     /// <summary>What was installed, for `ember list`: `github:owner/repo@v1.2.0 (commit 3f2c1a0)`.</summary>
@@ -161,7 +161,7 @@ class GitHubLockEntry {
     }
 
     public static GitHubLockEntry Read(JsonNode v, string path) {
-        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.GitHubLockEntry", path) }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes a package from GitHub", path) }
         var e = new GitHubLockEntry()
         e.Repository = Json2.Str(v, "repository", path, e.Repository, true)
         e.Reference = Json2.Str(v, "ref", path, e.Reference, true)
@@ -209,7 +209,7 @@ class GitHubLockEntry {
         return e
     }
 
-    /// <summary>Now in UTC, as System.Text.Json writes DateTime.UtcNow (the fraction without its trailing zeros).</summary>
+    /// <summary>Now in UTC as it stands in the lock file (the fraction without its trailing zeros).</summary>
     public static string Now() {
         var t = DateTime.UtcNow
         int[64] ticks = t.Ticks
@@ -243,11 +243,11 @@ class PackageLock {
         try {
             root = JsonReader.Parse(IO.File.ReadAllText(path))
             if (root.Kind == JsonKind.Null) { return result }
-            if (root.Kind != JsonKind.Object) { throw Json2.Mismatch(root, "fire.Package.Manager.PackageLock", "$") }
+            if (root.Kind != JsonKind.Object) { throw Json2.Mismatch(root, "an object with the list 'github'", "$") }
             result.format = Json2.IntOf(root, "format", "$", 1, true)
             var list = root.GetIgnoreCase("github")
             if (list != undefined && list.Kind != JsonKind.Null) {
-                if (list.Kind != JsonKind.Array) { throw Json2.Mismatch(list, "System.Collections.Generic.List`1[fire.Package.Manager.GitHubLockEntry]", "$.github") }
+                if (list.Kind != JsonKind.Array) { throw Json2.Mismatch(list, "a list of packages from GitHub", "$.github") }
                 for (int i = 0; i < list.Items.Count; i++) { result.Github.Add(GitHubLockEntry.Read(list.Items[i], "$.github[" + i + "]")) }
             }
         } catch (JsonException e) { throw new PackageException(path + " is not valid: " + e.Message) }

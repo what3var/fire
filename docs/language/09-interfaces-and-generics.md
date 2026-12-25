@@ -231,7 +231,7 @@ print(s.Get())
 A parameter, a field, a return value or a variable declared with a generic class and type arguments takes only an object with those type
 arguments - anything else is an `ArgumentException` at run time:
 
-```fire
+```fire error TC002
 class U { public static int Count(List<int> l) { return l.Count } }
 any floats = new List<float>()
 U.Count(floats)         // ArgumentException: Parameter 'l' is of type List<int>, not List<float>.
@@ -275,7 +275,7 @@ not depend on what is inside; **`List<any>`** for a list that really holds value
 A `new List<any>()` is the class with every type argument `any`. It does not go where a type argument
 is fixed, just as a `List<string>` does not go where a `List<int>` is declared:
 
-```fire
+```fire error TC001 TC002
 class U { public static int Count(List<int> l) { return l.Count } }
 List<int> a = new List<any>()     // error TC001: 'new List<any>()' makes a List<any>, ... - write 'new List<int>()'
 List<int> b = new List<int>()     // fine
@@ -302,7 +302,7 @@ An object has the type arguments for an interface that its class declares: a `Li
 object of `class IntIter : IEnumerator<int>` is an `IEnumerator<int>`, a `Dictionary<string, int>` an `IEnumerable<KeyValuePair<string, int>>`; a
 `List<any>` has `any`. And type arguments are compared whole - the type argument of a type argument too:
 
-```fire
+```fire error TC002
 class U {
     public static int Sum(IEnumerable<int> e) { int n = 0; foreach (x in e) { n = n + x } return n }
     public static int Rows(List<List<int>> rows) { return rows.Count }
@@ -326,7 +326,7 @@ made with `any` (`new LooseIter<any>()`) is an `IEnumerator<any>` and does not g
 A value whose type is not known goes into a generic type with a cast that names the type arguments; the cast checks at run time that the object has them
 (nested, through interfaces) - the hint of the type checker names it so:
 
-```fire
+```fire error TC001
 any x = new List<int>()
 List<int> l = x                   // warning TC001: ... without a cast - write 'x!List<int>' where the value certainly is one (or test it: 'if (x is of List<int> l)')
 var ints = x!List<int>            // a List<int> for the type checker, checked at run time
@@ -351,7 +351,7 @@ A `List<Dog>` is no `List<Animal>`: a type argument fits only the same type - no
 `List<int>` either. A list keeps the type arguments it was made with, so a `List<Animal>` view of a list of dogs would let a `Cat` in. The type
 checker refuses it in lax mode too, and the message says what to write instead:
 
-```fire
+```fire error TC001
 class Animal { }
 class Dog : Animal { }
 List<Dog> dogs = new List<Dog>()
@@ -408,7 +408,7 @@ sink.Put(source.Get()!Dog)                   // got animal
 
 A `List<int>` may hold `undefined`; a `List<defined int>` never does. What goes in is checked, what comes out needs no check:
 
-```fire
+```fire error TC022
 var l = new List<defined int>()
 l.Add(3)
 defined int first = l[0]
@@ -480,8 +480,12 @@ A method can ask something of the `T` of its class, so the class takes every typ
 
 ```fire
 class Bag<T> {
-    T items[]
-    public float Total() where T is of float { ... }    // bag.Total() on a Bag<string> is E4013
+    public List<T> Items = new List<T>()
+    public float Total() where T is of float {          // bag.Total() on a Bag<string> is E4013
+        float sum = 0
+        foreach (x in this.Items) { sum = sum + x!float }
+        return sum
+    }
 }
 ```
 
@@ -490,7 +494,11 @@ The same goes for `class extends List<T>` and `class extends T[]`.
 A value of type `any` needs a cast to go into a parameter with a condition - otherwise the compiler warns (`TC002`, an error with `#strict`):
 
 ```fire
-public static undefined Feed<T>(T x) where T is of Animal { ... }
+class Animal { }
+class Dog : Animal { }
+class Feeder {
+    public static undefined Feed<T>(T x) where T is of Animal { print(T is of Dog) }
+}
 any a = new Dog()
 Feeder.Feed(a!Animal)       // Feeder.Feed(a): TC002
 ```
@@ -501,6 +509,9 @@ What the compiler cannot know, a call on an `any` receiver above all, is checked
 In the code of a generic class or method, `T is of Name` asks the same at run time - about the type argument that runs, not about a value:
 
 ```fire
+interface IShape { }
+class Animal { }
+class Dog : Animal { }
 class Box<T> {
     public string What() {
         if (T is of Animal) { return "animal" }    // Box<Dog>: the base class counts
@@ -534,7 +545,7 @@ The test takes the value as it is (`3` is no `float`, `300cm` no `int:m`); the c
 The conditions are checked at `new`. At run time fire does not create a separate class per type argument - a `Box<int>` and a `Box<string>` are
 the same class - but every object keeps its type arguments, and what is stored in a `T` is checked against them:
 
-```fire
+```fire error TC002
 class Box<T> {
     T item
     public undefined Put(T item) { this.item = item }
@@ -625,6 +636,24 @@ class Util {
 }
 print(Util.Describe("x"))           // a string
 print(Util.Describe<string>("x"))   // something
+```
+
+A number gives its unit to the type argument: `T` is `int:cm` for `3cm` and `int` for `3`. Where the compiler does not know the unit (`x!int` of an
+`any`), `T` is `int:any`, and the result fits no `List<int>`. The compiler warns (`TC063`); write the type argument there:
+
+```fire
+class Util {
+    public static List<T> ListOf<T>(T x) {
+        var list = new List<T>()
+        list.Add(x)
+        return list
+    }
+}
+any x = 3
+List<int> a = Util.ListOf<int>(x!int)
+List<int:any> b = Util.ListOf(x!int)
+print(a.Count + b.Count)            // 2
+// List<int> c = Util.ListOf(x!int) // warning TC063: a List<int:any> at run time
 ```
 
 ## Generic types of the standard library

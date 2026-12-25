@@ -447,7 +447,5 @@ static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
 #define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
 #define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
 #define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
-/* what the generator cannot do: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
-#define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 
 #endif

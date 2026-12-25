@@ -52,7 +52,7 @@ gives nothing is `undefined lambda<...>`, one that gives values of different kin
 A lambda that gives a value also fits an `undefined lambda<...>`: the value is discarded, a call through that type gives `undefined` - like a
 method call whose result is not used. So a handler may be written `x => count = count + x` without caring what the expression gives:
 
-```fire
+```fire error TC019
 undefined lambda<int> log = x => x * 2          // fits: what it gives is discarded
 log(3)                                          // a statement: nothing is used
 any r = log(3)                                  // warning TC019: 'log(...)' gives nothing - 'log' is an 'undefined lambda': the value here is 'undefined'
@@ -154,7 +154,7 @@ same number of parameters (`L(int lambda<int> f)` next to `L(string lambda<strin
 **A lambda knows its types at run time.** It carries the types of its parameters and of its result - those it declares, those its target gave
 it, for a method reference those of its method. So everything that tests a lambda that came through `any` tests its signature:
 
-```fire
+```fire error TC004
 any f = (int x) => x * 2
 print(f is of (int lambda<int>))        // True
 print(f is of (string lambda<string>))  // False

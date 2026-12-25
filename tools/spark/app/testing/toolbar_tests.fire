@@ -566,8 +566,7 @@ class ToolbarTests {
         w.Build(w)
         Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("--stats"), ",".Join(w.Runner.LastArguments))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 240000), "build")
-        // (forge writes the statistics with --report json and names them - output "stats" -, also with TinyCC, which has no map: the sizes of its object;
-        // an older forge that refuses --stats with --report is asked again without it)
+        // (forge writes the statistics with --report json and names them - output "stats" -, also with TinyCC, which has no map: the sizes of its object)
         Testing.Assert.AreEqual("idle", w.Runner.State, "the build worked")
         Testing.Assert.IsTrue(w.Runner.StatsFile != "" && IO.File.Exists(w.Runner.StatsFile), "the statistics were written")
         Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path == w.Runner.StatsFile, "the statistics open in a tab")

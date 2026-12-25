@@ -1,0 +1,23 @@
+#import "Tools"
+class Dog { public string name = "Rex" }
+class Mine<T> { public string Take(T x) { return "mine T" } public string Take(string x) { return "mine string" } }
+class Loud : Picker<int> { public override string Fill(ref int x, string how) { x = x + 100; return "loud " + how } }
+var p = new Picker<Dog>()
+var n = new Picker<int>()
+any d = p
+any m = new Mine<int>()
+print(Calls.Take(p, new Dog()) + " " + Calls.Take(p, "x") + " " + Calls.Take(n, 5) + " " + Calls.Take(n, "x") + " " + Calls.Take(m, 5) + " " + Calls.Take(m, "x"))
+print(d.Take(new Dog()) + " " + d.Take("x") + " " + m.Take(4))
+print(Calls.Fill(p))
+print(Calls.Fill(new Loud()))
+print(Calls.Known(new Loud()))
+print(Calls.Known(n))
+Dog got = new Dog()
+int number = 1
+try { d.Give(number) } catch (ArgumentException e) { print(e.Message) }
+any q = n
+n.Take(12)
+q.Give(number)
+print(number)
+try { d.Fill(how: "c", x: got) } catch (ArgumentException e) { print(e.Message) }
+print(d.Fill(how: "d", x: number) + " " + number)

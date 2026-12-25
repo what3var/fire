@@ -169,9 +169,9 @@ class NativeUse {
             } else if (Ci.Eq(name, "platforms")) {
                 if (x.Kind == JsonKind.Null) { use.platforms = new List<string>() }
                 else {
-                    if (x.Kind != JsonKind.Array) { throw new JsonException("The JSON value could not be converted to System.Collections.Generic.List`1[System.String].") }
+                    if (x.Kind != JsonKind.Array) { throw new JsonException("'platforms' of an entry of 'uses' is a list of strings.") }
                     foreach (p in x.Items) {
-                        if (p.Kind != JsonKind.String) { throw new JsonException("The JSON value could not be converted to System.String.") }
+                        if (p.Kind != JsonKind.String) { throw new JsonException("'platforms' of an entry of 'uses' is a list of strings.") }
                         use.platforms.Add(p.Text)
                     }
                 }
@@ -207,7 +207,7 @@ class PackageNativeFunction {
     }
 
     public static PackageNativeFunction Read(JsonNode v, string path) {
-        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageNativeFunction", path) }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes a native function", path) }
         var f = new PackageNativeFunction()
         f.Name = Json2.Str(v, "name", path, f.Name)
         f.Arguments = Json2.IntOf(v, "arguments", path, f.Arguments)
@@ -257,21 +257,21 @@ class PackageNative {
     static List<PackageNativeFunction> ReadFunctions(JsonNode v, string key, string path) {
         var x = v.Get(key)
         if (x == undefined || x.Kind == JsonKind.Null) { return undefined }
-        if (x.Kind != JsonKind.Array) { throw Json2.Mismatch(x, "System.Collections.Generic.List`1[fire.Package.Manager.PackageNativeFunction]", path + "." + key) }
+        if (x.Kind != JsonKind.Array) { throw Json2.Mismatch(x, "a list of native functions", path + "." + key) }
         var list = new List<PackageNativeFunction>(Owns.Values)
         for (int i = 0; i < x.Items.Count; i++) { list.Add(PackageNativeFunction.Read(x.Items[i], path + "." + key + "[" + i + "]")) }
         return list
     }
 
     public static PackageNative Read(JsonNode v, string path) {
-        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageNative", path) }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes the native part of an import", path) }
         var n = new PackageNative()
         n.Language = Json2.Str(v, "language", path, undefined)
         var s = v.Get("sources")
         if (s != undefined && s.Kind != JsonKind.Null) { n.Sources = NativeSourceList.Read(s, path + ".sources") }
         var ps = v.Get("platformSources")
         if (ps != undefined && ps.Kind != JsonKind.Null) {
-            if (ps.Kind != JsonKind.Object) { throw Json2.Mismatch(ps, "System.Collections.Generic.Dictionary`2[System.String,fire.Package.Manager.NativeSourceList]", path + ".platformSources") }
+            if (ps.Kind != JsonKind.Object) { throw Json2.Mismatch(ps, "an object with a list of sources for each platform", path + ".platformSources") }
             for (int i = 0; i < ps.Keys.Count; i++) { n.PlatformSources[ps.Keys[i]] = NativeSourceList.Read(ps.Items[i], path + ".platformSources." + ps.Keys[i]) }
         }
         var platforms = Json2.StrList(v, "platforms", path)
@@ -280,7 +280,7 @@ class PackageNative {
         if (libraries != undefined) { n.Libraries = take libraries }
         var ll = v.Get("linkLibraries")
         if (ll != undefined && ll.Kind != JsonKind.Null) {
-            if (ll.Kind != JsonKind.Object) { throw Json2.Mismatch(ll, "System.Collections.Generic.Dictionary`2[System.String,System.Collections.Generic.List`1[System.String]]", path + ".linkLibraries") }
+            if (ll.Kind != JsonKind.Object) { throw Json2.Mismatch(ll, "an object with a list of strings for each platform", path + ".linkLibraries") }
             for (int i = 0; i < ll.Keys.Count; i++) {
                 var libs = Json2.StrList(ll, ll.Keys[i], path + ".linkLibraries")
                 if (libs == undefined) { libs = new List<string>() }
@@ -297,7 +297,7 @@ class PackageNative {
         n.reset = Json2.Str(v, "reset", path, undefined)
         var uses = v.Get("uses")
         if (uses != undefined && uses.Kind != JsonKind.Null) {
-            if (uses.Kind != JsonKind.Array) { throw Json2.Mismatch(uses, "System.Collections.Generic.List`1[fire.Package.Manager.NativeUse]", path + ".uses") }
+            if (uses.Kind != JsonKind.Array) { throw Json2.Mismatch(uses, "a list of imports", path + ".uses") }
             foreach (u in uses.Items) { n.uses.Add(NativeUse.Read(u)) }
         }
         var headers = Json2.StrList(v, "headers", path)
@@ -417,7 +417,7 @@ class PackageImport {
     any serializable = undefined
 
     public static PackageImport Read(JsonNode v, string path) {
-        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageImport", path) }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes an import", path) }
         var i = new PackageImport()
         i.Name = Json2.Str(v, "name", path, i.Name)
         i.Standard = Json2.BoolOf(v, "standard", path, false)
@@ -505,11 +505,11 @@ class PackageManifest {
         if (root.Kind == JsonKind.Null) { throw new PackageException("The package description is empty.") }
         try {
             return PackageManifest.FromNode(root)
-        } catch (JsonException e) { throw new PackageException("The package description is not valid JSON: " + e.Message) }
+        } catch (JsonException e) { throw new PackageException("The package description is not valid: " + e.Message) }
     }
 
     static PackageManifest FromNode(JsonNode v) {
-        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageManifest", "$") }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes a package", "$") }
         var m = new PackageManifest()
         m.format = Json2.IntOf(v, "format", "$", 1)
         m.Name = Json2.Str(v, "name", "$", "")
@@ -522,7 +522,7 @@ class PackageManifest {
         if (deps != undefined) { m.Dependencies = take deps }
         var imports = v.Get("imports")
         if (imports != undefined && imports.Kind != JsonKind.Null) {
-            if (imports.Kind != JsonKind.Array) { throw Json2.Mismatch(imports, "System.Collections.Generic.List`1[fire.Package.Manager.PackageImport]", "$.imports") }
+            if (imports.Kind != JsonKind.Array) { throw Json2.Mismatch(imports, "a list of imports", "$.imports") }
             for (int i = 0; i < imports.Items.Count; i++) { m.Imports.Add(PackageImport.Read(imports.Items[i], "$.imports[" + i + "]")) }
         }
         m.Templates = Json2.Str(v, "templates", "$", undefined)

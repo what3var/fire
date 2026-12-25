@@ -8,9 +8,11 @@
   its answers `diagnose`, `folding`, `complete` and `hover`).
 
 ```fire
+#import "filesystem"
 #import "ui.code"
 
-var ui = new UI.Root(new Framebuffer(900, 600), new Window(...))
+var fb = new Framebuffer(900, 600)
+var ui = new UI.Root(fb, new Window(fb, "Editor"))
 var editor = new UI.Code.CodeEditor(IO.File.ReadAllText("main.fire"), 0, 0, 900, 600)
 editor.Lexer = new UI.Code.FireLexer()
 editor.SetFolding([2, 6], [11, 9])                 // pairs of first and last line (from 0)

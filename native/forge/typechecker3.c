@@ -339,12 +339,10 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         FcLambdaParam* p = (FcLambdaParam*)best->method->params->items[k];
         const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, bestMap);
         const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
-        if (TnOn() && !p->byRef) TnLambdaParameter(t, want, have, TF(t, "parameter '%s' of '%s'", p->name, text), line);   /* (TYPING phase 0) */
         /* (the parameter of the reference is typed like the one of a lambda that goes to the target: its value is converted and checked as for `(int x)`) */
         if (p->byRef) { fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) ? NULL : ContextParamType(t, want)); continue; }
         fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) || stIsDynamic(have) ? NULL : ContextParamType(t, want));
     }
-    if (TnOn() && expected->ret) TnMethodRefResult(t, ResultOf(t, best->method, bestMap), expected->ret, text, line);   /* (TYPING phase 0) */
     if (best->method->typeParams && best->method->typeParams->count > 0) {
         ref->typeArgTexts = fcListNew(TC_);
         for (k = 0; k < best->method->typeParams->count; k++) {
@@ -1453,7 +1451,6 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
                     : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
-            else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
             FcTypeRef* contextType;
@@ -1773,7 +1770,9 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
-    NoteRefArgs(t, name, c->args);
+    if (NoteRefArgs(t, name, c->args)) {
+        if (fcDictHas(&t->notedCalls, c)) fcDictRemove(t->rr->refUnknownCalls, c); else fcSetAdd(t->rr->refUnknownCalls, c);
+    }
     if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
         FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
         if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {
@@ -1978,6 +1977,34 @@ static FcList* fcTakeParams(FcTC* t, FcList* params, int n) {
     return l;
 }
 
+/* a type argument whose text for the run time says `int : any` though no declaration says so: marked (openUnit), in the class `List<T>` too */
+static const FcST* fcMarkOpenUnit(FcTC* t, const FcST* s, int depth) {
+    FcST* r;
+    FcList* args = NULL;
+    int i;
+    if (s == NULL || depth > 8) return s;
+    if (s->kind == STK_Int || s->kind == STK_Float) {
+        if (s->raw || s->unit != NULL || s->anyUnit || s->openUnit) return s;
+        r = stCopy(TC_, s);
+        r->openUnit = true;
+        return r;
+    }
+    if (s->kind != STK_Class || s->args == NULL) return s;
+    for (i = 0; i < s->args->count; i++) {
+        const FcST* a = (const FcST*)s->args->items[i];
+        const FcST* m = fcMarkOpenUnit(t, a, depth + 1);
+        if (m != a && args == NULL) {
+            int k;
+            args = fcListNew(TC_);
+            for (k = 0; k < i; k++) fcListAdd(TC_, args, s->args->items[k]);
+        }
+        if (args != NULL) fcListAdd(TC_, args, (void*)m);
+    }
+    if (args == NULL) return s;
+    r = stCopy(TC_, s);
+    r->args = args;
+    return r;
+}
 /* _methodTypeArgs[c]: the type arguments found, as the run time takes them */
 static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* map) {
     FcList* texts = fcListNew(TC_);
@@ -1987,6 +2014,11 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
         fcListAdd(TC_, texts, (void*)(fcDictTry(map, ((FcTypeParam*)typeParams->items[i])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
     }
     fcDictPut(t->rr->methodTypeArgs, c, texts);
+    for (i = 0; i < typeParams->count; i++) {
+        const char* name = ((FcTypeParam*)typeParams->items[i])->name;
+        void* found;
+        if (fcDictTry(map, name, &found)) fcDictPut(map, name, (void*)fcMarkOpenUnit(t, (const FcST*)found, 0));
+    }
 }
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
@@ -2347,7 +2379,6 @@ static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, c
     if (declared == NULL || stIsDynamic(declared) || arg->kind == STK_Undefined) return;
     if (CheckClassAssignable(t, arg, declared, ae->line, what, TC_ArgumentCode, ae) || CheckArrayKeepsType(t, arg, declared, ae->line, what)) return;
     if (!TypeFits(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
-    TnAssign(t, arg, declared, ae->line, what, ae);
     CheckNumberAsText(t, arg, declared, what, ae->line);
 }
 /* An argument whose type is not known (`any`) for the single extension method: what every single method says of it - a warning in lax mode, an error in

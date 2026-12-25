@@ -88,7 +88,7 @@ App/note.rev         abc
 App/main.fire
 ```
 
-```fire
+```fire fragment
 foreach (c in ColorsNames.All()) { print(c) }       // red green blue
 print(new Resource("note.rev").Text())                // cba
 ```
@@ -152,7 +152,7 @@ $ forge run main.fire
 
 ## The interface (`#import "generator"`)
 
-```fire
+```fire outline
 namespace Forge {
     interface IGenerator { string[] Files() }                       // the patterns of the file names it takes
     interface ISourceGenerator : IGenerator { string Generate(string path, string text, GeneratorContext ctx) }

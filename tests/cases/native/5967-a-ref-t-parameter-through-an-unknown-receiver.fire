@@ -1,0 +1,56 @@
+class Animal { public int n = 1 }
+class Dog : Animal { }
+enum Side { Left, Right }
+class Box<T> {
+    public T v
+    public undefined Put(ref T x) { x = this.v }
+    public undefined Two<U>(ref T x, ref U y) { }
+}
+class Sub : Box<int> { }
+class R {
+    public static undefined Go(any b, any l) {
+        int i = 1
+        int[8] small = 2
+        int:mm len = 3mm
+        string s = "s"
+        float f = 1.5
+        Dog d = new Dog()
+        Animal a = new Animal()
+        Side side = Side.Right
+        int xs[] = [1]
+        List<int> li = new List<int>()
+        any y = 7
+        string r = ""
+        try { b.Put(i); r = r + " int" } catch (Exception e) { }
+        try { b.Put(small); r = r + " int8" } catch (Exception e) { }
+        try { b.Put(len); r = r + " int:mm" } catch (Exception e) { }
+        try { b.Put(s); r = r + " string" } catch (Exception e) { }
+        try { b.Put(f); r = r + " float" } catch (Exception e) { }
+        try { b.Put(d); r = r + " Dog" } catch (Exception e) { }
+        try { b.Put(a); r = r + " Animal" } catch (Exception e) { }
+        try { b.Put(side); r = r + " Side" } catch (Exception e) { }
+        try { b.Put(xs); r = r + " int[]" } catch (Exception e) { }
+        try { b.Put(li); r = r + " List<int>" } catch (Exception e) { }
+        try { b.Put(y); r = r + " any" } catch (Exception e) { }
+        print(l + ":" + r)
+    }
+}
+R.Go(new Box<int>(), "int"); R.Go(new Box<string>(), "string"); R.Go(new Box<float>(), "float"); R.Go(new Box<Dog>(), "Dog"); R.Go(new Box<Animal>(), "Animal")
+R.Go(new Box<Side>(), "Side"); R.Go(new Box<int[]>(), "int[]"); R.Go(new Box<List<int>>(), "List<int>"); R.Go(new Box<any>(), "any"); R.Go(new Sub(), "Sub")
+var bs = new Box<string>()
+bs.v = "boxed"
+any bb = bs
+int i = 1
+string s = "s"
+try { bb.Put(i) } catch (ArgumentException e) { print(e.Message) }
+try { bb.Two<int>(s, s) } catch (ArgumentException e) { print(e.Message) }
+bb.Two<int>(s, i)
+bb.Put(s)
+print("" + i + " " + s)
+any l = (ref int x[]) => { x[0] = 5 }
+int ys[] = [1]
+float fs[] = [1.5]
+l(ys)
+try { l(fs) } catch (ArgumentException e) { print(e.Message) }
+print("" + ys[0] + " " + fs[0])
+//# name: A ref T parameter through a receiver of unknown type: the variable must have the type T stands for

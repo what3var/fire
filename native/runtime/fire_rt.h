@@ -9629,6 +9629,7 @@ FIRE_FN int ovWithUnit(int base, Value v, int mode, uint32_t unit) {
     penalty = ovUnitPenalty(v, mode, unit);
     return penalty < 0 ? FIRE_OV_NOMATCH : base - penalty;
 }
+FIRE_FN void requireRef(Value v, const char* name);
 /* ---- an overload with a `ref` parameter (SPEC 5.4.3) ----
  * The method reads and writes the variable itself, so the variable has exactly the type of the parameter. An address that goes to a call with such overloads
  * carries the declared type of its variable in `wide`: a number in g_refTypes (0: not known - an `any` variable, the value decides). The text: the overload
@@ -9663,6 +9664,56 @@ FIRE_COLD FIRE_FN void ovRefError(const char* name) {
     char text[400];
     snprintf(text, sizeof text, "No overload of '%s' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.", name ? name : "?");
     fireError("ArgumentException", text);
+}
+/* A `ref` parameter of the descriptor `d` (without its `&`): its variable has exactly this type. Asked where the address carries a type - a call through a
+ * receiver whose class the compiler did not know, a call that chose between overloads. */
+FIRE_COLD FIRE_FN void requireRefError(const char* name, const char* d, const char* sig, const char* have) {
+    char text[600];
+    const char* hs = strchr(have, '\x07');
+    const char* want = *sig ? sig : *d ? d + 2 : "any";
+    const char* got = hs ? hs + 1 : have + 2;
+    snprintf(text, sizeof text, "Parameter '%s' is declared 'ref %.200s': a variable declared '%.200s' cannot go there - the method reads and writes the variable itself, it must have exactly this type.", name, want, got);
+    fireError("ArgumentException", text);
+}
+/* the same for a parameter `ref T`: `targ` is what `T` stands for in this call ("string", "int[8]:m", "List<int>"; NULL: not known). Only a clear difference is
+ * refused: another basic type, another class or enum, an array beside none - `any` takes every variable, as a `T` that is not known. */
+FIRE_FN void requireRefTArg(Value v, const char* name, const char* targ) {
+    static const char* const basic[] = { "int", "float", "string", "bool", "char", "word", "byte" };
+    const char* have;
+    const char* a;
+    const char* b;
+    const char* s;
+    size_t na, nb, nt;
+    int i;
+    bool same;
+    if (FIRE_UNLIKELY(!isPtr(v))) { requireRef(v, name); return; }
+    if (FIRE_LIKELY(!v.wide) || !targ || !*targ || !(have = g_refTypes[v.wide])) return;
+    if (*targ == '!') targ++;
+    if (!strncmp(targ, "defined ", 8)) targ += 8;
+    if (!strcmp(targ, "any")) return;
+    nt = strlen(targ);
+    if (nt > 2 && !strcmp(targ + nt - 2, "[]")) same = !strncmp(have, "k:array", 7);
+    else {
+        b = targ; nb = strcspn(b, "<[:");
+        if (have[0] == 'k') { a = have + 2; na = strcspn(a, "\x07"); }
+        else {   /* (a class, an interface, an enum: by its name without the namespace) */
+            a = have + 2; na = strcspn(a, "\x07<");
+            for (s = a; s < a + na; s++) if (*s == '.') { na -= (size_t)(s + 1 - a); a = s + 1; }
+            for (s = b; s < b + nb; s++) if (*s == '.') { nb -= (size_t)(s + 1 - b); b = s + 1; }
+        }
+        if (nb == 4 && !strncmp(b, "byte", 4)) { b = "int"; nb = 3; }
+        same = na == nb && !strncmp(a, b, na);
+        if (!same && have[0] == 'k') {   /* (`lambda`, `class`: their texts differ by the engine - only two basic types are compared) */
+            for (i = 0; i < 7; i++) if (strlen(basic[i]) == na && !strncmp(a, basic[i], na)) break;
+            if (i == 7 && strncmp(have, "k:array", 7) != 0) same = true;
+        }
+    }
+    if (!same) requireRefError(name, "", targ, have);
+}
+FIRE_FN void requireRefOf(Value v, const char* name, const char* d, const char* sig) {
+    if (FIRE_UNLIKELY(!isPtr(v))) { requireRef(v, name); return; }
+    if (!strncmp(sig, "ref ", 4)) sig += 4;   /* (a lambda names its parameter so) */
+    if (FIRE_UNLIKELY(v.wide) && !ovRefMay(v, d, sig)) requireRefError(name, d, sig, g_refTypes[v.wide]);
 }
 /* The ArgumentException of a call no overload takes because an argument is an array without an element type (SPEC 5.4.3). */
 FIRE_COLD FIRE_FN void ovUntypedArrayError(const char* name) {

@@ -994,7 +994,8 @@ a run-time error (`ArgumentException`), and so is a lambda parameter that does n
 (`int lambda<int> d = raw!lambda` checks the lambda as `int lambda<int>`), `x!lambda<int>` names the parameters and takes the return type from there;
 where no lambda declaration takes the value (`var v = raw!lambda`, an `any` parameter, an operand) that is the error `TC055`. The whole type is
 written in parentheses: `x!(int lambda<string>)`, and `x is of (int lambda<string>) l` is its test (true when the lambda takes those parameters; the
-result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
+result is checked at each call). As a type argument it stands without them, and one without parameters is `lambda<>`: `new List<int lambda<>>()`,
+`x is of List<int lambda<>>`, `x!List<int lambda<>>`; `x is of lambda<>` tests that a lambda takes none. `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
 
 **`ref` parameters**: `undefined lambda<ref int> f = (ref int x) => { x++ }` - the lambda gets the variable of the caller, as a
 method with a `ref` parameter does (5.4.2), and `f(i)` is written without `ref`, as a call of such a method. `ref` stands in front of a parameter
@@ -1285,6 +1286,10 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
   variable: passing one is `TC002`.
 - What a `ref` parameter with a type gets from a variable of type `any` is checked at the call like the value given to a parameter without `ref` ("Parameter 'x' is an
   int, not String."); a converted value (an int for a `ref float`, the text for a `ref string`) is written back into the variable.
+- **A receiver of unknown type** (`any o; o.M(i)`, a lambda in an `any` variable) changes nothing: a variable that is declared with another type than the parameter is the `ArgumentException` "Parameter 'x' is declared
+  'ref string': a variable declared 'int' cannot go there - ..." when the method starts, and the variable keeps its value. For a `ref T` the type is what `T` stands for in the object or the call; there only the kind, the class
+  and whether it is an array are compared, not a width, a unit or type arguments, and nothing where `T` is not known.
+- With **named arguments** the name says which argument goes to the `ref` parameter, not its place: `o.P(s: "a", n: i)` with `P(ref int n, string s)` writes `i`.
 - `ref` is possible for the parameters of **methods, constructors and lambdas** (4.3; not for `extern` functions and operators), also with a unit
   (`ref int len : mm`, checked at the call and on every assignment), but a `ref` parameter **cannot have a default value**. The first 16 parameters of a call can be `ref`.
 - **`ref` and actors:** a call of an actor's method is a message that the actor runs later, in its own thread. It would write into a variable of the caller that may be gone by then, beside the caller's thread. Nothing
@@ -1497,6 +1502,7 @@ S.H(i, k)    // ArgumentException: only H(ref int, int) can take `i`, and `k` ho
 
 - The address the call passes carries the declared type of its variable, so a receiver of type `any`, a constructor, a method of an actor and a method reference choose the same way.
 - A variable of type `any` has no such type: it fits by what it holds, like a value given to a parameter without `ref`, and is checked at the call (5.4.2). An `any` variable is the only one a `ref any` takes.
+- Named arguments are compared with the parameters of their names (`o.H(k: 2, x: i)`); an overload without such a name, or with a parameter that gets neither an argument nor a default value, is no candidate.
 - The closeness: just behind the same type without `ref` (`F(int x)` runs beside `F(ref int x)`), before everything that converts (`W(ref int x)` beside `W(float x)` takes an `int` variable by `ref`); `ref T` ranks as a type
   parameter, `ref any` as `any`.
 - A value (a literal, a result; also every argument of `Reflect.Call`) is no variable: no overload with `ref` there is a candidate.
@@ -1928,7 +1934,9 @@ type parameter or of lambdas, nor a literal the run time gives no element type (
 it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
 widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
 (`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). Where the type checker does not know the unit (`x!int` of an `any`), `T` is
-`int:any`.
+`int:any`. A class with such a type argument that goes where `int` or `int:m` is declared (`List<int> l = M.L(u!int)`) is no
+error but the warning `TC063`, in both modes: a `List<int:any>` is no `List<int>` at run time. The type argument written in the
+call (`M.L<int>(u!int)`) or a declared `List<int:any>` answers it.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 

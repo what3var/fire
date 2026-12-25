@@ -194,7 +194,7 @@ FIRE_EMBED_API FireCompilation* fire_forge_compile(FireForge* f, const char* pat
             const char* m = step.err.message ? step.err.message : "the translation failed";
             memset(&d, 0, sizeof d);
             d.severity = FC_SEV_ERROR; d.code = "";
-            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "unported: ")) m += 10;
+            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "failed: ")) m += 8;
             else if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "vm: ")) m += 4;
             else if (step.err.kind == FC_ERR_INTERNAL) m = fcFmt(&step, "internal: %s", m);
             d.message = m;

@@ -38,7 +38,7 @@ typedef struct CfCase {
     char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
     int buildCount;
     const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
-    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TYPES_NEXT=1, TYPING phase 0); env[0] NULL: none */
+    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TEST_PROGRAM_LEVEL=max); env[0] NULL: none */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */

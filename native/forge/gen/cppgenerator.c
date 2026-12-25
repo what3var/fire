@@ -2623,7 +2623,6 @@ static bool AnyClassHasMethod(FgGen* g, const char* name, int argc) {
 }
 
 /* ---- the natives of the packages ---- */
-#define FG_UNPORTED(...) fcThrow(g->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(g->c, "unported: " __VA_ARGS__))
 typedef struct FgNativeThunk { int index, argc; bool needsList; } FgNativeThunk;
 /* The name of the C function that calls the C++ native `cppFunction`. */
 static const char* NativeThunk(FgGen* g, const char* cppFunction, int argc, bool needsList) {

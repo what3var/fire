@@ -51,6 +51,7 @@
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
 #define TC_RefToActorCode "TC061"         /* a variable given by `ref` to an actor without `await`: the message runs when the variable may be gone (SPEC 5.4.2) */
+#define TC_OpenUnitCode "TC063"           /* a type argument inferred from a number whose unit is not known (`int : any`) goes where `int` or `int:m` is declared */
 #define TC_RefAwayCode "TC062"            /* the same where it is likely, not certain: a `ref` parameter of an actor's method, a reference to it, ... */
 #define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
@@ -245,7 +246,6 @@ static bool Strict(FcTC* t) {
     int v = FC_VALI(fcDictGet(&t->strictBySource, fcFmt(TC_, "%d", t->source)));
     return v ? v == 1 : t->defaultStrict;
 }
-static const char* TnFileOf(FcCtx* c, int source);   /* (typechecker_next.c: with FIRE_TYPES_NEXT=all every report names its file - a measurement over packages) */
 static void Report(FcTC* t, const char* code, const char* message, int line) {
     bool warningAlways;
     FcDiagnostic* d;
@@ -254,13 +254,13 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
-    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode) || streq0(code, TC_OpenUnitCode);
+    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
-    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, TnFileOf(TC_, t->source), 0));
+    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
 /* ---- the link check: a member that a source of one module uses on a class of another module, which the class does not have ----
@@ -1495,7 +1495,6 @@ static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, in
         PinSite(t, value->element->pin, false, false, TC_DefinedCopyCode, TF(t, "'%s' is a defined array (its literal holds no undefined) and %s is a plain '%s': it is copied - give '%s' its type where it is declared ('%s %s[] = [...]') if one array is meant",
             value->element->pin->name, what, S_(t, target), value->element->pin->name, fcSKindLower[value->element->kind == STK_Class || value->element->kind == STK_Enum ? STK_Class : value->element->kind], value->element->pin->name), line);
 }
-static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
 }
@@ -1614,7 +1613,38 @@ static bool NumberForNumberParam(FcTC* t, const FcST* value, const FcST* target)
     }
     return true;
 }
+/* TC063: a class whose type argument was inferred from a number with an unknown unit (openUnit: a `List<int : any>` at run time) goes where the type
+ * argument is a number without a unit or with one. A warning in both modes: the checker does not know the unit, so it cannot say the two differ - the run
+ * time refuses the object. In the elements of an array literal and the result of a lambda too. Not where the target takes a number of any unit (`int : any`), is `any`, a type parameter, or says no type arguments. */
+static const FcST* OpenUnitArg(FcTC* t, const FcST* value, const FcST* target, const FcST** wanted, int depth) {
+    const FcST* view;
+    int i;
+    if (value == NULL || target == NULL || depth > 8) return NULL;
+    if (value->kind == STK_Array && target->kind == STK_Array) return OpenUnitArg(t, value->element, target->element, wanted, depth + 1);
+    if (value->kind == STK_Lambda && target->kind == STK_Lambda) return OpenUnitArg(t, value->ret, target->ret, wanted, depth + 1);
+    if (value->kind != STK_Class || target->kind != STK_Class || value->cls == NULL || target->cls == NULL || target->args == NULL) return NULL;
+    view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
+    if (view == NULL || view->args == NULL) return NULL;
+    for (i = 0; i < view->args->count && i < target->args->count; i++) {
+        const FcST* a = (const FcST*)view->args->items[i];
+        const FcST* b = (const FcST*)target->args->items[i];
+        const FcST* inner;
+        if (a->openUnit && a->unit == NULL && !a->anyUnit && a->kind == b->kind && stIsNumber(b) && !b->anyUnit && !b->openUnit) { *wanted = b; return a; }
+        if ((inner = OpenUnitArg(t, a, b, wanted, depth + 1)) != NULL) return inner;
+    }
+    return NULL;
+}
+static void CheckOpenUnit(FcTC* t, const FcST* value, const FcST* target, int line, const char* what) {
+    const FcST* wanted = NULL;
+    const FcST* open = OpenUnitArg(t, value, target, &wanted, 0);
+    const char* kind;
+    if (open == NULL) return;
+    kind = NumberText(t, open);
+    Report(t, TC_OpenUnitCode, TF(t, "The unit of the inferred type argument '%s' is not known here: it is '%s : any' at run time, but %s is of type '%s', which takes only '%s' there: where it is checked at run time it is refused - write the type argument in the call ('F<%s>(...)'), or declare '%s : any'",
+        kind, kind, what, S_(t, target), NumberText(t, wanted), NumberText(t, wanted), kind), line);
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
+    const FcST* given = value;
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
@@ -1684,6 +1714,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
+    CheckOpenUnit(t, given, target, line, what);
     if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     if (CheckNumberAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -1700,7 +1731,6 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         return;
     }
     if (value->kind == STK_Char && target->kind == STK_Int && valueExpr != NULL) fcDictPut(t->rr->widenChars, valueExpr, (void*)1);   /* (the code of the char: CompileExpr) */
-    TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
@@ -3464,8 +3494,9 @@ static bool IsActorClass(FcTC* t, const char* name) {
  * constructor: "#new") of that name has a `ref` parameter at all */
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
 static const FcLambdaParam* FirstRefParam(const FcList* params);
-static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
+static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* true: a variable of the call may go to a `ref` parameter */
     int i, k;
+    bool any = false;
     if (t->refNames == NULL) {
         t->refNames = fcDictNew(TC_, FC_KEY_STR);
         FC_DICT_EACH(t->classes, e) {
@@ -3477,17 +3508,20 @@ static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
             }
         }
     }
-    if (args == NULL || args->count == 0 || fcDictCount(t->refNames) == 0 || name == NULL || !fcDictHas(t->refNames, name)) return;
+    if (args == NULL || args->count == 0) return false;
+    if ((name == NULL || !fcDictHas(t->refNames, name)) && (args->count > 16 || TC_->lambdaRefs[args->count] == 0)) return false;   /* (a method, or a lambda in a variable of any name) */
     for (k = 0; k < args->count; k++) {
         FcExpr* a = (FcExpr*)args->items[k];
         const FcST* type;
         FcTypeRef* r;
         if (!IsRefVariable(a)) continue;
+        any = true;
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
         r = type->kind == STK_Object ? fcTcTypeRef(t, "class", FC_NULL_INT) : ContextParamType(t, type);
         if (r != NULL) fcDictPut(t->rr->refArgTypes, a, r); else fcDictRemove(t->rr->refArgTypes, a);
     }
+    return any;
 }
 static void ReportOnce(FcTC* t, const char* code, const char* message, int line, bool error) {
     int i;
@@ -3605,5 +3639,4 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
     return result;
 }
 
-#include "typechecker_next.c"   /* FIRE_TYPES_NEXT, the report of what a planned rule would reject */
 #include "typechecker2.c"

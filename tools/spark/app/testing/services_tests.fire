@@ -417,7 +417,7 @@ class ServicesTests {
         Testing.Assert.IsFalse(last.OpenDialog is of SparkApp.FirstStartDialog)
     }
 
-    [Test "the file types spark registers come from spark.fireproj (fileTypes, put into spark by forge: Setup.FileType.Declared()): each extension once, the icon IDs of the C# spark (kept stable: spark.exe,-<ID>), Markdown only in Open with, the groups of the choice; on macOS nothing is written and the assistant and the settings do not offer it"]
+    [Test "the file types spark registers come from spark.fireproj (fileTypes, put into spark by forge: Setup.FileType.Declared()): each extension once, the icon IDs as they are registered (kept stable: spark.exe,-<ID>), Markdown only in Open with, the groups of the choice; on macOS nothing is written and the assistant and the settings do not offer it"]
     undefined FileTypesTable() {
         var all = SparkApp.FileTypes.All()
         Testing.Assert.AreEqual(9, all.Count)

@@ -51,7 +51,7 @@ code 70 and says which). Details: [native backend](../spec/NATIVE_BACKEND.md) ("
 A **plugin** is a set of fire classes that a running program loads - drivers, file formats, extensions written by others. The program and the plugin
 share an interface (a library or package both import); the program creates the plugin's classes by name:
 
-```fire
+```fire fragment
 #import "Api"
 #import "reflection"
 

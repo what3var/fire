@@ -21,7 +21,7 @@ source.B.Connect(c.Ground)
 
 c.TimeStep = 10us
 var scope = new Circuits.Scope(c)
-scope.Voltage("out", cap.A)
+scope.Voltage("out", cap.A!Circuits.Port)
 c.Run(5ms)
 print(scope.Last("out"))        // 4.966...: five time constants
 ```
@@ -266,16 +266,16 @@ outermost one.
 
 ```fire
 var outer = new Circuits.Circuit("outer")
-var divider = outer.Add(new Circuits.Circuit("divider"))
-var input = divider.AddPort("in")
-var output = divider.AddPort("out")
-var ra = divider.Add(new Circuits.Resistor(1kOhm))
-var rb = divider.Add(new Circuits.Resistor(1kOhm))
+any divider = outer.Add(new Circuits.Circuit("divider"))
+any input = divider.AddPort("in")
+any output = divider.AddPort("out")
+any ra = divider.Add(new Circuits.Resistor(1kOhm))
+any rb = divider.Add(new Circuits.Resistor(1kOhm))
 input.Connect(ra.A)
 ra.B.Connect(rb.A)
 rb.B.Connect(divider.Ground)
 output.Connect(ra.B)
-var battery = outer.Add(new Circuits.VoltageSource(10V))
+any battery = outer.Add(new Circuits.VoltageSource(10V))
 battery.A.Connect(input)
 battery.B.Connect(outer.Ground)
 outer.Step()
@@ -383,7 +383,7 @@ r.B.Connect(d1.A)
 d1.B.Connect(c.Ground)
 d2.A.Connect(c.Ground)
 d2.B.Connect(r.B)
-var samples = c.ProcessAudio(tone, input, r.B, undefined, 1V)   // a diode clipper: distortion
+var samples = c.ProcessAudio(tone, input!Circuits.AudioInput, r.B!Circuits.Port, undefined, 1V)   // a diode clipper: distortion
 var result = new Audio.Sound(tone.Rate, 1, samples)
 print(result.ToWav().length)                                  // the bytes of a .wav file (write them with #import "filesystem")
 // result.Open().Play(result) plays it on the sound device
@@ -414,14 +414,14 @@ is `k * sampleRate / n`). `Fft.Dominant(samples, sampleRate)` is the strongest f
 
 ```fire
 var lc = new Circuits.Circuit()
-var l = lc.Add(new Circuits.Inductor(1mH))
-var cap = lc.Add(new Circuits.Capacitor(1uF, 1V))
+any l = lc.Add(new Circuits.Inductor(1mH))
+any cap = lc.Add(new Circuits.Capacitor(1uF, 1V))
 l.A.Connect(cap.A)
 l.B.Connect(lc.Ground)
 cap.B.Connect(lc.Ground)
 lc.TimeStep = 1us
 var scope = new Circuits.Scope(lc)
-scope.Voltage("v", cap.A)
+scope.Voltage("v", cap.A!Circuits.Port)
 lc.Run(10ms)
 print(Circuits.Fft.Dominant(scope.Samples("v"), 1MHz))   // about 5kHz
 ```
@@ -575,7 +575,7 @@ interpolated; when one is missing the last one holds (`Missing` counts them). St
 | `WritePcm(data, offset, frames, channels = 1, fullScale = 1V)`, `ReadPcm(data, offset, maxFrames, fullScale = 1V)` | 16 bit sound (little endian; channels are mixed); a full-scale sample is `fullScale` volts |
 | `Count`, `Capacity`, `Rate`, `Lost`, `Missing`, `Clear()` | samples in it, the most it holds (default one second), samples per second, samples given up because nobody read them, samples missing for a source |
 
-```fire
+```fire fragment
 var input = c.Input(guitar, 48kHz)
 var output = c.Output(amp.Out, c.Ground, 48kHz)
 input.Write(samples)          // volts
@@ -588,7 +588,7 @@ var volts = output.Read()     // 4800 samples
 A stream can go to a sound device, or come from one, without the program in between - **the fast way**: the kernel hands the samples to the device itself (with the platform layer
 of the package `audio`, [Sound](../audio/README.md)), also while the circuit runs in its thread.
 
-```fire
+```fire fragment
 c.PlayTo(amp.Out)                                  // the voltage of amp.Out on the default device: 1 V is full scale
 c.RecordFrom(guitar, "default", 0.5V)              // the microphone drives the source `guitar`: full scale is 0.5 V
 c.AdvanceRealTime()                                // (or the circuit view) - the circuit runs on in its thread
@@ -610,7 +610,7 @@ how it goes. Louder samples than full scale are clipped; a stereo input is mixed
 **The raw way** - when the program wants to see or change the sound - is a stream and the package `audio`: `Audio.Input.Read` gives bytes, `stream.WritePcm` puts them into
 the circuit; `stream.ReadPcm` takes what the circuit made, `Audio.Output.Offer` plays it.
 
-```fire
+```fire fragment
 var mic = new Audio.Input("default", 48000)
 var spk = new Audio.Output("default", 48000)
 var inS = c.Input(guitar, 48kHz)
@@ -736,7 +736,7 @@ A `.biscuit` file is that text: JSON with the elements (`type`, `name`, `from`, 
 `timeStep` and `parameters`. Like a `.fxml` file ([UI markup (.fxml)](../ui/markup.md)) it is compiled into a script: **one class**, named like the file (or `class`), that derives from
 `Circuits.Circuit`, loads the schematic in its constructor and has a field for every named element, typed with its part.
 
-```fire
+```fire fragment
 #include "Amp.biscuit"          // in a project the file is compiled with the others, no #include
 
 var amp = new Amp()
@@ -763,7 +763,7 @@ pin of R1 (counted from 1), `Q1.B` the port named B of its part:
 The schematic puts a port of that name on the node of the pin (`AddPort`, as a Pin element does), so the generated class can be a part of another circuit:
 it gets a member `Circuits.Port In` per port, marked `[Colorize 0xE03030]` - the editor shows `amp.In` in the color of the port (SPEC 5.12).
 
-```fire
+```fire fragment
 var amp = new Amp()
 var top = new Circuits.Circuit("top")
 top.Add(amp)
@@ -788,7 +788,7 @@ scopes drawn into the schematic. While `running` it simulates in real time at th
 
 ![The 555 blinker that comes with spark, running in a CircuitView](../images/circuit-view.png)
 
-```fire
+```fire fragment
 #import "circuits.ui"
 #include "Blinker.biscuit"
 

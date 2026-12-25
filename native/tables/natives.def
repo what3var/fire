@@ -1,5 +1,5 @@
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)

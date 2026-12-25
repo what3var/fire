@@ -604,7 +604,7 @@ static FrOutcome frBuildAll(FcCtx* c, const TcOptions* o, PjWorkspace* w, const 
                 }
             } FC_CATCH(c) {
                 if (frIsKind(c, "native-config: ")) failure = c->err.message + 15;
-                else if (frIsKind(c, "unported: ")) failure = fcFmt(c, "forge-c: %s", c->err.message);
+                else if (frIsKind(c, "failed: ")) failure = fcFmt(c, "forge-c: %s", c->err.message + 8);
                 else if (c->err.kind == FC_ERR_PACKAGE) failure = c->err.message;
                 else if (frIsKind(c, "vm: ")) failure = c->err.message + 4;
                 else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE || c->err.kind == FC_ERR_PROJECT) {
@@ -721,7 +721,7 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             fcProgramFileWrite(c, linked, true, &bytes);
             nbMkdirs(c, fcDirectoryName(c, full));
             f = fopen(full, "wb");
-            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the program file cannot be written ('%s')", full));
+            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the program file cannot be written ('%s')", full));
             fwrite(bytes.p, 1, bytes.len, f);
             fclose(f);
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
@@ -851,9 +851,9 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
             FC_TRY(c) {
                 outcome = o->command == TC_PUBLISH ? frPublish(c, o, prelude, storeRoot, &po) : o->command == TC_BYTECODE ? frBytecode(c, o, prelude, storeRoot) : frBuild(c, o, prelude, storeRoot, &po);
             } FC_CATCH(c) {
-                /* (a part forge-c does not port: the report ends with it as its error) */
+                /* (the report ends with it as its error) */
                 const char* m = c->err.message ? c->err.message : "?";
-                const char* message = frIsKind(c, "unported: ") ? fcFmt(c, "forge-c: %s", m) : fcFmt(c, "forge-c: internal: %s", m);
+                const char* message = frIsKind(c, "failed: ") ? fcFmt(c, "forge-c: %s", m + 8) : fcFmt(c, "forge-c: internal: %s", m);
                 outcome = frFailure(c, 2, message);
             } FC_END_TRY;
             frCancelArmed = false;

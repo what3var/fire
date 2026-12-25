@@ -120,8 +120,7 @@ Die Typprüfung beweist Dinge, mit denen der Compiler kürzeren Code schreibt. S
 * was `defined` ist, ohne dass es da steht: Parameter, Rückgaben und Felder privater oder nicht exportierter Teile, die nie `undefined` bekommen.
 
 Zum Suchen eines Fehlers lassen sich die Herleitungen abschalten: `FIRE_NO_DERIVE=1`, `FIRE_INFER_UNINITIALIZED_DEFINED=0`, `FIRE_NO_OVERLOAD_HINTS=1`,
-`FIRE_ANCHOR_AT_RUNTIME=1`. `FIRE_TYPES_NEXT=1` ist eine Messung (`typechecker_next.c`): sie meldet, was die noch offenen Regeln aus [TYPING.md](TYPING.md)
-ablehnen würden.
+`FIRE_ANCHOR_AT_RUNTIME=1`.
 
 ### Der Linker
 

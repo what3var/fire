@@ -77,7 +77,7 @@ project, the project settings provide the same information.
 
 `warn <number>: "text"` is a warning of the programmer. The compiler reports it as `W<number>` and compiles nothing for it:
 
-```fire
+```fire error W204
 class Old {
     public undefined Run() {
         warn 204: "Run is obsolete - use Start()"

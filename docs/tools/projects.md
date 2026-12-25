@@ -405,7 +405,7 @@ need come first); only a library can be referenced.
 **Names of libraries.** What a library declares outside of every `namespace` belongs to a namespace with its import name: `class Parser` of the library `LibA` is
 `LibA.Parser`. So two libraries can both have a `Parser` (or a `Json`, a `Value`) and a program can use both:
 
-```fire
+```fire fragment
 #import "LibA"
 #import "LibB"
 print(LibA.Parser.Name() + LibB.Parser.Name())   // the full names keep them apart

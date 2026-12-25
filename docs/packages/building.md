@@ -114,7 +114,7 @@ command line or a path that is not there. All options and messages: [forge](../t
 
 A program now uses it, without the project:
 
-```fire
+```fire fragment
 #import "Shapes"
 print(new Shapes.Square(3.0).Area())     // 9
 ```

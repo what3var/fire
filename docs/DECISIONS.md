@@ -105,8 +105,13 @@ nimmt genau den Typ der Variable: `Swap<T>(ref T a, ref T b)`. Eine `any`-Variab
 genau mit dem Typ des Parameters deklariert ist: `I(ref int)` neben `I(string)` nimmt für eine `string`-Variable `I(string)`, und `H(ref string, string)` schreibt keinen Text mehr in eine `int`-Variable, wenn das zweite
 Argument `any` ist. Die Adresse trägt dafür den deklarierten Typ ihrer Variable (`OverloadHint` `\x03`, Feature-Stufe 12 `RefOverloads`, kein neuer Opcode) - nur bei Aufrufen, deren Name Überladungen mit `ref` hat. Eine
 `any`-Variable entscheidet weiter nach ihrem Wert. `F(ref int)`, `F(int)` und `F(ref string)` sind damit Überladungen und kein `E4000` mehr (`F(ref any)` neben `F(any)` bleibt es). Fälle: `native/5962`-`5965`, `types/3404`, `types/3405`.
-Offen: eine **einzelne** Methode `M(ref string x)`, aufgerufen über einen `any`-Empfänger mit einer `int`-Variable, wandelt die Zahl weiter in Text und schreibt ihn zurück; dort wird nichts gewählt, und eine Prüfung
-kostete jeden solchen Aufruf.
+Eine **einzelne** Methode `M(ref string x)`, aufgerufen über einen Empfänger unbekannten Typs mit einer `int`-Variable, ist seit 25.12.2026 auch eine `ArgumentException`, die Variable
+bleibt, wie sie war: `ref` ist genau der Typ. Dafür trägt die Adresse ihren Typ auch bei Aufrufen, deren Methode der Compiler nicht kennt und deren Name irgendwo einen `ref`-Parameter hat
+(auch ein Lambda in einer `any`-Variable); verglichen wird beim Eintritt in die Methode. Bei `ref T` gilt, wofür `T` im Objekt oder Aufruf steht; verglichen werden Art, Klasse und ob es ein
+Array ist, nicht Breite, Einheit und Typargumente. Benannte Argumente wählen über `any` dieselbe Überladung wie bei einem bekannten Empfänger, und ein `ref`-Parameter wird nach
+dem Namen gefunden, nicht nach der Stelle. Offen: mit `--linkage static`/`shared` kann der Code einer Library
+ein Objekt einer Klasse, die sie nicht kennt, nicht mit benannten Argumenten aufrufen (eine `ArgumentException` sagt es) - die Methodentabellen zur Laufzeit haben keine Parameternamen.
+Fälle: `native/5966`-`5970`, `linkage/generic-overloads`.
 
 **(6) Frage:** `actor.Add(i)` mit einem `ref`-Parameter ohne `await`: der Actor kann schreiben, wenn es die Variable nicht mehr gibt. (Empfehlung: ein Compilerfehler, wo es erkennbar
 ist, sonst eine Exception.)

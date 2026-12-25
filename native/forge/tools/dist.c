@@ -91,7 +91,7 @@ static int pdRunForge(const char* forge, char* const* argv) {
 
 static const char* const pdUsage =
     "usage: forge-c package-dist <folder> [--dry-run] [--name <program>] [--packages <folder>] [--no-vm] [--no-prebuilt] [--no-embed]\n"
-    "Puts the forge/VM part of fire into <folder> without .NET: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
+    "Puts the forge/VM part of fire into <folder>: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
     "sources), Source/ (the standard packages) and Prebuilt/ (the libraries of their natives for this machine) - the files setup.iss installs next to\n"
     "spark, and libforge/libfirevm (build-embed; --no-embed: not). --dry-run lists the layout and builds nothing. --packages: the standard packages (default: packages/ of the repository of native/, else\n"
     "Source/ next to forge-c).\n";

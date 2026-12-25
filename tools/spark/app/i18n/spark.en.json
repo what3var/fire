@@ -890,8 +890,7 @@
     "clear": "Clear the log",
     "window": "Build Window",
     "window.tip": "The Build Log in a window of its own (again: back to its edge)",
-    "noStats": "The build wrote no statistics (forge build --stats).",
-    "statsRefused": "This forge cannot write the statistics of a build for spark yet (forge build --report json --stats: unported) - built without them."
+    "noStats": "The build wrote no statistics (forge build --stats)."
   },
   "test": {
     "running": "Testing {file} ...",

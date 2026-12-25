@@ -78,9 +78,25 @@ The collection of a `foreach` is a temporary of the loop: `foreach (d in Bus.Dev
 loop. Keep the collection in a variable when its elements should outlive the loop:
 
 ```fire
-var all = Bus.Devices()
-foreach (d in all) { if (d.Matches()) { found.Add(d) } }
-return found                          // the devices in found go along with the return
+class Device {
+    public int Id
+    construct(int id) { this.Id = id }
+    public bool Matches() { return this.Id > 1 }
+}
+class Bus {
+    public static List<Device> Devices() {
+        var all = new List<Device>()
+        for (int i = 0; i < 4; i++) { all.Add(new Device(i)) }
+        return all
+    }
+    public static List<Device> Find() {
+        var found = new List<Device>()
+        var all = Bus.Devices()
+        foreach (d in all) { if (d.Matches()) { found.Add(d) } }
+        return found                          // the devices in found go along with the return
+    }
+}
+print(Bus.Find().Count)                       // 2
 ```
 
 The same for a constructor that keeps an argument in a field: `new Voxelizer(Sample.Make())` with `this.sample = sample` in the constructor leaves the
@@ -91,6 +107,7 @@ new object, array or local of its own) and the constructor stores the parameter 
 keeps what it is given, and leaves a variable of the caller alone:
 
 ```fire
+class Sample { }
 class Voxelizer {
     Sample sample
     construct(Sample sample) { this.sample = try take sample }
@@ -101,6 +118,7 @@ class Voxelizer {
 only when `p` belongs to the caller ([below](#what-belongs-to-the-caller): something it was given or made, something `this` owns), and **gives whether it did** - a `bool`, not the value:
 
 ```fire
+class Item { public string n; construct(string n) { this.n = n } }
 class Box {
     Item item
     construct(Item i) {
@@ -119,7 +137,7 @@ own, without `take`.
 When the field gets something made from the parameter (`this.body = Bytes(body)`, which gives the parameter itself for a buffer and a new one for a
 text), take the field's value afterwards - `Http.Response` does it this way, so `new Http.Response(202, new byte[0])` keeps its body:
 
-```fire
+```fire outline
 construct(defined int status = 200, any body = undefined) {
     this.body = Http.Response.Bytes(body)
     try this.body.TakeTo(this)
@@ -244,7 +262,7 @@ and the count includes a `Takes` mode). Both are the same in the VM and natively
 destroyed when the block ends - a reference that leaves the block then refers to a destroyed object (a `DestroyedException` where it is used, in
 the VM and natively):
 
-```fire
+```fire error TC035
 class Node { }
 class Maker {
     static Node Make(Node n, bool local) {
@@ -266,7 +284,7 @@ The most common case of this is a new object made in a variable and then stored 
 `this.items = list` only refers to it, and at the end of the block (the method) `this.items` holds a destroyed list. The type checker warns
 (`TC036`, in lax and strict mode):
 
-```fire
+```fire error TC036
 class Holder {
     List<int> items
     construct() {
@@ -293,7 +311,7 @@ for a method that is not static, every method of a derived class that overrides 
 interface, a method of a library in C and anything else that cannot be decided from the declaration is not looked at - no warning rather than a
 wrong one.
 
-```fire
+```fire error TC036
 class Maker {
     public static List<int> Make() {
         var l = new List<int>()
@@ -372,7 +390,7 @@ What a method gets with `take` belongs to that call - like a local of it. If the
 again, it dies when the method ends, even when a field or a list still points to it (the same for a constructor: `new Holder(take a)` with
 `this.vals = v` leaves `h.vals` destroyed - write `this.vals = take v`):
 
-```fire
+```fire error TC031
 class Item {
     public string Name
     construct(string n) { this.Name = n }
@@ -425,7 +443,7 @@ In the `get` and `set` of a property, an assignment hands on what belongs to the
 | `this.Prop = it` / `other.Prop = it` (a property) | goes to the setter like `take it` |
 | `this.cache = it; return it` in a getter | goes to the caller - `return` wins |
 
-```fire
+```fire error TC036
 class Item {
     string n
     construct(string n) { this.n = n }
@@ -563,7 +581,7 @@ field (also `obj.f = x` and a property setter), a return value `Item F()`, an el
 parameter whose type argument is a class (`List<Item>.Add(x)`, `Box<Item>.Set(x)`). `undefined` stays allowed where the declaration allows it;
 `var`, `any` and an untyped declaration take the reference as it is - only a use of it throws:
 
-```fire
+```fire error TC036
 class Item { string n = "" }
 class Shelf {
     public Item Top

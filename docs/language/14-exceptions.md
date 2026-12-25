@@ -225,6 +225,7 @@ try {
 An exception remembers where it was thrown: the functions on the stack at its **first** `throw`, the innermost first, each with its file and line.
 
 ```fire
+class NotFound : Exception { construct(string key) : base("not found: " + key) { } }
 class Store {
     public static int Find(string key) { throw new NotFound(key) }
     public static int Lookup(string key) { return Store.Find(key) }
@@ -233,9 +234,9 @@ try {
     Store.Lookup("b")
 } catch (NotFound e) {
     print(e)                       // NotFound: not found: b
-    print(e.StackTrace)            //    at Store.Find (main.fire:2)
-                                   //    at Store.Lookup (main.fire:3)
-                                   //    at <main> (main.fire:6)
+    print(e.StackTrace)            //    at Store.Find (main.fire:3)
+                                   //    at Store.Lookup (main.fire:4)
+                                   //    at <main> (main.fire:7)
     foreach (f in e.Frames) {      // StackFrame: Function, File, Line
         print(f.Function + " " + f.File + ":" + f.Line)
     }
@@ -246,9 +247,9 @@ An exception that nobody catches writes the same lines below its message:
 
 ```
 Unhandled exception of type 'NotFound': not found: b
-   at Store.Find (main.fire:2)
-   at Store.Lookup (main.fire:3)
-   at <main> (main.fire:6)
+   at Store.Find (main.fire:3)
+   at Store.Lookup (main.fire:4)
+   at <main> (main.fire:7)
 ```
 
 | Member | What |
@@ -382,6 +383,8 @@ for (var i = 0; i < 2; i++) {
   (`DestroyedException` where it is used). The same holds for a handler-local passed to a helper without `take`.
 
   ```fire
+  class Res { public string Name; construct(string name) { this.Name = name } }
+  class Ask : Exception { construct(string what) : base("need " + what) { } }
   try {
       Res r = throw new Ask("res")             // the value of the throw: owned by the scope of `r`
   } catch (Ask e) {

@@ -1,10 +1,9 @@
-// TYPING phase 0 reported '!' written with whitespace as TN05; since phase 1 the parser refuses these forms (E3178), with or without FIRE_TYPES_NEXT,
-// so no TN05 arises any more: 'x !int' is an error, the first one stops the parse (types/3120-3122 cover the other forms)
+// TYPING 4.2.1: '!' never stands alone - 'x !int' is the error E3178 of the parser, the first one stops the parse (types/3120-3122 cover the other
+// forms)
 float f = 2.6
 int a = f!int
 int b = f !int
 int e = f!
 print(a + " " + b + " " + e)
-//# env: FIRE_TYPES_NEXT=1
 //# modes: Release
-//# name: types: with FIRE_TYPES_NEXT a '!' written with whitespace is the parser error E3178, not TN05
+//# name: types: a '!' written with whitespace is the parser error E3178

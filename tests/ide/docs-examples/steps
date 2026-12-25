@@ -1,0 +1,17 @@
+title: the fire examples of docs/ and README.MD compile without an error and without a warning, or say what they are (docs/README.md "About these pages") - tools/docs/examples.py; and it does find the wrong ones (a small page with six)
+needs: python3
+env ROOT=$CASE/../../..
+# the checker itself, on a page of its own; the packages of the repository are installed into $OUT/store for both runs
+sh cp -r $CASE/broken $OUT/broken
+sh=1 python3 -I $ROOT/tools/docs/examples.py --forge $FORGE --store $OUT/store $OUT/broken/docs/a.md
+contains "a.md:17: error E4022: Unknown identifier 'cat'"
+contains "a.md:23: warning TC001"
+contains "a.md:43: error E3041"
+contains "a.md:49: a program without an error"
+contains "a.md:55: E4027 does not occur"
+contains "a.md:59: unknown word 'fragmnet' after 'fire'"
+contains "examples, 6 wrong"
+# the documentation of the repository
+sh python3 -I $ROOT/tools/docs/examples.py --root $ROOT --forge $FORGE --store $OUT/store
+contains "examples, 0 wrong"
+lacks "error"
