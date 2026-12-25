@@ -102945,7 +102945,7 @@ static const char* gxProjectFileOf(FcCtx* c, const char* path) {
 /* the declarations a markup file is bound against when the command line says which project it belongs to (`forge ui|generate <file.fxml> --project <file.fireproj>`,
  * docs/ROADMAP_FXML.md phase 7): the sources of the project and of its libraries, as the plan names them (serve hands the open project to Bind itself: svMarkupSources).
  * NULL: no project, a project that cannot be planned, or the markup of the packages only. The texts are kept in `held` until gxMarkupLeave. */
-static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, FcList** old) {
+static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList* volatile* held, FcList* volatile* old) {
     FcList* volatile sources = NULL;
     *held = fcListNew(c);
     *old = fmbContext;
