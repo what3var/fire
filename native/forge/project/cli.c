@@ -54,6 +54,10 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             const char* v = PJ_VALUE();
             if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
         }
+        else if (streq0(s, "--memory-reserve")) {   /* (process-wide, linker.c fcLinkMemoryReserve) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
+        }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
         else if (streq0(s, "--stats")) a->stats = true;
@@ -160,7 +164,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->noWarn) for (i = 0; i < s->noWarn->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "noWarn=%s", (const char*)s->noWarn->items[i]));
     PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("markupBinding", s->markupBinding); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
-    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
+    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard); PJD("memoryReserve", s->memoryReserve);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
     PJD("port", s->port); PJDI("baud", s->baud);
 #undef PJD

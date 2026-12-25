@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "board",
+  "entry": "main.fire",
+  "settings": { "memoryReserve": "2 KB" }
+}

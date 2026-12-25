@@ -108,6 +108,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         E("if (FIRE_UNLIKELY(pollLoop())) goto %s;", ExitLabel(g, f, st, locals));
         for (k = 0; k < st->arrayCount; k++) ES(ArrayRecheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     }
+    /* ... and without threads, on a small target, one for the OutOfMemoryException */
+    else if (sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && LoopAllocates(f, ins->a[0], ins->addr)) xOomPoll(x);
 
     switch (ins->op) {
         case OP_LoadConst:
@@ -312,6 +314,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             int i, k;
             Need(1);
             if (fgIsTop(f)) FG_NOTSUP("return in top-level code");
+            if (st->handlerCount > 0 && st->handlers[st->handlerCount - 1].region->outer == st->region) xOomPoll(x);   /* (a `return` out of a `try` block is its end) */
             isCtor = f->kind == FK_Ctor;
             if (!isCtor) JoinVarType(g, ReturnKey(g, f), Ty(d - 1));
             if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isRecord) {

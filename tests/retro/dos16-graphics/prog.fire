@@ -6,7 +6,7 @@ class T {
         for (var i = 0; i < data.length; i++) { s = (s * 31 + data[i]) & 16777215 }
         return s
     }
-    static undefined Show(string what, Framebuffer fb) { print(what + " " + T.Sum(fb)) }
+    public static undefined Show(string what, Framebuffer fb) { print(what + " " + T.Sum(fb)) }
 }
 var big = new Framebuffer(320, 200, 1)
 var r = new Renderer(big)

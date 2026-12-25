@@ -48,6 +48,29 @@ static void UseExceptions(FgGen* g) {
     g->usesGlobalOwn = true;
     g->version++;
 }
+/* ---- the reserve for the OutOfMemoryException (docs/spec/STACKTRACE.md section 14) ---- */
+/* The targets whose runtime has the check at the entry of every function and a crash handler (fire_rt.h FIRE_GUARDS): the reserve is thrown there. */
+static bool fgHasGuards(FgGen* g) {
+    int i;
+    if (!streq0(g->target->platform, "windows") && !streq0(g->target->platform, "posix")) return false;
+    for (i = 0; i < g->target->defineCount; i++) if (streq0(g->target->defines[i], "FIRE_NO_GUARDS") || fcStartsWith(g->target->defines[i], "FIRE_NO_GUARDS=")) return false;
+    return true;
+}
+/* The bytes of the reserve of a small target: the setting, else the target's; 0: none - also without a catch block that would take the exception (the program
+ * then ends as it always did, and nothing is generated for it). A library module does not know the catch blocks of its program. */
+static int fgSmallReserve(FgGen* g) {
+    int n = g->program->memoryReserve ? g->program->memoryReserve - 1 : g->target->memoryReserve;
+    if (fgHasGuards(g) || !(g->usesOomCatch || Modular)) return 0;
+    if (g->target->wordWidth == 16 && n > 32000) n = 32000;   /* (one block of the C library) */
+    return n;
+}
+/* Does a catch block of the type (NULL, "": of any) take the OutOfMemoryException? */
+static bool fgTakesOom(const char* type) { return !type || !*type || streq0(type, "Exception") || streq0(type, "OutOfMemoryException"); }
+static void UseOomCatch(FgGen* g, const char* type) {
+    if (g->usesOomCatch || !fgTakesOom(type)) return;
+    g->usesOomCatch = true;
+    g->version++;
+}
 static void NeedTimeObj(FgGen* g) { if (g->needsTimeObj) return; g->needsTimeObj = true; g->version++; }
 static void UseGraphics(FgGen* g) {
     if (g->usesGraphics) return;
@@ -1488,6 +1511,7 @@ static void ReleaseScopes(FgGen* g, FgFunc* f, FgFlow* st, int fromCount, int do
 static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     int n, i, *items;
     if (f->kind == FK_FireBody) {
+        if (fgSmallReserve(g) > 0) EMITS(emit, "if (FIRE_UNLIKELY(g_guard)) (void)fire_oomPoll();");
         EMITS(emit, "g_leaving = 1;");
         if (fgISetHas(g->c, f->needsList, TempOf(GlobalScope))) EMIT(emit, "leaveT(&%s);", ListName(g, TempOf(GlobalScope)));
         EMITS(emit, "leave(&OG);");
@@ -1495,6 +1519,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
         for (i = 0; i < n; i++) if (VarRef(g, VarKey(g, f, fcFmt(g->c, "T%d", items[i])))) EMIT(emit, "release(T%d);", items[i]);
         return;
     }
+    if (fgSmallReserve(g) > 0) EMITS(emit, "if (FIRE_UNLIKELY(g_guard)) (void)fire_oomPoll();");   /* (an OutOfMemoryException that no safe point threw is not lost) */
     if (g->usesThreads) EMITS(emit, "mainFinish();");
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     if (g->usesExceptions && !Modular) {
@@ -1644,6 +1669,9 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
             EMIT(&e, "    case %d: {", target);
             ReleaseScopes(g, f, reg, reg->scopeCount, here ? te->scopeCount : r->outer ? fgRegionScopeBase(r->outer) : 0, true, locals, &inner, NULL);
             if (here) {
+                /* (what the `try` block and its catch block made is destroyed now: there may be room for the reserve again) */
+                if (fgSmallReserve(g) > 0)
+                    for (k = 0; k < r->catchCount; k++) if (fgTakesOom(r->catches[k].type)) { EMITS(&e, "        if (FIRE_UNLIKELY(g_guard)) fire_oomRetake();"); break; }
                 for (k = fgRegionDepthBase(r); k < te->depth; k++) EMIT(&e, "        %s = g_unwind.regs[%d];", SlotName(g, r->outer, k), k - fgRegionDepthBase(r));
                 EMIT(&e, "        goto L%d;", target);
             }
@@ -1760,6 +1788,24 @@ static void fgSetKnownArrayElem(FgGen* g, FgFunc* f, const char* v, int elem) {
 static bool IsLoopJump(int op) {
     return op == OP_Jump || op == OP_JumpIfFalse || op == OP_JumpIfFalsePeek || op == OP_JumpIfTruePeek || op == OP_JumpIfNotLt || op == OP_JumpIfNotLtEq
         || op == OP_JumpIfNotGt || op == OP_JumpIfNotGtEq || op == OP_JumpIfNotEq || op == OP_JumpIfNotNotEq;
+}
+/* Can a run of the loop `from`..`to` (addresses) allocate? Without a call, `new`, a text being made it cannot, and its jump back is no safe point for the
+ * OutOfMemoryException: one that is pending from before waits for the next. (What is rare is not counted: a string plus a constant number.) */
+static bool LoopAllocates(FgFunc* f, int from, int to) {
+    int i;
+    for (i = f->indexOf[from] - 1; i >= 0 && i < f->decoded.n && f->decoded.p[i].addr <= to; i++) {
+        const FgInstr* ins = &f->decoded.p[i];
+        switch (ins->op) {
+            case OP_Add: case OP_FormatValue: case OP_Call: case OP_CallNative: case OP_CallExtern: case OP_CallMethod: case OP_CallBaseMethod:
+            case OP_CallProtoWithThis: case OP_CallStaticMethod: case OP_NewObject: case OP_NewObjectOwned: case OP_NewArray: case OP_NewJagged: case OP_MakeArrayLiteral:
+            case OP_MakeArrayLiteralParts: case OP_MakeBuffer: case OP_MakeLambda: case OP_MakeLambdaCapturing: case OP_MethodRef: case OP_CopyValue: case OP_CopyValueOwned:
+            case OP_Fire: case OP_AwaitReply: case OP_Probe: return true;
+            case OP_ArithLocalConstPop: if (fgConst(f->chunk, ins->a[2])->kind == CK_String) return true; break;
+            case OP_ArithGlobalConstPop: if (fgConst(f->chunk, ins->a[1])->kind == CK_String) return true; break;
+            default: break;
+        }
+    }
+    return false;
 }
 static bool SelfNeutral(int op) {
     return op == OP_LoadConst || op == OP_LoadLocal || op == OP_LoadThis || op == OP_LoadGlobal || op == OP_Pop || op == OP_Dup || op == OP_StoreLocal || op == OP_StoreLocalPop
@@ -1891,7 +1937,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     }
     if (st->arrayCount > 0 && !(SelfNeutral(ins->op) || neutralHere || arraysNeutralHere || g->neutralAfter)) { st->arrays = NULL; st->arrayCount = 0; }
     st->selfAlive = g->selfAliveAfter >= 0 ? g->selfAliveAfter == 1 : (selfAliveBefore && (SelfNeutral(ins->op) || neutralHere));
-    if (g->usesThreads && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) st->selfAlive = false;
+    if ((g->usesThreads || fgSmallReserve(g) > 0) && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) st->selfAlive = false;
     st->scalar &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     for (k = st->depth > 0 ? st->depth : 0; k < 64; k++) st->alias[k] = NULL;
     st->tempsDirty &= st->scopeCount >= 64 ? ~0ULL : (1ULL << st->scopeCount) - 1;

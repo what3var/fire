@@ -1,6 +1,6 @@
 class Animal { string name
     construct(string n) { this.name = n }
-    string Speak() { return this.name + " says hi" } }
+    public string Speak() { return this.name + " says hi" } }
 var a = new Animal("Rex")
 print(a.Speak())
 int big = 100000

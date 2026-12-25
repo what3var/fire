@@ -157,7 +157,7 @@ Die Programmdatei nennt hinter ihren Quellen (Flag 4) die Einstellung und den Na
 
 * Die Kosten auf den kleinen Zielen (Open Watcom) sind nicht gemessen.
 * Exitcode 70 kann ein Programm auch mit `terminate(70)` haben; einen Absturz erkennt man nur an Code und Zeile zusammen.
-* Ohne Threads wird eine angemeldete `OutOfMemoryException` erst am nächsten Eintritt einer fire-Funktion geworfen: die oberste Ebene und eine Schleife ohne Aufruf prüfen nicht.
+* Auf dem PC: ohne Threads wird eine angemeldete `OutOfMemoryException` erst am nächsten Eintritt einer fire-Funktion geworfen: die oberste Ebene und eine Schleife ohne Aufruf prüfen nicht.
 
 <a id="13-stand"></a>
 
@@ -187,6 +187,18 @@ Speichermangel und ein Stack-Überlauf sind Ausnahmen, die ein Programm fangen k
   2147483647)." - die Verkettung `concat`, `Replace`, `PadLeft`/`PadRight`, `Join`; die Länge wird in 64 Bit gerechnet; ein String dieser Größe, für den
   der Speicher fehlt, ebenso, "Out of memory."), der Puffer eines `StringBuilder` über 2147483647 Bytes. Wenn ein `catch` endet
   (`throwValueR` nach `h->fn`, `fire_guardCaught`), wird die Reserve wieder genommen. Reicht auch die Reserve nicht, ist es ein Absturz (unten).
+* **Die Größe der Reserve**: `--memory-reserve <Größe>|auto`, sonst `"memoryReserve"` des Projekts, sonst `"memoryReserve"` des Ziels (eingebaut oder
+  aus `fire.native.json`), sonst auf dem PC 1 MB (`FIRE_OOM_RESERVE`); die VM hat immer 1 MB. Höchstens 1 GB, auf 16-Bit-Zielen 32000 Bytes. Auf dem PC
+  kann weniger als etwa 256 KB zu wenig sein (der Pool der Objekte holt große Blöcke).
+* **Kleine Ziele** (`FIRE_OOM_SMALL`; `dos32` und `esp32` 4096, `dos16` und `esp8266` 1024 Bytes; `freertos`, `bios16`, `win16` und wasm keine):
+  hier gibt es weder die Prüfung am Eintritt noch den Handler für Abstürze. Der Generator schreibt den Mechanismus nur, wenn das Programm die Ausnahme
+  fangen kann (ein `catch` ohne Typ, für `Exception` oder `OutOfMemoryException`; `fgTakesOom`) oder aus Modulen besteht - sonst ist der erzeugte
+  Code derselbe wie ohne Reserve. Eine angemeldete Ausnahme wirft `fire_oomPoll`, hinter einem Test von `g_guard`, an diesen Stellen: am Rücksprung
+  einer Schleife, die Speicher anfordern kann (`LoopAllocates`; mit Threads im vorhandenen `pollLoop`), bei `return` aus einem `try`-Block, am Ende
+  eines `try`-Blocks, am Ende des Programms und eines `fire`-Threads. Am Ende des Programms ist sie eine Ausnahme, die niemand fängt (Exit-Code 1) - sie
+  geht nie still verloren. Der Zustand gehört dem Strang, dessen Anforderung fehlschlug. Die Tabelle der Slots wächst dort, solange noch 32 Plätze frei
+  sind, damit sie nicht aus der Reserve bezahlt werden muss. Ist die Reserve verbraucht, endet das Programm wie ohne sie: "fire runtime error: Out of
+  memory.", Exit-Code 1.
 * **`StackOverflowException`** ("Stack overflow: the calls are nested too deeply."): nativ prüft jede fire-Funktion (nicht die oberste Ebene) beim
   Eintritt `FIRE_STACK_LOW()` - `__builtin_frame_address(0) < g_stackLimit`, ein Vergleich mit einer Variablen des Strangs. Die Grenzen je Strang
   (`fire_stackGuardBounds`): weich ist ein Achtel des Stacks, mindestens 32 KB, höchstens 256 KB über dem Ende; hart ein Viertel davon (mindestens
@@ -266,7 +278,8 @@ Elemente), `native/4923` (Linux: `setrlimit(RLIMIT_AS)` auf 1 GB, eine Liste lä
 Behandlung), `native/4925` (Linux: SIGSEGV in `memset` der C-Bibliothek), `native/4926` (ein Überlauf in einem `fire`-Thread, nativ ein Task auf seiner
 Coroutine), `native/4927` (Linux: SIGSEGV in einem `fire`-Thread, `<fire>` als äußerster Frame), `native/4928` (Strings über 2147483647 Zeichen),
 `native/4932` (nur nativ, `//# build: --stack-guard off`: der Überlauf ist ein Absturz), `native/4933` (`-m performance --stack-guard on`: die
-`StackOverflowException`). Ein Fall, dessen `.unhandled` mit `Fatal error:` beginnt, erwartet den
+`StackOverflowException`), `native/6420` bis `6428` (die kleine Reserve: das Ziel `linux` ohne Wächter, `small-target.native.json`, und die Einstellung auf
+dem PC), `linkage/memory-reserve` (Plan, Vorrang, Vorgaben der Ziele). Ein Fall, dessen `.unhandled` mit `Fatal error:` beginnt, erwartet den
 Exit-Code 70 und vergleicht stderr ohne die Zeile `   ... N more frames ...` (`conformance.c` `cfIsCrash`); `//# needs: nosanitize` lässt einen Fall
 unter `--sanitize` aus. spark: `RunTests.Crash` (services).
 

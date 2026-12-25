@@ -37,6 +37,7 @@ typedef struct FgTarget {
     const char* const* linkLibs; int linkLibCount;
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
     int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
+    int memoryReserve;            /* the bytes of the reserve for the OutOfMemoryException of a small target (docs/spec/STACKTRACE.md section 14), 0: none (a PC has its own) */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -284,6 +285,7 @@ struct FgGen {
     FcDict* staticFields;       /* "class\x01field" -> index + 1 */
     FcDict* varRef;             /* key -> 1 */
     int version;
+    bool usesOomCatch;   /* a catch block of the program takes the OutOfMemoryException (UseOomCatch) */
     bool usesExceptions, usesThreads, needsTimeObj, usesGraphics, usesWindows;
     int strip;                  /* StrippingLevel */
     FgDemand* demand;           /* a library module built for one program (linkage static, stripping 2-3): what it keeps; NULL: its whole interface */

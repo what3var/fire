@@ -31224,6 +31224,7 @@ typedef struct FcLinked {
     int stackTrace;           /* (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
     FcList* traceFiles;       /* the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
     int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
+    int memoryReserve;        /* a native build: 1 + the bytes of the reserve for the OutOfMemoryException (fcLinkMemoryReserve); 0: what the target has */
 } FcLinked;
 /* ---- (native/forge/bytecode.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/compiler.c ---- */
@@ -39359,6 +39360,40 @@ static void fcLinkStackGuard(FcLinked* linked, const char* projectSetting) {
     linked->noStackGuard = on ? 0 : 1;
 }
 
+/* ---- the memory reserve (docs/spec/STACKTRACE.md section 14): the bytes a native program holds for the OutOfMemoryException. `--memory-reserve <size>`
+ * (process-wide), the project's "memoryReserve"; without either what the target has (FgTarget.memoryReserve; a PC: 1 MB, FIRE_OOM_RESERVE in fire_rt.h). ---- */
+enum { FC_RESERVE_AUTO = -1, FC_RESERVE_BAD = -2, FC_RESERVE_UNSET = -3 };
+/* `--memory-reserve` (process-wide): FC_RESERVE_UNSET not given, FC_RESERVE_AUTO, else bytes */
+static int fcProcessMemoryReserve = -3;
+/* "auto", "none", a number of bytes or one with a unit ("4096", "4 KB", "1M"; any case, trimmed): the bytes, FC_RESERVE_AUTO, FC_RESERVE_BAD (not a size,
+ * or more than 1 GB) */
+static int fcMemoryReserveParse(const char* text) {
+    char low[24];
+    double n = 0;
+    size_t k = 0;
+    if (!text) return FC_RESERVE_AUTO;
+    for (; *text; text++) {
+        char ch = *text;
+        if (ch == ' ' || ch == '\t') continue;
+        if (k + 1 >= sizeof low) return FC_RESERVE_BAD;
+        low[k++] = (char)(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
+    }
+    low[k] = 0;
+    if (streq(low, "auto")) return FC_RESERVE_AUTO;
+    if (streq(low, "none")) return 0;
+    for (k = 0; low[k] >= '0' && low[k] <= '9'; k++) n = n * 10 + (low[k] - '0');
+    if (k == 0) return FC_RESERVE_BAD;
+    if (streq(low + k, "k") || streq(low + k, "kb")) n *= 1024;
+    else if (streq(low + k, "m") || streq(low + k, "mb")) n *= 1024 * 1024;
+    else if (low[k] && !streq(low + k, "b")) return FC_RESERVE_BAD;
+    return n <= 1024.0 * 1024 * 1024 ? (int)n : FC_RESERVE_BAD;
+}
+/* FcLinked.memoryReserve: the command line, else the project's setting, else the target's. */
+static void fcLinkMemoryReserve(FcLinked* linked, const char* projectSetting) {
+    int bytes = fcProcessMemoryReserve != FC_RESERVE_UNSET ? fcProcessMemoryReserve : fcMemoryReserveParse(projectSetting);
+    linked->memoryReserve = bytes >= 0 ? 1 + bytes : 0;
+}
+
 /* What a trace has and the names of the files in it: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {
@@ -39673,6 +39708,7 @@ typedef struct FgTarget {
     const char* const* linkLibs; int linkLibCount;
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
     int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
+    int memoryReserve;            /* the bytes of the reserve for the OutOfMemoryException of a small target (docs/spec/STACKTRACE.md section 14), 0: none (a PC has its own) */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -39920,6 +39956,7 @@ struct FgGen {
     FcDict* staticFields;       /* "class\x01field" -> index + 1 */
     FcDict* varRef;             /* key -> 1 */
     int version;
+    bool usesOomCatch;   /* a catch block of the program takes the OutOfMemoryException (UseOomCatch) */
     bool usesExceptions, usesThreads, needsTimeObj, usesGraphics, usesWindows;
     int strip;                  /* StrippingLevel */
     FgDemand* demand;           /* a library module built for one program (linkage static, stripping 2-3): what it keeps; NULL: its whole interface */
@@ -45005,6 +45042,8 @@ static bool InterfaceDispatchWorthwhile(FgGen* g, const char* iface, const char*
  * the head, RegisterTargets, default values, the dispatchers, the field helpers, the class descriptors, the runtime hooks. */
 
 static void GenerateChunk(FgGen* g, FgFunc* f);
+static bool fgHasGuards(FgGen* g);
+static int fgSmallReserve(FgGen* g);
 static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg);
 static const char* FieldHelpers(FgGen* g, const char* name);
 static const char* Dispatcher(FgGen* g, const char* name, int argc);
@@ -45710,6 +45749,9 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
+    /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
+    if (fgHasGuards(g)) { if (g->program->memoryReserve) fcBufFmt(&sb, "#define FIRE_OOM_RESERVE %du\n", g->program->memoryReserve - 1); }
+    else if (fgSmallReserve(g) > 0) fcBufFmt(&sb, "#define FIRE_OOM_SMALL %du\n", fgSmallReserve(g));
     if (Modular) fcBufStr(&sb, "#define FIRE_MODULES 1   // modules (ROADMAP 9): the members of the classes of other modules by name, through the class descriptors\n");
     /* (the feature level of the runtime the modules are built for - native/tables/features.def: a shared library or plugin of a higher one is refused) */
     if (Modular) fcBufFmt(&sb, "#define FIRE_FEATURE_LEVEL %d   // the feature level of this runtime (native/tables/features.def)\n", fcFeatureMax());
@@ -47277,6 +47319,29 @@ static void UseExceptions(FgGen* g) {
     g->usesGlobalOwn = true;
     g->version++;
 }
+/* ---- the reserve for the OutOfMemoryException (docs/spec/STACKTRACE.md section 14) ---- */
+/* The targets whose runtime has the check at the entry of every function and a crash handler (fire_rt.h FIRE_GUARDS): the reserve is thrown there. */
+static bool fgHasGuards(FgGen* g) {
+    int i;
+    if (!streq0(g->target->platform, "windows") && !streq0(g->target->platform, "posix")) return false;
+    for (i = 0; i < g->target->defineCount; i++) if (streq0(g->target->defines[i], "FIRE_NO_GUARDS") || fcStartsWith(g->target->defines[i], "FIRE_NO_GUARDS=")) return false;
+    return true;
+}
+/* The bytes of the reserve of a small target: the setting, else the target's; 0: none - also without a catch block that would take the exception (the program
+ * then ends as it always did, and nothing is generated for it). A library module does not know the catch blocks of its program. */
+static int fgSmallReserve(FgGen* g) {
+    int n = g->program->memoryReserve ? g->program->memoryReserve - 1 : g->target->memoryReserve;
+    if (fgHasGuards(g) || !(g->usesOomCatch || Modular)) return 0;
+    if (g->target->wordWidth == 16 && n > 32000) n = 32000;   /* (one block of the C library) */
+    return n;
+}
+/* Does a catch block of the type (NULL, "": of any) take the OutOfMemoryException? */
+static bool fgTakesOom(const char* type) { return !type || !*type || streq0(type, "Exception") || streq0(type, "OutOfMemoryException"); }
+static void UseOomCatch(FgGen* g, const char* type) {
+    if (g->usesOomCatch || !fgTakesOom(type)) return;
+    g->usesOomCatch = true;
+    g->version++;
+}
 static void NeedTimeObj(FgGen* g) { if (g->needsTimeObj) return; g->needsTimeObj = true; g->version++; }
 static void UseGraphics(FgGen* g) {
     if (g->usesGraphics) return;
@@ -48717,6 +48782,7 @@ static void ReleaseScopes(FgGen* g, FgFunc* f, FgFlow* st, int fromCount, int do
 static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     int n, i, *items;
     if (f->kind == FK_FireBody) {
+        if (fgSmallReserve(g) > 0) EMITS(emit, "if (FIRE_UNLIKELY(g_guard)) (void)fire_oomPoll();");
         EMITS(emit, "g_leaving = 1;");
         if (fgISetHas(g->c, f->needsList, TempOf(GlobalScope))) EMIT(emit, "leaveT(&%s);", ListName(g, TempOf(GlobalScope)));
         EMITS(emit, "leave(&OG);");
@@ -48724,6 +48790,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
         for (i = 0; i < n; i++) if (VarRef(g, VarKey(g, f, fcFmt(g->c, "T%d", items[i])))) EMIT(emit, "release(T%d);", items[i]);
         return;
     }
+    if (fgSmallReserve(g) > 0) EMITS(emit, "if (FIRE_UNLIKELY(g_guard)) (void)fire_oomPoll();");   /* (an OutOfMemoryException that no safe point threw is not lost) */
     if (g->usesThreads) EMITS(emit, "mainFinish();");
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     if (g->usesExceptions && !Modular) {
@@ -48873,6 +48940,9 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
             EMIT(&e, "    case %d: {", target);
             ReleaseScopes(g, f, reg, reg->scopeCount, here ? te->scopeCount : r->outer ? fgRegionScopeBase(r->outer) : 0, true, locals, &inner, NULL);
             if (here) {
+                /* (what the `try` block and its catch block made is destroyed now: there may be room for the reserve again) */
+                if (fgSmallReserve(g) > 0)
+                    for (k = 0; k < r->catchCount; k++) if (fgTakesOom(r->catches[k].type)) { EMITS(&e, "        if (FIRE_UNLIKELY(g_guard)) fire_oomRetake();"); break; }
                 for (k = fgRegionDepthBase(r); k < te->depth; k++) EMIT(&e, "        %s = g_unwind.regs[%d];", SlotName(g, r->outer, k), k - fgRegionDepthBase(r));
                 EMIT(&e, "        goto L%d;", target);
             }
@@ -48989,6 +49059,24 @@ static void fgSetKnownArrayElem(FgGen* g, FgFunc* f, const char* v, int elem) {
 static bool IsLoopJump(int op) {
     return op == OP_Jump || op == OP_JumpIfFalse || op == OP_JumpIfFalsePeek || op == OP_JumpIfTruePeek || op == OP_JumpIfNotLt || op == OP_JumpIfNotLtEq
         || op == OP_JumpIfNotGt || op == OP_JumpIfNotGtEq || op == OP_JumpIfNotEq || op == OP_JumpIfNotNotEq;
+}
+/* Can a run of the loop `from`..`to` (addresses) allocate? Without a call, `new`, a text being made it cannot, and its jump back is no safe point for the
+ * OutOfMemoryException: one that is pending from before waits for the next. (What is rare is not counted: a string plus a constant number.) */
+static bool LoopAllocates(FgFunc* f, int from, int to) {
+    int i;
+    for (i = f->indexOf[from] - 1; i >= 0 && i < f->decoded.n && f->decoded.p[i].addr <= to; i++) {
+        const FgInstr* ins = &f->decoded.p[i];
+        switch (ins->op) {
+            case OP_Add: case OP_FormatValue: case OP_Call: case OP_CallNative: case OP_CallExtern: case OP_CallMethod: case OP_CallBaseMethod:
+            case OP_CallProtoWithThis: case OP_CallStaticMethod: case OP_NewObject: case OP_NewObjectOwned: case OP_NewArray: case OP_NewJagged: case OP_MakeArrayLiteral:
+            case OP_MakeArrayLiteralParts: case OP_MakeBuffer: case OP_MakeLambda: case OP_MakeLambdaCapturing: case OP_MethodRef: case OP_CopyValue: case OP_CopyValueOwned:
+            case OP_Fire: case OP_AwaitReply: case OP_Probe: return true;
+            case OP_ArithLocalConstPop: if (fgConst(f->chunk, ins->a[2])->kind == CK_String) return true; break;
+            case OP_ArithGlobalConstPop: if (fgConst(f->chunk, ins->a[1])->kind == CK_String) return true; break;
+            default: break;
+        }
+    }
+    return false;
 }
 static bool SelfNeutral(int op) {
     return op == OP_LoadConst || op == OP_LoadLocal || op == OP_LoadThis || op == OP_LoadGlobal || op == OP_Pop || op == OP_Dup || op == OP_StoreLocal || op == OP_StoreLocalPop
@@ -49120,7 +49208,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     }
     if (st->arrayCount > 0 && !(SelfNeutral(ins->op) || neutralHere || arraysNeutralHere || g->neutralAfter)) { st->arrays = NULL; st->arrayCount = 0; }
     st->selfAlive = g->selfAliveAfter >= 0 ? g->selfAliveAfter == 1 : (selfAliveBefore && (SelfNeutral(ins->op) || neutralHere));
-    if (g->usesThreads && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) st->selfAlive = false;
+    if ((g->usesThreads || fgSmallReserve(g) > 0) && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) st->selfAlive = false;
     st->scalar &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     for (k = st->depth > 0 ? st->depth : 0; k < 64; k++) st->alias[k] = NULL;
     st->tempsDirty &= st->scopeCount >= 64 ? ~0ULL : (1ULL << st->scopeCount) - 1;
@@ -55500,6 +55588,16 @@ static void xForgetArray(FgSC* x, const char* v) {
 static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
+/* A safe point of the small reserve (fgSmallReserve): the pending OutOfMemoryException is thrown here. After a `resume` the code goes on: what it knows
+ * of the typed arrays (Flow.Arrays) is read again - the catch block may have changed them. */
+static void xOomPoll(FgSC* x) {
+    int k;
+    if (!sb || fgSmallReserve(g) <= 0) return;
+    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(g_guard) && fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals)); return; }
+    E("if (FIRE_UNLIKELY(g_guard)) { if (fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals));
+    for (k = 0; k < st->arrayCount; k++) ES(ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
+    ES("}");
+}
 static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) goto %s;", failed, ExitLabel(g, f, st, locals)); }
 /* peek: the test of `&&` (`||`) - an undefined jumps neither way (its right side runs, AndRight); a condition (JumpIfFalse): undefined is not true */
 static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, bool peek, int target) {
@@ -56104,6 +56202,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         E("if (FIRE_UNLIKELY(pollLoop())) goto %s;", ExitLabel(g, f, st, locals));
         for (k = 0; k < st->arrayCount; k++) ES(ArrayRecheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     }
+    /* ... and without threads, on a small target, one for the OutOfMemoryException */
+    else if (sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && LoopAllocates(f, ins->a[0], ins->addr)) xOomPoll(x);
 
     switch (ins->op) {
         case OP_LoadConst:
@@ -56308,6 +56408,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             int i, k;
             Need(1);
             if (fgIsTop(f)) FG_NOTSUP("return in top-level code");
+            if (st->handlerCount > 0 && st->handlers[st->handlerCount - 1].region->outer == st->region) xOomPoll(x);   /* (a `return` out of a `try` block is its end) */
             isCtor = f->kind == FK_Ctor;
             if (!isCtor) JoinVarType(g, ReturnKey(g, f), Ty(d - 1));
             if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isRecord) {
@@ -60358,6 +60459,7 @@ static FgStep xRegisterHandler(FgSC* x) {
     FgEdges edges = {0};
     UseExceptions(g);
     region = GetRegion(g, f, t, st);
+    for (i = 0; i < region->catchCount; i++) UseOomCatch(g, region->catches[i].type);
     if (region->catchCount > 0) fgISetAdd(g->c, f->needsList, region->catchScopeId);   /* (the exception belongs to the scope of its handler) */
     if (g->usesTakeUpwards && region->catchCount > 0) fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id);
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
@@ -61064,6 +61166,7 @@ static FgStep StepCore4(FgSC* x) {
         case OP_RegisterHandler: return xRegisterHandler(x);
         case OP_UnregisterHandler:
             if (st->handlerCount == 0) FG_NOTSUP("UnregisterHandler without handler at %d in %s", ins->addr, x->fn);
+            xOomPoll(x);   /* (the end of the `try` block: what ran out in it is thrown in it) */
             st->handlerCount--;
             ES("popHandler();");
             return Next();
@@ -61527,6 +61630,7 @@ static FcLinked* LibraryView(FcCtx* c, const FcLinked* program, const FgModuleSp
     view->moduleDeps = program->moduleDeps; view->sourceTextHashes = program->sourceTextHashes;
     view->stackTrace = program->stackTrace; view->traceFiles = program->traceFiles;   /* (the frames of the functions of the module, docs/spec/STACKTRACE.md) */
     view->noStackGuard = program->noStackGuard;   /* (the check of the stack at their entry, section 14) */
+    view->memoryReserve = program->memoryReserve;
     view->asmInfo = program->asmInfo;
     return view;
 }
@@ -63741,6 +63845,7 @@ static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleS
     fcBufFmt(&sb, "flags %s\n", hasFlags ? fgFlagsText(g->c, flags) : "own");
     fcBufFmt(&sb, "stacktrace %s\n", program->stackTrace == STM_Off ? "off" : program->stackTrace == STM_Calls ? "calls" : "lines");   /* (the frames of its functions, docs/spec/STACKTRACE.md) */
     if (program->noStackGuard) fcBufStr(&sb, "stackguard off\n");   /* (no check of the stack at the entry of its functions: a variant of its own) */
+    if (program->memoryReserve) fcBufFmt(&sb, "memoryreserve %d\n", program->memoryReserve - 1);   /* (whether its allocations ask the reserve, the safe points of its loops) */
     /* (a library keeps everything with stripping 0, else its API: two variants - see LibraryStripping) */
     if (stripping == 0) fcBufStr(&sb, "stripping 0\n");
     /* (built for one program: what it keeps - linkage static, stripping 2-3) */
@@ -65417,17 +65522,17 @@ static const char* const fgToolchainsWatcom[] = { "watcom" };
 static const char* const fgToolchainsEsp32[] = { "esp-idf" };
 static const char* const fgToolchainsWasm[] = { "emscripten" };
 /* name, symbols, floatWidth, intWidth, wordWidth, optimize, stack, imports, hal, embedded, extension, display, platform, includes, platformPath, defines, entry, entryKind,
- * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, linkLibs, toolchains */
+ * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, linkLibs, toolchains, stackTrace, memoryReserve */
 static const FgTarget fgTargets[] = {
     { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, 0, NULL, 0 },
     { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, 0, NULL, 0 },
     { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, 0, NULL, 0 },
-    { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
-    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
+    { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32), 0, 4096 },
+    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32), 0, 1024 },
     { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, 0, NULL, 0 },
     { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
-    { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "dos32", { "dos32", "dos" }, 2, 64, 64, 32, 1, 65536, fgImportsDos, FG_N(fgImportsDos), "dos32", false, ".exe", "DOS (32 bit, DOS/32A)", "dos32", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos32, FG_N(fgArgsDos32), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom), 0, 1024 },
+    { "dos32", { "dos32", "dos" }, 2, 64, 64, 32, 1, 65536, fgImportsDos, FG_N(fgImportsDos), "dos32", false, ".exe", "DOS (32 bit, DOS/32A)", "dos32", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos32, FG_N(fgArgsDos32), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom), 0, 4096 },
     { "win16", { "win16", "windows3" }, 2, 32, 32, 16, 1, 16384, fgImportsWin16, FG_N(fgImportsWin16), "win16", false, ".exe", "Windows 3.x", "win16", NULL, 0, NULL, NULL, 0, "fire_win16_main", 0, false, fgArgsWin16, FG_N(fgArgsWin16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
     { "bios16", { "bios16", "bios" }, 2, 32, 32, 16, 1, 16384, fgImportsBios16, FG_N(fgImportsBios16), "bios16", false, "", "BIOS16", "bios16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
     { "bios16-dos", { "bios16", "bios", "bios16dos" }, 3, 32, 32, 16, 1, 16384, fgImportsBios16Dos, FG_N(fgImportsBios16Dos), "bios16", false, "", "BIOS16 (+IO)", "bios16", NULL, 0, NULL, fgDefinesBios16Dos, FG_N(fgDefinesBios16Dos), "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
@@ -65631,6 +65736,7 @@ FIRE_NATIVE(37, "__SbCall")
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
     fcLinkStackGuard(linked, NULL);   /* (the check of the stack at the entry of a function: section 14) */
+    fcLinkMemoryReserve(linked, NULL);
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -66659,6 +66765,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
         else fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"optimize\" must be \"speed\" or \"size\", not \"%s\".", name, s));
     }
     if ((v = fcJsonGet(d, "stackBytes")) && v->kind == FJ_NUM) t->defaultStackBytes = (int)v->n;
+    if ((v = fcJsonGet(d, "memoryReserve")) != NULL) {
+        t->memoryReserve = v->kind == FJ_NUM ? (int)v->n : v->kind == FJ_STR ? fcMemoryReserveParse(v->s) : FC_RESERVE_BAD;
+        if (t->memoryReserve < 0) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"memoryReserve\" must be a size (bytes, or \"4 KB\"), 0 for none.", name));
+    }
     if ((list = nbJsonArray(c, d, "imports", &n)) != NULL) { t->imports = list; t->importCount = n; }
     if ((v = fcJsonGet(d, "embedded")) && v->kind == FJ_BOOL) t->isEmbedded = v->b;
     s = fcJsonStr(d, "displayName");
@@ -70837,6 +70947,10 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
         else if (streq0(a, "--stack-guard")) {   /* (process-wide, linker.c fcLinkStackGuard: docs/spec/STACKTRACE.md section 14) */
             const char* v = NB_VALUE();
             if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
+        }
+        else if (streq0(a, "--memory-reserve")) {   /* (process-wide, linker.c fcLinkMemoryReserve) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
         }
         else if (streq0(a, "--keep-all")) keepAll = true;
         else if (streq0(a, "--keep")) keep = true;
@@ -86097,6 +86211,7 @@ typedef struct PjSettings {
     FcList* noWarn;                /* the codes of the warnings that are not reported for the sources of the project (docs/tools/warnings.md); NULL: not set */
     const char* engine; const char* target; const char* toolchain; const char* linkage; const char* stripping; const char* optimize; const char* output;
     const char* typeChecking; const char* globalJobs; const char* stackTrace;
+    const char* memoryReserve;     /* "auto", a size, "none": the reserve for the OutOfMemoryException (linker.c fcMemoryReserveParse) */
     const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
@@ -86439,6 +86554,11 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->globalJobs = pjStr(j, v, "globalJobs", path);
     s->stackTrace = pjStr(j, v, "stackTrace", path);
     s->stackGuard = pjStr(j, v, "stackGuard", path);
+    /* (a number of bytes as its text, "4 KB" as it is) */
+    if ((x = pjProp(v, "memoryReserve")) != NULL && x->kind != FJK_NULL) {
+        if (x->kind == FJK_STRING || x->kind == FJK_NUMBER) s->memoryReserve = x->text;
+        else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: settings.memoryReserve: a size (a number of bytes, or a text like \"4 KB\"), 0 for none, or \"auto\".", j->what));
+    }
     s->arguments = pjStrList(j, v, "arguments", path);
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
@@ -86459,7 +86579,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     int k, i;
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
-    PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
+    PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(memoryReserve); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
     PJ_PICK(windowClass); PJ_PICK(markupBinding); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
@@ -86547,6 +86667,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->globalJobs && !pjIn(pjGlobalJobsModes, 3, pjLower(c, s->globalJobs))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.globalJobs '%s' is not one of: %s.", s->globalJobs, pjNames(c, pjGlobalJobsModes, 3)));
     if (s->stackTrace && !pjIn(pjStackTraceModes, 3, pjLower(c, s->stackTrace))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.stackTrace '%s' is not one of: %s.", s->stackTrace, pjNames(c, pjStackTraceModes, 3)));
     if (s->stackGuard && !pjIn(pjStackGuardModes, 3, pjLower(c, s->stackGuard))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.stackGuard '%s' is not one of: %s.", s->stackGuard, pjNames(c, pjStackGuardModes, 3)));
+    if (s->memoryReserve && fcMemoryReserveParse(s->memoryReserve) == FC_RESERVE_BAD) fcListAdd(c, problems, (void*)fcFmt(c, "settings.memoryReserve '%s' is not a size (bytes, or a text like \"4 KB\"; 0: none) or auto.", s->memoryReserve));
     if (s->engine && !pjIn(pjEngines, 2, s->engine)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.engine '%s' is not one of: %s.", s->engine, pjNames(c, pjEngines, 2)));
     if (s->stripping && !(strlen(s->stripping) == 1 && s->stripping[0] >= '0' && s->stripping[0] <= '3') && !pjIn(pjStrippings, 4, pjLower(c, s->stripping)))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.stripping '%s' is not one of: 0, 1, 2, 3, %s.", s->stripping, pjNames(c, pjStrippings, 4)));
@@ -89973,6 +90094,7 @@ FIRE_NATIVE(37, "__SbCall")
     fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
     fcLinkTrace(c, linked, program, processed, plan->settings->stackTrace, t ? t->stackTrace - 1 : -1, firstUserSource, plan->sources->count);
     fcLinkStackGuard(linked, plan->settings->stackGuard);
+    fcLinkMemoryReserve(linked, plan->settings->memoryReserve);
     linked->optimize = in->o ? (in->o->optimize >= 0 ? in->o->optimize : t->optimize) : 0;
     fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
@@ -92607,7 +92729,7 @@ static const char* pjSettingsJson(FcCtx* c, const PjSettings* s) {
     else if (strlen(s->stripping) == 1 && isdigit((unsigned char)s->stripping[0])) fcBufFmt(&b, "%d", s->stripping[0] - '0');
     else fjEscape(&b, s->stripping, false);
     fcBufChar(&b, ',');
-    PJS("Optimize", s->optimize); PJS("Output", s->output); PJS("TypeChecking", s->typeChecking); PJS("GlobalJobs", s->globalJobs); PJS("StackTrace", s->stackTrace); PJS("StackGuard", s->stackGuard); PJL("Arguments", s->arguments); PJS("Port", s->port);
+    PJS("Optimize", s->optimize); PJS("Output", s->output); PJS("TypeChecking", s->typeChecking); PJS("GlobalJobs", s->globalJobs); PJS("StackTrace", s->stackTrace); PJS("StackGuard", s->stackGuard); PJS("MemoryReserve", s->memoryReserve); PJL("Arguments", s->arguments); PJS("Port", s->port);
     fcBufStr(&b, "\"Baud\":");
     if (s->baud != FC_NULL_INT) fcBufFmt(&b, "%d", s->baud); else fcBufStr(&b, "null");
     if (s->noWarn) { fcBufChar(&b, ','); PJL("NoWarn", s->noWarn); b.p[--b.len] = 0; }   /* (only where it is set: the stamps of before stay valid) */
@@ -93104,6 +93226,10 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             const char* v = PJ_VALUE();
             if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
         }
+        else if (streq0(s, "--memory-reserve")) {   /* (process-wide, linker.c fcLinkMemoryReserve) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
+        }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
         else if (streq0(s, "--stats")) a->stats = true;
@@ -93210,7 +93336,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->noWarn) for (i = 0; i < s->noWarn->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "noWarn=%s", (const char*)s->noWarn->items[i]));
     PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("markupBinding", s->markupBinding); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
-    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
+    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard); PJD("memoryReserve", s->memoryReserve);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
     PJD("port", s->port); PJDI("baud", s->baud);
 #undef PJD
@@ -93513,7 +93639,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("markupBinding", s->markupBinding); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("defaultNamespace", s->defaultNamespace); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
-    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
+    PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard); PN_S("memoryReserve", s->memoryReserve);
     if (s->arguments) pnStrs(o, "arguments", s->arguments);
     PN_S("port", s->port); PN_I("baud", s->baud);
 #undef PN_S
@@ -96419,6 +96545,9 @@ static const char* const tcUsage =
     "--stack-guard on|off|auto  A native build checks the stack at the entry of every function and throws the StackOverflowException (on), or does not (off:\n"
     "        faster calls; running out of stack is a crash - \"Fatal error: Stack overflow ...\", exit code 70). auto, the default: off in performance, on\n"
     "        otherwise. Goes before the project's stackGuard; the VM always counts its frames (docs/spec/STACKTRACE.md section 14).\n"
+    "--memory-reserve <size>  The bytes a native program holds back for the catchable OutOfMemoryException (4096, 4KB, 1MB; 0: none - running out of memory\n"
+    "        ends the program). auto, the default: 1 MB on Windows, Linux and macOS, 4 KB for dos32 and esp32, 1 KB for dos16 and esp8266, none elsewhere.\n"
+    "        Goes before the project's memoryReserve and \"memoryReserve\" of the target in fire.native.json (docs/spec/STACKTRACE.md section 14).\n"
     "--report json  build and publish write a report for tools instead of the text: one JSON object per line on stdout (progress, log, errors and warnings with\n"
     "        file, line and column, what was written, the end) - what spark reads (docs/tools/forge.md). The line \"cancel\" on the input (or SIGTERM) cancels the build.\n"
     "--overlay <source>=<file>  The text of the source file is read from <file> (an editor's unsaved text); repeatable.\n"
@@ -96640,6 +96769,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             const char* v = TC_NEXT(inl);
             fcProcessStackGuard = v ? fcStackGuardParse(tcUnquote(c, v)) : -1;   /* (process-wide, like --stacktrace: docs/spec/STACKTRACE.md section 14) */
             if (fcProcessStackGuard < 0) TC_FAIL("--stack-guard must be followed by on, off or auto.");
+        } else if (tcTryOption(arg, "--memory-reserve", "--memory-reserve", &inl)) {
+            const char* v = TC_NEXT(inl);
+            fcProcessMemoryReserve = v ? fcMemoryReserveParse(tcUnquote(c, v)) : FC_RESERVE_BAD;   /* (process-wide, like --stack-guard) */
+            if (fcProcessMemoryReserve == FC_RESERVE_BAD) TC_FAIL("--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.");
         } else if (tcTryOption(arg, "-f", "--float", &inl)) {
             const char* v = TC_NEXT(inl);
             if (!v) TC_FAIL("-f must be followed by the float precision (32 or 64).");

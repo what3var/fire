@@ -1,0 +1,7 @@
+class Node { public int id
+    construct(int i) { this.id = i } }
+try {
+    var l = new List<Node>()
+    for (int i = 0; i < 3; i++) { l.Add(new Node(i)) }
+    print("items " + l.Count)
+} catch (OutOfMemoryException e) { print(e.Message) }

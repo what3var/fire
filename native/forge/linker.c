@@ -807,6 +807,40 @@ static void fcLinkStackGuard(FcLinked* linked, const char* projectSetting) {
     linked->noStackGuard = on ? 0 : 1;
 }
 
+/* ---- the memory reserve (docs/spec/STACKTRACE.md section 14): the bytes a native program holds for the OutOfMemoryException. `--memory-reserve <size>`
+ * (process-wide), the project's "memoryReserve"; without either what the target has (FgTarget.memoryReserve; a PC: 1 MB, FIRE_OOM_RESERVE in fire_rt.h). ---- */
+enum { FC_RESERVE_AUTO = -1, FC_RESERVE_BAD = -2, FC_RESERVE_UNSET = -3 };
+/* `--memory-reserve` (process-wide): FC_RESERVE_UNSET not given, FC_RESERVE_AUTO, else bytes */
+static int fcProcessMemoryReserve = -3;
+/* "auto", "none", a number of bytes or one with a unit ("4096", "4 KB", "1M"; any case, trimmed): the bytes, FC_RESERVE_AUTO, FC_RESERVE_BAD (not a size,
+ * or more than 1 GB) */
+static int fcMemoryReserveParse(const char* text) {
+    char low[24];
+    double n = 0;
+    size_t k = 0;
+    if (!text) return FC_RESERVE_AUTO;
+    for (; *text; text++) {
+        char ch = *text;
+        if (ch == ' ' || ch == '\t') continue;
+        if (k + 1 >= sizeof low) return FC_RESERVE_BAD;
+        low[k++] = (char)(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
+    }
+    low[k] = 0;
+    if (streq(low, "auto")) return FC_RESERVE_AUTO;
+    if (streq(low, "none")) return 0;
+    for (k = 0; low[k] >= '0' && low[k] <= '9'; k++) n = n * 10 + (low[k] - '0');
+    if (k == 0) return FC_RESERVE_BAD;
+    if (streq(low + k, "k") || streq(low + k, "kb")) n *= 1024;
+    else if (streq(low + k, "m") || streq(low + k, "mb")) n *= 1024 * 1024;
+    else if (low[k] && !streq(low + k, "b")) return FC_RESERVE_BAD;
+    return n <= 1024.0 * 1024 * 1024 ? (int)n : FC_RESERVE_BAD;
+}
+/* FcLinked.memoryReserve: the command line, else the project's setting, else the target's. */
+static void fcLinkMemoryReserve(FcLinked* linked, const char* projectSetting) {
+    int bytes = fcProcessMemoryReserve != FC_RESERVE_UNSET ? fcProcessMemoryReserve : fcMemoryReserveParse(projectSetting);
+    linked->memoryReserve = bytes >= 0 ? 1 + bytes : 0;
+}
+
 /* What a trace has and the names of the files in it: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {

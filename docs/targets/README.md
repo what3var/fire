@@ -92,7 +92,8 @@ The native build reads its settings from the nearest `fire.native.json` (in the 
 - **Target fields:** `extends`, `platform` (the platform layer: `windows`, `posix`, `esp32`, `esp8266`, `freertos`, `wasm`), `platformPath` (your own), `includes`,
   `defines`, `entry` (`name`, `kind` = `process`|`function`, `externC`), `compileArgs`, `linkLibs`, `supportsThreads`, `floatWidth`, `intWidth`,
   `stackBytes`, `symbols` (for `#if`), `imports`, `embedded`, `toolchain`, `port`/`baud` (a board's serial port), `optimize` (`speed` or `size`: the
-  direction a build for the target takes by default; the PC targets of Open Watcom - `dos16`, `dos32`, `win16`, `bios16` - are `size`, the others `speed`).
+  direction a build for the target takes by default; the PC targets of Open Watcom - `dos16`, `dos32`, `win16`, `bios16` - are `size`, the others `speed`),
+  `memoryReserve` (the memory held back for the catchable `OutOfMemoryException`: bytes or `"4 KB"`, `0`: none - [Memory and stack](../language/14-exceptions.md#running-out-of-memory-or-stack)).
 - **Toolchains** (`kind`): `gcc`, `clang`, `msvc`, `tcc`, `emscripten`, `files` (writes the sources only; `layout: "idf-component"` adds the files of an
   ESP-IDF component, `buildCommand` runs afterwards), `custom` (`command` with `{cpp}`, `{dir}`, `{out}`, `{args}`, `{libs}`). Fields: `compiler`,
   `cCompiler`, `std`, `cStd`, `optimization` (`-O2`, or `"size"` for the small profile), `args`, `libs`, `includeDirs`, `strip` (default true).

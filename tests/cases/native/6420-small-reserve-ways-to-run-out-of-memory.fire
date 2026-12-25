@@ -1,0 +1,80 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 40 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("40000000", "%ld", lim)
+print(setrlimit(9, lim))
+class Node { int id
+    Node next
+    construct(int i, Node n) { this.id = i
+        this.next = n } }
+class T {
+    // small objects only: no block of the program is large enough to fail at once, the reserve serves the last ones
+    public static int Chain() {
+        int n = 0
+        try {
+            Node head = undefined
+            while (true) { head = new Node(n, head)
+                n++ }
+        } catch (OutOfMemoryException e) { print("chain: " + e.Message + " " + (e.StackTrace.length > 0)) }
+        return n }
+    public static int Objects() {
+        int n = 0
+        try {
+            var l = new List<Node>()
+            while (true) { l.Add(new Node(n, undefined))
+                n++ }
+        } catch (OutOfMemoryException e) { print("objects: " + e.Message) }
+        return n }
+    public static int Strings() {
+        int n = 0
+        var l = new List<string>()
+        while (true) {
+            try { l.Add("a string of some length " + n)
+                n++
+            } catch (OutOfMemoryException e) { print("strings: " + e.Message)
+                break }
+        }
+        return n }
+    public static int Dict() {
+        int n = 0
+        var d = new Dictionary<int, string>()
+        try { for (int i = 0; i < 1000000; i++) { d[i] = "v" + i
+                n++ }
+        } catch (OutOfMemoryException e) { print("dictionary: " + e.Message + " " + (d.Count > 10)) }
+        return n }
+    public static int Arrays() {
+        int n = 0
+        int size = 64
+        try { while (true) { var a = new int[size]
+                n++
+                size = size * 2 }
+        } catch (OutOfMemoryException e) { print("arrays: " + e.Message) }
+        return n }
+    public static int Concat() {
+        string s = "0123456789"
+        int n = 0
+        try { while (true) { s = s + s
+                n++ }
+        } catch (Exception e) { print("concat: " + e.Message) }
+        return n }
+}
+for (int round = 1; round <= 2; round++) {
+    print("round " + round)
+    print(T.Objects() > 100)
+    print(T.Strings() > 100)
+    print(T.Dict() > 100)
+    print(T.Chain() > 100)
+    print(T.Arrays() > 2)
+    print(T.Concat() > 2)
+}
+print("end")
+//# note: the target linux built like a small one (small-target.native.json); the limit of the address space comes from setrlimit of the C library of Linux
+//# engine: native
+//# needs: linux nosanitize
+//# build: -t linux --config small-target.native.json
+//# name: small targets: running out of memory is the catchable OutOfMemoryException with a small reserve too - a list of objects, strings with the try in the loop, a dictionary, a chain of small objects, arrays, a string that doubles; twice

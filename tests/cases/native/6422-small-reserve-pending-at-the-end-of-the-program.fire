@@ -1,0 +1,54 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 40 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("40000000", "%ld", lim)
+print(setrlimit(9, lim))
+class Node { public int id
+    public Node next
+    construct(int i, Node n) { this.id = i
+        this.next = n }
+}
+// `n` objects without a loop: each makes the next one and owns it
+class Chain { public int id
+    public Chain next
+    construct(int n) { this.id = n
+        if (n > 1) { this.next = new Chain(n - 1) } }
+}
+class R {
+    // no loop here: what runs out is thrown by the `return`, at the latest
+    public static int ByReturn(int n) {
+        try { return new Chain(n).id } catch (OutOfMemoryException e) { return -1 }
+    }
+    // ... or at the end of the `try` block: all of it ran
+    public static int ByEnd(int n) {
+        int made = 0
+        try {
+            var more = new Chain(n)
+            made = more.id
+        } catch (OutOfMemoryException e) { made = -made }
+        return made
+    }
+}
+// (the stack grows now: later there is no memory for that)
+print(new Chain(3000).id)
+// fills the memory: the exception, thrown at the jump back of the loop; then the memory of `spare` is free again
+var spare = new int[8000]
+Node keep = undefined
+try {
+    while (true) { keep = new Node(0, keep) }
+} catch (OutOfMemoryException e) { print("full: " + e.Message) }
+delete spare
+int n = 100
+while (R.ByEnd(n) == n) { n += 10 }
+var more = new Chain(n)
+print("made " + (more.id == n))
+//# note: the target linux built like a small one (small-target.native.json); the limit of the address space comes from setrlimit of the C library of Linux
+//# engine: native
+//# needs: linux nosanitize
+//# build: -t linux --config small-target.native.json
+//# name: Abbruch: small targets - an OutOfMemoryException that no safe point threw ends the program at its end as an exception nothing catches (it is never lost)

@@ -1104,6 +1104,7 @@ static FgStep xRegisterHandler(FgSC* x) {
     FgEdges edges = {0};
     UseExceptions(g);
     region = GetRegion(g, f, t, st);
+    for (i = 0; i < region->catchCount; i++) UseOomCatch(g, region->catches[i].type);
     if (region->catchCount > 0) fgISetAdd(g->c, f->needsList, region->catchScopeId);   /* (the exception belongs to the scope of its handler) */
     if (g->usesTakeUpwards && region->catchCount > 0) fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id);
     if (region->catchCount > 0) E("H%d.fn = %s; H%d.ctx = FR;", t, CatchName(g, f, region), t);
@@ -1810,6 +1811,7 @@ static FgStep StepCore4(FgSC* x) {
         case OP_RegisterHandler: return xRegisterHandler(x);
         case OP_UnregisterHandler:
             if (st->handlerCount == 0) FG_NOTSUP("UnregisterHandler without handler at %d in %s", ins->addr, x->fn);
+            xOomPoll(x);   /* (the end of the `try` block: what ran out in it is thrown in it) */
             st->handlerCount--;
             ES("popHandler();");
             return Next();

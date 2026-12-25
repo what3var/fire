@@ -45,6 +45,8 @@ depend on the BIOS).
 * **Limits**: one thread - a program with fire threads is not tested under the COM transport; `pause` and breakpoint changes while the program runs take effect at its next line
   (a program in `Sleep`, or in a long calculation without a line change, answers later); the port belongs to the agent - the program must not open it itself.
 * `bios16` has a 64 KB data group: the agent takes its command buffer from the heap and its ring buffer is 512 bytes there (2 KB on DOS).
+* **Memory**: running out of memory is the catchable `OutOfMemoryException` on `dos32` (a reserve of 4 KB) and `dos16` (1 KB), in a program that catches it; `bios16` has no reserve
+  (`"memoryReserve"` of the project sets it, `0`: none; at most 32000 bytes on the 16 bit targets - [Memory and stack](../language/14-exceptions.md#running-out-of-memory-or-stack)).
 
 ## In spark
 

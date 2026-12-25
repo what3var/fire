@@ -731,4 +731,5 @@ typedef struct FcLinked {
     int stackTrace;           /* (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
     FcList* traceFiles;       /* the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
     int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
+    int memoryReserve;        /* a native build: 1 + the bytes of the reserve for the OutOfMemoryException (fcLinkMemoryReserve); 0: what the target has */
 } FcLinked;

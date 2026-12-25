@@ -31,7 +31,15 @@ Schleifen, nicht beim Eintritt jeder Funktion. Vorher wird gemessen, um wie viel
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Kleinen Vorrat einbauen"**
 
-**Stand:** entschieden, in Arbeit.
+**Umgesetzt am 25.12.2026:** Vorgaben: `dos32` und `esp32` 4096 Bytes, `dos16` und `esp8266` 1024 Bytes, `freertos`, `bios16`, `win16` und wasm keinen, PC und VM weiter 1 MB. Einstellbar mit `--memory-reserve`,
+`"memoryReserve"` im Projekt (auch in den Projekteigenschaften von spark) und `"memoryReserve"` eines Ziels in `fire.native.json`; `0` schaltet ab.
+
+* **Größe:** Ein Programm, das die Ausnahme nicht fängt (hello), und jedes mit `--memory-reserve 0` bleibt gleich groß. Sonst wächst es, gemessen als Datei (mittleres Programm / hello mit `try`/`catch`):
+  `dos16` 449 374 → 451 133 (+0,4 %) / 129 135 → 130 658 (+1,2 %); `dos32` 367 810 → 368 439 (+0,2 %) / 142 550 → 147 251 (+3,3 %); ESP32 492 912 → 494 144 (+0,2 %) / 210 784 → 211 488 (+0,3 %);
+  ESP8266 350 192 → 351 136 (+0,3 %) / 184 096 → 184 880 (+0,4 %). Im Arbeitsspeicher kommen der Vorrat und etwa 16 Bytes dazu. `dos16` bleibt damit unter 2 %, der Vorrat ist dort an.
+* **Wo die Ausnahme kommt:** am Rücksprung einer Schleife, die Speicher anfordert, bei `return` aus einem `try`-Block und an dessen Ende. Kommt nichts davon, endet das Programm (oder der Thread) mit ihr als
+  Ausnahme, die niemand fängt: Sie geht nie still verloren. Reicht der Vorrat nicht, endet das Programm mit "Out of memory." wie zuvor.
+* **Geprüft:** in DOSBox-X (`dos16`, `dos32`) und QEMU (ESP32) mit Objekten, Strings, Dictionaries, Arrays und in einem Thread, jeweils zweimal. ESP8266 ist mit dem SDK gebaut und gemessen, aber nicht gelaufen.
 
 ### Nachtrag 25.12.2026 (8): offene Punkte, `try Name(...)` entfällt vorerst
 

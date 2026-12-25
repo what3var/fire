@@ -223,6 +223,10 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             const char* v = TC_NEXT(inl);
             fcProcessStackGuard = v ? fcStackGuardParse(tcUnquote(c, v)) : -1;   /* (process-wide, like --stacktrace: docs/spec/STACKTRACE.md section 14) */
             if (fcProcessStackGuard < 0) TC_FAIL("--stack-guard must be followed by on, off or auto.");
+        } else if (tcTryOption(arg, "--memory-reserve", "--memory-reserve", &inl)) {
+            const char* v = TC_NEXT(inl);
+            fcProcessMemoryReserve = v ? fcMemoryReserveParse(tcUnquote(c, v)) : FC_RESERVE_BAD;   /* (process-wide, like --stack-guard) */
+            if (fcProcessMemoryReserve == FC_RESERVE_BAD) TC_FAIL("--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.");
         } else if (tcTryOption(arg, "-f", "--float", &inl)) {
             const char* v = TC_NEXT(inl);
             if (!v) TC_FAIL("-f must be followed by the float precision (32 or 64).");
