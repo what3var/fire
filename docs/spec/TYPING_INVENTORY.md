@@ -1,8 +1,7 @@
 # Typing inventory (20 December 2026)
 
-What the type checker and the run time do **today** (branch `clippy`, after the merge of the run-time type arguments), measured with small test
-programs in lax and strict mode, in the VM and as native programs (gcc). It is the starting point for [TYPING](TYPING.md): every finding below is
-either a bug against its principles or a question listed there. Nothing was changed for it.
+A measurement of 20 December 2026: what the type checker and the run time let through or refused wrongly **before** the rules of [TYPING](TYPING.md) were built. It is kept because TYPING and
+comments in the code use its numbers (S1, T1, R1, X1 ...); it does not describe today's behaviour, and its line numbers are those of that day. What holds now is in TYPING and [SPEC](SPEC.md).
 
 Notation: OK accepted, ERR error, W warning (lax mode), "bare" = `TC001` "Cannot assign a value of type 'X' to 'y' of type 'Z'" without a reason.
 Lax and strict differ only where the type of the value is not known (`any`, `class`), for units (`TC006`), `defined` (`TC022`), a cast that can

@@ -3,8 +3,7 @@
 **Status: built on 22 December 2026 (sections 2-4, 6 and the decisions of section 7), with the differences listed under "As built" below; section 5
 (overload ranking by element type) was replaced by [ARRAY_OVERLOADS](ARRAY_OVERLOADS.md), built on the same day.** The rule as it holds is SPEC 5.5.1; the text from section 1 on is the proposal as it was
 decided. The owner asked for it on 21.12.2026
-([DECISIONS](../DECISIONS.md), Nachtrag (5), "Nachfrage 3a": "Die Erweiterung, wie du sie beschreibst, wäre schön."). The points marked
-**Open** in section 7 are for the owner to decide before it is built.
+([DECISIONS](../DECISIONS.md), Nachtrag (5), "Nachfrage 3a": "Die Erweiterung, wie du sie beschreibst, wäre schön."). Section 7 holds the points the owner decided.
 
 ## As built (22.12.2026)
 
