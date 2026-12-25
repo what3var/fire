@@ -541,6 +541,45 @@ class F2Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "Project > Properties: memoryReserve on the Native page - a number or a text of the file, written back in place; empty takes it out of the file"]
+    undefined ProjectMemoryReserve() {
+        var w = SparkShots.Make("project-memory-reserve")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-memoryreserve")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        var proj = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\",\n  \"entry\": \"main.fire\",\n  \"settings\": {\n    \"mode\": \"release\",\n    \"memoryReserve\": 2048 // a small board\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        w.Explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        var reserve = d.Setting("memoryReserve")
+        Testing.Assert.AreEqual("native", reserve.Page)
+        Testing.Assert.AreEqual("2048", reserve.Field.Text)
+        // nothing changed: the number stays a number
+        d.Press("ok")
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(proj), "\"memoryReserve\": 2048 // a small board"), IO.File.ReadAllText(proj))
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        e.Setting("memoryReserve").Field.Text = "4 KB"
+        e.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"memoryReserve\": \"4 KB\" // a small board"), text)
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.AreEqual("4 KB", f.Setting("memoryReserve").Field.Text)
+        f.Setting("memoryReserve").Field.Text = ""
+        f.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsFalse(Fixture.Has(text, "memoryReserve"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"release\""), text)
+        // the texts (the six languages have the same keys: ExtTests.TextsComplete)
+        Testing.Assert.IsTrue(I18n.Has("spark", "project.memoryReserveHint") && I18n.Has("spark", "project.key.memoryReserve"))
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Project > Properties: windowClass on the Run page - default, shared or instance, read and written back in place (the default takes it out of the file); off with its note for a target without desktop windows, its value stays"]
     undefined ProjectWindowClass() {
         var w = SparkShots.Make("project-window-class")

@@ -7,7 +7,7 @@
 
 namespace SparkApp {
     // One setting of a project's files: its key (the name the dialog and the texts know it by), the page it is on, how it is edited ("text",
-    // "list" - comma-separated strings -, "int", a choice of `choices` - the first is "": not set, forge's default; "true"/"false" are bools -,
+    // "list" - comma-separated strings -, "int", "size" - a number or a text like "4 KB" -, a choice of `choices` - the first is "": not set, forge's default; "true"/"false" are bools -,
     // "lines" - the references, one per line: `project <path>` or `package <name> [<version>]` -, or "json" - a value as JSON text, e.g. the tool
     // definitions of fire.native.json), the file it is in ("project", "solution", "native": the fire.native.json of the project) and its path of
     // members there (["settings", "mode"], ["publish", "targets"], ["icon"]).
@@ -96,6 +96,10 @@ namespace SparkApp {
             var guard = new ProjectSetting("stackGuard", "native", "choice", "|on|off")
             guard.EmptyText = "stackGuardAuto"
             t.Add(guard)
+            // the memory a native program holds back for the OutOfMemoryException: bytes, "4 KB", "1 MB", 0 for none; empty: the target's
+            var reserve = new ProjectSetting("memoryReserve", "native", "size")
+            reserve.HintKey = "memoryReserveHint"
+            t.Add(reserve)
             t.Add(new ProjectSetting("port", "native", "text"))
             t.Add(new ProjectSetting("baud", "native", "int"))
             t.Add(new ProjectSetting("subsystem", "run", "choice", "|console|gui"))
@@ -381,6 +385,7 @@ namespace SparkApp {
             var text = s.Text.Trim()
             if (text == "") { return undefined }
             var name = I18n.Text("spark", "project.key." + s.Key)
+            if (s.Kind == "size" && text.TryToInt() != undefined) { return "" + text.ToInt() }
             if (s.Kind == "int") {
                 if (text.TryToInt() == undefined) {
                     why.Text = I18n.Format("spark", "project.notNumber", "name", name)
