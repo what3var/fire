@@ -924,10 +924,10 @@ FIRE_FN bool fire_readsBack(const char* text, double v, bool single) {
 #pragma GCC diagnostic ignored "-Wformat-truncation"
 #endif
 FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
-    int lo = 0, hi = single ? 8 : 16, exp2;
+    int lo = 0, hi = single ? 8 : 16, e2;
     /* A power of two: the numbers below it lie twice as close as those above it, so the nearest text of a length may read back as the number below while the next
      * text of the same length reads back as the number itself (2^-24: 5.960464477539063E-08). Each length is tried with both, from the shortest on. */
-    if (fabs(frexp(v, &exp2)) == 0.5) {
+    if (fabs(frexp(v, &e2)) == 0.5) {
         for (; lo < hi; lo++) {
             char* e;
             snprintf(sci, cap, "%.*e", lo, v);

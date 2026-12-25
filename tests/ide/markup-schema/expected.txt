@@ -2868,7 +2868,6 @@ target CollectionView  class UI.CollectionView  package -
   create new UI.CollectionView(undefined)
   add {p}.Add({e})
   prop Comparer code
-  prop Count int
   prop Descending bool
   prop Filter code
   prop SortBy text method=SortBy

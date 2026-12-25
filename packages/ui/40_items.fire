@@ -27,6 +27,7 @@ namespace UI {
             this.Items = new List<any>()
         }
 
+        [NoMarkup]
         public int Count { get { return this.Items.Count } }
 
         operator[](int index) { return this.Items[index] }

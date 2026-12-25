@@ -67,6 +67,7 @@ extra FindBar.DataContext
 extra FindBar.Docked
 extra FindBar.HasFocus
 extra FindBar.MatchCase
+extra FindBar.ReplaceText
 extra FindBar.Target
 extra FindBar.UseRegex
 extra FindBar.WholeWord
@@ -273,6 +274,7 @@ missing DataGrid.Vbar
 missing DataGridColumn.Icon
 missing DataGridColumn.IconBrush
 missing DataGridColumn.Kind
+missing DockManager.BottomStrips
 missing DockManager.Content
 missing DockManager.DragKind
 missing DockManager.DragStarted
@@ -285,6 +287,7 @@ missing DockManager.LeftPanes
 missing DockManager.LeftStrips
 missing DockManager.Retired
 missing DockManager.RightPanes
+missing DockManager.RightStrips
 missing DockManager.SlidePane
 missing DockManager.StatusBar
 missing DockManager.TopStrips

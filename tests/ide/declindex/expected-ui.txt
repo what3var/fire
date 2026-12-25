@@ -1277,6 +1277,7 @@ class UI.CollectionView  [40_items.fire]
   @NoMarkup
   field public Revision : defined int
   ctor public CollectionView(generic List source)
+  @NoMarkup
   prop public Count : int
   method public Invalidate() : undefined
   method public Refresh() : undefined
