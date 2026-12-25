@@ -648,6 +648,7 @@ c.RunAlongside()
 
 var o = new Gpio.Pin("sim", 5)
 var i = new Gpio.Pin("sim", 6)
+i.Input()
 o.Output(true)
 while (!i.Read()) { Sleep(1) }      // about 7 ms later: RC * ln 2
 ```

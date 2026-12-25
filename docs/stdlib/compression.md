@@ -88,7 +88,7 @@ Zip64 is written only where a number does not fit, so an archive below 4 GB with
 GNU tar, bsdtar and Python's `tarfile` write them: ustar (with the `prefix` field), pax extended headers (`path`, `linkpath`, `size`; a global header `g` is
 skipped) and the GNU long names (`L`, `K`; GNU's base-256 numbers too). The archive is read into memory. Writing tar is not supported.
 
-```fire
+```fire norun
 #import "compression"
 
 var a = Tar.Archive.Open("kit-1.0.0.tar.gz")

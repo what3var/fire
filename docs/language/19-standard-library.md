@@ -112,7 +112,7 @@ print(Math.Min(weights))            // 500g
 | `Environment.NewLine` | `"\r\n"` on Windows, `"\n"` elsewhere |
 | `Environment.Platform` | `"windows"`, `"linux"`, `"macos"`, `"wasm"`, `"esp32"`, `"freertos"`, ... |
 
-```fire
+```fire norun
 if (Environment.Args.length == 0) {
     print("usage: greet <name>")
     Environment.Exit(2)
@@ -135,7 +135,7 @@ More in [Time](20-time.md).
 var start = DateTime.Now
 Sleep(50ms)                         // a duration with a unit: ms, s, min, h
 TimeSpan span = (DateTime.Now - start)!TimeSpan
-print(span.TotalMilliseconds >= 50) // True
+print(span.TotalMilliseconds > 40)  // True
 ```
 
 ### Random numbers

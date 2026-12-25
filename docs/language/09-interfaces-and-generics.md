@@ -61,8 +61,8 @@ caller may pass through the interface has a method to go to:
 interface IHandler { undefined Handle(any x) }
 
 class Printer : IHandler {
-    public undefined Handle(any x) { print("something: " + x) }     // implements IHandler.Handle
-    public undefined Handle(int x) { print("a number: " + x) }      // a more specific overload: allowed
+    public undefined Handle(any x) { print("something: " + x) }     // (implements IHandler.Handle)
+    public undefined Handle(int x) { print("a number: " + x) }      // (a more specific overload: allowed)
 }
 
 // class Split : IHandler {                                          // error TC041: no Handle(any x) -

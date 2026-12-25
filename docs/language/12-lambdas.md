@@ -11,7 +11,7 @@ print(twice(4))                         // 8
 var add = (int a, int b) => a + b
 print(add(2, 3))                        // 5
 
-var hello = () => print("hi")           // no parameters
+var hello = () => print("hi")           // (no parameters)
 hello()
 
 var sumTo = (int n) => {                // a block: return gives the result
