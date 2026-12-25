@@ -2431,7 +2431,7 @@ static void CheckLoopLevels(FcResolver* r, const char* keyword, int levels, int 
     int k;
     if (levels > open) RERR(line, "'%s %d' needs %d enclosing loops, there %s", keyword, levels, levels, open == 1 ? "is 1" : fcFmt(R_, "are %d", open));
     for (s = r->loopFinallyDepths, k = 0; s && k < levels - 1; s = s->next, k++) if (s->value > 0) crossesFinally = true;
-    if (crossesFinally) RERR(line, "'%s' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)", keyword);
+    if (crossesFinally) RERR(line, "'%s' cannot be used to leave a 'finally' block", keyword);
 }
 static void ResolveFor(FcResolver* r, FcForStmt* fs) {
     PushScope(r);

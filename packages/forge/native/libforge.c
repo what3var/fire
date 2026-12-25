@@ -1659,9 +1659,9 @@ FIRE_ERROR(E4023, RESOLVER, "'readonly {*}' needs an initializer (or an array si
 FIRE_ERROR(E4024, RESOLVER, "'{*}[{*}]' expects {*} elements, but the array literal initializer has {*}")
 FIRE_ERROR(E4025, RESOLVER, "'return' outside of a function/method")
 FIRE_ERROR(E4026, RESOLVER, "'break' outside of a loop ('while'/'for'/'foreach')")
-FIRE_ERROR(E4027, RESOLVER, "'break' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)")
+FIRE_ERROR(E4027, RESOLVER, "'break' cannot be used to leave a 'finally' block")
 FIRE_ERROR(E4028, RESOLVER, "'continue' outside of a loop ('while'/'for'/'foreach')")
-FIRE_ERROR(E4029, RESOLVER, "'continue' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)")
+FIRE_ERROR(E4029, RESOLVER, "'continue' cannot be used to leave a 'finally' block")
 FIRE_ERROR(E4030, RESOLVER, "Unknown exception type '{*}'")
 FIRE_ERROR(E4031, RESOLVER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E4032, RESOLVER, "Unexpected statement {*} at this position")
@@ -14811,7 +14811,7 @@ static void CheckLoopLevels(FcResolver* r, const char* keyword, int levels, int 
     int k;
     if (levels > open) RERR(line, "'%s %d' needs %d enclosing loops, there %s", keyword, levels, levels, open == 1 ? "is 1" : fcFmt(R_, "are %d", open));
     for (s = r->loopFinallyDepths, k = 0; s && k < levels - 1; s = s->next, k++) if (s->value > 0) crossesFinally = true;
-    if (crossesFinally) RERR(line, "'%s' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)", keyword);
+    if (crossesFinally) RERR(line, "'%s' cannot be used to leave a 'finally' block", keyword);
 }
 static void ResolveFor(FcResolver* r, FcForStmt* fs) {
     PushScope(r);
@@ -69948,7 +69948,7 @@ static int nbPrepareHeadersMain(int argc, char** argv, const char* prelude, cons
 /* native/forge/build/pkglib.c - the natives of a package for the virtual machine: a shared library with the C interface native/abi/fire_pkg_abi.h around the
  * C or C++ of the package, and the same for graphics and windows - the generated wrappers, the key of a library (the hash of what it is built from), where it is
  * found (Prebuilt/, the build folders), the build with a compiler of this machine (failures are remembered). nbOptimizingToolchain is in toolchain.c.
- * `forge-c pkglib` builds them, `forge-c pkglibplan` prints what the build would do. An error is a text in the result (NlResult.error), not a throw. */
+ * `forge pkglib` builds them, `forge pkglibplan` prints what the build would do. An error is a text in the result (NlResult.error), not a throw. */
 
 /* RuntimeInformation: the runtime identifier of this machine (linux-x64, osx-arm64, ...) */
 static const char* nlRid(void) {
@@ -96462,9 +96462,9 @@ FIRE_ERROR(E4023, RESOLVER, "'readonly {*}' needs an initializer (or an array si
 FIRE_ERROR(E4024, RESOLVER, "'{*}[{*}]' expects {*} elements, but the array literal initializer has {*}")
 FIRE_ERROR(E4025, RESOLVER, "'return' outside of a function/method")
 FIRE_ERROR(E4026, RESOLVER, "'break' outside of a loop ('while'/'for'/'foreach')")
-FIRE_ERROR(E4027, RESOLVER, "'break' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)")
+FIRE_ERROR(E4027, RESOLVER, "'break' cannot be used to leave a 'finally' block")
 FIRE_ERROR(E4028, RESOLVER, "'continue' outside of a loop ('while'/'for'/'foreach')")
-FIRE_ERROR(E4029, RESOLVER, "'continue' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md)")
+FIRE_ERROR(E4029, RESOLVER, "'continue' cannot be used to leave a 'finally' block")
 FIRE_ERROR(E4030, RESOLVER, "Unknown exception type '{*}'")
 FIRE_ERROR(E4031, RESOLVER, "Internal error: 'class extends {*}' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()).")
 FIRE_ERROR(E4032, RESOLVER, "Unexpected statement {*} at this position")
@@ -104632,7 +104632,7 @@ static const char* fcFindStore(const char* exe, char* buf, size_t n) {
 
 /* forge serve: the language services (docs/spec/FORGE_SERVE.md) - after everything they use, the markup schema included */
 /* ---- native/forge/serve.c ---- */
-/* native/forge/serve.c - `forge-c serve`: the language services as a process (docs/spec/FORGE_SERVE.md).
+/* native/forge/serve.c - `forge serve`: the language services as a process (docs/spec/FORGE_SERVE.md).
  * One JSON message per line over stdio. Three threads: the reader (stdin -> the queue of messages; a `cancel` marks a queued request), the main
  * thread (the documents, the projects, the answers to the requests - completion and the other questions run here, on the symbol index, in the
  * order of the messages), the analysis thread (the diagnostics: debounced, latest wins, one at a time, pushed as `diagnostics`).
@@ -115638,7 +115638,7 @@ FIRE_EMBED_API int fire_forge_main(FireForge* f, int argc, char** argv) {
     outMode = _setmode(_fileno(stdout), _O_BINARY);
     errMode = _setmode(_fileno(stderr), _O_BINARY);
 #endif
-    if (argc >= 2 && strcmp(argv[1], "serve") == 0) { fputs("forge: serve runs only as a program of its own (forge-c serve)\n", stderr); r = 2; }
+    if (argc >= 2 && strcmp(argv[1], "serve") == 0) { fputs("forge: serve runs only as a program of its own (forge serve)\n", stderr); r = 2; }
     else {
         feSettings(f);
         r = fcCliMain(argc, argv, f->prelude, f->store);

@@ -310,9 +310,9 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E4024` | '…[…]' expects … elements, but the array literal initializer has … |
 | `E4025` | 'return' outside of a function/method |
 | `E4026` | 'break' outside of a loop ('while'/'for'/'foreach') |
-| `E4027` | 'break' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md) |
+| `E4027` | 'break' cannot be used to leave a 'finally' block |
 | `E4028` | 'continue' outside of a loop ('while'/'for'/'foreach') |
-| `E4029` | 'continue' cannot be used to leave a 'finally' block (a limitation of this stage - see BYTECODE.md) |
+| `E4029` | 'continue' cannot be used to leave a 'finally' block |
 | `E4030` | Unknown exception type '…' |
 | `E4031` | Internal error: 'class extends …' was not merged (the program must be produced by Parser.Parse()/ParseMultiple()). |
 | `E4032` | Unexpected statement … at this position |
