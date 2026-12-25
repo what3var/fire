@@ -2,8 +2,8 @@
 #import "compression"
 #import "hash"
 
-// The picture of the pixel editor as data (a port of the former src/fire.Imaging: ImageData, ImageEncoder, ImageDecoder, and of the PixelCanvas of
-// src/fire.Editor): a picture with a palette (one index per pixel, 256 colours, one of them transparent) or in truecolor (0xAARRGGBB per pixel);
+// The picture of the pixel editor as data (PixelImage, ImageCodec, PixelCanvas):
+// a picture with a palette (one index per pixel, 256 colours, one of them transparent) or in truecolor (0xAARRGGBB per pixel);
 // written as PNG or BMP in the kind it has - a picture with a palette stays one -, read with the decoders of the package graphics; and the canvas
 // that draws on it (a point, a line, a rectangle, a fill), with strokes as the steps of its undo, a palette entry that is set anew, a new size and
 // the change between the two kinds.

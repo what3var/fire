@@ -1,6 +1,6 @@
 // The start project in the window (docs/tools/spark.md, "The start project"): Set as Start Project writes "startup" into the solution file, a
 // start project that leaves the solution takes it away again, and Start runs the start project from every file of the solution - only a script
-// that belongs to no project runs on its own. Ported from the C# test program (fire.Testing/StartProjectTests.cs, commit 82101ed8): the German
+// that belongs to no project runs on its own. The German
 // titles of its checks are the messages. What forge plans (the start project without "startup", the build order) and Clean:
 // services/testing/start_clean_tests.fire. Headless, against the real forge.
 #import "testing"

@@ -6,8 +6,8 @@
 #import "i18n"
 #import "filesystem"
 
-// spark.profile (ROADMAP_IDE F3): the view of a profile - a port of the former src/fire.Editor/Editors/ProfileViewerControl.cs. A .fireprofile is the JSON of the
-// C# ProfileReport: { "What", "Seconds", "Instructions", "Measure" ("instructions" or "µs"), "Files": [ { "Path", "SourceIndex", "Lines": [ { "Line",
+// spark.profile (ROADMAP_IDE F3): the view of a profile. A .fireprofile is JSON:
+// { "What", "Seconds", "Instructions", "Measure" ("instructions" or "µs"), "Files": [ { "Path", "SourceIndex", "Lines": [ { "Line",
 // "Text", "Hits", "Instructions", "Executable" } ] } ] } (spark's Profile panel saves one: Save Profile...). Read only.
 namespace SparkProfile {
     class Extension : Spark.IExtension {

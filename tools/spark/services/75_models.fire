@@ -1,11 +1,11 @@
 #import "filesystem"
 #import "process"
 
-// The catalog of the models of the assistant for spark's first start (docs/ai/assistant.md; the C# spark's ModelCatalog and MachineInfo of
-// the former src/fire.Editor/Setup): read from the source of the package ai.models - the list belongs to the package and is not repeated here -, with the same
+// The catalog of the models of the assistant for spark's first start (docs/ai/assistant.md):
+// read from the source of the package ai.models - the list belongs to the package and is not repeated here -, with the same
 // choice for this machine (AI.Models.Recommended, Stronger, Fits), the same folder (AI.Models.Folder: FIRE_MODELS) and the same address
 // (ModelInfo.Url: FIRE_MODELS_MIRROR). spark does not import ai.models (it would bring the C engine of the model into spark): it reads the
-// `new AI.ModelInfo(...)` calls of the source as the C# spark did.
+// `new AI.ModelInfo(...)` calls of the source.
 //
 //     var catalog = Spark.Services.ModelCatalog.Load(forge)
 //     var machine = Spark.Services.MachineInfo.Current()
@@ -37,7 +37,7 @@ namespace Spark.Services {
     }
 
     /// <summary>What the choice of a model looks at: the memory of the machine (MB, -1 not known), its threads and whether the processor has SIMD for
-    /// the model (AVX2, NEON) - as the C# spark's MachineInfo (its memory from the runtime; the model runs on the processor, the memory of a graphics
+    /// the model (AVX2, NEON) (the model runs on the processor, the memory of a graphics
     /// card does not count). `Forced` (the tests) stands for the machine.</summary>
     class MachineInfo {
         public defined int MemoryMB = -1

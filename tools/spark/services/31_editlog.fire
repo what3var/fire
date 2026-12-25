@@ -1,4 +1,4 @@
-// The changes of a document since some version (the C# spark's EditLog): a result that was computed for the text of a moment ago - the errors of an
+// The changes of a document since some version: a result that was computed for the text of a moment ago - the errors of an
 // analysis that ran while the user typed on - is shown where its text is now, not where it was.
 namespace Spark.Services {
     /// <summary>One change of a text: at `Offset` (UTF-16 units) `Removed` characters became `Inserted` characters. TextEdit.Of(old, offset, removed,

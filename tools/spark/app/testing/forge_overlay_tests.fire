@@ -1,5 +1,5 @@
 // The text of the editors for forge (docs/tools/forge.md, "Unsaved text"): a document with changes reaches a build as `--overlay <file>=<copy>` -
-// the copy holds the text of the editor, the file on the disk stays as it is -, and the copies are deleted as soon as the build ended. Ported from the C# test program (fire.Testing/ForgeReportTests.cs "Overlays", commit 82101ed8): every check keeps its German
+// the copy holds the text of the editor, the file on the disk stays as it is -, and the copies are deleted as soon as the build ended. Every check has a German
 // title as the message. (An unsaved script - "Untitled 1.fire" - is no overlay in spark: it is written to the folder spark-untitled of the
 // temporary folder and is the source itself; f1_tests run one.)
 #import "testing"

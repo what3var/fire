@@ -1,5 +1,5 @@
-// F4 (ROADMAP_IDE "Designer"): spark.mesh - the CAD editor (.fmesh): the model read and written as the C# editor writes it (the sample of the
-// repository byte for byte), the primitives and the operations of MeshModel.cs, faces chosen in the view and changed through the tools and spark's
+// F4 (ROADMAP_IDE "Designer"): spark.mesh - the CAD editor (.fmesh): the model read and written (the sample of the
+// repository byte for byte), the primitives and the operations of the model (ext/mesh/model.fire), faces chosen in the view and changed through the tools and spark's
 // dialogs (with undo), the preview and the export of the model file forge makes of it. Headless, against the real forge.
 #import "testing"
 

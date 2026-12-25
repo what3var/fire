@@ -1,4 +1,4 @@
-// The file viewer (FileViewer.fire, the C# spark's FileViewerWindow): Go to Definition of a name of the standard library shows its prelude read only in
+// The file viewer (FileViewer.fire): Go to Definition of a name of the standard library shows its prelude read only in
 // a window that floats over spark - one per prelude, a further jump only moves it, closed it comes back; Ctrl+click in it jumps on; a file shown in a
 // viewer, one that cannot be read shows why. Headless, against the real forge serve.
 #import "testing"

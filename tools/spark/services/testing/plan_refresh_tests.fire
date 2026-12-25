@@ -1,7 +1,7 @@
 // The bundling of the changes the watchers of a solution see (PlanClient: one load after a calm time, at the latest MaxDelay after the first change,
-// none while a git command of spark runs) and which changes count (PlanClient.Matters, WatchPlan). Ported from the C# test program
-// (fire.Testing/GitSyncTests.cs, BatcherChecks and FilterChecks, commit 82101ed8): every check keeps its German title as the message. The C# spark
-// had a ChangeBatcher that handed out batches of paths and a WatchFilter that classified a path; spark in fire has neither class - a change that
+// none while a git command of spark runs) and which changes count (PlanClient.Matters, WatchPlan). Every check
+// has a German title as its message.
+// spark has no batches of paths: a change that
 // counts makes the plan again (forge decides what changed), and the state of git is read by the Git panel's own cycle.
 #import "testing"
 #import "filesystem"

@@ -7,12 +7,12 @@
 #import "random"
 #import "time"
 
-// ember: JSON as ember reads and writes it (the files of System.Text.Json in the C# ember: package.json, ember-lock.json, index.json, ember.json), with the
-// JsonNode of the package json. Reading takes comments and trailing commas (as the C# ember does); writing is the indented form of System.Text.Json: two
+// ember: JSON as ember reads and writes it (package.json, ember-lock.json, index.json, ember.json), with the
+// JsonNode of the package json. Reading takes comments and trailing commas; writing is the indented form: two
 // spaces per level, `"name": value`, `[]`/`{}` for empty lists, and one of its two escapers (the relaxed one of package.json and the lock file, the
 // default one of index.json).
 
-/// <summary>Reads JSON text as the C# ember does: with `//` and `/* */` comments and trailing commas.</summary>
+/// <summary>Reads JSON text with `//` and `/* */` comments and trailing commas.</summary>
 class JsonReader {
     public static JsonNode Parse(string text) { return JsonNode.Parse(text, new JsonReadOptions(true)) }
 }

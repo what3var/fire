@@ -1,4 +1,4 @@
-// What F-M1 still lacked (ROADMAP_IDE "Was F-M1 noch fehlt"): a file changed on the disk, Ctrl+Click, the filters of the Error List, renaming a symbol,
+// The parts of the frame (ROADMAP_IDE "Was F-M1 noch fehlt"): a file changed on the disk, Ctrl+Click, the filters of the Error List, renaming a symbol,
 // the settings pages of the extensions, the explorer's context menu and dragging, the program arguments, CPU and memory, the test tree, the progress
 // bar, floating panels in the layout. Headless (the tests set FIRE_DISPLAY=headless and FIRE_SYSTEM_THEME=off themselves), against the real forge serve,
 // forge plan and the VM that `forge test` names.

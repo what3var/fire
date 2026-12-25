@@ -50,7 +50,7 @@ namespace SparkApp {
     // Project > Properties: the settings of the project of the active document (or the startup project) on pages - General, Build, Native &
     // Toolchain, Run, Icon, References, Publish, Folders, Build actions (`buildActions` as JSON: pattern -> build, ignore, copy, copyAlways,
     // Win32-Resource), Notes, the Solution (when the project is in one: its settings for all projects) and the
-    // Toolchains (the targets and tool definitions of fire.native.json) - as the C# spark's dialog had them. Each file is read and written back in
+    // Toolchains (the targets and tool definitions of fire.native.json). Each file is read and written back in
     // place (comments, order and spaces stay - Spark.Services.JsonText); a value that is empty or "default" is taken out of the file (forge's default,
     // the solution's or the source's applies). A fire.native.json that is not there is made only when a value for it is given.
     class ProjectSettingsDialog : SparkDialog {

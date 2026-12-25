@@ -1,7 +1,7 @@
 // Pictures as data and the drawing surface of the pixel editor (tools/spark/ext/pixel/canvas.fire): PNG and BMP there and back - a picture with
 // a palette stays one -, and the canvas: a line, a frame, a fill, undo and redo, the rubber band, a palette entry, a new size, the change
-// between palette and truecolor. Ported from the C# test program (fire.Testing/ImageTests.cs, commit 82101ed8): every check keeps its German
-// title as the message. The C# classes ImageData/ImageEncoder/ImageDecoder/PixelCanvas are SparkPixel.PixelImage/ImageCodec/PixelCanvas here
+// between palette and truecolor. Every check has a German
+// title as the message. The classes: SparkPixel.PixelImage, ImageCodec, PixelCanvas
 // (the decoders are those of the package graphics).
 #import "testing"
 #import "graphics"

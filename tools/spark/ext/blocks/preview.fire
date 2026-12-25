@@ -4,7 +4,7 @@
 
 // The preview of the model editors (the block editor, the CAD editor): scene3d itself draws the model - from fire's model file (.f3d) that forge
 // makes of the text (serve's `generate` with the unsaved text: the same converter as a build) - on a floor, lit by the sun, with an animation
-// playing, in spark's own process (BlockPreview.cs and BlockPreviewWindow of the C# spark ran a script in a VM of its own and showed its PNGs).
+// playing, in spark's own process.
 namespace SparkBlocks {
     class PreviewView : UI.Element {
         Scene scene

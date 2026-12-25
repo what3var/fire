@@ -1,5 +1,5 @@
 // Notes (44_notes.fire, docs/tools/notes.md): the folder `notes/` of a project or a solution, and the todo list - read into groups, tasks and subtasks and
-// written back only where something changed. A port of NotesTests of the C# spark (the former src/fire.Testing/NotesTests.cs, the specification of the behaviour).
+// written back only where something changed. These tests are the specification of the behaviour.
 #import "testing"
 #import "filesystem"
 

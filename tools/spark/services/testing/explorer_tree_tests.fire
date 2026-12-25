@@ -1,6 +1,6 @@
 // The logic behind the tool bar of the Solution Explorer without a window (42_explorertree.fire): the filter by name (the matches, their parents
 // opened, what lies below a match), the way to a row (Sync with Active Document) and what Show All Files adds.
-// Ported from the C# test program (fire.Testing/ExplorerTests.cs, commit 82101ed8): every check keeps its German title as the message.
+// Every check has a German title as the message.
 #import "testing"
 #import "filesystem"
 
@@ -153,7 +153,7 @@ class ExplorerTreeTests {
         Testing.Assert.AreEqual(3, limited.Count, "HiddenEntries: limit begrenzt die Zahl der Eintraege")
         var missing = Spark.Services.ExplorerHidden.Entries(IO.Path.Combine(root, "missing"))
         Testing.Assert.IsTrue(missing.Folders.Count == 0 && missing.Files.Count == 0, "HiddenEntries: ein fehlender Ordner gibt nichts")
-        // "Ordner: Show All Files zeigt die ausgeschlossenen Ordner mit Inhalt" (ExplorerTests.Folders.cs): the folders the project excludes are listed like the hidden ones
+        // "Ordner: Show All Files zeigt die ausgeschlossenen Ordner mit Inhalt": the folders the project excludes are listed like the hidden ones
         foreach (rel in ["src/old/legacy.fire", "src/old/deeper/x.fire", "listed/x.txt"]) { ExplorerTreeTests.Write(root, rel) }
         var excluded = new List<string>()
         excluded.Add("src/old")

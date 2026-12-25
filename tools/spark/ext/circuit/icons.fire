@@ -1,4 +1,4 @@
-// The small pictures of the parts in the Toolbox (the former src/fire.Editor/Editors/CircuitIcons.cs): the symbols of the CircuitView as paths in a box of
+// The small pictures of the parts in the Toolbox: the symbols of the CircuitView as paths in a box of
 // 32 x 20 (the leads run along y = 10 from x = 0 to x = 32), drawn scaled into the row of a part. A path is SVG's notation with M L Q T A Z (lower case
 // relative); it is broken into lines here, since UI.Geometry knows whole numbers and no arcs.
 namespace SparkCircuit {

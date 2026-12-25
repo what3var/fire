@@ -8,7 +8,7 @@
 // an animation moves) and their animations. The model in 3D (the tool on the left button, erase on the right one, turned by dragging with the right
 // one), a layer from above, the palette; the size, the parts and the keys of the animations in the Properties panel; the preview of what a build
 // makes of it - the model file from forge, drawn by scene3d in spark's process, its animations playing - and the export (`forge model`).
-// A port of the former src/fire.Editor/Editors/BlockEditorControl.cs (with ModelEditorParts.cs and the preview of BlockPreview.cs).
+// The parts it shares with the mesh editor are in this library too (ModelEditor, the preview).
 namespace SparkBlocks {
     class Extension : Spark.IExtension {
         construct() { }
@@ -35,7 +35,7 @@ namespace SparkBlocks {
     }
 
     // The view of an editor: an outer StackPanel, vertical - the editor on top (`content`: its views and the preview), the colour palette underneath
-    // (`under`, the width of the editor; the C# editors had it beside the view). The editor takes the height the palette leaves. Its Poll is the tick
+    // (`under`, the width of the editor). The editor takes the height the palette leaves. Its Poll is the tick
     // of the editor.
     class TickPanel : UI.StackPanel {
         public undefined lambda OnTick

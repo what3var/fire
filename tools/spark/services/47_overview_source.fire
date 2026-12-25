@@ -1,6 +1,6 @@
 // Changes to the text of an overview that the surface makes (docs/tools/notes.md): only the lines concerned - the attributes of one definition (a container moved
 // or resized), or the own text of a container (or of the overview), the elements in it kept after the text. Lines are a List<string> without line endings; a
-// change is an OvChange (the lines `First` .. `First + Count - 1` become `Lines`) that OverviewSource.Apply carries out. A port of OverviewSource of the C# spark.
+// change is an OvChange (the lines `First` .. `First + Count - 1` become `Lines`) that OverviewSource.Apply carries out.
 namespace Spark.Services {
     /// <summary>A change of lines: `Count` lines from `First` are replaced by `Lines`. `Line` is where an inserted block starts after the change (Insert, AddShape).</summary>
     class OvChange {
