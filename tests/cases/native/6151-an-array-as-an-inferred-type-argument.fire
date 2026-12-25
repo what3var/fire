@@ -1,0 +1,64 @@
+#lax
+// SPEC 5.8: `ListOf([u!int])` is a List of arrays, their elements in the unit of the first one; an array of another unit does not go in
+#import "linq"
+#import "json"
+class U {
+	public static List<T> ListOf<T>(T x) { var l = new List<T>(); l.Add(x); return l }
+	public static List<R> Res<R>(R lambda<> f) { return new List<R>() }
+	public static undefined Show(any l) { print(Json.Serialize(l)) }
+	public static undefined Go(any p, int:any q, any f) {
+		U.Show(U.ListOf([p!int]))
+		U.Show(U.ListOf([[p!int]]))
+		U.Show(U.ListOf([q]))
+		U.Show(U.ListOf([U.ListOf(q)]))
+		U.Show(U.ListOf(U.ListOf([q])))
+		U.Show(U.ListOf([undefined, p!int]))
+		U.Show(U.ListOf([f!float]))
+		var a = [p!int]
+		U.Show(U.ListOf(a))
+		int b[] : any = [q]
+		U.Show(U.ListOf(b))
+		int c[] = [3]
+		U.Show(U.ListOf(c))
+		U.Show(U.ListOf([1cm]))
+		U.Show(U.ListOf([1]))
+		U.Show(U.Res(() => [p!int]))
+		U.Show([[p!int]].ToList())
+		U.Show([p!int].Select(x => [x]).ToList())
+		var l = U.ListOf([p!int])
+		print(l[0][0])
+		l.Add([p!int])
+		print(l.Count)
+	}
+	public static undefined Decl(any p) {
+		List<int[]> l = U.ListOf([p!int])
+		print("ok " + l[0][0])
+	}
+	public static undefined Decl2(any p) {
+		List<int:cm[]> l = U.ListOf([p!int])
+		print("ok " + l[0][0])
+	}
+	public static undefined Add(any p, any q) {
+		var l = U.ListOf([p!int])
+		l.Add([q!int])
+		print("added")
+	}
+}
+class T {
+public static undefined Try(undefined lambda<> f) {
+	try {
+		f()
+	} catch (e) { print("! " + e.Message) }
+}
+}
+T.Try(() => U.Go(3, 3, 2.5))
+T.Try(() => U.Go(5cm, 5cm, 2.5m))
+T.Try(() => U.Decl(3))
+T.Try(() => U.Decl(3cm))
+T.Try(() => U.Decl2(3))
+T.Try(() => U.Decl2(3cm))
+T.Try(() => U.Add(3cm, 4cm))
+T.Try(() => U.Add(3cm, 4m))
+T.Try(() => U.Add(3cm, 4))
+T.Try(() => U.Add(3, 4cm))
+//# name: Generics: an array as an inferred type argument, with the unit of its elements

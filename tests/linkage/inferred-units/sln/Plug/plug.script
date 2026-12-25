@@ -3,6 +3,8 @@ namespace Plug {
     class Maker : Api.IMaker {
         construct() { }
         public any Make(any x) { return Api.Lists.Unbox(Api.Lists.Pack(x!int)) }
+        public any Arrays(any x) { return Api.Lists.Of([x!int]) }
+        public any Texts(string x) { return Api.Lists.Map(x, s => s.ToInt()) }
         public string Take(any l) {
             try {
                 List<int> p = l!List<int>

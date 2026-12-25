@@ -12,13 +12,13 @@ undef: int
 num: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
 ref any: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
 empty: Cannot convert a value of type 'List<any>' to 'List<int>'.
-typed any: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+typed any: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
 typed any2: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
 typed en: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
 tolist: Cannot convert a value of type 'List<any>' to 'List<int>'.
 where: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
 dist: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
-narrow: Cannot convert a value of type 'List<int[16] : cm>' to 'List<int>'.
+narrow: Cannot convert a value of type 'List<int[16] : any>' to 'List<int>'.
 is: yes
 cst: 300cm
 cst bad: Expected unit 'cm', got: (no unit).

@@ -7196,6 +7196,7 @@ FIRE_COLD FIRE_FN bool guardElemsFailed(Value v, const char* display, const char
  * type arguments of its own given an object of its class with other ones: "is of type T (List<int>), not List<any>." */
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
     char display[300];
+    if (g_unwind.active) return;   /* (the elements of an array literal in another dimension: thrown already, arrMakeTyped) */
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
     if (ta->elems && guardElemsFailed(v, display, what)) return;
     if (ta->nargs && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && targHolds(v, ta)) { guardEnumFailed(v, display, what); return; }
@@ -7429,7 +7430,7 @@ FIRE_FN bool targArrayHolds(Value v, const TArg* t) {
     }
     if (t->lam) return v.kind == K_Lambda && lamOf(v)->nparams == t->nlam && lambdaTypesFit(v, t->lam, NULL, NULL, NULL, NULL);
     e = t->args[0];
-    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, TU_UNIT, Undef());
+    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, TU_UNIT, StrV(((const fire_TArgComposed*)((const char*)e - offsetof(fire_TArgComposed, ta)))->unitText));
     ac = targArrClass(e);
     return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, ac ? TU_CLASS : 0, Undef());
 }
@@ -7445,6 +7446,33 @@ FIRE_FN uint32_t fire_arrClassOfMade(const TArg* t, bool (*fits)(Value), Value (
     return fire_arrClassAdd(entry);
 }
 FIRE_FN Value fire_arrNoZero(void) { return Undef(); }
+/* A text of the run time that is never freed, one per text: the unit demand of an array the reader of JSON types */
+typedef struct fire_KeptText { struct fire_KeptText* next; Str* s; const char* text; } fire_KeptText;
+extern FIRE_RT_DATA fire_KeptText* g_keptTexts;
+FIRE_FN Value fireImmortalText(const char* text) {
+    fire_KeptText* e;
+    size_t n = strlen(text);
+    for (e = g_keptTexts; e; e = e->next) if (!strcmp(e->text, text)) return StrV(e->s);
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_keptTexts; e; e = e->next) if (!strcmp(e->text, text)) { fire_mutex_unlock(&g_targsM); return StrV(e->s); }
+#endif
+    e = (fire_KeptText*)fire_malloc(sizeof *e + n + 1);
+    if (FIRE_UNLIKELY(!e)) allocFailed();
+    e->s = (Str*)fire_malloc(sizeof(Str) + (n + 2) * sizeof(fire_char16));
+    if (FIRE_UNLIKELY(!e->s)) allocFailed();
+    memcpy((char*)(e + 1), text, n + 1);
+    e->text = (const char*)(e + 1);
+    e->s->h.rc = IMMORTAL; e->s->h.type = R_Str;
+    e->s->length = utf8ToUtf16(text, (fire_char16*)(e->s + 1), (uint32_t)n + 2);
+    e->s->data = (const fire_char16*)(e->s + 1);
+    e->next = g_keptTexts;
+    g_keptTexts = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return StrV(e->s);
+}
 FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     fire_TArgComposed* e;
     TArgs args;
@@ -7464,7 +7492,8 @@ FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     e = (fire_TArgComposed*)fire_malloc(sizeof *e);
     display = (char*)fire_malloc(len);
     if (FIRE_UNLIKELY(!e || !display)) allocFailed();
-    snprintf(display, len, "%s[]", t->display);
+    if (t->numOf) snprintf(display, len, "%s:%s[]", t->numOf->display, g_ud[t->unit].name);   /* (as the text of one the program names: "int:cm[]") */
+    else snprintf(display, len, "%s[]", t->display);
     memset(&e->ta, 0, sizeof e->ta);
     e->ta.display = display;
     e->ta.args = args;
@@ -9368,6 +9397,8 @@ FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint3
 FIRE_FN bool typeArrayOfArg(Value v, const TArg* ta) {
     uint32_t ac = ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass;
     if (v.kind != K_Array) return true;   /* (a buffer: `T items[]` of a `Box<byte>` - vmTypeArrayOfParam of the VM) */
+    if (ta->numOf) return typeArray(v, (uint8_t)(ta->numOf->arrElem - 1), 1, ta->unit, TU_UNIT, StrV(((const fire_TArgComposed*)((const char*)ta - offsetof(fire_TArgComposed, ta)))->unitText), 1);   /* (made at run time: "int : cm") */
+    if (!ac && !(leafAlive(v) && arrOf(v)->typed)) return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, 0, 0, fireImmortalText("unitless"), 1);   /* (the exception names it) */
     return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, ac, ac ? TU_CLASS : 0, Undef(), 1);
 }
 /* `undefined lambda<T> l[]`: the declaration knows how many parameters its lambdas have and not what `T` stands for ("lambda with 1 parameter(s)") - an array of
@@ -9989,6 +10020,7 @@ FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
     }
     if (v.kind == K_Int && v.reserved && (ta->kind == K_Int || ta->isFloat)) r = Int(v.i, 0);   /* (an enum: its number, as `x!int`) */
     if (fitsTArg(&r, ta)) return r;
+    if (g_unwind.active) return v;
     if (!strcmp(ta->display, "string")) return guardStr(v);
     if (ta->nargs && targHolds(v, ta)) castTArgsFailed(v, ta);
     else castFailed(v, ta->display);
@@ -18042,6 +18074,7 @@ int g_argc = 0;
 char** g_argv = NULL;
 fire_TArgsEntry* g_targsHead = NULL;
 fire_TArgComposed* g_targsComposed = NULL;
+fire_KeptText* g_keptTexts = NULL;   /* fireImmortalText */
 #ifdef FIRE_REFLECTION
 ProbeNode* g_probeNodes = NULL;
 int64_t g_probeNextId = 1;

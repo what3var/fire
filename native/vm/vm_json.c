@@ -172,10 +172,11 @@ static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
     for (k = 0; k < n; k++) {
         const char* name = names[k];
         const VmFieldInfo* fi = vmFieldInfoOf(c, name);
-        bool unitless = !fi || !fi->requiredUnit;
+        /* (an array whose numbers have a unit: a program made before "int:any[]" was written has no text for it) */
+        bool known = fi && !vmArrTextOfParam(fi->requiredArrayType) && ((fi->requiredArray & 0x3F) == 13 || !fi->requiredUnit || (fi->typeText && strchr(fi->typeText, ':')));
         rows[k].defined = vmJsonDefined(vm, fi);
-        rows[k].arr = (uint16_t)(unitless && fi && !vmArrTextOfParam(fi->requiredArrayType) ? fi->requiredArray : 0);   /* (`List<T> ls[]`: typed by the first declaration it goes to, as `T ls[]`) */
-        rows[k].arrClass = rows[k].arr && fi->requiredArrayType ? vmArrClassOf(vm, fi->requiredArrayType) : 0;
+        rows[k].arr = (uint16_t)(known ? fi->requiredArray : 0);   /* (`List<T> ls[]`: typed by the first declaration it goes to, as `T ls[]`) */
+        rows[k].arrClass = rows[k].arr && (fi->requiredArray & 0x3F) == 13 && fi->requiredArrayType ? vmArrClassOf(vm, fi->requiredArrayType) : 0;
     }
     memset(&rows[n], 0, sizeof rows[n]);
     rows[n].half = -1;

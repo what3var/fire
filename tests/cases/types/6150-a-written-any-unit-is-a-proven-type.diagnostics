@@ -1,0 +1,8 @@
+error TC001: Cannot assign a value of type 'List<int : any>' to 'a' of type 'List<int>': its type argument 'int : any' is no 'int' - the type arguments of 'List' are invariant (line 11)
+error TC001: Cannot assign a value of type 'List<int : any>' to 'b' of type 'List<int : cm>': its type argument 'int : any' is no 'int : cm' - the type arguments of 'List' are invariant (line 12)
+error TC001: Cannot assign a value of type 'List<int : any>' to 'c' of type 'List<int>': its type argument 'int : any' is no 'int' - the type arguments of 'List' are invariant (line 14)
+error TC001: Cannot assign a value of type 'List<int : any>' to 'd' of type 'List<int>': its type argument 'int : any' is no 'int' - the type arguments of 'List' are invariant (line 16)
+error TC001: Cannot assign a value of type 'List<int : any>' to 'e' of type 'List<int>': its type argument 'int : any' is no 'int' - the type arguments of 'List' are invariant (line 17)
+error TC006: A value in 'kg' does not fit the return value in 'cm' (line 23)
+error TC006: A value in 'kg' does not fit the return value in 'cm' (line 24)
+error E4088: Cannot assign a value of type 'int[]' to 'o' of type 'int : any[]': an array of int cannot be stored where an array of int:any is declared - an array keeps the element type it was made with (a declaration does not retype it); make the array with the type it needs ('int:any a[n]', not 'new int[n]') (line 26)

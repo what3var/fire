@@ -61,6 +61,18 @@ static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool a
     }
 }
 
+/* what the call of a lambda gives, declared as an array or a lambda: checked and typed as a method declared so does with what it returns */
+static void EmitResultTyping(FcComp* cm, FcTypeRef* type) {
+    const char* text = NULL;
+    FcTypeRef* element;
+    int code, mode = type->arrayRank == 1 ? TA_Param : 0;
+    if (type->arrayRank == 0) { EmitCheckLambdaSignatureIfNeeded(cm, type); return; }
+    element = fcTrCopy(CC_, type);
+    element->arrayRank = 0;
+    if ((code = ClassArrayCode(cm, element, type->arrayRank, cm->enclosingClass, &text)) != 0) EmitWidthIfNeeded(cm, code | mode, text);
+    else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
+}
+
 static void EmitCallTypeArgs(FcComp* cm, FcCallExpr* call) {
     FcList* texts;
     int i;
@@ -201,7 +213,7 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
             if ((classCode & 0x3F) == AE_Untyped) classCode = 0;   /* (an `any[]` parameter types nothing) */
             /* (TA_Keep: whether a defined array is copied is the business of the parameter it goes to) */
             if (classCode != 0) EmitWidthIfNeeded(cm, rank == 1 ? classCode | TA_Keep : classCode, text);
-            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcUnitDemandOf(CC_, p->type));
+            else EmitWidthIfNeeded(cm, rank == 1 ? fcTrArrayWidthCode(p->type, rank) | TA_Keep : fcTrArrayWidthCode(p->type, rank), fcArrayUnitDemandOf(CC_, p->type));
         }
     }
 }
@@ -240,7 +252,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             E_widthFlags(cm, (code >> 8) & 0xFF);
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
+        else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
     } FC_CATCH(c) {
@@ -576,7 +589,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
                     et->nonNull = lit->defined;
                     if ((code = ClassArrayCode(cm, et, 1, cm->enclosingClass, &text)) != 0 && (code & 0x3F) != AE_Untyped) EmitWidthIfNeeded(cm, code | TA_Literal, text);
                     else if (code == 0 && (code = fcTrArrayWidthCode(et, 1)) != 0 && (code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word)
-                        EmitWidthIfNeeded(cm, code | TA_Literal, fcUnitDemandOf(c, et));
+                        EmitWidthIfNeeded(cm, code | TA_Literal, fcArrayUnitDemandOf(c, et));
                 }
             }
             break;
@@ -1348,7 +1361,19 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 int rank = elem->arrayRank;
                 elem = fcTrCopy(CC_, elem);
                 elem->arrayRank = 0;
-                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
+                if (elem->unit != NULL && streq0(elem->unit, "=")) {   /* ("$=int=1/ *", "[$=int=1/ * / *" (without spaces): `T` by the unit the values have, docs/spec/BYTECODE.md) */
+                    FcBuf b = {0};
+                    int k;
+                    for (k = 1; k < rank; k++) fcBufChar(&b, '[');
+                    fcBufFmt(&b, "$=%s", elem->baseName);
+                    if (elem->bitWidth != FC_NULL_INT && elem->bitWidth != 64) fcBufFmt(&b, "[%d]", elem->bitWidth);
+                    fcBufStr(&b, "=1");
+                    for (k = 0; k < rank; k++) fcBufStr(&b, "/*");
+                    E_op(cm, OP_TypeArrayOfParam);
+                    E_u16(cm, E_str(cm, fcBufDone(CC_, &b)));
+                    fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
+                } else
+                EmitVariableTypingMode(cm, fcTrArrayWidthCode(elem, rank), fcArrayUnitDemandOf(CC_, elem), elem, rank, TA_Keep);   /* (the receiver is the array itself, never a copy) */
             }
         }
         callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, me->name));

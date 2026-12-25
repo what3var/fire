@@ -275,12 +275,14 @@ static bool FlowOpen(const FcST* declared) {
 static const FcST* FlowValue(FcTC* t, const FcST* declared, const FcST* value) {
     FcST* r;
     const FcU* unit;
+    /* (`List<int> lambda<any> m = x => l`: the lambda in it returns what the type says - the call has nothing to check, CallLambda) */
+    if (declared != NULL && value != NULL && declared->kind == STK_Lambda && declared->lambdaShape && value->kind == STK_Lambda && value->resultProven) return value;
     if (!FlowOpen(declared) || value == NULL) return NULL;
-    if (stIsNumber(value) && !value->raw) { unit = value->unit; if (unit == NULL || value->unitIsDimension || value->anyUnit) return NULL; }
+    if (stIsNumber(value) && !value->raw) { unit = value->unit; if (unit == NULL && !value->anyUnit) return NULL; }
     else if (stIsNumber(value) || value->kind == STK_Word || value->kind == STK_Char) unit = FC_UNITLESS;
     else return NULL;
     r = stCopy(TC_, stIsNumber(declared) ? declared : value);
-    r->unit = unit; r->unitIsDimension = false; r->pin = NULL; r->nul = NUL_Unknown;
+    r->unit = unit; r->unitIsDimension = stIsNumber(value) && value->unitIsDimension; r->anyUnit = stIsNumber(value) && value->anyUnit; r->pin = NULL; r->nul = NUL_Unknown;
     return r;
 }
 static FcTcNarrow* fcNarrowNew(FcTC* t, const char* name, FcDict* scope, const FcST* type);
@@ -331,6 +333,7 @@ static bool FlowEnds(FcTC* t, FcStmt* s, FcExpr* e, const char* name) {
 /* the type of an operand of a cast: that of the number an `any` variable holds, where it is known */
 static const FcST* FlowOperand(FcTC* t, FcExpr* e, const FcST* type) {
     const FcST* known = e->kind == EK_IdentifierExpr && stIsDynamic(type) && type->typeParam == NULL ? FlowOf(t, ((FcIdentifierExpr*)e)->name) : NULL;
+    if (type->kind == STK_Lambda && type->resultProven && e->kind != EK_LambdaExpr) { FcST* r = stCopy(TC_, type); r->resultProven = false; return r; }
     return known != NULL ? stWithNull(TC_, known, type->nul) : type;
 }
 /* Lookup for reading a name: its narrowed type, TC042 for the variable of a pattern where it is not bound */
@@ -339,7 +342,7 @@ static const FcST* LookupRead(FcTC* t, const char* name, int line) {
     if (n == NULL || !n->unbound) {
         const FcST* type = n == NULL ? Lookup(t, name) : n->type;
         const FcST* known = stIsNumber(type) && FlowOpen(type) ? FlowOf(t, name) : NULL;
-        return known != NULL ? stWithUnit(TC_, type, known->unit, false) : type;
+        return known == NULL ? type : known->anyUnit ? stWithAnyUnit(TC_, type) : stWithUnit(TC_, type, known->unit, known->unitIsDimension);
     }
     {
         ReportError(t, TC_PatternVarCode, TF(t, "'%s' is the variable of a pattern ('... is of %s %s'): it is bound only where the test succeeded - inside the 'if' or the 'while', or after an 'if' that leaves when a negated test fails",
@@ -1839,10 +1842,12 @@ static const FcST* ExplicitUnitResult(FcTC* t, const FcST* operand, const char* 
 static const FcST* ExplicitTypeResult(FcTC* t, const FcST* operand, int keyword, bool isUnsigned) {
     /* (the number of a char, a bool or an enum has no unit) */
     const FcU* operandUnit = stIsNumber(operand) ? operand->unit : operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum ? FC_UNITLESS : NULL;
+    bool dimension = stIsNumber(operand) && operand->unitIsDimension;
+    if (stIsNumber(operand) && operand->anyUnit && !isUnsigned && (keyword == TT_KwInt || keyword == TT_KwFloat)) return stWithAnyUnit(TC_, keyword == TT_KwInt ? ST_INT : ST_FLOAT);
     switch (keyword) {
         case TT_KwWord: return ST_WORD;
-        case TT_KwInt: return isUnsigned ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : stWithUnit(TC_, ST_INT, operandUnit, false);
-        case TT_KwFloat: return stWithUnit(TC_, ST_FLOAT, operandUnit, false);
+        case TT_KwInt: return isUnsigned ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : stWithUnit(TC_, ST_INT, operandUnit, dimension);
+        case TT_KwFloat: return stWithUnit(TC_, ST_FLOAT, operandUnit, dimension);
         case TT_KwBool: return ST_BOOL;
         case TT_KwChar: return ST_CHAR;
         case TT_KwString: return ST_STRING;
@@ -2170,6 +2175,22 @@ static void LiteralUnitsFinish(FcTC* t) {
     }
     t->source = previous;
 }
+/* a literal of numbers the run time gives no element type only because a unit is not known here (`[u!int]`): as a type argument it is the array type with the unit
+ * of its first element (SPEC 5.8) */
+static bool LiteralUnitOpen(const FcST* joined, const FcList* types) {
+    const FcU* unit = NULL;
+    int i;
+    if (joined == NULL || !stIsNumber(joined) || joined->raw) return false;
+    for (i = 0; i < types->count; i++) {
+        const FcST* x = (const FcST*)types->items[i];
+        if (x->kind == STK_Undefined) continue;
+        if (!stIsNumber(x) || x->raw || x->wide != 0) return false;
+        if (x->unit == NULL || x->unitIsDimension) continue;
+        if (unit != NULL && !fcUEquals(unit, x->unit)) return false;
+        unit = x->unit;
+    }
+    return true;
+}
 static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* types, const FcST* joined) {
     FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, al);
     FcST* element;
@@ -2193,7 +2214,7 @@ static const FcST* LiteralArrayType(FcTC* t, FcArrayLiteralExpr* al, FcList* typ
         }
         fcDictPut(t->rr->literalArrays, al, lit);
     }
-    if (lit->own == NULL || RelOpen(joined)) { r = (FcST*)stArrayOf(TC_, joined); r->literal = 2; return r; }
+    if (lit->own == NULL || RelOpen(joined)) { r = (FcST*)stArrayOf(TC_, joined); r->literal = LiteralUnitOpen(joined, types) ? 3 : 2; return r; }
     element = stCopy(TC_, joined);
     element->nul = lit->defined ? NUL_Defined : NUL_Unknown;
     element->pin = NULL;

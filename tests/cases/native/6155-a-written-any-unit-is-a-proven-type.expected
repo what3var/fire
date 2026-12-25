@@ -1,0 +1,17 @@
+3cm
+4kg
+5
+3cm
+4
+3cm
+4
+3cm
+4
+{"$type":"List<int:any>","$values":[{"$value":3,"$unit":"cm"},{"$value":5,"$unit":"kg"}]}
+{"$type":"List<int:any>","$values":[{"$value":5,"$unit":"cm"},{"$value":5,"$unit":"kg"}]}
+{"$type":"List<int:any>","$values":[{"$value":3,"$unit":"cm"},{"$value":5,"$unit":"kg"}]}
+{"$type":"List<int:any>","$values":[{"$value":3,"$unit":"cm"},{"$value":5,"$unit":"kg"}]}
+{"$type":"List<int:cm>","$values":[{"$value":7,"$unit":"cm"}]}
+7cm
+{"$type":"List<int:any[]>","$values":[[{"$value":5,"$unit":"cm"}],[{"$value":5,"$unit":"kg"},3]]}
+Expected unit 'cm', got: kg.
