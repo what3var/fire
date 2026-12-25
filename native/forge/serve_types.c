@@ -705,11 +705,24 @@ static SvLambdaParam* svDescribeLambdaParam(SvIndex* x, const char* name, int in
     return r;
 }
 
+/* whether the token k starts a statement on a line of its own: a name or a keyword behind the end of an expression - so a lambda with an expression body,
+ * `g = x => x + 1`, ends with its line, also without a `;` */
+static bool svIsNextStatement(SvIndex* x, int k) {
+    FcTokenType t, p;
+    if (k < 1 || k >= x->ntok || !SVT(x, k)->newlineBefore) return false;
+    t = SVTY(x, k); p = SVTY(x, k - 1);
+    if (t != TT_Identifier && t != TT_Var && t != TT_Undefined && t != TT_This && t != TT_If && t != TT_For && t != TT_Foreach && t != TT_While && t != TT_Return && t != TT_Throw && t != TT_Try && !svIsTypeKeyword(t)) return false;
+    if (t == TT_Identifier && (svLex(x, k, "is") || svLex(x, k, "of") || svLex(x, k, "from") || svLex(x, k, "under") || svLex(x, k, "where"))) return false;   /* (words inside an expression) */
+    return p == TT_Identifier || p == TT_RParen || p == TT_RBracket || p == TT_This || p == TT_Undefined || p == TT_True || p == TT_False
+        || p == TT_IntLiteral || p == TT_FloatLiteral || p == TT_CharLiteral || p == TT_StringLiteral || p == TT_InterpolatedStringLiteral;
+}
+
 static SvLambdaParam* svLambdaParameterAt(SvIndex* x, const char* name, int offset, int depth) {
     int j, level = 0;
     bool sibling = false;
     if (depth > SV_MAX_DEPTH) return NULL;
     for (j = svLastTokenBefore(x, offset); j >= 0; j--) {
+        if (svIsNextStatement(x, j + 1)) return NULL;
         switch (SVTY(x, j)) {
             case TT_RParen: case TT_RBracket: level++; continue;
             case TT_LParen: case TT_LBracket: if (level > 0) level--; else sibling = false; continue;

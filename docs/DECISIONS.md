@@ -158,6 +158,13 @@ einem Typargument (`List<List<T>> l`) steht, wird zur Laufzeit geprüft und verl
 Seiten mit demselben Typ, auch `ref any` und `ref int` passen nicht zueinander; ein Lambda ohne Typen schreibt `ref` (`(ref x) => ...`), sonst `TC002`. Eine
 Methodenreferenz ruft nativ jetzt überall genau ihre Überladung, auch auf einem fire-Thread und neben Reflection (Roadmap 4.2).
 
+**Umgesetzt: Arrays in Typargumenten zur Laufzeit** (24.12.2026, [SPEC 8.4.2](spec/SPEC.md), [TYPING 3.4](spec/TYPING.md)): `Rows<T>(List<T> l[])` nimmt ein
+`List<Dog>[]`, und ein `List<Dog[]>` oder `Dog[][]` ist ein `IEnumerable<IEnumerable<Animal>>`. Der Typprüfer ließ beides schon zu, VM und nativer Code lehnten es ab.
+Falsche Elementtypen werden weiter abgelehnt, `generic List a[]` bleibt, wie es war. Seit 25.12.2026 auch: `new List<T[]>()` in einer generischen Klasse oder Methode macht
+eine Liste von dem, wofür `T` steht (vorher eine `List<any>`); `undefined lambda<T> l[]` nimmt ein Array getypter Lambdas (geprüft wird die Zahl der Parameter); JSON liest
+Felder wie `List<T>`, `List<T> F[]` und `Dictionary<string, List<T>>`, auch geerbte; der Typprüfer lehnt eine `List<int[8][]>` für `List<T[]>` mit `T` = `int` ab, wie die
+Laufzeit. Weiter ungeprüft zur Laufzeit: `List<T> l[][]` und `T a[][]`.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die

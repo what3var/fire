@@ -490,6 +490,39 @@ static void EmitVariableTypingMode(FcComp* cm, int width, const char* unit, FcTy
 }
 static void EmitVariableTyping(FcComp* cm, int width, const char* unit, FcTypeRef* arrayElem, int arrayRank) { EmitVariableTypingMode(cm, width, unit, arrayElem, arrayRank, 0); }
 
+/* Does a type name a type parameter (`List<T>`, `T[]`, `undefined lambda<T>`) - of the code around, or of another method or class? */
+static bool TypeNamesParam(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner) {
+    int i;
+    if (tr == NULL) return false;
+    if (tr->lambdaSignature) {
+        if (TypeNamesParam(cm, tr->lambdaSignature->returnType, owner)) return true;
+        if (tr->lambdaSignature->paramTypes) for (i = 0; i < tr->lambdaSignature->paramTypes->count; i++) if (TypeNamesParam(cm, (const FcTypeRef*)tr->lambdaSignature->paramTypes->items[i], owner)) return true;
+        return false;
+    }
+    if (fcTypeParamIndex(cm->methodTypeParams, tr->baseName) >= 0 || (owner && owner->decl && fcTypeParamIndex(owner->decl->typeParams, tr->baseName) >= 0)) return true;
+    if (tr->typeArgs) for (i = 0; i < tr->typeArgs->count; i++) if (TypeNamesParam(cm, (const FcTypeRef*)tr->typeArgs->items[i], owner)) return true;
+    return false;
+}
+/* The element of an array of a generic class with a type parameter in its type arguments, `List<T> ls[]`: the text of `List<int> ls[]` with the type
+ * parameters as they are reached here (`$0@`, `$0@Box`); a type argument that is not known (`List<T[]> ls[]`) is empty - the run time puts in what `T`
+ * stands for and checks nothing of what it does not know. NULL: no such type. */
+static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* owner, const char* name) {
+    FcList* texts;
+    bool names = false;
+    int i;
+    if (type->typeArgs == NULL) return NULL;
+    for (i = 0; i < type->typeArgs->count && !names; i++) names = TypeNamesParam(cm, (const FcTypeRef*)type->typeArgs->items[i], owner);
+    if (!names) return NULL;
+    texts = fcListNew(CC_);
+    for (i = 0; i < type->typeArgs->count; i++) {
+        const FcTypeRef* arg = (const FcTypeRef*)type->typeArgs->items[i];
+        const char* t = MapTypeRef(cm, TypeArgText(cm, arg, owner, NULL, i));
+        if (!t[0] && !TypeNamesParam(cm, arg, owner)) t = "any";
+        fcListAdd(CC_, texts, (void*)t);
+    }
+    fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);   /* (an older VM takes the text for a type of its own) */
+    return fcDtWithTypeArgs(CC_, name, texts);
+}
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
     if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(type, rank) != 0) return 0;
@@ -497,6 +530,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
         const FcLambdaSignature* sig = type->lambdaSignature;
         if (sig->isSelector) return 0;
         if (sig->isExpression) *text = DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner);
+        else if (rank > 1 && TypeNamesParam(cm, type, owner)) return 0;   /* (as `List<T> l[][]`: not looked at) */
         else {   /* (with its types where they are known here: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
             FcRtClass* at = cm->enclosingClass;
             const char* types;
@@ -519,10 +553,12 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             plain->mayUndef = false;
             declared = DeclaredTypeOf(cm, plain, owner);
             /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
-             * parameter in them, `List<T> ls[]`, the class alone: the entry of the array has no object to read `T` from) */
+             * parameter in them, `List<T> ls[]`, what `T` stands for where the code runs: ParamArrayText. An array of arrays of them is not looked at, as `T a[][]`) */
             if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) {
                 const char* args = strchr(declared, DT_TypeArgsMark);
-                *text = args && !strchr(args, '$') ? declared : fcDtWithoutTypeArgs(CC_, declared);
+                const char* ofParam = ParamArrayText(cm, plain, owner, fcDtWithoutTypeArgs(CC_, declared));
+                if (ofParam != NULL) *text = rank == 1 ? ofParam : NULL;
+                else *text = args ? declared : fcDtWithoutTypeArgs(CC_, declared);
             }
         }
     }
@@ -603,7 +639,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     const char* text = BareTypeArgText(cm, tr, owner, target, index);
     bool undef = tr->mayUndef && text[0] == '$';
     if (!text[0] || (!tr->nonNull && !undef)) return text;
-    if (tr->arrayRank > 0) return DefinedArrayText(cm, text);
+    if (tr->arrayRank > 0 && text[0] != '[') return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
 }
@@ -615,7 +651,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
     /* (a type argument that is an array type or a lambda type is known at run time too - DECISIONS Nachtrag 22.12.2026 (2): the type argument of the
      * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`; the numbers of an array with their width and
      * their unit since feature level 9, `int[8][]`, `float:m[]` -; a lambda type by the number of its parameters, `lambda/2`, what an array of lambdas
-     * checks (D6). Not known: an array of a type parameter, of `any`.) */
+     * checks (D6). Not known: an array of `any`.) */
     if (tr->arrayRank > 0) {
         FcTypeRef* elem = fcTrCopy(CC_, tr);
         const char* e;
@@ -636,7 +672,13 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
             e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
             if (code != AE_U8 && code != AE_Word && (fcStartsWith(e, "int[") || fcStartsWith(e, "float["))) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
         }
-        if (!e[0] || strchr(e, '$') || !strcmp(e, "any")) return "";
+        if (!e[0] || !strcmp(e, "any")) return "";
+        if (strchr(e, '$')) {   /* (`T[]`, `List<T>[]`: "[" before the type of the elements, one per rank - the array type is made where `T` is known, feature level 12) */
+            for (i = 0; i < tr->arrayRank; i++) fcBufChar(&b, '[');
+            fcBufStr(&b, e);
+            fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);
+            return fcBufDone(CC_, &b);
+        }
         fcBufStr(&b, e);
         for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know an array type as a type argument) */
@@ -711,7 +753,7 @@ static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
 }
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
-    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?')) {
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?' || text[0] == '[')) {
         /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
         FcBuf b = {0};
         const char* s = text;
@@ -2332,7 +2374,7 @@ static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcLi
         if (ref->lambdaSignature ? ref->lambdaSignature->paramTypeNames->count == 0 && ref->lambdaSignature->returnTypeName == NULL : streq0(ref->baseName, "lambda")) return "L";
     }
     t = TypeArgText(inner, ref, inner->enclosingClass, NULL, 0);
-    if (!t[0]) return ref->arrayRank > 0 ? "A" : "Tany";
+    if (!t[0] || t[0] == '[') return ref->arrayRank > 0 ? "A" : "Tany";
     if (ref->arrayRank == 0 && ref->lambdaSignature == NULL && ref->unit == NULL && (streq0(ref->baseName, "int") || streq0(ref->baseName, "float"))) return fcFmt(c, "W%s", t);
     if (t[0] == '$') return fcFmt(c, "T%s\x02%s", t, t[strlen(t) - 1] == '@' ? WherePlaces(inner, ref->baseName, parms, NULL, false) : "");
     return fcFmt(c, "T%s", t);

@@ -77,7 +77,9 @@ a `List<Dog>` that way; one that writes takes the exact `List<Animal>`.
 method reference follows the same rule (SPEC 4.2.2). A lambda without declared types has `any` parameters and result.
 
 3.4 **Arrays** are invariant like a writable container (owner, Q2): `Dog[]` is no `Animal[]`; an array is an `IEnumerable<out T>` and an
-`IReadOnlyList<out T>` of its element type, so a `Dog[]` goes where an `IEnumerable<Animal>` or an `IReadOnlyList<Animal>` is wanted. For that
+`IReadOnlyList<out T>` of its element type, so a `Dog[]` goes where an `IEnumerable<Animal>` or an `IReadOnlyList<Animal>` is wanted. The same
+holds for an array type as a type argument: a `List<Dog[]>` and a `Dog[][]` are an `IEnumerable<IEnumerable<Animal>>`, a `List<int[8][]>` is an
+`IEnumerable<IEnumerable<int>>`, a `List<byte[]>` is none (cases `types/3380`, `native/5941`). For that
 arrays, buffers and strings have a `Count` (the same value as `Length`, which stays; owner, 21.12.2026: "Length ist ein Feld und nicht im
 Interface, richtig? Dann gebe ihnen Count"): an `int[]` is an `IReadOnlyList<int>`, a buffer an `IReadOnlyList<byte>`, a string an
 `IReadOnlyList<char>`, and `r.Count`, `r[i]` and `foreach` read them through the interface - also when the static type is lost (`any`: checked at

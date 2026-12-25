@@ -145,7 +145,21 @@ static int svParamTokIn(SvIndex* x, int paren, const char* name) {
     return -1;
 }
 
-/* whether the identifier token k declares a local variable (not a parameter): `var k`, `foreach (k in`, `T k`, `A.B k`, `List<T> k`, `catch (E k)` */
+/* the first token of the lambda type whose `lambda` is the token `k`: its return type stands before it (`undefined lambda<int>`, `List<int> lambda<>`,
+ * `A.B[] lambda<>`, `int lambda<> lambda<>`); -1: none is written there */
+static int svLambdaTypeStart(SvIndex* x, int k) {
+    int s = k - 1;
+    while (s >= 2 && SVTY(x, s) == TT_RBracket && SVTY(x, s - 1) == TT_LBracket) s -= 2;
+    if (s >= 0 && SVTY(x, s) == TT_Gt) {
+        s = svMatchBackward(x, s, TT_Lt, TT_Gt) - 1;
+        if (s > 0 && svLex(x, s, "lambda")) return svLambdaTypeStart(x, s);
+    }
+    if (s < 0 || (SVTY(x, s) != TT_Identifier && SVTY(x, s) != TT_Undefined && !svIsTypeKeyword(SVTY(x, s)))) return -1;
+    while (s >= 2 && SVTY(x, s - 1) == TT_Dot && SVTY(x, s - 2) == TT_Identifier) s -= 2;
+    return s;
+}
+
+/* whether the identifier token k declares a local variable (not a parameter): `var k`, `foreach (k in`, `T k`, `A.B k`, `List<T> k`, `undefined lambda<T> k`, `catch (E k)` */
 static bool svDeclaresLocal(SvIndex* x, int k) {
     const FcToken* p;
     if (k < 1 || SVTY(x, k) != TT_Identifier || SVT(x, k)->newlineBefore) return false;
@@ -165,6 +179,7 @@ static bool svDeclaresLocal(SvIndex* x, int k) {
     }
     if (p->type == TT_Gt) {
         int lt = svMatchBackward(x, k - 1, TT_Lt, TT_Gt);
+        if (lt > 1 && svLex(x, lt - 1, "lambda")) return svLambdaTypeStart(x, lt - 1) >= 0;
         if (lt > 0 && SVTY(x, lt - 1) == TT_Identifier && (svIsStatementStart(x, lt - 1) || (lt >= 2 && SVTY(x, lt - 2) == TT_LParen))) return true;
     }
     return false;
@@ -201,6 +216,7 @@ static int svExpressionLambdaParam(SvIndex* x, const char* name, int offset) {
     int j, level = 0;
     bool sibling = false;
     for (j = svLastTokenBefore(x, offset); j >= 0; j--) {
+        if (svIsNextStatement(x, j + 1)) return -1;
         switch (SVTY(x, j)) {
             case TT_RParen: case TT_RBracket: level++; continue;
             case TT_LParen: case TT_LBracket: if (level > 0) level--; else sibling = false; continue;
@@ -297,11 +313,13 @@ static const char* svWrittenTypeBefore(SvIndex* x, int k) {
         return fcBufDone(t, &b);
     }
     if (SVTY(x, k - 1) == TT_Gt) {
-        int lt = svMatchBackward(x, k - 1, TT_Lt, TT_Gt), q;
+        int lt = svMatchBackward(x, k - 1, TT_Lt, TT_Gt), q, from;
         FcBuf b = {0};
         if (lt < 1) return NULL;
+        from = lt > 1 && svLex(x, lt - 1, "lambda") ? svLambdaTypeStart(x, lt - 1) : lt - 1;
+        if (from < 0) return NULL;
         fcBufStr(&b, "");
-        for (q = lt - 1; q < k; q++) svTypeToken(&b, SVT(x, q));
+        for (q = from; q < k; q++) svTypeToken(&b, SVT(x, q));
         return fcBufDone(t, &b);
     }
     return NULL;
@@ -455,7 +473,7 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->text) return r->text;
     if (r->member) {
         const SvMember* m = r->member;
-        const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
+        const char* type = m->typeText ? m->typeText : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
         const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
         switch (m->kind) {
             case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);

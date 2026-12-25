@@ -1,0 +1,11 @@
+akowndeep
+True
+False
+{"$type":"End","M":null,"One":[{"Name":"a"}],"Ks":[["k"]],"Df":null,"Deep3":[[[[{"Name":"deep"}]]]],"Own":{"Name":"own"}}
+a
+wrong: $.Deep3[0][0][0]: expected 'int', found a string.
+null in defined: $.Df[1]: expected 'defined int', found null.
+k: taken 2
+fg
+2
+hd: $.F[1]: expected 'defined int', found null.

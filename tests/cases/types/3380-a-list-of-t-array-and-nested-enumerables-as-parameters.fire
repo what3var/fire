@@ -1,0 +1,38 @@
+class Animal { }
+class Dog : Animal { }
+class Cat : Animal { }
+class M {
+    public static string Rows<T>(List<T> l[]) { return "rows" }
+    public static string Dict<T>(Dictionary<string, T> l[]) { return "dict" }
+    public static List<T> Flat<T>(IEnumerable<IEnumerable<T>> l) { return new List<T>() }
+    public static List<T> Arr<T>(List<T[]> l) { return new List<T>() }
+}
+class Box<T> {
+    public List<T> Rows[]
+    public string Put(List<T[]> l) { return "put" }
+}
+List<Dog> dogs[] = [new List<Dog>()]
+List<Dog[]> packs = new List<Dog[]>()
+List<int[8][]> small = new List<int[8][]>()
+Box<Dog> box = new Box<Dog>()
+Box<int[8]> bytes = new Box<int[8]>()
+print(M.Rows(dogs))
+print(M.Rows<Dog>(dogs))
+box.Rows = dogs
+List<Dog> one = M.Flat(packs)
+List<Animal> up = M.Flat<Animal>(packs)
+List<int[8]> a = M.Flat(small)
+List<int[8]> b = M.Arr(small)
+print(bytes.Put(small))
+// what is refused
+print(M.Rows<Cat>(dogs))
+print(M.Rows<Animal>(dogs))
+print(M.Rows([new Dog()]))
+print(M.Dict(dogs))
+List<Cat> cats[] = [new List<Cat>()]
+box.Rows = cats
+List<Cat> wrong = M.Flat(packs)
+print(M.Flat<Cat>(packs))
+print(M.Flat<int>(packs))
+List<int> wide = M.Flat(small)
+//# name: List<T> l[], IEnumerable<IEnumerable<T>> and List<T[]> as parameters: what they take, and wrong element types refused, inferred and with type arguments

@@ -1,0 +1,12 @@
+{"$type":"Gen<string>","L":["a"],"V":"v","D":{"keys":["k",null,null,null,null,null,null,null],"vals":["w",null,null,null,null,null,null,null],"hashes":[869114680,0,0,0,0,0,0,0],"next":[0,0,0,0,0,0,0,0],"live":[true,false,false,false,false,false,false,false],"buckets":[1,0,0,0,0,0,0,0],"count":1,"used":1,"owns":0}}
+avw
+True
+True
+{"$type":"Rows<Dog>","Fld":[{"$id":1,"$values":[{"Name":"x"}]}],"A":[{"Name":"x"}],"Deep":[{"$ref":1}],"Arrs":[[{"Name":"x"}]],"Inner":{"L":[{"Name":"x"}],"V":null,"D":{"keys":[null,null,null,null,null,null,null,null],"vals":[null,null,null,null,null,null,null,null],"hashes":[0,0,0,0,0,0,0,0],"next":[0,0,0,0,0,0,0,0],"live":[false,false,false,false,false,false,false,false],"buckets":[0,0,0,0,0,0,0,0],"count":0,"used":0,"owns":0}}}
+xxxxx
+True
+typed
+True
+True
+$.L[0]: expected 'int', found a string.
+14

@@ -149,7 +149,9 @@ The class of an object comes from `"$type"`, else from the declared type of the 
 `JsonObject`. An interface or an abstract base without `"$type"` cannot be made: `$.shape: unknown class 'IShape'.` What is read must fit the declared
 type of its slot (the root, a field, an element; [TYPING](../spec/TYPING.md) phase 4): a `"$type"` of another class or list is a `JsonException`
 (`$.d: expected 'Dog', found 'Cat'.`, `$.xs: expected 'List<int>', found 'List<string>'.`), and so is an object where a list or a number is declared
-(`$: expected 'List<int>', found an object.`) - the VM and native builds alike.
+(`$: expected 'List<int>', found an object.`) - the VM and native builds alike. In a generic class the type parameters stand for the type arguments of the
+object, however deep: a field `List<T> Items`, `List<T> Rows[]` or `Dictionary<string, List<T>> Groups` of a `Box<Dog>` is read as one of `Dog`, and so is
+such a field of a base class (`class Kennel : Box<Dog>`).
 
 ## Native builds
 

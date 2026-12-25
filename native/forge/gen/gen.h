@@ -181,7 +181,7 @@ struct FgModuleSpec {
 };
 /* ModuleFlags: the switches of the generator that hold for the whole program, one bit each in the order of the record (ToString: '0'/'1') */
 enum { MF_Exceptions, MF_Threads, MF_Actors, MF_Reflection, MF_Probes, MF_ElementPointers, MF_TryDepth, MF_GlobalOwn, MF_TakeUpwards, MF_TakeEnumerate,
-    MF_Json, MF_TimeObj, MF_StringCall, MF_Graphics, MF_Windows, MF_FirstValue, MF_DefinedParts, MF_Count };
+    MF_Json, MF_TimeObj, MF_StringCall, MF_Graphics, MF_Windows, MF_FirstValue, MF_DefinedParts, MF_ArrayParts, MF_Count };
 /* the natives in C of other files a generator calls (linkage "static": the `fire_cn_` functions) */
 typedef struct FgSharedNative { int argc; bool needsList; const char* import; } FgSharedNative;
 /* ModuleNeeds: what a library module needs from the program */
@@ -302,6 +302,7 @@ struct FgGen {
     bool targSteps;         /* a condition asks deeper in a type argument (`List<List<T>>`): targStep, fireWhereStep */
     const char* guardOwn;   /* the list of the running call, while the guard of a parameter is written (fitsTArgFresh); NULL */
     bool composesDefined;   /* a `defined T` is made at run time */
+    bool composesArrays;    /* a `T[]` in a type argument is made at run time */
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
     FcDict* fieldAddressTaken;  /* HashSet<string> */

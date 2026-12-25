@@ -429,12 +429,23 @@ static const char* fcTArgDefinedOf(FcCtx* c, const char* t) {
     if (t[0] == '!') return t + 1;
     return n > 3 && t[n - 1] == ']' && t[n - 2] == '[' && t[n - 3] == '!' ? fcFmt(c, "%.*s[]", (int)(n - 3), t) : NULL;
 }
+/* the arrays of what `t` is: "int[]" of "int"; of a `defined` type the plain one ("int[][]" of "int![]"); a type nothing is known of: itself */
+static const char* fcTArgArray(FcCtx* c, const char* t) {
+    const char* of = fcTArgDefinedOf(c, t);
+    if (!t[0] || !strcmp(t, "any")) return t;
+    if (of) t = of;
+    return strchr(t, '$') ? fcFmt(c, "[%s", t) : fcFmt(c, "%s[]", t);
+}
 static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
 static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
     FcBuf b = {0};
     const char* p = *s;
-    if ((*p == '!' || *p == '?') && p[1] == '$') {   /* (`defined T`, `undefined T`) */
+    if (*p == '[') {   /* (`T[]`) */
+        (*s)++;
+        return fcTArgArray(c, fcTypeTextSubstAt(c, s, args, nested));
+    }
+    if ((*p == '!' || *p == '?') && (p[1] == '$' || p[1] == '[')) {   /* (`defined T`, `undefined T`, `defined T[]`) */
         const char* t;
         (*s)++;
         t = fcTypeTextSubstAt(c, s, args, nested);
