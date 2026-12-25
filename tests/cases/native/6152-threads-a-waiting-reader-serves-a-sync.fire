@@ -1,0 +1,29 @@
+// The reader waits for the section, the section for a thread that writes into an original of the reader
+class Box { public int V
+    construct(int v) { this.V = v } }
+var x = 0
+var y = 0
+var held = new Completion()
+var held1 = held.Share()
+var done = new Completion()
+var done1 = done.Share()
+var end = new Completion()
+var end1 = end.Share()
+fire handover held1 handover done {
+    sync global {
+        x = 1; held1.Set(1)
+        while (!done.IsDone) { }
+        y = 1
+    }
+}
+fire handover held handover done1 handover end1 {
+    var box = new Box(1)
+    held.Wait()
+    fire taking box handover done1 { box.V = 7; sync box; done1.Set(1) }
+    var r = x + " " + y
+    sync global { print(r + " " + box.V) }
+    end1.Set(1)
+}
+end.Wait()
+//# engine: vm
+//# name: Threads: a thread that waits to read a global serves the sync into its originals

@@ -443,7 +443,14 @@ typedef struct DbgThread DbgThread;
 typedef struct FireTFrame FireTFrame;
 typedef struct FireFnInfo FireFnInfo;
 #ifdef FIRE_DEBUG
+#ifdef FIRE_VM
+/* (the VM looks at both before every instruction, with one load: a debugger is attached; a fire thread is inside a section of the globals - see g_sectRun) */
+typedef union VmLook { volatile uint16_t any; struct { volatile uint8_t dbg, sect; } on; } VmLook;
+extern FIRE_RT_DATA VmLook g_vmLook;
+#define g_dbgArmed g_vmLook.on.dbg
+#else
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached */
+#endif
 extern FIRE_RT_DATA volatile int g_dbgThrown;    /* it stops at a caught `throw` too */
 #define FIRE_DEBUG_THREAD_VARS(X) \
     X(DbgFrame*, g_dbgTop, NULL) \
@@ -2125,8 +2132,22 @@ FIRE_FN void domReadEnter(void);
 #define FIRE_DOM_TOUCH(h) ((void)0)
 #define FIRE_FLAGS_READ(h) (((const Owned*)(h))->flags)
 #define FIRE_FLAGS_OR(h, bits) ((void)(((Owned*)(h))->flags |= (uint8_t)(bits)))
-#define FIRE_DOM_READ() ((void)0)
 #define FIRE_DOM_THREAD FIRE_UNLIKELY(g_isThread)
+#if defined(FIRE_THREADS) && !defined(FIRE_VM)
+/* With the GIL a thread that reads the domain waits for a section another thread runs just so: the GIL goes round at the safe points, inside a section too
+ * (g_sectRun: one test of a flag). The VM asks before the instruction (vm_threads.c vmSectReads). */
+#define FIRE_SECT_READS 1
+extern FIRE_RT_DATA volatile int g_sectRun;
+FIRE_FN void sectReadWait(void);
+#define FIRE_DOM_READ() do { if (FIRE_UNLIKELY(g_sectRun)) sectReadWait(); } while (0)
+#define FIRE_DOM_ENDED FIRE_DOM_THREAD
+#else
+#define FIRE_DOM_READ() ((void)0)
+#endif
+#endif
+/* `if (FIRE_DOM_ENDED) FIRE_UW(...)` after a read of a global: may the wait of the read have ended with an exception (terminate, a cancelled token)? */
+#ifndef FIRE_DOM_ENDED
+#define FIRE_DOM_ENDED 0
 #endif
 /* What a fire thread reads out of the shared domain it *takes* (the rule of the loads, see "Strings without the GIL" at struct Ref): a string or a lambda
  * gets a count of the thread's own while the thread holds the read side (or the GIL) - on its temporary pool, let go of when the scope ends, like any
@@ -2217,7 +2238,14 @@ FIRE_COLD FIRE_FN bool leafAliveDom(Value v) {
     return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
 }
 #endif
+#ifdef FIRE_SECT_READS
+/* (an object or array while a section runs: a fire thread waits for the end of another thread's before it reads one of the domain) */
+FIRE_COLD FIRE_FN bool leafAliveSect(Value v);
+#endif
 FIRE_FN bool leafAlive(Value v) {
+#ifdef FIRE_SECT_READS
+    if (FIRE_UNLIKELY(g_sectRun)) return leafAliveSect(v);
+#endif
 #ifdef FIRE_UNCHECKED
     (void)v;
     return true;
@@ -15661,6 +15689,28 @@ FIRE_FN void ensureDomain(void) {
 #endif
     if (g_domainRoot) for (c = g_domainRoot->head; c; c = c->next) markOwnedShared(c);
 }
+#ifdef FIRE_SECT_READS
+/* (Inside an operation of the runtime: only the wait - no section of this thread's originals is granted meanwhile and nothing ends it, as at the lock of
+ * the globals without the GIL. The section ends in any case: a thread that waits inside one gives it back.) */
+FIRE_COLD FIRE_FN bool leafAliveSect(Value v) {
+    for (;;) {
+        bool alive = true;
+        uint64_t seen;
+#ifndef FIRE_UNCHECKED
+        alive = slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
+#endif
+        if (!alive || !g_sectRun || !g_isThread || g_curSection || !(((const Owned*)v.p)->flags & F_SHARED)) return alive;
+        fire_mutex_lock(&g_evM);
+        seen = g_evCount;
+        fire_mutex_unlock(&g_evM);
+        gilRelease();
+        fire_mutex_lock(&g_evM);
+        if (g_evCount == seen) fire_cond_waitFor(&g_evCv, &g_evM, 5);
+        fire_mutex_unlock(&g_evM);
+        gilAcquire();
+    }
+}
+#endif
 FIRE_FN bool sharedValue(Value v) {
     if (v.kind == K_Class) return leafAlive(v) && (FIRE_FLAGS_READ(&asObj(v)->h) & F_SHARED) != 0;   /* (a destroyed one: its memory may be gone - the access says so) */
     if (v.kind == K_Array && ownedOf(v)) return (FIRE_FLAGS_READ(&arrOf(v)->h) & F_SHARED) != 0;
@@ -15673,6 +15723,15 @@ typedef struct Req { SectionReq* sec; JobReq* job; } Req;
 /* The requests of the threads (a ring queue). */
 typedef struct ReqQueue { Req* items; uint32_t head, count, cap; } ReqQueue;
 extern FIRE_RT_DATA ReqQueue g_reqs;
+#ifndef FIRE_NO_GIL
+/* A fire thread is inside a section (g_curSection is its own; one at a time). With the GIL the lock of the globals does not exist: a thread that reads the
+ * domain looks at this flag instead and waits (sectReadWait). The VM keeps it beside g_dbgArmed: one load before an instruction for both. */
+#ifdef FIRE_VM
+#define g_sectRun g_vmLook.on.sect
+#else
+extern FIRE_RT_DATA volatile int g_sectRun;
+#endif
+#endif
 extern FIRE_RT_DATA fire_atomic32 g_sectBusy;   /* how many threads hold a section of the globals or wait for one: from before the request until the end of the section (`try sync`) */
 FIRE_FN void reqPush(Req r) {
     fire_mutex_lock(&g_reqM);
@@ -15803,6 +15862,18 @@ FIRE_FN bool sectionGiveUp(SectionReq* q) {
     sectionReqDrop(q);
     return true;
 }
+#ifndef FIRE_NO_GIL
+FIRE_FN bool fire_sectionOver(void* ctx) { (void)ctx; return !g_sectRun; }
+/* A fire thread reads the globals: it waits until the section another thread runs is over (its own does not hold it up). terminate and the token of the
+ * thread end the wait as they end the one of `sync` - g_unwind is active then. */
+FIRE_COLD FIRE_FN void sectReadWait(void) {
+    SyncWait w;
+    if (!g_isThread || g_curSection) return;
+    w.granted = fire_sectionOver; w.q = NULL; w.token = g_leaving ? NULL : fire_curToken();
+    blockUntil(fire_syncWaitPred, &w, !g_leaving, w.token ? cancelDeadline(w.token) : 0);
+    if (g_sectRun) sectionWaitEnded();
+}
+#endif
 FIRE_FN bool sectionTake(bool ends) {
     SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;
@@ -15823,6 +15894,8 @@ FIRE_FN bool sectionTake(bool ends) {
     if (!ok && sectionGiveUp(r)) { fire_atomic_add(&g_sectBusy, (uint32_t)-1); return false; }
 #ifdef FIRE_NO_GIL
     domWriterEnter();
+#else
+    g_sectRun = 1;
 #endif
     g_curSection = r;
     return true;
@@ -15849,10 +15922,11 @@ FIRE_FN void sectionRelease(void) {
     fire_atomic_add(&g_sectBusy, (uint32_t)-1);
     sectFree();   /* (before the notification: the main program that waits for the end grants the next one at once) */
 #else
+    g_sectRun = 0;
     fire_atomic_storeRelease(&r->done, 1);
     fire_atomic_add(&g_sectBusy, (uint32_t)-1);
 #endif
-    notifyKey(r);
+    notifyKey(r);   /* (with the GIL the readers wait for any event: sectReadWait) */
     sectionReqDrop(r);
 }
 FIRE_FN void sectionAbort(void) { if (g_curSection) { g_secDepth = 0; sectionRelease(); } }
@@ -18133,6 +18207,9 @@ PtrMap g_mailboxes;
 OwnList* g_domainRoot = NULL;
 ReqQueue g_reqs;
 fire_atomic32 g_sectBusy;
+#if !defined(FIRE_NO_GIL) && !defined(FIRE_VM)
+volatile int g_sectRun;
+#endif
 PtrMap g_originOf;
 PtrMap g_copiesOf;
 fire_mutex g_originM;

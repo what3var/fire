@@ -193,11 +193,20 @@ Kein Objekt hat eine eigene Sperre, und ein gewöhnlicher Zugriff auf eigene Obj
   anderen. So liest der Besitzer keine halb geschriebenen Daten und braucht für seine eigenen Zugriffe keine Sperre.
 - **Mit GIL** (die VM; native Builds mit GIL) gilt dasselbe. Das GIL allein genügt nicht: ein Thread gibt es auch mitten in einem `sync global { }` ab und in einem Destruktor, den ein `sync` ausführt.
   `sync` wartet also auch dort, bis die Sektion des anderen zu Ende ist.
+- **Lesen wartet auch** (DECISIONS, Nachtrag 25.12.2026 (6)): liest ein Fire-Thread den geteilten Bereich - ein Global, ein statisches Feld, ein Objekt oder Array der Globals -, während ein anderer in
+  einem `sync global { }` ist, wartet er, bis es zu Ende ist. Er sieht nie einen halben Stand, egal ob der Code des Threads selbst, eine Methode oder ein Lambda liest. Die eigene Sektion liest sofort.
+  Ohne GIL leistet das die Leseseite der Sperre (Abschnitt 7). Mit GIL gibt es sie nicht; dort sagt `g_sectRun`, dass eine Sektion läuft. Die VM fragt es vor jedem Befehl zusammen mit "ein Debugger
+  hängt dran" (`g_vmLook`, ein Laden für beides, also ohne zusätzliche Kosten), und nur wenn eine läuft, sieht `vmSectReads` nach, ob der Befehl liest. Native Builds mit GIL fragen in `FIRE_DOM_LOAD`
+  und `leafAlive`. Der Wartende bedient Anfragen an seine Originale; `terminate`, Token und Zeitlimit beenden das Warten wie bei `sync` (`sectReadWait`). Zwei Ausnahmen: nativ ohne GIL (`domReadTake`)
+  und in `leafAlive` (Objekte und Arrays in nativen Builds mit GIL) wartet der Leser in jedem Fall bis zum Ende der Sektion und bedient dabei niemanden.
 - **Kein Warten auf sich selbst**: in einem eigenen `sync global { }` schreibt `sync` sofort in ein Original des Hauptprogramms; ebenso ein `sync` in einem Destruktor, den das eigene `sync` ausführt.
 - **`terminate` und Abbruch** (`until`: Token, Zeitlimit) beenden das Warten. Die Anfrage wird zurückgenommen (`sectionGiveUp`), nichts ist geschrieben. Ein Thread, der schon beim Verlassen ist (`finally`,
   Destruktoren), wartet dagegen bis zum Ende.
 - **Keine Verklemmung durch Reihenfolge**: wer auf einen anderen Thread wartet, gibt eine gehaltene Sektion des Hauptprogramms vorher zurück (`sectionYieldBegin`/`sectionYieldEnd`) und bedient beim
   Warten selbst Anfragen anderer (`blockUntil`). Ein `sync` hält nie zwei Sektionen. Eine Reihenfolge haben nur die Sperren darunter: die der Globals vor der eines Packages (`DomLock` in fire_rt.h).
+- **Möglich bleibt eine Verklemmung zweier Destruktoren**: während ein `sync` in einen Fire-Thread schreibt, hält es dessen Sektion auch dann, wenn ein Destruktor läuft, den es auslöst. Schreibt dieser
+  Destruktor selbst mit `sync` in den Besitzer, den gerade ein anderer Thread beschreibt, und dessen Destruktor umgekehrt in den ersten, warten beide aufeinander. Die Laufzeit erkennt das nicht; nur
+  `terminate` oder ein Zeitlimit beendet es. Abhilfe: in einem Destruktor nicht in die Originale eines anderen Fire-Threads schreiben.
 - Endet der Besitzer vorher, gibt es das Original nicht mehr, und `sync` liefert `undefined`.
 - **`try sync`** fragt und nimmt in einem Schritt, damit von zwei Threads nie beide "frei" sehen. Beim Hauptprogramm zählt `g_sectBusy` die Threads, die eine Sektion halten oder auf eine warten
   (auch `sync global { }` und das Schreiben eines Globals); `sectionTryCount` setzt ihn mit einem Compare-and-Swap von 0 auf 1. Bei einem Fire-Thread ist es `ThreadRec.asked` unter dessen Sperre. Mit
@@ -367,7 +376,7 @@ Die globalen Variablen gehören dem **Hauptprogramm**. Fire-Threads arbeiten nac
 keinen Snapshot und keine Kopie:
 
 - **Lesen direkt.** Ein Fire-Thread liest Globals live (auch Felder von Objekten, Array-Elemente, statische Felder), geschützt durch einen
-  gemeinsamen Lock. Beim ersten `fire` wird alles, was die Globals erreicht (Objekte samt Besitz, Felder, Arrays, statische Felder), in den
+  gemeinsamen Lock (mit GIL durch das Warten aus 4.5): läuft gerade ein `sync global { }` eines anderen Threads, wartet das Lesen auf dessen Ende. Beim ersten `fire` wird alles, was die Globals erreicht (Objekte samt Besitz, Felder, Arrays, statische Felder), in den
   **geteilten Bereich** aufgenommen (Locking aktiv); was dem globalen Scope später gehört, kommt automatisch dazu. Ohne `fire` kostet das nichts.
   Nicht geschützt sind Objekte, die von den Globals nur über einen Verweis erreichbar werden, nachdem das erste `fire` schon lief (sie sind dann
   weder besessen noch beim Start erreichbar gewesen).

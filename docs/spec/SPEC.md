@@ -2509,6 +2509,9 @@ tells them apart by whether a `{` follows directly after `try`. `try sync`/`try 
 `try Name(...)` the result of the native. `try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
 for the next safe point of the owner and writes (`undefined`: the original is gone; DECISIONS Nachtrag 25.12.2026 (4), THREADING_DESIGN 4.5).
 
+While a `fire` thread is inside `sync global { }`, another `fire` thread that reads a global variable, a static field or an object or array of the globals waits until that block is over (also when a method
+or a lambda it calls reads; DECISIONS Nachtrag 25.12.2026 (6), THREADING_DESIGN 4.5); the block itself reads at once.
+
 ### 8.1.4 Native callbacks
 
 A native of a package may take a lambda, keep it and call it (`callLam`, [Writing natives](../packages/natives.md)).
