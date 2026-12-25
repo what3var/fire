@@ -179,7 +179,7 @@ spark (rund 4 300 Funktionen) braucht 569 MB für das C, mit `--split on` 676 MB
 
 ### Rechenarbeit von forge beim Übersetzen
 
-In Befehlen gezählt (callgrind): `forge bytecode` von spark 26,6 Milliarden vorher, 20,7 danach; die Typprüfung darin 10,5 vorher, 5,1 danach. Zwei Fragen stellte sie millionenfach neu:
+In Befehlen gezählt (callgrind): `forge bytecode` von spark ohne das Prüfen der Standard-Packages 24,5 Milliarden vorher, 18,6 danach; die Typprüfung darin 10,5 vorher, 5,1 danach. Das Prüfen der Standard-Packages bei jedem Start: 2,2 Milliarden vorher, 0,2 danach (`.source-files`, [building.md](../packages/building.md)). Zwei Fragen stellte sie millionenfach neu:
 
 * **`NameOf`** (typechecker1.c) merkt sich im `FcTC`, wofür ein geschriebener Name unter den Namespaces seiner Datei steht.
 * **`PlainComparison`** (typechecker2.c) fragt nur die Klassen, die den Operator haben (`OperatorClasses`), nicht jede des Programms.
