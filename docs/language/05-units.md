@@ -149,7 +149,7 @@ The package `units.electrical` declares `V`, `A`, `Ohm` (V/A), `F` (A\*s/V), `H`
 ```fire
 #import "units.electrical"
 
-print((12V / 4.7kOhm):mA)     // 2.5531914893617023mA
+print((12V / 4.7kOhm):mA)     // 2.553191489361702mA
 print((5.0V * 200mA):W)       // 1W
 print(2kHz:Hz)                // 2000Hz
 ```

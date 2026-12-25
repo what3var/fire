@@ -2,20 +2,26 @@
 """Checks the fire examples of the documentation: every ```fire block is compiled with `forge diagnostics`, and a block with an error or a warning is reported.
 Python 3, standard library only.
 
-  examples.py --forge <forge-c> [--root <repository>] [--store <folder>] [-j <jobs>] [--list] [<file or folder> ...]
+  examples.py --forge <forge-c> [--root <repository>] [--store <folder>] [-j <jobs>] [--list] [--run] [<file or folder> ...]
 
 Without paths: README.MD and docs/, without docs/spec, the ROADMAP pages and DECISIONS.md. A block is tried alone, then with the imports of the blocks before it on
 its page, then after the last block before it, the last two, ... and all (those without a marker): it is good when one of these programs has no error and no
 warning in the block. An xml block with `Class="Name"` before it is the file that its `#include "Name.fxml"` names. The words behind `fire` in the info string of a block say what it is:
 
   ```fire                     a program, alone or after the blocks before it: no error, no warning
+  ```fire norun               a program that --run leaves out: it needs a file, a device or an argument, ends with an exit code of its own or does not end
   ```fire fragment            a piece of a program: names from elsewhere may be missing; any other error and every warning is reported
   ```fire outline             signatures or a sketch with `...`: not compiled
   ```fire error E4027 TC012   shows what the compiler says: exactly these codes (errors and warnings) must occur
 
+With --run the programs without a marker are run in the VM too, when all they import is harmless (RUNS below: no window, network, file, device or other
+program), each in an empty folder and for at most 10 seconds. Reported is a program that ends with an exception (unless the comment of the line that throws names
+it) or does not end, and a line `print(...)  // comment` whose comment is not the printed text - or the text and then a remark: `42 - why`, `42 (why)`,
+`42, why`, `abc...`. A comment in brackets is a remark alone.
+
 A marker that is not needed (a fragment that is a program) is reported as well. The packages are those of the repository: they are installed into a temporary
 folder (--store keeps them in <folder>, the next run installs only what changed). Prints `<file>:<line>: <message>` for each problem and the line
-`<n> examples, <m> wrong`; --list prints every block with the program that was good. The exit code is 1 when one is wrong, else 0 (2: wrong command line, or
+`<n> examples, <m> wrong`; --list prints every block with the program that was good; --run adds the line `<n> examples run, <k> comments compared`. The exit code is 1 when one is wrong, else 0 (2: wrong command line, or
 the packages could not be installed). The test: tests/ide/docs-examples (docs/README.md, "About these pages")."""
 import argparse
 import os
@@ -24,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 FENCE = re.compile(r"^( *)(`{3,}|~{3,})\s*(.*?)\s*$")
 IMPORT = re.compile(r'^\s*#import\s+"[^"]+".*$', re.M)
@@ -34,7 +41,11 @@ POSITION = re.compile(r"\((\d+)(?:,\d+)?\): (?:error|warning) ")
 CODE = re.compile(r"^[A-Z]+\d+$")
 # what the compiler says of a name it does not know (docs/tools/errors.md); E2000, E2002, E2006 are a file or a package that is not there
 UNKNOWN = {"E4022", "E4044", "E4016", "E4030", "E4009", "E4036", "E4039", "E4025", "E2000", "E2002", "E2006"}
-KINDS = ("fragment", "outline", "error")
+KINDS = ("fragment", "outline", "error", "norun")
+# --run: a program that imports something else (a window, the network, files, devices, other programs) is not run
+RUNS = {"time", "json", "reflection", "linq", "io", "random", "regex", "compression", "graphics", "markdown", "units.electrical", "audio"}   # (circuits: a simulation takes long in the VM)
+MARK = "@@%d@@"      # before a print; "@@-%d@@" behind it
+SECONDS = 10
 
 
 class Block:
@@ -44,14 +55,15 @@ class Block:
         self.codes = set(words[1:])
         self.bad_marker = ""
         if self.kind and self.kind not in KINDS:
-            self.bad_marker = "unknown word '%s' after 'fire' (known: fragment, outline, error <codes>)" % self.kind
+            self.bad_marker = "unknown word '%s' after 'fire' (known: fragment, outline, norun, error <codes>)" % self.kind
         elif self.kind == "error" and (not self.codes or not all(CODE.match(c) for c in self.codes)):
             self.bad_marker = "'fire error' names the codes that occur: ```fire error E4027 TC012"
-        elif self.kind in ("fragment", "outline") and self.codes:
+        elif self.kind in ("fragment", "outline", "norun") and self.codes:
             self.bad_marker = "nothing follows 'fire %s'" % self.kind
         self.tries = []      # the programs: (name, what stands before the block)
         self.best = None     # (problems, name): the fewest problems of a try
         self.done = False
+        self.run = ""        # --run: the program that was run ("" - it was not)
 
 
 def blocks_of(path, page):
@@ -82,10 +94,10 @@ def blocks_of(path, page):
                     seen.append(("with the imports of the page" if not count else "after %d of the blocks before it" % min(count, len(before)), prefix))
             b.tries = seen
             result.append(b)
-            for line in IMPORT.findall(text) if b.kind in ("", "fragment") else []:
+            for line in IMPORT.findall(text) if b.kind in ("", "norun", "fragment") else []:
                 if line.strip() not in imports:
                     imports.append(line.strip())
-            if not b.kind:
+            if b.kind in ("", "norun"):
                 before.append(IMPORT.sub("", text))
         i = j + 1
     return result
@@ -147,6 +159,137 @@ def compile_all(forge, env, folder, jobs, programs):
     return outputs
 
 
+def code_and_comment(line):
+    """The code of a line and the text of its `//` comment (None: it has none)."""
+    quote, i = "", 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif line.startswith("//", i):
+            return line[:i], line[i + 2:].strip()
+        i += 1
+    return line, None
+
+
+def marked(text):
+    """The block with a mark printed before each `print(...)  // comment` (one per line, a statement), and the comments by the line in the block."""
+    lines, expected = text.split("\n"), {}
+    for n, line in enumerate(lines):
+        code, comment = code_and_comment(line)
+        at = [m.start() for m in re.finditer(r"(?<![\w.$\"])print\(", code)]
+        if not comment or comment[0] == "(" or len(at) != 1:
+            continue
+        depth, quote, end = 0, "", at[0] + 5
+        while end < len(code):
+            ch = code[end]
+            if quote:
+                if ch == "\\":
+                    end += 1
+                elif ch == quote:
+                    quote = ""
+            elif ch in "\"'":
+                quote = ch
+            elif ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        head, call, tail = code[:at[0]], code[at[0]:end + 1], code[end + 1:]
+        if depth == 0 and re.search(r"(^|[{};)>]|\belse)\s*$", head) and re.match(r"\s*($|[;}]|else\b)", tail):
+            lines[n] = "%s{ print(\"%s\"); %s; print(\"@@-%d@@\") }%s" % (head, MARK % n, call, n, tail)
+            expected[n] = comment
+    return "\n".join(lines), expected
+
+
+def says(comment, text):
+    """Whether the comment behind a `print` is the printed text, or it and then a remark (`42 - why`, `42 (why)`, `42, why`, `abc ...`)."""
+    c, text = re.sub(r"^prints: ", "", " ".join(comment.split())), " ".join(text.split())
+    if c == text or (text and c.startswith(text) and re.match(r"\s|[-,;:(.=]", c[len(text):])):
+        return True
+    start = c.split("...")[0].strip()
+    return start != "" and "..." in c and text.startswith(start)
+
+
+def run_all(forge, env, folder, jobs, blocks):
+    """Runs the blocks in the VM, each in a folder of its own; what is wrong with one is added to its problems. Gives the number of comments compared."""
+    shutil.rmtree(folder, ignore_errors=True)
+    env, todo, compared, lock = dict(env, FIRE_DISPLAY="headless"), list(enumerate(blocks)), [0], threading.Lock()
+
+    def start(d, text):
+        with open(os.path.join(d, "main.fire"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        try:
+            r = subprocess.run([forge, "run", "main.fire"], env=env, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=SECONDS)
+            return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            return None, "", ""
+
+    def one(n, b):
+        prefix, d = b.run, os.path.join(folder, str(n))
+        os.makedirs(d)
+        text, expected = marked(b.text)
+        code, out, err = start(d, prefix + text)
+        if code == 0 or "Unhandled exception" in err + out or not expected:
+            pass
+        elif code is not None:      # (the marks do not fit into this program)
+            expected = {}
+            code, out, err = start(d, prefix + b.text)
+        problems, lines, head = [], b.text.split("\n"), prefix.count("\n")
+        if code is None:
+            problems.append((3, "it still runs after %d seconds (mark it: ```fire norun)" % SECONDS, b.line))
+        elif code != 0:
+            m = re.search(r"Unhandled exception of type '([\w.]+)': (.*)", err + out)
+            places = [int(x) - head - 1 for x in re.findall(r"\(main\.fire:(\d+)\)", err + out)]
+            places = [x for x in places if 0 <= x < len(lines)]
+            if not (m and any(m.group(1).split(".")[-1] in (code_and_comment(lines[x])[1] or "") for x in places)):
+                problems.append((3, "it ends with %s" % (("the exception %s: %s" % m.groups()) if m else "the exit code %d %s" % (code, (err + out).strip()[-200:])), b.line + (places[0] if places else 0)))
+        printed, before, all_, open_ = {}, {}, [], []      # by the line of the print: what each of its runs printed, and all that was printed up to its last one
+        for line in out.split("\n")[:-1]:
+            m = re.match(r"@@(-?)(\d+)@@$", line)
+            k = int(m.group(2)) if m else 0
+            if not m:
+                all_.append(line)
+                for x in open_:
+                    printed[x][-1].append(line)
+            elif not m.group(1):
+                open_.append(k)
+                printed.setdefault(k, []).append([])
+            elif k in open_:
+                open_ = open_[:open_.index(k)]
+                before[k] = list(all_)
+        for k in sorted(before):      # (the comment is the text of a run, the lines of it or of all runs, or - `prints: opened, closed` - all that the program printed)
+            runs = printed[k]
+            texts = [r[0] for r in runs if r] + [j.join(x) for x in runs + [[y for r in runs for y in r], before[k]] for j in (" ", ", ")]
+            if not any(says(expected[k], t) for t in texts):
+                problems.append((3, "it prints '%s', the comment says '%s'" % (" | ".join(y for r in runs[:4] for y in r[:4]), expected[k]), b.line + k))
+        with lock:
+            compared[0] += len(before)
+            b.best = (b.best[0] + problems, b.best[1])
+
+    def work():
+        while True:
+            with lock:
+                if not todo:
+                    return
+                n, b = todo.pop(0)
+            one(n, b)
+
+    threads = [threading.Thread(target=work) for _ in range(jobs)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return compared[0]
+
+
 def install(root, forge, work, store):
     """A distribution in small - forge, and its native/ and Source/ are those of the repository - that installs the packages into the store."""
     dist = os.path.join(work, "dist")
@@ -189,6 +332,7 @@ def main():
     a.add_argument("--store")
     a.add_argument("-j", type=int, default=min(4, os.cpu_count() or 1), dest="jobs")
     a.add_argument("--list", action="store_true")
+    a.add_argument("--run", action="store_true")
     a.add_argument("paths", nargs="*")
     o = a.parse_args()
     root, forge = os.path.realpath(o.root), os.path.abspath(o.forge)
@@ -214,7 +358,13 @@ def main():
                 weight = lambda p: (max([x[0] for x in p] or [0]), len(p))
                 if b.best is None or weight(problems) < weight(b.best[0]):
                     b.best = (problems, name)
+                    b.run = prefix
                 b.done = not problems and b.kind != "fragment"      # (a fragment goes on: is it a program after the blocks before it?)
+        if o.run:
+            runs = [b for b in blocks if not b.kind and b.best and not b.best[0] and "#include" not in b.run + b.text and "#target" not in b.text
+                    and set(re.findall(r'#import\s+"([^"]+)"', b.run + b.text)) <= RUNS]
+            compared = run_all(program, env, os.path.join(work, "run"), max(1, o.jobs), runs)
+            print("%d examples run, %d comments compared" % (len(runs), compared))
     except RuntimeError as e:
         print("examples: %s" % e, file=sys.stderr)
         return 2

@@ -166,7 +166,7 @@ Each call returns at once; the answer comes later on the user interface thread -
 dialog: there is one at a time, a new one cancels the open one). The text breaks into lines (`UI.Label.WordWrap`). What the reply throws goes to the
 Output panel; spark goes on. The circuit editor asks with `Ask` before an example or an import replaces a drawn circuit:
 
-```fire
+```fire norun
 var buttons = new string[2]
 buttons[0] = "Replace"
 buttons[1] = "Cancel"

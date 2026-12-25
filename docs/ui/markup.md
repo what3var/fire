@@ -521,7 +521,7 @@ A binding that cannot read its source is either a **state that can happen** (not
 | a step names a **member that the object does not have** (a typo: `Nmae`, `Inner.Nmae`, `Innre.Name`) | **silent**: no exception, no message, the binding shows nothing (as `undefined`); a `TwoWay` binding writes nowhere | an **error**: when translating where the class of the source is completely known (`Self`, `ElementName`: `E8053`), else a `MissingMemberException` at run time (when the context is set for an element, when a row is laid out) |
 | an unknown name (`ElementName`, converter, style, template, `Ancestor:Type`) | `E8053` when translating | the same |
 | a wrong syntax of the option (`RelativeSource=Fortune`, both sources together, a binding without a path) | `E8051` / `E8054` when translating | the same |
-| a **wrong type** (a text into `Width` of type int) | an exception `Field 'Width' is an int, not String.` when the value arrives (both modes) | the same |
+| a **wrong type** (a text into `Width` of type int) | an `ArgumentException` when the value arrives: `The binding 'Num' gives 'x', but 'Label.Width' takes a value of type 'int'.` ([what fits](#what-a-property-takes-from-a-binding)) | the same |
 | the class of the source is not known to the translator (the data context: the code-behind sets it) | nothing is checked, the member is looked for at run time (as in the first two rows) | the member is looked for at run time: a typo is the `MissingMemberException` |
 | the data context with a declared class (`DataType`, [below](#a-declared-data-type)) | a path that names no member of the class is a warning `E8056` when translating; at run time as above | an error `E8056` when translating |
 
@@ -530,6 +530,19 @@ Where the warnings are shown: [binding sources](#binding-sources-the-data-contex
 
 How it is built: the generated code of an element reads and watches a path step by step; in lax mode it asks `Reflect.Has` before it registers the probe of a step and reads with `UI.M.Step` (`undefined` for a missing member), in strict mode it uses the probe and the member access directly (the probe says `'App.Item' has no member 'Titel' - no probe can be registered there.`, a `MissingMemberException`). Rows are `UI.Binding`s: `Element.Bind(..., strict)` / `Binding.Strict` make `UI.M.PathHas(item, path, strict)` throw `MissingMemberException` instead of answering `false`; the generator passes `true` in strict documents. The cost in lax mode is one `Reflect.Has` per step when a binding is connected and when it is read; strict mode adds nothing.
 A project that wants the exception for a typo in a path sets `Binding="strict"`.
+
+### What a property takes from a binding
+
+The value of a binding has no declared type; the generated code tests it and casts it to the type of the property, so the type checker says nothing about it, also in a program with `#strict`:
+
+| The property | takes |
+|---|---|
+| `string` | every value, as its text (`{Binding Count}` in a `Text`) |
+| `int` | an int, an enum value (its number), a char - no `float`, whose fraction would be lost: use a [converter](#converters-lax-and-strict) |
+| `float` | an int, a float, an enum value |
+| `bool`, an enum, a class, `List<T>`, `generic List` | a value of that type (or of a class derived from it) |
+
+`undefined` fits everywhere: the property gets its default (a text `""`). Another value is an `ArgumentException` that names the property, its type and the path of the binding.
 
 ### A declared data type
 

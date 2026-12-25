@@ -112,7 +112,7 @@ class T {
         try {
             return 1
         } finally {
-            print("cleanup")        // runs before the method returns
+            print("cleanup")        // (runs before the method returns)
         }
     }
 }

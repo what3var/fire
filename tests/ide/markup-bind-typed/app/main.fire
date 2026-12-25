@@ -1,0 +1,73 @@
+#import "reflection"
+namespace App {
+    enum Level { Low, High }
+    class Dog { public string Name = "Rex" }
+    [Markup]
+    class Gauge : UI.Element {
+        [Markup] public float:cm Length
+        [Markup] public int Marks[]
+        [Markup] public Level Level
+        [Markup] public List<Dog> Dogs
+        [Markup] public any Raw
+        construct() : base(0, 0, 10, 10) { }
+    }
+    class Model {
+        public any Title = "T"
+        public any Text = 5
+        public any Flag = true
+        public any Num = 50
+        public any Align = UI.HAlign.Right
+        public any Back = new SolidBrush(0xFFFF0000)
+        public any Marg = new UI.Thickness(1, 2, 3, 4)
+        public any People = ["x"]
+        public any Tpl
+        public any Part = 1
+        public any Img
+        public any Geo
+        public any Pn
+        public any Len = 5.0cm
+        public any Marks = [1, 2]
+        public any Lvl = Level.High
+        public any Dogs = new List<Dog>()
+        public any Raw = "raw"
+        construct() { this.People = new List<string>(); this.People.Add("ann") }
+    }
+    class W : WBase { }
+    class Test {
+        public static undefined Try(string name, any value) {
+            var m = new Model()
+            Reflect.Set(m, name, value)
+            var w = new W()
+            try { w.SetDataContext(m); print(name + ": ok") } catch (Exception e) { print(name + ": " + e.Message) }
+        }
+    }
+}
+var m = new App.Model()
+var w = new App.W()
+w.SetDataContext(m)
+print("[" + w.lab.Text + "] " + w.lab.Visible + " " + w.lab.Width + " " + w.lab.HorizontalAlign + " " + w.lab.Margin.Left + " " + w.lb.ItemsSource.Count + " " + w.pb.Value)
+print("" + w.ga.Length + " " + w.ga.Marks.Length + " " + w.ga.Level + " " + w.ga.Dogs.Count + " " + w.ga.Raw)
+m.Num = UI.HAlign.Right
+m.Part = 2.5
+m.Text = undefined
+m.People = undefined
+m.Align = undefined
+print("" + w.lab.Width + " " + w.pb.Value + " [" + w.lab.Text + "] " + (w.lb.ItemsSource == undefined) + " " + w.lab.HorizontalAlign)
+w.tb.Text = "typed"
+w.cb.IsChecked = false
+print(m.Text + " " + m.Flag)
+App.Test.Try("People", new App.Dog())
+App.Test.Try("People", ["x"])
+App.Test.Try("Num", 2.6)
+App.Test.Try("Num", "x")
+App.Test.Try("Num", new App.Dog())
+App.Test.Try("Part", "x")
+App.Test.Try("Align", 5)
+App.Test.Try("Align", App.Level.Low)
+App.Test.Try("Flag", 1)
+App.Test.Try("Back", "red")
+App.Test.Try("Marg", new App.Dog())
+App.Test.Try("Len", "x")
+App.Test.Try("Marks", 5)
+App.Test.Try("Dogs", new List<string>())
+App.Test.Try("Text", new App.Dog())

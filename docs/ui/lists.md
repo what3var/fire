@@ -28,7 +28,7 @@ click or Enter as *activation*. Their items can come from the element itself, fr
 </Window>
 ```
 
-```fire error TC001
+```fire
 #include "People.fxml"
 
 class Person {

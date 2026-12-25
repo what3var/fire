@@ -139,6 +139,12 @@ no program says so behind the word `fire`, where a reader does not see it:
 | The first line of the block | What it is |
 | --- | --- |
 | ```` ```fire ```` | a program: no error, no warning |
+| ```` ```fire norun ```` | a program that `--run` (below) leaves out: it needs a file, a device or an argument, ends with an exit code of its own or does not end |
 | ```` ```fire fragment ```` | a piece of a program: names, files or libraries from elsewhere may be missing, everything else is checked (a fragment that is a program after all is reported) |
 | ```` ```fire outline ```` | signatures, or a sketch with `...`: not compiled |
 | ```` ```fire error E4027 TC012 ```` | it shows what the compiler says: exactly these errors and warnings must occur |
+
+**What the examples print is compared.** With `--run` (about two minutes, not part of the test suite) the programs that use no window, network, file, device or other program run in the VM. A
+program that ends with an exception is wrong, unless the comment of the line that throws names it, and so is a `print(...)  // comment` whose comment is not what was printed. Behind the
+text a remark may follow (`// 42 - why`, `// 42 (why)`), `...` stands for the rest of a text, a comment in brackets is only a remark (`// (any order)`), and a print in a loop has all its texts
+(`// 3, 2, 1`).

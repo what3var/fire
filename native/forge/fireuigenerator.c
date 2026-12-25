@@ -820,6 +820,39 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
     }
 }
 
+/* the value `v` (an `any`) of a binding goes into the property: by the type of the property with a test and a cast, so that the type checker of the program has nothing to say about the
+ * generated code. What the property takes is what `property = v` takes (an int where a float is declared, an enum value as its number, everything as text; `undefined` everywhere); any other
+ * value is an ArgumentException that names the property and the binding (UI.Markup.Conversion.Wrong). A cast alone would convert too much (2.6 to 3, 5 to an enum) or too little (5 to a text). */
+static void fmBoundStore(FmGen* g, const FmBinding* b, const char* target, const char* fieldName, int x) {
+    FcCtx* c = g->c;
+    const char* type = b->property->valueType;
+    const char* what = fcFmt(c, "%s, %s", fmUiQuote(c, fcFmt(c, "%s.%s", b->target->def->tag, b->property->name)), fmUiQuote(c, b->value->path));
+    const char* value = NULL;
+    if (type && !strcmp(type, "genericList")) type = "generic List";
+    if (!type || !strcmp(type, "any") || !strcmp(type, "class")) value = "v";
+    else if (!strcmp(type, "string")) value = "\"\" + v";
+    else if (!strcmp(type, "int")) value = fcFmt(c, "UI.Markup.Conversion.Int(v, %s)!int", what);
+    else if (!strcmp(type, "float")) value = fcFmt(c, "UI.Markup.Conversion.Float(v, %s)!float", what);
+    else {
+        bool generic = strncmp(type, "generic ", 8) == 0;
+        const char* name = generic ? type + 8 : type;
+        const char* end = strchr(name, '<');
+        const char* cls = end ? fcStrN(c, name, (size_t)(end - name)) : name;
+        bool known = !strcmp(type, "bool") || (!strpbrk(cls, "[]: ") && !strchr(end ? end : "", '[') &&
+            (!strcmp(cls, "List") || !strcmp(cls, "Brush") || !strcmp(cls, "Pen") || !strcmp(cls, "Framebuffer") || (fmdState && fdxClassGet(fmdState->index, cls))));
+        if (known) {
+            fmLineF(g, "if (v != undefined && !(v is %s%s)) { UI.Markup.Conversion.Wrong(v, %s, %s) }", generic ? "" : "of ", type, what, fmUiQuote(c, type));
+            value = fcFmt(c, "v!%s", type);
+        }
+    }
+    fmLineF(g, "this.fxBusy%d = true", x);
+    if (value) fmLineF(g, "%s.%s = %s", target, fieldName, value);
+    else {   /* (an array, a width, a unit: the member is looked up at run time and its declaration checks the value) */
+        fmLineF(g, "any t = %s", target);
+        fmLineF(g, "t.%s = v", fieldName);
+    }
+}
+
 /* EmitBindings */
 static void fmEmitBindings(FmGen* g, FcList* bindings) {
     FcCtx* c = g->c;
@@ -978,8 +1011,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
         else if (!b->property->context) fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);   /* (a context that is undefined gives the parent's back) */
-        fmLineF(g, "this.fxBusy%d = true", x);
-        fmLineF(g, "%s.%s = v", target, fieldName);
+        fmBoundStore(g, b, target, fieldName, x);
         fmLineF(g, "this.fxBusy%d = false", x);
         if (b->property->context) {
             /* the bindings below this element read its context: connect them to the new one (a context of the root element reaches them through OnDataContextChanged) */

@@ -244,7 +244,7 @@ class Node { public string name = "end"; public Node next; public List<string> i
 Node node = new Node()
 string name = undefined
 print(name ?? "nobody")                 // nobody
-print(node?.next?.name ?? "no next")    // ?. and ?? together: the chain gives undefined, ?? the fallback
+print(node?.next?.name ?? "no next")    // no next - ?. and ?? together: the chain gives undefined, ?? the fallback
 int count = undefined
 print((count ?? 0) + 1)                 // 1 - ?? binds looser than +, write the brackets
 name ??= "Ada"

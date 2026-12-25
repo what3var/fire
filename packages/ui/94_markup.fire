@@ -15,6 +15,25 @@ namespace UI.Markup {
         public static any Lax(any parse) {
             try { return parse() } catch (e) { return undefined }
         }
+
+        // the value of a binding (`path`) for an int property (`property`: "Label.Width"): an int, an enum value, a char - no float, whose fraction would be lost - or undefined
+        public static any Int(any value, string property, string path) {
+            if (value is of float || value is of bool || value is of string) { Conversion.Wrong(value, property, path, "int") }
+            try { return value!int } catch (e) { Conversion.Wrong(value, property, path, "int") }
+            return undefined
+        }
+
+        // the same for a float property: an int, a float, an enum value or undefined
+        public static any Float(any value, string property, string path) {
+            if (value is of bool || value is of string || value is of char) { Conversion.Wrong(value, property, path, "float") }
+            try { return value!float } catch (e) { Conversion.Wrong(value, property, path, "float") }
+            return undefined
+        }
+
+        // a binding gives a value that its property does not take
+        public static undefined Wrong(any value, string property, string path, string type) {
+            throw new ArgumentException("The binding '" + path + "' gives '" + value + "', but '" + property + "' takes a value of type '" + type + "'.")
+        }
     }
 
     // A window with its framebuffer and its UI.Root: what a markup with the root `Window` is. `UIRoot` is where the elements go; `Run()` / `Show()` open it.

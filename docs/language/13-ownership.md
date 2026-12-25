@@ -123,7 +123,7 @@ class Box {
     Item item
     construct(Item i) {
         if (this.item = try take i) { print("the box owns " + i.n) }
-        else { print("the box refers to " + i.n) }    // a variable of the caller stays the caller's
+        else { print("the box refers to " + i.n) }    // (a variable of the caller stays the caller's)
     }
 }
 var mine = new Item("mine")
@@ -486,7 +486,7 @@ class Shelf {
     }
     public Item Peek {
         get { return this.top }
-        set { print("only looked at " + value.Name) }   // no field, no call: the value dies with the setter
+        set { print("only looked at " + value.Name) }   // (no field, no call: the value dies with the setter)
     }
 }
 var shelf = new Shelf()

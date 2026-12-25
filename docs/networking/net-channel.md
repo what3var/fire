@@ -6,7 +6,7 @@ channel between threads - the same words, the same lending, the same end.
 
 ```fire
 #import "net.channel"
-record Note { string text; construct(string t) { this.text = t } }
+record Note { public string text; construct(string t) { this.text = t } }
 
 var listener = new Net.ChannelListener<any>("127.0.0.1", 0)   // port 0: any free port
 defined int port = listener.Port

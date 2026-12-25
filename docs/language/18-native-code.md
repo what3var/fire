@@ -27,7 +27,7 @@ print(strlen("hello"))  // 5
 `extern` names its functions when the program is written. `Library.Load(path)` loads a native library (C ABI) while the program runs - a path, or a
 name the system finds - and `Get(name, signature)` gives one of its functions as a lambda:
 
-```fire
+```fire norun
 #if linux
 var libm = Library.Load("libm.so.6")
 any cos = libm.Get("cos", "float(float)")
@@ -174,7 +174,7 @@ inline c undefined Beep(int hz) { _asm { mov al, 0B6h
 #if native
 print(Add(40, 2))       // 42
 #else
-print(40 + 2)           // the virtual machine cannot run C
+print(40 + 2)           // 42 (the virtual machine cannot run C)
 #endif
 ```
 

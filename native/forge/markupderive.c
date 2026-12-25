@@ -355,6 +355,7 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
     p->name = name;
     p->kind = fmdKindOf(st, owner, m, &en);
     p->shown = fmdArg(c, fmdAttr(m->attrs, "Default"), 0);
+    if (!m->lambda && fmdMemberTypeText(m)) p->valueType = fcFmt(c, "%s%s", fdxQualified(st->index, owner, fmdMemberTypeText(m)), m->isArray ? "[]" : "");
     if (m->kind == FDX_METHOD) p->method = m->name;
     else if (strcmp(name, m->name) != 0) p->field = m->name;
     {

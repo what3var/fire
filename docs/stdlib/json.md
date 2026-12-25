@@ -75,7 +75,7 @@ var node = JsonNode.Parse(text, new JsonReadOptions(true))     // comments and t
 print(node.Get("name").AsString())                              // kit
 node.Put("version", JsonNode.MakeText("1.0.0"))
 print(node.ToJson())                                            // {"name":"kit","tags":["a","b"],"version":"1.0.0"}
-print(node.ToJson(new JsonWriteOptions(true)))                  // indented: two spaces, "name": value, one member per line
+print(node.ToJson(new JsonWriteOptions(true)))                  // (indented: two spaces, "name": value, one member per line)
 ```
 
 | | |
