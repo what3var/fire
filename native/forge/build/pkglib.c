@@ -1,7 +1,7 @@
 /* native/forge/build/pkglib.c - the natives of a package for the virtual machine: a shared library with the C interface native/abi/fire_pkg_abi.h around the
  * C or C++ of the package, and the same for graphics and windows - the generated wrappers, the key of a library (the hash of what it is built from), where it is
  * found (Prebuilt/, the build folders), the build with a compiler of this machine (failures are remembered). nbOptimizingToolchain is in toolchain.c.
- * `forge-c pkglib` builds them, `forge-c pkglibplan` prints what the build would do. An error is a text in the result (NlResult.error), not a throw. */
+ * `forge pkglib` builds them, `forge pkglibplan` prints what the build would do. An error is a text in the result (NlResult.error), not a throw. */
 
 /* RuntimeInformation: the runtime identifier of this machine (linux-x64, osx-arm64, ...) */
 static const char* nlRid(void) {

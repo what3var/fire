@@ -321,7 +321,7 @@ FIRE_EMBED_API int fire_forge_main(FireForge* f, int argc, char** argv) {
     outMode = _setmode(_fileno(stdout), _O_BINARY);
     errMode = _setmode(_fileno(stderr), _O_BINARY);
 #endif
-    if (argc >= 2 && strcmp(argv[1], "serve") == 0) { fputs("forge: serve runs only as a program of its own (forge-c serve)\n", stderr); r = 2; }
+    if (argc >= 2 && strcmp(argv[1], "serve") == 0) { fputs("forge: serve runs only as a program of its own (forge serve)\n", stderr); r = 2; }
     else {
         feSettings(f);
         r = fcCliMain(argc, argv, f->prelude, f->store);

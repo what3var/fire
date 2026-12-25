@@ -19,7 +19,7 @@ server.Run()                                                       // or ServeOn
 | `Http.Client` | `Get(url)`, `Head`, `Delete`, `Post(url, body, contentType = undefined)`, `Put`, `Request(method, url, body, headers)`; a body is a text (UTF-8) or a byte buffer; `headers` an `Http.Headers` or undefined. Settings: `Timeout` (ms, connect and every read; 30000), `FollowRedirects` (true), `maxRedirects` (5), `MaxBodyBytes` (16 MiB), `UserAgent`, `Headers` (sent with every request). Redirects 301/302/303 become a GET without body, 307/308 keep method and body. Sends `Connection: close`. Understands `Content-Length`, chunked bodies (trailer fields in `response.Trailers`) and bodies that end with the connection; sends no `Accept-Encoding`, so bodies come uncompressed. `Send(method, url, body, headers)` streams the body instead of reading it (below), `GetFile(url, path, headers)` writes it into a file. |
 | `Http.Response` | `Status`, `Reason`, `Headers`, `Body` (bytes), `Url` (the final URL), `Ok` (2xx), `Length`, `Text()` (UTF-8), `Header(name)`; of `Send`: `Stream` (the body as it arrives), `SaveTo(path)`, `ReadBody()`, `Close()`; for routes: `FromText(text, status = 200, contentType)`, `FromHtml`, `FromJson`, `Error(status, message)`, `Redirect(location, status = 302)` and `new Http.Response(status, body)` |
 | `Http.Request` (server side) | `Method`, `Target`, `Path` (percent decoded), `Version`, `Headers`, `Body`, `RemoteHost`, `Query(name, fallback)` (percent decoded, `+` is a space), `Text()`, `Header(name)` |
-| `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, lambda)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(lambda)` (default 404), `OnError(lambda<Exception>)` (a route's lambda threw: the handler gets the exception, `server.OnError((Exception e) => ...)`; the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; `readTimeout` (10 s) and `maxBodyBytes` (1 MiB) |
+| `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, handler)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(handler)` (default 404), `OnError(lambda<Exception>)` (a route's lambda threw: the handler gets the exception, `server.OnError((Exception e) => ...)`; the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; `readTimeout` (10 s) and `maxBodyBytes` (1 MiB) |
 | `Http.Headers` | `Get(name)` (not case sensitive), `Set`, `Add`, `Has`, `Remove`, `Count`; `Set`/`Add` return the headers |
 | `Http.Url` | `Parse(text)` (http and https, IPv6 in brackets), `Scheme`, `Host`, `Port`, `Path`, `Resolve(reference)` (RFC 3986 section 5.2: absolute, `//host/...`, `/path`, relative with `./` and `../`, `?query`, `#fragment`; the dot segments are removed - `Http.Url.Parse("http://a/b/c/d;p?q").Resolve("../../g")` is `http://a/g`), `RemoveDotSegments(path)` |
 | `Http.Uri` | `Encode(text)`, `Decode(text, plus = false)` (UTF-8 percent encoding) |
@@ -85,7 +85,7 @@ request with `Range: bytes=a-b` for each, until `Total` is reached (a server tha
 | `Start()` | connects and reads the head of the answer (`Status`, `ResponseHeaders`, `Chunked`, `Total`) |
 | `Step(maxBytes = 1 MiB)` | writes about that much into the file (waits for the network at most `timeout`); true while it goes on |
 | `Run()` | all of it, waiting; false (and `Error`) when it failed; stops when the running task's token is cancelled |
-| `OnProgress(lambda)` | called with the download after every `Step` that wrote something and once at the end (also after an error or `Cancel`) |
+| `OnProgress(handler)` | called with the download after every `Step` that wrote something and once at the end (also after an error or `Cancel`) |
 | `Cancel()` | stops it - from the progress lambda, between steps, or through the task's token in `Run()`: `Cancelled` is true, `Error` says it was cancelled, the part stays |
 | `Retry()` | starts again after an error or `Cancel`, from the part |
 | `Close()` | stops it without an error (the part stays: `Start` continues it) |
@@ -164,7 +164,7 @@ server.Run()                                                    // until Stop() 
 | `Http.Next` | `Invoke(ctx)`: the answer of the rest of the chain (404 when nothing is left) |
 | `Http.Context` | `Request`, `Number` (the request's number on its connection), `Item(name, fallback)` / `SetItem(name, value)` (what a router notes for the ones behind it: the user, the session) |
 | `Http.Routes` | the explicit routes as a link: `Map(method, path, func (Http.Context ctx) => ...)` (returns the routes; a text is a 200 text response, undefined a 204; a path ending in `*` is a prefix); what no route matches goes on |
-| `Http.LambdaRouter(lambda)` | a router from a lambda (`Use`) |
+| `Http.LambdaRouter(handler)` | a router from a lambda (`Use`) |
 | `Http.Response.FromStream(stream, contentType, length = -1, status = 200)` | a body read from a stream while it is sent (the response owns the stream; the server closes it); without a length it goes chunked |
 
 * **Every connection gets a copy of the chain** when its task starts (`taking`): routers are configuration. What they share - counters, caches, sessions -
@@ -296,7 +296,7 @@ ws.Close()
   Base64), then the task of the connection gives the connection to `handler.Serve(ws)` until it returns; a request without the upgrade gets a 426, a bad
   handshake a 400. `AllowOrigin(origin)` (any number): only pages of these origins may open it (403 otherwise) - the check against other sites; without
   one every origin may.
-* `Http.WebSocket`: `Send(text)`, `SendBytes(bytes)`, `Ping()`, `Receive(timeout = -1)` (the next `Http.WebSocketMessage` - `IsText`, `Text()`, `Data`; pings are
+* `Http.WebSocket`: `Send(text)`, `SendBytes(data)`, `Ping()`, `Receive(timeout = -1)` (the next `Http.WebSocketMessage` - `IsText`, `Text()`, `Data`; pings are
   answered and fragments joined on the way; undefined when the other side closed it, or when `timeout` ms ran out - then `IsOpen` is still true),
   `ReceiveText(timeout)`, `Close(code = 1000, reason)`, `IsOpen`, `CloseCode`, `maxMessageBytes` (16 MiB; a longer message closes with 1009).
 * **Sending from other tasks:** a WebSocket is written by the task that owns it (over TLS the encryption is one state). `ws.Outbox` gives an end of its
@@ -310,7 +310,7 @@ ws.Close()
   fire with out { out.Send("tick") }      // another task
   var m = ws.ReceiveText()                 // "tick" goes out while this waits
   ```
-  `Http.WebSocket.Connect(url, timeout, headers, compress = true)` is the client (it masks its frames, the server does not). `Http.Base64.Encode(bytes)`.
+  `Http.WebSocket.Connect(url, timeout, headers, compress = true)` is the client (it masks its frames, the server does not). `Http.Base64.Encode(data)`.
 * **Compression** (permessage-deflate, RFC 7692): the client offers it, the server agrees (`Compression(false)` on `Http.WebSockets` says no), every
   message on its own (no context takeover in either direction - nothing is kept between messages); a message of 64 bytes or more goes compressed
   (`ws.compressFrom`), smaller ones as they are. `ws.Compressed` says whether it was agreed. Browsers offer it: tried with Chromium.

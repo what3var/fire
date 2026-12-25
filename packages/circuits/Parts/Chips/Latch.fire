@@ -16,7 +16,7 @@ namespace Circuits {
             return f
         }
         public Port D(defined int i) { return this.ports[i] }
-        Port Q(defined int i) { return this.ports[this.bits + i] }
+        public Port Q(defined int i) { return this.ports[this.bits + i] }
         public Port Load { get { return this.ports[2 * this.bits] } }
         /// <summary>The number it holds.</summary>
         public int Value { get { return this.Number(this.bits, this.bits) } }

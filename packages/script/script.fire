@@ -58,8 +58,8 @@ namespace Scripting {
     }
 
     class Script {
-        Forge.Compilation Compilation
-        string Name
+        public Forge.Compilation Compilation
+        public string Name
 
         construct(Forge.Compilation compilation) {
             this.Name = compilation.Name

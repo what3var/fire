@@ -58,7 +58,7 @@ namespace Compression {
         public override bool CanWrite { get { return !this.closed && this.mode == Compression.Mode.Compress } }
 
         // The stream underneath.
-        IO.Stream BaseStream { get { return this.inner } }
+        public IO.Stream BaseStream { get { return this.inner } }
 
         undefined Check() {
             if (this.closed) { throw new IO.StreamClosedException("The compression stream is closed.") }
@@ -162,7 +162,7 @@ namespace Compression {
     class ZLib {
         public static byte[] Compress(any data, defined int level = 6) { return Compression.Deflate.Run(data, Compression.Format.ZLib, level) }
         public static byte[] Decompress(byte data[]) { return Compression.Deflate.Undo(data, Compression.Format.ZLib) }
-        static string DecompressText(byte data[]) { return IO.Utf8.GetString(Compression.Deflate.Undo(data, Compression.Format.ZLib)) }
+        public static string DecompressText(byte data[]) { return IO.Utf8.GetString(Compression.Deflate.Undo(data, Compression.Format.ZLib)) }
     }
 }
 
@@ -247,11 +247,11 @@ namespace Zip {
         public defined int Crc32 { get { return this.Crc } }
         public Zip.Method CompressionMethod { get { return this.Method!Zip.Method } }
         public bool IsDirectory { get { return this.FullName.EndsWith("/") } }
-        bool IsEncrypted { get { return (this.Flags & 1) != 0 } }
+        public bool IsEncrypted { get { return (this.Flags & 1) != 0 } }
         public DateTime LastWriteTime { get { return Zip.Bytes.FromDos(this.DosDate, this.DosTime) } }
 
         // The content as a stream (decompressed; at its end the CRC-32 and the length are checked: Compression.InvalidDataException if they do not match).
-        IO.Stream Open() {
+        public IO.Stream Open() {
             if (this.Archive == undefined || this.Archive.Writing) { throw new Zip.ZipException("Only an entry of an archive that is read can be opened.") }
             if (this.IsEncrypted) { throw new Zip.ZipException("The entry '" + this.FullName + "' is encrypted, which is not supported.") }
             if (this.Method != 0 && this.Method != 8) { throw new Zip.ZipException("The entry '" + this.FullName + "' uses the compression method " + this.Method + ", which is not supported (only stored and Deflate are).") }
@@ -433,7 +433,7 @@ namespace Zip {
         public static Zip.Archive Open(string path) { return Zip.Archive.Read(IO.File.OpenRead(path)) }
 
         // An archive in a stream that can seek (a file, a MemoryStream).
-        static Zip.Archive Read(IO.Stream stream, bool leaveOpen = false) {
+        public static Zip.Archive Read(IO.Stream stream, bool leaveOpen = false) {
             if (!stream.CanSeek) { throw new Zip.ZipException("Reading a Zip archive needs a stream that can seek.") }
             var a = new Zip.Archive()
             a.Source = stream
@@ -864,7 +864,7 @@ namespace Tar {
             }
         }
         // The type flag of the header as it is ('0' a file, '5' a folder, '2' a symbolic link ...).
-        char TypeFlag { get { return this.TypeByte.ToChar() } }
+        public char TypeFlag { get { return this.TypeByte.ToChar() } }
         public Tar.EntryType Type {
             get {
                 int t = this.TypeByte
@@ -915,7 +915,7 @@ namespace Tar {
 
         public static Tar.Archive Open(string path) { return Tar.Archive.FromBytes(IO.File.ReadAllBytes(path)) }
 
-        static Tar.Archive Read(IO.Stream stream) { return Tar.Archive.FromBytes(stream.ReadAll()) }
+        public static Tar.Archive Read(IO.Stream stream) { return Tar.Archive.FromBytes(stream.ReadAll()) }
 
         // A tar archive from its bytes; gzip data (1F 8B) is decompressed first (Compression.InvalidDataException when that is broken).
         public static Tar.Archive FromBytes(byte bytes[]) {
@@ -1077,6 +1077,6 @@ namespace Tar {
         }
 
         // Extracts an archive file (.tar, .tar.gz) into `folder`.
-        static undefined ExtractToDirectory(string tarPath, string folder, bool overwrite = false) { Tar.Archive.Open(tarPath).ExtractTo(folder, overwrite) }
+        public static undefined ExtractToDirectory(string tarPath, string folder, bool overwrite = false) { Tar.Archive.Open(tarPath).ExtractTo(folder, overwrite) }
     }
 }

@@ -30,10 +30,10 @@ contains "class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing"
 sh $FORGE declindex -D native $CASE/src/attrs.fire
 expect expected-attrs-native.txt
 sh $FORGE declindex --files $CASE/src/attrs.fire
-contains "inactive lines 33-33"
+contains "inactive lines 38-38"
 contains "#using UI"
 sh $FORGE declindex --files -D native $CASE/src/attrs.fire
-contains "inactive lines 35-35"
+contains "inactive lines 40-40"
 # the roots of .fxml files are classes (the class of the code-behind is written by hand: the root gives CBase, or Base=)
 sh $FORGE declindex $CASE/src/Browser.fxml $CASE/src/Card.fxml $CASE/src/Own.fxml $CASE/src/Toolbar.fxml $CASE/src/View.fxml
 expect expected-markup.txt

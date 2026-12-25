@@ -1,0 +1,1 @@
+6011-an-extern-function-with-a-ref-parameter.fire(3): error E3031: 'ref' parameters are only possible in methods, constructors and lambdas

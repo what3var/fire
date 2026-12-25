@@ -1,0 +1,13 @@
+par open: par
+par ints: par
+arr open: arr 1
+mk: An array of lambda with 1 parameter(s) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+mk typed: dogs
+mk cat: An array of (undefined lambda<Cat>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+ml: Parameter 'l' is of type List<(undefined lambda<Dog>)>, not List<lambda with 1 parameter(s)>.
+ml typed: ldogs
+in: dogs
+in cat: An array of (undefined lambda<Cat>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+untyped: arr 1
+untyped 2: An element of an array of (undefined lambda<Dog>) must be of type (undefined lambda<Dog>) (or undefined), not a lambda with 2 parameter(s).
+literal cat: An element of an array of (undefined lambda<Dog>) must be of type (undefined lambda<Dog>) (or undefined), not a lambda with 1 parameter(s).

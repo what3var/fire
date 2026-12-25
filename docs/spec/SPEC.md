@@ -820,7 +820,7 @@ class T {
 }
 ```
 
-- The **value** is copied, not the variable: later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
+- The **value** is copied, not the variable and not a scope: a lambda that outlives its place depends on nothing that is destroyed there. Later changes outside are invisible inside and vice versa (there are no shared, mutable variables - and also
   no loop-variable trap: `for (...) { fs.Add(() => i) }` captures the current value on each iteration).
 - A declaration of its own with the same name (`var limit = 100`) hides a capture. (The rule that an assignment to a capture is an error was removed:
   see [Lambdas - captured values](../language/12-lambdas.md#captured-values) for `taking`, `handover` and the warning `TC023`.)
@@ -1037,7 +1037,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
   generated base class (`public override undefined Ok(any sender)`).
 - **Classes and interfaces go up, not down:** a value whose static type is a class or an interface goes - as a variable's initializer, an assignment,
   an argument, a return value, a field's initializer, an element - only where its own class or interface is declared, a base class of it or an
-  interface it implements or extends (an upcast, no cast needed). Since December 2026 the other directions are compile errors, in lax mode too: a
+  interface it implements or extends (an upcast, no cast needed). The other directions are compile errors, in lax mode too: a
   *downcast* - an interface into a class that implements it, a base class into a class derived from it, an interface into one that extends it
   (`IShape s = ...; Circle c = s`) - needs the cast `s!Circle` (checked at run time: an `ArgumentException` for an object of another class); a class
   or an interface without such a relation in either direction (`Rock r = circle`) is no assignment at all. The code is the one of the place
@@ -1114,7 +1114,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
 - **`override`** writes its access modifier (`public override ...`), and it is the access of the member it overrides: without one `E4085`, another one
   `E4086` - as in C#. A **private member cannot be overridden** (`E4087`): every method is virtual, so the code of the base class would call the override,
   which is not its own private member. (A `protected` member called through the code of the base class is checked against the class that declares
-  the override - see "Open" in docs/ROADMAP_IDE.md, Spur 10.)
+  the override - an open point of [the roadmap](../ROADMAP.md).)
 - **Checked:** at compile time wherever the class of the object is known (`TC012`, in lax mode too); for a value of type `any`, a member a bound lambda
   reaches through its target, and the reflection (`Reflect.Get/Set/Call/New`, `Member.Get/Set/Call`) at run time: `AccessDeniedException`
   (`#performance` leaves the run-time checks out). `Member.Access` of the reflection says `"public"`, `"private"` or `"protected"` - a member without a
@@ -1137,7 +1137,7 @@ members, parameters and locals are usually camelCase (`message`, `count`). This 
 packages and the documentation keep -, **not a rule of the language**: the compiler does not check it and reports nothing (no error, no warning, no
 diagnostic in any mode), and a lowercase public member works as before. Since December 2026 the exceptions of the prelude follow it (7.1:
 `Exception.Message`, `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line`), and so do the
-public members of the standard packages, the tools and the examples (December 2026). What stays lowercase is not a public member of the code: the object name that
+public members of the standard packages, the tools and the examples. What stays lowercase is not a public member of the code: the object name that
 `Name="..."` gives an element in markup (it names an object, not a member of the class), the keys of data formats (JSON, SQL columns, i18n keys), and
 protected or private fields (`Exception.message`, which the runtime reads by name).
 
@@ -1451,14 +1451,20 @@ numbers with a unit is no array of plain numbers.
 
 **A type parameter in the type arguments of the elements.** `Rows<T>(List<T> l[])` and a field `List<T> Rows[]` of a class `Box<T>` take an array of
 what `T` stands for there: a `List<Dog>[]` for `T` = `Dog`, no `List<Cat>[]` and no `List<Animal>[]` (arrays are invariant). A call that does not give
-`T` binds it to what the array has. Of an array of such arrays (`List<T> l[][]`) the run time does not check the element type, as for `T a[][]`. Of an
-array of lambdas with a type parameter in their types (`undefined lambda<T> l[]`) it compares the number of the parameters, and the array keeps the
-types it has.
+`T` binds it to what the array has. An array of lambdas with a type parameter in their types is checked the same way since 25 December 2026:
+`undefined lambda<T> l[]` takes an `undefined lambda<Dog>` array and no array of `undefined lambda<Cat>`; where `T` is `any` or not known, only the number of the parameters
+counts. So are arrays of arrays, `T a[][]` and `List<T> l[][]` - except where `T` is `any`, `byte` or `word` or not known. Static
+code of a generic class does not know its `T`: nothing is checked there.
 
 **An array of a type parameter as a type argument.** `new List<T[]>()` in a class `Box<T>` or a method makes a list of what `T` stands for: a
 `List<Dog[]>` for `T` = `Dog`, a `List<float:m[]>` for `float:m`, a `List<int[][]>` for `int[]` - and so for `Dictionary<string, T[]>`, `x is of
 List<T[]>`, a base class `List<T[]>` and `defined T[]`. Where `T` is `any` or not known, it is a `List<any>`. The width counts here too: a
 `List<int[8][]>` is no `List<T[]>` of a `Box<int>`.
+
+**A lambda type with a type parameter as a type argument.** `new List<undefined lambda<T>>()` in a class `Box<T>` or a method makes a list of the lambda type `T`
+stands for: a `List<undefined lambda<Dog>>` for `T` = `Dog`. The same holds for a result (`T lambda<int>`), for types with `T` in them (`undefined lambda<List<T>, T[]>`), `ref T`,
+base classes, `is of` and casts. Where `T` is `any` or not known, the list takes lambdas with that number of parameters. A parameter `List<undefined lambda<T>> l` of a call
+that does not know `T` takes every list.
 
 **Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
 a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
@@ -1470,7 +1476,7 @@ lambda without types (`x => x`) fits every lambda type of its parameter count: w
 lambda type, the call throws an `ArgumentException` (`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that
 came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').`).
 
-**`ref` parameters** (since 25 December 2026; DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
+**`ref` parameters** (DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
 overloads. An overload with a `ref` parameter is a candidate only for a variable, and only if the variable is **declared with exactly the type of the parameter** (5.4.2) - for the type checker and at run time alike:
 
 ```
@@ -1920,7 +1926,9 @@ written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a
 of its own (`List<int>`), an array and a lambda type (`int[8][]`, `int lambda<int>`) - not an array of `any`, of a
 type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
 it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
-widths have `int` in common.
+widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
+(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). Where the type checker does not know the unit (`x!int` of an `any`), `T` is
+`int:any`.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
@@ -2906,7 +2914,7 @@ n `undefined` elements and is an array of Dog from the start, also where no decl
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
-assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and (since 23 December 2026) a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
+assignment. Generic code does the same by the type argument: `T items[]`, `new T[n]` and a parameter `T v[]` in `class Bag<T>` are an array of Dog for a `Bag<Dog>`, of
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
@@ -3071,7 +3079,7 @@ class List : IEnumerable<any> {
   declared variance, invariant without one: `List<Dog>` is no `List<Animal>`),
   what the interface lets a caller set must fit the property's type (`Animal A { set; }` for `Dog A { set; }`), so `get; set;` means the same type.
   `any` in the interface and an untyped property are not compared. What the written names do not say - the `T` of `IBox<int>`, the signature of a
-  lambda, `byte[]` and `int[]`, the type arguments through another interface - is the error `TC041` (since 24 December 2026). Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
+  lambda, `byte[]` and `int[]`, the type arguments through another interface - is the error `TC041`. Through a value of the interface type the property has the declared type and unit (`l.Limit = "x"` is `TC001`), and writing a property the
   interface declares without `set` is `TC016` (also in lax mode - even if the class of the object has a setter). At run time nothing is special: `x.Limit`
   calls `get_Limit` of the object's class, as for any property (VM and native alike).
 - **Declared variance** (since December 2026, [TYPING](TYPING.md) 3.2): a type parameter of an interface may be declared `out T` (it only gives values of
@@ -3109,7 +3117,7 @@ class List : IEnumerable<any> {
   result of the method fits the interface's (a class derived from it, with type arguments that fit; anything for an interface's
   `undefined` or `any`). Nothing converts a result on its way through the interface: what a declaration would convert does not fit here - an `int` or a
   `bool` is no `string` result, a `char` no `int`, an `int` no `float` (write `float` and return the `int`: a `return` converts it). Without
-  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). Where the interface's result is never undefined
+  such a method the class is the compile error `TC041` (in lax mode too). Where the interface's result is never undefined
   (`defined int`, a `T`), the method's may not be one that can be (`int`, `undefined T`): `TC041` as well, and the same for an override of a method of the
   base class (since 24 December 2026; for a written `defined int` a warning in lax mode, an error in strict mode). An override and a
   method that replaces one of `class extends IFoo<T>` follow the same rule for the result (5.1, 5.5.2). A parameter may also be **more general** than the
@@ -3507,7 +3515,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   be seen: every constructor of its class sets it among its first plain statements - before any call, `this` handed out or read of
   it - and the program does not ask for it (`== undefined`, `is of`, `?.` on the name), and nothing reaches it before: the constructors of the base classes
   (which run first, also without `: base(...)`) and what they call of their own use no member that the class or a class derived from it declares (an
-  override could read the field) and do not hand out `this`; the field initializers of the derived classes call nothing and do not read it; it starts at 0 then. `FIRE_INFER_UNINITIALIZED_DEFINED=0` leaves out the fields without an initializer; `FIRE_DERIVE_LOG=1` shows the decisions.
+  override could read the field) and do not hand out `this`; the field initializers of the derived classes call nothing and do not read it; it starts at 0 then. `FIRE_INFER_UNINITIALIZED_DEFINED=0` leaves out the fields without an initializer.
   **JSON and reflection** can write a field or call a method past what the checker sees: a program that reads JSON into objects
   (`Json.Deserialize`, also in a package it uses) derives no field, one that uses reflection (`reflection`, also through `ui`, `data`, ...) no field
   and no parameter, and a method whose name is in a string keeps its parameters as declared - unless the class says otherwise with
@@ -3757,8 +3765,8 @@ suggests them, and the types of the results (`Trim()` → string, `Split()` → 
 
 ### 8.13 Reflection (`#import "reflection"`)
 
-Claspublic ses and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
-(`fire.Standard.ReflectionPrelude`; the natives in the VM in C: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
+Classes and their members can be described at run time and used via their **name**. The library is pure fire source text over a few native functions
+(`packages/reflection`; the natives of the VM: `native/vm/vm_reflect.c`); programs without the import incur no overhead, and the compiler only writes the type metadata (`ClassMeta`)
 when it needs it.
 
 ```
@@ -3800,6 +3808,9 @@ class Watch {
 Watch.Show(c => c.radius, myCircle)
 ```
 
+A selector is an ordinary lambda instead of a name as text (`"radius"`), so that the compiler checks the name and the editor finds and renames it. The kind stands at the parameter;
+the conversion into the `Selector` happens on entry into the function.
+
 Five kinds, depending on what the lambda may select:
 
 | Type | allowed |
@@ -3834,11 +3845,11 @@ silence cfg.volume       // all probes of this member
 silence cfg.*            // all probes of the object (likewise: silence cfg)
 ```
 
-- **Target:** `probe a.b.c ...` evaluates `a.b` **once**; the probe is attached to **this object**, not to the slot (if `a.b` is replaced later, it stays on the old object). The member must exist (field, property or method),
+- **Target:** `probe a.b.c ...` evaluates `a.b` **once**; the probe is attached to **this object**, not to the variable or the slot (if `a.b` is replaced later, it stays on the old object). The member must exist (field, property or method),
   otherwise it is an error when registering. `probe ...` is an expression and returns the handle (`int`), as a statement it is discarded. `silence x` with an object removes all of its probes; an already removed handle is not an error.
 - **Handler:** the block and `=> expression` receive the four names `sender` (the object), `name` (the member), `old`, `value`; a lambda with a parameter list receives, depending on the **number**, 0 nothing, 1 `(new)`, 2 `(old, new)`,
   3 `(object, old, new)`, 4 `(object, name, old, new)` (more than 4 is an error). It may capture local values (4.2.1).
-- **When:** `changing` runs **before** the write; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
+- **When:** `changing` runs **before** the write, so that it can stop it; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
   write and only if the value has really changed (comparison like `==`, objects by reference). Several probes run in the order of their registration.
 - **What is observed:** write accesses to the member (`=`, `++`, `+=`, via reflection) - for properties before/after the call of the setter (old value = result of the getter, if there is one); if the setter itself writes fields, their
   probes fire as well. **Not** observed: changes *inside* an object (`obj.list.Add(...)`, array elements) and write accesses from `sync` write-backs.
@@ -3848,7 +3859,7 @@ silence cfg.*            // all probes of the object (likewise: silence cfg)
   error (`ArgumentException`: there is no write to stop); a probe on a member that does not exist is a `MissingMemberException`.
 - **Flow:** synchronously on the thread of the writer (for objects of the globals inside the section). If a handler writes the same member of the same object, nothing fires again for it. An exception in the handler runs to
   the writer: with `changing` the value stays unchanged, with `changed` it has already been written. Probes live with the object (its end removes them).
-- **Cost:** only objects with a probe take the slow write path; all others keep the fast paths unchanged.
+- **Cost:** only objects with a probe take the slow write path (their mark switches the fast paths of the fields off); all others keep the fast paths unchanged.
 - **Keywords:** `probe`, `silence`, `changed`, `changing` are context-dependent (`probe`/`silence` only if an identifier or `this` follows directly) - they remain usable as variable names.
 - **With reflection** (`#import "reflection"`, 8.13): `Reflect.Probe(obj, "name", "changed"|"changing", handler)`, `Reflect.ProbeAll`, `Reflect.Silence(obj, "name")`, `Reflect.SilenceAll(obj)`, `Reflect.SilenceHandle(h)`, `Member.Probe(obj, kind, handler)`
   and `Selector.Probe(obj, kind, handler)`/`Selector.Silence(obj)` - e.g. `Watch(c => c.volume, cfg)` with `lambda member<Cfg> sel` and `sel.Probe(cfg, "changed", ...)`.

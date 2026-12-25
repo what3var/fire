@@ -53,10 +53,10 @@ same in a file of 10 MB as in one of 10 KB, and only the lines that can be seen 
 | --- | --- |
 | `Text` | the whole text (put together once per edit and kept); setting it is `SetText` |
 | `SetText(text)` | a new text: the undo history is cleared, the caret goes to the start |
-| `Buffer` (`buffer`) | the `UI.TextBuffer`: `Length`, `LineCount`, `LineStart(line)`, `LineEnd(line)`, `LineOf(offset)`, `GetLine(line)`, `Sub(start, count)`, `CodeAt(offset)`, `IndexOf(text, from)`, `Replace(start, count, text)`, `Version` |
+| `Buffer` (`buffer`) | the `UI.TextBuffer`: `Length`, `LineCount`, `LineStart(line)`, `LineEnd(line)`, `LineOf(offset)`, `GetLine(line)`, `Sub(start, count)`, `CodeAt(offset)`, `IndexOf(what, from)`, `Replace(start, count, value)`, `Version` |
 | `LineCount`, `GetLine(line)`, `LineOf(offset)`, `ColumnOf(offset)`, `OffsetOf(line, column)` | lines and columns count from 0 |
-| `Replace(start, count, text)` | an edit by the program: one step of the undo history (or a part of the open group); every caret moves with the text |
-| `InsertText(text)`, `PasteText(text)`, `DeleteAtCarets(back, byWord)`, `NewLine()`, `Indent(back)` | what the keys do, at every caret |
+| `Replace(start, count, value)` | an edit by the program: one step of the undo history (or a part of the open group); every caret moves with the text |
+| `InsertText(value)`, `PasteText(text)`, `DeleteAtCarets(back, byWord)`, `NewLine()`, `Indent(back)` | what the keys do, at every caret |
 | `OnChange` / `TakeChanged()` | after every edit |
 | `ReadOnly`, `TabSize` (4), `InsertSpaces` (true), `AutoIndent` (true) | |
 
@@ -70,8 +70,8 @@ added: the view follows it, the completion and the input method work there.
 | Member | |
 | --- | --- |
 | `Caret`, `CaretLine`, `CaretColumn`, `SelectionStart`, `SelectionLength`, `SelectedText` | of the primary selection (`SelectedText`: all of them, one per line, in order) |
-| `SetCaret(offset, anchor = -1)`, `Select(start, length)`, `SelectAll()` | one selection again |
-| `AddCaret(offset, anchor = -1)`, `CaretCount`, `CaretAt(i)`, `AnchorAt(i)` | more carets; selections that meet are joined |
+| `SetCaret(caret, anchor = -1)`, `Select(start, length)`, `SelectAll()` | one selection again |
+| `AddCaret(caret, anchor = -1)`, `CaretCount`, `CaretAt(i)`, `AnchorAt(i)` | more carets; selections that meet are joined |
 | `SelectColumn(line0, x0, line1, x1)` | a rectangle over the lines line0 to line1 (with word wrap every row of them), from x0 to x1 (pixels from the start of each row) |
 | `SelectRows(row0, x0, row1, x1)` | a rectangle in the rows as they are shown: one selection per row between them, from x0 to x1 (pixels from the start of each row) |
 | `GoTo(line, column)` | the caret there; the folds around it open, it is scrolled into view |
@@ -115,7 +115,7 @@ Left of the text: the **markers** (`ShowMarkers`), the **line numbers** (`ShowLi
 
 | Member | |
 | --- | --- |
-| `markers` | a `UI.Code.Markers`: the kinds of each line, a flag enum `UI.Code.MarkerKind` - `Breakpoint` (a red dot), `BreakpointDisabled` (a ring), `BreakpointConditional` (with a breakpoint: an "=" in it - a condition or a hit count), `BreakpointLog` (with a breakpoint: a diamond instead of the dot - a tracepoint), `Bookmark`, `AnyBreakpoint` (the kinds of a breakpoint); `Set(line, kind, on)`, `Toggle`, `Has`, `At(line)` (`None` for a line without one, `.HasFlag(kind)`), `LinesWith(kind)`, `Clear(kind)` (without a kind: all) |
+| `markers` | a `UI.Code.Markers`: the kinds of each line, a flag enum `UI.Code.MarkerKind` - `Breakpoint` (a red dot), `BreakpointDisabled` (a ring), `BreakpointConditional` (with a breakpoint: an "=" in it - a condition or a hit count), `BreakpointLog` (with a breakpoint: a diamond instead of the dot - a tracepoint), `Bookmark`, `AnyBreakpoint` (the kinds of a breakpoint); `Set(line, kind, enabled)`, `Toggle`, `Has`, `At(line)` (`None` for a line without one, `.HasFlag(kind)`), `LinesWith(kind)`, `Clear(kind)` (without a kind: all) |
 | `ToggleBreakpoint(line)` | what a click on the markers of a line does: a breakpoint of any kind goes, else a plain one comes; `OnMarker(line, kind, on)` hears it |
 | `OnGutterMenu(line, holder)` | a right click in the gutter: the program adds the rows of the menu of the line to `holder` (none: no menu; in the text the edit menu stays) |
 | `OnEditMenu(holder)` | a right click in the text: the program adds its rows to `holder`, after the edit menu (Undo ... Select all) and a separator |
@@ -148,7 +148,7 @@ There is no horizontal scroll bar then.
   edit touches: `UI.Code.Wrapping` keeps the rows per line with sums per block of 256 lines, so the row of a line and the line of a row need no walk over
   the text. An edit within a line costs one block; one that adds or removes lines renumbers the blocks behind it. Folding works with it: a collapsed
   region takes the rows of its first line.
-* `RowCount()`, `RowOf(offset)`, `RowOfLine(line)`, `LineOfRow(row)`, `RowsOfLine(line)`, `SubStart(line, k)`/`SubEnd(line, k)` (where the row k of a
+* `RowCount()`, `RowOf(offset)`, `RowOfLine(line)`, `LineOfRow(row)`, `RowsOfLine(line)`, `SubStart(line, sub)`/`SubEnd(line, sub)` (where the row k of a
   line starts and ends), `Wrapping()` (the rows are measured: after the first layout).
 
 `UI.TextArea` has its own `WordWrap` (controls.md).
@@ -187,7 +187,7 @@ The editor asks, the program answers:
   `CompletionOpen()`, `CloseCompletion()`, `AcceptCompletion()`.
 * `OnHover(offset, line, column)` is called when the pointer rested `HoverDelay` milliseconds (500, the clock of the root) on the text; the program
   answers with `ShowHover(text, offset)` (several lines separated by `"\n"`). The box closes when the pointer moves, a key comes or a click lands.
-  `HoverAt(x, y)` asks at once.
+  `HoverAt(px, py)` asks at once.
 * `OnCtrlClick(offset)` (code only, not in markup) is called after a click with Ctrl (Cmd on macOS, `UI.Keyboard.Shortcut`) on the text: the caret
   is put there first, nothing is selected - a program goes to the definition of the name (spark). Without a handler Ctrl+click is an ordinary click.
 
@@ -231,10 +231,10 @@ for the replacement with **Replace** and **All**. Every place is highlighted whi
 * Keys in the bar: Enter / Shift+Enter (F3 / Shift+F3) the next/previous place, Enter in the replacement replaces the current place, Ctrl+Alt+Enter
   replaces all (one step of the undo history), Alt+C / Alt+W / Alt+R the switches, Ctrl+F / Ctrl+H the other mode, **Escape** closes it: the places are
   no longer highlighted and the focus goes back to the editor (Escape in the editor closes it as well).
-* A bar of the program: `new UI.Code.FindBar(editor)` (or `editor.FindBar = bar`, or `bar.Target = editor`) placed anywhere - Escape hides it
+* A bar of the program: `new UI.Code.FindBar(target)` (or `editor.FindBar = bar`, or `bar.Target = editor`) placed anywhere - Escape hides it
   (`Visible`), Ctrl+F shows it again. In markup: `<code:FindBar Name="find" Target="{Expr this.code}" MatchCase="true" OnClose="Closed"/>`.
-* Members: `Open(replace, text)`, `Close()`, `Search()`, `Next()`, `Previous()`, `ReplaceOne()`, `ReplaceEvery()`, `FindText`, `ReplaceText`,
-  `MatchCase`, `WholeWord`, `UseRegex`, `ReplaceMode`, `CountText`, `OnClose`; the editor: `FindBar`, `OpenFind(replace)`, `FindOpen()`.
+* Members: `Open(replacing, text)`, `Close()`, `Search()`, `Next()`, `Previous()`, `ReplaceOne()`, `ReplaceEvery()`, `FindText`, `ReplaceText`,
+  `MatchCase`, `WholeWord`, `UseRegex`, `ReplaceMode`, `CountText`, `OnClose`; the editor: `FindBar`, `OpenFind(replacing)`, `FindOpen()`.
 
 ![The editor's own find bar over its corner, the places highlighted](../../packages/ui.code/testing/images/findbar.png)
 

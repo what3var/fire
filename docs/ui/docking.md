@@ -130,7 +130,7 @@ with that window as the visible tab. A window closed from the strip comes back t
 | | |
 |---|---|
 | `AddButton(text, onClick, icon)` | a `ToolStripButton`: text and/or symbol (`Icon` a UI.Geometry such as `UI.Icons.Folder()`, or `Image` a Framebuffer, `IconSize`), flat until the pointer is over it; `Checkable`/`IsChecked`; `ShowText = false` shows only the symbol; `OnClick`/`TakeClicked()` |
-| `AddSplitButton(text, onClick, icon)` | a `ToolStripSplitButton`: the button runs `OnClick`, the arrow opens a menu: `AddItem(header, onClick)`, `Add(menuItem)` (MenuItem as in menus, also with submenus) |
+| `AddSplitButton(text, onClick, icon)` | a `ToolStripSplitButton`: the button runs `OnClick`, the arrow opens a menu: `AddItem(header, onClick)`, `Add(item)` (MenuItem as in menus, also with submenus) |
 | `AddLabel(text, spring = false)` | a `ToolStripLabel`; with `spring` it takes the room that is left (several springs share it) |
 | `AddSeparator()` | a `ToolStripSeparator`: a line, across a horizontal strip, along a vertical one |
 | `AddTextBox(text, width)` | a `ToolStripTextBox` (a `UI.TextBox`) |
@@ -168,7 +168,7 @@ docs.OnClosing = func (UI.TabItem d) => { return !d.IsDirty }   // false keeps i
 | `Find(path)`, `Activate(document)`, `ActiveDocument` | the open document of a file (to activate it instead of opening it twice) |
 | `DirtyDocuments()`, `CloseAll()` | the documents with unsaved changes; closing all, the pinned ones too (OnClosing may keep some; true when none is left) |
 | `Pin(document, pinned = true)`, `PinnedDocuments()`, `AllowPin` (default true) | pinning: a pinned document stays at the front of its group (after the other pinned ones), its tab shows a pin - a click on it unpins it; the other tabs show the pin button while the pointer is on them |
-| `CloseOthers(document)`, `CloseAllButPinned()` | close the documents but that one and the pinned ones / but the pinned ones |
+| `CloseOthers(keep)`, `CloseAllButPinned()` | close the documents but that one and the pinned ones / but the pinned ones |
 | `OnSelect`, `OnClosing`, `OnClosed`, `OnReorder`, `OnPin` | the hooks of the TabControl (`OnPin`: a document was pinned or unpinned) |
 | `EmptyText` | shown while no document is open |
 
@@ -181,12 +181,12 @@ the other, with splitters between them that the user drags:
 
 | | |
 |---|---|
-| `MoveToNewGroup(document, before = false)`, `MoveToGroup(document, group)` | a new group next to the document's own (after it), or another group |
-| `GroupCount`, `GroupAt(i)`, `GroupOf(document)`, `ActiveGroup()` | the groups; the active one is where `Open` puts a document (`Document.Group` names one in the markup) |
-| `Documents()`, `Count`, `TabAt(i)`, `SelectedIndex`, `Select(i)`, `Close(document)` | all documents, group by group |
+| `MoveToNewGroup(document, before = false)`, `MoveToGroup(document, target)` | a new group next to the document's own (after it), or another group |
+| `GroupCount`, `GroupAt(index)`, `GroupOf(document)`, `ActiveGroup()` | the groups; the active one is where `Open` puts a document (`Document.Group` names one in the markup) |
+| `Documents()`, `Count`, `TabAt(index)`, `SelectedIndex`, `Select(i)`, `Close(document)` | all documents, group by group |
 
 With the mouse a tab dragged out of its band goes into another group (its middle) or into a new group (the outer quarter of a group, left or right); a
-shaded area shows where. The context menu of a tab (a right click on its tab, made in the culture of that moment - `TabMenu(document)`) has "Pin tab" (or
+shaded area shows where. The context menu of a tab (a right click on its tab, made in the culture of that moment - `TabMenu(d)`) has "Pin tab" (or
 "Unpin tab"), "New group", "Move to the next group", "Close", "Close others" and "Close all but pinned"; a right click inside a document leaves it to the document.
 A pinned tab stays among the pinned ones when it is dragged, another one after them. A group that becomes empty goes (the last one stays).
 

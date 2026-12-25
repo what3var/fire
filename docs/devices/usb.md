@@ -50,18 +50,18 @@ dev.Close()                                        // also done by the destructo
 
 | Member | |
 |---|---|
-| `new Usb.Device(id)` / `new Usb.Device(vendorId, productId, serial = "")` | opens the device (`NotFoundException`, `PermissionException`, `BusyException`) |
+| `new Usb.Device(id)` / `new Usb.Device(vendorId, productId, serialNumber = "")` | opens the device (`NotFoundException`, `PermissionException`, `BusyException`) |
 | `List<Usb.Endpoint> Endpoints()` | `Usb.Endpoint`: `Interface`, `AlternateSetting`, `Address`, `Type` (`Usb.TransferType`), `MaxPacketSize`, `InterfaceClass`, `IsIn` |
-| `ClaimInterface(n = 0)`, `ReleaseInterface(n = 0)`, `SetAlternateSetting(itf, alt)` | an interface must be claimed before its endpoints are used; on Linux a kernel driver that holds it is detached meanwhile |
+| `ClaimInterface(number = 0)`, `ReleaseInterface(number = 0)`, `SetAlternateSetting(interfaceNumber, alternate)` | an interface must be claimed before its endpoints are used; on Linux a kernel driver that holds it is detached meanwhile |
 | `int Control(requestType, request, value, index, byte data[], offset = 0, length = -1, timeout = 1000)` | a control transfer; bit 7 of `requestType` gives the direction |
 | `byte[] ControlIn(requestType, request, value, index, length, timeout = 1000)` | reads up to `length` bytes |
 | `int ControlOut(requestType, request, value, index, byte data[] = undefined, timeout = 1000)` | sends `data` |
-| `int BulkRead(ep, byte buffer[], offset, count, timeout = undefined)` / `byte[] BulkRead(ep, count = 512, timeout = undefined)` | what came in the first packet(s) |
-| `int BulkWrite(ep, byte buffer[], offset = 0, count = -1, timeout = undefined)` | sends everything |
+| `int BulkRead(endpoint, byte buffer[], offset, count, timeout = undefined)` / `byte[] BulkRead(endpoint, count = 512, timeout = undefined)` | what came in the first packet(s) |
+| `int BulkWrite(endpoint, byte buffer[], offset = 0, count = -1, timeout = undefined)` | sends everything |
 | `InterruptRead` / `InterruptWrite` | the same for interrupt endpoints |
-| `ClearHalt(ep)` | a stalled endpoint goes on |
-| `UsbStream OpenStream(itf = 0)` | claims the interface; its first bulk OUT / IN endpoints as a stream |
-| `UsbStream EndpointStream(outEp, inEp, maxPacketSize = 512)` | two given endpoints (`-1`: none); the interface must be claimed |
+| `ClearHalt(endpoint)` | a stalled endpoint goes on |
+| `UsbStream OpenStream(interfaceNumber = 0)` | claims the interface; its first bulk OUT / IN endpoints as a stream |
+| `UsbStream EndpointStream(outEndpoint, inEndpoint, maxPacketSize = 512)` | two given endpoints (`-1`: none); the interface must be claimed |
 | `Close()` | releases the claimed interfaces and closes the device |
 
 `Usb.Request` has the usual request types: `StandardIn`/`StandardOut`, `ClassIn`/`ClassOut`, `VendorIn`/`VendorOut`.
@@ -116,8 +116,8 @@ then `sudo udevadm control --reload && sudo udevadm trigger`. Install libusb wit
 
 **Windows**: WinUSB talks only to devices whose driver is `WinUSB`. Devices with a Microsoft OS descriptor get it automatically;
 for others install it once with [Zadig](https://zadig.akeo.ie/) (choose the device, then "WinUSB"). The device id is the device
-interface path; `Usb.Bus.Find(vid, pid)` is the easy way to get it. A composite device lists its interfaces as associated
-interfaces of the first one, which `ClaimInterface(n)` opens.
+interface path; `Usb.Bus.Find(vendorId, productId)` is the easy way to get it. A composite device lists its interfaces as associated
+interfaces of the first one, which `ClaimInterface(number)` opens.
 
 ## Status
 

@@ -9,7 +9,7 @@
  * strand's (thread-local). A fire thread's global scope holds its own slots; the slots below `sharedCount` are the main program's globals, which the
  * thread reads directly and writes in a section (the generator: G<slot> with sectionScopeEnter).
  *
- * The callbacks of the runtime that have no context (VM_SPIKE point 1): the body of a thread (`void (*)(const Value*)`) and the function of a message
+ * The callbacks of the runtime that have no context (docs/spec/VM_C.md: callbacks without context): the body of a thread (`void (*)(const Value*)`) and the function of a message
  * (MsgFn) get what the VM needs in the values they are given - the function to run and the number of arguments as two numbers in front of the arguments
  * (inert values: the runtime copies, counts and releases them like any number); `catch threads`/`catch terminate` handlers are a fixed pool of
  * trampolines (VM_CATCHES), each with the function of its index. */

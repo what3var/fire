@@ -152,7 +152,7 @@ static FgStep xCheckWhere(FgSC* x) {
     return xNext(x);
 }
 
-/* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
+/* The text of CheckLambdaTypes for the C (TYPING phase 4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
  * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
  * Nachtrag 21.12.2026 (5); `*count` of them) */
 typedef struct FgLamT { FgSC* x; FcBuf fb; int n; FgDollarAround around; } FgLamT;
@@ -1104,7 +1104,7 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
-        case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
+        case OP_CheckLambdaTypes: {   /* (TYPING phase 4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
             const char* fill;
             const char* text;
             int n;

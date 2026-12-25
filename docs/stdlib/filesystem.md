@@ -28,12 +28,12 @@ Text only - nothing is read from the disk (except `GetFullPath`, which uses the 
 | Member | |
 |---|---|
 | `Combine(a, b[, c[, d]])` | joins the parts; an absolute part discards everything before it |
-| `GetFileName(p)`, `GetFileNameWithoutExtension(p)`, `GetExtension(p)` | `"a/b.txt"` → `"b.txt"`, `"b"`, `".txt"` |
-| `GetDirectoryName(p)` | `"a/b/c.txt"` → `"a/b"` (`""` for a bare name or a root) |
-| `HasExtension(p)`, `ChangeExtension(p, ext)` | `ChangeExtension("a.txt", ".md")` → `"a.md"`; `undefined` or `""` removes it |
-| `GetFullPath(p)` | absolute and normalised (`.` and `..` resolved) |
-| `GetRelativePath(from, to)` | `GetRelativePath("/a/b", "/a/c/d.txt")` → `"../c/d.txt"` |
-| `GetPathRoot(p)`, `IsPathRooted(p)`, `IsPathFullyQualified(p)` | `"/"` or `"C:\"` |
+| `GetFileName(path)`, `GetFileNameWithoutExtension(path)`, `GetExtension(path)` | `"a/b.txt"` → `"b.txt"`, `"b"`, `".txt"` |
+| `GetDirectoryName(path)` | `"a/b/c.txt"` → `"a/b"` (`""` for a bare name or a root) |
+| `HasExtension(path)`, `ChangeExtension(path, extension)` | `ChangeExtension("a.txt", ".md")` → `"a.md"`; `undefined` or `""` removes it |
+| `GetFullPath(path)` | absolute and normalised (`.` and `..` resolved) |
+| `GetRelativePath(relativeTo, path)` | `GetRelativePath("/a/b", "/a/c/d.txt")` → `"../c/d.txt"` |
+| `GetPathRoot(path)`, `IsPathRooted(path)`, `IsPathFullyQualified(path)` | `"/"` or `"C:\"` |
 | `GetTempPath()`, `GetTempFileName()` | the folder for temporary files; a new empty file in it |
 | `DirectorySeparatorChar`, `AltDirectorySeparatorChar` | `"/"` or `"\"` |
 

@@ -8,7 +8,7 @@ static int vmJsonFits(Value v, const char* type);
 #define FIRE_JSON_FITS vmJsonFits
 #include "../runtime/fire_json.h"
 
-/* Does a value read from JSON fit the type text it is read for (FIRE_JSON_FITS, TYPING 8 phase 4 - R6): the class by `is of`, its type arguments as a
+/* Does a value read from JSON fit the type text it is read for (FIRE_JSON_FITS, TYPING 8 phase 4): the class by `is of`, its type arguments as a
  * declaration checks them (vmObjFitsTText) - what `x!List<int>` asks (vmCastTypeArgs). */
 static int vmJsonFits(Value v, const char* type) {
     Vm* vm = g_vmCur;

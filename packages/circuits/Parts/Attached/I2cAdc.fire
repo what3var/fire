@@ -28,8 +28,8 @@ namespace Circuits {
 
         destruct() { try { I2c.Sim.Remove(this.address) } catch (Exception e) { } }
 
-        defined int Address { get { return this.address } }
-        defined int Bits { get { return this.bits } }
+        public defined int Address { get { return this.address } }
+        public defined int Bits { get { return this.bits } }
         public Port In(defined int channel) { return this.ports[channel] }
 
         /// <summary>The number the converter gives for the channel now.</summary>

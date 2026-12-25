@@ -139,14 +139,13 @@ fire taking player { player.health -= 10 }
 Rückgabewerte (einheitlich für alle vier Varianten):
 
 - **`true`** - erfolgreich synchronisiert.
-- **`false`** - nur bei den `try`-Varianten: Lock war belegt, nichts
-  passiert, Aufrufer kann später erneut versuchen.
+- **`false`** - in der Sprache für die `try`-Varianten vorgesehen ("gerade belegt, nichts passiert"); die Laufzeit
+  gibt es heute nie zurück (4.5).
 - **`undefined`** - das Sync-Ziel (das Original, siehe Abschnitt 3)
-  existiert nicht mehr. Eindeutig unterscheidbar von "Lock belegt". Ein
+  existiert nicht mehr. Ein
   guter natürlicher Zeitpunkt für ein `leave` im aufrufenden Thread.
 
-`sync X`/`sync flat X` (ohne `try`) **blockieren**, bis der Lock verfügbar
-ist - sie geben deshalb nie `false` zurück, nur `true` oder `undefined`.
+Alle vier warten, bis das Original geschrieben werden darf (4.5); `try sync` ist heute dasselbe wie `sync`.
 
 ### 4.2 Semantik
 
@@ -185,19 +184,15 @@ elementweise angewendet.
 
 ### 4.5 Locking
 
-- **Ein Lock für jeden Zugriff** - nicht nur für `sync`-Operationen,
-  sondern auch für ganz normale Lese-/Schreibzugriffe vom **besitzenden**
-  Thread selbst. Nur so ist "keine Data Races" wirklich garantiert (sonst
-  wären Torn Reads möglich, wenn der Haupt-Thread mitten in einem
-  laufenden Sync liest).
-- Kosten-Optimierung: der Lock-Mechanismus muss nur für Objekte aktiv
-  sein, die **jemals** Ziel von `taking` waren (ein Flag, einmalig beim
-  ersten `taking`/`fire` gesetzt) - reine Single-Thread-Objekte, die nie
-  mit einem Fire-Thread in Berührung kommen, zahlen keinen Overhead.
-- **Lock-Reihenfolge**: Locks werden in einer festen, globalen Reihenfolge
-  erworben (z.B. nach Objekt-Erzeugungsreihenfolge/ID, nicht nach
-  Aufrufreihenfolge im Code), um klassische AB-BA-Deadlocks bei
-  verschachtelten/überlappenden Syncs zu vermeiden.
+Kein Objekt hat eine eigene Sperre, und ein gewöhnlicher Zugriff auf eigene Objekte kostet nichts. Gesperrt wird der **Besitzer** des Originals, nicht das Original:
+
+- **Mit GIL** (die VM; native Builds mit GIL) läuft immer nur ein Thread. `sync` schreibt, während die anderen warten.
+- **Ohne GIL** läuft `sync` als **Sektion** des Threads, dem das Original gehört. Gehört es dem Hauptprogramm, ist es eine Sektion wie bei den Globals (Abschnitt 7): das Hauptprogramm hält an einem
+  sicheren Punkt an. Gehört es einem anderen Fire-Thread, wird dieser gefragt (`threadRecAsk`), hält an seinem sicheren Punkt an und wartet, bis geschrieben ist (`threadRecDone`). So liest niemand halb
+  geschriebene Daten, und der Besitzer braucht für seine eigenen Zugriffe keine Sperre.
+- **Keine Verklemmung durch Reihenfolge**: wer auf einen anderen Thread wartet, gibt eine gehaltene Sektion des Hauptprogramms vorher zurück (`sectionYieldBegin`/`sectionYieldEnd`) und bedient beim
+  Warten selbst Anfragen anderer (`blockUntil`). Ein `sync` hält nie zwei Sektionen. Eine Reihenfolge haben nur die Sperren darunter: die der Globals vor der eines Packages (`DomLock` in fire_rt.h).
+- Endet der Besitzer vorher, gibt es das Original nicht mehr, und `sync` liefert `undefined`.
 
 ## 5. Exceptions über Thread-Grenzen
 

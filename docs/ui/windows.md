@@ -97,7 +97,7 @@ works as before.
 
 **Scale without resizing.** `menu.SetScale(2.0, resize: false)` draws at twice the size and keeps the framebuffer as it is: the logical size becomes
 the framebuffer's divided by the scale (1920 x 1080 at 2.0 is an interface of 960 x 540, `onResize` hears it), the positions of `Dispatch` are divided
-too. `SetScale(s)` (`resize` true) is what `Scaling = s` does with a window: the framebuffer and the window grow to the logical size times the scale.
+too. `SetScale(scale)` (`resize` true) is what `Scaling = s` does with a window: the framebuffer and the window grow to the logical size times the scale.
 Without a window `Scaling = s` keeps the framebuffer as well. `new UI.Root(fb, systemScale: false)` (also `new UI.Root(fb, window, false)`) starts at
 1.0 instead of the scaling of the system - dark mode, accent and font still come from it.
 
@@ -240,7 +240,7 @@ dialog.Show(true)
 
 Set it before the window is shown; later it changes nothing (`SetPosition`, `Maximize` move it then). A centred window is kept inside the work area: one larger
 than it opens at its top left corner. `window.Owner` is only looked at - the owner is not kept open or closed by the dialog. The place is computed by
-`Window.StartupPlacement(position, width, height, ownerRect, workArea)` - a function without a display, which the tests of `ui` check - from what the
+`Window.StartupPlacement(position, width, height, owner, work)` - a function without a display, which the tests of `ui` check - from what the
 desktop says: `owner.Position()` and `owner.Size()`, `owner.WorkArea()` (the monitor the owner is on) or `window.PointerWorkArea()` (the monitor the mouse
 is on - asked also before the window opens). The display takes the place (and the minimized or maximized state) before it shows the window, so it does not
 jump after it appeared: Windows creates the window there (`SW_SHOWMAXIMIZED`/`SW_SHOWMINIMIZED`), X11 moves it before it is mapped (`_NET_WM_STATE`

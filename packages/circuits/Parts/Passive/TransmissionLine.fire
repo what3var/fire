@@ -20,8 +20,8 @@ namespace Circuits {
         public Port A2 { get { return this.ports[2] } }
         public Port B2 { get { return this.ports[3] } }
 
-        defined float:any Impedance { get { return this.z * 1Ohm } }
-        defined float:any Delay { get { return this.delay * 1s } }
+        public defined float:any Impedance { get { return this.z * 1Ohm } }
+        public defined float:any Delay { get { return this.delay * 1s } }
 
         public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddLine(this.A1, this.B1, this.A2, this.B2, this.z, this.delay)

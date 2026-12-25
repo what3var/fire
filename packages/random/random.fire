@@ -31,7 +31,7 @@ class PseudoRandom {
     }
 
     // Starts the sequence again from `seed`.
-    undefined Seed(defined int seed) {
+    public undefined Seed(defined int seed) {
         var lo = seed & 4294967295
         var hi = (seed >> 32) & 4294967295
         this.s0 = PseudoRandom.Mix((lo + 2654435769) & 4294967295)

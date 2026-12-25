@@ -14,3 +14,11 @@ metres: metres
 bytes: bytes
 a number in dogs: Parameter 'value' is of type T (Dog[]), not Array.
 a dog in dogs: added
+lambdas: dog lambdas
+lambdas of cats: Parameter 'l' is of type List<(undefined lambda<Dog>)>, not List<(undefined lambda<Cat>)>.
+lambdas of texts: texts
+makers: dog makers
+on: on 1
+on cat: An array of (undefined lambda<Cat>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+grid: grid 2
+grid of cats: An array of Cat[] cannot be stored where an array of Dog[] is declared.

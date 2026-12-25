@@ -19,7 +19,7 @@ namespace AI {
         public static int Cores() { return __AiMachine(0) }
         // The memory in MB, and the free memory (-1: not known).
         public static int MemoryMB() { return __AiMachine(1) }
-        static int FreeMemoryMB() { return __AiMachine(2) }
+        public static int FreeMemoryMB() { return __AiMachine(2) }
         // Whether the products use AVX2 or NEON (without: about three times slower).
         public static bool Simd() { return __AiMachine(3) == 1 }
     }
@@ -69,18 +69,18 @@ namespace AI {
             this.Handle = -1
         }
 
-        string Name { get { return __AiModelText(this.Handle, 0) } }
+        public string Name { get { return __AiModelText(this.Handle, 0) } }
         public string Architecture { get { return __AiModelText(this.Handle, 1) } }
         // The chat template of the file (Jinja text; AI.Chat writes the ChatML of Qwen and SmolLM itself).
-        string ChatTemplate { get { return __AiModelText(this.Handle, 2) } }
+        public string ChatTemplate { get { return __AiModelText(this.Handle, 2) } }
         // The text of its start token ("<|startoftext|>"; "" when it has none).
         public string StartText { get { return __AiModelText(this.Handle, 4) } }
         // The kernels of the products: "AVX2", "NEON" or "C".
-        string Kernels { get { return __AiModelText(this.Handle, 3) } }
-        int ContextLength { get { return __AiModelNumber(this.Handle, 0) } }
-        int VocabularySize { get { return __AiModelNumber(this.Handle, 1) } }
-        int Layers { get { return __AiModelNumber(this.Handle, 2) } }
-        int Parameters { get { return __AiModelNumber(this.Handle, 4) } }
+        public string Kernels { get { return __AiModelText(this.Handle, 3) } }
+        public int ContextLength { get { return __AiModelNumber(this.Handle, 0) } }
+        public int VocabularySize { get { return __AiModelNumber(this.Handle, 1) } }
+        public int Layers { get { return __AiModelNumber(this.Handle, 2) } }
+        public int Parameters { get { return __AiModelNumber(this.Handle, 4) } }
 
         // The number of tokens of a text (control tokens such as <|im_start|> written in it count as one).
         public int CountTokens(string text) { return __AiCountTokens(this.Handle, text, true) }
@@ -94,7 +94,7 @@ namespace AI {
         List<any> texts = new List<any>()
         string family = ""
         string start = ""
-        bool Thinking = false
+        public bool Thinking = false
 
         // The format of `model` (its architecture and start token).
         public Chat For(AI.Model model) {
@@ -105,16 +105,16 @@ namespace AI {
             return this
         }
 
-        Chat Add(string role, string text) {
+        public Chat Add(string role, string text) {
             this.roles.Add(role)
             this.texts.Add(text)
             return this
         }
         public Chat System(string text) { return this.Add("system", text) }
         public Chat User(string text) { return this.Add("user", text) }
-        Chat Assistant(string text) { return this.Add("assistant", text) }
-        int Count { get { return this.roles.Count } }
-        undefined Clear() { this.roles.Clear(); this.texts.Clear() }
+        public Chat Assistant(string text) { return this.Add("assistant", text) }
+        public int Count { get { return this.roles.Count } }
+        public undefined Clear() { this.roles.Clear(); this.texts.Clear() }
 
         // The prompt: the messages, then the start of the assistant's answer (`answerStart`: what it begins with, e.g. "The answer is").
         public string Prompt(string answerStart = "") {
@@ -181,7 +181,7 @@ namespace AI {
 
         // Starts weighing `options` as the continuation of `prompt` (Choice then is the most likely one). `perToken`: the average per token, so a long option
         // is not less likely only because it is long.
-        undefined StartChoice(string prompt, string options[], bool perToken = false) {
+        public undefined StartChoice(string prompt, string options[], bool perToken = false) {
             string sep = "" + 31.ToChar()
             if (!__AiChoose(this.handle, prompt, sep.Join(options), perToken)) { throw new AI.AIException(__AiLastError()) }
         }
@@ -201,7 +201,7 @@ namespace AI {
         // The reason of State.Failed.
         public string Error { get { return __AiError(this.handle) } }
         // Forgets what the cache holds.
-        undefined Forget() { __AiForget(this.handle) }
+        public undefined Forget() { __AiForget(this.handle) }
         // Every prompt to come begins with `start` (instructions): models with recurrent layers (Qwen 3.5, LFM 3) keep its state, so a prompt whose later
         // part changed (a chat that left out its oldest turns, another question) does not compute it again. "": nothing kept. Not while a job runs.
         public undefined Keep(string start) { __AiKeep(this.handle, start) }
@@ -213,12 +213,12 @@ namespace AI {
         public int PromptReused { get { return __AiStat(this.handle, 7) } }
         // the tokens generated so far, the milliseconds of the prompt and of the generation
         public int Generated { get { return __AiStat(this.handle, 2) } }
-        int PromptMilliseconds { get { return __AiStat(this.handle, 3) } }
-        int GenerateMilliseconds { get { return __AiStat(this.handle, 4) } }
+        public int PromptMilliseconds { get { return __AiStat(this.handle, 3) } }
+        public int GenerateMilliseconds { get { return __AiStat(this.handle, 4) } }
         // Why the text ended (Done: the model ended it, MaxTokens, a stop text ...).
         public AI.End EndReason { get { return __AiStat(this.handle, 8)!AI.End } }
         // The threads that compute.
-        int Threads { get { return __AiStat(this.handle, 9) } }
+        public int Threads { get { return __AiStat(this.handle, 9) } }
         // The tokens generated per second (0 before the first).
         public float TokensPerSecond {
             get {
@@ -228,12 +228,12 @@ namespace AI {
             }
         }
         // The option of the last choice that is the most likely (-1: none).
-        int Choice { get { return __AiStat(this.handle, 5) } }
+        public int Choice { get { return __AiStat(this.handle, 5) } }
         // The score (log-probability) of an option of the last choice.
-        float Score(int index) { return __AiScore(this.handle, index) }
+        public float Score(int index) { return __AiScore(this.handle, index) }
 
         // Waits for the job; the text it produced (an exception when it failed).
-        string Wait() {
+        public string Wait() {
             string text = ""
             while (this.Busy) {
                 text += this.Take()
@@ -245,7 +245,7 @@ namespace AI {
         }
 
         // The text after `prompt` (waits for it).
-        string Complete(string prompt, AI.Settings settings = undefined) {
+        public string Complete(string prompt, AI.Settings settings = undefined) {
             this.Start(prompt, settings)
             return this.Wait()
         }

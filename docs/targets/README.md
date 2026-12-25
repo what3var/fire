@@ -46,7 +46,7 @@ works with native programs too (on the ESP32 over the serial port). *Run > Build
 
 | | Windows | Linux | macOS | Browser | ESP32 | ESP8266 | FreeRTOS |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| fire threads (`fire`, actors) | yes | yes | yes | **no** (an error when built) | yes (tasks) | yes (tasks) | yes (tasks) |
+| fire threads (`fire`, actors) | yes | yes | yes | yes ([tasks on one thread](wasm.md)) | yes (tasks) | yes (tasks) | yes (tasks) |
 | `float` | 64 bit | 64 bit | 64 bit | 64 bit | **32 bit** | **32 bit** | **32 bit** |
 | files | yes | yes | yes | in memory | if a partition is mounted | if a partition is mounted | if the board has them |
 | windows, `graphics`, `ui`, `scene3d` | yes | X11 / Wayland | Cocoa | the page's canvas | not available | not available | not available |

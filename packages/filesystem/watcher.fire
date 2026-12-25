@@ -17,8 +17,8 @@ namespace IO {
         public IO.WatcherChange Change
         public string Name = ""
         public string FullPath = ""
-        string OldName = ""
-        string OldFullPath = ""
+        public string OldName = ""
+        public string OldFullPath = ""
 
         construct(IO.WatcherChange change, string name, string fullPath, string oldName = "", string oldFullPath = "") {
             this.Change = change
@@ -45,10 +45,10 @@ namespace IO {
 
     class FileWatcher {
         // The folder (as given) and whether its subfolders count.
-        string Folder = ""
-        bool IncludeSubdirectories = true
+        public string Folder = ""
+        public bool IncludeSubdirectories = true
         // Name patterns (* and ?, on the name of the file without its folder); none or "*" is everything. A rename counts when one of its names fits.
-        List<string> Filters
+        public List<string> Filters
         // Names and paths whose subtrees are not watched and tell nothing (also the folder, when it comes or goes, is told; what is in it is not): a name
         // without a separator ("bin", "node_modules") is such a folder at any depth, an entry with one is a path relative to the folder (an absolute path
         // below it works too). Where the system watches folder by folder (inotify) a skipped folder costs no watch; on Windows the system tells all of it
@@ -61,10 +61,10 @@ namespace IO {
         // Compare listings even where the system could tell (also FIRE_FSWATCH_POLL=1 in the environment).
         public bool UsePolling = false
         // The handlers (one change each), and one for all of them.
-        undefined lambda<IO.FileSystemEvent> OnCreated
-        undefined lambda<IO.FileSystemEvent> OnChanged
-        undefined lambda<IO.FileSystemEvent> OnDeleted
-        undefined lambda<IO.FileSystemEvent> OnRenamed
+        public undefined lambda<IO.FileSystemEvent> OnCreated
+        public undefined lambda<IO.FileSystemEvent> OnChanged
+        public undefined lambda<IO.FileSystemEvent> OnDeleted
+        public undefined lambda<IO.FileSystemEvent> OnRenamed
         public undefined lambda<IO.FileSystemEvent> OnEvent
 
         defined int handle = -1

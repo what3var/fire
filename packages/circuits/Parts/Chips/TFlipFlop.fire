@@ -13,7 +13,7 @@ namespace Circuits {
             return f
         }
         public Port T { get { return this.ports[0] } }
-        Port Q { get { return this.ports[1] } }
+        public Port Q { get { return this.ports[1] } }
         public Port NotQ { get { return this.ports[2] } }
         public Port Clock { get { return this.ports[3] } }
         public bool State { get { return this.High(1) } }

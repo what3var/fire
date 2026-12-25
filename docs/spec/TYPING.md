@@ -1,8 +1,7 @@
 # Typing: principles, the type relation, special cases
 
 This file is the rule every check of types follows - type checker, VM and native alike - with the owner's answers it rests on ([DECISIONS](../DECISIONS.md), "Nachtrag 19.12.2026 (3)" and after).
-[SPEC](SPEC.md) describes the language, [TYPES](TYPES.md) how the checks are built, [errors](../tools/errors.md) the codes. The numbers S1, T1, R1, X1 ... name the gaps of the
-[inventory](TYPING_INVENTORY.md) that this rule closed.
+[SPEC](SPEC.md) describes the language, [TYPES](TYPES.md) how the checks are built, [errors](../tools/errors.md) the codes.
 
 ## 1. Principles
 
@@ -113,7 +112,7 @@ and `copy ! x` are errors. A prefix `$"…"` stays the format string.
 `UnitMismatchException` (`TC006`, a warning in lax mode); a local takes the unit of its value - also a value from `any` is checked there. A cast
 `:` (`x:cm`, `x!int:cm`, `x:`) is a conversion: into another dimension it takes the number in the base unit (`5kg:cm` is `5000cm`), also for a
 value from `any` - allowed, with the warning `TC053` where the compiler knows both units (owner, 21.12.2026: "Wir sollten das erlauben, da es ja
-auch ein cast ist. Allerdings sollte es eine Warnung geben, wenn die Dimension eine andere ist (und das einfache : genutzt wird)"; R5 closed).
+auch ein cast ist. Allerdings sollte es eine Warnung geben, wenn die Dimension eine andere ist (und das einfache : genutzt wird)"; DECISIONS calls this question R5).
 
 4.5 **`bool`, `char`** take only their kind. `char` ↔ `int`: `char` → `int` widens, `int` → `char` is a cast (owner, Q9).
 
@@ -181,7 +180,7 @@ Comments in the code name these parts "phase 1" to "phase 4".
    negative, `/`, `+`, `-`, `*` of proven ranges, a choice, a cast to the width, the counter of a plain counting loop (`LoopCounterRange`), and the type of every other value. A literal from 2^63 on is a
    `word`. An array literal into a buffer or an array of a width is typed by its target when each element is proven to fit. `-1!word` is `-(1!word)` (the cast binds tighter than the sign): write
    `(-1)!word`. The checking casts are flag 16 of `ConvertWidth` and bit 0x40 of `CoerceType`; feature level 2 makes an older VM refuse the program instead of cutting silently.
-4. **At run time.** A `char` takes a char or `undefined`. A lambda from `any` is compared with the declaration by the types of its parameters and its result (`CheckLambdaTypes`; feature level 3) at every place it
+4. **At run time.** A `char` takes a char or `undefined`. A lambda from `any` is compared with the declaration by the types of its parameters and its result (`CheckLambdaTypes`; feature level 3; DECISIONS calls this R4) at every place it
    goes into a lambda declaration - and nowhere the type checker proved it ("Da wo es bewiesen ist, sparen wir uns natürlich die prüfungen"). A declared parameter `any` passes every value: only a lambda parameter without a type,
    `any` or a type parameter takes it (owner: "Das sollten wir streng handhaben"). What a lambda without a known result gives is checked at the call. JSON read into a type is checked by the
    relation, a `$type` against the declared type of its place. A number stored through an array of unknown type is checked like `!` (`CheckElementWidth`). Only a call through a receiver of type

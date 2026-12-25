@@ -151,7 +151,7 @@ namespace Circuits {
         }
 
         public List<Circuits.Element> Elements() { return this.elements }
-        Circuits.Circuit Circuit() { return this.circuit }
+        public Circuits.Circuit Circuit() { return this.circuit }
         public defined int Version { get { return this.version } }
 
         /// <summary>Adds an element of a kind between two points of the grid, with properties "key=value;key=value" over the defaults. Returns it.</summary>

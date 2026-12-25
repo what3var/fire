@@ -80,7 +80,7 @@ das C in Einheiten geteilt (Phase 1 von [NATIVE_SPLIT.md](spec/NATIVE_SPLIT.md);
 
 ### Phase B - die VM in C
 
-Umgesetzt ([VM_C.md](spec/VM_C.md); der Versuch davor: [VM_SPIKE.md](spec/VM_SPIKE.md)): alle Opcodes, Threads, Natives der Packages über die
+Umgesetzt ([VM_C.md](spec/VM_C.md)): alle Opcodes, Threads, Natives der Packages über die
 [C-ABI](../native/abi/fire_pkg_abi.h), Reflection, JSON, Probes, Module, Plugins, der Debug-Agent.
 
 ### Phase C - das Frontend in C

@@ -1303,7 +1303,7 @@ static void vmResolveHandler(Vm* vm, VmHandlerT* t) {
 }
 
 /* The conversion functions of the units (UnitConvFn has no context): a fixed pool of trampolines, each with its index into the program's classes of
- * conversion functions (VM_SPIKE point 1, "ein fester Vorrat an Trampolinen"). */
+ * conversion functions (docs/spec/VM_C.md: callbacks without context). */
 static Value vmUnitConv(uint32_t index, bool to, Value v) {
     Vm* vm = g_vmCur;
     VmClass* c;
@@ -1518,7 +1518,7 @@ static Value vmAdaptUnit(Vm* vm, Value v, const char* text) {
 }
 
 /* ---- type arguments (SetTypeArgs, TypeParamIsOf, `__type_arg`): the runtime's interned TArgs, each TArg one of the VM (its display text; the VM
- * checks with its own functions - VM_SPIKE point 1: no context-less callbacks) ---- */
+ * checks with its own functions: these callbacks have no context, and the VM cannot make one per type) ---- */
 static const TArg* vmTArgNamed(Vm* vm, const char* text) {
     VmTArg* t;
     for (t = vm->top->targs; t; t = t->next) if (t->text == text) return &t->ta;

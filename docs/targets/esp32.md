@@ -129,7 +129,7 @@ only ESP8266_RTOS_SDK ([esp8266.md](esp8266.md#how-spark-finds-esp8266_rtos_sdk)
 with what is missing - for an ESP8266 on a machine with only EIM's ESP-IDF:
 
 > The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at C:\esp\v6.1.1\esp-idf. Install ESP8266_RTOS_SDK or set its
-> folder in Options > General (or pick target esp32 for an ESP32 board).
+> folder in Options > Boards (or pick target esp32 for an ESP32 board).
 
 (and the same the other way round). Without this, ESP-IDF v6 built the ESP8266 project as an ESP32 (*Creating ESP32 image*, a bootloader for the ESP32) and
 ninja stopped with *BUG: component_requirements.py: cannot match original component filename for source component main* - the hint module of ESP-IDF

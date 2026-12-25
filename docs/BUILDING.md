@@ -21,7 +21,7 @@ build.bat clean               out\spark and out\spark.build removed (with --out:
 ```
 
 `build.bat` expects w64devkit in `C:\Program Files\spark\Toolchains\w64devkit` - the folder where an installed spark keeps its portable toolchains
-(Tools > Options > Toolchains downloads w64devkit there) - or in the folder the variable `W64DEVKIT` names (`set "W64DEVKIT=C:\w64devkit"`). Without its
+(Tools > Toolchain Settings downloads w64devkit there) - or in the folder the variable `W64DEVKIT` names (`set "W64DEVKIT=C:\w64devkit"`). Without its
 `gcc.exe` it stops and says so. It puts w64devkit's `bin` first on the `PATH`, so forge-c is compiled with its gcc (`-O2 -fwrapv -static`) and forge finds
 the same gcc (and windres) when it builds the VM, `Prebuilt/` and spark; spark is built with `--toolchain gcc`. (forge looks in the well-known folders
 `C:\w64devkit`, `%USERPROFILE%\w64devkit` and MSYS2 before the `PATH`, and a compiler chosen in a user's `toolchain.json` (`%APPDATA%\fire`) comes first -

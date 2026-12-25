@@ -110,7 +110,7 @@ namespace Tls {
 
         public override bool CanRead { get { return !this.closed } }
         public override bool CanWrite { get { return !this.closed } }
-        bool IsClosed { get { return this.closed } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined Check() {
             if (this.closed) { throw new Net.ClosedException("The connection is closed.", Net.NetCodes.InvalidHandle) }
@@ -127,7 +127,7 @@ namespace Tls {
         }
 
         // The TCP connection underneath (do not read or write it: that would break the encryption).
-        Net.TcpClient Connection { get { return this.tcp } }
+        public Net.TcpClient Connection { get { return this.tcp } }
 
         public string RemoteHost { get { return this.tcp.RemoteHost } }
         public int RemotePort { get { return this.tcp.RemotePort } }
@@ -145,7 +145,7 @@ namespace Tls {
         }
 
         // true if something can be read within the time (default: do not wait).
-        bool WaitReadable(any timeout = 0) {
+        public bool WaitReadable(any timeout = 0) {
             this.Check()
             if (__TlsPending(this.Handle) > 0) { return true }
             return this.tcp.WaitReadable(timeout)

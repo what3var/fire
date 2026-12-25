@@ -1,0 +1,29 @@
+set: set
+set cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+field from outside: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+three: three
+three cat: An array of Cat[][] cannot be stored where an array of Dog[][] is declared.
+three rank: An array of Dog[] cannot be stored where an array of Dog[][] is declared.
+ret: ret
+ret cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+loc: loc 1
+loc cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+grow: grow 2 2
+grow int: grow 2 2
+grow byte: grow 2 2
+grow float: grow 2 2
+grow cm: grow 2 2
+grow arr: grow 2 2
+grow lam: grow 2 2
+grow any: grow 2 2
+lam: lam
+lam cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+def: def
+of: of
+of cat: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+open: op
+hs: seth
+hs cat: An array of (undefined lambda<Cat>)[] cannot be stored where an array of (undefined lambda<Dog>)[] is declared.
+ll: setl
+ll cat: An array of List<List<Cat>>[] cannot be stored where an array of List<List<Dog>>[] is declared.
+undefined: set

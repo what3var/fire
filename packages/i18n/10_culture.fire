@@ -45,7 +45,7 @@ class I18nCulture {
     /// <summary>The culture of a name ("de-AT", "de_AT.UTF-8", "zh-Hans-CN"); one fire has no data for gets the formats of its language, else English ones.</summary>
     construct(string name) { this.Fill(name) }
 
-    string ToString() { return this.Name }
+    public string ToString() { return this.Name }
 
     /// <summary>The names to look texts up under, the most specific first: "de-AT" gives ["de-AT", "de"], "zh-Hant-TW" ["zh-Hant-TW", "zh-Hant", "zh-TW"]
     /// (traditional Chinese never falls back to the simplified texts of "zh"). English and the key itself follow in I18n.</summary>

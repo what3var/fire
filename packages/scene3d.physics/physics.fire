@@ -35,8 +35,8 @@ class Body {
     // Moved by the program (or by its Velocity): lifts, doors, platforms - what stands on it goes along.
     public static Body Kinematic(Object obj, BodyShape shape = BodyShape.Box) { return new Body(obj, 2, shape) }
 
-    Object Object { get { return this.owner } }
-    BodyKind Kind {
+    public Object Object { get { return this.owner } }
+    public BodyKind Kind {
         get {
             int k = __S3DBodyGet(this.H, 21)!int
             if (k == 3) { k = 1 }
@@ -44,7 +44,7 @@ class Body {
         }
     }
     // (a Character is Dynamic with the shape Capsule)
-    BodyShape Shape {
+    public BodyShape Shape {
         get {
             int k = __S3DBodyGet(this.H, 22)!int
             return k!BodyShape
@@ -54,13 +54,13 @@ class Body {
     // ---- what it is made of ----
     public defined float Mass : kg { get { return __S3DBodyGet(this.H, 0) * 1kg } set { __S3DBodySet(this.H, 0, value / 1kg) } }
     // 0: it stops, 1: it bounces back as fast as it came.
-    defined float Bounce { get { return __S3DBodyGet(this.H, 1) } set { __S3DBodySet(this.H, 1, value) } }
+    public defined float Bounce { get { return __S3DBodyGet(this.H, 1) } set { __S3DBodySet(this.H, 1, value) } }
     // 0: ice, 1: rubber (two bodies: the mean of both).
-    defined float Friction { get { return __S3DBodyGet(this.H, 2) } set { __S3DBodySet(this.H, 2, value) } }
+    public defined float Friction { get { return __S3DBodyGet(this.H, 2) } set { __S3DBodySet(this.H, 2, value) } }
     // How much the air slows it (0 not at all).
-    defined float Damping { get { return __S3DBodyGet(this.H, 3) } set { __S3DBodySet(this.H, 3, value) } }
+    public defined float Damping { get { return __S3DBodyGet(this.H, 3) } set { __S3DBodySet(this.H, 3, value) } }
     // How much gravity pulls on it (1: as on everything, 0: it floats).
-    defined float GravityScale { get { return __S3DBodyGet(this.H, 4) } set { __S3DBodySet(this.H, 4, value) } }
+    public defined float GravityScale { get { return __S3DBodyGet(this.H, 4) } set { __S3DBodySet(this.H, 4, value) } }
     // A trigger is touched but pushes nothing: Touches tells who is in it (a goal, a door sensor, a coin).
     public bool Trigger {
         get { return __S3DBodyGet(this.H, 19) != 0.0 }
@@ -72,13 +72,13 @@ class Body {
     }
 
     public Body Bouncy() { this.Bounce = 0.8; this.Friction = 0.3; return this }
-    Body Ice() { this.Friction = 0.02; this.Bounce = 0.05; return this }
-    Body Sticky() { this.Friction = 1.0; this.Bounce = 0.0; return this }
+    public Body Ice() { this.Friction = 0.02; this.Bounce = 0.05; return this }
+    public Body Sticky() { this.Friction = 1.0; this.Bounce = 0.0; return this }
 
     // ---- moving ----
-    defined float VelocityX : m/s { get { return __S3DBodyGet(this.H, 5) * 1m / 1s } set { __S3DBodySet(this.H, 5, S3D.Speed(value)) } }
-    defined float VelocityY : m/s { get { return __S3DBodyGet(this.H, 6) * 1m / 1s } set { __S3DBodySet(this.H, 6, S3D.Speed(value)) } }
-    defined float VelocityZ : m/s { get { return __S3DBodyGet(this.H, 7) * 1m / 1s } set { __S3DBodySet(this.H, 7, S3D.Speed(value)) } }
+    public defined float VelocityX : m/s { get { return __S3DBodyGet(this.H, 5) * 1m / 1s } set { __S3DBodySet(this.H, 5, S3D.Speed(value)) } }
+    public defined float VelocityY : m/s { get { return __S3DBodyGet(this.H, 6) * 1m / 1s } set { __S3DBodySet(this.H, 6, S3D.Speed(value)) } }
+    public defined float VelocityZ : m/s { get { return __S3DBodyGet(this.H, 7) * 1m / 1s } set { __S3DBodySet(this.H, 7, S3D.Speed(value)) } }
     public undefined SetVelocity(defined float x : any m/s, defined float y : any m/s, defined float z : any m/s) { this.VelocityX = x; this.VelocityY = y; this.VelocityZ = z }
     // ---- turning (dynamic boxes and spheres turn: boxes tumble, balls roll; Rotates = false keeps one upright) ----
     public bool Rotates {
@@ -90,22 +90,22 @@ class Body {
         }
     }
     // How fast it turns about each axis, in the world (an angle a second: 90deg is a quarter turn a second).
-    float AngularVelocityX : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 25)) } set { __S3DBodySet(this.H, 25, S3D.Angle(value)) } }
-    float AngularVelocityY : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 26)) } set { __S3DBodySet(this.H, 26, S3D.Angle(value)) } }
-    float AngularVelocityZ : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 27)) } set { __S3DBodySet(this.H, 27, S3D.Angle(value)) } }
-    undefined SetAngularVelocity(defined float x : any, defined float y : any, defined float z : any) {
+    public float AngularVelocityX : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 25)) } set { __S3DBodySet(this.H, 25, S3D.Angle(value)) } }
+    public float AngularVelocityY : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 26)) } set { __S3DBodySet(this.H, 26, S3D.Angle(value)) } }
+    public float AngularVelocityZ : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 27)) } set { __S3DBodySet(this.H, 27, S3D.Angle(value)) } }
+    public undefined SetAngularVelocity(defined float x : any, defined float y : any, defined float z : any) {
         __S3DBodySet(this.H, 25, S3D.Angle(x)); __S3DBodySet(this.H, 26, S3D.Angle(y)); __S3DBodySet(this.H, 27, S3D.Angle(z))
     }
     // How much the air slows its turning (default 0.3).
-    defined float AngularDamping { get { return __S3DBodyGet(this.H, 28) } set { __S3DBodySet(this.H, 28, value) } }
+    public defined float AngularDamping { get { return __S3DBodyGet(this.H, 28) } set { __S3DBodySet(this.H, 28, value) } }
 
     // ---- sleeping: a body that rests for half a second sleeps (it costs nothing) until something touches it, the program moves it or sets something ----
-    defined bool Sleeping { get { return __S3DBodyGet(this.H, 29) != 0.0 } }
-    undefined Wake() { __S3DBodySet(this.H, 0, __S3DBodyGet(this.H, 0)) }
-    undefined Sleep() { __S3DBodySet(this.H, 29, 1.0) }
+    public defined bool Sleeping { get { return __S3DBodyGet(this.H, 29) != 0.0 } }
+    public undefined Wake() { __S3DBodySet(this.H, 0, __S3DBodyGet(this.H, 0)) }
+    public undefined Sleep() { __S3DBodySet(this.H, 29, 1.0) }
 
     // A push: its velocity changes by this much (a kick, a jump pad).
-    undefined Push(defined float x : any m/s, defined float y : any m/s, defined float z : any m/s) { this.VelocityX = this.VelocityX + x; this.VelocityY = this.VelocityY + y; this.VelocityZ = this.VelocityZ + z }
+    public undefined Push(defined float x : any m/s, defined float y : any m/s, defined float z : any m/s) { this.VelocityX = this.VelocityX + x; this.VelocityY = this.VelocityY + y; this.VelocityZ = this.VelocityZ + z }
 
     // ---- what happened in the last step ----
     // Standing on something (a contact from below).
@@ -113,8 +113,8 @@ class Body {
     // Whether it touched the object (a trigger: whether the object is in it).
     public bool Touches(Object other) { return __S3DBodyTouches(this.H, other.H) }
     // How many objects it touched; the objects themselves are in the scene: TouchingIn(scene).
-    defined int TouchCount { get { return __S3DBodyGet(this.H, 23)!int } }
-    List<Object> TouchingIn(Scene scene) {
+    public defined int TouchCount { get { return __S3DBodyGet(this.H, 23)!int } }
+    public List<Object> TouchingIn(Scene scene) {
         var list = new List<Object>()
         for (var i = 0; i < this.TouchCount; i++) {
             var h = __S3DBodyTouch(this.H, i)
@@ -124,17 +124,17 @@ class Body {
     }
 
     // ---- the shape (fitted when it is made; set it yourself if it should be another size) ----
-    undefined SetBox(defined float width : any m, defined float height : any m, defined float depth : any m) {
+    public undefined SetBox(defined float width : any m, defined float height : any m, defined float depth : any m) {
         __S3DBodySet(this.H, 8, S3D.Length(width) * 0.5); __S3DBodySet(this.H, 9, S3D.Length(height) * 0.5); __S3DBodySet(this.H, 10, S3D.Length(depth) * 0.5)
     }
-    defined float Radius : m { get { return __S3DBodyGet(this.H, 8) * 1m } set { __S3DBodySet(this.H, 8, S3D.Length(value)) } }
+    public defined float Radius : m { get { return __S3DBodyGet(this.H, 8) * 1m } set { __S3DBodySet(this.H, 8, S3D.Length(value)) } }
     // Where the middle of the shape is, from the object's position.
-    undefined SetCenter(defined float x : any m, defined float y : any m, defined float z : any m) {
+    public undefined SetCenter(defined float x : any m, defined float y : any m, defined float z : any m) {
         __S3DBodySet(this.H, 11, S3D.Length(x)); __S3DBodySet(this.H, 12, S3D.Length(y)); __S3DBodySet(this.H, 13, S3D.Length(z))
     }
 
     // The object has no body any more.
-    undefined Remove() { __S3DBodyRemove(this.H) }
+    public undefined Remove() { __S3DBodyRemove(this.H) }
 }
 
 // A figure that walks: an upright capsule (radius, height) that goes where Walk says, jumps, climbs steps and stands on slopes. Gravity pulls on it, walls stop it.
@@ -156,8 +156,8 @@ class Character : Body {
         return true
     }
     // How high a step it climbs by walking against it (default 30 cm), and the steepest slope it stands on (default 45deg; steeper: it slides).
-    defined float StepHeight : m { get { return __S3DBodyGet(this.H, 14) * 1m } set { __S3DBodySet(this.H, 14, S3D.Length(value)) } }
-    float MaxSlope : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 15)) } set { __S3DBodySet(this.H, 15, S3D.Angle(value)) } }
+    public defined float StepHeight : m { get { return __S3DBodyGet(this.H, 14) * 1m } set { __S3DBodySet(this.H, 14, S3D.Length(value)) } }
+    public float MaxSlope : any { get { return S3D.Degrees(__S3DBodyGet(this.H, 15)) } set { __S3DBodySet(this.H, 15, S3D.Angle(value)) } }
 }
 
 // A joint of two objects with bodies (at their middles), or of one object and a point of the world: a rope (at most its length apart), a rod (exactly), a
@@ -180,8 +180,8 @@ class Joint {
     public static Joint Rope(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float length : any m = 0m) {
         return new Joint(scene, 0, a, undefined, S3D.Length(x), S3D.Length(y), S3D.Length(z), S3D.Length(length), 0.0, 0.0)
     }
-    static Joint Rod(Scene scene, Object a, Object b, defined float length : any m = 0m) { return new Joint(scene, 1, a, b, 0.0, 0.0, 0.0, S3D.Length(length), 0.0, 0.0) }
-    static Joint Rod(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float length : any m = 0m) {
+    public static Joint Rod(Scene scene, Object a, Object b, defined float length : any m = 0m) { return new Joint(scene, 1, a, b, 0.0, 0.0, 0.0, S3D.Length(length), 0.0, 0.0) }
+    public static Joint Rod(Scene scene, Object a, defined float x : any m, defined float y : any m, defined float z : any m, defined float length : any m = 0m) {
         return new Joint(scene, 1, a, undefined, S3D.Length(x), S3D.Length(y), S3D.Length(z), S3D.Length(length), 0.0, 0.0)
     }
     public static Joint Spring(Scene scene, Object a, Object b, defined float stiffness = 50.0, defined float damping = 2.0, defined float length : any m = 0m) {
@@ -191,12 +191,12 @@ class Joint {
         return new Joint(scene, 2, a, undefined, S3D.Length(x), S3D.Length(y), S3D.Length(z), S3D.Length(length), stiffness, damping)
     }
 
-    defined float Length : m { get { return __S3DJointGet(this.scene, this.id, 0) * 1m } set { __S3DJointSet(this.scene, this.id, 0, S3D.Length(value)) } }
-    defined float Stiffness { get { return __S3DJointGet(this.scene, this.id, 1) } set { __S3DJointSet(this.scene, this.id, 1, value) } }
-    defined float Damping { get { return __S3DJointGet(this.scene, this.id, 2) } set { __S3DJointSet(this.scene, this.id, 2, value) } }
+    public defined float Length : m { get { return __S3DJointGet(this.scene, this.id, 0) * 1m } set { __S3DJointSet(this.scene, this.id, 0, S3D.Length(value)) } }
+    public defined float Stiffness { get { return __S3DJointGet(this.scene, this.id, 1) } set { __S3DJointSet(this.scene, this.id, 1, value) } }
+    public defined float Damping { get { return __S3DJointGet(this.scene, this.id, 2) } set { __S3DJointSet(this.scene, this.id, 2, value) } }
     // How far apart the two ends are now.
-    defined float Distance : m { get { return __S3DJointGet(this.scene, this.id, 3) * 1m } }
-    undefined Remove() { __S3DJointSet(this.scene, this.id, 3, 1.0) }
+    public defined float Distance : m { get { return __S3DJointGet(this.scene, this.id, 3) * 1m } }
+    public undefined Remove() { __S3DJointSet(this.scene, this.id, 3, 1.0) }
 }
 
 // Where a ray met a body: the object, how far, the point and the direction of the surface there.

@@ -15,8 +15,8 @@ namespace Circuits {
         public Port C { get { return this.ports[0] } }
         public Port B { get { return this.ports[1] } }
         public Port E { get { return this.ports[2] } }
-        Circuits.Model Model { get { return this.model } }
-        bool IsPnp { get { return this.model.Kind == "PNP" } }
+        public Circuits.Model Model { get { return this.model } }
+        public bool IsPnp { get { return this.model.Kind == "PNP" } }
 
         public override bool Compile(Circuits.Solver solver) {
             var kind = 1

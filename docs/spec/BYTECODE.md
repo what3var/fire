@@ -173,7 +173,7 @@ Stelle, an der sich dieser Typparameter zeigt); und die Stellen, an denen sich d
 | `PtrRead`, `PtrWrite` | – | `*p`, `*p = x` |
 
 **`TypeArray`.** `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
-is declared.“). Bei Rang über 1 (Stufe 4) gilt das für die inneren Arrays dieser Tiefe. Für `List<T> l[]` (Stufe 12) steht der ganze Typ der Elemente im Text, mit `$k@Klasse` oder `$k@` für den Typparameter und einem leeren Typargument, wo keines bekannt ist: dort passt jedes.
+is declared.“). Bei Rang über 1 (Stufe 4) gilt das für die inneren Arrays dieser Tiefe. Für `List<T> l[]` (Stufe 12) steht der ganze Typ der Elemente im Text, mit `$k@Klasse` oder `$k@` für den Typparameter und einem leeren Typargument, wo keines bekannt ist: dort passt jedes. Ein Array vom Rang über 1 mit einem Typparameter (`T a[][]`) ist ein `TypeArray` vom Rang 1 mit dem Kopf `.` und dem Typargument seiner Elemente (`[$0@Box`).
 
 Unterscheiden sich Array und Deklaration nur in `defined` (Rang 1, Stufe 5, [DEFINED_LITERALS](DEFINED_LITERALS.md) Abschnitt 7), wird ein defined-Array für eine Deklaration ohne `defined` **kopiert** - die Kopie liegt oben -, und ein Array ohne `defined` für eine Deklaration mit `defined` ist die `ArgumentException`. Nur ein Array, das niemand hält, ändert sich an Ort und Stelle.
 Über dem Rang (untere 4 Bits) steht die Art der Stelle: `0x10` ein Parameter oder ein `return`; `0x20` die Stelle behält ein defined-Array (ein Parameter, der nachweislich nur gelesen wird, eine Methodenreferenz, der Empfänger einer Methode aus `class extends T[]`); `0x40` ein Literal, das nach seinen Werten typisiert wird. `Element` 14 (`any a[]`) typisiert nichts und wirft bei einem
@@ -261,7 +261,7 @@ Auf dem Stack liegt erst, was gerufen wird, dann die Argumente in ihrer Reihenfo
 **Der Text eines deklarierten Typs** (`GuardTopType`, `GuardLocalType`, ein Feld mit einer Klasse, eine Überladung `g:...`): der Name für Meldungen, `\x01`, bei einem Typparameter `@k@Klasse` (`@k@` des Aufrufs) und `\x03`, dann die Alternativen (`|`) aus Bedingungen (`&`; `in:` vor einer Einheit), dahinter `\x05` und die Typargumente (`\x06` dazwischen). Marken davor: `\x04`
 `defined`, `\x0e` `undefined T` (Stufe 10: `undefined` passt immer), `\x05` das Ergebnis einer Rechnung mit `T` (Stufe 8: ein `int` aus schmaleren Zahlen bleibt einer).
 
-**Der Text eines Typarguments** (`SetTypeArgs`, `is of`, Parameter, Felder): `int[16]`, `byte`, `float[32]`, mit Einheit `int[16]:m` (Stufe 7); Arrays `int[8][]`, `float:m[]` (Stufe 9); `!int` für `defined int`, `int![]` für `defined int[]`, `?$0@Box` für `undefined T` (Stufe 10); `$k@Klasse` und `$k@` für einen Typparameter; `[$0@Box` für `T[]`, ein `[` je Rang (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`; Stufe 12): die Laufzeit macht daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`), sonst ist das Typargument nicht bekannt.
+**Der Text eines Typarguments** (`SetTypeArgs`, `is of`, Parameter, Felder): `int[16]`, `byte`, `float[32]`, mit Einheit `int[16]:m` (Stufe 7); Arrays `int[8][]`, `float:m[]` (Stufe 9); `!int` für `defined int`, `int![]` für `defined int[]`, `?$0@Box` für `undefined T` (Stufe 10); `$k@Klasse` und `$k@` für einen Typparameter; `[$0@Box` für `T[]`, ein `[` je Rang (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`; Stufe 12): die Laufzeit macht daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`), sonst ist das Typargument nicht bekannt. Ein Lambda-Typ mit Typparametern ist `lambda/<n>/<Typen><$0@Box>` (Stufe 12): im Text der Typen steht an jeder Stelle, die einen Typparameter nennt, ein Platz (`\x01p` ein Parameter, `\x01&` ein `ref`-Parameter, `\x01r` das Ergebnis), dahinter in `<...>` je Platz das Typargument. Die Laufzeit setzt ein (`lamTemplateFill`) und hat den Text, den der Compiler für `undefined lambda<Dog>` schreibt, oder `lambda/<n>`.
 
 ## 7. Was keine eigenen Befehle hat
 
@@ -490,7 +490,7 @@ Lambda ohne `ref` an der Stelle bekommt den Wert. Auch der Deskriptor eines `ref
 Ein Lambda passt, wenn jeder seiner Parameter nimmt, was die Deklaration übergibt, und sein Ergebnis unter dem ist, was die Deklaration
 nennt; was nicht bekannt ist, passt (`lambdaSigFits`). **Als Typargument** ist ein Lambda-Typ `lambda/<n>/<Typen>` (der Text von oben, jedes
 Zeichen außer Buchstaben und Ziffern als `_XX` hexadezimal) - `List<int lambda<int>>` und `List<string lambda<string>>` sind verschiedene
-Typen; mit einem Typparameter darin bleibt es `lambda/<n>`.
+Typen; mit einem Typparameter darin siehe unten (`lambda/<n>/<Typen><...>`, Stufe 12).
 
 ### Zeilen und Quellen
 
@@ -519,7 +519,7 @@ Die Datei trägt zwei Nummern:
 | 9 | `TypeArgArrays` | dasselbe wie 7 für Arrays: `int[8][]`, `float:m[]`; die Einheit in der Probe eines Arrays von Arrays; `ref`-Parameter in `CheckWhere` |
 | 10 | `DefinedTypeArgs` | `defined` und `undefined` im Text eines Typarguments (`!int`, `int![]`, `?$0@Box`), die Marke `\x0e`, `FirstValue`, Typparameter in `IsOfType` und `CastTo`, `ref`-Parameter von Lambdas ([DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)) |
 | 11 | `TryDeletes`, `NumberTexts` | `TryDelete`; `__StringCall` 25 bis 27 (`int.Parse`, `float.TryParse`, ..., SPEC 8.12) |
-| 12 | `ParamArrays` | Arrays, deren Elemente einen Typparameter in ihren Typargumenten haben (`List<T> l[]`), und `T[]` im Text eines Typarguments |
+| 12 | `ParamArrays` | Arrays, deren Elemente einen Typparameter in ihren Typargumenten haben (`List<T> l[]`, `T a[][]`, `undefined lambda<T> l[]`), `T[]` und Lambda-Typen mit Typparametern im Text eines Typarguments |
 | 12 | `RefOverloads` | der Typ einer Adresse (`OverloadHint` mit `\x03`): Überladungen, die sich in `ref`-Parametern unterscheiden |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.

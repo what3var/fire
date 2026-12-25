@@ -78,7 +78,7 @@ namespace UI.Code {
         public undefined lambda<int, UI.MenuItem> OnGutterMenu
         // OnEditMenu(holder): the right click in the text - the program adds its rows to `holder` (after the built-in ones: Undo ... Select all, a separator before them)
         public undefined lambda<UI.MenuItem> OnEditMenu
-        undefined lambda<int, bool> OnFold
+        public undefined lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
         [Names "offset"]
@@ -251,7 +251,7 @@ namespace UI.Code {
             }
         }
 
-        bool TakeChanged() {
+        public bool TakeChanged() {
             var was = this.st.Changed
             this.st.Changed = false
             return was
@@ -301,12 +301,13 @@ namespace UI.Code {
             }
             return false
         }
-        defined int InactiveCount { get { return this.inactiveStarts.Count } }
+        [NoMarkup]
+        public defined int InactiveCount { get { return this.inactiveStarts.Count } }
 
         // ---- the kinds of the characters (the lexer's spans) ----
 
         // The TokenKind of the character at an offset (the lexer's; Plain where no span is).
-        defined int KindAt(defined int offset) {
+        public defined int KindAt(defined int offset) {
             var b = this.Buffer
             var line = b.LineOf(offset)
             if (line != this.st.KindLine || this.st.KindVersion != b.Version) {
@@ -516,7 +517,7 @@ namespace UI.Code {
 
         // The line and the column (characters from the start of the line) of an offset, and the offset of a line and column.
         public defined int LineOf(defined int offset) { return this.Buffer.LineOf(offset) }
-        defined int ColumnOf(defined int offset) { return offset - this.Buffer.LineStart(this.Buffer.LineOf(offset)) }
+        public defined int ColumnOf(defined int offset) { return offset - this.Buffer.LineStart(this.Buffer.LineOf(offset)) }
         public defined int OffsetOf(defined int line, defined int column) {
             var b = this.Buffer
             line = UI.M.Clamp(line, 0, b.LineCount - 1)
@@ -531,7 +532,7 @@ namespace UI.Code {
         [NoMarkup]
         public defined int CaretCount { get { return this.Carets.Count } }
         public defined int CaretAt(defined int i) { return trust this.Carets[i] }
-        defined int AnchorAt(defined int i) { return trust this.Anchors[i] }
+        public defined int AnchorAt(defined int i) { return trust this.Anchors[i] }
         [NoMarkup]
         public defined int CaretLine { get { return this.Buffer.LineOf(this.Caret) } }
         [NoMarkup]
@@ -1315,7 +1316,7 @@ namespace UI.Code {
             this.Invalidate()
         }
         // Collapses or opens the region that starts on the line; false: there is none.
-        bool ToggleFold(defined int line) {
+        public bool ToggleFold(defined int line) {
             if (!this.Folding.Toggle(line)) { return false }
             this.FoldChanged(line)
             return true
@@ -1325,7 +1326,7 @@ namespace UI.Code {
             this.FoldChanged(line)
             return true
         }
-        undefined FoldAll(bool collapsed) {
+        public undefined FoldAll(bool collapsed) {
             this.Folding.CollapseAll(collapsed)
             this.CaretsOutOfFolds()
             this.st.Reveal = true
@@ -1656,7 +1657,7 @@ namespace UI.Code {
             var root = this.Host
             return root != undefined && root.IsPopup(this.CompletionList)
         }
-        undefined CloseCompletion() {
+        public undefined CloseCompletion() {
             var root = this.Host
             if (root != undefined && root.IsPopup(this.CompletionList)) { root.ClosePopup(this.CompletionList) }
         }
@@ -1880,7 +1881,7 @@ namespace UI.Code {
             var root = this.Host
             return root != undefined && root.IsPopup(this.SignatureBox)
         }
-        undefined CloseSignature() {
+        public undefined CloseSignature() {
             var root = this.Host
             if (root != undefined && root.IsPopup(this.SignatureBox)) { root.ClosePopup(this.SignatureBox) }
             this.st.SignatureParen = -1
