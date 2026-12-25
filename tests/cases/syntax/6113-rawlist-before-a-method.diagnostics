@@ -1,0 +1,1 @@
+6113-rawlist-before-a-method.fire(1): error E3200: [RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property

@@ -10,7 +10,6 @@ pairs 10
 20
 v 1
 destroyed: Access to a destroyed object.
-   at ListIter.GetCurrent (prelude)
    at <main> (5330-list-foreach-while-the-list-changes.fire:80)
 boxes 6
 box 1

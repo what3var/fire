@@ -278,6 +278,10 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3196` | 'class extends …<...>': '…' is not generic, so the extension names no type parameters |
 | `E3197` | 'class extends …<...>': '…' has … type parameter(s), the extension names … |
 | `E3198` | 'class extends …<…>': '…' is a type - the names in '<...>' are the type parameters of '…' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends …<T>', it extends every … (`class extends List<int>`, `class extends List<Dog>` of a class, an interface or an enum of the same file) |
+| `E3199` | `[RawList]` stands twice before the same field |
+| `E3200` | `[RawList]` stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property ([RawList](../language/09-interfaces-and-generics.md#rawlist)) |
+| `E3201` | `[RawList]` stands before an array of the object with one dimension (`private T items[]`) - '…' is none (no array, `static`, an array of arrays) |
+| `E3202` | `[RawList]` takes the name of the field with the number of elements as a text (`[RawList "count"]`) - or nothing: then all elements of the array count |
 
 ### E4xxx - Resolver: names, types, declarations
 
@@ -627,6 +631,9 @@ Which mode decides (`--types`, the project setting `typeChecking`, `#lax` / `#st
 | `TC061` | '…(...)' is a message to the actor '…': its thread runs it later and would write into the variable given to the 'ref' parameter '…', which may be gone by then - write 'await' in front of the call, or let the method return the value. An error in both modes ([SPEC](../spec/SPEC.md) 5.4.2) |
 | `TC062` | A `ref` parameter that probably goes over the border of a thread. A warning in both modes: '…' of the actor '…' has the 'ref' parameter '…' (at the declaration of a public method) / a reference to such a method, a lambda with `ref` bound to an actor / '…(...)' is a message to the actor itself: it runs later, when the local variable '…' may be gone / the 'await' may end by its 'until' before the method does / 'fire …(...)' gives the thread copies of its arguments. `#nowarn TC062` switches it off |
 | `TC063` | The unit of the inferred type argument 'int' is not known here: it is 'int : any' at run time, but … is of type 'List<int>', which takes only 'int' there: where it is checked at run time it is refused - write the type argument in the call ('F<int>(...)'), or declare 'int : any'. A warning in both modes, for a value whose type argument the call took from a number with an unknown unit (`x!int` of an `any`, `a[0] * a[1]`) ([SPEC](../spec/SPEC.md) 5.8) |
+| `TC064` | `[RawList]` stands before '…' and '…' of '…' - a class has one array `foreach` reads. An error in both modes, like `TC065` and `TC066` ([RawList](../language/09-interfaces-and-generics.md#rawlist)) |
+| `TC065` | `[RawList]` before '…': its elements are '…', those of the `IEnumerable` of '…' are '…' - both have to be the same type (with width and unit). Or: the class is no `IEnumerable<T>` |
+| `TC066` | `[RawList "…"]` before '…': the class has no field of that name (one of a base class or a property does not count), or it is no `defined int` of the object (a unit, a width, `static`, one that may be undefined) |
 
 `…` stands for a part of the message that varies (a name, a number).
 

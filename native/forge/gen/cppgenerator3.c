@@ -732,7 +732,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             int e2 = entry[idx]->depth > state->depth ? entry[idx]->depth : state->depth;
             if (e2 > o->maxDepth) o->maxDepth = e2;
             if (step.hasJump && step.jumpTarget <= ins->addr) { fcListAdd(g->c, f->backJumps, (void*)(intptr_t)step.jumpTarget); fcListAdd(g->c, f->backJumps, (void*)(intptr_t)ins->addr); }
-            if (step.hasJump) { fgISetAdd(g->c, targets, step.jumpTarget); Propagate(&prop, step.jumpTarget, state, ins->addr, false); }
+            if (step.hasJump) { fgISetAdd(g->c, targets, step.jumpTarget); Propagate(&prop, step.jumpTarget, step.jumpState ? step.jumpState : state, ins->addr, false); }
+            if (step.jumpTarget2) { fgISetAdd(g->c, targets, step.jumpTarget2); Propagate(&prop, step.jumpTarget2, step.jumpState ? step.jumpState : state, ins->addr, false); }
             for (k = 0; k < step.extraCount; k++) { fgISetAdd(g->c, targets, step.extra[k].addr); Propagate(&prop, step.extra[k].addr, step.extra[k].state, ins->addr, false); }
             if (step.fallsThrough) {
                 if (idx + 1 >= code.n) FG_NOTSUP("code of %s runs past its end", name);

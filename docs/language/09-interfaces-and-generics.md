@@ -200,6 +200,44 @@ foreach (n in new Countdown(3)) { print(n) }    // 3 2 1
 `n` is an `int`. Arrays, byte buffers, strings and `List<T>` are `IEnumerable` too, and `IReadOnlyList<T>` (`Count`, `[i]`) of their
 element type.
 
+### RawList
+
+An enumerator costs two calls per element. A class that keeps its elements in an array, from the first place on and without holes, can give `foreach` the array itself: `[RawList "count"]`
+before the array field, with the name of the field that holds the number of elements. `List<T>` does it as well.
+
+```fire
+class Track : IEnumerable<int> {
+    [RawList "count"] private int points[]
+    private defined int count = 0
+    construct(int size) { this.points = new int[size] }
+    public undefined Add(int p) { this.points[this.count] = p; this.count++ }
+    // still needed: for `any`, linq and a variable of the type IEnumerable<int>
+    public IEnumerator<int> GetEnumerator() {
+        var all = new List<int>()
+        for (var i = 0; i < this.count; i++) { all.Add(this.points[i]) }
+        return new TrackEnumerator(take all)
+    }
+}
+class TrackEnumerator : IEnumerator<int> {
+    List<int> all
+    int at = -1
+    construct(List<int> all) { this.all = take all }
+    public bool MoveNext() { this.at++; return this.at < this.all.Count }
+    public int GetCurrent() { return this.all[this.at] }
+}
+var track = new Track(100)
+track.Add(3)
+track.Add(5)
+foreach (p in track) { print(p) }       // 3 5
+```
+
+- Without a name (`[RawList] private defined int data[]`) all elements of the array count.
+- The attribute is a promise: `GetEnumerator()` gives the same elements in the same order. The compiler cannot check that; a class with holes (like `Dictionary`) or another order does not carry it.
+- The number is read once, when the loop begins; the array is read for every element. A collection may grow in the loop and replace its array.
+- A derived class with a `GetEnumerator()` or an `operator[]` of its own is enumerated by its `GetEnumerator()`.
+- At most one field of a class, an array with one dimension, its elements of the type of the `IEnumerable<T>`; the number is a field `defined int` of the same class. Everything else is an
+  error (`E3199` to `E3202`, `TC064` to `TC066`, [errors](../tools/errors.md)).
+
 ## Generic classes
 
 A class can have **type parameters**: `class Box<T>`. `T` stands for a type that is chosen with `new Box<int>(...)`.

@@ -479,7 +479,25 @@ The text of the native programs shrinks with item 1: cls 73.1 -> 56.3 KB, itf 69
 but the VM checks each store into a `defined` field and gets 0.3 to 1.8 % slower. Typed specialisations of `Dictionary` for string keys: native -9 %, the VM +22 %. A constructor writes the
 default value of a field and then the parameter: two C stores, and the default must be there when the constructor throws before it assigns.
 
-**Not touched** by this: `foreach` over an array goes through an enumerator (about six times what an index loop costs), see DECISIONS "Nachtrag 25.12.2026 (3)".
+**Not touched** by this: `foreach` over an array went through an enumerator (about six times what an index loop costs) - Teil 7.
+
+### Teil 7 (25 Dec 2026): `foreach` counts an index, `[RawList]`
+
+Measured like Teil 6 (callgrind, `-m RELEASE`, gcc 13 `-O2`; the VM `-O2`). `larr` = a method that adds up a `defined int[]`, 100 x 1000; `llist`, `lldef` = the same over a `List<int>` and a
+`List<defined int>` it made; `lparam` = a `List<P>` that came as a parameter, a field read of every element; `ldict` = a `Dictionary<int, int>`, 20 x 1000 (it has holes and keeps its enumerator).
+
+1. *`foreach` over an array, a buffer and a class with `[RawList]` - `List<T>` first of all - is a loop over an index* ([SPEC](spec/SPEC.md) 8.5): no enumerator, no `MoveNext`, no `GetCurrent`.
+   What is left per element is the array of the collection read from its field and the bounds check.
+
+**Instructions (callgrind, millions), Teil 7: before -> after.**
+
+| Program | item | native | VM |
+|---|---|---:|---:|
+| larr | 1 | 18.3 -> **2.5** | 329.9 -> **84.8** |
+| llist | 1 | 17.4 -> **7.0** | 399.6 -> **130.5** |
+| lldef | 1 | 21.8 -> **10.8** | 364.6 -> **95.7** |
+| lparam | 1 | 51.9 -> **18.9** | 479.6 -> **192.9** |
+| ldict | 1 | 46.8 -> 46.8 | 381.0 -> 379.9 |
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 

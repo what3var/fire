@@ -1,0 +1,117 @@
+1
+3
+10
+20
+w0
+f10
+f11
+w0
+f20
+f21
+w0
+f30
+f31
+3
+4
+inner
+outer
+11
+0
+1
+2
+33
+0
+2
+4
+undefined
+undefined
+0
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+undefined
+undefined
+0
+1
+2
+0
+2
+defined: Variable 'v' is an int and never undefined.
+s0
+s2
+undefined
+new
+1
+undefined
+3
+undefined list: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+undefined array: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+dead list: Access to a destroyed object.
+dead array: Access to a destroyed array.
+0
+list dies: Access to a destroyed object.
+1
+array dies: Access to a destroyed array.
+1
+any array dies: Access to a destroyed array.
+a
+b
+bye a
+bye b
+-
+c
+bye d
+dead
+e
+--
+bye c
+bye e
+f
+none
+g
+bye f
+False
+dead element: Access to a destroyed object.
+0
+200
+0
+7
+a
+b
+c
+1.5
+2.5m
+True
+False
+1
+2
+3
+0
+1
+0
+1
+2
+0
+1
+7
+8
+0
+1
+1
+2
+3
+4
+5
+2
+4
+6
+8
+10
+bye g

@@ -10535,6 +10535,28 @@ FIRE_FN Value arrayGet(Value a, Value i) {
     return Undef();
 }
 
+/* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ---- */
+/* Is `v` a living array (a buffer)? `n`: the number of its elements */
+FIRE_FN bool foreachArray(Value v, int64_t* n) {
+    if (FIRE_LIKELY(v.kind == K_Array)) { if (FIRE_UNLIKELY(!leafAlive(v))) return false; *n = (int64_t)arrOf(v)->length; return true; }
+    if (v.kind == K_Buffer && leafAlive(v)) { *n = (int64_t)bufOf(v)->length; return true; }
+    return false;
+}
+/* the element `i` of the array a `foreach` reads (arrayGet, its fast way at the place) */
+FIRE_FN Value foreachGet(Value a, int64_t i) {
+    if (FIRE_LIKELY(a.kind == K_Array && leafAlive(a) && (uint64_t)i < arrOf(a)->length)) {
+        Value e = arrElemGet(arrOf(a), (uint32_t)i);
+        FIRE_DOM_TAKE(&arrOf(a)->h, e);
+        return e;
+    }
+    return arrayGet(a, Int(i));
+}
+/* a `foreach` over something destroyed or `undefined` where the program knows an array: what the call of GetEnumerator says */
+FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Class) && !leafAlive(v)) return destroyedError(v);
+    return missingMethod(v, "GetEnumerator", 0);
+}
+
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
 /* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
@@ -14950,7 +14972,8 @@ FIRE_FN Value replyResult(Value r, OwnList* msgOwn, OwnList* travel, OwnList* li
     if (r.kind == K_Lambda && !lamOf(r)->home && lamOf(r)->on.kind == K_Class) lamSetHome(lamOf(r), lamOf(r));   /* (a bound lambda in the result: its calls come back here) */
     if (r.kind == K_Class && leafAlive(r) && (asObj(r)->h.flags & 8)) return r;   /* (an actor - a field of the actor, a registry of actors: its reference, like `fire with`) */
     if (o) {
-        if (o->owner && o->owner != msgOwn) { r = copyValue(r, true, list); o = ownedOf(r); }
+        /* (`list`: what the call made for its caller goes over as well - the enumerator of an array: a copy of it held a copy of the array that died with the list) */
+        if (o->owner && o->owner != msgOwn && o->owner != list) { r = copyValue(r, true, list); o = ownedOf(r); }
         if (!o) return r;
         if (o->owner) ownUnlink(o);
         ownLink(travel, o);
@@ -15949,6 +15972,12 @@ FIRE_FN void sectionScopeExit(bool entered) { if (entered) { g_secDepth = 0; sec
 /* `sync global { ... }`: in a thread the section starts here and ends at the matching exit (in the `finally` of the block); in the main program nothing. */
 FIRE_FN void sectionEnterOp(void) { if (g_isThread && g_secDepth++ == 0) sectionAcquire(); }
 FIRE_FN void sectionExitOp(void) { if (g_isThread && g_secDepth > 0 && --g_secDepth == 0) sectionRelease(); }
+
+/* `foreach` over an object of a class with `[RawList]` whose GetEnumerator has to run elsewhere: an actor, and for a thread outside a section an object of the
+ * main program - there the call goes the way of every method */
+FIRE_FN bool foreachElsewhere(Value v) {
+    return (FIRE_FLAGS_READ(&asObj(v)->h) & 8) || (g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v));
+}
 
 /* `fire global { ... } taking x`: the job (a lambda with the copies as parameters) is queued, the caller goes on. An argument that reaches an instance of a
  * `[NoCopy]` class is the ArgumentException before anything is copied or queued (no job runs). `fire on x` / `await on x` (onTarget): the first argument is the

@@ -18,6 +18,7 @@ static const char* DispatchTail(FgGen* g, const char* name, int argc, const char
 static const char* OwnLocal(FgGen* g, const char* clsExpr);
 static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
+static const char* ForeachHelpers(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
 static void RegisterTargets(FgGen* g);
@@ -513,6 +514,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, OverloadClassFunctions(g, true));
         fcBufStr(&sb, "\n");
 
+        fcBufStr(&sb, ForeachHelpers(g));
         for (i = 0; i < fieldHelperCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)fieldHelperCode->items[i]));
         for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)dispatcherCode->items[i]));
         for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)selectorCode->items[i]));
@@ -1807,6 +1809,50 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             else if (getter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ noSetterError(v, %s); return; }", CString(g, name)));
         }
     }
+}
+
+/* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
+ * its own) with a living array, and how many elements it has; fea_<n> - its array. */
+static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
+    for (; rc && rc != raw; rc = rc->base) {
+        FcList* e = (FcList*)fcDictGet(rc->methods, "GetEnumerator");
+        FcList* x = (FcList*)fcDictGet(rc->methods, "GetIndex");
+        int i;
+        if (e) for (i = 0; i < e->count; i++) if (!((FcProto*)e->items[i])->isStatic && ((FcProto*)e->items[i])->paramCount == 0) return false;
+        if (x) for (i = 0; i < x->count; i++) if (!((FcProto*)x->items[i])->isStatic && ((FcProto*)x->items[i])->paramCount == 1) return false;
+    }
+    return rc != NULL;
+}
+static const char* ForeachHelpers(FgGen* g) {
+    FcBuf sb = {0};
+    int number = 0;
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->foreachRaws, e) {
+        FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+        const FcRtClass* raw = FindClass(g, (const char*)parts->items[0]);
+        const char* items = (const char*)parts->items[1];
+        const char* count = (const char*)parts->items[2];
+        FcList* arrays = fcListNew(g->c);
+        FcList* counts = fcListNew(g->c);
+        int k;
+        for (k = 0; k < g->classList->count; k++) {
+            FgClassInfo* cls = (FgClassInfo*)g->classList->items[k];
+            int at, n;
+            if (!ForeachRawClass(cls->rc, raw)) continue;
+            at = fgFieldIndexOf(g, cls->rc, items);
+            n = *count ? fgFieldIndexOf(g, cls->rc, count) : 0;
+            if (at < 0 || n < 0) continue;
+            fgArmAdd(g, arrays, cls->id, fcFmt(g->c, "return %s;", FieldRead(g, cls->rc, at, "o")));
+            fgArmAdd(g, counts, cls->id, *count ? fcFmt(g->c, "c = %s; break;", FieldRead(g, cls->rc, n, "o")) : "c = Undef(); break;");
+        }
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", number, MergedCases(g, arrays, NULL));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n",
+            number, g->usesThreads ? " || foreachElsewhere(v)" : "", MergedCases(g, counts, NULL));
+        if (*count) fcBufFmt(&sb, "    if (!foreachArray(fea_%d(v), n) || c.kind != K_Int) return false;\n    *n = c.i > 0 ? c.i : 0;\n    return true;\n}\n", number);
+        else fcBufFmt(&sb, "    (void)c;\n    return foreachArray(fea_%d(v), n);\n}\n", number);
+        number++;
+    }
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
 static const char* PropertyHelpers(FgGen* g, const char* name) {

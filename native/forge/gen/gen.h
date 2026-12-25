@@ -159,7 +159,8 @@ struct FgRegion {
 
 /* a step of the flow (StepResult) */
 typedef struct FgEdge { int addr; FgFlow* state; } FgEdge;
-typedef struct FgStep { bool fallsThrough; bool hasJump; int jumpTarget; FgEdge* extra; int extraCount; } FgStep;
+/* (jumpState: the state at the target of the jump where it is not the one of the instruction behind; jumpTarget2: a second target, 0: none - both of ForeachNext) */
+typedef struct FgStep { bool fallsThrough; bool hasJump; int jumpTarget; FgEdge* extra; int extraCount; int jumpTarget2; FgFlow* jumpState; } FgStep;
 
 /* a sorted set of (name, number of arguments): kept as a dict of "name\x01argc", sorted when enumerated */
 typedef struct FgNameArgc { const char* name; int argc; } FgNameArgc;
@@ -267,6 +268,7 @@ struct FgGen {
     const char* pendingLambdaTArgs;
     FcDict* selectorPaths;      /* the path joined by \x01 -> FgSelectorPath* (Dictionary<string[], string>: insertion order) */
     FcDict* fieldNames;         /* a set of texts, sorted when enumerated */
+    FcDict* foreachRaws;        /* "class\x01items\x01count" -> number + 1: the classes with `[RawList]` that a `foreach` reads by an index (ForeachHelpers) */
     FcDict* staticFields;       /* "class\x01field" -> index + 1 */
     FcDict* varRef;             /* key -> 1 */
     int version;

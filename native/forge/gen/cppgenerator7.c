@@ -838,6 +838,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
 }
 
 /* ---- `foreach` over a List<int>, List<float>, List<bool> the function made itself (docs/BENCHMARKS.md "Teil 4") ----
+ * (Where a list goes through its enumerator: Modular programs, `-D listgeneric`, a GetEnumerator the program calls. Everything else counts an index, cppgenerator8.c.)
  * `new List<int>()` gives an object of exactly the prelude's List whose type arguments are `int` (ExactObjType): its array is an `int[]`, so every element is an
  * int. Its GetEnumerator gives exactly a ListIter<int> that reads that array (or, after a Grow, the new one; `-D listgeneric`: the list's own `operator[]`), and the
  * GetCurrent of that enumerator certainly an int - a number for the loop variable instead of a Value. Nothing is assumed of a list that comes from elsewhere

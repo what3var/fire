@@ -1633,6 +1633,10 @@ FIRE_ERROR(E3195, PARSER, "'class extends {*}': '{*}' is a generic class - the e
 FIRE_ERROR(E3196, PARSER, "'class extends {*}<...>': '{*}' is not generic, so the extension names no type parameters")
 FIRE_ERROR(E3197, PARSER, "'class extends {*}<...>': '{*}' has {*} type parameter(s), the extension names {*}")
 FIRE_ERROR(E3198, PARSER, "'class extends {*}<{*}>': '{*}' is a type - the names in '<...>' are the type parameters of '{*}' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends {*}<T>', it extends every {*}")
+FIRE_ERROR(E3199, PARSER, "[RawList] stands twice before the same field")
+FIRE_ERROR(E3200, PARSER, "[RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property")
+FIRE_ERROR(E3201, PARSER, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '{*}' is none")
+FIRE_ERROR(E3202, PARSER, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -9151,6 +9155,7 @@ static FcList* ParseClassMember(FcParser* p) {
 
 enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
+static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, const FcFieldDecl* field);
 
 /* An error while the attributes are read means they are no attributes (the position goes back; what the
  * code in between would restore at its end is restored here) */
@@ -9175,7 +9180,7 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
     decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
-    CheckDesignAttributes(p, attributes, DA_Class, NULL);
+    CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL);
     decl->attributes = attributes;
     return (FcStmt*)decl;
 }
@@ -9194,6 +9199,24 @@ static FcAttributeDecl* FindAttribute(FcList* attributes, const char* name) {
     if (!attributes) return NULL;
     for (i = 0; i < attributes->count; i++) if (streq(((FcAttributeDecl*)attributes->items[i])->name, name)) return (FcAttributeDecl*)attributes->items[i];
     return NULL;
+}
+
+/* `[RawList "count"] private T items[]` (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (3)): the array `foreach` reads itself. Where it stands and what it is
+ * given is checked here (E3199 - E3202); what the types say of it - one per class, the element type, the field of the count - by the type checker (TC064 - TC066). */
+static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, const FcFieldDecl* field) {
+    FcAttributeDecl* raw = FindAttribute(attributes, "RawList");
+    int i;
+    if (!raw) return;
+    for (i = 0; i < attributes->count; i++) {
+        FcAttributeDecl* other = (FcAttributeDecl*)attributes->items[i];
+        if (other != raw && streq(other->name, "RawList")) ParseError(p, "[RawList] stands twice before the same field", other->line, other->column);
+    }
+    if (where != DA_Field)
+        ParseError(p, "[RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property", raw->line, raw->column);
+    if (field->isStatic || !field->arrayRanks || field->arrayRanks->count != 1 || field->type->pointerDepth > 0)
+        ParseError(p, S(p, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '%s' is none", field->name), raw->line, raw->column);
+    if (raw->args->count > 1 || (raw->args->count == 1 && (((FcExpr*)raw->args->items[0])->kind != EK_LiteralExpr || ((FcLiteralExpr*)raw->args->items[0])->value.kind != VK_String)))
+        ParseError(p, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count", raw->line, raw->column);
 }
 
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType) {
@@ -9394,7 +9417,7 @@ static FcList* ParseClassMemberCore(FcParser* p) {
         switch (m->kind) {
             case SK_MethodDecl: {
                 FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
-                CheckDesignAttributes(p, attributes, DA_Method, x->returnType);
+                CheckDesignAttributes(p, attributes, DA_Method, x->returnType); CheckRawListAttribute(p, attributes, DA_Method, NULL);
                 x->attributes = attributes;
                 if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, x->returnType);
                 else if (FindAttribute(attributes, "DesignOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "DesignOnly")->line, true, x->returnType);
@@ -9403,14 +9426,14 @@ static FcList* ParseClassMemberCore(FcParser* p) {
             }
             case SK_ConstructorDecl: {
                 FcConstructorDecl* x = (FcConstructorDecl*)fcNodeDup(p->ctx, m, sizeof *x);
-                CheckDesignAttributes(p, attributes, DA_Constructor, NULL);
+                CheckDesignAttributes(p, attributes, DA_Constructor, NULL); CheckRawListAttribute(p, attributes, DA_Constructor, NULL);
                 x->attributes = attributes;
                 if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, NULL);
                 m = (FcStmt*)x;
                 break;
             }
-            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); CheckRawListAttribute(p, attributes, DA_Field, x); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); CheckRawListAttribute(p, attributes, DA_Property, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
             default: break;
         }
         LA(p, withAttributes, m);
@@ -12445,6 +12468,7 @@ typedef struct FcResolveResult {
     FcDict* treeTypes;             /* ExpressionTrees.Types */
     FcDict* treeToCompiled;        /* ExpressionTrees.ToCompiled */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
+    FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
     FcDict* overloadArrayArgs;     /* Expr* (an argument of an overloaded call) -> FcLambdaParam*: the typed array parameter of the chosen overload - the argument is
@@ -12505,6 +12529,8 @@ typedef struct FcMethodRef {
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 /* computed: what a method marked [__Sum] returns (typechecker3.c, ResultOf) - GuardTopType with the mark FC_COMPUTED_MARK in front of the spec: an int computed
  * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
+/* `foreach` over a class with `[RawList]` (SPEC 8.5): the class that has the field, the field of the array, the field of the count (NULL: all elements); over an array: cls NULL */
+typedef struct FcForeachRaw { const char* cls; const char* items; const char* count; } FcForeachRaw;
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
@@ -20629,6 +20655,102 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
     DeclareLocalType(t, fe->varName, type, -1);
 }
 
+/* ---- `[RawList "count"]`: `foreach` reads the array of a collection itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (3)) ---- */
+#define TC_RawListTwiceCode "TC064"
+#define TC_RawListElementCode "TC065"
+#define TC_RawListCountCode "TC066"
+static FcAttributeDecl* fcRawListOf(const FcStmt* member) {
+    FcList* attributes = member->kind == SK_FieldDecl ? ((const FcFieldDecl*)member)->attributes : NULL;
+    int i;
+    if (attributes) for (i = 0; i < attributes->count; i++) if (streq0(((FcAttributeDecl*)attributes->items[i])->name, "RawList")) return (FcAttributeDecl*)attributes->items[i];
+    return NULL;
+}
+static const char* fcRawListCount(const FcAttributeDecl* raw) { return raw->args->count == 1 ? ((FcLiteralExpr*)raw->args->items[0])->value.s : NULL; }
+/* The array `foreach` over a value of this static type reads: of the nearest class with `[RawList]` - unless a class before it has a `GetEnumerator` or an
+ * `operator[]` of its own (what the object really is, the run time asks once more). Arrays: always. */
+static void NoteForeachRaw(FcTC* t, FcForeachStmt* fe, const FcST* iterable) {
+    FcForeachRaw found;
+    FcForeachRaw* raw;
+    memset(&found, 0, sizeof found);
+    if (iterable->kind == STK_Class) {
+        FcList* chain = iterable->cls != NULL && !fcDictHas(&t->interfaces, iterable->cls) ? Chain(t, iterable) : NULL;
+        int i, k;
+        for (i = 0; chain && i < chain->count && !found.cls; i++) {
+            FcClassDecl* decl = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
+            for (k = 0; k < decl->members->count && !found.cls; k++) {
+                FcStmt* m = (FcStmt*)decl->members->items[k];
+                FcAttributeDecl* a = fcRawListOf(m);
+                if (a) { found.cls = decl->name; found.items = ((FcFieldDecl*)m)->name; found.count = fcRawListCount(a); }
+            }
+            if (found.cls) break;
+            for (k = 0; k < decl->members->count; k++) {
+                FcMethodDecl* m = (FcMethodDecl*)decl->members->items[k];
+                if (m->h.kind == SK_MethodDecl && !m->isStatic && ((streq0(m->name, "GetEnumerator") && m->params->count == 0) || (streq0(m->name, "GetIndex") && m->params->count == 1))) return;
+            }
+        }
+        if (!found.cls) return;
+    }
+    else if (iterable->kind != STK_Array) return;
+    raw = (FcForeachRaw*)fcAlloc(TC_, sizeof *raw);
+    *raw = found;
+    fcDictPut(t->rr->foreachRaw, fe, raw);
+}
+static const char* RawListType(FcTC* t, const FcST* type) {   /* (a type parameter of the class by its name, not as what it could be) */
+    int k = type->typeParam && type->typeParam[0] == '$' ? atoi(type->typeParam + 1) : -1;
+    if (k < 0 || !t->cls->typeParams || k >= t->cls->typeParams->count) return ArgS_(t, type);
+    return TF(t, type->da ? "defined %s" : "%s", ((FcTypeParam*)t->cls->typeParams->items[k])->name);
+}
+/* What the types say of the attribute: one array per class, whose elements are those of the `IEnumerable<T>` of the class, and a count that is a `defined int` */
+static void CheckRawList(FcTC* t, FcClassDecl* decl) {
+    const FcFieldDecl* first = NULL;
+    int i, k;
+    for (i = 0; i < decl->members->count; i++) {
+        FcFieldDecl* field = (FcFieldDecl*)decl->members->items[i];
+        FcAttributeDecl* raw = fcRawListOf((FcStmt*)field);
+        const char* count;
+        const FcST* own;
+        const FcST* base;
+        const FcST* wanted;
+        if (!raw) continue;
+        if (first) {
+            ReportError(t, TC_RawListTwiceCode, TF(t, "[RawList] stands before '%s' and '%s' of '%s' - a class has one array 'foreach' reads", first->name, field->name, PlainName(t, decl->name)), raw->line);
+            continue;
+        }
+        first = field;
+        base = AsBase(t, ThisClass(t), "IEnumerable");
+        if (!base) {
+            ReportError(t, TC_RawListElementCode, TF(t, "[RawList] before '%s': '%s' is no IEnumerable<T> - 'foreach' reads the array in place of the enumerator, which 'any', linq and interfaces still need",
+                field->name, PlainName(t, decl->name)), raw->line);
+            continue;
+        }
+        /* (the element as a type argument: a `defined int data[]` gives the elements of an IEnumerable<int>, an `int data[]` not those of an IEnumerable<defined int>) */
+        own = TypeArgOf(t, field->type, NULL);
+        wanted = base->args && base->args->count == 1 ? (const FcST*)base->args->items[0] : NULL;
+        if (wanted && own->da && !wanted->da) { FcST* n = stCopy(TC_, own); n->da = false; own = n; }
+        if (wanted == NULL ? !(own->kind == STK_Dynamic && own->typeParam == NULL)
+            : own->typeParam != NULL || wanted->typeParam != NULL ? !(own->typeParam && wanted->typeParam && streq0(own->typeParam, wanted->typeParam) && own->da == wanted->da)
+            : !SameTypeArg(t, own, wanted, 0, NULL))
+            ReportError(t, TC_RawListElementCode, TF(t, "[RawList] before '%s': its elements are '%s', those of the IEnumerable of '%s' are '%s' - both have to be the same type", field->name, RawListType(t, own),
+                PlainName(t, decl->name), wanted ? RawListType(t, wanted) : "any"), raw->line);
+        if ((count = fcRawListCount(raw)) != NULL) {
+            const FcFieldDecl* number = NULL;
+            for (k = 0; k < decl->members->count; k++) {
+                const FcFieldDecl* m = (const FcFieldDecl*)decl->members->items[k];
+                if (m->h.kind == SK_FieldDecl && streq0(m->name, count)) number = m;
+            }
+            if (!number)
+                ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' has no field '%s' - the number of elements is a field 'defined int' of the same class",
+                    count, field->name, PlainName(t, decl->name), count), raw->line);
+            else {
+                const FcST* type = Declared(t, number->type, number->arrayRanks ? number->arrayRanks->count : 0, NULL);
+                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(type) != stArgWidth(ST_INT))
+                    ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' is no 'defined int' of the object - the number of elements is a whole number without a unit that is never undefined",
+                        count, field->name, count), raw->line);
+            }
+        }
+    }
+}
+
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
 #define TC_NoOwnerCode "TC060"
@@ -20799,6 +20921,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             Push(t);
             Declare(t, fe->varName, element);
             GuardForeachVariable(t, fe, iterable, element);
+            NoteForeachRaw(t, fe, iterable);
             CheckScoped(t, fe->body);
             Pop(t);
             break;
@@ -21087,6 +21210,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     CheckBaseWhere(t, decl->baseRefs, decl->h.line);
     CheckImplementations(t, decl);
     CheckExceptionInterfaceImplementation(t, decl);
+    CheckRawList(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
@@ -27947,6 +28071,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->foreachRaw) resolved->foreachRaw = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->refUnknownCalls) resolved->refUnknownCalls = fcDictNew(c, FC_KEY_PTR);
@@ -29253,6 +29378,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -29319,6 +29447,8 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
+
+FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29543,6 +29673,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -29605,6 +29738,8 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
+
+FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29708,6 +29843,8 @@ FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
+FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -29803,6 +29940,8 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
+
+FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29904,6 +30043,8 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
+
+FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30675,7 +30816,7 @@ typedef struct FcCompShared {
     bool anchorAtRunTime;
 } FcCompShared;
 
-typedef struct FcLoopCtx { int scopeDepthAtLoopBodyStart; bool isForeach; FcList* breakPatches; FcList* continuePatches; } FcLoopCtx;
+typedef struct FcLoopCtx { int scopeDepthAtLoopBodyStart; int residents; /* what a `foreach` keeps on the stack during its body: the enumerator, or the collection, the count and the index */ FcList* breakPatches; FcList* continuePatches; } FcLoopCtx;
 typedef enum { TRY_Try, TRY_Catch } FcTryPhase;
 typedef struct FcTryCtx {
     FcTryStmt* stmt;
@@ -30788,10 +30929,10 @@ static int CurrentSourceIndex(FcComp* cm) {
 static void EmitEnterScope(FcComp* cm) { E_op(cm, OP_EnterScope); cm->currentScopeDepth++; }
 static void EmitExitScope(FcComp* cm) { E_op(cm, OP_ExitScope); cm->currentScopeDepth--; }
 
-static FcLoopCtx* fcLoopNew(FcComp* cm, bool isForeach) {
+static FcLoopCtx* fcLoopNew(FcComp* cm, int residents) {
     FcLoopCtx* l = (FcLoopCtx*)fcAlloc(CC_, sizeof *l);
     l->scopeDepthAtLoopBodyStart = cm->currentScopeDepth;
-    l->isForeach = isForeach;
+    l->residents = residents;
     l->breakPatches = fcListNew(CC_);
     l->continuePatches = fcListNew(CC_);
     return l;
@@ -30830,7 +30971,7 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
         if (t->stmt->finallyBlock) {
             int inside = cm->loopStack->count - t->loopCount;
             FcList* patches;
-            for (i = 0; i < inside && i < levels; i++) if (LOOP_AT(cm, i)->isForeach) E_op(cm, OP_Pop);
+            for (i = 0; i < inside && i < levels; i++) for (k = 0; k < LOOP_AT(cm, i)->residents; k++) E_op(cm, OP_Pop);
             E_op(cm, OP_PushJump);
             patches = fcStubPatches(cm, t, isBreak, levels - inside);
             fcListAdd(CC_, patches, FC_IVAL(E_here(cm)));
@@ -30842,7 +30983,7 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
         }
     }
     for (; depth > target->scopeDepthAtLoopBodyStart; depth--) E_op(cm, OP_ExitScope);
-    for (i = 0; i < levels - 1; i++) if (LOOP_AT(cm, i)->isForeach) E_op(cm, OP_Pop);
+    for (i = 0; i < levels - 1; i++) for (k = 0; k < LOOP_AT(cm, i)->residents; k++) E_op(cm, OP_Pop);
     E_op(cm, OP_Jump);
     fcListAdd(CC_, isBreak ? target->breakPatches : target->continuePatches, FC_IVAL(E_here(cm)));
     E_u16(cm, 0);
@@ -33802,7 +33943,7 @@ static void CompileIf(FcComp* cm, FcIfStmt* s) {
 static void fcPatchAll(FcComp* cm, FcList* addrs, int target) { int i; for (i = 0; i < addrs->count; i++) E_patch(cm, FC_VALI(addrs->items[i]), target); }
 
 static void CompileWhile(FcComp* cm, FcWhileStmt* s) {
-    FcLoopCtx* ctx = fcLoopNew(cm, false);
+    FcLoopCtx* ctx = fcLoopNew(cm, 0);
     int loopStart, endJumpAt, continueTarget, loopEnd;
     fcListAdd(CC_, cm->loopStack, ctx);
     loopStart = E_here(cm);
@@ -33822,7 +33963,7 @@ static void CompileWhile(FcComp* cm, FcWhileStmt* s) {
 }
 
 static void CompileDoWhile(FcComp* cm, FcDoWhileStmt* s) {
-    FcLoopCtx* ctx = fcLoopNew(cm, false);
+    FcLoopCtx* ctx = fcLoopNew(cm, 0);
     int loopStart, endJumpAt, continueTarget, loopEnd;
     fcListAdd(CC_, cm->loopStack, ctx);
     loopStart = E_here(cm);
@@ -33846,7 +33987,7 @@ static void CompileFor(FcComp* cm, FcForStmt* s) {
     int loopStart, endJumpAt = -1, continueTarget, loopEnd;
     EmitEnterScope(cm);
     if (s->init) CompileStmt(cm, s->init);
-    ctx = fcLoopNew(cm, false);
+    ctx = fcLoopNew(cm, 0);
     fcListAdd(CC_, cm->loopStack, ctx);
     loopStart = E_here(cm);
     if (s->condition) {
@@ -33901,23 +34042,61 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
     EmitCheckUnitIfNeeded(cm, unit);
 }
 
+/* `foreach`. Over an array or a class with `[RawList]` (rr->foreachRaw, SPEC 8.5) the loop counts an index: three values stay on the stack - the collection, the
+ * number of elements and the next index. ForeachBegin decides at run time: an array, or an object that keeps the promise of the attribute, goes that way; everything
+ * else (undefined, something destroyed, a subclass with an enumerator of its own) falls through to the enumerator, whose number is -1:
+ *         <iterable>
+ *         ForeachBegin class, items, count, loop      ; pushes the number and 0, jumps
+ *         CallMethod GetEnumerator; -1; 0
+ *   loop: ForeachNext enter, end                      ; the next index, or else the enumerator once more for its MoveNext
+ *         CallMethod MoveNext; JumpIfFalse end
+ *   enter: EnterScope
+ *         ForeachItem have                            ; pushes the element, or else the enumerator once more for its GetCurrent
+ *         CallMethod GetCurrent
+ *   have: <the guard, the variable, the body>; ExitScope; Jump loop
+ *   end:  Pop, Pop, Pop */
 static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     FcLoopCtx* ctx;
-    int loopStart, endJumpAt, continueTarget, loopEnd;
+    FcForeachRaw* raw = cm->sh->rr->foreachRaw ? (FcForeachRaw*)fcDictGet(cm->sh->rr->foreachRaw, fs) : NULL;
+    int loopStart, endJumpAt, endAt = -1, haveAt = -1, enterAt = -1, continueTarget, loopEnd, beginAt = -1, residents = raw ? 3 : 1, k;
     CompileExpr(cm, fs->iterable);
+    if (raw) {
+        E_op(cm, OP_ForeachBegin);
+        E_u16(cm, raw->cls ? E_str(cm, raw->cls) : 0xFFFF);
+        E_u16(cm, raw->cls ? E_str(cm, raw->items) : 0xFFFF);
+        E_u16(cm, raw->count ? E_str(cm, raw->count) : 0xFFFF);
+        beginAt = E_here(cm);
+        E_u16(cm, 0);
+    }
     EmitCallMethodByName(cm, "GetEnumerator", 0);
-    ctx = fcLoopNew(cm, true);
+    if (raw) { EmitLoadConst(cm, fcMakeInt(CC_, -1)); EmitLoadConst(cm, fcMakeInt(CC_, 0)); }
+    ctx = fcLoopNew(cm, residents);
     fcListAdd(CC_, cm->loopStack, ctx);
-    fcListAdd(CC_, cm->residents, FC_IVAL(1));
+    fcListAdd(CC_, cm->residents, FC_IVAL(residents));
     loopStart = E_here(cm);
-    E_op(cm, OP_Dup);
+    if (raw) {
+        E_patch(cm, beginAt, loopStart);
+        E_op(cm, OP_ForeachNext);
+        enterAt = E_here(cm);
+        E_u16(cm, 0);
+        endAt = E_here(cm);
+        E_u16(cm, 0);
+    }
+    else E_op(cm, OP_Dup);
     EmitCallMethodByName(cm, "MoveNext", 0);
     E_op(cm, OP_JumpIfFalse);
     endJumpAt = E_here(cm);
     E_u16(cm, 0);
+    if (raw) E_patch(cm, enterAt, E_here(cm));
     EmitEnterScope(cm);
-    E_op(cm, OP_Dup);
+    if (raw) {
+        E_op(cm, OP_ForeachItem);
+        haveAt = E_here(cm);
+        E_u16(cm, 0);
+    }
+    else E_op(cm, OP_Dup);
     EmitCallMethodByName(cm, "GetCurrent", 0);
+    if (raw) E_patch(cm, haveAt, E_here(cm));
     {   /* (the loop variable over a List<T>/IEnumerable<T>: checked like `T v = element` - the type checker's guard, keyed by the statement) */
         void* guard;
         if (cm->sh->rr->localGuards && fcDictTry(cm->sh->rr->localGuards, fs, &guard)) EmitForeachGuard(cm, (FcLocalGuard*)guard);
@@ -33934,8 +34113,9 @@ static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     fcChunkMarkLine(CC_, CH_, CurrentSourceIndex(cm), fs->h.line);
     loopEnd = E_here(cm);
     E_patch(cm, endJumpAt, loopEnd);
+    if (raw) E_patch(cm, endAt, loopEnd);
     fcPatchAll(cm, ctx->breakPatches, loopEnd);
-    E_op(cm, OP_Pop);
+    for (k = 0; k < residents; k++) E_op(cm, OP_Pop);
     EmitReleaseTemps(cm, fs->iterable);
     cm->residents->count--;
     cm->loopStack->count--;
@@ -39105,7 +39285,8 @@ struct FgRegion {
 
 /* a step of the flow (StepResult) */
 typedef struct FgEdge { int addr; FgFlow* state; } FgEdge;
-typedef struct FgStep { bool fallsThrough; bool hasJump; int jumpTarget; FgEdge* extra; int extraCount; } FgStep;
+/* (jumpState: the state at the target of the jump where it is not the one of the instruction behind; jumpTarget2: a second target, 0: none - both of ForeachNext) */
+typedef struct FgStep { bool fallsThrough; bool hasJump; int jumpTarget; FgEdge* extra; int extraCount; int jumpTarget2; FgFlow* jumpState; } FgStep;
 
 /* a sorted set of (name, number of arguments): kept as a dict of "name\x01argc", sorted when enumerated */
 typedef struct FgNameArgc { const char* name; int argc; } FgNameArgc;
@@ -39213,6 +39394,7 @@ struct FgGen {
     const char* pendingLambdaTArgs;
     FcDict* selectorPaths;      /* the path joined by \x01 -> FgSelectorPath* (Dictionary<string[], string>: insertion order) */
     FcDict* fieldNames;         /* a set of texts, sorted when enumerated */
+    FcDict* foreachRaws;        /* "class\x01items\x01count" -> number + 1: the classes with `[RawList]` that a `foreach` reads by an index (ForeachHelpers) */
     FcDict* staticFields;       /* "class\x01field" -> index + 1 */
     FcDict* varRef;             /* key -> 1 */
     int version;
@@ -39716,6 +39898,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -39909,6 +40094,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -44185,6 +44373,7 @@ static const char* DispatchTail(FgGen* g, const char* name, int argc, const char
 static const char* OwnLocal(FgGen* g, const char* clsExpr);
 static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
+static const char* ForeachHelpers(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
 static void RegisterTargets(FgGen* g);
@@ -44680,6 +44869,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, OverloadClassFunctions(g, true));
         fcBufStr(&sb, "\n");
 
+        fcBufStr(&sb, ForeachHelpers(g));
         for (i = 0; i < fieldHelperCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)fieldHelperCode->items[i]));
         for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)dispatcherCode->items[i]));
         for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)selectorCode->items[i]));
@@ -45976,6 +46166,50 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
     }
 }
 
+/* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
+ * its own) with a living array, and how many elements it has; fea_<n> - its array. */
+static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
+    for (; rc && rc != raw; rc = rc->base) {
+        FcList* e = (FcList*)fcDictGet(rc->methods, "GetEnumerator");
+        FcList* x = (FcList*)fcDictGet(rc->methods, "GetIndex");
+        int i;
+        if (e) for (i = 0; i < e->count; i++) if (!((FcProto*)e->items[i])->isStatic && ((FcProto*)e->items[i])->paramCount == 0) return false;
+        if (x) for (i = 0; i < x->count; i++) if (!((FcProto*)x->items[i])->isStatic && ((FcProto*)x->items[i])->paramCount == 1) return false;
+    }
+    return rc != NULL;
+}
+static const char* ForeachHelpers(FgGen* g) {
+    FcBuf sb = {0};
+    int number = 0;
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->foreachRaws, e) {
+        FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+        const FcRtClass* raw = FindClass(g, (const char*)parts->items[0]);
+        const char* items = (const char*)parts->items[1];
+        const char* count = (const char*)parts->items[2];
+        FcList* arrays = fcListNew(g->c);
+        FcList* counts = fcListNew(g->c);
+        int k;
+        for (k = 0; k < g->classList->count; k++) {
+            FgClassInfo* cls = (FgClassInfo*)g->classList->items[k];
+            int at, n;
+            if (!ForeachRawClass(cls->rc, raw)) continue;
+            at = fgFieldIndexOf(g, cls->rc, items);
+            n = *count ? fgFieldIndexOf(g, cls->rc, count) : 0;
+            if (at < 0 || n < 0) continue;
+            fgArmAdd(g, arrays, cls->id, fcFmt(g->c, "return %s;", FieldRead(g, cls->rc, at, "o")));
+            fgArmAdd(g, counts, cls->id, *count ? fcFmt(g->c, "c = %s; break;", FieldRead(g, cls->rc, n, "o")) : "c = Undef(); break;");
+        }
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", number, MergedCases(g, arrays, NULL));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n",
+            number, g->usesThreads ? " || foreachElsewhere(v)" : "", MergedCases(g, counts, NULL));
+        if (*count) fcBufFmt(&sb, "    if (!foreachArray(fea_%d(v), n) || c.kind != K_Int) return false;\n    *n = c.i > 0 ? c.i : 0;\n    return true;\n}\n", number);
+        else fcBufFmt(&sb, "    (void)c;\n    return foreachArray(fea_%d(v), n);\n}\n", number);
+        number++;
+    }
+    return fcBufDone(FG_HELPER_OUT, &sb);
+}
+
 static const char* PropertyHelpers(FgGen* g, const char* name) {
     const char* m = Mangle(g, name);
     bool isLength = fgIsLengthName(name);
@@ -47035,7 +47269,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             int e2 = entry[idx]->depth > state->depth ? entry[idx]->depth : state->depth;
             if (e2 > o->maxDepth) o->maxDepth = e2;
             if (step.hasJump && step.jumpTarget <= ins->addr) { fcListAdd(g->c, f->backJumps, (void*)(intptr_t)step.jumpTarget); fcListAdd(g->c, f->backJumps, (void*)(intptr_t)ins->addr); }
-            if (step.hasJump) { fgISetAdd(g->c, targets, step.jumpTarget); Propagate(&prop, step.jumpTarget, state, ins->addr, false); }
+            if (step.hasJump) { fgISetAdd(g->c, targets, step.jumpTarget); Propagate(&prop, step.jumpTarget, step.jumpState ? step.jumpState : state, ins->addr, false); }
+            if (step.jumpTarget2) { fgISetAdd(g->c, targets, step.jumpTarget2); Propagate(&prop, step.jumpTarget2, step.jumpState ? step.jumpState : state, ins->addr, false); }
             for (k = 0; k < step.extraCount; k++) { fgISetAdd(g->c, targets, step.extra[k].addr); Propagate(&prop, step.extra[k].addr, step.extra[k].state, ins->addr, false); }
             if (step.fallsThrough) {
                 if (idx + 1 >= code.n) FG_NOTSUP("code of %s runs past its end", name);
@@ -57678,6 +57913,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
 }
 
 /* ---- `foreach` over a List<int>, List<float>, List<bool> the function made itself (docs/BENCHMARKS.md "Teil 4") ----
+ * (Where a list goes through its enumerator: Modular programs, `-D listgeneric`, a GetEnumerator the program calls. Everything else counts an index, cppgenerator8.c.)
  * `new List<int>()` gives an object of exactly the prelude's List whose type arguments are `int` (ExactObjType): its array is an `int[]`, so every element is an
  * int. Its GetEnumerator gives exactly a ListIter<int> that reads that array (or, after a Grow, the new one; `-D listgeneric`: the list's own `operator[]`), and the
  * GetCurrent of that enumerator certainly an int - a number for the loop variable instead of a Value. Nothing is assumed of a list that comes from elsewhere
@@ -58708,6 +58944,165 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     E("%s = %s;", a, v);
     d -= 2; SetR(d - 1, false); SetT(d - 1, storedType); g->kindsKept = true; *r = Next(); return true;
 }
+/* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`; the bytecode: CompileForeach of the compiler) ----
+ * The slots are [collection, number, index]; the number and the index the loop counts with are the C variables fe<n>_n (-1: the enumerator goes) and fe<n>_i,
+ * n the address of the ForeachBegin. What is known when the code is made is the type of the slot of the number: KindWord - always the index, KindInt - always
+ * the enumerator, unknown - fe<n>_n says it. */
+static const FgInstr* xForeachOf(FgSC* x) {   /* (no other `foreach` begins between the ForeachBegin and its ForeachItem) */
+    int k = f->indexOf[ins->addr] - 1;
+    while (k >= 0 && f->decoded.p[k].op != OP_ForeachBegin) k--;
+    if (k < 0) FG_NOTSUP("ForeachNext/ForeachItem without ForeachBegin at %d in %s", ins->addr, x->fn);
+    return &f->decoded.p[k];
+}
+static const char* xForeachVar(FgSC* x, const FgInstr* begin, const char* which) {
+    const char* name = fcFmt(g->c, "fe%d_%s", begin->addr, which);
+    if (!fcDictHas(f->scalars, name)) fcDictPut(f->scalars, name, (void*)(g->program->intWidth == 64 ? "int64_t" : "int32_t"));
+    return name;
+}
+/* (the slots an instruction uses above those it leaves) */
+static void xForeachSlots(FgSC* x, int depth) { FgOut* o = OutOf(f, st->region); if (depth > o->maxDepth) o->maxDepth = depth; }
+static bool xForeachIsArray(int type) { return (type & TypeNone) == 0 && (BaseKindOfType(type) == KindArr || BaseKindOfType(type) == KindBuf); }
+/* The number of the helpers of a class with `[RawList]` (ForeachHelpers); -1: the runtime tables have its fields (linkage static, shared, plugin) - its enumerator goes */
+static int xForeachRaw(FgSC* x, const FgInstr* begin) {
+    const char* key;
+    void* number;
+    if (Modular || begin->a[0] == 0xFFFF || !FindClass(g, Str(begin->a[0]))) return -1;
+    key = fcFmt(g->c, "%s\x01%s\x01%s", Str(begin->a[0]), Str(begin->a[1]), begin->a[2] == 0xFFFF ? "" : Str(begin->a[2]));
+    if (fcDictTry(g->foreachRaws, key, &number)) return FC_VALI(number) - 1;
+    fgPermIn(g);
+    fcDictPut(g->foreachRaws, fcStr(g->c, key), FC_IVAL(fcDictCount(g->foreachRaws) + 1));
+    fgPermOut(g);
+    g->version++;
+    return fcDictCount(g->foreachRaws) - 1;
+}
+static FgStep xForeachBegin(FgSC* x) {
+    int type, raw = -1;
+    const char* n;
+    const char* i;
+    const char* v;
+    const char* test;
+    bool always;
+    FgStep step;
+    FgFlow* jump;
+    Need(1);
+    type = Ty(d - 1);
+    if (type == TypeNone) type = TypeUnknown;
+    /* always: a value the program knows as an array, or a list it made itself (`new List<int>()`, whose array lives as long as it does) */
+    always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL && !Modular);
+    if (ins->a[0] == 0xFFFF && !always && type != TypeUnknown) { g->kindsKept = true; return Next(); }
+    if (ins->a[0] != 0xFFFF && (raw = xForeachRaw(x, ins)) < 0) { g->kindsKept = true; return Next(); }
+    xForeachSlots(x, d + 2);
+    v = S(d - 1);
+    n = xForeachVar(x, ins, "n");
+    i = xForeachVar(x, ins, "i");
+    test = raw >= 0 ? fcFmt(g->c, "feb_%d(%s, &%s_)", raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
+    if (always) E("{ int64_t %s_ = 0; if (FIRE_UNLIKELY(!%s)) %s %s = %s_; %s = 0; }", n, test, xThrower(x, fcFmt(g->c, "foreachRefused(%s);", v)), n, n, i);
+    else E("{ int64_t %s_ = -1; if (%s) { %s = %s_; %s = 0; %s = Int(0); %s = Int(0); goto L%d; } %s = -1; }", n, test, n, n, i, S(d), S(d + 1), ins->a[3], n);
+    if (always) E("%s = Int(0); %s = Int(0); goto L%d;", S(d), S(d + 1), ins->a[3]);
+    st->depth = d;
+    g->kindsKept = true;
+    if (st->scalar != 0) { FgEmit e = xEmitter(x); MaterializeAll(g, f, st, &e, -1, -1); }
+    jump = fgFlowClone(g, st);
+    jump->depth = d + 2;
+    for (raw = d; raw < d + 2 && raw < 64; raw++) {
+        jump->refs &= ~(1ULL << raw); jump->borrowed &= ~(1ULL << raw); jump->alias[raw] = NULL;
+        jump->types[raw] = raw == d ? (always ? TypeOf(KindWord, 0) : TypeUnknown) : TypeOf(KindInt, 0) | NarrowBit;
+    }
+    step = fgStepJump(ins->a[3], !always);
+    step.jumpState = jump;
+    return step;
+}
+/* the enumerator once more on top of the stack, for the call of its method */
+static void xForeachEnumerator(FgSC* x) {
+    E("%s = %s;", S(d), S(d - 3));
+    SetR(d, R(d - 3)); SetT(d, Ty(d - 3));
+    d++; st->depth = d;
+}
+static bool xForeachCounts(FgSC* x) { return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindWord; }
+static bool xForeachEnumerates(FgSC* x) { return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindInt; }
+static FgStep xForeachNext(FgSC* x) {
+    const FgInstr* begin = xForeachOf(x);
+    FgStep step;
+    Need(3);
+    g->kindsKept = true;
+    if (xForeachEnumerates(x)) { xForeachEnumerator(x); return Next(); }
+    {
+        const char* n = xForeachVar(x, begin, "n");
+        const char* i = xForeachVar(x, begin, "i");
+        bool counts = xForeachCounts(x);
+        if (counts) E("if (%s < %s) goto L%d; goto L%d;", i, n, ins->a[0], ins->a[1]);
+        else E("if (%s >= 0) { if (%s < %s) goto L%d; goto L%d; }", n, i, n, ins->a[0], ins->a[1]);
+        step = fgStepJump(ins->a[0], !counts);
+        step.jumpTarget2 = ins->a[1];
+        if (counts) { st->depth = d; return step; }
+    }
+    st->depth = d;
+    step.jumpState = fgFlowClone(g, st);
+    xForeachEnumerator(x);
+    return step;
+}
+static FgStep xForeachItem(FgSC* x) {
+    const FgInstr* begin = xForeachOf(x);
+    const char* n;
+    const char* i;
+    const char* exact;
+    int raw = -1, type;
+    bool counts;
+    FgFlow* before = NULL;
+    FgStep step, r;
+    Need(3);
+    g->kindsKept = true;
+    if (xForeachEnumerates(x)) { xForeachEnumerator(x); return Next(); }
+    xForeachSlots(x, d + 2);
+    counts = xForeachCounts(x);
+    n = xForeachVar(x, begin, "n");
+    i = xForeachVar(x, begin, "i");
+    if (begin->a[0] != 0xFFFF) raw = xForeachRaw(x, begin);
+    type = Ty(d - 3);
+    exact = ExactTArgsOf(g, type);
+    if (!counts) {
+        st->depth = d;
+        before = fgFlowClone(g, st);
+        E("if (%s >= 0) {", n);
+    }
+    /* the array: the collection, or the field of it every time (one that grows replaces its array) */
+    {
+        const char* v = S(d - 3);
+        const char* a = S(d);
+        if (raw >= 0) {
+            E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", v, xThrower(x, fcFmt(g->c, "destroyedError(%s);", v)));
+            E("%s = fea_%d(%s);", a, raw, v);
+            type = counts && exact ? TypeOf(KindArr, fgTypedElementOf(exact) & 0xFF) | NullableBit : TypeUnknown;
+        }
+        else {
+            E("%s = %s;", a, v);
+            if (!xForeachIsArray(type)) type = TypeUnknown;
+        }
+        SetR(d, false); SetT(d, type);
+        d++;
+        SetScalar(d, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)%s++", i));
+        d++;
+    }
+    if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
+        int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
+        E("%s = foreachGet(%s, %s);", S(d - 2), S(d - 2), SN(d - 1));
+        d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
+        Check();
+        if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }
+    }
+    g->kindsKept = true;
+    st->depth = d;
+    if (st->scalar != 0) { FgEmit e = xEmitter(x); MaterializeAll(g, f, st, &e, -1, -1); }
+    E("goto L%d;", ins->a[0]);
+    step = fgStepJump(ins->a[0], !counts);
+    if (counts) return step;
+    E("}");
+    step.jumpState = fgFlowClone(g, st);
+    *st = *before;
+    d = st->depth;
+    xForeachEnumerator(x);
+    return step;
+}
 static const char* fgReceiverArgs(const FcChunk* chunk, int addr) {
     int i;
     if (!chunk->receiverOffsets) return NULL;
@@ -59386,6 +59781,9 @@ static FgStep StepCore4(FgSC* x) {
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
             return Next();
         }
+        case OP_ForeachBegin: return xForeachBegin(x);
+        case OP_ForeachNext: return xForeachNext(x);
+        case OP_ForeachItem: return xForeachItem(x);
         case OP_CheckElementWidth:   /* [array, index, value] through an array whose type is not known: the value fits the element's width (TYPING 8 phase 4) */
             Need(3);
             {
@@ -64110,7 +64508,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
     FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(writtenGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
     FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
-    FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(arrUnitTArgs); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
+    FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(arrUnitTArgs); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(foreachRaws); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");
     g->enumList = fcListNew(c); FG_D(unitFactorCaches); FG_D(catchCallbacks); FG_D(refCallSites); FG_P(lambdaDefaults); FG_D(callTArgTexts); FG_D(classTArgTexts);
     g->objTypeNames = fcListNew(c); g->exactTArgs = fcListNew(c); g->knownCallResult = -1; FG_D(objTypeIndex); FG_D(narrowEligible); FG_P(layouts); FG_D(probeTargets); FG_D(varType); FG_D(fieldAddressTaken);
@@ -94435,6 +94833,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -94625,6 +95026,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -96547,6 +96951,10 @@ FIRE_ERROR(E3195, PARSER, "'class extends {*}': '{*}' is a generic class - the e
 FIRE_ERROR(E3196, PARSER, "'class extends {*}<...>': '{*}' is not generic, so the extension names no type parameters")
 FIRE_ERROR(E3197, PARSER, "'class extends {*}<...>': '{*}' has {*} type parameter(s), the extension names {*}")
 FIRE_ERROR(E3198, PARSER, "'class extends {*}<{*}>': '{*}' is a type - the names in '<...>' are the type parameters of '{*}' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends {*}<T>', it extends every {*}")
+FIRE_ERROR(E3199, PARSER, "[RawList] stands twice before the same field")
+FIRE_ERROR(E3200, PARSER, "[RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property")
+FIRE_ERROR(E3201, PARSER, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '{*}' is none")
+FIRE_ERROR(E3202, PARSER, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
 FIRE_ERROR(E4003, RESOLVER, "'{*}' is already declared as a class")
@@ -96898,6 +97306,9 @@ FIRE_OP(CheckLambdaTypes, 177, "2", CheckedElements)
 FIRE_OP(CheckWhere, 178, "2", Conditions)
 FIRE_OP(FirstValue, 179, "2", DefinedTypeArgs)
 FIRE_OP(TryDelete, 180, "", TryDeletes)
+FIRE_OP(ForeachBegin, 181, "2222", RawLists)
+FIRE_OP(ForeachNext, 182, "22", RawLists)
+FIRE_OP(ForeachItem, 183, "2", RawLists)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };

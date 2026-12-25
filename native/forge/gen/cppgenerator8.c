@@ -662,6 +662,165 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     E("%s = %s;", a, v);
     d -= 2; SetR(d - 1, false); SetT(d - 1, storedType); g->kindsKept = true; *r = Next(); return true;
 }
+/* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`; the bytecode: CompileForeach of the compiler) ----
+ * The slots are [collection, number, index]; the number and the index the loop counts with are the C variables fe<n>_n (-1: the enumerator goes) and fe<n>_i,
+ * n the address of the ForeachBegin. What is known when the code is made is the type of the slot of the number: KindWord - always the index, KindInt - always
+ * the enumerator, unknown - fe<n>_n says it. */
+static const FgInstr* xForeachOf(FgSC* x) {   /* (no other `foreach` begins between the ForeachBegin and its ForeachItem) */
+    int k = f->indexOf[ins->addr] - 1;
+    while (k >= 0 && f->decoded.p[k].op != OP_ForeachBegin) k--;
+    if (k < 0) FG_NOTSUP("ForeachNext/ForeachItem without ForeachBegin at %d in %s", ins->addr, x->fn);
+    return &f->decoded.p[k];
+}
+static const char* xForeachVar(FgSC* x, const FgInstr* begin, const char* which) {
+    const char* name = fcFmt(g->c, "fe%d_%s", begin->addr, which);
+    if (!fcDictHas(f->scalars, name)) fcDictPut(f->scalars, name, (void*)(g->program->intWidth == 64 ? "int64_t" : "int32_t"));
+    return name;
+}
+/* (the slots an instruction uses above those it leaves) */
+static void xForeachSlots(FgSC* x, int depth) { FgOut* o = OutOf(f, st->region); if (depth > o->maxDepth) o->maxDepth = depth; }
+static bool xForeachIsArray(int type) { return (type & TypeNone) == 0 && (BaseKindOfType(type) == KindArr || BaseKindOfType(type) == KindBuf); }
+/* The number of the helpers of a class with `[RawList]` (ForeachHelpers); -1: the runtime tables have its fields (linkage static, shared, plugin) - its enumerator goes */
+static int xForeachRaw(FgSC* x, const FgInstr* begin) {
+    const char* key;
+    void* number;
+    if (Modular || begin->a[0] == 0xFFFF || !FindClass(g, Str(begin->a[0]))) return -1;
+    key = fcFmt(g->c, "%s\x01%s\x01%s", Str(begin->a[0]), Str(begin->a[1]), begin->a[2] == 0xFFFF ? "" : Str(begin->a[2]));
+    if (fcDictTry(g->foreachRaws, key, &number)) return FC_VALI(number) - 1;
+    fgPermIn(g);
+    fcDictPut(g->foreachRaws, fcStr(g->c, key), FC_IVAL(fcDictCount(g->foreachRaws) + 1));
+    fgPermOut(g);
+    g->version++;
+    return fcDictCount(g->foreachRaws) - 1;
+}
+static FgStep xForeachBegin(FgSC* x) {
+    int type, raw = -1;
+    const char* n;
+    const char* i;
+    const char* v;
+    const char* test;
+    bool always;
+    FgStep step;
+    FgFlow* jump;
+    Need(1);
+    type = Ty(d - 1);
+    if (type == TypeNone) type = TypeUnknown;
+    /* always: a value the program knows as an array, or a list it made itself (`new List<int>()`, whose array lives as long as it does) */
+    always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL && !Modular);
+    if (ins->a[0] == 0xFFFF && !always && type != TypeUnknown) { g->kindsKept = true; return Next(); }
+    if (ins->a[0] != 0xFFFF && (raw = xForeachRaw(x, ins)) < 0) { g->kindsKept = true; return Next(); }
+    xForeachSlots(x, d + 2);
+    v = S(d - 1);
+    n = xForeachVar(x, ins, "n");
+    i = xForeachVar(x, ins, "i");
+    test = raw >= 0 ? fcFmt(g->c, "feb_%d(%s, &%s_)", raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
+    if (always) E("{ int64_t %s_ = 0; if (FIRE_UNLIKELY(!%s)) %s %s = %s_; %s = 0; }", n, test, xThrower(x, fcFmt(g->c, "foreachRefused(%s);", v)), n, n, i);
+    else E("{ int64_t %s_ = -1; if (%s) { %s = %s_; %s = 0; %s = Int(0); %s = Int(0); goto L%d; } %s = -1; }", n, test, n, n, i, S(d), S(d + 1), ins->a[3], n);
+    if (always) E("%s = Int(0); %s = Int(0); goto L%d;", S(d), S(d + 1), ins->a[3]);
+    st->depth = d;
+    g->kindsKept = true;
+    if (st->scalar != 0) { FgEmit e = xEmitter(x); MaterializeAll(g, f, st, &e, -1, -1); }
+    jump = fgFlowClone(g, st);
+    jump->depth = d + 2;
+    for (raw = d; raw < d + 2 && raw < 64; raw++) {
+        jump->refs &= ~(1ULL << raw); jump->borrowed &= ~(1ULL << raw); jump->alias[raw] = NULL;
+        jump->types[raw] = raw == d ? (always ? TypeOf(KindWord, 0) : TypeUnknown) : TypeOf(KindInt, 0) | NarrowBit;
+    }
+    step = fgStepJump(ins->a[3], !always);
+    step.jumpState = jump;
+    return step;
+}
+/* the enumerator once more on top of the stack, for the call of its method */
+static void xForeachEnumerator(FgSC* x) {
+    E("%s = %s;", S(d), S(d - 3));
+    SetR(d, R(d - 3)); SetT(d, Ty(d - 3));
+    d++; st->depth = d;
+}
+static bool xForeachCounts(FgSC* x) { return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindWord; }
+static bool xForeachEnumerates(FgSC* x) { return (Ty(d - 2) & TypeNone) == 0 && BaseKindOfType(Ty(d - 2)) == KindInt; }
+static FgStep xForeachNext(FgSC* x) {
+    const FgInstr* begin = xForeachOf(x);
+    FgStep step;
+    Need(3);
+    g->kindsKept = true;
+    if (xForeachEnumerates(x)) { xForeachEnumerator(x); return Next(); }
+    {
+        const char* n = xForeachVar(x, begin, "n");
+        const char* i = xForeachVar(x, begin, "i");
+        bool counts = xForeachCounts(x);
+        if (counts) E("if (%s < %s) goto L%d; goto L%d;", i, n, ins->a[0], ins->a[1]);
+        else E("if (%s >= 0) { if (%s < %s) goto L%d; goto L%d; }", n, i, n, ins->a[0], ins->a[1]);
+        step = fgStepJump(ins->a[0], !counts);
+        step.jumpTarget2 = ins->a[1];
+        if (counts) { st->depth = d; return step; }
+    }
+    st->depth = d;
+    step.jumpState = fgFlowClone(g, st);
+    xForeachEnumerator(x);
+    return step;
+}
+static FgStep xForeachItem(FgSC* x) {
+    const FgInstr* begin = xForeachOf(x);
+    const char* n;
+    const char* i;
+    const char* exact;
+    int raw = -1, type;
+    bool counts;
+    FgFlow* before = NULL;
+    FgStep step, r;
+    Need(3);
+    g->kindsKept = true;
+    if (xForeachEnumerates(x)) { xForeachEnumerator(x); return Next(); }
+    xForeachSlots(x, d + 2);
+    counts = xForeachCounts(x);
+    n = xForeachVar(x, begin, "n");
+    i = xForeachVar(x, begin, "i");
+    if (begin->a[0] != 0xFFFF) raw = xForeachRaw(x, begin);
+    type = Ty(d - 3);
+    exact = ExactTArgsOf(g, type);
+    if (!counts) {
+        st->depth = d;
+        before = fgFlowClone(g, st);
+        E("if (%s >= 0) {", n);
+    }
+    /* the array: the collection, or the field of it every time (one that grows replaces its array) */
+    {
+        const char* v = S(d - 3);
+        const char* a = S(d);
+        if (raw >= 0) {
+            E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", v, xThrower(x, fcFmt(g->c, "destroyedError(%s);", v)));
+            E("%s = fea_%d(%s);", a, raw, v);
+            type = counts && exact ? TypeOf(KindArr, fgTypedElementOf(exact) & 0xFF) | NullableBit : TypeUnknown;
+        }
+        else {
+            E("%s = %s;", a, v);
+            if (!xForeachIsArray(type)) type = TypeUnknown;
+        }
+        SetR(d, false); SetT(d, type);
+        d++;
+        SetScalar(d, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)%s++", i));
+        d++;
+    }
+    if (type == TypeUnknown || !(xArrayGetBuffer(x, &r) || xArrayGetTyped(x, &r))) {
+        int elemType = type == TypeUnknown ? -1 : ClassArrElemType(type);
+        E("%s = foreachGet(%s, %s);", S(d - 2), S(d - 2), SN(d - 1));
+        d--; SetR(d - 1, true); SetT(d - 1, elemType != -1 ? elemType : TypeUnknown);
+        Check();
+        if (d - 1 < 64) { st->scalar &= ~(1ULL << d); st->borrowed |= 1ULL << (d - 1); }
+    }
+    g->kindsKept = true;
+    st->depth = d;
+    if (st->scalar != 0) { FgEmit e = xEmitter(x); MaterializeAll(g, f, st, &e, -1, -1); }
+    E("goto L%d;", ins->a[0]);
+    step = fgStepJump(ins->a[0], !counts);
+    if (counts) return step;
+    E("}");
+    step.jumpState = fgFlowClone(g, st);
+    *st = *before;
+    d = st->depth;
+    xForeachEnumerator(x);
+    return step;
+}
 static const char* fgReceiverArgs(const FcChunk* chunk, int addr) {
     int i;
     if (!chunk->receiverOffsets) return NULL;
@@ -1340,6 +1499,9 @@ static FgStep StepCore4(FgSC* x) {
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
             return Next();
         }
+        case OP_ForeachBegin: return xForeachBegin(x);
+        case OP_ForeachNext: return xForeachNext(x);
+        case OP_ForeachItem: return xForeachItem(x);
         case OP_CheckElementWidth:   /* [array, index, value] through an array whose type is not known: the value fits the element's width (TYPING 8 phase 4) */
             Need(3);
             {

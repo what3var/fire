@@ -1,0 +1,44 @@
+// The array of [RawList]: one per class, the elements of its IEnumerable<T>, a count that is a 'defined int' field of the same class
+class Base { protected defined int size }
+class A : IEnumerable<int> {
+    [RawList "size"] private int x[]
+    [RawList] private int y[]
+    public IEnumerator<int> GetEnumerator() { return (new List<int>()).GetEnumerator() }
+}
+class B : IEnumerable<int> {
+    [RawList "size"] private float x[]
+    private int size
+    public IEnumerator<int> GetEnumerator() { return (new List<int>()).GetEnumerator() }
+}
+class C : IEnumerable<defined int> {
+    [RawList "size"] private int x[]
+    private static defined int size
+    public IEnumerator<defined int> GetEnumerator() { return (new List<defined int>()).GetEnumerator() }
+}
+class D<T> : IEnumerable<T> {
+    [RawList "size"] private int x[]
+    private defined float size
+    public IEnumerator<T> GetEnumerator() { return (new List<T>()).GetEnumerator() }
+}
+class E { [RawList] private int x[] }
+class F : Base, IEnumerable<any> {
+    [RawList "size"] private string x[]
+    public IEnumerator<any> GetEnumerator() { return (new List<any>()).GetEnumerator() }
+}
+class H : IEnumerable<int[16]> { [RawList] private int x[]
+    public IEnumerator<int[16]> GetEnumerator() { return (new List<int[16]>()).GetEnumerator() } }
+class I : IEnumerable<int> { [RawList "n"] private defined int x[]
+    private defined int:cm n
+    public IEnumerator<int> GetEnumerator() { return (new List<int>()).GetEnumerator() } }
+class K : IEnumerable<int> { [RawList "n"] private defined int x[]
+    private defined int n
+    public IEnumerator<int> GetEnumerator() { return (new List<int>()).GetEnumerator() } }
+class L<T> : IEnumerable<T> { [RawList] private defined T x[]
+    public IEnumerator<T> GetEnumerator() { return (new List<T>()).GetEnumerator() } }
+class M<T> : IEnumerable<List<T>> { [RawList] private List<T> x[]
+    public IEnumerator<List<T>> GetEnumerator() { return (new List<List<T>>()).GetEnumerator() } }
+class N : IEnumerable<byte> { [RawList] private byte x[]
+    public IEnumerator<byte> GetEnumerator() { return (new List<byte>()).GetEnumerator() } }
+class O : IEnumerable<int[]> { [RawList] private int x[]
+    public IEnumerator<int[]> GetEnumerator() { return (new List<int[]>()).GetEnumerator() } }
+//# name: what RawList promises: TC064, TC065, TC066

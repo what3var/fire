@@ -2215,7 +2215,7 @@ an instance stands for something that exists once (a resource, a handle): `flat`
 `ArgumentException`, 2.4; inherited because a subclass of a resource is still that resource; `NativeHandle` is `[NoCopy]`; the copies of the threads -
 `taking`, the arguments of `fire global`, what `sync` copies back, the isolated copy of the globals for a host callback after the end of the program - refuse it the same way before anything is copied). A `[` on a new line after a declaration (`int count` + newline + `[Test]`) starts an attribute, it never continues the
 declaration as an array size. `forge test` reads `Test`, `Parameters`, `PrepareTest`, `CleanTest`, `PrepareTesting`, `CleanTesting` ([Testing: forge test](../tools/testing.md)), `#import "json"` reads `NonSerialized`
-and `JsonName` on fields ([JSON](../stdlib/json.md)); other names are allowed and ignored. `[Colorize 0xRRGGBB]` (or `[Colorize "#RRGGBB"]`) is read only by the
+and `JsonName` on fields ([JSON](../stdlib/json.md)); `[RawList "count"]` before the array field of a collection lets `foreach` read it by an index (8.5); other names are allowed and ignored. `[Colorize 0xRRGGBB]` (or `[Colorize "#RRGGBB"]`) is read only by the
 editor: it shows the name of the member in that color where it is declared and wherever it is used as a member (`amp.In`); the generated class of a
 schematic marks its ports so ([Circuits](../circuits/README.md)).
 
@@ -3064,12 +3064,46 @@ class List : IEnumerable<any> {
 }
 ```
 
-- **`foreach` over a `List` and over a class derived from it** gives the elements as `list[i]` does: the enumerator of a `List` (and of a `List<int>`, ...) reads the array behind the list itself (fast), but only for an object whose class is
-  `List` exactly - a derived class (it may override `operator[]`: `class Doubled : List { override any operator[](int i) { ... } }`) is enumerated through `operator[]`, so `foreach` calls the override as `d[i]` does, in the VM and natively
-  (`List.GetEnumerator` asks the runtime, `__EnvCall(14, this, "List")`; `-D listgeneric` makes every list go through `operator[]`, the variant before the fast path of docs/BENCHMARKS.md). The loop runs over the elements the list had when it started
-  (`Count` at that moment); a derived class that does not override `operator[]` gives the same elements either way. Over a `List<T>` with a `T` that is not
+- **`foreach` over an array, a buffer and a `List` counts an index** (since 25.12.2026): there is no enumerator and no call per element. The number of elements is
+  read once, at the start (`Count` at that moment); the array is read for every element, through the field of the list - a list that grows in the loop replaces its
+  array and the loop goes on with the new one, over the elements it had at the start. Places the loop reaches after a `RemoveAt` or a `Clear` are what the array holds
+  there (`undefined`), an index behind a new, shorter array is the `IndexOutOfBoundsException`; a collection destroyed in the loop is the `DestroyedException`
+  at the next element. A class derived from `List` that overrides `operator[]` or `GetEnumerator` (`class Doubled : List<int> { public override int operator[](int i) { ... } }`)
+  is enumerated by its `GetEnumerator` - that of `List` reads a derived class through `operator[]`, so `foreach` calls the override as `d[i]` does; any other derived
+  class is read like a `List`. Over a `List<T>` with a `T` that is not
   `any` each element is checked like `T x = element` (5.8, "Type arguments in declarations"): what an override of `operator[]` or a raw list put there
   that is no `T` is the exception of that declaration.
+- **`[RawList "count"]`** (since 25.12.2026) gives a class of your own the same loop: the attribute stands before the array field that holds the elements, `"count"`
+  names the field with their number; `[RawList]` without a name: all elements of the array.
+
+  ```fire
+  class Stack<T> : IEnumerable<T> {
+      [RawList "count"] private T items[]        // the first `count` elements
+      private defined int count = 0
+      construct() { this.items = new T[16] }
+      public undefined Push(T v) { this.items[this.count] = v; this.count++ }
+      public IEnumerator<T> GetEnumerator() { return new StackEnumerator<T>(this.items, this.count) }
+  }
+  class StackEnumerator<T> : IEnumerator<T> {
+      any items
+      defined int count
+      defined int at = -1
+      construct(any items, defined int count) { this.items = items; this.count = count }
+      public bool MoveNext() { this.at++; return this.at < this.count }
+      public T GetCurrent() { return this.items[this.at]!T }
+  }
+  ```
+
+  The attribute is a **promise** of the class: `GetEnumerator` gives the same elements in the same order. It stays necessary - `any`, linq and interfaces use it.
+  - `foreach` takes the index where the static type of the collection is the class or one derived from it, and the object says at run time that it fits: a derived
+    class with a `GetEnumerator` or an `operator[]` of its own is enumerated by its `GetEnumerator`, and so is an object without a living array. An actor, and an object of the
+    main program that a thread reaches outside a section, take the call of `GetEnumerator` too: it runs where every method of theirs runs. Behind `any` and an interface nothing changes.
+  - The field is an array of the object with one dimension (not `static`, no array of arrays: `E3201`), nothing else carries the attribute (`E3200`), and it carries it once (`E3199`).
+    The argument is one text (`E3202`).
+  - A class has at most one (`TC064`). Its elements have the type of the `IEnumerable<T>` the class implements, with width and unit (`TC065`, also without an
+    `IEnumerable<T>`); a `defined int data[]` gives the elements of an `IEnumerable<int>`.
+  - The name is a field `defined int` (no unit, no width, not `static`) of the same class (`TC066`).
+  - In a program built with the linkage `static` or `shared` and in a plugin `foreach` over such a class still calls the enumerator; over an array it counts the index there too.
 - A class still has at most **one** base class (`class Foo : Bar`),
   but can additionally implement **several** interfaces
   (`class Foo : Bar, IEnumerable, IComparable`) – the inheritance model remains
@@ -3151,7 +3185,7 @@ class List : IEnumerable<any> {
   (returns `undefined`), otherwise it returns its result. `Device.DoCommand`/`DoCommands` (8.16) execute such commands with the device as the context.
   (A class of your own named `Command` collides with the prelude class.)
 - **Arrays, byte buffers and strings are `IEnumerable`:** (an `IEnumerable<T>` of the element type, `byte`, `char`) `arr.GetEnumerator()` returns an enumerator (`ListEnumerator`), `arr is of IEnumerable` is true, and everything that processes an `IEnumerable` (`foreach`, `Linq.From`, your own methods) accepts them.
-- `foreach (x in collection)` (SPEC 5) runs via `GetEnumerator()`/
+- `foreach (x in collection)` (SPEC 5) over anything but an array and a class with `[RawList]` runs via `GetEnumerator()`/
   `MoveNext()`/`GetCurrent()` – purely by NAME dispatch, so it also works
   on any other class with the same three methods, not only on
   `IEnumerable` instances in the formal sense. An **array** (`[1, 2, 3]`,

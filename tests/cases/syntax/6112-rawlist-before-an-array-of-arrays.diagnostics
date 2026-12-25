@@ -1,0 +1,1 @@
+6112-rawlist-before-an-array-of-arrays.fire(1): error E3201: [RawList] stands before an array of the object with one dimension ('private T items[]') - 'x' is none

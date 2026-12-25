@@ -887,6 +887,7 @@ class ListIter<T> : IEnumerator<T> {
     }
 }
 #else
+// (`foreach` over a List reads the array itself, by an index - `[RawList]` on `items`; this enumerator is for `any`, linq and the interfaces.)
 // The enumerator of a List: reads the array of the list itself (`items`, typed by the type argument like the list's own - no call through `any`
 // for each element); when the list has grown meanwhile (Grow replaces the array and destroys the old one) it asks the list for the new one.
 // (`-D listgeneric` selects the variant that reads every element through the list - `this.list[this.index]` - instead.)
@@ -926,7 +927,12 @@ class ListIter<T> : IEnumerator<T> {
 class List<T> : IEnumerable<T>, IReadOnlyList<T> {
     // (`T items[]`: for List<int>/List<float> an array of raw numbers - every assignment types it by the type argument, and the specializations
     // below - `Add<int>`, `operator[]<int>`, ... - know that: SPEC 5.8.1)
+    // (`[RawList "count"]`: `foreach` reads the first `count` elements of this array by an index, without the enumerator below - SPEC 8.5)
+#if listgeneric
     private T items[]
+#else
+    [RawList "count"] private T items[]
+#endif
     private defined int count
     private Owns owns = Owns.Explicit
 

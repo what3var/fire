@@ -1,0 +1,1 @@
+6114-rawlist-with-a-number.fire(1): error E3202: [RawList] takes the name of the field with the number of elements as a text ([RawList "count"]) - or nothing: then all elements of the array count
