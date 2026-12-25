@@ -466,6 +466,8 @@ class UI.Element  [20_elements.fire]
   field public Template : UI.ControlTemplate
   field private templateRoot : UI.Element
   @NoMarkup
+  prop public TemplateRoot : UI.Element
+  @NoMarkup
   field public Host : UI.Root
   field private styled : bool
   @NoMarkup
@@ -520,7 +522,6 @@ class UI.Element  [20_elements.fire]
   method public DrawBoldString(UI.Root root, defined int x, defined int y, string text, Brush brush) : undefined
   method public StyleKey() : string
   method public StyleKeys() : List<string>
-  field private static styleChains : Dictionary<string, List<string>>
   method private ApplyImplicitStyles() : undefined
   method public FindName(string name) : UI.Element
   method public FindPart(string part) : UI.Element
@@ -1125,7 +1126,7 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   method public override Focusable() : bool
   method public override StyleKey() : string
   method private TakeChanged() : bool
-  method private Changed() : undefined
+  method public Changed() : undefined
   method private static Normalize(string text) : string
   method public SetText(string value) : undefined
   method public AppendText(string value) : undefined
@@ -1546,7 +1547,9 @@ class UI.RadioButtons : UI.Element  [55_inputs.fire]
   method public override StyleKey() : string
   method public override Focusable() : bool
   method public Add(any item) : any
-  method private ItemText(any item) : string
+  method public ItemText(any item) : string
+  @NoMarkup
+  prop public Items : generic List
   @NoMarkup
   prop public SelectedItem : any
   method private SelectedRow() : any
@@ -1745,7 +1748,7 @@ class UI.Stepper : UI.Element  [57_range.fire]
   method private TakeChanged() : bool
   method private Select(int index) : undefined
   method public CanStep(defined int direction) : bool
-  method private StepBy(defined int direction) : undefined
+  method public StepBy(defined int direction) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method private ArrowAt(defined int px, defined int py) : defined int
   method private DrawArrow(UI.Root root, defined int cx, defined int cy, defined int direction, Brush brush) : undefined
@@ -2430,15 +2433,17 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   method public AddColumn(string header, string member = "", defined int width = 100) : UI.DataGridColumn
   @Content
   method public InsertColumn(UI.DataGridColumn column) : UI.DataGridColumn
-  method private static IsCheck(UI.DataGridColumn column, any value) : bool
+  method public static IsCheck(UI.DataGridColumn column, any value) : bool
   method private static ParseFor(UI.DataGridColumn column, any like, string text) : any
   method public Column(defined int index) : UI.DataGridColumn
   method public RowAt(defined int display) : any
   @NoMarkup
   prop public SelectedItem : any
-  method private CellValue(any row, UI.DataGridColumn column) : any
-  method private CellText(any row, UI.DataGridColumn column) : string
+  method public CellValue(any row, UI.DataGridColumn column) : any
+  method public CellText(any row, UI.DataGridColumn column) : string
   method public Refresh() : undefined
+  @NoMarkup
+  prop public SortedColumn : defined int
   method private EnsureOrder() : undefined
   method private DisplayOf(defined int itemIndex) : defined int
   method public Sort(defined int columnIndex, any descending = undefined) : undefined
@@ -2458,11 +2463,15 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   method public BeginEdit(defined int row, defined int columnIndex) : bool
   @NoMarkup
   prop public IsEditing : bool
+  @NoMarkup
+  prop public EditRow : defined int
+  @NoMarkup
+  prop public EditColumn : defined int
   method public CommitEdit() : undefined
   method public CancelEdit() : undefined
   method private CloseEditor() : undefined
   method private static ParseLike(any like, string text) : any
-  method private ToggleCell(defined int row, defined int columnIndex) : undefined
+  method public ToggleCell(defined int row, defined int columnIndex) : undefined
   method public Select(defined int row) : undefined
   method private ScrollToRow(defined int row) : undefined
   method public override HitTest(defined int px, defined int py) : UI.Element
@@ -2493,6 +2502,7 @@ class UI.Root  [90_root.fire]
   field public Theme : UI.Theme
   field public Content : UI.Panel
   field public Resources : UI.ResourceDictionary
+  field public StyleChains : Dictionary<string, List<string>>
   field public Width : defined int
   field public Height : defined int
   field public Cw : defined int
@@ -2520,6 +2530,7 @@ class UI.Root  [90_root.fire]
   lambda public OnResize(int, int) -> undefined
   lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> any
   lambda public OnFault(Exception) -> undefined
+  lambda public OnDialog(UI.DialogWindow) -> any
   field public KeyScancode : defined int
   field public KeyRepeated : bool
   field public FocusFollowsPointer : bool
@@ -2703,6 +2714,7 @@ class UI.Root  [90_root.fire]
   method private SurfaceOf(UI.Element popup) : UI.Surface
   method private ForgetSurface(UI.Element popup) : undefined
   method public DrawChild(UI.Element e, defined int x, defined int y) : undefined
+  method public PaintElement(UI.Element e, Renderer painter) : undefined
   method public Frame(defined int x, defined int y, defined int w, defined int h, Pen pen, defined int radius = -1) : undefined
   method private DrawFrames(defined int mark) : undefined
   method public PushClip(defined int x, defined int y, defined int w, defined int h) : undefined
@@ -2854,6 +2866,7 @@ class UI.DialogWindow  [93_dialogwindow.fire]
   field public static SparkLook : bool
   field public TitleBar : UI.TitleBar
   prop public Answer : UI.MessageResult
+  prop public IsDone : bool
   prop public HostWindow : Window
   prop public Owner : Window
   ctor public DialogWindow(string title, defined int width, defined int contentHeight)

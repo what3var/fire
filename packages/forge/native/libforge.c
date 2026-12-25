@@ -11155,6 +11155,11 @@ static int fdxExpressionEnd(const FdxScan* s, int start, int limit) {
         const FcToken* t = FDXT(s, k);
         if (t->type == TT_Eof) return k;
         if (depth == 0 && k > start && (t->newlineBefore || t->type == TT_Semicolon || t->type == TT_RBrace || t->type == TT_RParen || t->type == TT_RBracket || t->type == TT_Comma)) return k;
+        if (depth == 0 && t->type == TT_Lt) {   /* (`new Dictionary<string, List<int>>(...)`: the comma of type arguments does not end the value) */
+            int after = fdxSkipAngles(s, k);
+            if (after > k + 1 && after < limit && FDXTY(s, after) == TT_LParen) k = after;
+            t = FDXT(s, k);
+        }
         if (t->type == TT_LParen || t->type == TT_LBracket || t->type == TT_LBrace) depth++;
         else if (t->type == TT_RParen || t->type == TT_RBracket || t->type == TT_RBrace) depth--;
     }

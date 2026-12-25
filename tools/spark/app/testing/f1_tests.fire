@@ -482,7 +482,7 @@ class F1Tests {
         w.Explorer.MenuFor(file, menu)
         var fileRows = new List<string>()
         foreach (r in menu.Items) { fileRows.Add(r.Header) }
-        Testing.Assert.IsTrue(fileRows.Contains("Open") && fileRows.Contains("Rename") && fileRows.Contains("Delete"), ",".Join(fileRows))
+        Testing.Assert.IsTrue(fileRows.Contains("Open") && fileRows.Contains("Rename...") && fileRows.Contains("Delete"), ",".Join(fileRows))
         Testing.Assert.IsFalse(fileRows.Contains("Set as Startup Project"))
         // Add reference on App: the dialog offers Lib (a library, not referenced yet)
         foreach (n in w.solutionTree.Nodes[0].Children) {
