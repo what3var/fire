@@ -1,7 +1,9 @@
 T string T string mine T mine string
 T string mine T
 int a 2, string b s!
-mine a 50, mine b m
+loud a 101, string b s!
+loud k 101
+int k 2
 Parameter 'x' is declared 'ref Dog': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
 12
 No overload of 'Fill' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.

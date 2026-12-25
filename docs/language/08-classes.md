@@ -152,6 +152,8 @@ print(Window.Line("item", bullet: "*"))                     // 0* item
 
 - Methods (also static ones, `base.` and extensions) and constructors take named arguments; lambdas, native and `extern` functions do not.
 - The names take part in the choice of an overload and find a `ref` parameter, also through a receiver of type `any`.
+  One limit: with `--linkage static` or `shared`, code of a library cannot call a method with named arguments on an object of a class the library does not know (an
+  `ArgumentException` that says so); a class derived from one it knows works, except where a default value stands in the middle or its overloads have the names in different places.
 - Write a space after the colon: `size: 2`. `x:m` without a space is a [unit conversion](05-units.md) (`print(distance:m)`), also as an argument, and so is `x:` when no value follows: before an operator, a comma or the closing parenthesis, and `x:!`
   (`print(a: + b)`, `F(a:)`, `F(a:!, b)`). `F(flag: !x)` and `F(a: -b)` have a value after the colon and are named arguments.
 - A name that the parameters do not have, and a parameter without argument and without default value, are compile errors (`TC011`) when the

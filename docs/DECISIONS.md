@@ -83,7 +83,9 @@ Eine **einzelne** Methode `M(ref string x)`, aufgerufen über einen Empfänger u
 bleibt, wie sie war: `ref` ist genau der Typ. Dafür trägt die Adresse ihren Typ auch bei Aufrufen, deren Methode der Compiler nicht kennt und deren Name irgendwo einen `ref`-Parameter hat
 (auch ein Lambda in einer `any`-Variable); verglichen wird beim Eintritt in die Methode. Bei `ref T` gilt, wofür `T` im Objekt oder Aufruf steht; verglichen werden Art, Klasse und ob es ein
 Array ist, nicht Breite, Einheit und Typargumente. Benannte Argumente wählen über `any` dieselbe Überladung wie bei einem bekannten Empfänger, und ein `ref`-Parameter wird nach
-dem Namen gefunden, nicht nach der Stelle. Fälle: `native/5966`-`5970`, `linkage/generic-overloads`.
+dem Namen gefunden, nicht nach der Stelle. Offen: mit `--linkage static`/`shared` kann der Code einer Library
+ein Objekt einer Klasse, die sie nicht kennt, nicht mit benannten Argumenten aufrufen (eine `ArgumentException` sagt es) - die Methodentabellen zur Laufzeit haben keine Parameternamen.
+Fälle: `native/5966`-`5970`, `linkage/generic-overloads`.
 
 **(6) Frage:** `actor.Add(i)` mit einem `ref`-Parameter ohne `await`: der Actor kann schreiben, wenn es die Variable nicht mehr gibt. (Empfehlung: ein Compilerfehler, wo es erkennbar
 ist, sonst eine Exception.)

@@ -16,6 +16,8 @@ static const char* ExactPrototypes(FgGen* g, const FgExactCall* x);
 static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix);
 static const char* InterfaceDispatcherSignature(FgGen* g, const char* iface, const char* name, int argc);
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);

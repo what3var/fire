@@ -14,4 +14,5 @@ class Calls {
         string s = "s"
         return p.Fill(how: "a", x: i) + " " + i + ", " + p.Fill(how: "b", x: s) + " " + s
     }
+    public static string Known(Picker<int> p) { int i = 1; return p.Fill(how: "k", x: i) + " " + i }
 }

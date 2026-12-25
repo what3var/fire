@@ -12436,6 +12436,7 @@ typedef struct FcResolveResult {
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* refArgTypes;           /* Expr* (a variable given to a call whose method may take it by `ref`) -> FcTypeRef*: its declared type (SPEC 5.4.3) */
+    FcDict* refUnknownCalls;       /* Expr* (a call with a variable that may go to a `ref` parameter, whose method the type checker does not know) */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */
@@ -19939,8 +19940,9 @@ static bool IsActorClass(FcTC* t, const char* name) {
  * constructor: "#new") of that name has a `ref` parameter at all */
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
 static const FcLambdaParam* FirstRefParam(const FcList* params);
-static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
+static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* true: a variable of the call may go to a `ref` parameter */
     int i, k;
+    bool any = false;
     if (t->refNames == NULL) {
         t->refNames = fcDictNew(TC_, FC_KEY_STR);
         FC_DICT_EACH(t->classes, e) {
@@ -19952,17 +19954,20 @@ static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
             }
         }
     }
-    if (args == NULL || args->count == 0 || fcDictCount(t->refNames) == 0 || name == NULL || !fcDictHas(t->refNames, name)) return;
+    if (args == NULL || args->count == 0) return false;
+    if ((name == NULL || !fcDictHas(t->refNames, name)) && (args->count > 16 || TC_->lambdaRefs[args->count] == 0)) return false;   /* (a method, or a lambda in a variable of any name) */
     for (k = 0; k < args->count; k++) {
         FcExpr* a = (FcExpr*)args->items[k];
         const FcST* type;
         FcTypeRef* r;
         if (!IsRefVariable(a)) continue;
+        any = true;
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
         r = type->kind == STK_Object ? fcTcTypeRef(t, "class", FC_NULL_INT) : ContextParamType(t, type);
         if (r != NULL) fcDictPut(t->rr->refArgTypes, a, r); else fcDictRemove(t->rr->refArgTypes, a);
     }
+    return any;
 }
 static void ReportOnce(FcTC* t, const char* code, const char* message, int line, bool error) {
     int i;
@@ -25175,7 +25180,9 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
-    NoteRefArgs(t, name, c->args);
+    if (NoteRefArgs(t, name, c->args)) {
+        if (fcDictHas(&t->notedCalls, c)) fcDictRemove(t->rr->refUnknownCalls, c); else fcSetAdd(t->rr->refUnknownCalls, c);
+    }
     if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
         FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
         if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {
@@ -28207,6 +28214,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->refUnknownCalls) resolved->refUnknownCalls = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->refArgTypes) resolved->refArgTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadExact) resolved->overloadExact = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->receiverTypeArgs) resolved->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
@@ -29578,7 +29586,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29864,7 +29872,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29966,7 +29974,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30062,7 +30070,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30163,7 +30171,7 @@ FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... 
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
 FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
-FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30885,6 +30893,7 @@ typedef struct FcCompError { const char* message; int line; int source; } FcComp
 typedef struct FcRefParams {
     FcDict* methods;        /* "name\x01argc" -> bool* (FcBoolMask) */
     FcDict* constructors;   /* "class\x01argc" -> FcBoolMask* */
+    FcDict* namedRefs;      /* "m|c \x01 name \x01 argc \x01 parameter": some method (constructor) declares this parameter `ref` - named arguments */
     FcDict* methodNames;
     FcDict* lambdaFieldNames;
     FcDict* fieldWidths;    /* name -> int */
@@ -30894,7 +30903,7 @@ typedef struct FcRefParams {
     FcDict* enumNames;
     FcDict* classDecls;     /* name -> ClassDecl* */
 } FcRefParams;
-typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ } FcBoolMask;
+typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class has two of them that differ (fcRpNoteOverloads): the types of the variables decide too */ bool unknown; /* the callee is not known when compiling: it compares the types itself (requireRefOf) */ } FcBoolMask;
 
 typedef struct FcCompShared {
     FcCtx* c;
@@ -31091,12 +31100,13 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
 
 /* ---- RefParamTable ---- */
 static const char* fcRpKey(FcCtx* c, const char* name, int argc) { return fcFmt(c, "%s\x01%d", name, argc); }
-static void fcRpRegister(FcCtx* c, FcDict* map, const char* key, FcList* parms) {
+static void fcRpRegister(FcCtx* c, FcDict* map, FcDict* named, const char* kind, const char* key, FcList* parms) {
     int required = 0, argc, i;
     while (required < parms->count && ((FcLambdaParam*)parms->items[required])->defaultValue == NULL) required++;
     for (argc = required; argc <= parms->count; argc++) {
         const char* k = fcRpKey(c, key, argc);
         FcBoolMask* existing = (FcBoolMask*)fcDictGet(map, k);
+        for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) fcSetAdd(named, fcFmt(c, "%s\x01%s\x01%s", kind, k, ((FcLambdaParam*)parms->items[i])->name));
         if (existing) { for (i = 0; i < argc; i++) existing->items[i] = existing->items[i] || ((FcLambdaParam*)parms->items[i])->byRef; }
         else {
             FcBoolMask* m = (FcBoolMask*)fcAlloc(c, sizeof *m);
@@ -31178,7 +31188,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
     t->methods = fcDictNew(c, FC_KEY_STR); t->constructors = fcDictNew(c, FC_KEY_STR); t->methodNames = fcDictNew(c, FC_KEY_STR);
     t->lambdaFieldNames = fcDictNew(c, FC_KEY_STR); t->fieldWidths = fcDictNew(c, FC_KEY_STR); t->fieldUnits = fcDictNew(c, FC_KEY_STR);
     t->typeParamNames = fcDictNew(c, FC_KEY_STR); t->interfaceNames = fcDictNew(c, FC_KEY_STR); t->enumNames = fcDictNew(c, FC_KEY_STR);
-    t->classDecls = fcDictNew(c, FC_KEY_STR);
+    t->classDecls = fcDictNew(c, FC_KEY_STR); t->namedRefs = fcDictNew(c, FC_KEY_STR);
     FC_DICT_EACH(classes, e) {
         FcClassDecl* cls = (FcClassDecl*)e->value;
         fcDictPut(t->classDecls, cls->name, cls);
@@ -31205,7 +31215,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
             }
             if (member->kind == SK_MethodDecl) {
                 FcMethodDecl* md = (FcMethodDecl*)member;
-                fcRpRegister(c, t->methods, md->name, md->params);
+                fcRpRegister(c, t->methods, t->namedRefs, "m", md->name, md->params);
                 fcSetAdd(t->methodNames, md->name);
             } else if (member->kind == SK_FieldDecl) {
                 FcFieldDecl* fd = (FcFieldDecl*)member;
@@ -31215,7 +31225,7 @@ static FcRefParams* fcRefParamsBuild(FcCtx* c, FcDict* classes) {
                 FcPropertyDecl* pd = (FcPropertyDecl*)member;
                 if (pd->type == NULL || pd->type->lambdaSignature != NULL || streq0(pd->type->baseName, "lambda") || streq0(pd->type->baseName, "any"))
                     fcSetAdd(t->lambdaFieldNames, pd->name);
-            } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, cls->name, ((FcConstructorDecl*)member)->params);
+            } else if (member->kind == SK_ConstructorDecl) fcRpRegister(c, t->constructors, t->namedRefs, "c", cls->name, ((FcConstructorDecl*)member)->params);
         }
     }
     fcRpNoteOverloads(c, t, classes);
@@ -34530,6 +34540,7 @@ static void CompileStandaloneCoercion(FcComp* cm, FcExpr* expr);
 static void CompileIncDec(FcComp* cm, FcIncDecExpr* e);
 static void CompileCall(FcComp* cm, FcCallExpr* call);
 static void EmitArgNames(FcComp* cm, FcList* names);
+static FcBoolMask* fcRpNamed(FcComp* cm, FcBoolMask* m, const char* kind, const char* name, int argc, FcList* argNames);
 static bool fcProvenMember(FcComp* cm, FcExpr* e) { return cm->sh->rr->provenMembers && fcDictHas(cm->sh->rr->provenMembers, e); }
 
 static const char* fcExprKindName(FcExprKind k) {
@@ -34766,7 +34777,7 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         }
         case EK_NewExpr: {
             FcNewExpr* ne = (FcNewExpr*)expr;
-            uint64_t newCopyMask = CompileArgs(cm, ne->args, true, fcRpForConstructor(cm, ResolveNewClassName(cm, ne), ne->args->count));
+            uint64_t newCopyMask = CompileArgs(cm, ne->args, true, fcRpNamed(cm, fcRpForConstructor(cm, ResolveNewClassName(cm, ne), ne->args->count), "c", ResolveNewClassName(cm, ne), ne->args->count, ne->argNames));
             EmitTypeArgs(cm, ne);
             EmitCopyArgsPrefix(cm, newCopyMask);
             EmitArgNames(cm, ne->argNames);
@@ -35260,21 +35271,43 @@ static bool IsSetterClaim(FcComp* cm, void* node) { return cm->setterClaims && f
 /* Which arguments of a call of a lambda are passed by `ref`: those the lambda type says where it is known (rr->lambdaCallRefs), else - a lambda that is `any` -
  * those that some lambda or lambda type of the program with as many parameters declares `ref` (a lambda that does not gets the value), as a call of a method
  * asks the methods of its name (SPEC 5.4.2). `method`: `obj.name(x)`, a method of that name or a field that holds a lambda. */
-static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
-    int argc = call->args->count, i;
-    FcBoolMask* m = method ? fcRpForMethod(cm, method, argc) : NULL;
-    void* known;
-    unsigned refs = 0;
-    FcBoolMask* r;
-    if (argc == 0 || argc > 32) return m;
-    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) refs = (unsigned)(FC_VALI(known) - 1);
-    else if (argc <= 16 && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
-    if (refs == 0) return m;
-    r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+static FcBoolMask* fcRpCopy(FcComp* cm, const FcBoolMask* m, int argc) {
+    FcBoolMask* r = (FcBoolMask*)fcAlloc(CC_, sizeof *r);
+    int i;
     r->overloaded = m != NULL && m->overloaded;
+    r->unknown = m != NULL && m->unknown;
     r->count = argc;
     r->items = (bool*)fcAlloc(CC_, sizeof(bool) * (size_t)(argc + 1));
-    for (i = 0; i < argc; i++) r->items[i] = ((refs >> i) & 1u) != 0 || (m != NULL && i < m->count && m->items[i]);
+    for (i = 0; i < argc; i++) r->items[i] = m != NULL && i < m->count && m->items[i];
+    return r;
+}
+/* named arguments: a parameter of this name is `ref`, not one of this place (kind: "m" a method, "c" a constructor) */
+static FcBoolMask* fcRpNamed(FcComp* cm, FcBoolMask* m, const char* kind, const char* name, int argc, FcList* argNames) {
+    FcBoolMask* r;
+    int i;
+    if (m == NULL || argNames == NULL) return m;
+    r = fcRpCopy(cm, m, argc);
+    for (i = 0; i < argc && i < argNames->count; i++)
+        if (argNames->items[i]) r->items[i] = fcDictHas(cm->sh->refParams->namedRefs, fcFmt(CC_, "%s\x01%s\x01%d\x01%s", kind, name, argc, (const char*)argNames->items[i]));
+    return r;
+}
+static FcBoolMask* fcRpForCall(FcComp* cm, const char* name, FcCallExpr* call) {
+    return fcRpNamed(cm, fcRpForMethod(cm, name, call->args->count), "m", name, call->args->count, call->argNames);
+}
+static FcBoolMask* LambdaRefs(FcComp* cm, FcCallExpr* call, const char* method) {
+    int argc = call->args->count, i;
+    FcBoolMask* m = method ? fcRpForCall(cm, method, call) : NULL;
+    void* known;
+    unsigned refs = 0;
+    bool typed = false, unknown = cm->sh->rr->refUnknownCalls && fcDictHas(cm->sh->rr->refUnknownCalls, call);
+    FcBoolMask* r;
+    if (argc == 0 || argc > 32) return m;
+    if (cm->sh->rr->lambdaCallRefs && fcDictTry(cm->sh->rr->lambdaCallRefs, call, &known)) { refs = (unsigned)(FC_VALI(known) - 1); typed = true; }
+    else if (argc <= 16 && call->argNames == NULL && (method == NULL || fcDictHas(cm->sh->refParams->lambdaFieldNames, method))) refs = CC_->lambdaRefs[argc];
+    if (refs == 0 && (m == NULL || !unknown)) return m;
+    r = fcRpCopy(cm, m, argc);
+    r->unknown = unknown && !typed;
+    for (i = 0; i < argc; i++) if (((refs >> i) & 1u) != 0) r->items[i] = true;
     return r;
 }
 /* An address for a call whose overloads differ in `ref` parameters: it carries the type its variable is declared with (OverloadHint "\x03<descriptor>"), the
@@ -35303,7 +35336,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
         if (refs && i < refs->count && refs->items[i] && IsAddressable(cm, arg)) {
             if (i >= 16) fcCompNotSupported(cm, "A 'ref' argument is only possible for the first 16 arguments of a call.");
             CompileRefArgument(cm, arg, i);
-            if (refs->overloaded) EmitRefType(cm, arg);
+            if (refs->overloaded || refs->unknown) EmitRefType(cm, arg);
             mask |= (uint64_t)3 << (4 * i);
         } else if (arg->kind == EK_UnaryExpr && ((FcUnaryExpr*)arg)->op == UOP_TryTake) {
             CompileExpr(cm, ((FcUnaryExpr*)arg)->operand);
@@ -35487,7 +35520,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 return;
             }
             if (resolved->kind == RR_StaticMember) {
-                uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, calleeId->name, call->args->count));
+                uint64_t callCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, calleeId->name, call));
                 EmitCallTypeArgs(cm, call);
                 EmitCopyArgsPrefix(cm, callCopyMask);
                 EmitArgNames(cm, call->argNames);
@@ -35544,7 +35577,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             return;
         }
         if (calleeMemberRef && calleeMemberRef->kind == RR_StaticMember) {
-            uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+            uint64_t memberCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, me->name, call));
             EmitCallTypeArgs(cm, call);
             EmitCopyArgsPrefix(cm, memberCopyMask);
             EmitArgNames(cm, call->argNames);
@@ -35558,7 +35591,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             uint64_t staticCopyMask;
             if (cm->enclosingClass == NULL || cm->enclosingClass->base == NULL)
                 fcCompNotSupported(cm, "'base.Method(...)' outside of a class with a base class - the resolver should have caught this.");
-            staticCopyMask = CompileArgs(cm, call->args, true, fcRpForMethod(cm, me->name, call->args->count));
+            staticCopyMask = CompileArgs(cm, call->args, true, fcRpForCall(cm, me->name, call));
             EmitCallTypeArgs(cm, call);
             EmitCopyArgsPrefix(cm, staticCopyMask);
             EmitArgNames(cm, call->argNames);
@@ -44350,6 +44383,8 @@ static const char* ExactPrototypes(FgGen* g, const FgExactCall* x);
 static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix);
 static const char* InterfaceDispatcherSignature(FgGen* g, const char* iface, const char* name, int argc);
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
@@ -44367,7 +44402,7 @@ static const char* Nested(FgGen* g, const char* statement);
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text);
 static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const char* addrOfSlot, const char* obj);
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name);
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name);
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name, int** maps);
 static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
@@ -45617,7 +45652,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
             FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
             fcBufFmt(&sb, "        case %s: {\n", x->cpp);
             d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
             fcBufStr(&sb, "        }\n");
         }
         else fcBufFmt(&sb, "        case %s: %s\n", x->cpp, fgDispCallImpl(&d, ((FgFunc*)fcDictGet(g->funcByProto, x->proto))->name, x->proto, x->rc, true, NULL));
@@ -45660,7 +45695,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "                case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
                 fcBufStr(&sb, "                {\n");
                 d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name));
+                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg, name, NULL));
                 fcBufStr(&sb, "                }\n");
             }
             fcBufStr(&sb, "                default: break;\n");
@@ -48884,8 +48919,10 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
         }
     }
     if (!(testName = (const char*)fcDictGet(g->ovGenericTests, body))) {
+        fgPermIn(g);   /* (it lives for the whole generation: the selectors and the dispatchers of a build with modules are written between the chunks) */
         testName = fcFmt(g->c, "%sovg_%d", Px, fcDictCount(g->ovGenericTests));
-        fcDictPut(g->ovGenericTests, body, (void*)testName);
+        fcDictPut(g->ovGenericTests, fcStr(g->c, body), (void*)testName);
+        fgPermOut(g);
     }
     *usesOwnerOut = usesOwner;
     return testName;
@@ -49010,9 +49047,9 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
 
 /* The statements that pick a candidate by the scores of the arguments `a0` ... and run `call(index)` (a statement that returns). */
 static const char* fgArgA(void* ctx, int i) { return fcFmt((FcCtx*)ctx, "a%d", i); }
-static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i) {
-    return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, i), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, i)
-        && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, i));
+static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i, int j) {
+    return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, j), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, j)
+        && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, j));
 }
 /* the score of an argument for a `ref` parameter ("&k:int"): `a` as it was passed (its address carries the type of the variable), `v` what the variable holds */
 static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const FcProto* p, int i, const char* ownerObj) {
@@ -49020,41 +49057,49 @@ static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const 
     return fcFmt(g->c, "(isPtr(%s) ? ovRefScore(%s, %s, %s, %s) : %d)", a, a, CString(g, d), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))),
         OverloadScoreExpr(g, v, d, fcOverloadOpAt(p, i), ownerObj, p->typeParamCount > 0), FGOV_NoMatch);
 }
+/* maps: named arguments - per candidate the parameter of each argument, NULL: the names do not fit it; maps NULL: argument i goes to parameter i */
+#define OV_AT(c, i) (maps ? maps[c][i] : (i))
+#define OV_ARGS(c, i) (maps ? maps[c] != NULL && (i) < argc : (i) < argc && (i) < candidates[c]->paramCount)
 static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent,
-    const char* (*argValue)(void* ctx, int i), const char* name) {
+    const char* (*argValue)(void* ctx, int i), const char* name, int** maps) {
     FcBuf sb = {0};
-    int c, c2, i;
+    int c, c2, i, fallback = 0;
     bool typedArrays = false, lambdaPairs = false, refs = false;
     for (c = 0; c < count; c++) {
-        for (i = 0; i < argc && i < candidates[c]->paramCount; i++) {
-            if (fcOverloadOpAt(candidates[c], i)[0] == 'A') typedArrays = true;
-            if (fcOverloadTypeAt(candidates[c], i)[0] == '&') refs = true;
-            for (c2 = c + 1; c2 < count; c2++) if (i < candidates[c2]->paramCount && fgLambdaSigsDiffer(candidates[c], candidates[c2], i)) lambdaPairs = true;
+        for (i = 0; OV_ARGS(c, i); i++) {
+            if (fcOverloadOpAt(candidates[c], OV_AT(c, i))[0] == 'A') typedArrays = true;
+            if (fcOverloadTypeAt(candidates[c], OV_AT(c, i))[0] == '&') refs = true;
+            for (c2 = c + 1; c2 < count; c2++) if (OV_ARGS(c2, i) && fgLambdaSigsDiffer(candidates[c], candidates[c2], OV_AT(c, i), OV_AT(c2, i))) lambdaPairs = true;
         }
     }
     fcBufFmt(&sb, "%sint ovN = g_explicitTArgs; g_explicitTArgs = 0; (void)ovN;\n", indent);
     fcBufFmt(&sb, "%sint64_t ovBest = INT64_MIN; int ovWin = -1;%s%s\n", indent, typedArrays ? " int ovU = 0;" : "", lambdaPairs ? " int ovTie = -1;" : "");
     for (c = 0; c < count; c++) {
         FcProto* proto = candidates[c];
-        const char* typeCondition = proto->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "ovN == 0 || ovN == %d", proto->typeParamCount);
+        const char* typeCondition;
+        if (maps && !maps[c]) continue;
+        typeCondition = proto->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "ovN == 0 || ovN == %d", proto->typeParamCount);
         fcBufFmt(&sb, "%sdo { if (!(%s)) break; int64_t t = 0; int s; (void)s;", indent, typeCondition);
-        for (i = 0; i < argc && i < proto->paramCount; i++)
-            fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", fcOverloadTypeAt(proto, i)[0] == '&'
-                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, i, ownerObj)
-                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, i), fcOverloadOpAt(proto, i), ownerObj, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
+        for (i = 0; OV_ARGS(c, i); i++)
+            fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", fcOverloadTypeAt(proto, OV_AT(c, i))[0] == '&'
+                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, OV_AT(c, i), ownerObj)
+                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, OV_AT(c, i)), fcOverloadOpAt(proto, OV_AT(c, i)), ownerObj, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
         if (lambdaPairs) fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; ovTie = -1; } else if (t == ovBest) ovTie = %d; } while (0);\n", c, c);
         else fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; } } while (0);\n", c);
     }
     /* (no overload takes the call, and one refused an array without an element type: the exception asks for the cast - SPEC 5.4.3, like the VM) */
     if (typedArrays) fcBufFmt(&sb, "%sif (ovWin < 0 && ovU) { ovUntypedArrayError(%s); return Undef(); }\n", indent, CString(g, name));
-    if (refs) {   /* (no overload fits: the first whose `ref` parameters have the types of the variables says what does not - as vmSelect) */
+    if (refs) {
+        bool any = false;   /* (no overload fits: the first whose `ref` parameters have the types of the variables says what does not - as vmSelect) */
         fcBufFmt(&sb, "%sif (ovWin < 0) {\n", indent);
         for (c = 0; c < count; c++) {
-            fcBufFmt(&sb, "%s    %sif (%s", indent, c ? "else " : "", candidates[c]->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "(ovN == 0 || ovN == %d)", candidates[c]->typeParamCount));
-            for (i = 0; i < argc && i < candidates[c]->paramCount; i++)
-                if (fcOverloadTypeAt(candidates[c], i)[0] == '&')
-                    fcBufFmt(&sb, " && ovRefMay(a%d, %s, %s)", i, CString(g, fcOverloadTypeAt(candidates[c], i) + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(candidates[c], i))));
+            if (maps && !maps[c]) continue;
+            fcBufFmt(&sb, "%s    %sif (%s", indent, any ? "else " : "", candidates[c]->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "(ovN == 0 || ovN == %d)", candidates[c]->typeParamCount));
+            for (i = 0; OV_ARGS(c, i); i++)
+                if (fcOverloadTypeAt(candidates[c], OV_AT(c, i))[0] == '&')
+                    fcBufFmt(&sb, " && ovRefMay(a%d, %s, %s)", i, CString(g, fcOverloadTypeAt(candidates[c], OV_AT(c, i)) + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(candidates[c], OV_AT(c, i)))));
             fcBufFmt(&sb, ") ovWin = %d;\n", c);
+            any = true;
         }
         fcBufFmt(&sb, "%s    else { ovRefError(%s); return Undef(); }\n%s}\n", indent, CString(g, name), indent);
     }
@@ -49062,13 +49107,14 @@ static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int
     if (lambdaPairs)
         for (c = 0; c < count; c++)
             for (c2 = c + 1; c2 < count; c2++)
-                for (i = 0; i < argc && i < candidates[c]->paramCount && i < candidates[c2]->paramCount; i++)
-                    if (fgLambdaSigsDiffer(candidates[c], candidates[c2], i))
+                for (i = 0; OV_ARGS(c, i) && OV_ARGS(c2, i); i++)
+                    if (fgLambdaSigsDiffer(candidates[c], candidates[c2], OV_AT(c, i), OV_AT(c2, i)))
                         fcBufFmt(&sb, "%sif (ovWin == %d && ovTie == %d && %s.kind == K_Lambda) { ovLambdaTieError(%s); return Undef(); }\n", indent, c, c2,
                             argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), CString(g, name));
+    if (maps) for (c = count - 1; c >= 0; c--) if (maps[c]) fallback = c;   /* (nothing fits by its types: the first the names fit says what does not) */
     fcBufFmt(&sb, "%sswitch (ovWin) {\n", indent);
-    for (c = 1; c < count; c++) fcBufFmt(&sb, "%s    case %d: %s%s\n", indent, c, ClearCallTArgs(candidates[c]), call(ctx, c));
-    fcBufFmt(&sb, "%s    default: %s%s\n", indent, ClearCallTArgs(candidates[0]), call(ctx, 0));
+    for (c = 0; c < count; c++) if (c != fallback) fcBufFmt(&sb, "%s    case %d: %s%s\n", indent, c, ClearCallTArgs(candidates[c]), call(ctx, c));
+    fcBufFmt(&sb, "%s    default: %s%s\n", indent, ClearCallTArgs(candidates[fallback]), call(ctx, fallback));
     fcBufFmt(&sb, "%s}\n", indent);
     return fcBufDone(g->c, &sb);
 }
@@ -49254,12 +49300,22 @@ static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(vo
 struct FgSelector {
     const char* name; const FcRtClass* rc; FcProto** candidates; const FcRtClass** declaring; int count; int argc; FgFuncKind kind;
     const char** denied; uint32_t addresses; const char* method; FgHint* hint;
+    FcList* names;   /* (named arguments: of the last ones) */
 };
 typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, int access);
-static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint) {
+static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names);
+static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names);
+/* `Value dvN = ...;` of a parameter without an argument, in a selector */
+static void fgDefaultArg(FgGen* g, FcProto* proto, int p, FcBuf* pre, bool* calls) {
+    FcProto* defaultProto = (FcProto*)proto->paramDefaults->items[p];
+    const char* constant = ConstantDefault(g, defaultProto);
+    if (constant) fcBufFmt(pre, "Value dv%d = %s; ", p, constant);
+    else { fcBufFmt(pre, "Value dv%d = adoptV(%s(self), list); ", p, GetFunc(g, defaultProto, FK_Init, 0)->name); *calls = true; }
+}
+static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint, FcList* names) {
     FcProto** protos;
     const FcRtClass** declaring;
-    int n, i, hinted = -1;
+    int n, i, p, hinted = -1;
     const char** deniedMessages;
     FcBuf key = {0};
     FgSelector* selector;
@@ -49282,13 +49338,22 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
     for (i = 0; i < n; i++) { if (i) fcBufChar(&key, '|'); fcBufStr(&key, deniedMessages[i]); }
     fcBufChar(&key, '|');
     if (hint) fcBufFmt(&key, "%s@%d", fgJoin(g->c, hint->assumptions, ","), hinted);
+    if (names) fcBufFmt(&key, "|names %s", fgJoin(g->c, names, "|"));
     {
         const char* k = fcBufDone(g->c, &key);
         if ((selector = (FgSelector*)fcDictGet(g->overloadSelectors, k)) != NULL) return selector;
         for (i = 0; i < n; i++) {
             const char* args;
             if (kind == FK_Static && !protos[i]->isStatic) continue;
-            GetFunc(g, protos[i], kind, 0);
+            GetFunc(g, protos[i], kind == FK_Method && protos[i]->isStatic ? FK_Static : kind, 0);
+            if (names) {   /* (the default values of the parameters that have no argument) */
+                int* argOf = fgNameMap(g, protos[i], argc, names);
+                FcBuf unused = {0};
+                bool calls = false;
+                for (p = 0; argOf && p < protos[i]->paramCount; p++) if (argOf[p] < 0) fgDefaultArg(g, protos[i], p, &unused, &calls);
+                fcBufFree(&unused);
+                continue;
+            }
             DefaultArgsPre(g, protos[i], argc, "self", "list", &args);
         }
         fgPermIn(g);   /* (a selector lives for the whole generation: copies of what the call made) */
@@ -49302,6 +49367,8 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
         selector->addresses = addresses; selector->method = fcStr(g->c, name);
         if (hint) hint = fgHintKeep(g, hint);
         selector->hint = hint;
+        selector->names = NULL;
+        if (names) { selector->names = fcListNew(g->c); for (i = 0; i < names->count; i++) fcListAdd(g->c, selector->names, (void*)fcStr(g->c, (const char*)names->items[i])); }
         fcDictPut(g->overloadSelectors, k, selector);
         fgPermOut(g);
     }
@@ -49344,14 +49411,25 @@ static const char* fgSelCall(void* ctx, int c) {
     if (s->kind == FK_Static && !proto->isStatic)
         return fcFmt(g->c, "{ fatal(%s); return Undef(); }", CString(g, fcFmt(g->c, "'%s' on '%s' is not a static method - 'ClassName.%s(...)' can only be used to call 'static' methods.", s->method, s->rc->name, s->method)));
     if (*s->denied[c]) return fcFmt(g->c, "return accessDenied(%s);", CString(g, s->denied[c]));
-    pre = DefaultArgsPre(g, proto, s->argc, "self", "list", &defaults);
     fcBufStr(&args, "");
-    for (i = 0; i < s->argc; i++) fcBufFmt(&args, fgSelIsAddress(s, i) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", i);
+    if (s->names) {
+        int* argOf = fgNameMap(g, proto, s->argc, s->names);
+        FcBuf dv = {0};
+        bool calls = false;
+        if (!argOf) return fcFmt(g->c, "{ fireError(\"ArgumentException\", %s); return Undef(); }", CString(g, NamedMismatch(g, proto, s->argc, s->names)));
+        fcBufStr(&dv, "");
+        for (i = 0; i < proto->paramCount; i++) {
+            if (argOf[i] < 0) { fgDefaultArg(g, proto, i, &dv, &calls); fcBufFmt(&args, ", dv%d", i); }
+            else fcBufFmt(&args, fgSelIsAddress(s, argOf[i]) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", argOf[i]);
+        }
+        pre = KeepArgIn(g, fcBufDone(g->c, &dv), calls);
+    } else pre = DefaultArgsPre(g, proto, s->argc, "self", "list", &defaults);
+    for (i = 0; !s->names && i < s->argc; i++) fcBufFmt(&args, fgSelIsAddress(s, i) && ((proto->refMask >> i) & 1) == 0 ? ", v%d" : ", a%d", i);
     target = ((FgFunc*)fcDictGet(g->funcByProto, proto))->name;
     {
         const char* a = fcBufDone(g->c, &args);
         if (s->kind == FK_Ctor) return fcFmt(g->c, "{ %s%s(self%s%s); return Undef(); }", pre, target, a, defaults);
-        if (s->kind == FK_Static) { const char* all = fcFmt(g->c, "%s%s", a, defaults); while (*all == ',' || *all == ' ') all++; return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, target, all); }
+        if (s->kind == FK_Static || (s->kind == FK_Method && proto->isStatic)) { const char* all = fcFmt(g->c, "%s%s", a, defaults); while (*all == ',' || *all == ' ') all++; return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, target, all); }
         return fcFmt(g->c, "{ %sreturn %s(self%s%s); }", pre, target, a, defaults);
     }
 }
@@ -49362,6 +49440,7 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
     const char* ownerObj = selector->kind == FK_Static ? "NULL" : "(self.kind == K_Class ? objAt(self) : NULL)";
     FgSelCtx ctx;
     FcProto* hintedProto;
+    int** maps = NULL;
     int i;
     ctx.g = g; ctx.selector = selector;
     fcBufFmt(&sb, "%s\n{\n", SelectorSignature(g, selector));
@@ -49376,7 +49455,19 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
             fcBufFmt(&sb, "    if (%s) { g_explicitTArgs = 0; %s%s }\n", holds, clear, fgSelCall(&ctx, c));
         }
     }
-    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method));
+    if (selector->names) {
+        maps = (int**)fcAlloc(g->c, sizeof(int*) * (size_t)(selector->count + 1));
+        for (i = 0; i < selector->count; i++) {
+            const FcProto* proto = selector->candidates[i];
+            int* argOf = fgNameMap(g, proto, selector->argc, selector->names);
+            int p;
+            maps[i] = NULL;
+            if (!argOf) continue;
+            maps[i] = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(selector->argc + 1));
+            for (p = 0; p < proto->paramCount; p++) if (argOf[p] >= 0) maps[i][argOf[p]] = p;
+        }
+    }
+    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method, maps));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }
@@ -54854,23 +54945,30 @@ static const char* xArgs(FgSC* x, int first, int count) {
 }
 #define Args(first, count) xArgs(x, (first), (count))
 /* A call with named arguments of a callee that is known; false when the names do not fit the callee. */
-static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList* names, int64_t mask, const char* self, const char** preOut, const char** argsOut) {
+/* named arguments: per parameter the argument it gets, -1: its default value; NULL: the names do not fit (NamedMismatch says how) */
+static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names) {
     int positional = argc - names->count, i, k, p;
     int* argOf;
-    FcBuf pre = {0};
-    FcBuf args = {0};
-    bool namedCalls = false;
-    if (!proto->paramNames) return false;
-    if (positional > proto->paramCount) return false;
-    argOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(proto->paramCount + 1));
+    if (!proto->paramNames || positional > proto->paramCount) return NULL;
+    argOf = (int*)fcAlloc(gg->c, sizeof(int) * (size_t)(proto->paramCount + 1));
     for (p = 0; p < proto->paramCount; p++) argOf[p] = -1;
     for (i = 0; i < positional; i++) argOf[i] = i;
     for (k = 0; k < names->count; k++) {
         int at = -1;
         for (p = 0; p < proto->paramNames->count; p++) if (streq0((const char*)proto->paramNames->items[p], (const char*)names->items[k])) { at = p; break; }
-        if (at < 0 || argOf[at] >= 0) return false;
+        if (at < 0 || argOf[at] >= 0) return NULL;
         argOf[at] = positional + k;
     }
+    for (p = 0; p < proto->paramCount; p++) if (argOf[p] < 0 && (p >= proto->paramDefaults->count || !proto->paramDefaults->items[p])) return NULL;
+    return argOf;
+}
+static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList* names, int64_t mask, const char* self, const char** preOut, const char** argsOut) {
+    int p;
+    int* argOf = fgNameMap(g, proto, argc, names);
+    FcBuf pre = {0};
+    FcBuf args = {0};
+    bool namedCalls = false;
+    if (!argOf) return false;
     fcBufStr(&pre, ""); fcBufStr(&args, "");
     for (p = 0; p < proto->paramCount; p++) {
         int j = argOf[p];
@@ -57021,7 +57119,7 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
     const char* args;
     for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((argMask >> (4 * i)) & 15) == 3) addressBits |= 1u << i;
     dc.x = x; dc.rc = rc; dc.method = method; dc.kind = kind; dc.what = what;
-    selector = OverloadSelectorFor(g, rc, method, argc, kind, fgDenied, &dc, addressBits, HintBefore(g, f, ins));
+    selector = OverloadSelectorFor(g, rc, method, argc, kind, fgDenied, &dc, addressBits, HintBefore(g, f, ins), xNamesBefore(x));
     mask = ArgMask();
     first = d - argc;
     ArgsBefore(first, argc, mask);
@@ -57164,8 +57262,7 @@ static FgStep xCallStaticMethod(FgSC* x) {
     helper = fcIsReflectionHelper(cls);
     if (helper) NoteReflectionLiterals(g, f);
     staticNames = xNamesBefore(x);
-    if (FG_OVERLOADED(rc, method, argc)) {
-        if (staticNames) FG_NOTSUP("named arguments for %s.%s, which is overloaded by type", cls, method);
+    if (FG_OVERLOADED(rc, method, argc) || (staticNames && fgCandidates(g->c, g->rtCands, rc, method, argc)->count > 1)) {   /* (names choose between methods of any number of parameters) */
         if (helper) ES(ReflectionCallerAssign(g, f));
         return xOverloadedCall(x, rc, method, argc, FK_Static, d - argc, "Undef()", "Static method", false, NULL);
     }
@@ -57453,8 +57550,7 @@ static FgStep xNewObject(FgSC* x) {
     cls = RegisterClass(g, Str(ins->a[0]));
     if (fgTreeNodeClass(cls->rc->name) && !fgTreeNodeClass(f->chunk->ownerClass ? f->chunk->ownerClass->name : "")) NoteReflectionLiterals(g, f);
     newNames = xNamesBefore(x);
-    if (newNames && fgIsConstructorTypeOverloaded(g->c, cls->rc, argc)) FG_NOTSUP("named arguments for the constructors of %s, which are overloaded by type", cls->rc->name);
-    if (fgIsConstructorTypeOverloaded(g->c, cls->rc, argc)) return xOverloadedCall(x, cls->rc, "new", argc, FK_Ctor, d - argc - (owned ? 1 : 0), "", "", owned, cls);
+    if (fgIsConstructorTypeOverloaded(g->c, cls->rc, argc) || (newNames && fgConstructorCandidates(g->c, cls->rc, argc)->count > 1)) return xOverloadedCall(x, cls->rc, "new", argc, FK_Ctor, d - argc - (owned ? 1 : 0), "", "", owned, cls);
     ctor = fgFindConstructor(cls->rc, argc);
     if (!ctor) {
         int errorSlot = d - argc - (owned ? 1 : 0);
@@ -57520,6 +57616,51 @@ static FgStep xConstructBase(FgSC* x) {
     d = d - argc + 1; return Next();
 }
 
+/* the call of the selector that chooses among several methods of `rc` for a call with named arguments */
+static const char* xNamedChoice(FgSC* x, const FcRtClass* rc, const char* method, int argc, int slot, int64_t mask, FcList* names) {
+    uint32_t addresses = 0;
+    FgDenyCtx dc;
+    int i;
+    for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((mask >> (4 * i)) & 15) == 3) addresses |= 1u << i;
+    dc.x = x; dc.rc = rc; dc.method = method; dc.kind = FK_Method; dc.what = "Method";
+    return fcFmt(g->c, "%s(%s%s, &%s)", OverloadSelectorFor(g, rc, method, argc, FK_Method, fgDenied, &dc, addresses, NULL, names)->name, S(slot), Args(d - argc, argc), OwnerList());
+}
+/* with modules: an object of a class this module has no number for (another module derived it, or made the object) - it goes to the dispatcher with the arguments in
+ * the order of the parameters, where the methods of a class it is of all have the same places for these names */
+static const char* xNamedElsewhere(FgSC* x, const char* method, int argc, int slot, FcList* names) {
+    FcList* classes = fgClassesByName(g);
+    FcBuf b = {0};
+    int i, k, p;
+    fcBufStr(&b, "");
+    for (i = 0; i < classes->count; i++) {
+        const FcRtClass* rc = (const FcRtClass*)classes->items[i];
+        FgCands* set = fgCandidates(g->c, g->rtCands, rc, method, argc);
+        int* first = NULL;
+        int n = 0;
+        bool same = true;
+        FcBuf args = {0};
+        for (k = 0; k < set->count && same; k++) {
+            int* at = fgNameMap(g, set->protos[k], argc, names);
+            int count = 0;
+            if (!at) continue;
+            if (set->protos[k]->isStatic) same = false;
+            for (p = 0; p < set->protos[k]->paramCount; p++) if (at[p] >= 0) { if (p != count) same = false; count++; }   /* (a default value in the middle: only the method knows it) */
+            for (p = 0; same && first && p < argc; p++) if (at[p] != first[p]) same = false;
+            if (!first) first = at;
+            n = count;
+        }
+        if (!first || !same || n != argc) continue;
+        fcBufStr(&args, "");
+        for (p = 0; p < argc; p++) fcBufFmt(&args, ", %s", S(d - argc + first[p]));
+        xAddDispatcher(x, method, argc);
+        for (p = 0; p < argc && p < 16; p++) if (((ArgMask() >> (4 * p)) & 15) == 3) { fgAddNameArgc(g, g->refCallSites, method, argc); break; }
+        fcBufFmt(&b, "if (fireIsOf(objAt(%s)->cls, %s)) { %s = %s(%s%s%s); break; } ", S(slot), CString(g, rc->name), S(slot), CallFn(g, method, argc, "call_"), S(slot), fcBufDone(g->c, &args),
+            DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f)));
+    }
+    fcBufFmt(&b, "if (!(%s)) { %s = fireError(\"ArgumentException\", %s); break; } ", OwnRangeTest(g, OwnLocal(g, fcFmt(g->c, "objAt(%s)->cls", S(slot)))), S(slot),
+        CString(g, fcFmt(g->c, "Named arguments are not possible for '%s' here: the code that calls it is of a module that does not know the class of the object. Pass the arguments by position.", method)));
+    return fcBufDone(g->c, &b);
+}
 /* CallMethod with named arguments: per class of the receiver its method with the arguments in the order of its parameters */
 static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, FcList* methodNames) {
     FcList* classes = ObjSlot(slot) ? InstancesOf(g, ObjClass(g, Ty(slot))) : g->classList;
@@ -57533,20 +57674,23 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
     int i;
     ArgsBefore(d - argc, argc, nmask);
     s = S(slot);
-    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s)) { switch (objAt(%s)->cls) { ", s, s, s);
+    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s)) { switch (%s) { ", s, s, OwnLocal(g, fcFmt(g->c, "objAt(%s)->cls", s)));
     for (i = 0; i < classes->count; i++) {
         FgClassInfo* c = (FgClassInfo*)classes->items[i];
         FgFound namedFound;
         const char* npre;
         const char* nargs;
-        if (FG_OVERLOADED(c->rc, method, argc)) continue;
+        if (fgCandidates(g->c, g->rtCands, c->rc, method, argc)->count > 1) { fcBufFmt(&line, "case %d: %s = %s; break; ", c->id, S(slot), xNamedChoice(x, c->rc, method, argc, slot, nmask, methodNames)); continue; }
         namedFound = FG_FIND(c->rc, method, argc);
         if (!namedFound.proto) continue;
         if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
             fcBufFmt(&line, "case %d: %s = accessDenied(%s); break; ", c->id, S(slot), CString(g, fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", method, namedFound.declaring->name, DescribeAccess(namedFound.access))));
             continue;
         }
-        if (!xNamedCallArgs(x, namedFound.proto, d - argc, argc, methodNames, nmask, S(slot), &npre, &nargs)) continue;
+        if (!xNamedCallArgs(x, namedFound.proto, d - argc, argc, methodNames, nmask, S(slot), &npre, &nargs)) {
+            fcBufFmt(&line, "case %d: %s = fireError(\"ArgumentException\", %s); break; ", c->id, S(slot), CString(g, NamedMismatch(g, namedFound.proto, argc, methodNames)));
+            continue;
+        }
         {
             const char* clear = ClearCallTArgs(namedFound.proto);
             const char* name = GetFunc(g, namedFound.proto, namedFound.proto->isStatic ? FK_Static : FK_Method, 0)->name;
@@ -57560,14 +57704,14 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
     }
     noFit = CString(g, anyProto ? NamedMismatch(g, anyProto, argc, methodNames) : fcFmt(g->c, "Named arguments do not fit '%s'.", method));
     notObject = CString(g, fcFmt(g->c, "Named arguments are not possible for the built-in method '%s'.", method));
-    fcBufFmt(&line, "default: %s = fireError(\"ArgumentException\", %s); break; } } else if (%s.kind == K_Class) %s = destroyedError(%s); else ", s, noFit, s, s, s);
+    fcBufFmt(&line, "default: %s%s = fireError(\"ArgumentException\", %s); break; } } else if (%s.kind == K_Class) %s = destroyedError(%s); else ", Modular ? xNamedElsewhere(x, method, argc, slot, methodNames) : "", s, noFit, s, s, s);
     exts = ExtensionMethods(g, method, argc);
     for (i = 0; i < exts->count; i++) {
         FgExtension* ext = (FgExtension*)exts->items[i];
         const char* epre;
         const char* eargs;
         const char* fits;
-        if (FG_OVERLOADED(ext->rc, method, argc)) continue;
+        if (fgCandidates(g->c, g->rtCands, ext->rc, method, argc)->count > 1) { fcBufFmt(&line, "if (%s.kind == %s) %s = %s; else ", S(slot), ext->cpp, S(slot), xNamedChoice(x, ext->rc, method, argc, slot, nmask, methodNames)); continue; }
         if (xNamedCallArgs(x, ext->proto, d - argc, argc, methodNames, nmask, S(slot), &epre, &eargs)) {
             const char* name = GetFunc(g, ext->proto, FK_Method, 0)->name;
             fits = fcFmt(g->c, "{ %s%s = %s(%s%s); }", epre, S(slot), name, S(slot), eargs);
@@ -58037,8 +58181,7 @@ static FgStep xCallBaseMethod(FgSC* x) {
     rc = FindClass(g, Str(ins->a[0]));
     method = Str(ins->a[1]);
     baseNames = xNamesBefore(x);
-    if (baseNames && FG_OVERLOADED(rc, method, argc)) FG_NOTSUP("named arguments for base.%s, which is overloaded by type", method);
-    if (FG_OVERLOADED(rc, method, argc)) return xOverloadedCall(x, rc, method, argc, FK_Method, d - argc, "self", "Method", false, NULL);
+    if (FG_OVERLOADED(rc, method, argc) || (baseNames && fgCandidates(g->c, g->rtCands, rc, method, argc)->count > 1)) return xOverloadedCall(x, rc, method, argc, FK_Method, d - argc, "self", "Method", false, NULL);
     proto = FG_FIND(rc, method, argc).proto;
     if (!proto) FG_NOTSUP("%s.%s with %d argument(s) not found", rc->name, method, argc);
     baseFound = FG_FIND(rc, method, argc);
@@ -59576,7 +59719,11 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_RequireRefParam: {
             const char* v = Var(g, st, 0, ins->a[0], locals);
-            E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
+            const char* rd = f->proto ? fcOverloadTypeAt(f->proto, ins->a[0]) : "";
+            const char* ta = rd[0] == '&' && rd[1] == 'g' && rd[2] == ':' && rd[3] ? TypeArgOfSpec(g, FG_SPEC(rd + 3), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL) : NULL;
+            if (ta) E("requireRefTArg(%s, %s, %s.wide && %s != NULL ? (%s)->display : NULL);", v, CString(g, fgConstStr(x->chunk, ins->a[1])), v, ta, ta);
+            else if (rd[0] == '&') E("requireRefOf(%s, %s, %s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])), CString(g, rd + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(f->proto, ins->a[0]))));
+            else E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
             Check();
             return Next();
         }
@@ -61121,7 +61268,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
         for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "        case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
         fcBufStr(&sb, "        {\n");
         d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-        fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+        fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
         fcBufStr(&sb, "        }\n");
     }
     /* a class that has the method with other numbers of arguments: an ArgumentException (like the VM) */
@@ -61149,7 +61296,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
                 FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
                 fcBufFmt(&sb, "        case %s: {\n", x->cpp);
                 d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-                fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name));
+                fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgModDispOverloadCall, &d, "            ", fgDispScoredArg, name, NULL));
                 fcBufStr(&sb, "        }\n");
             }
             else if (ForeignPrivate(g, x->proto)) fcBufFmt(&sb, "        case %s: %s\n", x->cpp, ModForeignPrivateCall(&d, x->proto, x->rc, true, NULL));
