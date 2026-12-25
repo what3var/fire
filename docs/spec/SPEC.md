@@ -3104,7 +3104,7 @@ class List : IEnumerable<any> {
   - A class has at most one (`TC064`). Its elements have the type of the `IEnumerable<T>` the class implements, with width and unit (`TC065`, also without an
     `IEnumerable<T>`); a `defined int data[]` gives the elements of an `IEnumerable<int>`.
   - The name is a field `defined int` (no unit, no width, not `static`) of the same class (`TC066`).
-  - In a program built with the linkage `static` or `shared` and in a plugin `foreach` over such a class still calls the enumerator; over an array it counts the index there too.
+  - The linkage changes nothing: a class of a library, of the program or of a plugin is read by the index in each of them.
 - A class still has at most **one** base class (`class Foo : Bar`),
   but can additionally implement **several** interfaces
   (`class Foo : Bar, IEnumerable, IComparable`) – the inheritance model remains

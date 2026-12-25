@@ -3784,7 +3784,8 @@ typedef struct FireClassDesc {
     const FireMembers* const* members;   /* the tables of its members, the class first, then its bases (NULL-terminated; NULL: none) */
     const TArg* (*targOf)(Obj* o, const char* cls, int k);   /* the k-th type argument of its generic base `cls` (NULL: no generic class in its chain) */
 #endif
-    uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it; 2: `Exception` or derived from it (its text, STACKTRACE.md) */
+    uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it; 2: `Exception` or derived from it (its text, STACKTRACE.md);
+                       * 4: derived from a class with `[RawList]` with a GetEnumerator, an operator[] or a [RawList] of its own - `foreach` asks its enumerator (foreachRawClass) */
     /* a record (step 9, NULL: no record): `==` by content, the hash of a key by content, the check at the end of its construction (what it holds) */
     bool (*recEq)(Value a, Value b);
     int64_t (*recHash)(Value a);
@@ -3806,6 +3807,7 @@ FIRE_RT_FN bool fireIsOf(uint32_t cls, const char* name);
 FIRE_RT_FN bool fireClassIsSub(uint32_t cls, const char* name);
 FIRE_RT_FN int fireClassScore(uint32_t cls, const char* name, int exact, int none);
 FIRE_RT_FN const TArg* fireTArgOf(Obj* o, const char* cls, int k);
+FIRE_RT_FN bool foreachRawClass(uint32_t cls, const char* name);
 /* A probe on an object of any module (Reflect.Set): the member is written and read by its name (no access check for reading the old value of a field). */
 FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uint32_t caller);
@@ -3919,6 +3921,8 @@ FIRE_FN Obj* asObj(Value v) {
     if (FIRE_UNLIKELY(v.kind != K_Class)) fatal("A member was accessed on something that is not an object.");
     return (Obj*)leafOf(v);
 }
+/* (the class a message of the domain runs as: its private members too; 0xFFFFFFFF: no object - an array, a string) */
+FIRE_FN uint32_t selfClass(Value self) { return self.kind == K_Class ? asObj(self)->cls : 0xFFFFFFFFu; }
 /* ---- Records (docs/ROADMAP_TASKS.md step 9): unchangeable after their construction; `==` and the hash of a key by content (the VM: RecordValues) ---- */
 FIRE_FN const FireClassDesc* recordDesc(Value v) {
     if (v.kind != K_Class || !leafAlive(v)) return NULL;
@@ -18078,6 +18082,12 @@ const FireMethod* fireFindValueMethod(Value self, const char* name, int argc, ui
         case K_Array: case K_Buffer: return fireFindExtMethod(kArr, name, argc, k);
         default: return NULL;
     }
+}
+
+/* `foreach` over an object of the class `cls`, derived from `name`, a class with `[RawList]`: true when its GetEnumerator and its operator[] are those of that class. */
+bool foreachRawClass(uint32_t cls, const char* name) {
+    const FireClassDesc* d = classDescOf(cls);
+    return d != NULL && (d->flags & 4u) == 0 && fireClassIsSub(cls, name);
 }
 
 /* No method `name` with `argc` arguments: a class that has it with other numbers of arguments is an ArgumentException that lists them, otherwise a

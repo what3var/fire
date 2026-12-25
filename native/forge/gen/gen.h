@@ -201,6 +201,8 @@ typedef struct FgModuleNeeds {
     FcDict* classes;            /* a set of texts, sorted when enumerated */
     FcDict* madeBy;             /* class -> FcList* of names; NULL: an interface of before */
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */
+    FcDict* demandedMembers;    /* a set of "module\x01key" (ProtoKey): the functions of other modules it calls, and ... */
+    FcDict* demandedLibClasses; /* ... the classes of other modules it has - linkage static at stripping 2-3, where a module keeps only what is asked of it */
 } FgModuleNeeds;
 /* ModuleOutput: a library module as generated */
 typedef struct FgModuleOutput {

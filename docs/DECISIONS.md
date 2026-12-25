@@ -38,8 +38,9 @@ class Buffer : IEnumerable<int> {
 
 **Umgesetzt** (25.12.2026), VM und nativ ([SPEC](spec/SPEC.md) 8.5): drei Opcodes der Stufe 13 (`ForeachBegin`, `ForeachNext`, `ForeachItem`, [BYTECODE](spec/BYTECODE.md)). Fehler: `E3199` bis `E3202` (Platz,
 Argument), `TC064` (zwei je Klasse), `TC065` (Elementtyp, kein `IEnumerable<T>`), `TC066` (Feld der Anzahl). `List<T>` trägt das Attribut; keine andere Klasse des Prelude und der Packages erfüllt
-das Versprechen (`Dictionary` und `HashSet` haben Lücken, `Query`, `Reader`, `Channel` und `LineReader` haben kein Array). Den alten Weg gehen auch: ein Objekt ohne lebendes Array, ein Actor, ein
-Objekt des Hauptprogramms in einem Thread außerhalb einer Sektion (dort läuft jede Methode im Hauptprogramm) und Klassen in Programmen mit `linkage` `static`/`shared` und in Plugins. Eine
+das Versprechen (`Dictionary` und `HashSet` haben Lücken, `Query`, `Reader`, `Channel` und `LineReader` haben kein Array). Den alten Weg gehen auch: ein Objekt ohne lebendes Array, ein Actor und ein
+Objekt des Hauptprogramms in einem Thread außerhalb einer Sektion (dort läuft jede Methode im Hauptprogramm). Der `linkage` ändert nichts, auch über die Grenzen von Bibliotheken und Plugins
+(`linkage/foreach-rawlist`): die Felder einer Klasse liegen für jedes Modul gleich; ob eine abgeleitete Klasse einen eigenen `GetEnumerator` oder `operator[]` hat, sagt ihr Deskriptor. Eine
 Kollektion, die in der Schleife kürzer wird, verhält sich wie vorher. Messwerte: [BENCHMARKS](BENCHMARKS.md) Teil 7.
 
 ### Nachtrag 25.12.2026 (2): ein Kind füllt seinen Container, Schalter im Markup

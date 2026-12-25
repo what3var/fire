@@ -39333,6 +39333,8 @@ typedef struct FgModuleNeeds {
     FcDict* classes;            /* a set of texts, sorted when enumerated */
     FcDict* madeBy;             /* class -> FcList* of names; NULL: an interface of before */
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */
+    FcDict* demandedMembers;    /* a set of "module\x01key" (ProtoKey): the functions of other modules it calls, and ... */
+    FcDict* demandedLibClasses; /* ... the classes of other modules it has - linkage static at stripping 2-3, where a module keeps only what is asked of it */
 } FgModuleNeeds;
 /* ModuleOutput: a library module as generated */
 typedef struct FgModuleOutput {
@@ -44392,6 +44394,7 @@ static const char* OwnLocal(FgGen* g, const char* clsExpr);
 static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
 static const char* ForeachHelpers(FgGen* g);
+static const char* ModForeachHelpers(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
 static void RegisterTargets(FgGen* g);
@@ -45508,7 +45511,7 @@ static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const ch
         fcBufStr(&m, "");
         for (i = 0; i < argc; i++) fcBufFmt(&m, ", a[%d]", i);
         if (DispatchNeedsList(g, name, argc)) fcBufStr(&m, ", list");
-        if (DispatchHasCaller(g, name)) fcBufStr(&m, ", asObj(self)->cls");
+        if (DispatchHasCaller(g, name)) fcBufStr(&m, ", selfClass(self)");
         msgArgs = fcBufDone(g->c, &m);
     }
     fcBufFmt(&sb, "static Value %s(Value self, const Value* a, OwnList* list) { (void)a; (void)list; return %s(self%s); }\n", msg, direct, msgArgs);
@@ -46186,6 +46189,12 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
 
 /* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
  * its own) with a living array, and how many elements it has; fea_<n> - its array. */
+/* the C of the id of such a class in a module */
+static const char* ForeachRawId(FgGen* g, FcRtClass* raw) {
+    FgClassInfo* info = !LibraryRole ? RegisterClass(g, raw->name) : (FgClassInfo*)fcDictGet(g->classes, raw->name);
+    if (!info) info = ForeignClass(g, raw->name, raw);
+    return ClassIdExpr(g, info);
+}
 static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
     for (; rc && rc != raw; rc = rc->base) {
         FcList* e = (FcList*)fcDictGet(rc->methods, "GetEnumerator");
@@ -46195,6 +46204,30 @@ static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
         if (x) for (i = 0; i < x->count; i++) if (!((FcProto*)x->items[i])->isStatic && ((FcProto*)x->items[i])->paramCount == 1) return false;
     }
     return rc != NULL;
+}
+/* The same of a module: a class it does not know may come from anywhere, but the fields of a class lie alike for every module and in every class derived from it
+ * (RawTypeAt, LayoutOf) - the class itself is known by its id, a derived one by its descriptor (foreachRawClass, ForeachOwnWay). */
+static const char* ModForeachHelpers(FgGen* g) {
+    FcBuf sb = {0};
+    int number = 0;
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->foreachRaws, e) {
+        FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+        FcRtClass* raw = FindClass(g, (const char*)parts->items[0]);
+        const char* count = (const char*)parts->items[2];
+        const char* id = ForeachRawId(g, raw);
+        int at = fgFieldIndexOf(g, raw, (const char*)parts->items[1]);
+        int n = *count ? fgFieldIndexOf(g, raw, count) : 0;
+        if (at < 0 || n < 0) FG_NOTSUP("the array or the number of '%s' with [RawList] is no field", raw->name);
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    return %s;\n}\n", number, FieldRead(g, raw, at, "o"));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n"
+            "    if (FIRE_UNLIKELY(o->cls != %s) && !foreachRawClass(o->cls, %s)) return false;\n    if (!foreachArray(fea_%d(v), n)) return false;\n",
+            number, g->usesThreads ? " || foreachElsewhere(v)" : "", id, CString(g, raw->name), number);
+        if (*count) fcBufFmt(&sb, "    { Value c = %s; if (c.kind != K_Int) return false; *n = c.i > 0 ? c.i : 0; }\n", FieldRead(g, raw, n, "o"));
+        fcBufStr(&sb, "    return true;\n}\n");
+        number++;
+    }
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 static const char* ForeachHelpers(FgGen* g) {
     FcBuf sb = {0};
@@ -46403,7 +46436,21 @@ static const char* RuntimeHooks(FgGen* g) {
 
 /* (2: `Exception` or derived from it - its text is `Class: message`, docs/spec/STACKTRACE.md) */
 static bool fgIsExceptionClass(const FcRtClass* rc) { for (; rc; rc = rc->base) if (streq0(rc->name, "Exception")) return true; return false; }
-static const char* DescFlags(const FcRtClass* rc) { int f = (fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0); return f == 3 ? "3u" : f == 2 ? "2u" : f == 1 ? "1u" : "0u"; }
+/* (4: a class derived from one with `[RawList]` that `foreach` does not read by the index of that class: a GetEnumerator or an operator[] of its own on the way, or a second
+ * [RawList]) */
+static bool ForeachOwnWay(const FcRtClass* rc) {
+    const FcRtClass* c;
+    const FcRtClass* raw = NULL;
+    int i;
+    for (c = rc; c; c = c->base)
+        for (i = 0; c->decl && i < c->decl->members->count; i++)
+            if (fcRawListOf((const FcStmt*)c->decl->members->items[i])) { if (raw) return true; raw = c; }
+    return raw != NULL && !ForeachRawClass(rc, raw);
+}
+static const char* DescFlags(const FcRtClass* rc) {
+    static const char* const text[] = {"0u", "1u", "2u", "3u", "4u", "5u", "6u", "7u"};
+    return text[(fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0) | (ForeachOwnWay(rc) ? 4 : 0)];
+}
 static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
 /* The descriptor of a class (a row of FireClassDesc) */
 static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, FcBuf* columns, bool excTypes) {
@@ -58985,16 +59032,17 @@ static const char* xForeachVar(FgSC* x, const FgInstr* begin, const char* which)
 /* (the slots an instruction uses above those it leaves) */
 static void xForeachSlots(FgSC* x, int depth) { FgOut* o = OutOf(f, st->region); if (depth > o->maxDepth) o->maxDepth = depth; }
 static bool xForeachIsArray(int type) { return (type & TypeNone) == 0 && (BaseKindOfType(type) == KindArr || BaseKindOfType(type) == KindBuf); }
-/* The number of the helpers of a class with `[RawList]` (ForeachHelpers); -1: the runtime tables have its fields (linkage static, shared, plugin) - its enumerator goes */
+/* The number of the helpers of a class with `[RawList]` (ForeachHelpers; ModForeachHelpers); -1: no such class here - its enumerator goes */
 static int xForeachRaw(FgSC* x, const FgInstr* begin) {
     const char* key;
     void* number;
-    if (Modular || begin->a[0] == 0xFFFF || !FindClass(g, Str(begin->a[0]))) return -1;
+    if (begin->a[0] == 0xFFFF || !FindClass(g, Str(begin->a[0]))) return -1;
     key = fcFmt(g->c, "%s\x01%s\x01%s", Str(begin->a[0]), Str(begin->a[1]), begin->a[2] == 0xFFFF ? "" : Str(begin->a[2]));
     if (fcDictTry(g->foreachRaws, key, &number)) return FC_VALI(number) - 1;
     fgPermIn(g);
     fcDictPut(g->foreachRaws, fcStr(g->c, key), FC_IVAL(fcDictCount(g->foreachRaws) + 1));
     fgPermOut(g);
+    if (Modular) ForeachRawId(g, FindClass(g, Str(begin->a[0])));   /* (its id and its module are used) */
     g->version++;
     return fcDictCount(g->foreachRaws) - 1;
 }
@@ -59011,7 +59059,7 @@ static FgStep xForeachBegin(FgSC* x) {
     type = Ty(d - 1);
     if (type == TypeNone) type = TypeUnknown;
     /* always: a value the program knows as an array, or a list it made itself (`new List<int>()`, whose array lives as long as it does) */
-    always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL && !Modular);
+    always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL);
     if (ins->a[0] == 0xFFFF && !always && type != TypeUnknown) {
         E("%s = -1;", xForeachVar(x, ins, "n"));   /* (behind a `try` the type of the slot is not known any more: ForeachNext asks) */
         g->kindsKept = true;
@@ -60506,12 +60554,19 @@ static void fgDemandDone(void) {
     free((void*)fgLibraryDemand->more); free(fgLibraryDemand->moreIsClass);
     fgLibraryDemand = NULL;
 }
-/* What this generator (a library or the program) needs of the library modules that they do not keep: their functions it calls, their classes it has. */
-static void fgDemandCheck(FgGen* g, FgDemand* d) {
+/* What this generator (a library or the program) needs of the library modules - their functions it calls, their classes it has -: what `d` lacks goes to its next
+ * round, or (all) everything into that set (its interface says it: DemandedMembers, DemandedLibClasses) */
+static void fgDemandCheck(FgGen* g, FgDemand* d, FgModuleNeeds* all) {
     int i;
     for (i = 0; i < g->funcs->count; i++) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
-        if (f->external && f->proto && !fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
+        if (!f->external || !f->proto) continue;
+        if (all) {
+            FgModuleSpec* owner;
+            const char* key;
+            if (ProtoKey(g, f->proto, &owner, &key) && owner && owner != g->self) fcSetAdd(all->demandedMembers, fcFmt(g->c, "%s\x01%s", owner->name, key));
+        }
+        else if (!fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
     }
     for (i = 0; i < g->classList->count; i++) {
         const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
@@ -60519,13 +60574,36 @@ static void fgDemandCheck(FgGen* g, FgDemand* d) {
         if (g->self && ModuleOf(g, rc) == g->self && !fcDictHas(d->classes, rc->name)) continue;
         for (; rc; rc = rc->base) {
             FgModuleSpec* m = ModuleOf(g, rc);
-            if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+            if (!m || m == g->self) continue;
+            if (all) fcSetAdd(all->demandedLibClasses, rc->name);
+            else if (!fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
         }
     }
     FC_DICT_EACH(g->demandedClasses, e) {
         FcRtClass* rc = fgClassOf(g, (const char*)e->key);
         FgModuleSpec* m = rc ? ModuleOf(g, rc) : NULL;
-        if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+        if (!m || m == g->self) continue;
+        if (all) fcSetAdd(all->demandedLibClasses, rc->name);
+        else if (!fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+    }
+}
+/* The same for a library from the cache: what its interface says. probe: the generator that knows the modules and their members */
+static void fgDemandOfCached(FgGen* probe, FgDemand* d, const FgModuleNeeds* n) {
+    FcDict* byKey = NULL;
+    FC_DICT_EACH(n->demandedLibClasses, e) {
+        FcRtClass* rc = fgClassOf(probe, (const char*)e->key);
+        if (rc && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+    }
+    if (fcDictCount(n->demandedMembers) == 0) return;
+    ProtoKey(probe, NULL, NULL, NULL);
+    byKey = fcDictNew(probe->c, FC_KEY_STR);
+    FC_DICT_EACH(probe->protoKeys, e) {
+        const FgProtoKey* k = (const FgProtoKey*)e->value;
+        if (k->module && !fcDictHas(d->protos, e->key)) fcDictPut(byKey, fcFmt(probe->c, "%s\x01%s", k->module->name, k->key), (void*)e->key);
+    }
+    FC_DICT_EACH(n->demandedMembers, e) {
+        const void* proto = fcDictGet(byKey, e->key);
+        if (proto) fgDemandMore(d, proto, false);
     }
 }
 static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
@@ -60549,7 +60627,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     FC_TRY(c) {
         SetModules(generator, all, spec);
         body = Run(generator);
-        if (generator->demand) fgDemandCheck(generator, generator->demand);
+        if (generator->demand) fgDemandCheck(generator, generator->demand, NULL);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_NATIVE && !fcStartsWith(c->err.message, "module '"))
             fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': %s", spec->name, c->err.message));
@@ -60561,6 +60639,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     out->nativeThunks = generator->libraryThunks ? generator->libraryThunks : "";
     out->cppNatives = fgKeys(c, generator->nativeThunks);
     out->needs = CollectNeeds(generator);
+    if (generator->demand) fgDemandCheck(generator, generator->demand, out->needs);
     out->flags = CurrentFlags(generator);
     out->nativesC = separate ? LibraryNativesC(generator) : "";
     out->jsonEngine = generator->callsJsonEngine;
@@ -60682,6 +60761,7 @@ static FgModuleNeeds* fgNeedsNew(FcCtx* c) {
     n->targOfs = fcDictNew(c, FC_KEY_STR); n->operators = fcDictNew(c, FC_KEY_STR); n->overloadClasses = fcDictNew(c, FC_KEY_STR); n->errorClasses = fcDictNew(c, FC_KEY_STR);
     n->refCallSites = fcDictNew(c, FC_KEY_STR); n->staticFields = fcDictNew(c, FC_KEY_STR); n->units = fcListNew(c); n->enums = fcListNew(c); n->excTypes = fcListNew(c); n->arrClasses = fcListNew(c); n->jsonReads = fcDictNew(c, FC_KEY_STR);
     n->reflectionNatives = fcDictNew(c, FC_KEY_STR); n->classes = fcDictNew(c, FC_KEY_STR); n->sharedNatives = fcDictNew(c, FC_KEY_STR);
+    n->demandedMembers = fcDictNew(c, FC_KEY_STR); n->demandedLibClasses = fcDictNew(c, FC_KEY_STR);
     return n;
 }
 
@@ -62087,6 +62167,7 @@ static const char* ModularHelpers(FgGen* g) {
     const char* tables;
     const char* targTables;
     const char* ovTests;
+    const char* foreachCode;
     FcBuf sb = {0};
     int i, k;
     /* the field helpers first: their checks register the `is of` tests and type arguments they use */
@@ -62107,6 +62188,7 @@ static const char* ModularHelpers(FgGen* g) {
     FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
     FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
     tables = MemberTables(g);
+    foreachCode = ModForeachHelpers(g);
     targTables = TArgTables(g, true);
     ovTests = OverloadClassFunctions(g, true);
     isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
@@ -62133,6 +62215,7 @@ static const char* ModularHelpers(FgGen* g) {
     FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
     FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
     fcBufStr(&sb, ovTests);
+    fcBufStr(&sb, foreachCode);
     for (i = 0; i < fieldCode->count; i++) fcBufFmt(&sb, "%s\n", (const char*)fieldCode->items[i]);
     for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", (const char*)dispatcherCode->items[i]);
     for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", (const char*)selectorCode->items[i]);
@@ -62422,6 +62505,12 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
             if (info->requiredArray != 0) fcBufFmt(&sb, " a%d", info->requiredArray);
             if (info->requiredArrayType) fcBufFmt(&sb, " e%s", info->requiredArrayType);
             fcBufChar(&sb, '\n');
+        }
+        /* ([RawList]: another module reads that array itself - a class that takes the promise back is another interface) */
+        for (k = 0; rc->decl && k < rc->decl->members->count; k++) {
+            const FcStmt* member = (const FcStmt*)rc->decl->members->items[k];
+            FcAttributeDecl* raw = member->kind == SK_FieldDecl ? fcRawListOf(member) : NULL;
+            if (raw) fcBufFmt(&sb, " rawlist %s %s\n", ((const FcFieldDecl*)member)->name, fcRawListCount(raw) ? fcRawListCount(raw) : "");
         }
         methods = fgSortedKeys(g->c, rc->methods, true);
         for (k = 0; k < methods->count; k++) {
@@ -62733,7 +62822,15 @@ static const char* InterfaceJson(FgGen* g, const FgModuleOutput* output, const c
         if (i) fcBufChar(&b, ',');
         fcBufChar(&b, '['); fgJsonStr(&b, (const char*)l->items[i]); fcBufFmt(&b, ",\"%d\",\"%s\",", sn->argc, sn->needsList ? "1" : "0"); fgJsonStr(&b, sn->import); fcBufChar(&b, ']');
     }
-    fcBufStr(&b, "],\"NativeThunks\":"); fgJsonStr(&b, output->nativeThunks);
+    l = fgSortedKeys(g->c, n->demandedMembers, true);
+    fcBufStr(&b, "],\"DemandedMembers\":[");
+    for (i = 0; i < l->count; i++) {
+        FcList* parts = fgSplit(g->c, (const char*)l->items[i], '\x01');
+        if (i) fcBufChar(&b, ',');
+        fcBufChar(&b, '['); fgJsonStr(&b, (const char*)parts->items[0]); fcBufChar(&b, ','); fgJsonStr(&b, (const char*)parts->items[1]); fcBufChar(&b, ']');
+    }
+    fcBufStr(&b, "],\"DemandedLibClasses\":"); fgJsonStrList(&b, fgSortedKeys(g->c, n->demandedLibClasses, true));
+    fcBufStr(&b, ",\"NativeThunks\":"); fgJsonStr(&b, output->nativeThunks);
     fcBufFmt(&b, ",\"JsonEngine\":%s,\"HostImports\":[", output->jsonEngine ? "true" : "false");
     l = fgSortedKeys(g->c, output->hostImports, true);
     for (i = 0; i < l->count; i++) {
@@ -62900,6 +62997,8 @@ static FgModuleOutput* OutputOf(FcCtx* c, const FcLinked* program, const FcJson*
     FG_SET("JsonReads", n->jsonReads);
     FG_SET("ReflectionNatives", n->reflectionNatives);
     FG_SET("Made", n->classes);
+    FG_PAIRS("DemandedMembers", fcSetAdd(n->demandedMembers, fcFmt(c, "%s\x01%s", (const char*)x_->items[0], (const char*)x_->items[1])))
+    FG_SET("DemandedLibClasses", n->demandedLibClasses);
     if ((v = fcJsonGet(f, "MadeBy")) && v->kind == FJ_OBJ) {
         n->madeBy = fcDictNew(c, FC_KEY_STR);
         for (i = 0; i < v->keys->count; i++) fcDictPut(n->madeBy, v->keys->items[i], fgJsonStrings2(c, (const FcJson*)v->items->items[i]));
@@ -63125,6 +63224,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 for (k = 0; same && k < classes->count; k++) if (!streq0((const char*)classes->items[k], (const char*)spec->classes->items[k])) same = false;
                 if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
                 output = OutputOf(c, program, known, spec);
+                if (fgLibraryDemand) fgDemandOfCached(probe, fgLibraryDemand, output->needs);   /* (it was not generated: what it needs of the others) */
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
                 FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
@@ -63156,7 +63256,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
             SetModules(main, specs, NULL);
             text = Run(main);
             u |= CurrentFlags(main);
-            if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand);
+            if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand, NULL);
             /* (built for this program: a module that lacks something the program or another module needs is built again with it, next round) */
             if (hasFlags && flags == u && !(fgLibraryDemand && fgLibraryDemand->nMore > 0)) {
                 FgStaticPlan* p = (FgStaticPlan*)fcAlloc(c, sizeof *p);

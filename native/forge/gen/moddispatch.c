@@ -1024,6 +1024,7 @@ static const char* ModularHelpers(FgGen* g) {
     const char* tables;
     const char* targTables;
     const char* ovTests;
+    const char* foreachCode;
     FcBuf sb = {0};
     int i, k;
     /* the field helpers first: their checks register the `is of` tests and type arguments they use */
@@ -1044,6 +1045,7 @@ static const char* ModularHelpers(FgGen* g) {
     FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
     FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
     tables = MemberTables(g);
+    foreachCode = ModForeachHelpers(g);
     targTables = TArgTables(g, true);
     ovTests = OverloadClassFunctions(g, true);
     isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
@@ -1070,6 +1072,7 @@ static const char* ModularHelpers(FgGen* g) {
     FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
     FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
     fcBufStr(&sb, ovTests);
+    fcBufStr(&sb, foreachCode);
     for (i = 0; i < fieldCode->count; i++) fcBufFmt(&sb, "%s\n", (const char*)fieldCode->items[i]);
     for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", (const char*)dispatcherCode->items[i]);
     for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", (const char*)selectorCode->items[i]);

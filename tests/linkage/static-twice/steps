@@ -1,0 +1,14 @@
+title: linkage static, the second build: a library from the cache still says what it needs of the prelude (it had been left out there - undefined symbol 'fx_mcore__x0024char__ToString_0'); shared with TinyCC is static
+needs: tcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/a $OUT/b $OUT/c && cp $CASE/../../cases/native/6116-*.fire $OUT/app.fire && cp $CASE/../../cases/native/6116-*.expected $OUT/app.expected
+forge build $OUT/app.fire --engine native --toolchain tcc --linkage static -o $OUT/a/app
+run $OUT/a/app
+expect $OUT/app.expected
+forge build $OUT/app.fire --engine native --toolchain tcc --linkage static -o $OUT/b/app
+contains "from the cache"
+run $OUT/b/app
+expect $OUT/app.expected
+forge build $OUT/app.fire --engine native --toolchain tcc --linkage shared -o $OUT/c/app
+run $OUT/c/app
+expect $OUT/app.expected

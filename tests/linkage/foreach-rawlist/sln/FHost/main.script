@@ -1,0 +1,47 @@
+#import "FApi"
+#import "reflection"
+class Mine : FApi.Bag<int> { public string name = "mine" }
+class Own : FApi.Bag<int> { public override IEnumerator<int> GetEnumerator() { print("own of the program"); return base.GetEnumerator() } }
+class Row<T> : IEnumerable<T> {
+    [RawList] private T cells[]
+    construct(T a, T b) { this.cells = [a, b] }
+    public IEnumerator<T> GetEnumerator() { print("enumerator"); return (new List<T>(this.cells)).GetEnumerator() }
+}
+class Texts { public static undefined Run() {
+    var b = new FApi.Bag<string>(); b.Add("a"); b.Add("b")
+    foreach (s in b) { try { print(s.Length + s) } catch (Exception e) { print(e.Message) } }
+    foreach (s in new Row<string>("c", "d")) print(s)
+    var l = new List<int>(); l.Add(1); l.Add(2)
+    foreach (v in l) { if (v < 3) l.Add(v + 2); print(v) }
+    print(FApi.Loops.SumList(l))
+} }
+Texts.Run()
+var b = new FApi.Bag<int>(); FApi.Loops.Fill(b)
+foreach (v in b) print(v)
+var m = new Mine(); FApi.Loops.Fill(m)
+foreach (v in m) print(v)
+FApi.Loops.Sum("a class of the program", m)
+var o = new Own(); FApi.Loops.Fill(o)
+FApi.Loops.Sum("its own enumerator", o)
+var loud = new FApi.Loud(); FApi.Loops.Fill(loud)
+foreach (v in loud) print(v)
+var shift = new FApi.Shift(); FApi.Loops.Fill(shift)
+FApi.Loops.Sum("an index of its own", shift)
+var two = new FApi.Two(); FApi.Loops.Fill(two)
+foreach (v in two) print(v)
+FApi.Loops.Sum("an array of its own", two)
+any a = m
+foreach (v in a) print(v)
+// (a plugin: over a class of the library and of the program, and its classes here and in the library)
+string path = Environment.Get("FIRE_TEST_PLUGIN")
+if (path != undefined && path != "") {
+    var lib = Library.Load(path)
+    FApi.IMaker k = Reflect.New("Kit.Maker", [])
+    var q = k.Make()
+    foreach (v in q) print("program " + v)
+    FApi.Loops.Sum("a class of the plugin", q)
+    print(k.SumBag(m))
+    print(k.SumBag(loud))
+    var l = new List<int>(); l.Add(4); l.Add(5)
+    print(k.Sum(l))
+}
