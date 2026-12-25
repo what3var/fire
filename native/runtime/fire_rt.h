@@ -8658,6 +8658,30 @@ FIRE_FN void fire_setIdleHooks(void (*pump)(void), void (*wait)(int64_t ms), voi
 }
 /* (from any thread, after the change: a main program in the system's wait looks again) */
 FIRE_FN void fire_idleWake(void) { if (fire_atomic_load(&g_idleOn) && fire_atomic_load(&g_idleWaiting) && g_idleWake != NULL) g_idleWake(); }
+/* What is left of a sleep. The clock of the waits counts whole milliseconds: `Sleep(20ms)` that starts at 5.6 is over for it at 25.0, after 19.4 ms. So a sleep asks the
+ * finer clock at its end, where the platform has one (else its last millisecond may be shorter, as the clock steps). `from`: sleepClock() at the start; in ticks, 0: over. */
+FIRE_FN int64_t sleepClock(void) {
+#ifdef FIRE_PLAT_FINE_CLOCK
+    return fire_plat_nowMicros();
+#else
+    return fire_plat_nowMs();
+#endif
+}
+FIRE_FN int64_t sleepRemains(int64_t from, int64_t ticks) {
+#ifdef FIRE_PLAT_FINE_CLOCK
+    int64_t left = (ticks + TICKS_PER_MS / 1000 - 1) / (TICKS_PER_MS / 1000) - (fire_plat_nowMicros() - from);
+    return left > 0 ? left * (TICKS_PER_MS / 1000) : 0;
+#else
+    int64_t left = (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS - (fire_plat_nowMs() - from);
+    return left > 0 ? left * TICKS_PER_MS : 0;
+#endif
+}
+/* (the part of a sleep the waits in milliseconds do: with the finer sleep the rest is exact) */
+#ifdef FIRE_PLAT_FINE_SLEEP
+#define FIRE_SLEEP_MS(ticks) ((ticks) / TICKS_PER_MS)
+#else
+#define FIRE_SLEEP_MS(ticks) (((ticks) + TICKS_PER_MS - 1) / TICKS_PER_MS)
+#endif
 /* (the main program: is this thread the one whose windows the hooks serve) */
 #ifdef FIRE_THREADS
 FIRE_FN bool fire_isMainProgram(void);
@@ -8665,18 +8689,22 @@ FIRE_FN void sleepTicks(int64_t ticks);
 #else
 FIRE_FN bool fire_isMainProgram(void) { return true; }
 FIRE_FN void sleepTicks(int64_t ticks) {
-    int64_t ms, deadline, now;
+    int64_t from, left, ms;
     if (ticks <= 0) return;
-    ms = (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
-    if (!fire_atomic_load(&g_idleOn)) { fire_plat_sleepMs(ms); return; }
+    from = sleepClock();
+    if (!fire_atomic_load(&g_idleOn)) {
+        fire_plat_sleepMs((ticks + TICKS_PER_MS - 1) / TICKS_PER_MS);
+        while (sleepRemains(from, ticks) > 0) fire_plat_sleepMs(1);   /* (a system whose sleep ends early: Windows) */
+        return;
+    }
     /* (windows on this thread: they are served while it sleeps) */
-    deadline = fire_plat_nowMs() + ms;
     for (;;) {
         g_idlePump();
-        now = fire_plat_nowMs();
-        if (now >= deadline) return;
-        if (g_idleWait != NULL) g_idleWait(deadline - now < 50 ? deadline - now : 50);
-        else fire_plat_sleepMs(deadline - now < 5 ? deadline - now : 5);
+        left = sleepRemains(from, ticks);
+        if (left <= 0) return;
+        ms = (left + TICKS_PER_MS - 1) / TICKS_PER_MS;
+        if (g_idleWait != NULL) g_idleWait(ms < 50 ? ms : 50);
+        else fire_plat_sleepMs(ms < 5 ? ms : 5);
     }
 }
 #endif
@@ -17539,14 +17567,28 @@ FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) {
 #endif
 }
 FIRE_FN bool fire_frameWait(double seconds) { return fire_waitHelping(NULL, NULL, (int64_t)(seconds * 1000.0 + 0.5)); }
+/* The end of a sleep that its wait in whole milliseconds left over (sleepRemains). `w`: the wait for the task's token. */
+FIRE_FN void sleepRest(int64_t left, TokWait* w) {
+#ifdef FIRE_PLAT_FINE_SLEEP
+    if (left < TICKS_PER_MS) {
+        gilRelease();
+        fire_plat_sleepMicros((left + TICKS_PER_MS / 1000 - 1) / (TICKS_PER_MS / 1000));
+        gilAcquire();
+        return;
+    }
+#endif
+    if (w) blockUntil(fire_tokWaitPred, w, true, steadyMs() + 1);
+    else { (void)left; blockUntil(fire_sleepWake, NULL, true, steadyMs() + 1); }
+}
 FIRE_FN void sleepTicks(int64_t ticks) {
     int32_t held;
-    int64_t deadline;
+    int64_t deadline, from, left;
     /* (`Sleep(0)` is a safe point too: the main program serves its queue once, as in the VM) */
     if (ticks <= 0) { if (!g_isThread) fire_sleepWake(NULL); gilYield(); return; }
     /* a thread sleeping inside a method of a shared object gives its section back for the sleep */
     held = sectionYieldBegin();
-    deadline = steadyMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
+    from = sleepClock();
+    deadline = steadyMs() + FIRE_SLEEP_MS(ticks);
     {
         CancelNode* token = fire_curToken();
         if (token) {
@@ -17557,6 +17599,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
             w.pred = NULL; w.ctx = NULL; w.token = token;
             if (limit && limit < deadline) deadline = limit;
             if (!cancelState(token)) blockUntil(fire_tokWaitPred, &w, true, deadline);
+            while (!cancelState(token) && !g_unwind.active && !terminateRequested() && (left = sleepRemains(from, ticks)) > 0) sleepRest(left, &w);
             sectionYieldEnd(held);
             state = cancelState(token);
             if (state) fire_throwCancelled(state);
@@ -17564,6 +17607,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
         }
     }
     blockUntil(fire_sleepWake, NULL, true, deadline);
+    while (!g_unwind.active && !terminateRequested() && (left = sleepRemains(from, ticks)) > 0) sleepRest(left, NULL);
     sectionYieldEnd(held);
 }
 

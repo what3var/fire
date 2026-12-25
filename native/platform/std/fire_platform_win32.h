@@ -72,6 +72,15 @@ static inline int64_t fire_plat_nowMs(void) {
     return (int64_t)(count.QuadPart / (frequency.QuadPart / 1000));
 }
 
+/* the same clock in microseconds */
+#define FIRE_PLAT_FINE_CLOCK 1
+static inline int64_t fire_plat_nowMicros(void) {
+    LARGE_INTEGER count, frequency;
+    QueryPerformanceCounter(&count);
+    QueryPerformanceFrequency(&frequency);
+    return (int64_t)(count.QuadPart / frequency.QuadPart * 1000000 + count.QuadPart % frequency.QuadPart * 1000000 / frequency.QuadPart);
+}
+
 static inline int64_t fire_plat_unixMicros(void) {
     FILETIME ft;
     ULARGE_INTEGER t;
