@@ -10,6 +10,20 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (9): ein kleiner Speichervorrat für kleine Ziele
+
+**Frage:** Der Vorrat für die `OutOfMemoryException` ist auf Windows, Linux und macOS 1 MB groß; DOS, Mikrocontroller und wasm haben keinen, dort endet das Programm, wenn der Laufzeit der Speicher ausgeht. Soll er
+kleiner werden?
+
+**Antworten des Besitzers, 25.12.2026** (wörtlich): **"Ein vorrat von ein paar kb müsste doch für eine oom-exception reichen, oder?"** und **"Ich könnte mir aber auch vorstellen, das je nach target zu entscheiden. Auf einem modernen Rechner fällt ein Mb nicht auf. Unter DOS ist es der unterschied zwischen machbar und nicht machbar. Die auswirkungen unterscheiden sich also extrem"**
+
+**Vorschlag:** Auf dem PC bleibt es bei 1 MB. `dos32` und ESP32 bekommen etwa 4 KB, `dos16` und ESP8266 etwa 1 KB, einstellbar je Projekt (auch 0). Die Ausnahme kommt dort nur an den sicheren Punkten der
+Schleifen, nicht beim Eintritt jeder Funktion. Vorher wird gemessen, um wie viel ein Programm wächst; ist es auf `dos16` zu viel, bleibt der Vorrat dort als Vorgabe aus.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Kleinen Vorrat einbauen"**
+
+**Stand:** entschieden, in Arbeit.
+
 ### Nachtrag 25.12.2026 (8): offene Punkte, `try Name(...)` entfällt vorerst
 
 **Frage:** Welche der offenen Punkte zuerst? Genannt waren unter anderem 4 (die tote Sprachform `try Name(...)`, SPEC 8.1.3), 5 (.NET-Typnamen in Meldungen zu fehlerhaften Projekt- und Paketdateien),
