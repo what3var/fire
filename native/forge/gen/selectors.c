@@ -97,7 +97,8 @@ static FgHint* HintBefore(FgGen* g, FgFunc* f, const FgInstr* ins) {
     int i = f->indexOf[ins->addr] - 2;
     if (i >= 0 && f->decoded.p[i].op == OP_CopyArgs) i--;
     if (i >= 0 && f->decoded.p[i].op == OP_SetTypeArgs) i--;
-    return i >= 0 && f->decoded.p[i].op == OP_OverloadHint ? fgHintParse(g->c, fgConstStr(f->chunk, f->decoded.p[i].a[0])) : NULL;
+    if (i < 0 || f->decoded.p[i].op != OP_OverloadHint || fgConstStr(f->chunk, f->decoded.p[i].a[0])[0] == '\x03') return NULL;   /* (\x03: of the last argument, a `ref` one) */
+    return fgHintParse(g->c, fgConstStr(f->chunk, f->decoded.p[i].a[0]));
 }
 static FcProto* HintTarget(FgGen* g, const FgHint* hint, const FcRtClass* rc) { return fgHintFind(g, hint, rc); }
 /* a copy of a hint that lives for the whole generation (between fgPermIn and fgPermOut) */
