@@ -13,6 +13,28 @@ cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl          (Windows mit MinGW: 
 forge bytecode x.fire -o x.fbc && ./fire run x.fbc [args]   (fire neben forge findet dessen Bibliotheken; sonst FIRE_PKG_PATH=<ordner von forge>)
 ```
 
+## Warum ein Interpreter auf der Laufzeit
+
+Ein eigenes Wertmodell wäre die Alternative gewesen. Mit der Laufzeit sind Werte, Formatierung, Besitz, Ausnahmen, Threads und ihre Meldungen derselbe Code: VM und nativer Build können
+sich dort nicht unterscheiden. Jeder Opcode ist die Funktion der Laufzeit, die der Generator für ihn aufruft; nur die schnellen Pfade (zwei Ints derselben Einheit) stehen im Interpreter
+noch einmal.
+
+**Der native Build darf dafür nichts bezahlen.** Was die VM mehr weiß, liegt in ihren Seitentabellen (Klasse je Id, Inline-Caches je Codeposition), nicht in neuen Feldern von `Value`, dem
+Objektkopf, `FireClassDesc`, `Lam`, `OwnList` oder `Handler`; was die Laufzeit für sie braucht, steht hinter `FIRE_VM`. Wo das nicht reicht, verliert die VM und bekommt ihren eigenen Weg.
+
+Daraus folgt:
+
+* **Rückrufe ohne Kontext.** Der Generator erzeugt je Klasse, Typargument, Einheit und Methode eine eigene C-Funktion; die VM kann zur Laufzeit keine Funktionen erzeugen. Ihre Wege stehen
+  unter [Rückrufe ohne Kontext](#rückrufe-ohne-kontext).
+* **Die Konfiguration der Laufzeit steht beim Übersetzen fest.** Die VM nimmt die Obermenge (Ausnahmen, Threads, Reflection an). `#intwidth` und `#floatwidth` ändern Typen der Laufzeit:
+  dafür gibt es [Varianten](#breiten).
+* **Der Zustand der Laufzeit ist global** (Klassen, Einheiten, Handles, Handler). Programme laufen in einem Prozess nacheinander, nicht nebeneinander ([EMBED.md](EMBED.md)); nach jedem
+  wird abgebaut bis auf null, und das nächste bekommt dieselben Ids.
+* **Einheiten und Enums** eines Programms werden beim Start die Tabellen der Laufzeit, wie bei einem Plugin.
+* **Ein Fehler der Laufzeit** (`fatal`) beendet das Skript, nicht den Prozess: `exitNow` ruft mit `FIRE_VM` zuerst `fire_vmExit`, das zum Starter des Skripts zurückspringt. Danach ist der
+  Zustand halb fertig; der Starter setzt zurück, was er kennt. Was in einem abgebrochenen Zerstörungs-Batch lag, ist ein Leck - annehmbar für einen internen Fehler.
+* **Das Modell von `catch`** ist das der Laufzeit: der Block läuft auf der Wurfstelle, abgebaut wird danach. Darum gibt `resume` dort einfach einen Wert zurück, und ein Trace ist noch ganz da.
+
 <a id="dateien"></a>
 
 ## Dateien
@@ -157,10 +179,14 @@ Speicher, Stack und Absturz wie im nativen Build ([STACKTRACE.md](STACKTRACE.md#
 
 ### Rückrufe ohne Kontext
 
-Manche Rückrufe der Laufzeit bekommen keinen Zeiger auf einen Kontext, weil der Generator für jede Stelle eine eigene C-Funktion erzeugt. Die VM löst das auf zwei Wegen: Wo es
-geht, hat sie eine **eigene Fassung** (Typargumente prüft sie mit `vmFitsDeclared`, Probes schreibt sie mit `vmProbedSet`). Sonst hat sie einen **festen Vorrat an Trampolinen**, jedes mit seinem
-Index: 16 für Umrechnungsklassen von Einheiten, 64 für Arrays einer Klasse, 16 für `catch threads`/`catch terminate`. Reicht der Vorrat nicht, lehnt der Lader das Programm ab; ein Array
-bleibt ungetypt. Was ein Thread oder eine Nachricht an einen Aktor braucht, reist als zwei Zahlen vor den Argumenten.
+Manche Rückrufe der Laufzeit bekommen keinen Zeiger auf einen Kontext, weil der Generator für jede Stelle eine eigene C-Funktion erzeugt. Die VM hat dafür diese Wege:
+
+* **ein generischer Rückruf**, wenn der Wert selbst die Klasse nennt (Destruktor, `ToString`);
+* **ein verstecktes letztes Capture** bei Lambdas: es trägt die Funktion, `Lam` bekommt kein Feld dafür;
+* **zwei Zahlen vor den Argumenten** für das, was ein Thread oder eine Nachricht an einen Aktor braucht;
+* **eine eigene Fassung** der Funktion der Laufzeit, die die Seitentabellen liest (Typargumente prüft sie mit `vmFitsDeclared`, Probes schreibt sie mit `vmProbedSet`);
+* sonst **ein fester Vorrat an Trampolinen**, jedes mit seinem Index: 16 für Umrechnungsklassen von Einheiten, 256 für Arrays einer Klasse, 16 für `catch threads`. Sind es zu viele
+  Einheiten, lehnt der Lader das Programm ab; zu viele `catch threads` sind ein Fehler der Laufzeit; ein Array bleibt ungetypt.
 
 ### Threads
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The spike of the VM in C (docs/spec/VM_SPIKE.md): compiles each script here with forge to a program file, runs it with the C VM and with
+# A small check of the VM in C (docs/spec/VM_C.md): compiles each script here with forge to a program file, runs it with the C VM and with
 # `forge run` and compares what they print and their exit code (`forge run` runs the VM in C
 # too, so this checks the VM given here against the one forge finds); then runs all program files one after the other in ONE process of the C VM
 # (a script that fails ends only itself) and checks that nothing of a script is left alive afterwards.
@@ -17,7 +17,7 @@ for f in "$here"/*.fire; do
     "$forge" bytecode "$f" -o "$tmp/$n.fbc" > /dev/null 2>&1 || { echo "FAIL $n: does not compile"; bad=1; continue; }
     "$fire" "$tmp/$n.fbc" > "$tmp/$n.c.out" 2> "$tmp/$n.c.err"; c=$?
     if grep -q '^//# vm-spike: fails' "$f"; then
-        # (a script the spike cannot run to its end: it must fail with an error of the runtime, after printing what it printed before)
+        # (a script that must end with an error of the runtime, after printing what it printed before)
         if [ $c -ne 1 ] || ! grep -q 'fire runtime error' "$tmp/$n.c.err"; then echo "FAIL $n: expected an error of the runtime (exit $c)"; bad=1; else echo "ok   $n (ends with: $(head -1 "$tmp/$n.c.err"))"; fi
         continue
     fi

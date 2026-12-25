@@ -1218,7 +1218,7 @@ static bool vmGuardType(Vm* vm, Value* v, const char* text, Value self, TArgs ct
 }
 
 /* Arrays of a class, a string or an enum (ROADMAP 19): the runtime's g_arrClasses, whose `fits`/`zero` have no context - the VM
- * keeps a fixed pool of trampolines, one per DeclaredType text of the program (VM_SPIKE point 1). */
+ * keeps a fixed pool of trampolines, one per DeclaredType text of the program (docs/spec/VM_C.md: callbacks without context). */
 #define VM_ARRCLASSES 256
 /* (an entry for arrays whose elements are arrays, `int[][]` - DECISIONS Nachtrag 22.12.2026 (2): its text is `[<ArrayElem code>]<text>`, the TypeArray
  * operands of the arrays that are its elements - "[4]" arrays of int, "[13]Dog..." arrays of Dog, "[13][4]" arrays of arrays of int; `of`: these, resolved) */

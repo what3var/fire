@@ -1443,7 +1443,7 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     return obj;
 }
 
-/* Does a value read from JSON fit the type it is read for (TYPING 2, P3 - R6)? 1 yes, 0 no, -1 the program cannot tell (native: no TArg of that text). The VM
+/* Does a value read from JSON fit the type it is read for (TYPING 2, P3)? 1 yes, 0 no, -1 the program cannot tell (native: no TArg of that text). The VM
  * defines FIRE_JSON_FITS (its type texts); a native program asks the TArg of the text (the generator registers the declared types JSON reads into). */
 #ifndef FIRE_JSON_FITS
 static int jsFits(Value v, const char* type) { const TArg* t = jsonTArgFor(type); if (!t) return -1; return fitsTArg(&v, t) ? 1 : 0; }
@@ -1458,7 +1458,7 @@ static bool jsNoObjectType(JsCtx* J, const char* type) {
     return jsEndsWith(type, "[]") || jsEq(jsPlain(J, type), "List") || jsEnumIndex(type) != 0;
 }
 /* A typed slot read from an object with `$type` (or a List from `$values`): the class it names must fit the declared type - `$type` "Cat" is no `Dog`, "List<string>"
- * no `List<int>` (TYPING 8 phase 4, R6): "$.d: expected 'Dog', found 'Cat'." */
+ * no `List<int>` (TYPING 8 phase 4): "$.d: expected 'Dog', found 'Cat'." */
 static Value jsCheckDeclared(JsReader* r, Value v, const char* type, const char* named, const char* path) {
     if (r->J->failed || v.kind == K_Undefined || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, named)) return v;
     if (FIRE_JSON_FITS(v, type) == 0) return jsMismatch(r, path, type, jsCat3(r->J, "'", jsShown(r->J, named), "'"));
@@ -1520,7 +1520,7 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
         return as == declared && declared != type ? jsCheckDeclared(r, v, type, declared, path) : v;
     }
     if (declared[0] == 0 || jsEq(declared, "any") || jsEq(declared, "class") || jsEq(declared, "JsonObject")) {
-        /* (an object without `$type` where a number, a string, an array or a List is declared is none of them - not an empty List: R6) */
+        /* (an object without `$type` where a number, a string, an array or a List is declared is none of them - not an empty List) */
         if (declared == type || !type[0] || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, "JsonObject")) {
             if (type[0] && jsNoObjectType(J, type)) return jsMismatch(r, path, type, "an object");
             return jsBuildJsonObject(r, o, owner, path, hasId, id);

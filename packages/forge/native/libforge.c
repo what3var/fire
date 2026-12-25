@@ -18937,7 +18937,7 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
         case STK_Int: return (value->kind != STK_Int && !(target->raw && value->kind == STK_Word)) || CutsWide(t, value, target);
         case STK_Float: return value->kind != STK_Float && value->kind != STK_Int;
         case STK_Bool: return value->kind != STK_Bool;
-        case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char - R1) */
+        case STK_Char: return value->kind != STK_Char;   /* (TYPING 4.5: a char takes only a char) */
         case STK_Class: return value->kind != STK_Class || !DerivesFrom(t, value->cls, target->cls) || fcTypeArgsUnproven(t, value, target);
         case STK_Enum: return value->kind != STK_Enum || !streq0(value->cls, target->cls);
         case STK_Dynamic: return target->typeParam != NULL && (!streq0(value->typeParam, target->typeParam) || value->computed);
@@ -24557,7 +24557,7 @@ static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line
     if (operand->kind != STK_Class || target->kind != STK_Class) return;
     if (CastPossible(t, operand->cls, target->cls)) {
         /* (the classes may meet, the type arguments not: `IGA<int>` to `IGA<string>` - an invariant type argument is the same type in every object, an `out` or
-         * `in` one of a value type too; classes without a relation never meet - TYPING 3, S9 of the inventory) */
+         * `in` one of a value type too; classes without a relation never meet - TYPING 3) */
         const FcST* low = NULL;
         const FcST* high = NULL;
         const FcST* view;
@@ -25270,7 +25270,7 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
     }
     if (lambda->paramCount >= 0 || lambda->params != NULL) fcDictPut(t->rr->lambdaCallRefs, c, FC_IVAL((int)lambda->refs + 1)); else fcDictRemove(t->rr->lambdaCallRefs, c);
     /* (the result: what the lambda gives is not known before the call - a lambda from `any`, one typed by its context - so the call checks it against
-     * the lambda type's result, `out` - TYPING phase 4, R4) */
+     * the lambda type's result, `out` - TYPING phase 4) */
     if (t->treeTypes == NULL && lambda->ret) {
         const FcST* r = lambda->ret;
         const char* base = r->kind == STK_Int ? "int" : r->kind == STK_Float ? "float" : r->kind == STK_Bool ? "bool" : r->kind == STK_Char ? "char"
@@ -30772,7 +30772,7 @@ static int fcDkOf(const FcTypeRef* type, const FcExpr* initializer) {
     if (streq0(type->baseName, "float")) return (TAG_Float + 1) | unitless | nonNull;
     if (streq0(type->baseName, "bool")) return (TAG_Bool + 1) | nonNull;
     if (streq0(type->baseName, "word") && type->nonNull) return (TAG_Word + 1) | nonNull;
-    /* (a `char` without `defined` too: it takes a char or undefined - a string, an int, a float from `any` is the ArgumentException, TYPING 4.5, R1) */
+    /* (a `char` without `defined` too: it takes a char or undefined - a string, an int, a float from `any` is the ArgumentException, TYPING 4.5) */
     if (streq0(type->baseName, "char")) return (TAG_Char + 1) | nonNull;
     return 0;
 }
@@ -33748,7 +33748,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
 /* The text of CheckLambdaTypes for a lambda type (NULL: nothing of it is checked): per parameter (`;`) the descriptors of the lambda parameter types
- * that take it (`,`) - TYPING phase 4, R4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
+ * that take it (`,`) - TYPING phase 4; a parameter of a type parameter `t:<its text>` (`$k@Class`, `$k@`), resolved by the running code to its type
  * argument (DECISIONS Nachtrag 21.12.2026 (5)). Behind the descriptors `\x07<the full type>`, and after the parameters `\x08<what the lambda may
  * give>\x07<the full type of the result>` (lambdaSigFits; DECISIONS Nachtrag 22.12.2026 (3), typing point 1): nothing for `any`, `undefined` (the
  * result is discarded), `string` (it holds the text of what goes in, D14), `class`, a type parameter; a number with what widens into it.
@@ -58241,7 +58241,7 @@ static FgStep xCheckWhere(FgSC* x) {
     return xNext(x);
 }
 
-/* The text of CheckLambdaTypes for the C (TYPING phase 4, R4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
+/* The text of CheckLambdaTypes for the C (TYPING phase 4): a declared class `c:X` also takes the classes X derives from (the VM asks its classes); a
  * parameter of a type parameter `t:$k@Class` / `t:$k@` becomes `t:c<i>` / `t:m<i>`, the i-th of the type arguments `*fill` puts into `lt_` (DECISIONS
  * Nachtrag 21.12.2026 (5); `*count` of them) */
 typedef struct FgLamT { FgSC* x; FcBuf fb; int n; FgDollarAround around; } FgLamT;
@@ -59193,7 +59193,7 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
-        case OP_CheckLambdaTypes: {   /* (TYPING phase 4, R4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
+        case OP_CheckLambdaTypes: {   /* (TYPING phase 4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
             const char* fill;
             const char* text;
             int n;

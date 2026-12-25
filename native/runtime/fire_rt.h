@@ -186,7 +186,7 @@ static inline size_t fire_conWrite(const void* p, size_t size, size_t n, FILE* f
 #define fire_conWrite fwrite
 #endif
 #ifdef FIRE_VM
-/* The VM in C (native/vm, docs/spec/VM_SPIKE.md): what would end the process ends the running script only - the VM goes back to the code that started it
+/* The VM in C (native/vm, docs/spec/VM_C.md): what would end the process ends the running script only - the VM goes back to the code that started it
  * (no exit, no fatal for the host). */
 FIRE_NORETURN void fire_vmExit(int code);
 void fire_vmNoteError(const char* message);   /* (an error of the runtime as data for the host of libfirevm, fire_embed.h; before it is printed) */
@@ -1711,7 +1711,7 @@ typedef struct Lam {
     Value (*dflt)(Value lam, uint32_t index);   /* the default value of parameter `index` (null: the lambda has none) */
     TArgs targs;      /* the type arguments of the generic code it was made in that its body uses (null: none) */
     const char* origin;   /* a method reference (`obj.Method`, `Class.Method` as a value - SPEC 4.2.2): the method it calls (null: a lambda written as one) */
-    const char* const* ptypes;   /* the types of its parameters as overload descriptors ("k:int", "c:Dog", "": any; nparams of them - TYPING phase 4, R4), null: not known */
+    const char* const* ptypes;   /* the types of its parameters as overload descriptors ("k:int", "c:Dog", "": any; nparams of them - TYPING phase 4), null: not known */
     const char* const* psigs;    /* its full signature (lambdaSigFits): per parameter the full type ("int[]", "List<int>", "any"), at index nparams that of its result
                                   * ("": not known before it is called); with it `ptypes` has nparams + 1 entries, the last the descriptor of the result. null: not known */
 #ifdef FIRE_REFLECTION
@@ -4844,7 +4844,7 @@ FIRE_FN void checkLambda(Value v, int nparams) {
     }
 }
 
-/* CheckLambdaTypes (TYPING phase 4, R4): a lambda going into a declaration `lambda<P1, ...>` must take every value of each Pi (parameters are `in`):
+/* CheckLambdaTypes (TYPING phase 4): a lambda going into a declaration `lambda<P1, ...>` must take every value of each Pi (parameters are `in`):
  * `declared` holds per parameter (separated by `;`) the descriptors of the lambda parameter types that take Pi (separated by `,`; a parameter that is
  * not checked is empty; `a` for a declared `any`: only a lambda parameter without a type, `any` or a type parameter takes every value - DECISIONS
  * Nachtrag 21.12.2026 (4)). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
