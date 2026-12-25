@@ -534,6 +534,7 @@ static void vmThreadsEnd(void) {
     fire_atomic_store(&g_terminate.requested, 0);
     g_terminate.value = Undef();
     fire_atomic_store(&g_attn, 0);
+    fire_atomic_store(&g_sectBusy, 0);
     g_leaving = 0;
     g_domainOn = false;
     g_domainRoot = NULL;

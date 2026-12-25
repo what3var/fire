@@ -1,0 +1,41 @@
+#globaljobs sync
+class Box { public int V
+    construct(int v) { this.V = v } }
+// The main program lets nobody write before `sync globals`: the time limit and the cancellation end the wait, nothing is written
+var data = new Box(1)
+class W {
+    public static string Try(Box b) { b.V = 7
+        return "" + (sync b) }
+}
+var a = new Completion()
+var a2 = a.Share()
+var src = new CancellationSource()
+var token = src.Token
+fire taking data handover a2 until token {
+    data.V = 7
+    var r = "none"
+    try { r = "" + (sync data) } catch (CancelledException e) { r = "cancelled" }
+    a2.Set(r)
+}
+src.Cancel()
+print(a.Wait())
+var b = new Completion()
+var b2 = b.Share()
+fire taking data handover b2 until 50ms {
+    data.V = 8
+    var r = "none"
+    try { r = "" + (try sync data) } catch (TimeoutException e) { r = "timeout" }
+    b2.Set(r)
+}
+print(b.Wait())
+sync globals
+print(data.V)
+var c = new Completion()
+var c2 = c.Share()
+fire taking data handover c2 {
+    data.V = 9
+    c2.Set("" + (sync data))
+}
+while (!c.IsDone) { sync globals }
+print(c.Wait() + " " + data.V)
+//# name: Threads: a cancelled token and its time limit end the wait of sync

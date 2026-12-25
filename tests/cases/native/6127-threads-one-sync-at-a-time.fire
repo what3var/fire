@@ -1,0 +1,44 @@
+class Item {
+    public int Id
+    construct(int id) { this.Id = id }
+    destruct() {
+        if (this.Id > 0) { var n = 0
+            while (n < 6000) { n = n + 1 } }        // (long enough to let the other threads run in the middle of a sync)
+    }
+}
+class Box {
+    public int A
+    public Item I
+    public int B
+    construct() { this.A = 0
+        this.B = 0
+        this.I = new Item(1) }
+}
+var done = 0
+var bad = 0
+// The threads write A, an object with a destructor and B: nobody sees or leaves a half written original
+class Runs {
+    public static undefined Go(int threads) {
+        var box = new Box()
+        foreach (var t in 1..threads) {
+            fire taking box taking t {
+                foreach (var i in 1..20) {
+                    box.A = t * 100 + i
+                    box.B = t * 100 + i
+                    sync box
+                }
+                sync global { done = done + 1 }
+            }
+        }
+        var wrong = 0
+        while (done < threads) { if (box.A != box.B) { wrong = wrong + 1 } }
+        print(wrong + " " + (box.A == box.B) + " " + (box.A % 100))
+    }
+}
+Runs.Go(4)
+done = 0
+var c = new Completion()
+var c2 = c.Share()
+fire handover c2 { Runs.Go(4); c2.Set(1) }
+c.Wait()
+//# name: Threads: one sync at a time writes into an owner, also while a destructor runs in it

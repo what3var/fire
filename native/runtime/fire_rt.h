@@ -463,7 +463,6 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(uint8_t, g_domHeld, 0)     /* ... it holds it (until its next safe point) */ \
     X(fire_mutex*, g_pkgHeld, NULL)   /* the lock of the package whose native runs on this thread (see FIRE_PKG_ENTER) */ \
     X(uint8_t, g_natDom, 0)      /* a fire thread in a native that got something of the shared domain: it keeps the read side for it (fire_natBegin) */ \
-    X(struct ThreadRec*, g_self, NULL)  /* this fire thread as an owner of originals that other threads `sync` into (see ThreadRec) */ \
     X(struct LentReader*, g_lentRd, NULL)  /* this strand reads records lent to it (see the lent records): its epoch */
 #else
 #define FIRE_SLOT_THREAD_VARS(X)
@@ -502,6 +501,7 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(struct ValueQueue*, g_exitExc, NULL)    /* the exceptions that end this fire thread: they wait (owned by nobody) until the thread has ended, then go to the main program (threadEntry) */ \
     X(struct ValueQueue*, g_jobExc, NULL)     /* the exceptions that end the job that runs here: they go to the main program when the job's scopes are gone (runJob) */ \
     X(Value, g_awaitReplyTo, FIRE_ZERO_INIT)  /* `await a.M()`: the actor whose next message (the call right after) gets a way back (with its generation: never a later object) */ \
+    X(struct ThreadRec*, g_self, NULL)  /* this fire thread as an owner of originals that other threads `sync` into (see ThreadRec) */ \
     X(SectionReq*, g_curSection, NULL) \
     X(int32_t, g_secDepth, 0) \
     X(OwnList* const*, g_scopeLists, NULL)   /* a call of an ownership method with a `Takes` mode through the dispatcher: the scopes of the call (see ownMethodT) */ \
@@ -626,6 +626,7 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_homeOff FIRE_TLV(g_homeOff)
 #define g_curSection FIRE_TLV(g_curSection)
 #define g_secDepth FIRE_TLV(g_secDepth)
+#define g_self FIRE_TLV(g_self)
 #define g_argIn FIRE_TLV(g_argIn)
 #define g_pendingTake FIRE_TLV(g_pendingTake)
 #define g_scopeLists FIRE_TLV(g_scopeLists)
@@ -653,7 +654,6 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_domHeld FIRE_TLV(g_domHeld)
 #define g_pkgHeld FIRE_TLV(g_pkgHeld)
 #define g_natDom FIRE_TLV(g_natDom)
-#define g_self FIRE_TLV(g_self)
 #define g_lentRd FIRE_TLV(g_lentRd)
 #endif
 #ifdef FIRE_DEBUG
@@ -14362,11 +14362,11 @@ FIRE_FN bool fire_tokWaitPred(void* c) { TokWait* w = (TokWait*)c; return (w->pr
 
 /* Waits - with the GIL released - until `pred(ctx)` (evaluated with the GIL held) is true. Returns false when it was cut short by `terminate`
  * (`stopOnTerminate`) or when the deadline passed (`deadlineMs` on the steady clock, 0 = none). */
-#ifdef FIRE_NO_GIL
 FIRE_FN void threadServe(void);
-FIRE_FN void threadServeCalls(void);
 FIRE_FN void threadRecBegin(void);
 FIRE_FN void threadRecEnd(void);
+#ifdef FIRE_NO_GIL
+FIRE_FN void threadServeCalls(void);
 #endif
 FIRE_FN bool fire_sleepWake(void* ctx);
 FIRE_FN bool fire_sectionGranted(void* ctx);
@@ -14377,6 +14377,9 @@ FIRE_FN bool fire_tokWaitPred(void* ctx);
 FIRE_FN bool fire_complDone(void* ctx);   /* (a Completion: notifyKey of its node) */
 FIRE_FN bool fire_fdReady(void* ctx);     /* (__fd_wait: notifyKey of the waiter) */
 FIRE_FN bool fire_fdOrChanReady(void* ctx);   /* (__fd_wait with a channel: the same key - the waiter is its first member) */
+/* (`sync` waits for a section: until it is granted (`granted`) or the token of the task is cancelled - notifyKey of the request, notifyEventAll) */
+typedef struct SyncWait { bool (*granted)(void*); SectionReq* q; CancelNode* token; } SyncWait;
+FIRE_FN bool fire_syncWaitPred(void* c) { SyncWait* w = (SyncWait*)c; return w->granted(w->q) || (w->token && cancelState(w->token) != 0); }
 FIRE_FN bool fire_sectionGrantedAway(void* ctx);   /* (a section: notifyKey of its request, or notifyEventAll when the main program goes away) */
 #ifdef FIRE_TASKS
 FIRE_FN bool fire_awaitDone(void* ctx);
@@ -14385,15 +14388,15 @@ FIRE_FN bool blockUntil(bool (*pred)(void*), void* ctx, bool stopOnTerminate, in
     for (;;) {
         int64_t now, slice = 5;
         uint64_t seen;
-#ifdef FIRE_NO_GIL
-        threadServe();   /* (a fire thread that waits grants the sections other threads ask of it) */
-        threadServeCalls();   /* (... and runs the calls of its lambdas: two threads that call each other's do not block each other) */
-#endif
-        /* (the count of the events before the condition is looked at: an event between the two - the condition true by then - makes the wait below end at
-         * once; read after it, the event would be lost and the wait would last until the next one) */
+        /* (the count of the events before the condition is looked at - and before what others ask of this thread: an event between the two - the condition
+         * true by then - makes the wait below end at once; read after it, the event would be lost and the wait would last until the next one) */
         fire_mutex_lock(&g_evM);
         seen = g_evCount;
         fire_mutex_unlock(&g_evM);
+        threadServe();   /* (a fire thread that waits grants the sections other threads ask of it) */
+#ifdef FIRE_NO_GIL
+        threadServeCalls();   /* (... and runs the calls of its lambdas: two threads that call each other's do not block each other) */
+#endif
         if (pred(ctx)) return true;
         if (stopOnTerminate && terminateRequested()) return false;
         now = steadyMs();
@@ -14413,8 +14416,8 @@ FIRE_FN bool blockUntil(bool (*pred)(void*), void* ctx, bool stopOnTerminate, in
 #ifdef FIRE_TASKS
         if (taskRunning()) {
             /* (a task - a member of the main program's group too: parked until an event or its time - Sleep wakes only at its time, the other conditions are looked at again every few ms) */
-            bool keyed = pred == fire_sectionGranted || pred == fire_sectionGrantedAway || pred == fire_sectionDone || pred == fire_replyDone || pred == fire_awaitDone || pred == fire_complDone || pred == fire_fdReady || pred == fire_fdOrChanReady;
-            const void* key = pred == fire_sleepWake || pred == fire_tokWaitPred ? (const void*)&g_terminate : keyed || pred == fire_actorReady ? ctx : NULL;
+            bool keyed = pred == fire_sectionGranted || pred == fire_sectionGrantedAway || pred == fire_sectionDone || pred == fire_replyDone || pred == fire_awaitDone || pred == fire_complDone || pred == fire_fdReady || pred == fire_fdOrChanReady || pred == fire_syncWaitPred;
+            const void* key = pred == fire_sleepWake || pred == fire_tokWaitPred ? (const void*)&g_terminate : pred == fire_syncWaitPred ? (const void*)((SyncWait*)ctx)->q : keyed || pred == fire_actorReady ? ctx : NULL;
             /* (Sleep wakes at its time, a section when it is granted or done, an awaited reply or group when it is done - notifyKey; anything else is looked
              * at again every few ms) */
             taskWaitEvent(seen, pred == fire_sleepWake || pred == fire_tokWaitPred || keyed ? deadlineMs : now + slice, key);
@@ -14569,10 +14572,11 @@ FIRE_FN void threadEntry(ThreadStart st) {
     gilAcquire();
 #endif
     g_attnMask = ATTN_ALL;
+    g_attnMask |= ATTN_PEER;
 #ifdef FIRE_NO_GIL
-    g_attnMask |= ATTN_PEER | ATTN_DOM;
-    threadRecBegin();
+    g_attnMask |= ATTN_DOM;
 #endif
+    threadRecBegin();
     g_tick = 4096;
     g_travel = st.travel;
     g_token = st.token;   /* (its count is the thread's now) */
@@ -14588,9 +14592,7 @@ FIRE_FN void threadEntry(ThreadStart st) {
     cancelRelease(g_token);             /* (the token of `fire ... until x`) */
     g_token = NULL;
     sectionAbort();
-#ifdef FIRE_NO_GIL
     threadRecEnd();
-#endif
     {   /* (the values the thread got - `taking` copies, what `handover` moved: their counts were the thread's; its body counted them for itself) */
         uint32_t i;
         for (i = 0; i < st.n; i++) release(st.args[i]);
@@ -15657,9 +15659,38 @@ FIRE_FN bool fire_sectionGrantedAway(void* ctx) {
 FIRE_FN bool fire_sectionDone(void* ctx) { return fire_atomic_loadAcquire(&((SectionReq*)ctx)->done) != 0; }
 /* One side lets go of the request (the last one frees it). */
 FIRE_FN void sectionReqDrop(SectionReq* r) { if (fire_atomic_addAcqRel(&r->refs, (uint32_t)-1) == 1) free(r); }
-FIRE_FN void sectionTake(void) {
+/* The wait of `sync` for a section (`ends`: `terminate`, a cancelled token and its time limit end it - false: the section is not granted; not while the
+ * thread unwinds because of one already: what its `finally` and its destructors write back is written). Every other wait for one lasts until it is granted. */
+FIRE_FN bool sectionWait(bool (*granted)(void*), SectionReq* q, bool ends) {
+    SyncWait w;
+    if (!ends || g_leaving) return blockUntil(granted, q, false, 0);
+    w.granted = granted; w.q = q; w.token = fire_curToken();
+    blockUntil(fire_syncWaitPred, &w, true, w.token ? cancelDeadline(w.token) : 0);
+    return fire_sectionGranted(q);
+}
+/* (what the end of the wait means for the caller: the thread leaves, or the exception of its token) */
+FIRE_FN void sectionWaitEnded(void) {
+    CancelNode* token = fire_curToken();
+    int state = token ? cancelState(token) : 0;
+    if (state) fire_throwCancelled(state); else startLeave();
+}
+/* (the request given back: whoever takes it out of the queue finds it granted and done. False: it was granted at the last moment - the section is there) */
+FIRE_FN bool sectionGiveUp(SectionReq* q) {
+#ifdef FIRE_NO_GIL
+    if (!fire_domCas(&q->granted, 0, 1)) return false;
+#else
+    if (fire_sectionGranted(q)) return false;
+    fire_atomic_storeRelease(&q->granted, 1);
+#endif
+    fire_atomic_storeRelease(&q->done, 1);
+    notifyKey(q);
+    sectionReqDrop(q);
+    return true;
+}
+FIRE_FN bool sectionTake(bool ends) {
     SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;
+    bool ok;
     if (!r) allocFailed();
     fire_atomic_store(&r->granted, 0); fire_atomic_store(&r->done, 0); fire_atomic_store(&r->refs, 2);
     q.sec = r; q.job = NULL;
@@ -15668,24 +15699,30 @@ FIRE_FN void sectionTake(void) {
     notifyEvent();
 #ifdef FIRE_NO_GIL
     lentAddSC(&g_sectWaiters, 1);
-    blockUntil(fire_sectionGrantedAway, r, false, 0);
+    ok = sectionWait(fire_sectionGrantedAway, r, ends);
     fire_atomic_add(&g_sectWaiters, (uint32_t)-1);
-    domWriterEnter();
 #else
-    blockUntil(fire_sectionGrantedAway, r, false, 0);
+    ok = sectionWait(fire_sectionGrantedAway, r, ends);
+#endif
+    if (!ok && sectionGiveUp(r)) { fire_atomic_add(&g_sectBusy, (uint32_t)-1); return false; }
+#ifdef FIRE_NO_GIL
+    domWriterEnter();
 #endif
     g_curSection = r;
-}
-FIRE_FN void sectionAcquire(void) { fire_atomic_add(&g_sectBusy, 1); sectionTake(); }
-#ifdef FIRE_NO_GIL
-/* (`try sync`: false when another thread holds a section or waits for one; else this thread is the one that waits for the next safe point of the main
- * program. The look and the taking are one step: of two threads that try at once one gets it) */
-FIRE_FN bool sectionTryAcquire(void) {
-    if (!fire_domCas(&g_sectBusy, 0, 1)) return false;
-    sectionTake();
     return true;
 }
+FIRE_FN void sectionAcquire(void) { fire_atomic_add(&g_sectBusy, 1); sectionTake(false); }
+/* (`try sync`: false when another thread holds a section of the globals or waits for one; else this thread is counted - it is the one that waits for the
+ * next safe point of the main program, with sectionTake. The look and the counting are one step: of two threads that try at once one gets it) */
+FIRE_FN bool sectionTryCount(void) {
+#ifdef FIRE_NO_GIL
+    return fire_domCas(&g_sectBusy, 0, 1);
+#else
+    if (fire_atomic_load(&g_sectBusy)) return false;
+    fire_atomic_add(&g_sectBusy, 1);
+    return true;
 #endif
+}
 FIRE_FN void sectionRelease(void) {
     SectionReq* r = g_curSection;
     g_curSection = NULL;
@@ -15712,14 +15749,15 @@ FIRE_FN int32_t sectionYieldBegin(void) {
     return held;
 }
 FIRE_FN void sectionYieldEnd(int32_t held) { if (held > 0) { sectionAcquire(); g_secDepth = held; } }
-#ifdef FIRE_NO_GIL
-/* A fire thread as the owner of originals (without the GIL): `sync` from another thread into an original this thread owns (`taking` in this thread) is a
+/* A fire thread as the owner of originals: `sync` from another thread into an original this thread owns (`taking` in this thread) is a
  * section of this thread - asked for here, granted at this thread's next safe point or wait (threadServe), which then waits until the sync is done, as the
- * main program does for its globals. When the thread ends its originals are destroyed first (`sync` says undefined), then what is still asked is granted. */
+ * main program does for its globals - one at a time (serving). With the GIL too: a destructor that the write runs lets go of it. When the thread ends its originals are destroyed first (`sync` says undefined), then what is still asked is granted. */
 struct JobReq;
 typedef struct ThreadRec {
     fire_mutex m; SectionReq** reqs; uint32_t n, cap; fire_atomic32 pending, refs; bool dead;
     uint32_t asked;   /* (under m) how many threads write into its originals or wait for that: threadRecAsk .. threadRecDone (`try sync`: 0, or false) */
+    void* writer;     /* (under m) the thread that writes right now (threadKey): a `sync` in a destructor that its write runs does not wait for itself */
+    bool serving;     /* (the thread's own) it waits for the end of a section: the next one, and the calls, after it */
     struct JobReq** calls; uint32_t ncalls, capcalls; fire_atomic32 callsPending;   /* calls of lambdas bound to its objects (docs/ROADMAP_TASKS.md step 8 (e)) */
 #ifdef FIRE_TASKS
     FireTask* task;   /* (a task: woken when something is asked of it - it may wait for something else) */
@@ -15729,6 +15767,20 @@ extern FIRE_RT_DATA fire_atomic32 g_peerPending;   /* asked sections of all thre
 FIRE_FN void threadRecDrop(ThreadRec* r) {
     if (fire_atomic_addAcqRel(&r->refs, (uint32_t)-1) == 1) { free(r->reqs); free(r->calls); free(r); }
 }
+FIRE_FN void* threadKey(void) { return (void*)&g_secDepth; }   /* (an address of the thread's own while it lives) */
+/* (something is asked of the owner: it looks again. The event first, then its task: one that is about to park for something else - keyed, notifyEvent does not
+ * wake it - either sees the new count of the events or is parking already when it is woken) */
+FIRE_FN void threadRecWake(ThreadRec* owner) {
+    notifyEvent();
+#ifdef FIRE_TASKS
+    fire_mutex_lock(&owner->m);
+    if (owner->task) taskWake(owner->task);
+    fire_mutex_unlock(&owner->m);
+#else
+    (void)owner;
+#endif
+}
+#ifdef FIRE_NO_GIL
 FIRE_FN void lamHomeRetain(void* box) { fire_atomic_add(&((ThreadRec*)box)->refs, 1); }
 FIRE_FN void lamHomeDrop(void* box) { threadRecDrop((ThreadRec*)box); }
 FIRE_FN void runJob(struct JobReq* j);
@@ -15737,7 +15789,7 @@ FIRE_FN void jobFail(struct JobReq* j);
  * once it has ended, they fail (its objects are gone). */
 FIRE_FN void threadServeCalls(void) {
     ThreadRec* r = g_self;
-    if (!r || !fire_atomic_load(&r->callsPending)) return;
+    if (!r || r->serving || !fire_atomic_load(&r->callsPending)) return;
     for (;;) {
         struct JobReq* j = NULL;
         bool dead;
@@ -15761,15 +15813,13 @@ FIRE_FN bool threadRecPostCall(ThreadRec* owner, struct JobReq* j) {
     owner->calls = (struct JobReq**)fire_growPush(owner->calls, &owner->ncalls, &owner->capcalls, sizeof(struct JobReq*));
     owner->calls[owner->ncalls++] = j;
     fire_atomic_store(&owner->callsPending, 1);
-#ifdef FIRE_TASKS
-    if (owner->task) taskWake(owner->task);
-#endif
     fire_mutex_unlock(&owner->m);
     fire_atomic_add(&g_peerPending, 1);
     fire_atomic_or(&g_attn, ATTN_PEER);
-    notifyEvent();
+    threadRecWake(owner);
     return true;
 }
+#endif
 FIRE_FN void threadRecBegin(void) {
     ThreadRec* r = (ThreadRec*)fire_calloc(1, sizeof(ThreadRec));
     if (!r) allocFailed();
@@ -15779,12 +15829,14 @@ FIRE_FN void threadRecBegin(void) {
     r->task = taskRunning() ? workerSelf()->cur : NULL;
 #endif
     g_self = r;
+#ifdef FIRE_NO_GIL
     lentJoin();   /* (every fire strand announces epochs: it may read a buffer of the shared domain - see "Global buffers" at bufRetire) */
+#endif
 }
 /* Grants what other threads asked of this one, one after the other (each: until its sync is done). */
 FIRE_FN void threadServe(void) {
     ThreadRec* r = g_self;
-    if (!r || !fire_atomic_load(&r->pending)) return;
+    if (!r || r->serving || !fire_atomic_load(&r->pending)) return;
     for (;;) {
         SectionReq* q = NULL;
         fire_mutex_lock(&r->m);
@@ -15798,14 +15850,18 @@ FIRE_FN void threadServe(void) {
         }
         fire_atomic_storeRelease(&q->granted, 1);
         notifyKey(q);
+        r->serving = true;
         blockUntil(fire_sectionDone, q, false, 0);
+        r->serving = false;
         sectionReqDrop(q);
     }
 }
 /* The end of the thread (its scopes are destroyed): nothing more is asked of it; what was asked is granted (the originals are gone). */
 FIRE_FN void threadRecEnd(void) {
     ThreadRec* r = g_self;
+#ifdef FIRE_NO_GIL
     lentLeave();
+#endif
     if (!r) return;
     fire_mutex_lock(&r->m);
     r->dead = true;
@@ -15814,7 +15870,9 @@ FIRE_FN void threadRecEnd(void) {
 #endif
     fire_mutex_unlock(&r->m);
     threadServe();
+#ifdef FIRE_NO_GIL
     threadServeCalls();   /* (what is still there fails: the thread's objects are gone) */
+#endif
     g_self = NULL;
     threadRecDrop(r);
 }
@@ -15831,16 +15889,37 @@ FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner, bool tryOnly, bool* busy) {
     owner->reqs = (SectionReq**)fire_growPush(owner->reqs, &owner->n, &owner->cap, sizeof(SectionReq*));
     owner->reqs[owner->n++] = q;
     fire_atomic_store(&owner->pending, 1);
-#ifdef FIRE_TASKS
-    if (owner->task) taskWake(owner->task);
-#endif
     fire_mutex_unlock(&owner->m);
     fire_atomic_add(&g_peerPending, 1);
     fire_atomic_or(&g_attn, ATTN_PEER);
-    notifyEvent();
+    threadRecWake(owner);
     return q;
 }
-FIRE_FN void threadRecWait(SectionReq* q) { if (q) blockUntil(fire_sectionGranted, q, false, 0); }
+FIRE_FN void threadRecUnask(ThreadRec* owner) {
+    fire_mutex_lock(&owner->m);
+    owner->asked--;
+    fire_mutex_unlock(&owner->m);
+}
+/* (false: terminate or the token ended the wait) */
+FIRE_FN bool threadRecWait(ThreadRec* owner, SectionReq* q) {
+    if (!q) return true;
+    if (!sectionWait(fire_sectionGranted, q, true) && sectionGiveUp(q)) { threadRecUnask(owner); return false; }
+    fire_mutex_lock(&owner->m);
+    owner->writer = threadKey();
+    fire_mutex_unlock(&owner->m);
+    return true;
+}
+FIRE_FN void threadRecDone(ThreadRec* owner, SectionReq* q) {
+    if (!q) return;
+    fire_mutex_lock(&owner->m);
+    owner->writer = NULL;
+    owner->asked--;
+    fire_mutex_unlock(&owner->m);
+    fire_atomic_storeRelease(&q->done, 1);
+    notifyKey(q);
+    sectionReqDrop(q);
+}
+#ifdef FIRE_NO_GIL
 #ifdef FIRE_TASKS
 FIRE_FN bool blockUntilServing(bool (*pred)(void*), void* ctx, bool stopOnTerminate, int64_t deadlineMs);
 /* ---- `await [ ... ]` side by side: every call but the last is a task of its own; the caller runs the last and then waits for the others. The calls get
@@ -16004,15 +16083,6 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
     return true;
 }
 #endif
-FIRE_FN void threadRecDone(ThreadRec* owner, SectionReq* q) {
-    if (!q) return;
-    fire_mutex_lock(&owner->m);
-    owner->asked--;
-    fire_mutex_unlock(&owner->m);
-    fire_atomic_storeRelease(&q->done, 1);
-    notifyKey(q);
-    sectionReqDrop(q);
-}
 #endif
 /* One change of the shared domain from a thread: the section lasts from sectionScopeEnter to sectionScopeExit (with what Enter returned).
  * `sectionScopeEnterV` for a value: only an object or array of the shared domain needs one. */
@@ -16367,13 +16437,7 @@ FIRE_FN int drainQueue(void) {
 extern FIRE_RT_DATA PtrMap g_originOf;   /* copy -> original (null: destroyed) */
 extern FIRE_RT_DATA PtrMap g_copiesOf;   /* original -> PtrVec* of its copies */
 extern FIRE_RT_DATA fire_mutex g_originM;  /* (both maps: a thread makes copies for its own threads, another syncs or destroys at the same time) */
-#ifdef FIRE_NO_GIL
 extern FIRE_RT_DATA PtrMap g_originOwner;   /* copy -> ThreadRec* of the fire thread that owns its original (none: the main program's) */
-#else
-extern FIRE_RT_DATA PtrMap g_originOwner;   /* copy -> the fire thread that owns its original (threadKey; none: the main program's) */
-extern FIRE_RT_DATA PtrVec g_syncWrites;    /* the `sync`s that write right now: owner of the original, writing thread - in pairs (both as threadKey) */
-FIRE_FN void* threadKey(void) { return (void*)&g_secDepth; }   /* (an address of the thread's own while it lives) */
-#endif
 FIRE_FN void originAdd(Obj* copy, Obj* original) {
     void** slot;
     PtrVec* copies;
@@ -16381,11 +16445,7 @@ FIRE_FN void originAdd(Obj* copy, Obj* original) {
     original->h.flags |= 4;
     fire_mutex_lock(&g_originM);
     ptrMapPut(&g_originOf, copy, original);
-#ifdef FIRE_NO_GIL
     if (g_isThread && g_self) { fire_atomic_add(&g_self->refs, 1); ptrMapPut(&g_originOwner, copy, g_self); }
-#else
-    if (g_isThread) ptrMapPut(&g_originOwner, copy, threadKey());
-#endif
     slot = ptrMapFind(&g_copiesOf, original);
     if (slot) copies = (PtrVec*)*slot;
     else {
@@ -16415,14 +16475,10 @@ FIRE_FN void originFree(Obj* o) {
             }
             ptrMapRemove(&g_originOf, o);
         }
-#ifdef FIRE_NO_GIL
         {
             void** ow = ptrMapFind(&g_originOwner, o);
             if (ow) { threadRecDrop((ThreadRec*)*ow); ptrMapRemove(&g_originOwner, o); }
         }
-#else
-        ptrMapRemove(&g_originOwner, o);
-#endif
     }
     if (o->h.flags & 4) {
         void** cs = ptrMapFind(&g_copiesOf, o);
@@ -17249,80 +17305,52 @@ FIRE_FN Value syncWrite(Obj* copy, bool flat, bool* known) {
     return Bool(true);
 }
 
-/* `sync x` / `sync flat x`: true, or `undefined` when the original does not exist any more. `try sync` (tryOnly): false when another thread is writing into
- * the owner of the original (holds its section) or waits for that already; otherwise it waits like `sync` for the next safe point of the owner - an owner
- * that computes is not "busy". */
+/* `sync x` / `sync flat x`: true, or `undefined` when the original does not exist any more. The original is written in a section of the thread that owns it -
+ * the main program (a section of the globals, also when the object is not in the shared domain) or another fire thread (ThreadRec): it stands at a safe
+ * point meanwhile, and one thread writes at a time. With the GIL the same: a section and a destructor let go of it in the middle.
+ * `try sync` (tryOnly): false when another thread holds the section or waits for it already; otherwise it waits like `sync` for the next safe point of the
+ * owner - an owner that computes is not "busy". `terminate` and a cancelled token end the wait: nothing is written. */
 FIRE_FN Value syncValue(Value v, bool flat, bool tryOnly) {
     Obj* copy;
     Value r;
-    bool known;
+    bool known, own = false;
+    void** ow;
+    ThreadRec* owner;
     if (v.kind != K_Class) return kindError("sync on a value of type %s which is not an object.", v.kind);
     copy = asObj(v);
     if (tryOnly && !syncOriginal(copy, &known) && known) return Undef();   /* (gone: never "busy") */
-    /* (the original is written while the main program is held: a section - also when it is not in the shared domain, which costs only a short wait;
-     * an original of another fire thread: a section of that thread, below) */
-#ifdef FIRE_NO_GIL
-    {
-        /* (an original of another fire thread: that thread's section; else - the main program's - a section of the main program) */
-        void** ow;
-        ThreadRec* owner;
-        bool ss = false;
-        fire_mutex_lock(&g_originM);
-        ow = ptrMapFind(&g_originOwner, copy);
-        owner = ow ? (ThreadRec*)*ow : NULL;
-        if (owner) fire_atomic_add(&owner->refs, 1);
-        fire_mutex_unlock(&g_originM);
-        if (owner && owner != g_self) {
-            bool busy;
-            SectionReq* q = threadRecAsk(owner, tryOnly, &busy);
-            int32_t held;
-            if (busy) { threadRecDrop(owner); return Bool(false); }
-            held = sectionYieldBegin();   /* (no section of the main program is held while waiting for another thread) */
-            threadRecWait(q);
-            r = syncWrite(copy, flat, &known);
-            threadRecDone(owner, q);
-            threadRecDrop(owner);
-            sectionYieldEnd(held);
-        } else {
-            if (tryOnly && !owner && g_domainOn && g_isThread && g_secDepth == 0) {
-                if (!sectionTryAcquire()) return Bool(false);
-                g_secDepth = 1;
-                ss = true;
-            } else if (!tryOnly || !owner) ss = sectionScopeEnter(g_domainOn);   /* (`try sync` into an original of this thread: nobody to wait for) */
-            if (owner) threadRecDrop(owner);
-            r = syncWrite(copy, flat, &known);
-            sectionScopeExit(ss);
-        }
+    fire_mutex_lock(&g_originM);
+    ow = ptrMapFind(&g_originOwner, copy);
+    owner = ow ? (ThreadRec*)*ow : NULL;
+    if (owner) fire_atomic_add(&owner->refs, 1);
+    fire_mutex_unlock(&g_originM);
+    if (owner) {
+        fire_mutex_lock(&owner->m);
+        own = owner == g_self || owner->writer == threadKey();   /* (nobody to wait for: an original of its own, or it writes there already) */
+        fire_mutex_unlock(&owner->m);
     }
-#else
-    {
-        /* (the GIL holds the others, and this thread keeps it from the look to the write: the owner is at a safe point. A destructor that the write runs may
-         * let go of it in the middle - g_syncWrites tells the others) */
-        void** ow;
-        void* owner;
-        void* self = threadKey();
-        uint32_t i;
-        fire_mutex_lock(&g_originM);
-        ow = ptrMapFind(&g_originOwner, copy);
-        owner = ow ? *ow : NULL;
-        fire_mutex_unlock(&g_originM);
-        if (tryOnly) {
-            if (!owner && g_isThread && g_secDepth == 0 && fire_atomic_load(&g_sectBusy)) return Bool(false);
-            for (i = 0; i < g_syncWrites.count; i += 2)
-                if (g_syncWrites.items[i] == owner && g_syncWrites.items[i + 1] != self) return Bool(false);
-        }
-        ptrVecPush(&g_syncWrites, owner);
-        ptrVecPush(&g_syncWrites, self);
+    if (owner && !own) {
+        bool busy;
+        SectionReq* q = threadRecAsk(owner, tryOnly, &busy);
+        int32_t held;
+        if (busy) { threadRecDrop(owner); return Bool(false); }
+        held = sectionYieldBegin();   /* (no section of the main program is held while waiting for another thread) */
+        if (!threadRecWait(owner, q)) { threadRecDrop(owner); sectionYieldEnd(held); sectionWaitEnded(); return Undef(); }
         r = syncWrite(copy, flat, &known);
-        for (i = g_syncWrites.count; i >= 2; i -= 2)
-            if (g_syncWrites.items[i - 2] == owner && g_syncWrites.items[i - 1] == self) {
-                g_syncWrites.items[i - 1] = g_syncWrites.items[g_syncWrites.count - 1];
-                g_syncWrites.items[i - 2] = g_syncWrites.items[g_syncWrites.count - 2];
-                g_syncWrites.count -= 2;
-                break;
-            }
+        threadRecDone(owner, q);
+        threadRecDrop(owner);
+        sectionYieldEnd(held);
+    } else {
+        bool ss = !owner && g_domainOn && g_isThread && g_secDepth == 0;
+        if (owner) threadRecDrop(owner);
+        if (ss) {
+            if (!tryOnly) fire_atomic_add(&g_sectBusy, 1); else if (!sectionTryCount()) return Bool(false);
+            if (!sectionTake(true)) { sectionWaitEnded(); return Undef(); }
+            g_secDepth = 1;
+        }
+        r = syncWrite(copy, flat, &known);
+        sectionScopeExit(ss);
     }
-#endif
     if (!known) fatal("sync: this object is not a 'taking' copy (no SyncOrigin set).");
     return r;
 }
@@ -17551,9 +17579,12 @@ FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
 #endif
         if (loop) mainPoll(false); else deliverThreadExceptions();
     }
+    if (g_attnMask & ATTN_PEER) {
+        threadServe();
 #ifdef FIRE_NO_GIL
-    if (g_attnMask & ATTN_PEER) { threadServe(); if (loop) threadServeCalls(); }
+        if (loop) threadServeCalls();
 #endif
+    }
     return g_unwind.active != 0;
 }
 
@@ -17990,11 +18021,7 @@ PtrMap g_originOf;
 PtrMap g_copiesOf;
 fire_mutex g_originM;
 PtrMap g_originOwner;
-#ifdef FIRE_NO_GIL
 fire_atomic32 g_peerPending;
-#else
-PtrVec g_syncWrites;
-#endif
 ThreadsCatch* g_threadsCatches = NULL;
 uint32_t g_threadsCatchCount = 0, g_threadsCatchCap = 0;
 Value (*g_terminateFn)(Value) = NULL;
