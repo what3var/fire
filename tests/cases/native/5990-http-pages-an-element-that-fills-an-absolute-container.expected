@@ -1,0 +1,6 @@
+<div class="f-at" style="left:0;right:0;top:0;bottom:0;"><div id="f1" class="f-panel f-filled" style="position:relative;justify-self:stretch;align-self:stretch;"></div>
+<div class="f-at" style="left:0;right:0;top:10px"><div id="f2" class="f-panel f-filled" style="position:relative;height:30px;margin:0px 7px 0px 5px;justify-self:stretch;"></div>
+<div class="f-at" style="left:20px;top:0;bottom:0;"><div id="f3" class="f-panel f-filled" style="position:relative;width:40px;align-self:stretch;"></div>
+<div class="f-at" style="left:20px;top:10px"><div id="f4" class="f-panel f-filled" style="position:relative;width:40px;height:30px;"></div>
+</div>
+

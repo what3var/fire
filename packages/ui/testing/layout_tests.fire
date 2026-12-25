@@ -388,11 +388,11 @@ class LayoutAlignTests {
             Testing.Assert.AreEqual(45, center.Ry)
             Testing.Assert.AreEqual(180, end.Rx)
             Testing.Assert.AreEqual(90, end.Ry)
-            // Fill: from Left/Top to the edge
-            Testing.Assert.AreEqual(10, fill.Rx)
-            Testing.Assert.AreEqual(190, fill.ActualWidth)
-            Testing.Assert.AreEqual(20, fill.Ry)
-            Testing.Assert.AreEqual(80, fill.ActualHeight)
+            // Fill: over the whole panel, Left/Top do not count
+            Testing.Assert.AreEqual(0, fill.Rx)
+            Testing.Assert.AreEqual(200, fill.ActualWidth)
+            Testing.Assert.AreEqual(0, fill.Ry)
+            Testing.Assert.AreEqual(100, fill.ActualHeight)
         }
     }
 

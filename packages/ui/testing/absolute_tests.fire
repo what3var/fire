@@ -4,6 +4,7 @@
 #import "testing"
 #include "MarkupAbsolute.fxml"
 #include "MarkupAnchorWindow.fxml"
+#include "MarkupDocked.fxml"
 
 class AbsoluteWindow : MarkupAbsoluteBase {
     construct() : base() { }
@@ -11,6 +12,15 @@ class AbsoluteWindow : MarkupAbsoluteBase {
 
 class AnchorWindow : MarkupAnchorWindowBase {
     construct() : base() { }
+}
+
+class DockedWindow : MarkupDockedWindowBase {
+    construct() : base() { }
+}
+
+class DockedModel {
+    public bool Full = true
+    construct() { }
 }
 
 class AbsoluteTests {
@@ -359,6 +369,109 @@ class AbsoluteTests {
         root.Invalidate()
         root.Draw()
         AbsoluteTests.Place(corner, 230, 120, 20, 10, "the window grew")
+    }
+
+    // Fill: over the whole width (height) of the container. Left/Top and Width/Height do not count on that axis, Margin and the limits do; the other axis stays
+    // absolute; it wins over an anchor on its axis.
+    [Test]
+    undefined FillStretchesOverTheWholeContainer() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var wide = AbsoluteTests.Box(30, 40, 50, 20)
+        wide.HorizontalAlign = UI.HAlign.Fill
+        wide.Margin = new UI.Thickness(5, 3, 7, 0)
+        var limited = AbsoluteTests.Box(30, 40, 50, 20)
+        limited.VerticalAlign = UI.VAlign.Fill
+        limited.MaxHeight = 60
+        var foot = AbsoluteTests.Box(10, 70, 50, 20)
+        foot.Anchor = UI.Anchor.Bottom | UI.Anchor.Right
+        foot.HorizontalAlign = UI.HAlign.Fill
+        canvas.Add(wide)
+        canvas.Add(limited)
+        canvas.Add(foot)
+        AbsoluteTests.Size(root, canvas, 200, 100)
+        AbsoluteTests.Place(wide, 5, 43, 188, 20, "wide")
+        AbsoluteTests.Place(limited, 30, 0, 50, 60, "limited")
+        AbsoluteTests.Place(foot, 0, 70, 200, 20, "foot")
+        AbsoluteTests.Size(root, canvas, 120, 150)
+        AbsoluteTests.Place(wide, 5, 43, 108, 20, "wide, smaller")
+        AbsoluteTests.Place(foot, 0, 120, 120, 20, "foot, at the bottom edge")
+        // a designer cannot move or size a stretched axis: what is designed there stays
+        canvas.SetBounds(wide, 60, 80, 33, 44)
+        root.Draw()
+        AbsoluteTests.Place(wide, 5, 80, 108, 44, "after SetBounds")
+        Testing.Assert.AreEqual(30, wide.Left)
+        Testing.Assert.AreEqual(50, wide.Width)
+        wide.HorizontalAlign = UI.HAlign.Auto
+        canvas.Invalidate()
+        root.Draw()
+        AbsoluteTests.Place(wide, 35, 80, 50, 44, "Auto again")
+    }
+
+    // What fills the container is measured with its room: a text wraps in it, whatever its own Width says; a canvas without a size is as big as the content asks for.
+    [Test]
+    undefined FillIsMeasuredWithTheRoom() {
+        var root = AbsoluteTests.RootOf(400, 300)
+        var canvas = new UI.Canvas()
+        var text = new UI.Label("one two three four five six seven eight nine ten eleven twelve")
+        text.WordWrap = true
+        text.HorizontalAlign = UI.HAlign.Fill
+        canvas.Add(text)
+        AbsoluteTests.Size(root, canvas, 390, 100)
+        var line = text.ActualHeight
+        AbsoluteTests.Size(root, canvas, 100, 200)
+        Testing.Assert.AreEqual(100, text.ActualWidth)
+        Testing.Assert.IsTrue(text.ActualHeight > line * 2, "it wraps")
+    }
+
+    [Test]
+    undefined DockedIsBothAlignments() {
+        var box = AbsoluteTests.Box(10, 10, 20, 20)
+        Testing.Assert.IsFalse(box.Docked)
+        box.Docked = false
+        Testing.Assert.AreEqual(UI.HAlign.Auto, box.HorizontalAlign)
+        box.Docked = true
+        Testing.Assert.AreEqual(UI.HAlign.Fill, box.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Fill, box.VerticalAlign)
+        Testing.Assert.IsTrue(box.Docked)
+        // not both Fill: it is not docked, and false changes nothing
+        box.HorizontalAlign = UI.HAlign.End
+        Testing.Assert.IsFalse(box.Docked)
+        box.Docked = false
+        Testing.Assert.AreEqual(UI.HAlign.End, box.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Fill, box.VerticalAlign)
+        box.Docked = true
+        box.Docked = false
+        Testing.Assert.AreEqual(UI.HAlign.Auto, box.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Auto, box.VerticalAlign)
+    }
+
+    // In markup: switches (`Docked`, `!Visible`), a style, a binding, the attributes in the order they are written; the anchors in a docked panel count from the
+    // designed size of the window.
+    [Test]
+    undefined DockedInMarkup() {
+        var w = new DockedWindow()
+        var model = new DockedModel()
+        w.SetDataContext(model)
+        var root = w.UIRoot
+        root.Draw()
+        AbsoluteTests.Place(w.page, 0, 0, 300, 200, "page")
+        AbsoluteTests.Place(w.text, 8, 8, 284, 148, "text")
+        AbsoluteTests.Place(w.ok, 202, 164, 90, w.ok.ActualHeight, "ok")
+        Testing.Assert.IsFalse(w.styled.Visible)
+        Testing.Assert.IsTrue(w.styled.Docked, "by the style")
+        Testing.Assert.IsTrue(w.bound.Docked, "by the binding")
+        Testing.Assert.AreEqual(UI.HAlign.End, w.last.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Fill, w.last.VerticalAlign)
+        model.Full = false
+        root.Invalidate()
+        root.Draw()
+        Testing.Assert.IsFalse(w.bound.Docked)
+        Shots.Check(root, "docked")
+        root.SetSize(400, 260)
+        root.Draw()
+        AbsoluteTests.Place(w.text, 8, 8, 384, 208, "text, bigger")
+        AbsoluteTests.Place(w.ok, 302, 224, 90, w.ok.ActualHeight, "ok, bigger")
     }
 
     // The designer's API: SetBounds in the present coordinates (the element's corner, without margin), BoundsOf gives them back; the anchors count from now.

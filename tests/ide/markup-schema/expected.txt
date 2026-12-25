@@ -12,6 +12,7 @@ element AutoSuggestBox  class UI.AutoSuggestBox  package -
   prop DataContext collection
   prop DisplayMember text
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FocusPen pen
   prop Font text
@@ -66,6 +67,7 @@ element Border  class UI.Border  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -111,6 +113,7 @@ element Button  class UI.Button  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -159,6 +162,7 @@ element Canvas  class UI.Canvas  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -203,6 +207,7 @@ element CheckBox  class UI.CheckBox  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -252,6 +257,7 @@ element CodeEditor  class UI.Code.CodeEditor  package ui.code
   prop DebugFrameLine int
   prop DebugLine int
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FindBar code
   prop Font text
@@ -328,6 +334,7 @@ element ComboBox  class UI.ComboBox  package -
   prop DataContext collection
   prop DisplayMember text
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -382,6 +389,7 @@ element DataGrid  class UI.DataGrid  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -448,6 +456,7 @@ element DockManager  class UI.Docking.DockManager  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -497,6 +506,7 @@ element DockPanel  class UI.DockPanel  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -561,6 +571,7 @@ element Documents  class UI.Docking.DocumentArea  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop EmptyText text
   prop Enabled bool
   prop Font text
@@ -611,6 +622,7 @@ element DrawingCanvas  class UI.DrawingCanvas  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -657,6 +669,7 @@ element Ellipse  class UI.Ellipse  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Fill color
   prop Font text
@@ -701,6 +714,7 @@ element FindBar  class UI.Code.FindBar  package ui.code
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -753,6 +767,7 @@ element FlowPanel  class UI.FlowPanel  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -799,6 +814,7 @@ element Grid  class UI.Grid  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -846,6 +862,7 @@ element HostView  class UI.Host.HostView  package ui.host
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -893,6 +910,7 @@ element Image  class UI.Image  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -945,6 +963,7 @@ element Label  class UI.Label  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -989,6 +1008,7 @@ element Line  class UI.Line  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Fill color
   prop Font text
@@ -1037,6 +1057,7 @@ element LineBreak  class UI.LineBreak  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1081,6 +1102,7 @@ element ListBox  class UI.ListBox  package -
   prop DataContext collection
   prop DisplayMember text
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FocusPen pen
   prop Font text
@@ -1132,6 +1154,7 @@ element ListView  class UI.ListView  package -
   prop DataContext collection
   prop DisplayMember text
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FocusPen pen
   prop Font text
@@ -1183,6 +1206,7 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1240,6 +1264,7 @@ element MenuBar  class UI.MenuBar  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1305,6 +1330,7 @@ element Panel  class UI.Panel  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -1350,6 +1376,7 @@ element Path  class UI.Path  package -
   prop Data geometry
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Fill color
   prop Font text
@@ -1394,6 +1421,7 @@ element ProgressBar  class UI.ProgressBar  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1444,6 +1472,7 @@ element PropertyGrid  class UI.PropertyGrid  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1491,6 +1520,7 @@ element RadioButtons  class UI.RadioButtons  package -
   prop DataContext collection
   prop DisplayMember text
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1538,6 +1568,7 @@ element Rectangle  class UI.Rectangle  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Fill color
   prop Font text
@@ -1583,6 +1614,7 @@ element Run  class UI.Run  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1627,6 +1659,7 @@ element ScrollViewer  class UI.ScrollViewer  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1671,6 +1704,7 @@ element Separator  class UI.Separator  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1714,6 +1748,7 @@ element Slider  class UI.Slider  package -
   prop DataContext collection
   prop Decimals int
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1763,6 +1798,7 @@ element SplitPanel  class UI.SplitPanel  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -1814,6 +1850,7 @@ element Stack  class UI.Stack  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -1862,6 +1899,7 @@ element StackPanel  class UI.StackPanel  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -1913,6 +1951,7 @@ element StatusBar  class UI.Docking.StatusBar  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -1965,6 +2004,7 @@ element Stepper  class UI.Stepper  package -
   prop DataContext collection
   prop DisplayMember text
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2020,6 +2060,7 @@ element TabControl  class UI.TabControl  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2085,6 +2126,7 @@ element TextArea  class UI.TextArea  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FadeBottom int
   prop Font text
@@ -2136,6 +2178,7 @@ element TextBox  class UI.TextBox  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FocusPen pen
   prop Font text
@@ -2193,6 +2236,7 @@ element TitleBar  class UI.TitleBar  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -2245,6 +2289,7 @@ element ToolBar  class UI.ToolBar  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -2295,6 +2340,7 @@ element ToolStrip  class UI.Docking.ToolStrip  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -2346,6 +2392,7 @@ element ToolStripButton  class UI.Docking.ToolStripButton  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2396,6 +2443,7 @@ element ToolStripLabel  class UI.Docking.ToolStripLabel  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2442,6 +2490,7 @@ element ToolStripProgressBar  class UI.Docking.ToolStripProgressBar  package ui.
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2488,6 +2537,7 @@ element ToolStripSeparator  class UI.Docking.ToolStripSeparator  package ui.dock
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int
@@ -2537,6 +2587,7 @@ element ToolWindow  class UI.Docking.ToolWindow  package ui.docking
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop FloatHeight int
   prop FloatWidth int
@@ -2605,6 +2656,7 @@ element TreeView  class UI.TreeView  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop DragAutoScroll bool
   prop DragExpandDelay int
   prop Enabled bool
@@ -2658,6 +2710,7 @@ element WrapPanel  class UI.WrapPanel  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Filled bool
   prop Font text
@@ -2715,6 +2768,7 @@ target Element  class UI.Element  package -
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
+  prop Docked bool default=false
   prop Enabled bool
   prop Font text
   prop FontSize int

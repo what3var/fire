@@ -1,0 +1,14 @@
+<Window Class="MarkupDockedWindow" Title="Docked" Width="300" Height="200">
+  <Resources>
+    <Style Key="fill" Target="Panel">
+      <Setter Property="Docked" Value="true"/>
+    </Style>
+  </Resources>
+  <Panel Docked Name="page">
+    <TextArea Name="text" Left="20" Top="10" Width="120" Height="60" Margin="8,8,8,44" Docked Text="Docked: over the whole panel, less its Margin"/>
+    <Button Name="ok" Left="202" Top="164" Width="90" Text="OK" Anchor="Bottom, Right"/>
+    <Panel Name="styled" Style="fill" Width="10" Height="10" !Visible/>
+    <Panel Name="bound" Width="10" Height="10" Docked="{Binding Full}" !Visible/>
+    <Button Name="last" Docked HorizontalAlign="End" !Visible/>
+  </Panel>
+</Window>

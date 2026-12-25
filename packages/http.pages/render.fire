@@ -711,30 +711,30 @@ namespace Http {
             return e is of UI.Panel && !(e is of UI.StackPanel || e is of UI.WrapPanel || e is of UI.FlowPanel || e is of UI.Grid || e is of UI.DockPanel)
         }
 
-        // The place of a child in a Panel or Canvas: at Left/Top, or at the distances to the edges its Anchor names (from the layout of the UI library: they stay
-        // when the browser makes the panel bigger), or by HorizontalAlign/VerticalAlign.
+        // The place of a child in a Panel or Canvas, each axis on its own: over the whole panel (Fill), else at Left/Top, or at the distances to the edges its Anchor
+        // names (from the layout of the UI library: they stay when the browser makes the panel bigger), or by HorizontalAlign/VerticalAlign.
         string PlaceOf(UI.Element panel, UI.Element c) {
             var t = ""
             var a = c.Anchor
+            var anchored = a != (UI.Anchor.Top | UI.Anchor.Left)
             var right = panel.ActualWidth - c.Rx - c.ActualWidth
             var bottom = panel.ActualHeight - c.Ry - c.ActualHeight
-            if (a == (UI.Anchor.Top | UI.Anchor.Left)) {
-                if (c.HorizontalAlign == UI.HAlign.Fill) { t = "left:" + c.Left + "px;right:0;" }
-                else if (c.HorizontalAlign == UI.HAlign.Center || c.HorizontalAlign == UI.HAlign.End) { t = "left:0;right:0;" }
-                else { t = "left:" + c.Left + "px;" }
-                if (c.VerticalAlign == UI.VAlign.Fill) { t = t + "top:" + c.Top + "px;bottom:0;" }
-                else if (c.VerticalAlign == UI.VAlign.Center || c.VerticalAlign == UI.VAlign.End) { t = t + "top:0;bottom:0;" }
-                else { t = t + "top:" + c.Top + "px" }
-                return t
-            }
-            var left = a.HasFlag(UI.Anchor.Left)
-            if (left) { t = "left:" + (c.Rx - c.Margin.Left) + "px;" }
-            if (a.HasFlag(UI.Anchor.Right)) { t = t + "right:" + (right - c.Margin.Right) + "px;" }
-            else if (!left) { t = "left:calc(50% + " + (c.Rx - c.Margin.Left - panel.ActualWidth / 2) + "px);" }
-            var top = a.HasFlag(UI.Anchor.Top)
-            if (top) { t = t + "top:" + (c.Ry - c.Margin.Top) + "px;" }
-            if (a.HasFlag(UI.Anchor.Bottom)) { t = t + "bottom:" + (bottom - c.Margin.Bottom) + "px;" }
-            else if (!top) { t = t + "top:calc(50% + " + (c.Ry - c.Margin.Top - panel.ActualHeight / 2) + "px);" }
+            if (c.StretchesWidth()) { t = "left:0;right:0;" }
+            else if (anchored) {
+                var left = a.HasFlag(UI.Anchor.Left)
+                if (left) { t = "left:" + (c.Rx - c.Margin.Left) + "px;" }
+                if (a.HasFlag(UI.Anchor.Right)) { t = t + "right:" + (right - c.Margin.Right) + "px;" }
+                else if (!left) { t = "left:calc(50% + " + (c.Rx - c.Margin.Left - panel.ActualWidth / 2) + "px);" }
+            } else if (c.HorizontalAlign == UI.HAlign.Center || c.HorizontalAlign == UI.HAlign.End) { t = "left:0;right:0;" }
+            else { t = "left:" + c.Left + "px;" }
+            if (c.StretchesHeight()) { t = t + "top:0;bottom:0;" }
+            else if (anchored) {
+                var top = a.HasFlag(UI.Anchor.Top)
+                if (top) { t = t + "top:" + (c.Ry - c.Margin.Top) + "px;" }
+                if (a.HasFlag(UI.Anchor.Bottom)) { t = t + "bottom:" + (bottom - c.Margin.Bottom) + "px;" }
+                else if (!top) { t = t + "top:calc(50% + " + (c.Ry - c.Margin.Top - panel.ActualHeight / 2) + "px);" }
+            } else if (c.VerticalAlign == UI.VAlign.Center || c.VerticalAlign == UI.VAlign.End) { t = t + "top:0;bottom:0;" }
+            else { t = t + "top:" + c.Top + "px" }
             return t
         }
 
@@ -777,6 +777,8 @@ namespace Http {
         // The layout part of the style of an element: what its kind says, its size, margin, place and font.
         string LookOf(UI.Element e) {
             var s = ""
+            // (stretched over a Panel or Canvas - Fill - its Width and Height do not count)
+            var placed = e.Parent != undefined && Http.PageView.Places(e.Parent)
             if (e.TemplateRoot != undefined) { s = "" }
             else if (e is of UI.Image) {
                 UI.Image im = e
@@ -816,12 +818,12 @@ namespace Http {
             else if (e is of UI.Button) { UI.Button b = e; if (b.ContentAlign == UI.HAlign.Start) { s = "justify-content:flex-start;" } }
             else if (Http.PageView.Painted(e)) {
                 // (its size is that of the picture: the one the layout of the UI library gave it)
-                if (e.Width < 0) { s = "width:" + e.ActualWidth + "px;" }
-                if (e.Height < 0) { s = s + "height:" + e.ActualHeight + "px;" }
+                if (e.Width < 0 || (placed && e.StretchesWidth())) { s = "width:" + e.ActualWidth + "px;" }
+                if (e.Height < 0 || (placed && e.StretchesHeight())) { s = s + "height:" + e.ActualHeight + "px;" }
             }
             if (!e.AutoSize) {
-                if (e.Width >= 0) { s = s + "width:" + e.Width + "px;" }
-                if (e.Height >= 0) { s = s + "height:" + e.Height + "px;" }
+                if (e.Width >= 0 && !(placed && e.StretchesWidth())) { s = s + "width:" + e.Width + "px;" }
+                if (e.Height >= 0 && !(placed && e.StretchesHeight())) { s = s + "height:" + e.Height + "px;" }
             }
             if (e.MinWidth > 0) { s = s + "min-width:" + e.MinWidth + "px;" }
             if (e.MinHeight > 0) { s = s + "min-height:" + e.MinHeight + "px;" }

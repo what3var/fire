@@ -34,6 +34,21 @@ namespace UI {
         public Thickness Margin
         public UI.HAlign HorizontalAlign = UI.HAlign.Auto
         public UI.VAlign VerticalAlign = UI.VAlign.Auto
+        /// <summary>The element fills its container: true when HorizontalAlign and VerticalAlign are both Fill. Setting true makes both Fill, false makes both Auto again
+        /// when both are Fill (else it changes nothing). (Dock is something else: the side of a DockPanel.)</summary>
+        [Default false]
+        public bool Docked {
+            get { return this.HorizontalAlign == UI.HAlign.Fill && this.VerticalAlign == UI.VAlign.Fill }
+            set {
+                if (value) {
+                    this.HorizontalAlign = UI.HAlign.Fill
+                    this.VerticalAlign = UI.VAlign.Fill
+                } else if (this.Docked) {
+                    this.HorizontalAlign = UI.HAlign.Auto
+                    this.VerticalAlign = UI.VAlign.Auto
+                }
+            }
+        }
         // Attached properties of the containers: DockPanel (Dock), Grid (GridRow, GridColumn, GridRowSpan, GridColumnSpan)
         [Markup "DockPanel.Dock"]
         public UI.Dock Dock = UI.Dock.Left
@@ -53,6 +68,9 @@ namespace UI {
         defined int anchorRefW = -1
         defined int anchorRefH = -1
         bool placedAbsolutely = false
+        // (while a Panel measures the element: the axes it stretches it along, where Width/Height do not count - MeasureInPanel)
+        bool freeWidth = false
+        bool freeHeight = false
         // The designed size of the element (Place, at its first layout with a size): its Width/Height as they are then (keptW/H: as the root's panel had them
         // before the window gave it its actual size, KeepDesignSize), without them - stretched by a container that is bigger than designed - the size less what
         // the container grew by. grownW/H: how much bigger than designed it was laid out then; sizingFirst: that layout is running.
@@ -549,7 +567,7 @@ namespace UI {
         // The edges of the Panel or Canvas the element keeps its distance to (UI.Anchor; default Top, Left - see the enum and docs/ui/containers.md). In markup
         // `Anchor="Top, Right"` (also `Top|Right`, `None`). Setting it on an element that a Panel/Canvas has laid out already keeps it where it is now: its
         // present place and size become its Left/Top (Width/Height where it was stretched), meant for the container's present size - as WinForms does.
-        // With an anchor other than Top, Left the alignments (HorizontalAlign, VerticalAlign) do not apply.
+        // With an anchor other than Top, Left the alignments (HorizontalAlign, VerticalAlign) do not apply, except Fill: it wins on its axis.
         [Default "Top, Left"]
         public UI.Anchor Anchor {
             get { return this.anchorValue }
@@ -565,10 +583,13 @@ namespace UI {
 
         // The present place and size (of the last layout) become Left/Top (and Width/Height where the element was stretched), meant for the container's present size.
         undefined FreezePlace() {
-            this.Left = this.Rx - this.Margin.Left
-            this.Top = this.Ry - this.Margin.Top
-            if (!this.AutoSize && this.ActualWidth != this.Dw - this.Margin.Left - this.Margin.Right) { this.Width = this.ActualWidth }
-            if (!this.AutoSize && this.ActualHeight != this.Dh - this.Margin.Top - this.Margin.Bottom) { this.Height = this.ActualHeight }
+            // (an axis that Fill stretches is not placed by Left and Width: they stay as they are)
+            var fw = this.StretchesWidth()
+            var fh = this.StretchesHeight()
+            if (!fw) { this.Left = this.Rx - this.Margin.Left }
+            if (!fh) { this.Top = this.Ry - this.Margin.Top }
+            if (!fw && !this.AutoSize && this.ActualWidth != this.Dw - this.Margin.Left - this.Margin.Right) { this.Width = this.ActualWidth }
+            if (!fh && !this.AutoSize && this.ActualHeight != this.Dh - this.Margin.Top - this.Margin.Bottom) { this.Height = this.ActualHeight }
             this.anchorRefW = -1
             this.anchorRefH = -1
         }
@@ -629,10 +650,13 @@ namespace UI {
             var ih = ah
             if (iw >= 0) { iw = UI.M.Max(0, iw - mw) }
             if (ih >= 0) { ih = UI.M.Max(0, ih - mh) }
-            // a fixed size applies, no matter how much space is available (AutoSize: the content decides, Width and Height are not looked at)
+            // a fixed size applies, no matter how much space is available (AutoSize: the content decides, Width and Height are not looked at; nor are they on an axis
+            // that a Panel stretches, MeasureInPanel)
             var auto = this.AutoSize
-            if (!auto && this.Width >= 0) { iw = this.Width }
-            if (!auto && this.Height >= 0) { ih = this.Height }
+            var fixedW = !auto && this.Width >= 0 && !this.freeWidth
+            var fixedH = !auto && this.Height >= 0 && !this.freeHeight
+            if (fixedW) { iw = this.Width }
+            if (fixedH) { ih = this.Height }
             if (this.MaxWidth >= 0 && (iw < 0 || iw > this.MaxWidth)) { iw = this.MaxWidth }
             if (this.MaxHeight >= 0 && (ih < 0 || ih > this.MaxHeight)) { ih = this.MaxHeight }
             this.Cw = 0
@@ -640,8 +664,8 @@ namespace UI {
             if (auto) { this.MeasureAuto(root, iw, ih) } else { this.MeasureContent(root, iw, ih) }
             var w = this.Cw
             var h = this.Ch
-            if (!auto && this.Width >= 0) { w = this.Width }
-            if (!auto && this.Height >= 0) { h = this.Height }
+            if (fixedW) { w = this.Width }
+            if (fixedH) { h = this.Height }
             w = UI.M.Clamp(w, this.MinWidth, this.MaxWidth)
             h = UI.M.Clamp(h, this.MinHeight, this.MaxHeight)
             this.Dw = w + mw
@@ -668,6 +692,26 @@ namespace UI {
         // over all of it: the content gives the size.
         public bool FillsWidth() { return !this.AutoSize && (this.HorizontalAlign == UI.HAlign.Fill || this.HorizontalAlign == UI.HAlign.Auto) }
         public bool FillsHeight() { return !this.AutoSize && (this.VerticalAlign == UI.VAlign.Fill || this.VerticalAlign == UI.VAlign.Auto) }
+
+        // Does a Panel or Canvas stretch the element over its whole width (height)? Only with an explicit Fill: Left and Width (Top and Height) do not count then.
+        public bool StretchesWidth() { return !this.AutoSize && this.HorizontalAlign == UI.HAlign.Fill }
+        public bool StretchesHeight() { return !this.AutoSize && this.VerticalAlign == UI.VAlign.Fill }
+
+        // The Measure of a Panel or Canvas that has the room aw x ah (-1: unbounded): a child is as big as it is, wherever it lies; on an axis it stretches along it
+        // gets the room, without its Width (Height). `bounded`: also the other children get no more than what is left behind their Left/Top.
+        public undefined MeasureInPanel(Root root, defined int aw, defined int ah, bool bounded) {
+            this.freeWidth = this.StretchesWidth()
+            this.freeHeight = this.StretchesHeight()
+            var w = -1
+            var h = -1
+            if (this.freeWidth) { w = aw }
+            else if (bounded && aw >= 0) { w = UI.M.Max(0, aw - this.Left) }
+            if (this.freeHeight) { h = ah }
+            else if (bounded && ah >= 0) { h = UI.M.Max(0, ah - this.Top) }
+            this.Measure(root, w, h)
+            this.freeWidth = false
+            this.freeHeight = false
+        }
 
         // The space in the container is (px, py, pw, ph), margin included.
         public undefined Arrange(Root root, defined int px, defined int py, defined int pw, defined int ph) {
@@ -697,7 +741,7 @@ namespace UI {
         }
 
         // Puts the element at (px, py) in its container (the corner of its margin) with the size w x h (without margin; MinWidth...MaxHeight apply), whatever its
-        // alignment says - for containers that decide the size themselves (Panel and Canvas with an Anchor).
+        // alignment says - for containers that decide the size themselves.
         public undefined ArrangeExact(Root root, defined int px, defined int py, defined int w, defined int h) {
             if (!this.Visible) {
                 this.Arrange(root, px, py, 0, 0)
@@ -706,57 +750,64 @@ namespace UI {
             this.Place(root, px + this.Margin.Left, py + this.Margin.Top, UI.M.Clamp(UI.M.Max(0, w), this.MinWidth, this.MaxWidth), UI.M.Clamp(UI.M.Max(0, h), this.MinHeight, this.MaxHeight))
         }
 
-        // A Panel or Canvas of the size w x h places the element: with the default Anchor (Top, Left) at Left/Top with the size it asks for (Fill: from Left/Top to
-        // the edge; Center and End: in the whole panel); with another Anchor by its distances to the edges, for the size the panel had when Left/Top/Width/Height
-        // were meant for it (taken at the first layout in it: `refW` x `refH`, the panel's designed size at its own first layout, else - and with -1 - w x h;
-        // docs/ui/containers.md, "Absolute layout and anchors").
+        // A Panel or Canvas of the size w x h places the element, each axis on its own: Fill stretches it over the whole width (height) of the panel (Left and Width,
+        // Top and Height do not count; Margin and MinWidth...MaxHeight do), whatever the Anchor says. Else, with the default Anchor (Top, Left), it lies at Left/Top
+        // with the size it asks for (Center and End: in the whole panel); with another Anchor by its distances to the edges, for the size the panel had when
+        // Left/Top/Width/Height were meant for it (taken at the first layout in it: `refW` x `refH`, the panel's designed size at its own first layout, else - and
+        // with -1 - w x h; docs/ui/containers.md, "Absolute layout and anchors").
         public undefined ArrangeInPanel(Root root, defined int w, defined int h, defined int refW = -1, defined int refH = -1) {
             this.placedAbsolutely = true
             if (this.anchorRefW < 0 && w > 0 && h > 0) {
                 this.anchorRefW = refW >= 0 ? refW : w
                 this.anchorRefH = refH >= 0 ? refH : h
             }
-            var a = this.anchorValue
-            if (a == (UI.Anchor.Top | UI.Anchor.Left)) {
-                var px = this.Left
-                var py = this.Top
-                var pw = this.Dw
-                var ph = this.Dh
-                var ha = this.HorizontalAlign
-                var va = this.VerticalAlign
-                if (ha == UI.HAlign.Fill) { pw = UI.M.Max(this.Dw, w - this.Left) }
-                else if (ha == UI.HAlign.Center || ha == UI.HAlign.End) {
-                    px = 0
-                    pw = UI.M.Max(this.Dw, w)
-                }
-                if (va == UI.VAlign.Fill) { ph = UI.M.Max(this.Dh, h - this.Top) }
-                else if (va == UI.VAlign.Center || va == UI.VAlign.End) {
-                    py = 0
-                    ph = UI.M.Max(this.Dh, h)
-                }
-                this.Arrange(root, px, py, pw, ph)
+            if (!this.Visible) {
+                this.Arrange(root, 0, 0, 0, 0)
                 return
             }
-            // the change of the panel's size since then (0 while it was never laid out with a size)
-            var dw = this.anchorRefW < 0 ? 0 : w - this.anchorRefW
-            var dh = this.anchorRefH < 0 ? 0 : h - this.anchorRefH
-            var x = this.Left
-            var y = this.Top
+            var a = this.anchorValue
+            // (AutoSize: the content gives the size - an anchor to both edges keeps the left/top one)
+            var anchored = a != (UI.Anchor.Top | UI.Anchor.Left)
+            var sw = this.StretchesWidth()
+            var sh = this.StretchesHeight()
+            var x = this.Left + this.Margin.Left
+            var y = this.Top + this.Margin.Top
             var cw = this.Dw - this.Margin.Left - this.Margin.Right
             var ch = this.Dh - this.Margin.Top - this.Margin.Bottom
-            // (AutoSize: the content gives the size - an anchor to both edges keeps the left/top one)
-            if (a.HasFlag(UI.Anchor.Left)) {
-                if (a.HasFlag(UI.Anchor.Right) && !this.AutoSize) { cw = cw + dw }
-            } else if (a.HasFlag(UI.Anchor.Right)) { x = x + dw }
-            else { x = x + dw / 2 }
-            if (a.HasFlag(UI.Anchor.Top)) {
-                if (a.HasFlag(UI.Anchor.Bottom) && !this.AutoSize) { ch = ch + dh }
-            } else if (a.HasFlag(UI.Anchor.Bottom)) { y = y + dh }
-            else { y = y + dh / 2 }
-            this.ArrangeExact(root, x, y, cw, ch)
+            if (sw) {
+                x = this.Margin.Left
+                cw = w - this.Margin.Left - this.Margin.Right
+            } else if (anchored) {
+                // the change of the panel's size since then (0 while it was never laid out with a size)
+                var dw = this.anchorRefW < 0 ? 0 : w - this.anchorRefW
+                if (a.HasFlag(UI.Anchor.Left)) {
+                    if (a.HasFlag(UI.Anchor.Right) && !this.AutoSize) { cw = cw + dw }
+                } else if (a.HasFlag(UI.Anchor.Right)) { x = x + dw }
+                else { x = x + dw / 2 }
+            } else if (this.HorizontalAlign == UI.HAlign.Center || this.HorizontalAlign == UI.HAlign.End) {
+                x = UI.M.Max(0, w - this.Dw)
+                if (this.HorizontalAlign == UI.HAlign.Center) { x = x / 2 }
+                x = x + this.Margin.Left
+            }
+            if (sh) {
+                y = this.Margin.Top
+                ch = h - this.Margin.Top - this.Margin.Bottom
+            } else if (anchored) {
+                var dh = this.anchorRefH < 0 ? 0 : h - this.anchorRefH
+                if (a.HasFlag(UI.Anchor.Top)) {
+                    if (a.HasFlag(UI.Anchor.Bottom) && !this.AutoSize) { ch = ch + dh }
+                } else if (a.HasFlag(UI.Anchor.Bottom)) { y = y + dh }
+                else { y = y + dh / 2 }
+            } else if (this.VerticalAlign == UI.VAlign.Center || this.VerticalAlign == UI.VAlign.End) {
+                y = UI.M.Max(0, h - this.Dh)
+                if (this.VerticalAlign == UI.VAlign.Center) { y = y / 2 }
+                y = y + this.Margin.Top
+            }
+            this.Place(root, x, y, UI.M.Clamp(UI.M.Max(0, cw), this.MinWidth, this.MaxWidth), UI.M.Clamp(UI.M.Max(0, ch), this.MinHeight, this.MaxHeight), sw, sh)
         }
 
-        undefined Place(Root root, defined int nx, defined int ny, defined int w, defined int h) {
+        // (fillW, fillH: a Panel or Canvas stretches the element over its whole width, height)
+        undefined Place(Root root, defined int nx, defined int ny, defined int w, defined int h, bool fillW = false, bool fillH = false) {
             // if the position or size has changed (or it is the first time), everything must be repainted: what lies next to it may have moved along
             if (!this.Laid || this.Rx != nx || this.Ry != ny || this.ActualWidth != w || this.ActualHeight != h) {
                 root.LayoutMoved = true
@@ -772,8 +823,11 @@ namespace UI {
             }
             // the first layout with a size: how much bigger than designed (the designed size: see keptW)
             this.sizedOnce = true
-            this.grownW = this.Grown(w, this.keptW >= 0 ? this.keptW : this.Width, this.Dw - this.Margin.Left - this.Margin.Right, true)
-            this.grownH = this.Grown(h, this.keptH >= 0 ? this.keptH : this.Height, this.Dh - this.Margin.Top - this.Margin.Bottom, false)
+            // (stretched over a whole panel it was designed as big as that: it grew by as much)
+            var p = this.Parent
+            var first = p != undefined && p.sizingFirst
+            this.grownW = fillW ? (first ? p.grownW : 0) : this.Grown(w, this.keptW >= 0 ? this.keptW : this.Width, this.Dw - this.Margin.Left - this.Margin.Right, true)
+            this.grownH = fillH ? (first ? p.grownH : 0) : this.Grown(h, this.keptH >= 0 ? this.keptH : this.Height, this.Dh - this.Margin.Top - this.Margin.Bottom, false)
             this.sizingFirst = true
             this.ArrangeContent(root, w, h)
             this.sizingFirst = false
@@ -1122,21 +1176,18 @@ namespace UI {
             for (var i = 0; i < this.Children.Count; i = i + 1) {
                 Element child = this.Children[i]
                 // (a child with AutoSize is bounded by the room: what is left of it behind its Left/Top - a label with WordWrap breaks there, a ScrollViewer scrolls. So is every
-                // child of a canvas with AutoSize and a limit - the second round of MeasureAuto: the content did not fit. The other children of a canvas are not limited)
-                if ((child.AutoSize || this.AutoSize) && (aw >= 0 || ah >= 0)) {
-                    child.Measure(root, aw < 0 ? -1 : UI.M.Max(0, aw - child.Left), ah < 0 ? -1 : UI.M.Max(0, ah - child.Top))
-                } else {
-                    child.Measure(root, -1, -1)
-                }
+                // child of a canvas with AutoSize and a limit - the second round of MeasureAuto: the content did not fit. The other children of a canvas are not limited,
+                // except along an axis they fill)
+                child.MeasureInPanel(root, aw, ah, child.AutoSize || this.AutoSize)
                 if (!child.Visible) { continue }
-                w = UI.M.Max(w, child.Left + child.Dw)
-                h = UI.M.Max(h, child.Top + child.Dh)
+                w = UI.M.Max(w, child.StretchesWidth() ? child.Dw : child.Left + child.Dw)
+                h = UI.M.Max(h, child.StretchesHeight() ? child.Dh : child.Top + child.Dh)
             }
             this.Cw = w
             this.Ch = h
         }
 
-        // Every child at its Left/Top (Auto and Start: with the size it asks for; Fill: to the edge; Center and End: in the whole panel), or by its Anchor: Element.ArrangeInPanel.
+        // Every child at its Left/Top (Auto and Start: with the size it asks for; Center and End: in the whole panel; Fill: over the whole panel), or by its Anchor: Element.ArrangeInPanel.
         // The children laid out for the first time in the panel's own first layout count from its designed size (Element.Place: its Width/Height, see
         // KeepDesignSize), the others from its present size.
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
@@ -1151,13 +1202,17 @@ namespace UI {
         // ---- for a designer: the place of a child (docs/ui/containers.md, "Absolute layout and anchors") ----
 
         // Puts the child at (x, y) in the panel - the corner of the element itself, its margin is outside - with the size w x h (-1: the size it asks for), in
-        // the panel's present coordinates: Left/Top/Width/Height are set, and the anchors count from the panel's present size on. (For a child with the default
-        // alignment: Fill, Center and End place it themselves, see ArrangeInPanel.)
+        // the panel's present coordinates: Left/Top/Width/Height are set, and the anchors count from the panel's present size on. (Center and End place a child with
+        // the default anchor themselves, see ArrangeInPanel.) An axis that Fill stretches cannot be moved or sized: its Left and Width (Top and Height) stay.
         public undefined SetBounds(Element child, defined int x, defined int y, defined int w, defined int h) {
-            child.Left = x - child.Margin.Left
-            child.Top = y - child.Margin.Top
-            child.Width = w
-            child.Height = h
+            if (!child.StretchesWidth()) {
+                child.Left = x - child.Margin.Left
+                child.Width = w
+            }
+            if (!child.StretchesHeight()) {
+                child.Top = y - child.Margin.Top
+                child.Height = h
+            }
             if (this.Laid) { child.AnchorFrom(this.ActualWidth, this.ActualHeight) } else { child.AnchorFrom(-1, -1) }
             this.Invalidate()
         }

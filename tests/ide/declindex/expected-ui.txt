@@ -417,6 +417,8 @@ class UI.Element  [20_elements.fire]
   field public Margin : UI.Thickness
   field public HorizontalAlign : UI.HAlign
   field public VerticalAlign : UI.VAlign
+  @Default false
+  prop public Docked : bool
   @Markup "DockPanel.Dock"
   field public Dock : UI.Dock
   @Markup "Grid.Row"
@@ -431,6 +433,8 @@ class UI.Element  [20_elements.fire]
   field private anchorRefW : defined int
   field private anchorRefH : defined int
   field private placedAbsolutely : bool
+  field private freeWidth : bool
+  field private freeHeight : bool
   field private keptW : defined int
   field private keptH : defined int
   field private grownW : defined int
@@ -560,10 +564,13 @@ class UI.Element  [20_elements.fire]
   method public ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method public FillsWidth() : bool
   method public FillsHeight() : bool
+  method public StretchesWidth() : bool
+  method public StretchesHeight() : bool
+  method public MeasureInPanel(UI.Root root, defined int aw, defined int ah, bool bounded) : undefined
   method public Arrange(UI.Root root, defined int px, defined int py, defined int pw, defined int ph) : undefined
   method public ArrangeExact(UI.Root root, defined int px, defined int py, defined int w, defined int h) : undefined
   method public ArrangeInPanel(UI.Root root, defined int w, defined int h, defined int refW = -1, defined int refH = -1) : undefined
-  method private Place(UI.Root root, defined int nx, defined int ny, defined int w, defined int h) : undefined
+  method private Place(UI.Root root, defined int nx, defined int ny, defined int w, defined int h, bool fillW = false, bool fillH = false) : undefined
   method public DesignedSize(defined int size, bool horizontal) : defined int
   method private Grown(defined int size, defined int designed, defined int wanted, bool horizontal) : defined int
   method private MeasureContent(UI.Root root, defined int iw, defined int ih) : undefined
