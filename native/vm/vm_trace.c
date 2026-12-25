@@ -117,9 +117,11 @@ static int32_t vmTraceBelow(const Vm* vm, int32_t i) {
  * on this VM and the native, whose frame stands below the lambda's in a trace - `at __GRPHWinTick (native)` (as the native
  * build's fire_cbLam). */
 #define VM_TRACE_NATS 16
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 typedef struct VmTraceNat { const Vm* vm; int32_t frame; const FireFnInfo* fn; } VmTraceNat;
 static FIRE_TLS VmTraceNat g_vmTraceNats[VM_TRACE_NATS];
 static FIRE_TLS int g_vmTraceNnats = 0;
+#endif
 static void vmTraceNatPush(const FireFnInfo* fn) {
     Vm* vm = g_vmCur;
     if (g_vmTraceNnats < VM_TRACE_NATS) {

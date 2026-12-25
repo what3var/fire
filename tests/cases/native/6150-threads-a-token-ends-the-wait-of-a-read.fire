@@ -31,5 +31,4 @@ fire handover held handover left1 handover said1 {
 over.Wait()
 said.Wait()
 print("end " + x + " " + y)
-//# engine: vm
 //# name: Threads: the token of a thread ends the wait of a read for a section

@@ -22,7 +22,9 @@ static const char* const g_vmNativeNames[] = {
 
 /* The VM whose program runs (the runtime's callbacks - destructors, catch blocks, the exceptions it makes - have no context of their own; with fire threads,
  * one per thread). */
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS Vm* g_vmCur = NULL;   /* (the strand's: a fire thread has a Vm of its own - vm_threads.c) */
+#endif
 static const uint8_t g_vmUnwindStub[1] = { 255 };   /* the code of a frame whose entry (a safe point) started an unwinding: it goes at once (vm_run.c) */
 
 static void vmRun(Vm* vm, int32_t base);

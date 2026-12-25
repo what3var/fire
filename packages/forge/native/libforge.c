@@ -55295,8 +55295,6 @@ static void xForgetArray(FgSC* x, const char* v) {
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
-/* (after FIRE_DOM_LOAD: with the GIL the read waits for a section of another thread, and terminate or the token of the thread ends that) */
-static void xCheckRead(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_DOM_ENDED) FIRE_UW(%s);", ExitLabel(g, f, st, locals)); }
 static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
@@ -55326,6 +55324,26 @@ static const char* xOwnerList(FgSC* x) {
     return ListName(g, TempOf(home));
 }
 #define OwnerList() xOwnerList(x)
+/* `slot = variable` of a global or a static field in code a fire thread may run (fire_rt.h FIRE_DOM_LOAD). Before the read a thread may have to wait for the
+ * section of another one, and meanwhile others write into its originals: the strings borrowed from them are held first, the arrays known in locals and a proven
+ * `this` are looked at again after it. All of that only when it waits; the main program pays one test. */
+static void xLoadShared(FgSC* x, const char* slot, const char* variable) {
+    FcBuf b = {0};
+    int k;
+    fcBufStr(&b, "");
+    for (k = 0; k < 64 && k < d; k++) {
+        if (((st->borrowed >> k) & 1ULL) == 0 || st->alias[k] || ((st->scalar >> k) & 1ULL) != 0 || ((st->refs >> k) & 1ULL) == 0 || BaseKindOfType(st->types[k]) == KindObj || BaseKindOfType(st->types[k]) == KindArr || BaseKindOfType(st->types[k]) == KindBuf) continue;
+        fcBufFmt(&b, "holdTemp(%s, &%s); ", SlotName(g, st->region, k), OwnerList());
+    }
+    fcBufStr(&b, "sectReadWait(); ");
+    for (k = 0; k < st->arrayCount; k++) fcBufFmt(&b, "%s ", ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
+    if (g->usesExceptions && sb) {
+        const char* exit = ExitLabel(g, f, st, locals);
+        fcBufFmt(&b, "FIRE_UW(%s); ", exit);
+        if (st->selfAlive) fcBufFmt(&b, "if (!leafAlive(self)) { destroyedError(self); goto %s; } ", exit);
+    }
+    E("if (FIRE_DOM_THREAD) { if (FIRE_DOM_WAITS) { %s} FIRE_DOM_LOAD(%s, %s); } else %s = %s;", fcBufDone(g->c, &b), slot, variable, slot, variable);
+}
 static const char* xScopeList(FgSC* x) { fgISetAdd(g->c, f->needsList, st->scopes[st->scopeCount - 1].id); return ListName(g, st->scopes[st->scopeCount - 1].id); }
 #define ScopeList() xScopeList(x)
 static void xAccessCheck(FgSC* x, const FcRtClass* declaring, int access, const char* message) {
@@ -55954,7 +55972,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 d++; return Next();
             }
             /* (a function, a method or a lambda too: a thread may call it - the main program pays one test of a byte) */
-            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') { E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); xCheckRead(x); } else E("%s = %s;", S(d), gv);
+            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') xLoadShared(x, S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
         case OP_StoreGlobal:
@@ -56152,7 +56170,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             if ((constant = ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1]))) != NULL) { xPushConstant(x, constant); d++; return Next(); }
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
-            if (g->usesThreads) { E("FIRE_DOM_LOAD(%s, %s);", S(d), sfVar); xCheckRead(x); } else E("%s = %s;", S(d), sfVar);
+            if (g->usesThreads) xLoadShared(x, S(d), sfVar); else E("%s = %s;", S(d), sfVar);
             SetR(d, VarRef(g, sfVar));
             d++; return Next();
         }
@@ -67140,6 +67158,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         if ((streq0(kind, "gcc") || streq0(kind, "clang")) && streq0(target->platform, "windows")) fcBufStr(&args, "-Wa,-mbig-obj ");
         /* a library for the VM carries its C++ runtime */
         if (sharedLibrary) fcBufStr(&args, tcc ? "-shared " : apple ? "-dynamiclib -fPIC " : "-shared -fPIC ");
+        /* the library of a package has a runtime of its own: it keeps to that one also where the program that loads it exports its symbols (a VM built with
+         * TinyCC exports all of them, a program with -rdynamic too) - else the library writes into the tables of the VM */
+        if (sharedLibrary && extraIncludeDirs && !apple && !streq0(target->platform, "windows")) fcBufStr(&args, "-Wl,-Bsymbolic ");
         if (t->args) for (i = 0; i < t->args->count; i++) fcBufFmt(&args, "%s ", (const char*)t->args->items[i]);
         for (i = 0; i < target->compileArgCount; i++) fcBufFmt(&args, "%s ", target->compileArgs[i]);
         if (gui && !sharedLibrary && streq0(target->name, "windows")) fcBufStr(&args, tcc ? "-Wl,-subsystem=windows " : "-mwindows ");
