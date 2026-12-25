@@ -532,7 +532,27 @@ units and `sync` of the same day), minimum of 3 runs, VM and Python of 2 and 3; 
 * `loop`, `float` and `method` are native as fast as C, within the noise.
 * The simple programs of the VM (`fib`, `float`, `string`) look 5 to 11 % slower. Run in turns, 7 times each, 0 to 6 % are left, and the same bytecode is as slow on the new VM: it is the layout of the machine code of the
   interpreter, not more work (`fib(22)`: 76.0 -> 75.2 million instructions).
-* What is left native: `list` with `any` elements (35×), `lambda` (10×), `array` as a global of the main program (4×).
+* What was left native: `list` with `any` elements (37×), `lambda` (10×), `array` as a global of the main program (4×); see Teil 8 for the first two.
+
+### Run times after Teil 8 (25 Dec 2026)
+
+The same programs on the merged state `1c4c422e` (Teil 8 and the changes to threads of the same day), CPU time in ms incl. start-up, minimum of 5 runs native and 2 in the VM, factor relative to the C of the same run.
+Native and VM were measured at the same time on 4 vCPUs. *before* is the column *after* of the table above, measured hours earlier. All checksums are right.
+
+| Benchmark | native before | native after | VM before | VM after |
+|---|---:|---:|---:|---:|
+| fib | 493 | 535 (3.0×) | 28641 | 26326 (144.6×) |
+| loop | 189 | 193 (1.0×) | 11308 | 10670 (58.3×) |
+| float | 234 | 234 (1.0×) | 3174 | 2978 (12.8×) |
+| array | 452 | 423 (3.7×) | 25422 | 24558 (219.3×) |
+| list | 3094 | 1770 (21.9×) | 29989 | 29576 (360.7×) |
+| alloc | 832 | 758 (2.7×) | 8584 | 8735 (30.9×) |
+| method | 213 | 215 (1.0×) | 14368 | 14728 (71.8×) |
+| lambda | 1415 | 176 (1.3×) | 10880 | 12652 (92.4×) |
+| string | 1122 | 1236 (3.3×) | 5634 | 5856 (15.9×) |
+
+* Native `list` -43 %, `lambda` -88 %. The other native rows move by up to 10 % in both directions; for `fib` it is known to be the place of the function (below), `string` (+10 %) was not looked into.
+* The VM rows are within its layout of the machine code (up to 17 %, below); `lambda` (+16 %) is the largest move, and Teil 8 found no more instructions for it. `list` in the VM is still the slowest row.
 
 ### Teil 8 (25 Dec 2026): a `List<any>` of numbers, calls of lambdas
 
