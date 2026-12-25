@@ -1,8 +1,7 @@
-/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/NavigationEngine.cs
- * (commit 1c549476: TryResolveSymbol, FindOpenCall, TryResolveCall, ResolvedSymbol.Header, PickOverload) for `hover`, `definition` and `signature`;
- * new on the same index: `references` (every identifier of the document whose resolution is the same declaration), `symbols` (the outline of the
+/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): `hover`, `definition` and `signature` (the symbol
+ * at a place, the open call around it, the overload that fits), `references` (every identifier of the document whose resolution is the same declaration), `symbols` (the outline of the
  * document's own classes, enums and namespaces), `folding` (blocks, comment runs, `#if`), `preludeSource`. The `///` comments go out raw (the client
- * parses them: DocComments.Parse). Included in serve.c after the server's types. */
+ * parses them). Included in serve.c after the server's types. */
 
 typedef struct SvResolved {
     const char* file;      /* the file of the declaration: NULL the document, else a file of the project or an #include */

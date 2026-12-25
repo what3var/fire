@@ -1,8 +1,8 @@
-/* native/forge/gen/moddispatch.c - src/fire.Native/CppGenerator.ModuleDispatch.cs (commit 661e55b3): every module serves its own classes (ROADMAP 9, phase B2)
+/* native/forge/gen/moddispatch.c - every module serves its own classes (docs/ROADMAP.md section 9)
  * - with modules each module, a library or the program, generates the dispatchers, field helpers, `is of`, operators, class scores and type arguments of
  * objects for the call sites of its own code, switching over its own classes only (a library numbers them from 0: `cls - fire_mb_M`); an object of a class
- * the module does not serve goes through the tables of the runtime (FireMembers in fire_rt.h). Dazu TableSlotOf aus CppGenerator.Packed.cs. In the order of
- * the C# file (the names of the helpers, CallFn ... OperatorWrapper, are in gen/cppgenerator.c). */
+ * the module does not serve goes through the tables of the runtime (FireMembers in fire_rt.h). Also TableSlotOf, the slot of a field in those tables.
+ * The names of the helpers, CallFn ... OperatorWrapper, are in gen/cppgenerator.c. */
 
 /* ModId: the module of this generator as a C name in exported symbols (`prog` for the program) */
 static const char* ModId(FgGen* g) { return g->self ? g->self->id : "prog"; }
@@ -757,7 +757,7 @@ static int fgCmpTableMethod(const void* a, const void* b) {
 static int fgCmpUtf8Items(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 static void fgSortTableMethods(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpTableMethod); }
 
-/* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it) - CppGenerator.Packed.cs. */
+/* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it). */
 static int TableSlotOf(FgGen* g, const FcRtClass* rc, const char* name) {
     int index = fgFieldIndexOf(g, rc, name), slot, half;
     if (index < 0 || RawTypeAt(g, rc, index) != 0) return -1;

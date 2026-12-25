@@ -1,4 +1,4 @@
-/* native/forge/typechecker2.c - TypeChecker.cs, second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
+/* native/forge/typechecker2.c - second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
 
 static void Check(FcTC* t, FcStmt* stmt);
 static void CheckScoped(FcTC* t, FcStmt* stmt);
@@ -2904,7 +2904,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     return ST_DYNAMIC;
 }
 
-/* CheckSwitchOverEnum: the members of the enum as Resolver.EnumTypeOf has them */
+/* CheckSwitchOverEnum: the members of the enum as fcEnumTypeOf has them */
 static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValues, int line) {
     FcEnumDecl* type = NULL;
     FcDict* covered = fcDictNew(TC_, FC_KEY_STR);

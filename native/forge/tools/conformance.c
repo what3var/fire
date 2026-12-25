@@ -1,6 +1,6 @@
-/* native/forge/tools/conformance.c - `forge-c conformance` (docs/ROADMAP_C_PORT.md, Phase D step 6; docs/tools/testing.md "Without the test program"):
- * the data-driven core of the former C# test program (fire.Testing), without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
- * of tests/run-cases.sh / tests/run-cases-vm.sh (the VM: TestCasesVm.cs; native: the cases "native == VM" of Program.cs, NatVerdict).
+/* native/forge/tools/conformance.c - `forge-c conformance` (docs/tools/testing.md):
+ * the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
+ * of tests/run-cases.sh / tests/run-cases-vm.sh.
  *
  *   forge-c conformance [<group>|<group>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>] [--cases <dir>]
  *                       [--toolchain <name>] [--cache <dir>] [--list] [--no-retry] [--keep]
@@ -11,7 +11,7 @@
  * because the machine was busy - run-cases.sh), unless --no-retry.
  *
  * The VM: --fire, else FIRE_VM_EXE, else the six variants next to forge-c when they are current (a distribution), else the VM of this forge-c's sources in
- * the user's cache (the folder `forge-c run` uses, CVm.CacheFolder) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
+ * the user's cache (the folder `forge-c run` uses) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
  * variant next to fire), built with `forge-c build-vm` when they are missing.
  * The libraries of the packages' natives: FIRE_PKG_PATH, then next to this forge-c (its Packages/ and Prebuilt/) - as run-cases-vm.sh. */
 
@@ -736,7 +736,7 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     return false;
 }
 
-/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator in Program.cs): what `forge-c native` writes for the case, one rule a line -
+/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator): what `forge-c native` writes for the case, one rule a line -
  *   <pattern>        the C contains it (`*` is any text within a line; `\b` at the start: the match starts a word)
  *   !<pattern>       the C does not contain it
  *   =<n> <pattern>   the C contains it exactly n times
@@ -882,7 +882,7 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
     free(text); free(name); free(out);
 }
 
-/* ---- native (Program.cs: the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
+/* ---- native (the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
 static bool cfStderrHas(const char* err, const char* text) { return strstr(err, text) != NULL; }
 static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
@@ -1098,7 +1098,7 @@ static void cfRunAll(CfRunner* R, int threads) {
 
 /* ---- the VM and its variants ---- */
 static const char* const cfVariants[6] = { "default", "i32", "i16", "f32", "i32-f32", "i16-f32" };
-/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into (CVm.CacheFolder/<key>), built with `forge-c build-vm` where one is
+/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into, built with `forge-c build-vm` where one is
  * missing or old */
 static const char* cfLocateVm(FcCtx* c, const char* self, const char* storeRoot) {
     const char* dir;

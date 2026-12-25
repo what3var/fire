@@ -1,5 +1,5 @@
-/* native/forge/tools/testdriver.c - the driver of `forge test` (Phase D 4, commit b833e71b): src/fire.Compiler/TestDriver.cs (Generate, EmitCase, Escape, Quote),
- * TestFilter.cs and the linker's part (Linker.CompileAndLink with `TestDriver` set: the statements at the top level of the program's files are left out, the
+/* native/forge/tools/testdriver.c - the driver of `forge test`: which tests run (`--filter`), and the source that runs them (when a program is
+ * linked with it, the statements at the top level of the program's files are left out, the
  * driver is the last source, "<tests>"). The driver is fire source: every class with a `[Test]` method gets one object; `[PrepareTesting]` once, for every test
  * (and every set of `[Parameters]`) `[PrepareTest]`, the test and `[CleanTest]`, at the end `[CleanTesting]`; it reports with lines that start with
  * TD_MARKER (tools/testrunner.c reads them). */
@@ -20,7 +20,7 @@ static TdFilter* tdFilterParse(FcCtx* c, const char* text) {
         const char *a, *b;
         while (*end && *end != ',' && *end != ';') end++;
         a = p; b = end;
-        /* (string.Trim: white space of .NET) */
+        /* (without the white space around it) */
         while (a < b && (*a == ' ' || (*a >= 0x09 && *a <= 0x0D))) a++;
         while (b > a && (b[-1] == ' ' || (b[-1] >= 0x09 && b[-1] <= 0x0D))) b--;
         if (b > a) fcListAdd(c, f->patterns, (void*)fcStrN(c, a, (size_t)(b - a)));
@@ -254,8 +254,8 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     return fcBufDone(c, &sb);
 }
 
-/* the linker's part (Linker.CompileAndLink with TestDriver set; called after ParseMultiple of every way the C linker goes): the statements at the top level of
- * the program's files are left out (IsDeclaration), the driver is parsed as the last source "<tests>" (Parser.ParseSource) */
+/* the linker's part (called after the parser on every way the linker goes): the statements at the top level of
+ * the program's files are left out, the driver is parsed as the last source "<tests>" */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource) {
     FcList* kept;
     const char* text;

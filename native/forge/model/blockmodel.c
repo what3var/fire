@@ -1,8 +1,7 @@
-/* native/forge/model/blockmodel.c - the block models (`.fblocks`, docs/graphics/models.md) as forge turns them into the model file (Phase D 4):
- * src/fire.Compiler/BlockModel.cs (commit 6c1b0f0e), the part a build uses - CreateDefault, Set, Parse (with ParseParts, ParseAnimations, ParseColor,
- * which the mesh models share), FaceVisible, Quads (the greedy rectangles), ToF3d, Rotation, Mul, PoseOf. The editing (regions, copy, fill, the
- * text of ToJson, picking) is spark's and stays in C#. The blocks: a cell of the grid holds the index of its block + 1 (the dictionary of C#; only
- * looked up - the order of its entries does not reach the file). */
+/* native/forge/model/blockmodel.c - the block models (`.fblocks`, docs/graphics/models.md) as forge turns them into the model file:
+ * the part a build uses - bmCreateDefault, bmParse (with the parts, the animations and the colors,
+ * which the mesh models share), which faces are visible, the greedy rectangles, the model file, the poses. The editing (regions, copy, fill,
+ * writing the text, picking) is in spark (tools/spark/ext/blocks). The blocks: a cell of the grid holds the index of its block + 1. */
 
 typedef struct BmPart { const char* name; int parent; double pivot[3]; } BmPart;
 typedef struct BmKey { int part; double time; double rotate[3], move[3], scale[3]; } BmKey;
@@ -381,7 +380,7 @@ static MdClip* bmClips(FcCtx* c, const BmPart* parts, int partCount, const int* 
     int fps = MD_FPS, a, f, k, i;
     for (a = 0; a < animCount; a++) {
         const BmAnimation* anim = &anims[a];
-        int frames = (int)((uint32_t)mdToInt(mdRound(anim->length * fps)) + (anim->loop ? 0u : 1u));   /* (int arithmetic of C#: wraps) */
+        int frames = (int)((uint32_t)mdToInt(mdRound(anim->length * fps)) + (anim->loop ? 0u : 1u));   /* (int arithmetic wraps) */
         MdVec** poses;
         if (frames < 1) frames = 1;
         poses = (MdVec**)fcAlloc(c, sizeof(MdVec*) * (size_t)frames);

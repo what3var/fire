@@ -1,16 +1,15 @@
-/* native/forge/project/command.c - the commands of projects and solutions (Phase D 3, commit de45e7e4): `forge-c build <project|solution>` (CommandLine.cs:
- * RunProject, BuildPlanned, CopyContent, ChooseEngine, EffectiveModeName; CommandLine.Report.cs with the text reporter: ReportBuildAll, BuildProgram,
- * NativeOutcome, ReportCopyContent for `--all`), ProjectBuilder.Check and PackLibrary (ProjectBuilder.cs), `forge-c publish` (CommandLine.Publish and
- * ProjectPublisher.cs) and the measures: `forge-c projectplan <file>` (what FrontendDump.DumpProjectPlan of the C# forge prints: the workspace, the build
- * order, every project's files, folders, build actions and its BuildPlan) and `forge-c fpk <file.fpk>` (FrontendDump.DumpPackage: the manifest as
- * Fpk.ReadManifest reads it and every entry). The engine `vm` packs the program with the VM in C (build/cvm.c), `native` builds it with the builder. */
+/* native/forge/project/command.c - the commands of projects and solutions: `forge-c build <project|solution>` (one project or `--all`: which engine, the build
+ * of each in its order, the content copied next to the program, the packages of libraries), the check of a project (pjCheck) and what
+ * `forge-c projectplan <file>` prints: the workspace, the build
+ * order, every project's files, folders, build actions and its build plan; and `forge-c fpk <file.fpk>`: the manifest
+ * as pkReadManifest reads it and every entry. The engine `vm` packs the program with the VM in C (build/cvm.c), `native` builds it with the builder. */
 
 /* ---- the collector of the command line: the warnings printed when they come, each once ---- */
 typedef struct PjOut { FcCtx* c; FcList* seen; FcBuf* err; } PjOut;
 static bool pjSameDiag(const FcDiagnostic* o, const FcDiagnostic* d) {
     return o->line == d->line && o->severity == d->severity && o->column == d->column && fcSameText(o->message, d->message) && fcSameText(o->code, d->code) && fcSameText(o->file, d->file);
 }
-/* the warnings of a step (its context): those not reported yet into `err` - or to pjOnWarning (the collector of a build that reports, Phase D 4) */
+/* the warnings of a step (its context): those not reported yet into `err` - or to pjOnWarning (the collector of a build that reports) */
 static void (*pjOnWarning)(const FcDiagnostic* d);
 static void pjForwardWarnings(PjOut* out, FcCtx* step) {
     int i, k;
@@ -35,7 +34,7 @@ static void pjForwardWarnings(PjOut* out, FcCtx* step) {
 
 /* ---- the link of a plan in a step of its own ---- */
 static void pjStepInit(FcCtx* step) { fcCtxInit(step); step->collecting = true; }
-/* a NativeBuilder.Build of a plan: nbBuild links the plan (NbBuild.link) */
+/* the native build of a plan: nbBuild links the plan (NbBuild.link) */
 static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNatives** registry, const char* kind) {
     PjLinkIn in;
     FcLinked* linked;
@@ -75,9 +74,9 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     in.storeOut = store;
     return pjLink(c, &in, registry);
 }
-/* (ProjectNativeOverlay.Register for the generator: the natives of the plan's projects in its store, before the installed packages) */
+/* (for the generator: the natives of the plan's projects in its store, before the installed packages) */
 static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project); }
-/* ProjectBuilder.Check: the plan compiled (VM: no target; a native build: for the target) */
+/* pjCheck: the plan compiled (VM: no target; a native build: for the target) */
 static void pjCheck(FcCtx* step, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target) {
     PjLinkIn in;
     FgOptions o;
@@ -125,7 +124,7 @@ static const char* pjEffectiveModeName(PjOut* out, PjPlan* plan, const char* pre
 /* the log of the monitor of a build (BuildMonitor with a log: publish, --all) - NULL: none */
 static FcBuf* pjMonitorOut;
 
-/* ---- ProjectBuilder.PackLibrary ---- */
+/* ---- pjPackLibrary ---- */
 static bool pjInList(const FcList* l, const void* x) { int i; for (i = 0; i < l->count; i++) if (l->items[i] == x) return true; return false; }
 static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char* outputDirectory, const char* prelude, const char* storeRoot, bool log) {
     PjLoaded* project = plan->project;
@@ -162,7 +161,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         } FC_END_TRY;
         pjForwardWarnings(out, &step);
     }
-    { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
     version = pjPackageVersion(c, plan->settings->version);
     outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "bin"), ".");
@@ -234,7 +233,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         fcRethrow(c);
     } FC_END_TRY;
     nbDeleteTree(c, workDir);
-    if (log && pjMonitorOut) fcBufFmt(pjMonitorOut, "Packed %s\n", packagePath);   /* (BuildMonitor.LogLine: a publish's log) */
+    if (log && pjMonitorOut) fcBufFmt(pjMonitorOut, "Packed %s\n", packagePath);   /* (frLogLine: a publish's log) */
     return packagePath;
 }
 
@@ -287,13 +286,13 @@ typedef struct PjBuildArgs {
     int mode, floatWidth, stripping, optimize, quick, split;
     bool keepAll, keep, stats, all, check;
     FcList* defines;
-    /* (Phase D 4, tools/commands.c) -i, --debug-info (NativeLaunch.DebugToolchain); planHook: the overlays, -D and --types in each plan of the command */
+    /* (tools/commands.c) -i, --debug-info (pjDebugToolchain); planHook: the overlays, -D and --types in each plan of the command */
     int intWidth;
     bool debugInfo;
     void (*planHook)(FcCtx* c, const void* state, PjPlan* plan);
     const void* hookState;
 } PjBuildArgs;
-/* NativeLaunch.DebugToolchain: a copy (through JSON: without MachineChoice) without optimisation, with debug information, not stripped */
+/* pjDebugToolchain: a copy (through JSON: without MachineChoice) without optimisation, with debug information, not stripped */
 static NbToolchain* pjDebugToolchain(FcCtx* c, const NbToolchain* t) {
     NbToolchain* copy = (NbToolchain*)fcAlloc(c, sizeof *copy);
     *copy = *t;
@@ -432,7 +431,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
         r = nbBuild(&step, &b, config, target, toolchain, to);
     } FC_CATCH(&step) {
         if (!report) {
-            /* (NativeBuilder.Build: a compile error is an exception - DescribeErrors) */
+            /* (without a report the error of the compiler goes to the caller) */
             pjForwardWarnings(po, &step);
             c->err = step.err;
             fcRethrow(c);

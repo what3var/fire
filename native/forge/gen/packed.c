@@ -1,4 +1,4 @@
-/* native/forge/gen/packed.c - src/fire.Native/CppGenerator.Packed.cs (commit 808e9788): packed objects - a field that is `defined` in every class that
+/* native/forge/gen/packed.c - packed objects - a field that is `defined` in every class that
  * has it, with a static kind and unit, is a C number behind the slots of the object (objRaw in fire_rt.h). */
 
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name) {

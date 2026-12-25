@@ -1,4 +1,4 @@
-/* native/forge/build/embedlib.c - libforge and libfirevm as shared libraries (Phase D 7, docs/spec/EMBED.md): `forge-c build-embed <folder>` and the libraries for
+/* native/forge/build/embedlib.c - libforge and libfirevm as shared libraries (docs/spec/EMBED.md): `forge-c build-embed <folder>` and the libraries for
  * a program that imports the packages `forge` or `script` (their natives load them: packages/forge, packages/script).
  *
  *   libfireforge.so   native/forge/forge.c with FIRE_FORGE_LIBRARY (fire_embed.h: fire_forge_*)
@@ -151,7 +151,7 @@ static const char* neLocate(FcCtx* c, FcBuf* log, const char** error) {
 }
 
 /* A program that imports script: FIRE_EMBED_PATH names the folder of the libraries for the programs forge starts (when it is not set already). The package
- * forge has libforge as a unit of its own (`native.units`, Phase D 8) - only a forge package installed without it (by a forge that does not know units)
+ * forge has libforge as a unit of its own (`native.units`) - only a forge package installed without it (by a forge that does not know units)
  * loads the library. */
 static void neEnsureFor(FcCtx* c, const FcLinked* linked, FcStore* store) {
     const char* error = NULL;
@@ -204,7 +204,7 @@ static int neBuildEmbedMain(int argc, char** argv) {
     return result;
 }
 
-/* ---- `forge-c amalgamate <file> [--check]`: libforge as one C file (Phase D 8) ----
+/* ---- `forge-c amalgamate <file> [--check]`: libforge as one C file ----
  * native/forge/forge.c with every file it includes by a local `#include "..."` put in where the include stands - recursively and every time, as the
  * preprocessor does (the X-macro tables of native/tables are included several times; headers keep their guards) -, each path relative to the file that
  * includes it (forge has two command.c, json.c and stats.c in different folders). `#include <...>` stays. The result is the native unit of the package

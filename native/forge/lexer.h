@@ -1,8 +1,8 @@
-/* native/forge/lexer.h - src/fire/Lexing/Token.cs (commit f18c976c) and the interface of lexer.c (src/fire.Compiler/Lexer.cs). */
+/* native/forge/lexer.h - the tokens and the interface of lexer.c. */
 #ifndef FORGE_LEXER_H
 #define FORGE_LEXER_H
 
-/* TokenType, in the order of the C# enum (the names are printed) */
+/* the kinds of tokens (their names are printed by `forge tokens`) */
 #define FC_TOKEN_TYPES(X) \
     X(IntLiteral) X(FloatLiteral) X(StringLiteral) X(InterpolatedStringLiteral) X(CharLiteral) X(Identifier) \
     X(Var) X(Func) X(Class) X(Construct) X(Destruct) X(Return) \
@@ -89,7 +89,7 @@ typedef struct FcToken {
 typedef struct FcTokens { FcToken* items; int count, cap; } FcTokens;
 
 bool fcIsKeyword(const char* word);
-/* Lexer.Tokenize; a LexException is thrown on the context */
+/* fcTokenize; a LexException is thrown on the context */
 FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length);
 FcTokens fcTokenizeFc8(FcCtx* c, const char* source);
 /* the same in memory of its own (malloc): the caller frees `items` (fcParseMultiple: once the source is parsed) */

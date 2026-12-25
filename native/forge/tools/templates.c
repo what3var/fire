@@ -1,6 +1,5 @@
-/* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md; docs/ROADMAP_IDE.md E11: forge reads and enumerates the
- * templates, so that spark and the command line have the same ones): the port of the former src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
- * and TemplateInstaller.cs (TemplateValues, Instantiate, CreateProject, CreateSolution). The templates are folders: `templates/` of the repository (what
+/* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md): forge reads and enumerates the
+ * templates, so that spark and the command line have the same ones. The templates are folders: `templates/` of the repository (what
  * ships with fire - `Templates/` next to forge in a distribution, `forge package-dist` puts it there), `~/spark/templates/` (the user's own), and
  * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).
  *
@@ -80,7 +79,7 @@ static bool tmIsImage(const char* name) {
     const char* dot = strrchr(name, '.');
     return dot && (gxIEq(dot, ".png") || gxIEq(dot, ".bmp") || gxIEq(dot, ".gif"));
 }
-/* TemplateCatalog.AddTemplate */
+/* adds the template of a folder */
 static void tmAdd(FcCtx* c, FcList* list, const char* dir, bool project, const char* package, const char* version) {
     TmTemplate* t;
     const FjValue* desc = NULL;
@@ -202,7 +201,7 @@ static const char* tmBuiltinRoot(FcCtx* c) {
     return NULL;
 }
 typedef struct TmOptions { FcList* roots; bool noUser, noPackages, rootsGiven; const char* store; } TmOptions;
-/* TemplateCatalog.Load */
+/* tmLoad */
 static FcList* tmLoad(FcCtx* c, const TmOptions* o) {
     FcList* list = fcListNew(c);
     int i, k;
@@ -228,7 +227,7 @@ static FcList* tmLoad(FcCtx* c, const TmOptions* o) {
             tmScanScopes(c, folder, list, name, version);
         }
     }
-    /* (a stable sort: List.Sort of .NET is not stable, but its keys tell every pair of templates apart but two of the same title and source) */
+    /* (a stable sort) */
     for (i = 1; i < list->count; i++) {
         void* x = list->items[i];
         for (k = i; k > 0 && tmCmp((const TmTemplate*)list->items[k - 1], (const TmTemplate*)x) > 0; k--) list->items[k] = list->items[k - 1];

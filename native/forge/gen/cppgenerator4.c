@@ -1,6 +1,6 @@
-/* native/forge/gen/cppgenerator4.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 4: StepCore up to its switch - the local functions of
- * the C# method (S, SR, T, E, Check, the arguments of a call, the scalar shadows, StoreVar, ...) as functions over the state of one step (FgSC), and
- * CppGenerator.CFields.cs (fields as C types). The step files (cppgenerator4.c ... ) name the state of the step as the C# does: `d`, `f`, `st`,
+/* native/forge/gen/cppgenerator4.c - the generator, part 4: StepCore (the code of one instruction) up to its switch - its helpers
+ * (S, SR, T, E, Check, the arguments of a call, the scalar shadows, StoreVar, ...) as functions over the state of one step (FgSC), and
+ * the fields as C types. The step files (cppgenerator4.c ... cppgenerator8.c) name the state of the step by macros: `d`, `f`, `st`,
  * `ins`, `sb`, `locals` are macros over `x` (`x->chunk`, `x->fn` are written out); they are undefined at the end of the last step file. */
 
 typedef struct FgSC {
@@ -24,7 +24,7 @@ typedef struct FgSC {
 #define locals (x->locals)
 #define d (x->d)
 
-/* ---- CppGenerator.CFields.cs ---- */
+/* ---- fields as C types ---- */
 typedef struct FgCField { int slot, half, type; const FcRtClass* rc; int index; bool ok; } FgCField;
 static FgCField CFieldOf(FgGen* gg, const FcRtClass* rc, const char* name, FgFunc* from) {
     FgCField r;
@@ -433,7 +433,7 @@ static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList*
     *argsOut = fcBufDone(g->c, &args);
     return true;
 }
-/* The ArgumentException of VM.FillNamedArgs when the names do not fit the callee. */
+/* The ArgumentException of a call (as the VM's) when the names do not fit the callee. */
 static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names) {
     int positional = argc - names->count, i, k;
     bool* given;

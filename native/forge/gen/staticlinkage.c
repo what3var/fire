@@ -1,8 +1,8 @@
-/* native/forge/gen/staticlinkage.c - src/fire.Native/StaticLinkage.cs (commit 661e55b3) and src/fire/Runtime/ModuleInterface.cs (Hash): linkage "static" and
+/* native/forge/gen/staticlinkage.c - linkage "static" and
  * "shared" in the generator - the natives in C of a library module in its file, the `fire_cn_` functions, the keys of the libraries in the user-wide cache,
- * the interface files (.fireiface, JSON as System.Text.Json writes it), GenerateStatic, and for linkage "shared" on Windows the DLLs (HostDecl, the link
- * functions, the table of the host). In the order of the C# file. The keys name the generator by fgGeneratorIdentity (C#: GeneratorIdentity, the version of
- * its assembly): forge-c names itself by the time it was compiled - the cache of forge-c is its own; the measurements (`cgen static`) set a fixed text. */
+ * the interface files (.fireiface, JSON), GenerateStatic, and for linkage "shared" on Windows the DLLs (HostDecl, the link
+ * functions, the table of the host). The keys name the generator by fgGeneratorIdentity, the time this forge-c was compiled: a library another forge
+ * built is not taken; `cgen static|shared|plugin` sets a fixed text, so that its output can be compared. */
 
 /* ---- the library and the plan (StaticLibrary, StaticBuildPlan) ---- */
 /* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone) */
@@ -60,7 +60,7 @@ static FcList* NativeFunctionsOf(FgGen* g, const char* import) {
             FgCNative* n = (FgCNative*)fcAlloc(g->c, sizeof *n);
             n->function = windows ? fcFmt(g->c, "fire_win_Win%s", (const char*)e->key) : fcFmt(g->c, "fire_gfx_%s", (const char*)e->key);
             n->argc = fn->arguments;
-            /* (graphics: whether it takes the list; windows: as C# - the tuple's second flag, whether the result is a reference) */
+            /* (graphics: whether it takes the list; windows: whether the result is a reference - the same place in the table) */
             n->needsList = windows ? fn->returnsReference : fn->needsList;
             fcListAdd(g->c, l, n);
         }
@@ -235,7 +235,7 @@ static FcList* OpenWorldNativesC(FgGen* g) {
     return l;
 }
 
-/* ---- the interface of a module (ModuleInterface.Hash) ---- */
+/* ---- the interface of a module (what its key and its .fireiface say) ---- */
 static const char* fgAccessName(int access) { return access == ACC_Private ? "Private" : access == ACC_Protected ? "Protected" : access == ACC_Public ? "Public" : ""; }
 static void fgAbiProto(FgGen* g, FcBuf* sb, const char* what, const FcProto* p) {
     int i;
@@ -473,7 +473,7 @@ static int fgCmpNameArgcOrdinal(const void* a, const void* b) {
     int c = strcmp(x->name, y->name);
     return c ? c : (x->argc < y->argc ? -1 : x->argc > y->argc);
 }
-/* ProgramFile.WriteUnit: the unit's body, then the table of its strings before it */
+/* a unit as text (base64 of its bytes in the program file): the unit's body, then the table of its strings before it */
 static const char* fgUnitBase64(FcCtx* c, const FcU* u) {
     FcPfWriter w;
     FcBuf body = {0};
@@ -642,7 +642,7 @@ static FcList* fgJsonStrings2(FcCtx* c, const FcJson* v) {
     if (v && v->kind == FJ_ARR) for (i = 0; i < v->items->count; i++) { const FcJson* x = (const FcJson*)v->items->items[i]; fcListAdd(c, l, (void*)(x->kind == FJ_STR ? x->s : "")); }
     return l;
 }
-/* EnumType.Intern: the enum of the program with the same key (the generator compares enums by their identity), else a new one */
+/* the enum of the program with the same key (the generator compares enums by their identity), else a new one */
 static const FcEnumType* fgEnumIntern(FcCtx* c, const FcLinked* program, const char* name, bool flags, FcList* members, FcList* values) {
     const char* key = fcEnumKeyOf(c, name, flags, members, values);
     FcEnumType* t;
@@ -652,7 +652,7 @@ static const FcEnumType* fgEnumIntern(FcCtx* c, const FcLinked* program, const c
     t->name = name; t->isFlags = flags; t->names = members; t->values = values; t->key = key;
     return t;
 }
-/* ProgramFile.ReadUnit of Convert.FromBase64String(text) */
+/* a unit read back from that text */
 typedef struct FgUnitReader { const uint8_t* p; size_t n, i; FcList* strings; } FgUnitReader;
 static uint64_t fgUrUInt(FgUnitReader* r) { uint64_t v = 0; int shift = 0; while (r->i < r->n) { uint8_t b = r->p[r->i++]; v |= (uint64_t)(b & 0x7F) << shift; if (!(b & 0x80)) break; shift += 7; } return v; }
 static int64_t fgUrInt(FgUnitReader* r) { uint64_t v = fgUrUInt(r); return (int64_t)(v >> 1) ^ -(int64_t)(v & 1); }
@@ -924,7 +924,7 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
 }
 /* Linkage "static" (ROADMAP 9): the program's C and, per library module, its static library in the cache - looked up by its key, or its C file written next to
  * where the library goes (the caller compiles it and puts the library there). shared: linkage "shared" (the libraries are shared libraries). cacheRoot: the
- * root of the cache (NativeLibraryCache.Root). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
+ * root of the cache (user-wide). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
  * the interfaces (as a library from the cache has them), the keys and the parts of the new files stay (fgGenerateLibraryApart); the last round's stays. */
 static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, const char* toolchainStamp, int stripping, const char* cacheRoot,
     bool shared, bool stats, int splitMode, FcStore* store) {
@@ -1224,7 +1224,7 @@ static const char* RuntimeDllC(FgGen* g, const char* head, const char* abi) {
         LinkFunction(g, "rt", NULL, NULL), CString(g, abi));
 }
 
-/* the hook is defined in the program's C - the regular expression of C# (multiline): `^(?!static|extern)[A-Za-z_][^\n;=(]*[\s\*]name(\(|\[\] =)` */
+/* the hook is defined in the program's C - a line that matches `^(?!static|extern)[A-Za-z_][^\n;=(]*[\s\*]name(\(|\[\] =)` */
 static bool fgDefinesHook(const char* programC, const char* name) {
     const char* line = programC;
     size_t n = strlen(name);

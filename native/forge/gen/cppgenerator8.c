@@ -1,8 +1,8 @@
-/* native/forge/gen/cppgenerator8.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 8: StepCore from MakeLambda on - lambdas, the guards of
+/* native/forge/gen/cppgenerator8.c - the generator, part 8: StepCore from MakeLambda on - lambdas, the guards of
  * the prologue, the type arguments, strings, arrays and buffers, ownership, pointers, exceptions and the fire threads; the end of the switch.
  * The probes and the selectors of lambdas with their reflection (gen/reflection.c). */
 
-/* ArrayElem.Bits */
+/* ---- the instructions from MakeLambda on ---- */
 
 /* The helper that an element access calls when its own test at the place failed: the out-of-line part of aget_g/aset_g where IndexHelpers splits them
  * (gen/cppgenerator2.c) - their inline test would only repeat the one that failed. */
@@ -457,7 +457,7 @@ static FgStep xMakeArrayLiteral(FgSC* x, uint32_t partsMask, bool parts) {
     d = first + 1; SetR(first, true); return Next();
 }
 
-/* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator (the cases with `when` of the C#) */
+/* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator */
 static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     const char* isBuf;
     bool wordsGet;

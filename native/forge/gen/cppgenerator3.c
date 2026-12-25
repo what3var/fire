@@ -1,7 +1,6 @@
-/* native/forge/gen/cppgenerator3.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 3: the flow state (Flow, Out, Region), the switches of the
+/* native/forge/gen/cppgenerator3.c - the generator, part 3: the flow state (Flow, Out, Region), the switches of the
  * program (UseExceptions, ...), the code of a chunk (GenerateChunkCore: the two passes, the prologue, the frame of a function with catch blocks),
- * `#line`, the regions of `try`, leaving scopes, the exits, `return` through `finally`, the landing sites, and Step around StepCore (the C# file's
- * lines 3513-4679, in its order). */
+ * `#line`, the regions of `try`, leaving scopes, the exits, `return` through `finally`, the landing sites, and Step around StepCore. */
 
 /* ---- Flow ---- */
 /* (the flow states of a chunk live in its scratch - FcCtx.scratch, emptied when the chunk is done -, even inside FG_PERM) */
@@ -912,7 +911,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
                 int home = -1;
                 fcBufChar(&kinds, strstr(init, "0xFFFFFFFF") ? 'f' : strstr(init, "poolMark") ? 'p' : 'z');
                 if (IsTempId(ordered[i])) for (k = 0; k < n; k++) if (ordered[k] == HomeOf(ordered[i])) { home = k; break; }
-                fcBufUnit(&kinds, (uint16_t)(home < 0 ? '-' : '0' + home));   /* (a char of .NET: above 0x7F two bytes of UTF-8) */
+                fcBufUnit(&kinds, (uint16_t)(home < 0 ? '-' : '0' + home));   /* (a UTF-16 unit: above 0x7F two bytes of UTF-8) */
             }
             fcBufFmt(&decl, "    OwnList OL_[%d];\n", n);
             for (k = 0; k < n; k++) { fcListAdd(g->c, listMacros, (void*)ListName(g, ordered[k])); fcBufFmt(&decl, "#define %s (OL_[%d])\n", ListName(g, ordered[k]), k); }

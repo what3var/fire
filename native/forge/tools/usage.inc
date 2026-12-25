@@ -1,4 +1,4 @@
-/* native/forge/tools/usage.inc - the usage text forge prints (once CommandLineParser.Usage of the C# forge) (tools/commands.c) */
+/* native/forge/tools/usage.inc - the usage text forge prints (tools/commands.c) */
     "Usage:\n"
     "  forge run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
     "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"

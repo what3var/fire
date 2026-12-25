@@ -1,11 +1,10 @@
-/* native/forge/tools/commands.c - the rest of the command line (Phase D 4, commit b833e71b): src/fire.Compiler/CommandLine.cs (CommandLineParser.Parse
- * with its Usage, CommandLineRunner.Run, Execute, RunProject, ExecutePlan, Bytecode, SourceFiles, BaseDirectory), CommandLine.Report.cs (TextOf, ReadSource)
- * and of src/fire.Compiler/Program.cs `tables`, `prebuild-standard`, `stats`, which say what they lack. The link of several sources - the files of the command
- * line, named by their file names (Linker.SourcePaths) or as texts (no paths) - is the linker of a plan (project/linkplan.c) with a plan of its own that
- * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides as the linker of C# takes them.
+/* native/forge/tools/commands.c - the rest of the command line: the options and the usage (tcParse), run, bytecode, dump,
+ * native, `tables`, `prebuild-standard`, `stats`, `data`. The link of several sources - the files of the command
+ * line, named by their file names or as texts (no paths) - is the linker of a plan (project/linkplan.c) with a plan of its own that
+ * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides.
  *
- * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`; the C# forge runs it in its own VM in the
- * process - the VM in C prints the same, an exception nobody caught as the same line). What forge-c does not port says `unported: ...`. */
+ * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`): a process of its own.
+ * What cannot be done says `unported: ...`. */
 
 #include "dump.c"   /* ProgramDump (`dump`) */
 
@@ -63,7 +62,7 @@ static bool tcIn(TcCommand c, TcCommand a, TcCommand b, TcCommand d) { return c 
 #define TC_FAIL(msg) do { o->error = (msg); return o; } while (0)
 #define TC_NEXT(inl) ((inl) ? (inl) : (i + 1 < argc ? argv[++i] : NULL))
 static const char* tcSandboxSpec = NULL;   /* run --sandbox=<spec> */
-/* CommandLineParser.Parse (argv[1] is the command) */
+/* tcParse (argv[1] is the command) */
 static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     TcOptions* o = (TcOptions*)fcAlloc(c, sizeof *o);
     const char* cmd = argc >= 2 ? argv[1] : "";
@@ -218,7 +217,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (o->globalJobs < 0) TC_FAIL("--global-jobs must be followed by safepoints, sleep or sync.");
         } else if (tcTryOption(arg, "--stacktrace", "--stacktrace", &inl)) {
             const char* v = TC_NEXT(inl);
-            fcProcessStackTrace = v ? fcStackTraceParse(tcUnquote(c, v)) : -1;   /* (Linker.ProcessStackTrace: process-wide) */
+            fcProcessStackTrace = v ? fcStackTraceParse(tcUnquote(c, v)) : -1;   /* (for the whole process) */
             if (fcProcessStackTrace < 0) TC_FAIL("--stacktrace must be followed by off, calls or lines.");
         } else if (tcTryOption(arg, "--stack-guard", "--stack-guard", &inl)) {
             const char* v = TC_NEXT(inl);
@@ -314,7 +313,7 @@ static const char* tcReadSource(FcCtx* c, const TcOptions* o, const char* path) 
     fcU16Free(&t);
     return text;
 }
-/* the overlays in a plan: the texts of its files and of its libraries' files (BuildPlan.Create with textOf) */
+/* the overlays in a plan: the texts of its files and of its libraries' files */
 static void tcApplyOverlays(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     int i, k;
     if (o->overlays->count == 0) return;
@@ -386,7 +385,7 @@ static PjPlan* tcTestFilesPlan(FcCtx* c, FcList* paths, FcList* defines, int typ
     }
     return tcFilesPlan(c, &o, paths, texts, 1, NULL);
 }
-/* a project's plan with the defines and the type checking of the command line (Linker.Defines with the project's, ProcessDefaultTypeChecking before its own) */
+/* a project's plan with the defines and the type checking of the command line (the defines are added to the project's, `--types` wins over its own) */
 static void tcPlanOptions(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     PjSettings* s;
     int i;
@@ -396,7 +395,7 @@ static void tcPlanOptions(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     s->defines = s->defines ? fcListCopy(c, s->defines) : fcListNew(c);
     for (i = 0; i < o->defines->count; i++) fcListAdd(c, s->defines, o->defines->items[i]);
     if (o->types >= 0) s->typeChecking = o->types == 1 ? "strict" : "lax";
-    if (o->globalJobs >= 0) s->globalJobs = tcGlobalJobsName(o->globalJobs);   /* (Linker.ProcessGlobalJobs before the project's globalJobs) */
+    if (o->globalJobs >= 0) s->globalJobs = tcGlobalJobsName(o->globalJobs);   /* (--global-jobs wins over the project's globalJobs) */
     plan->settings = s;
 }
 /* the names of the files (Path.GetFileName: the text of `start`, the title of a compile) */
@@ -420,7 +419,7 @@ static PjPlan* tcPlanOfFiles(FcCtx* c, const TcOptions* o, int files, const char
     }
     return tcFilesPlan(c, o, o->files, texts, files, files == 2 ? tcBaseDirectory(c, o) : NULL);
 }
-/* the link of a plan for the VM (Linker.CompileAndLink without a target), the widths and the mode of the command line; *store gets its store */
+/* the link of a plan for the VM (no target), the widths and the mode of the command line; *store gets its store */
 static FcLinked* tcLinkVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* prelude, const char* storeRoot, FcStore** store, FcNatives** registry) {
     PjLinkIn in;
     memset(&in, 0, sizeof in);
@@ -657,7 +656,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             break;
         }
     if (o->command == TC_DUMP && o->files->count == 1) {
-        /* a program file (ProgramFile.IsProgram of its head): ProgramFile.Read, its error "<file>: <message>" (1) */
+        /* a program file (by its first bytes): read; its error "<file>: <message>" (1) */
         const char* file = (const char*)o->files->items[0];
         size_t n = 0;
         uint8_t* bytes = fbReadFile(file, &n);
@@ -680,7 +679,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 const char* m = step.err.message ? step.err.message : "?";
                 if (fcStartsWith(m, "pf: ")) { fprintf(stderr, "%s: ", file); tcErrLine(m + 4); result = 1; }
                 else if (fcStartsWith(m, "unhandled: ")) {
-                    /* (an exception the C# reader does not turn into a ProgramFileException: the forge ends with it) */
+                    /* (an unexpected error of the reader: forge ends with it) */
                     const char* colon = strstr(m + 11, ": ");
                     fprintf(stderr, "Unhandled exception. System.%.*s", colon ? (int)(colon - (m + 11)) : 0, m + 11);
                     tcErrLine(colon ? colon : m + 11);
@@ -707,7 +706,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
         fcBufStr(&bytes, "");
         bytes.len = 0;
         if (o->command == TC_DUMP) {
-            /* ProgramDump.Text: to -o, else to the output */
+            /* The dump as text: to -o, else to the output */
             FcBuf text = {0};
             fcBufStr(&text, "");
             tdProgram(&step, linked, true, &text);
@@ -758,8 +757,8 @@ static int tcTest(const TcOptions* o, const char* prelude, const char* storeRoot
     return trTestRun(&a, prelude, storeRoot);
 }
 
-/* the plans of a publish: the overlays (PublishOptions.TextOf), --types and --global-jobs (Linker.ProcessDefaultTypeChecking, ProcessGlobalJobs: process-wide in C#);
- * not -D (CommandLine.Publish passes no Defines), -i goes process-wide (pjProcessIntWidth) */
+/* the plans of a publish: the overlays (tcTextOf), --types and --global-jobs;
+ * not -D (publish does not use it), -i goes process-wide (pjProcessIntWidth) */
 static void tcPublishPlanHook(FcCtx* c, const void* state, PjPlan* plan) {
     TcOptions o = *(const TcOptions*)state;
     tcApplyOverlays(c, &o, plan);
@@ -779,7 +778,7 @@ static PjBuildArgs tcArgs(const TcOptions* o) {
     a.host = o->host;
     return a;
 }
-/* `build <files>` (CommandLine.Build, NativeBuild) with what the build of one file (build/command.c) does not take: several files, -D, -i, --overlay,
+/* `build <files>` with what the build of one file (build/command.c) does not take: several files, -D, -i, --overlay,
  * --debug-info, --global-jobs - the plan of the files */
 static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
     FcBuf out = {0}, err = {0};
@@ -861,8 +860,8 @@ static int tcBuild(FcCtx* c, const TcOptions* o, const char* prelude, const char
 
 /* the length of an fc8 text in UTF-16 units (string.Length) */
 static size_t tcLength16(const char* s) { const unsigned char* p = (const unsigned char*)s; size_t n = 0; while (*p) { fc8Next(&p); n++; } return n; }
-/* `native <files> [-o out.c]` (Native): the C of the program for the target - NativeBuilder.GenerateLinked with the toolchain "files" - written next to
- * fire_rt.h (WriteFiles), and how to compile it */
+/* `native <files> [-o out.c]` (Native): the C of the program for the target - generated for the toolchain "files" - written next to
+ * fire_rt.h, and how to compile it */
 static int tcNative(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
     FcCtx step;
     volatile int result = 0;
@@ -941,7 +940,7 @@ static int tcNative(FcCtx* c, const TcOptions* o, const char* prelude, const cha
     return result;
 }
 
-/* ---- `forge data` (DataCommand.cs): the migrations and the schema of a database, done by the program itself in the VM ---- */
+/* ---- `forge data`: the migrations and the schema of a database, done by the program itself in the VM ---- */
 static const char* const tcDataUsage =
     "forge data migrate|status|diff|import [<file>... | <project.fireproj> | <solution.firesln>] --url <url> [options]\n"
     "\n"
@@ -1059,7 +1058,7 @@ static const char* tcRunDriver(FcCtx* c, PjPlan* plan, const char* driver, const
     fcCtxFree(&step);
     return printed;
 }
-/* `forge data migrate|status|diff|import [<file>... | <project> | <solution>] --url <url> [...]` (DataCommand.Run) */
+/* `forge data migrate|status|diff|import [<file>... | <project> | <solution>] --url <url> [...]` */
 static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const char* storeRoot) {
     const char* command;
     const char* url = NULL; const char* user = NULL; const char* password = getenv("FIRE_DATA_PASSWORD"); const char* to = NULL; const char* title = NULL;
@@ -1161,7 +1160,7 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
     return 0;
 }
 
-/* a command nobody took: what CommandLineParser.Parse says of it (an unknown command, or the error of a known one) with the usage */
+/* a command nobody took: what tcParse says of it (an unknown command, or the error of a known one) with the usage */
 static int tcUnknownCommand(int argc, char** argv) {
     FcCtx ctx;
     TcOptions* o;
@@ -1174,7 +1173,7 @@ static int tcUnknownCommand(int argc, char** argv) {
     return r;
 }
 
-/* ---- `forge stats <before.stats.json> <after.stats.json>` (Program.cs): NativeStats.FromJson and Compare of src/fire.Native/NativeStats.cs (commit 808e9788) ---- */
+/* ---- `forge stats <before.stats.json> <after.stats.json>`: two files of `--stats` compared ---- */
 typedef struct TsOrigin { const char* name; long long bytes; } TsOrigin;
 typedef struct TsTyping { const char* module; long long functions, bytes, withCAbi; } TsTyping;
 typedef struct TsBiggest { const char* cname; const char* what; long long bytes; } TsBiggest;
@@ -1241,7 +1240,7 @@ static TsReport* tsFromJson(FcCtx* c, const char* text) {
     if (!tsList(c, fjProp(v, "Code"), 0, &r->code) || !tsList(c, fjProp(v, "Data"), 0, &r->data) || !tsList(c, fjProp(v, "Typing"), 1, &r->typing) || !tsList(c, fjProp(v, "Biggest"), 2, &r->biggest)) return NULL;
     return r;
 }
-/* a number rounded half away from zero to `decimals` places, from its exact decimal digits (the custom formats of .NET) */
+/* a number rounded half away from zero to `decimals` places, from its exact decimal digits */
 static const char* tsRound(FcCtx* c, double v, int decimals) {
     char exact[400];
     char* dot;
@@ -1395,10 +1394,10 @@ static int tcStats(FcCtx* c, int argc, char** argv) {
     return 0;
 }
 
-/* ---- `tables <folder>` (Tables.Write): the tables of native/tables as files - the opcodes, the messages with a code and the natives every program has as
- * forge-c carries them (compiled in from the .def files: the same lines as the C# definitions write), the prelude as forge-c reads it (FIRE_TABLES). Only the
+/* ---- `tables <folder>` : the tables of native/tables as files - the opcodes, the messages with a code and the natives every program has as
+ * forge-c carries them (compiled in from the .def files), the prelude as forge-c reads it (FIRE_TABLES). Only the
  * files that changed are written; "Written: <names>" or "The tables are up to date." ---- */
-/* Tables.CString: '"' and '\' escaped, \n, \t, every other control as \xNN followed by `" "` */
+/* a string of the .def files: '"' and '\' escaped, \n, \t, every other control as \xNN followed by `" "` */
 static void tcCString(FcBuf* b, const char* s) {
     const unsigned char* p = (const unsigned char*)s;
     fcBufChar(b, '"');
@@ -1482,8 +1481,8 @@ static int tcTables(const char* folder, const char* prelude) {
     return result;
 }
 
-/* ---- `prebuild-standard <Source> <Prebuilt>` (StandardSources.Prebuild): for the build of the solution - the projects of Source packed into a store of its
- * own, every native part of it built for this machine (PackageLibrary.Ensure, EnsureGraphics) and kept under Prebuilt/<package>/<rid>/ with the fingerprint of its
+/* ---- `prebuild-standard <Source> <Prebuilt>` : the projects of Source packed into a store of its
+ * own, every native part of it built for this machine (nlEnsure, EnsureGraphics) and kept under Prebuilt/<package>/<rid>/ with the fingerprint of its
  * C (.hash) and of the runtime (.runtime); the libraries on the output, one per line, the messages on the error output ---- */
 /* StorePrebuilt: nothing to do when it is that file already or the one there has the same fingerprints; a file that cannot be replaced stays */
 static bool tcStorePrebuilt(FcCtx* c, const char* built, const char* lib, const char* hash, const char* key, const char* what) {
@@ -1578,9 +1577,9 @@ static int tcPrebuildStandard(const char* folder, const char* prebuiltFolder, co
 static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/report.c) */
 static bool tcWantsReport(int argc, char** argv);
 
-/* the commands forge-c takes here (CommandLineRunner.Run and the rest of Program.cs); -1: the caller's (the measures and the commands of the earlier steps) */
-static int cfConformanceMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/conformance.c, Phase D 6) */
-static int pdPackageDistMain(int argc, char** argv);   /* (tools/dist.c, Phase D 6) */
+/* the commands of the command line that are done here; -1: not one of them, the caller (forge.c) looks further */
+static int cfConformanceMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/conformance.c) */
+static int pdPackageDistMain(int argc, char** argv);   /* (tools/dist.c) */
 static int tcMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -1594,10 +1593,10 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
     if (tcWantsReport(argc, argv)) return tcReportMain(argc, argv, prelude, storeRoot);
     if (streq0(cmd, "tables") && argc == 3) return tcTables(argv[2], prelude);
     if (streq0(cmd, "prebuild-standard") && argc >= 4) return tcPrebuildStandard(argv[2], argv[3], prelude);
-    if (streq0(cmd, "conformance")) return cfConformanceMain(argc, argv, prelude, storeRoot);   /* Phase D 6 (tools/conformance.c) */
-    if (streq0(cmd, "package-dist")) return pdPackageDistMain(argc, argv);   /* Phase D 6 (tools/dist.c) */
+    if (streq0(cmd, "conformance")) return cfConformanceMain(argc, argv, prelude, storeRoot);   /* tools/conformance.c */
+    if (streq0(cmd, "package-dist")) return pdPackageDistMain(argc, argv);   /* tools/dist.c */
     {
-        /* (BackgroundWork.WriteLines: with FIRE_PROGRESS_LINES the work without a build window on the error output - spark shows it in its status bar) */
+        /* (with FIRE_PROGRESS_LINES the work without a build window on the error output - spark shows it in its status bar) */
         const char* lines = getenv("FIRE_PROGRESS_LINES");
         if (lines && *lines && !streq0(lines, "0")) fcBgChanged = fcBgWriteLine;
     }
@@ -1617,7 +1616,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
         return result;
     }
     if (fcAsciiIEq(cmd, "build") || fcAsciiIEq(cmd, "publish")) {
-        /* CommandLineParser.Parse first (its errors with the usage); what the builds of the earlier steps take goes to them */
+        /* tcParse first (its errors with the usage); what the builds of the earlier steps take goes to them */
         bool gap;
         fcCtxInit(c);
         o = tcParse(c, argc, argv);
@@ -1625,7 +1624,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
         gap = o->command == TC_BUILD && (o->files->count > 1 || o->defines->count > 0 || o->intWidth || o->overlays->count > 0 || o->debugInfo || o->globalJobs >= 0 || o->host
             || (o->types >= 0 && o->files->count == 1 && tcIsProjectFile((const char*)o->files->items[0])));
         if (o->command == TC_PUBLISH && (o->overlays->count > 0 || o->defines->count > 0 || o->intWidth || o->types >= 0 || o->globalJobs >= 0)) {
-            /* (CommandLine.Publish: the overlays as PublishOptions.TextOf; -i, --types and --global-jobs process-wide as Linker.Process*; -D it takes and does not use) */
+            /* (the overlays as tcTextOf; -i, --types and --global-jobs for every link of the process; -D it takes and does not use) */
             nsEnsureInstalled(prelude, storeRoot, stderr);
             pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
             result = pjPublishRun(c, o->files->count == 1 ? (const char*)o->files->items[0] : NULL, o->files->count, o->projectName, o->toolchainName, o->quick, prelude, storeRoot);

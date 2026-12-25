@@ -1,7 +1,7 @@
-/* native/forge/parser.c - port of src/fire.Compiler/Parser.cs (commit f18c976c), method by method in the order of the C# file. The tree is
- * native/forge/ast.h. A ParseException is thrown on the context (FC_ERR_PARSE); the `finally` blocks of the C# code are entries of a
- * cleanup stack on the parser (pushed where the C# `try` starts, run when an exception is caught inside the same parser - only
- * AttributesBeforeClass catches one -, popped without running on the normal path, which does the work of the `finally` itself). */
+/* native/forge/parser.c - the parser: tokens -> the syntax tree (ast.h). A syntax error is thrown on the context (FC_ERR_PARSE). What the parser
+ * has changed for a while (a flag, a scope) and must put back is an entry of a
+ * cleanup stack on the parser: run when an error is caught inside the parser - only
+ * AttributesBeforeClass catches one -, popped without running on the normal path, which puts things back itself. */
 
 typedef enum FcCleanupKind { CL_IN_DO_BODY, CL_SUPPRESS_COLON, CL_CAPTURE_USES, CL_UNTIL_SINGLE, CL_CLASS_NAME, CL_EXTENSION_NAME, CL_MEMBER_WARNINGS } FcCleanupKind;
 typedef struct FcCleanup { FcCleanupKind kind; int i; bool b; const void* p; } FcCleanup;
@@ -142,7 +142,7 @@ static FcStmt* mkVarDecl(FcParser* p, int line, const char* name, FcTypeRef* typ
 }
 static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, item); return l; }
 
-/* ---- low-level token handling (the end of Parser.cs) ---- */
+/* ---- low-level token handling ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
 /* (typechecker_next.c, TYPING phase 0: where `!` is written with whitespace - a report only, FIRE_TYPES_NEXT) */
@@ -353,7 +353,7 @@ static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sour
         for (ns = src->qualify; ns && ns[0]; ns = strchr(ns, '.') ? fcStrN(c, ns, (size_t)(strrchr(ns, '.') - ns)) : NULL)
             fbMapPut(&c->declaredNamespaces, ns, (void*)1);
     }
-    /* Parser.SourceImportNamespaces (for the resolver) */
+    /* the namespaces the imports of a source bring (for the resolver) */
     if (!c->sourceImportNamespaces) c->sourceImportNamespaces = fcListNew(c);
     while (c->sourceImportNamespaces->count <= sourceIndex) fcListAdd(c, c->sourceImportNamespaces, NULL);
     c->sourceImportNamespaces->items[sourceIndex] = src->importNamespaces && src->importNamespaces->count > 0 ? src->importNamespaces : NULL;
@@ -431,7 +431,7 @@ static bool MentionsValue(FcExpr* e) {
     }
 }
 
-/* EvalConversion; false where the C# code throws its InvalidOperationException */
+/* the value of a conversion of units, computed now; false: it cannot be */
 static bool EvalConversion(FcExpr* e, double value, double* out) {
     double a, b;
     switch (e->kind) {
@@ -2519,7 +2519,7 @@ static FcStmt* ParseReplace(FcParser* p) {
     ExpectStatementTerminator(p);
     assign = (FcAssignExpr*)fcNodeDup(p->ctx, assign, sizeof *assign);
     assign->replace = true;
-    assign->parenthesized = false;   /* (a copy: not the object of Parser.ParenthesizedAssignments) */
+    assign->parenthesized = false;   /* (a copy: the statement has no parentheses) */
     return mkExprStmt(p, keyword->line, (FcExpr*)assign);
 }
 
@@ -3896,8 +3896,8 @@ static FcList* ParseClassMember(FcParser* p) {
 enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
 
-/* AttributesBeforeClass: a ParseException while the attributes are read means they are no attributes (the position goes back; what the
- * `finally` blocks of the code in between restore is restored, as in C#) */
+/* An error while the attributes are read means they are no attributes (the position goes back; what the
+ * code in between would restore at its end is restored here) */
 static FcList* fcTryAttributes(FcParser* p, int start, int depth) {
     FcList* volatile attributes = NULL;
     FC_TRY(p->ctx) {
@@ -5231,7 +5231,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
                 int64_t w = 0;
                 Advance(p);
                 widthToken = Advance(p);
-                /* int.Parse(lexeme): digits only (a `_`, a prefix or a unit is a FormatException in C#) */
+                /* digits only (a `_`, a prefix or a unit: an internal error) */
                 for (q = widthToken->lexeme; *q; q++) {
                     if (*q < '0' || *q > '9' || w > 100000000) fcThrow(p->ctx, FC_ERR_INTERNAL, widthToken->line, widthToken->column, NULL, "FormatException: int.Parse of the width");
                     w = w * 10 + (*q - '0');

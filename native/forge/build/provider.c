@@ -1,8 +1,6 @@
-/* native/forge/build/provider.c - a toolchain when one is needed (Phase D 2, commit de45e7e4): src/fire.Native/ToolchainSetup.cs ToolchainProvider.Require
- * (with RequireWatcom) and ToolchainRequest.Message, src/fire.Compiler/ConsoleToolchainPrompt.cs (the question on the command line) and
- * src/fire.Compiler/NativeBuilder.cs TestToolchain. The host of forge-c is the command line: it asks only when somebody is there (input and output a
- * terminal) - and then like the C# forge: "Fix automatically? [F]ix / [C]ancel (f): " where fire can download the toolchain (w64devkit on Windows x64, Open Watcom
- * on Windows or Linux x64 - Phase D 5, tools/setup.c), else the text alone and the answer "cancel". */
+/* native/forge/build/provider.c - a toolchain when one is needed and none was found: the question on the command line, and `forge-c toolchaintest`. It asks
+ * only when somebody is there (input and output a terminal): "Fix automatically? [F]ix / [C]ancel (f): " where fire can download the toolchain (w64devkit on
+ * Windows x64, Open Watcom on Windows or Linux x64 - tools/setup.c), else the text alone and the answer "cancel". */
 static bool tsW64CanInstall(void);
 static bool tsWatcomCanInstall(void);
 static bool tsProvide(FcCtx* c, bool watcom);   /* (tools/setup.c: the download, its lines on the output) */
@@ -97,7 +95,7 @@ static NbTestResult nbTestToolchain(FcCtx* c, NbToolchain* toolchain) {
     nbDeleteTree(c, work);
     return r;
 }
-/* `toolchaintest <name>`: TestToolchain of a built-in toolchain or one of fire.native.json in this folder (the measure: FrontendDump.DumpToolchainTest) */
+/* `toolchaintest <name>`: tests a built-in toolchain or one of fire.native.json in this folder */
 static void nbDumpToolchainTest(FcCtx* c, const char* name, FcBuf* out) {
     NbConfig* config = nbFileExists("fire.native.json") ? nbConfigLoad(c, "fire.native.json") : nbConfigNew(c);
     NbToolchain* t = nbResolveToolchain(c, config, fgHostTarget(), name, -1);

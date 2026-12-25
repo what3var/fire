@@ -1,10 +1,10 @@
-/* native/forge/project/linkplan.c - the linker with a project (Phase D 3, commit de45e7e4): Linker.CompileAndLink of src/fire.Compiler/Linker.cs with a
- * BuildPlan - the symbols of `#if` with the project's defines, the project's settings before the tags of the sources (ApplySettings, the widths, the
- * type checking), the files of the project named relative to it, `#import` of the libraries of the project (src/fire.Compiler/ProjectLibraries.cs:
- * TryImport, Process, NamespaceOf, UnknownHint, ImportKeys), the C++ natives of the projects in the overlay of the store (ProjectNativeOverlay.cs), a
- * library as its own import, the check of the package references and of a library without an entry point - for the engine `vm` (ProjectBuilder.Check:
- * no target) and for a native build for a target (NativeBuilder.Build). The single files keep their own linker (linker.c, gen/native.c): this one is
- * the same steps with the plan, written once more instead of changing those (their measures stay as they are). */
+/* native/forge/project/linkplan.c - the linker with a project: the steps of linker.c with a
+ * build plan - the symbols of `#if` with the project's defines, the project's settings before the tags of the sources (the widths, the
+ * type checking), the files of the project named relative to it, `#import` of the libraries of the project
+ * (or the hint which one is meant), the C++ natives of the projects in the overlay of the store, a
+ * library as its own import, the check of the package references and of a library without an entry point - for the engine `vm`
+ * (no target) and for a native build for a target. A single file has a linker of its own (linker.c, gen/native.c): this one is
+ * the same steps with the plan, written once more. */
 
 typedef struct PjLinker {
     FcLinker L;                 /* (first: the directives of linker.c take it) */
@@ -14,9 +14,9 @@ typedef struct PjLinker {
     FcDict* ownBuiltIn;         /* the keys whose prelude is the program's own */
 } PjLinker;
 
-/* ProjectLibraries.NamespaceOf: the import name, none for a standard library */
-static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: ImportedPreludes.FindImportNames) */
-/* Linker.ModuleDependencies with a plan: a library of the project needs the libraries it requires and those its sources import (else ImportedPreludes.WithDependencies) */
+/* NamespaceOf: the import name, none for a standard library */
+static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: svFindImportNames) */
+/* pjModuleDependencies with a plan: a library of the project needs the libraries it requires and those its sources import (else fcWithDependencies) */
 static FcDict* pjModuleDependencies(FcLinker* L, const PjPlan* plan, FcList* processed) {
     FcCtx* c = L->c;
     FcDict* deps = fcDictNew(c, FC_KEY_STR);
@@ -65,9 +65,9 @@ static FcDict* pjModuleDependencies(FcLinker* L, const PjPlan* plan, FcList* pro
     return deps;
 }
 static const char* pjLibraryNamespace(const PjLibrary* lib) { return lib->project->project->standard ? NULL : lib->importName; }
-/* ProjectNativeOverlay.KeyOf */
+/* the key in the store of the native part of a project */
 static const char* pjOverlayKey(FcCtx* c, const char* importName) { return fcFmt(c, "pkg:%s", pjLower(c, importName)); }
-/* ProjectLibraries.UnknownHint */
+/* pjUnknownHint */
 static const char* pjUnknownHint(FcCtx* c, const PjPlan* plan, const char* name) {
     FcList* names = fcListNew(c);
     FcDict* seen = fcDictNew(c, FC_KEY_STR);
@@ -89,7 +89,7 @@ static const char* pjUnknownHint(FcCtx* c, const PjPlan* plan, const char* name)
     pjStableSort(names, pjCmpIgnoreCaseQ);
     return fcFmt(c, "The libraries the project references are imported as: %s.", fgJoin(c, names, ", "));
 }
-/* the import directive with a plan (Linker.CompileAndLink's registry), the other directives as linker.c has them */
+/* the import directive with a plan, the other directives as linker.c has them */
 static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces) {
     PjLinker* P = (PjLinker*)state;
     FcLinker* L = &P->L;
@@ -128,7 +128,7 @@ static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* arg
     }
     fcLinkerDirective(c, &P->L, name, args, line, importNamespaces);
 }
-/* ProjectNativeOverlay.Register for one native part: the package it stands for (also `forge serve`, serve_diag.c) */
+/* One native part of the plan as a package import: the package it stands for (also `forge serve`, serve_diag.c) */
 static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const char* version) {
     FcPkgImport* pi = (FcPkgImport*)fcAlloc(c, sizeof *pi);
     int k;
@@ -155,7 +155,7 @@ static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const ch
     pi->overlayFile = part->projectFile;
     return pi;
 }
-/* ProjectNativeOverlay.Register: the native parts of the plan stand for packages that are not installed (before the installed ones) */
+/* the overlay of the store: the native parts of the plan stand for packages that are not installed (before the installed ones) */
 static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan) {
     FcList* parts = pjNativeParts(c, plan);
     FcList* merged = fcListNew(c);
@@ -165,7 +165,7 @@ static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan) {
     for (i = 0; i < store->imports->count; i++) fcListAdd(c, merged, store->imports->items[i]);
     store->imports = merged;
 }
-/* ImportedPreludes.Insert with the keys that are the program's own (`own`: their prelude is not inserted) */
+/* fcInsertPreludes with the keys that are the program's own (`own`: their prelude is not inserted) */
 static int pjInsertPreludes(PjLinker* P, FcList* processed) {
     FcLinker* L = &P->L;
     FcCtx* c = L->c;
@@ -190,7 +190,7 @@ static int pjInsertPreludes(PjLinker* P, FcList* processed) {
 #undef PJ_WANTS
     return inserted;
 }
-/* Preprocessor.Process of a text (fc8) from a folder */
+/* a text (fc8) of a folder preprocessed */
 static FcProcessed* pjPreprocessText(FcCtx* c, const char* text, const char* folder) {
     FcU16 u = {0};
     uint16_t* copy;
@@ -202,7 +202,7 @@ static FcProcessed* pjPreprocessText(FcCtx* c, const char* text, const char* fol
     fcU16Free(&u);
     return p;
 }
-/* Linker.IsDeclaration */
+/* pjIsDeclaration */
 static bool pjIsDeclaration(const FcStmt* s) {
     switch (s->kind) {
         case SK_ClassDecl: case SK_InterfaceDecl: case SK_EnumDecl: case SK_ExternDecl: case SK_ClassExtensionDecl: case SK_NamespaceDecl: case SK_MethodDecl:
@@ -212,7 +212,7 @@ static bool pjIsDeclaration(const FcStmt* s) {
         default: return false;
     }
 }
-/* SemanticVersion.CompareTo of two versions that parse */
+/* compares two versions that parse (SemVer: a version with a pre-release part is before the one without) */
 static int pjVersionCompare(FcCtx* c, const char* a, const char* b) {
     const char* ta = pjTrim(c, a);
     const char* tb = pjTrim(c, b);
@@ -233,8 +233,8 @@ static int pjVersionCompare(FcCtx* c, const char* a, const char* b) {
     return strcmp(sa, sb) < 0 ? -1 : 1;
 }
 
-/* ---- a reference `github:owner/repo[@ref][#name]` (PackageStore.FindBySpec, GitHubSpec.Parse, PackageLock.Load/ForRepository of src/fire.Package.Manager,
- * commit de45e7e4): the package the lock file of the store (ember-lock.json, written by `ember install github:...`) says came from that repository. forge only
+/* ---- a reference `github:owner/repo[@ref][#name]`:
+ * the package the lock file of the store (ember-lock.json, written by `ember install github:...`) says came from that repository. forge only
  * reads the lock file; installing from GitHub (the network) is ember's. ---- */
 static bool pjGhChars(const char* s, size_t n, const char* extra) {
     size_t i;
@@ -384,11 +384,11 @@ static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, con
 typedef struct PjLinkIn {
     PjPlan* plan;
     const char* prelude; const char* storeRoot;
-    const FgOptions* o;          /* NULL: the VM, no target (ProjectBuilder.Check) */
+    const FgOptions* o;          /* NULL: the VM, no target */
     const char* toolchainKind;   /* the symbol of the toolchain (a native build) */
     int modeOverride;            /* -1: none (the VM; a native build takes o->mode) */
     int floatWidthOverride;      /* 0: none */
-    int intWidthOverride;        /* 0: none (-i, Linker.ProcessIntWidth; a native build takes o->intWidth) - Phase D 4 */
+    int intWidthOverride;        /* 0: none (-i; a native build takes o->intWidth) */
     FcStore** storeOut;          /* gets the store of the link, with the overlay of the plan (the engine vm: the libraries of its packages, build/cvm.c); NULL: not wanted */
 } PjLinkIn;
 
@@ -409,9 +409,9 @@ static void pjNoWarnCheck(FcCtx* c, const PjPlan* plan) {
         if (!fcIsWarningCode(fcWarningCodeOf(c, code))) fcCollect(c, pjNoWarnProblem(c, plan->project->project->filePath, code));
     }
 }
-/* Linker.ProcessIntWidth: -i of a command whose links take no width of their own (publish: every link of the process) - 0: none */
+/* -i of a command whose links take no width of their own (publish: every link of the process) - 0: none */
 static int pjProcessIntWidth;
-/* Linker.CompileAndLink with the plan: the linked program; `registry` gets the NativeRegistry (the generator's names) */
+/* The plan linked: the linked program; `registry` gets the registry of the natives (the generator's names) */
 static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     PjLinker* P = (PjLinker*)fcAlloc(c, sizeof *P);
     FcLinker* L = &P->L;
@@ -447,7 +447,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
-    /* ConditionalSymbols.For(target, Engine, floatWidth, EffectiveDefines(), intWidth) and the toolchain */
+    /* the symbols of `#if`: of the target, the engine and the widths, the defines and the toolchain */
     if (plan->settings->defines) for (i = 0; i < plan->settings->defines->count; i++) if (!fcListHasStr(defines, (const char*)plan->settings->defines->items[i])) fcListAdd(c, defines, plan->settings->defines->items[i]);
     /* "windowClass": "instance" - the symbol windowclass_instance: Window.DefaultClass of the package windows is the program's name and two random
      * numbers, so the windows of two instances are not grouped (docs/ui/windows.md) */
@@ -516,7 +516,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         fcListAdd(c, processed, p);
     }
     c->noWarnNow = NULL;
-    /* ProjectLibraries.Process: the libraries the sources import (and what they need, the needed ones first) - a file may import more */
+    /* the libraries the sources import (and what they need, the needed ones first) - a file may import more */
     if (P->projectImports->count > 0) {
         FcDict* byImport = fcDictNew(c, FC_KEY_STR);   /* lower import name -> FcList* of (FcProcessed*, path) pairs */
         FcList* order;
@@ -580,11 +580,11 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     }
     sourceModules = fcListNew(c);
     for (i = 0; i < processed->count; i++) fcListAdd(c, sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)processed->items[i])->module);
-    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`, Phase D 4) */
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
     if (plan->project->project->type == PJ_LIBRARY) {
         FcList* errors = fcListNew(c);
@@ -609,7 +609,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     fcCheckLinks(c, resolved, &L->store);
     /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
     if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);
-    /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
+    /* (the project's settings.globalJobs before `#globaljobs`; after it "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
@@ -624,7 +624,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     for (i = 0; i < c->resourcePaths->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
         size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
+        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
         r->name = (const char*)c->resourceNames->items[i];
         r->data = (uint8_t*)fcAlloc(c, n + 1);
         if (data && n) memcpy((void*)r->data, data, n);
@@ -656,7 +656,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     if (plan->settings->intWidth != FC_NULL_INT) L->directiveIntWidth = plan->settings->intWidth;
     if (plan->settings->mode) L->executionMode = streq0(plan->settings->mode, "debug") ? 0 : streq0(plan->settings->mode, "performance") ? 2 : 1;
     if (plan->settings->floatWidth != FC_NULL_INT) L->directiveFloatWidth = plan->settings->floatWidth;
-    /* (and the subsystem, the version info and the icon over #noconsole, #name, ... #icon: Linker.ApplySettings - what a native build for Windows writes
+    /* (and the subsystem, the version info and the icon over #noconsole, #name, ... #icon - what a native build for Windows writes
      * into the program, the subsystem also into a program of the VM) */
     if (plan->settings->subsystem) L->asmInfo.gui = streq0(plan->settings->subsystem, "gui");
     if (plan->settings->name) fcLinkerAsmInfo(&L->asmInfo, "name", plan->settings->name);

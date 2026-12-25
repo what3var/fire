@@ -1,9 +1,8 @@
-/* native/forge/gen/gen.h - the generator bytecode -> C in C (docs/ROADMAP_C_PORT.md Phase D 1, docs/spec/FORGE_C.md "Phase D"): a 1:1 port of
- * src/fire.Native/CppGenerator*.cs and ProgramSplit.cs (commit 808e9788). This header: the types of the generator - CppGenerator's nested classes
- * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (OpInfo.cs: Instr), the target (src/fire/Runtime/TargetProfile.cs),
- * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: what lives for the whole generation in the arena of
+/* native/forge/gen/gen.h - the generator bytecode -> C (docs/spec/NATIVE_BACKEND.md, docs/spec/FORGE_C.md). This header: the types of the generator
+ * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (Instr), the target,
+ * and the generator itself (FgGen: the state all its files share). Memory: what lives for the whole generation in the arena of
  * the context; a chunk (and the rest of each round of the fixpoint) on the scratch of the context (FcCtx.scratch, fgOnScratch), its flow states too,
- * emptied when it is done (C#: garbage) - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
+ * emptied when it is done - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
  * generator writes is ASCII except in comments and #line paths. */
 #ifndef FIRE_GEN_H
 #define FIRE_GEN_H
@@ -36,10 +35,10 @@ typedef struct FgTarget {
     bool lineDirectives, supportsThreads;
     bool pointerCalls;            /* NativeTarget.PointerCalls (the PC targets of Open Watcom) */
     const char* memoryModel;
-    /* (the builder, Phase D 2) */
+    /* (the builder) */
     const char* const* linkLibs; int linkLibCount;
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
-    int stackTrace;               /* TargetProfile.StackTrace (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
+    int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -49,7 +48,7 @@ typedef struct FgCode { FgInstr* p; int n; } FgCode;
 /* ---- the kinds of a generated function ---- */
 typedef enum FgFuncKind { FK_Main, FK_Static, FK_Method, FK_Ctor, FK_Init, FK_Dtor, FK_Lambda, FK_FireBody } FgFuncKind;
 
-/* a set of ints in the order of .NET's HashSet (insertion; dict.c with the int as its key text) */
+/* a set of ints in the order of insertion (dict.c with the int as its key text) */
 typedef struct FgIntSet { FcDict* d; } FgIntSet;
 
 typedef struct FgSpecParam { int slot; int kind; int unit; } FgSpecParam;
@@ -59,7 +58,7 @@ typedef struct FgFlow FgFlow;
 typedef struct FgRegion FgRegion;
 typedef struct FgOut FgOut;
 typedef struct FgCAbi FgCAbi;
-/* the C interface of a method (CppGenerator.CAbi.cs): per parameter the static type it has in C (0: a Value), the type of its C return value */
+/* the C interface of a method (gen/cabi.c): per parameter the static type it has in C (0: a Value), the type of its C return value */
 struct FgCAbi {
     int* paramType;
     const char** paramWhat;
@@ -162,10 +161,10 @@ struct FgRegion {
 typedef struct FgEdge { int addr; FgFlow* state; } FgEdge;
 typedef struct FgStep { bool fallsThrough; bool hasJump; int jumpTarget; FgEdge* extra; int extraCount; } FgStep;
 
-/* a list of (string, int) - the SortedSet<(string Name, int Argc)> of the C#: kept as a dict of "name\x01argc", sorted when enumerated */
+/* a sorted set of (name, number of arguments): kept as a dict of "name\x01argc", sorted when enumerated */
 typedef struct FgNameArgc { const char* name; int argc; } FgNameArgc;
 
-/* ---- modules (CppGenerator.Modules.cs) ---- */
+/* ---- modules (gen/modules.c) ---- */
 /* ModuleSpec: a library module of the program - its name (`core`, the import key, the import name of a library of the project), the C name, its sources
  * and the classes it declares (in a fixed order: their names) */
 typedef struct FgModuleSpec FgModuleSpec;
@@ -187,18 +186,18 @@ typedef struct FgSharedNative { int argc; bool needsList; const char* import; } 
 /* ModuleNeeds: what a library module needs from the program */
 typedef struct FgModuleNeeds {
     FcDict* dispatchers;        /* SortedSet<(string, int)>: "name\x01argc" -> FgNameArgc* */
-    FcDict* fields; FcDict* fieldAddresses; FcDict* isOf;   /* SortedSet<string> ordinal */
+    FcDict* fields; FcDict* fieldAddresses; FcDict* isOf;   /* a set of texts, sorted when enumerated */
     FcDict* targOfs;            /* SortedSet<(string Cls, int Index)> (as FgGen.targOfs) */
-    FcDict* operators; FcDict* overloadClasses; FcDict* errorClasses;   /* SortedSet<string> ordinal */
+    FcDict* operators; FcDict* overloadClasses; FcDict* errorClasses;   /* a set of texts, sorted when enumerated */
     FcDict* refCallSites;       /* HashSet<(string, int)> */
     FcDict* staticFields;       /* SortedSet<(string Class, string Field)>: "class\x01field" */
     FcList* units;              /* const FcU* */
     FcList* enums;              /* const FcEnumType* */
     FcList* excTypes;           /* fc8 */
     FcList* arrClasses;         /* fc8: the texts of its arrays of a class, in the order of its numbers for them (the program decides the entries: fire_arrc_M) */
-    FcDict* jsonReads;          /* SortedSet<string> ordinal: what its code reads as JSON - "$reads", "$any" (a slot without a class), the declared types */
-    FcDict* reflectionNatives;  /* SortedSet<string> ordinal */
-    FcDict* classes;            /* SortedSet<string> ordinal */
+    FcDict* jsonReads;          /* a set of texts, sorted when enumerated: what its code reads as JSON - "$reads", "$any" (a slot without a class), the declared types */
+    FcDict* reflectionNatives;  /* a set of texts, sorted when enumerated */
+    FcDict* classes;            /* a set of texts, sorted when enumerated */
     FcDict* madeBy;             /* class -> FcList* of names; NULL: an interface of before */
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */
 } FgModuleNeeds;
@@ -218,7 +217,7 @@ typedef struct FgModuleOutput {
     FcList* splitKeys;          /* the body has the marks of the split (FgFuncKey*, in the order of its `func N`); NULL: none */
     bool nativesOwn;            /* linkage static/shared: the natives in C of its import live in its file (nativesC has more than declarations) */
 } FgModuleOutput;
-/* CppGenerator.GenerateSources (gen/native.c): the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), the stats */
+/* fgGenerateSources (gen/native.c): the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), the stats */
 typedef struct FgSources { const char* program; const char* natives; FcList* units; FcList* funcs; } FgSources;
 /* (module, ABI): a plugin's dependencies, the interfaces of linkage "shared" */
 typedef struct FgModuleDep { FgModuleSpec* spec; const char* module; const char* abi; } FgModuleDep;
@@ -257,7 +256,7 @@ struct FgGen {
     FcDict* interfaceDispatchers;   /* "iface\x01name\x01argc" */
     FcDict* operators;          /* SortedSet<string> (culture order) */
     FcDict* isOfTypes;          /* SortedSet<string> (culture order) */
-    FcDict* hasMembers;         /* SortedSet<string> ordinal */
+    FcDict* hasMembers;         /* a set of texts, sorted when enumerated */
     FcDict* targIds;            /* text -> id + 1 */
     FcDict* targListIds;        /* text -> id + 1 */
     FcDict* arrUnitTArgs;       /* the type arguments of the elements of the arrays with a unit, `float:m`, `int[16]:any` -> the test of the array's type (ArrayTArgOf) */
@@ -267,7 +266,7 @@ struct FgGen {
     int knownCallResult;        /* (what the CallMethod being made certainly gives, -1: no more than its callee says - ExactCallResult) */
     const char* pendingLambdaTArgs;
     FcDict* selectorPaths;      /* the path joined by \x01 -> FgSelectorPath* (Dictionary<string[], string>: insertion order) */
-    FcDict* fieldNames;         /* SortedSet<string> ordinal */
+    FcDict* fieldNames;         /* a set of texts, sorted when enumerated */
     FcDict* staticFields;       /* "class\x01field" -> index + 1 */
     FcDict* varRef;             /* key -> 1 */
     int version;
@@ -288,7 +287,7 @@ struct FgGen {
     bool usesGlobalOwn;
     FcDict* refCallSites;       /* HashSet<(string, int)> */
     FcDict* lambdaDefaults;     /* HashSet<FgFunc*> */
-    FcDict* callTArgTexts;      /* "method\x01argc" -> FcDict* (SortedSet<string> ordinal) */
+    FcDict* callTArgTexts;      /* "method\x01argc" -> FcDict* (a set of texts, sorted when enumerated) */
     FcDict* classTArgTexts;     /* class -> FcDict* */
     FcList* objTypeNames;
     FcDict* objTypeIndex;       /* name -> index + 1 */
@@ -304,7 +303,7 @@ struct FgGen {
     bool composesDefined;   /* a `defined T` is made at run time */
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
-    FcDict* fieldAddressTaken;  /* HashSet<string> */
+    FcDict* fieldAddressTaken;  /* a set of texts */
     FcDict* typeIsOfIds;        /* text -> id + 1 */
     FcDict* externDecls;        /* SortedDictionary<string, string> (culture order of the keys) */
     bool usesInlineC;
@@ -327,7 +326,7 @@ struct FgGen {
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */
     bool neutralAfter;
     bool noBorrow;              /* the load of this step reads a global that nothing runs while a call is on (cppgenerator3 Step): no holdTemp */
-    FcDict* standardNativesWritten;   /* HashSet<string> OrdinalIgnoreCase (lower case keys) */
+    FcDict* standardNativesWritten;   /* a set of texts OrdinalIgnoreCase (lower case keys) */
     FcDict* knownArrayElem;     /* "funcptr\x01var" -> elem + 1 */
     FcDict* needsDefaults;      /* "name\x01argc" -> 1/2 */
     FcDict* nativeThunks;       /* function -> FgNativeThunk* */
@@ -337,49 +336,49 @@ struct FgGen {
     FcDict* instImports;        /* FcPkgImport* -> FgInstImport* */
     FcDict* jsonFields;         /* FcRtClass* -> FcList* of FgJsonField* */
     FcDict* bridgeCache;        /* "bridge\x01import" -> FcDict* */
-    /* CppGenerator.CAbi.cs */
+    /* gen/cabi.c */
     FcDict* cRet;               /* FgFunc* -> int + 1 */
     FcDict* cAbiParams;         /* FgFunc* -> FgCAbi* (NULL value: none) */
-    /* CppGenerator.Debug.cs */
+    /* gen/debug.c */
     FcDict* funcDebug;
     FcDict* globalNames;        /* int -> name */
     FcDict* hiddenProtos;
     FcDict* protoNames;
-    FcDict* dbgLines;           /* SortedSet<(int Src, int Line)>: "src,line" (sorted when written) */
-    /* CppGenerator.Trace.cs (gen/trace.c) */
+    FcDict* dbgLines;           /* the lines with code, "src,line" (sorted when written) */
+    /* gen/trace.c */
     FcDict* traceFrameless;     /* function name -> 1: no frame (it cannot throw), 0: a frame */
     FcDict* traceCallees;       /* the C names of the functions (fN, fN_c) -> the name */
     int traceCalleesCount;
-    FcDict* traceNames;         /* FcChunk* -> its name in a trace (TraceNames) */
-    /* CppGenerator.Json.cs */
+    FcDict* traceNames;         /* FcChunk* -> its name in a trace */
+    /* gen/json.c */
     bool usesJson, callsJsonEngine;
-    /* CppGenerator.Overloads.cs */
+    /* gen/overloads.c, gen/selectors.c */
     FcDict* overloadSelectors;
     FcDict* exactCalls;   /* text -> FgExactCall*: the dispatchers of method references (cppgenerator2.c ExactDispatcher) */
-    FcDict* ovClassNames;       /* SortedSet<string> ordinal */
+    FcDict* ovClassNames;       /* a set of texts, sorted when enumerated */
     FcDict* ovGenericTests;
-    /* CppGenerator.Packed.cs */
+    /* gen/packed.c */
     FcDict* rawType;            /* field name -> its packed type */
     FcDict* rawLayouts;         /* FcRtClass* -> the offsets of its packed fields */
-    /* CppGenerator.Plugins.cs */
+    /* gen/plugins.c */
     bool openWorld, plugin;
-    /* CppGenerator.Reflection.cs */
+    /* gen/reflection.c */
     bool usesReflection, usesProbes, reflMembers, reflCall, reflNew;
-    FcDict* literalClasses;     /* HashSet<string> */
-    FcDict* literalMembers;     /* HashSet<string> */
-    FcDict* literalChunks;      /* HashSet<FcChunk*> */
+    FcDict* literalClasses;     /* a set of texts */
+    FcDict* literalMembers;     /* a set of texts */
+    FcDict* literalChunks;      /* a set of FcChunk* */
     FcDict* reflectionMethodNames;   /* NULL until made */
     int rfListIndex;
-    FcDict* reflNativesUsed;    /* SortedSet<string> ordinal (CppGenerator.Modules.cs: the reflection natives a module calls) */
-    /* CppGenerator.Split.cs */
-    int splitMode;              /* SplitMode?: -1 null, 0 Off, 1 On, 2 Auto */
+    FcDict* reflNativesUsed;    /* a set of texts, sorted when enumerated (gen/modules.c: the reflection natives a module calls) */
+    /* gen/split.c */
+    int splitMode;              /* -1 not set, 0 Off, 1 On, 2 Auto */
     FcList* splitUnits;         /* FgSplitUnit*, NULL: one file */
     FcList* splitKeys;          /* a library module with the marks of the split (linkage shared, GenerateStatic): the key of each `func N` (FgFuncKey*) */
-    /* CppGenerator.Stats.cs */
+    /* gen/stats.c */
     bool collectStats;
-    /* CppGenerator.PointerCalls.cs */
+    /* calls through pointers (gen/misc.c) */
     FcDict* pointerFuncs;
-    /* modules (CppGenerator.Modules.cs, ModuleDispatch.cs, StaticLinkage.cs, Plugins.cs: gen/modules.c, gen/moddispatch.c, gen/staticlinkage.c, gen/plugins.c) */
+    /* modules (gen/modules.c, gen/moddispatch.c, gen/staticlinkage.c, gen/plugins.c) */
     int role;                   /* ModuleRole: 0 Single, 1 Library, 2 Program */
     bool separate, dll;
     const char* libraryHead;
@@ -394,7 +393,7 @@ struct FgGen {
     FcDict* usedModules;        /* FgModuleSpec* (pointer keys) */
     FcDict* fixedIds;           /* name -> id + 1, NULL: ids by demand */
     int nextClassId, progBase;
-    FcDict* demandedClasses;    /* SortedSet<string> ordinal */
+    FcDict* demandedClasses;    /* a set of texts, sorted when enumerated */
     FcDict* madeBy;             /* SortedDictionary<string, SortedSet<string>> ordinal: owner -> FcDict* */
     const char* demandOwner;    /* NULL: outside a function body */
     bool keeping;
@@ -402,12 +401,12 @@ struct FgGen {
     FcDict* libDispatchers;     /* HashSet<(string, int)> */
     FcDict* libFields; FcDict* libFieldAddresses;
     bool tablesAll;
-    FcDict* externTables;       /* HashSet<string> */
+    FcDict* externTables;       /* a set of texts */
     FcDict* libraryClassTables; /* "module\x01class" -> table name */
     FcBuf libraryTablesCode;
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */
     FcDict* hostImports;        /* SortedDictionary ordinal: name -> C declaration */
-    FcDict* hostArrays;         /* HashSet<string> */
+    FcDict* hostArrays;         /* a set of texts */
     const char* libraryThunks;
     FcList* pluginDeps;         /* FgModuleDep* (module, abi) */
     FcList* pluginStaticInits;  /* FgPluginInit*: the static initialisers of a plugin's classes */
@@ -447,7 +446,7 @@ static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
 #define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
 #define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
 #define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
-/* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
+/* what the generator cannot do: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 
 #endif

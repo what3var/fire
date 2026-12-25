@@ -1,11 +1,10 @@
-/* native/forge/build/command.c - the commands of the builder (Phase D 2, commit 6f21d1a4): `forge-c build <file> [options]` (CommandLine.cs / CommandLine.Report.cs:
- * ReportBuildFiles with the engine native - LoadConfig, KeepAll, ToolchainFor, NativeBuilder.BuildSafe, NativeOutcome - and the options it reads) and
- * `forge-c buildplan <options> <file>`, the measure of Phase D 2: what FrontendDump.DumpBuildPlan of the C# forge prints. */
+/* native/forge/build/command.c - the commands of the builder: `forge-c build <file> [options]` for a single file (the options it reads, the configuration, the
+ * toolchain, the build and its text) and `forge-c buildplan <options> <file>`: what the build would run - the commands, the files and the log, as text. */
 
-/* a project or a solution (Phase D 3, project/cli.c): 0 not one, 1 a program (b gets its plan, the names of target and toolchain the project's when not given),
+/* a project or a solution (project/cli.c): 0 not one, 1 a program (b gets its plan, the names of target and toolchain the project's when not given),
  * 2 a library (nothing to build) */
 static int (*nbProjectBuildPlan)(FcCtx* c, const char* path, NbBuild* b, NbConfig* config, const char** targetName, const char** toolchainName);
-/* `buildplan <options> <file>`: the plan of a native build of one file (see FrontendDump.DumpBuildPlan) */
+/* `buildplan <options> <file>`: the plan of a native build of one file (see nbDumpBuildPlan) */
 static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, const char* prelude, const char* storeRoot, FcBuf* out) {
     FcList* words = fgSplit(c, options, '+');
     NbConfig* config = nbConfigNew(c);
@@ -26,7 +25,7 @@ static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, con
         else if (streq0(w, "performance")) b.mode = 2;
         else if (streq0(w, "split")) config->split = FG_SPLIT_ON;
         else if (streq0(w, "nosplit")) config->split = FG_SPLIT_OFF;
-        else if (streq0(w, "static") || streq0(w, "shared") || streq0(w, "plugin")) config->linkage = w;   /* (FrontendDump.DumpStaticPlan: build/linkage.c; plugin: build/plugin.c) */
+        else if (streq0(w, "static") || streq0(w, "shared") || streq0(w, "plugin")) config->linkage = w;   /* (static, shared: build/linkage.c; plugin: build/plugin.c) */
         else if (streq0(w, "quick")) config->quick = 0;
         else if (streq0(w, "quick1")) config->quick = 1;
         else if (streq0(w, "speed")) { config->optimize = 0; config->optimizeFromCommandLine = true; }
@@ -54,7 +53,7 @@ static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, con
     toolchain = nbResolveToolchain(c, config, target, toolchainName, NB_PURPOSE_BUILD);
     /* (the toolchain `files` writes into a temporary folder: `<build>`) */
     {
-        /* (linkage plugin: the library is `<plugin>`, named after `plan-out` - FrontendDump) */
+        /* (linkage plugin: the library is `<plugin>`, named after `plan-out`) */
         const char* folder = config->linkage && streq0(config->linkage, "plugin") ? fcFullPath(c, ".", "plan-out") : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
         nbBuild(c, &b, config, target, toolchain, folder);
         if (nbDirExists(folder)) nbDeleteTree(c, folder);
@@ -67,7 +66,7 @@ typedef struct NbArgs {
     const char* file; const char* output; const char* targetName; const char* toolchainName; const char* configFile; const char* linkage;
     const char* host;     /* --host <program>: with --linkage plugin, the program (linkage "shared") the plugin is built for */
     const char* engine;   /* --engine vm|native (NULL: the configuration's, else vm - build/cvm.c) */
-    bool strict;          /* --types strict (Linker.ProcessDefaultTypeChecking; lax is the default) */
+    bool strict;          /* --types strict (lax is the default) */
     int mode, floatWidth, stripping, optimize, quick, split;
     bool keepAll, keep, stats;
 } NbArgs;

@@ -1,6 +1,6 @@
-/* native/forge/preprocessor.c - port of src/fire.Compiler/Preprocessor.cs (commit df5ad3c3): Preprocessor, DirectiveRegistry (the default one:
- * `#include` and the directives Linker registers, with their numbers of parameters - without their effects), ProcessedSource. Not ported: the resources of `new Resource("path")` (only with a ResourceTable, which
- * the frontend dumps do not have). A markup file included with `#include` (.fxml, .biscuit, .fdata) is the script its generator makes (Phase C 5). */
+/* native/forge/preprocessor.c - the preprocessor: the directives of a source and what they do. The default set is `#include` and the directives
+ * of the linker with their numbers of parameters, without their effects (the linker registers its own); the resources of `new Resource("path")`, when the
+ * context collects them. A markup file included with `#include` (.fxml, .biscuit, .fdata) is the script its generator makes. */
 
 /* The line map (FORGE_C.md "Zeilen nach #include"): `#include` inserts the text of a file, so the lines the lexer and the parser count are those of the text
  * after the preprocessor. For each of them the map says where it comes from - the source's own file (slot 0) or an included file (slot k: files[k - 1]) -
@@ -30,7 +30,7 @@ typedef struct FcProcessed {
     FcList* noWarn;           /* the codes of the `#nowarn` lines of the file itself (an included file: FcIncludedFile.noWarn); NULL: none */
     FcList* projectNoWarn;    /* settings.noWarn of its project (FcCtx.noWarnNow when it was preprocessed): for the source and what it includes; NULL: none */
     FcList* noWarnProblems;   /* FcNoWarnProblem*: what its `#nowarn` lines name and no warning has (reported by fcParseMultiple); NULL: none */
-    /* set by the linker (Phase C 3): ProcessedSource.NotSerializable, Module, Qualify */
+    /* set by the linker */
     bool notSerializable;
     const char* module;
     const char* qualify;
@@ -44,7 +44,7 @@ typedef struct FcPreprocessor {
     FcList* includeChain;     /* full paths */
     FcList* usings;
     FcList* importNamespaces;
-    FcList* alreadyIncluded;  /* full paths (case-insensitive, as the C# set) */
+    FcList* alreadyIncluded;  /* full paths (case-insensitive) */
     /* the line map (FcLineMap): where each line written to the output comes from */
     int* mapSlot; int* mapLine; int mapCount, mapCap;
     FcList* mapFiles;         /* FcIncludedFile* */
@@ -71,8 +71,8 @@ static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
     pp->mapCount++;
 }
 
-/* the directives of the registry: DirectiveRegistry.CreateDefault (`include` with its handler) and what Linker registers, with the number of
- * parameters (the dumps register them without effects, src/fire.Compiler/FrontendDump.cs LinkerDirectives) - the line of each disappears */
+/* the directives (`include` has its handler here, the others go to the linker) with the number of
+ * parameters (the dumps take them without effects) - the line of each disappears */
 typedef struct FcDirectiveDef { const char* name; int paramCount; } FcDirectiveDef;
 static const FcDirectiveDef fcDirectives[] = {
     {"import", 1}, {"include", 1}, {"name", 1}, {"codename", 1}, {"author", 1}, {"comments", 1}, {"description", 1}, {"icon", 1}, {"debug", 0},
@@ -296,7 +296,7 @@ static const char* fmBaseNameOf(const char* path) {
     return last;
 }
 
-/* Preprocessor.ProcessFileRecursive; `line`: the line of the `#include` */
+/* fcProcessFileRecursive; `line`: the line of the `#include` */
 static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU16* out, int line) {
     FcCtx* c = pp->ctx;
     FcU16 text = {0};
@@ -412,7 +412,7 @@ static FcList* fcParseDirectiveArgs(FcCtx* c, FcSlice argText, const char* defNa
     return values;
 }
 
-/* the handler of `#include` (DirectiveRegistry.CreateDefault) */
+/* the handler of `#include` */
 static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* args, int line, FcU16* out) {
     FcCtx* c = pp->ctx;
     FcToken* arg = (FcToken*)args->items[0];
@@ -478,7 +478,7 @@ static void fcNoWarnReport(FcCtx* c) {
     }
 }
 
-/* Preprocessor.IsCode: the index is not in a string or behind `//` */
+/* pjIsCode: the index is not in a string or behind `//` */
 static bool fcIsCodeAt(const uint16_t* line, int n, int index) {
     bool inString = false;
     int i;
@@ -492,7 +492,7 @@ static bool fcIsCodeAt(const uint16_t* line, int n, int index) {
 }
 static bool fcIsWordUnit(uint16_t ch) { return fcIsLetterOrDigit(ch) || ch == '_'; }
 static bool fcIsRegexSpace(uint16_t ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == '\v' || fcIsWhiteSpace(ch); }
-/* Preprocessor.ResolveResources: `new Resource("path")` in the code of a line becomes `new Resource(<id>)` (the regex
+/* fcResolveResources: `new Resource("path")` in the code of a line becomes `new Resource(<id>)` (the regex
  * \bnew\s+Resource\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)) */
 static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int lineNo, FcU16* out) {
     static const uint16_t kResource[] = { 'R', 'e', 's', 'o', 'u', 'r', 'c', 'e' };
@@ -539,7 +539,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
             if (!fcFileExists(full)) fcPreError(c, fcFmt(c, "Resource file not found: '%s' ('%s', line %d).", rel, full, lineNo));
             for (k = 0; k < c->resourcePaths->count; k++) if (strcmp((const char*)c->resourcePaths->items[k], full) == 0) id = k;
             if (id < 0) {
-                if (!c->resourcesNamedOnly) fcResourceAdded(c, full, rel);   /* (a model becomes fire's model file now: Phase D 4) */
+                if (!c->resourcesNamedOnly) fcResourceAdded(c, full, rel);   /* (a model becomes fire's model file now: model/command.c) */
                 id = c->resourcePaths->count; fcListAdd(c, c->resourcePaths, (void*)full); if (c->resourceNames) fcListAdd(c, c->resourceNames, (void*)rel);
             }
             fcU16Put(out, p + copied, i - copied);
@@ -625,7 +625,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
     pp->hereLen = hereLenBefore;
 }
 
-/* fcProcessInner, and on an exception the buffer freed (an error of a directive's handler, Phase C 3) */
+/* fcProcessInner, and on an error the buffer freed (an error of a directive's handler) */
 static void fcProcessGuarded(FcPreprocessor* pp, const uint16_t* source, int length, const char* basePath, FcU16* out) {
     FcCtx* c = pp->ctx;
     FC_TRY(c) {
@@ -636,7 +636,7 @@ static void fcProcessGuarded(FcPreprocessor* pp, const uint16_t* source, int len
     } FC_END_TRY;
 }
 
-/* Preprocessor.Process(source, basePath, registry): the default registry with the symbols of the context */
+/* Preprocesses a source: `basePath` is the folder its includes are found from, the symbols of `#if` are those of the context */
 FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const char* basePath) {
     FcPreprocessor pp;
     FcU16 out = {0};

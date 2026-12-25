@@ -1,8 +1,6 @@
-/* native/forge/build/peres.c - the version info and the icon of a Windows program (Phase D 2, commit de45e7e4): src/fire/Utilities/PeResourceEditor.cs (the
- * resources it writes - VS_VERSIONINFO, the RT_ICON images and their RT_GROUP_ICON of an .ico file -, SetSubsystem), PeVersionInfo, src/fire.Compiler/Assembly/
- * AssemblyInfo.cs (ToVersionInfo) and NativeBuilder.ApplyPeMetadata. The C# forge writes the resources with the Win32 resource API (UpdateResource) and only on
- * Windows; forge-c builds on POSIX only, so ApplyPeMetadata leaves the program alone as the C# forge does there - what is ported is the content of the
- * resources, measured with `forge-c peres <file.fire>` against FrontendDump.DumpPeResources. */
+/* native/forge/build/peres.c - the version info and the icon of a Windows program: the content of the resources (VS_VERSIONINFO, the RT_ICON images and the
+ * RT_GROUP_ICON of an .ico file), the generated fire_project.rc that a resource compiler takes, the same resources written after the link with UpdateResource
+ * (nbApplyPeMetadata, only on Windows) and the subsystem of an .exe (nbPeSetSubsystem). `forge-c peres <file.fire>` prints the content of the resources. */
 
 /* PeVersionInfo (the fields ToVersionInfo sets; OriginalFilename and LegalCopyright stay null in a native build) */
 typedef struct NbPeVersionInfo {
@@ -10,7 +8,7 @@ typedef struct NbPeVersionInfo {
     int subsystem;              /* SubsystemType: 2 GUI, 3 Console */
     const char* companyName; const char* fileDescription; const char* productName; const char* legalCopyright; const char* originalFilename; const char* internalName; const char* comments;
 } NbPeVersionInfo;
-/* AssemblyInfo.ToVersionInfo */
+/* the version info of the settings (a file version that is not set is the product version) */
 static NbPeVersionInfo nbPeVersionInfoOf(const FcAsmInfo* a) {
     NbPeVersionInfo v;
     int k;
@@ -490,8 +488,8 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
     fwrite(v, 1, 2, f);
     fclose(f);
 }
-/* NativeBuilder.ApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
- * platform leaves the file alone, as the C# forge does). PeResourceEditor.SetVersionInfo (RT_VERSION 1), SetIcon (the old images removed, the new ones as 1..N, the
+/* nbApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
+ * platform leaves the file alone). The version info is RT_VERSION 1; the icon (the old images removed, the new ones as 1..N, the
  * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
  * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
  * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
@@ -593,7 +591,7 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
 
 /* `peres <file.fire|project>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon) or a project (its settings
  * `subsystem`, `name`, ... `icon` over the tags of its sources): the subsystem, VS_VERSIONINFO and, with an icon, its images and the group, each as its length
- * and hex (FrontendDump.DumpPeResources of the C# forge) */
+ * and hex */
 static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native);   /* (project/cli.c) */
 static void nbHexLine(FcBuf* out, const char* what, const uint8_t* p, size_t n) {
     size_t i;

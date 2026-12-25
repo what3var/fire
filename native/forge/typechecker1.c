@@ -1,4 +1,4 @@
-/* native/forge/typechecker1.c - TypeChecker.cs, first part: the checker, reporting, assignability, the types of declarations, members and
+/* native/forge/typechecker1.c - first part: the checker, reporting, assignability, the types of declarations, members and
  * methods, overloads (included by typechecker.c). */
 
 #define TC_AssignCode "TC001"
@@ -453,7 +453,7 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
  *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` and an `IReadOnlyList<out T>` of its element type, a string of `char` (4.8);
  *  - `class` takes an object, an array and a buffer - not a number, a char, a bool, a string, a lambda (2);
  *  - classes and interfaces go up, not down (SPEC 5.1): a downcast needs a cast.
- * Single values and the elements of containers of value types keep the conversions of before for now (TYPING 8 phase 3: `TN03`, `TN04`). */
+ * Whether a single number fits without a cast NumberWhy says (4.2); the elements of containers of value types do not convert (ValueFits). */
 enum { REL_VALUE, REL_ELEMENT, REL_ARG };
 static const char* NumberText(FcTC* t, const FcST* x);
 static int InterfaceVariance(FcTC* t, const char* name, int k);   /* (typechecker2.c) */
@@ -3053,7 +3053,7 @@ static FcList* Assumptions(FcTC* t, FcList* candidates, FcList* owners, FcList* 
     }
     return result;
 }
-/* OverloadHint.Format: the parts separated by U+001F */
+/* the hint of an overload (gen/selectors.c reads it): the parts separated by U+001F */
 static const char* fcOverloadHintFormat(FcTC* t, const char* declaringClass, const char* method, int ordinal, int paramCount, int argc, FcList* assumptions) {
     FcBuf b = {0};
     int i;

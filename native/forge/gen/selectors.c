@@ -1,6 +1,6 @@
-/* native/forge/gen/selectors.c - the rest of src/fire.Native/CppGenerator.Overloads.cs (commit 808e9788): the selectors of calls whose target is known up to
+/* native/forge/gen/selectors.c - the selectors of calls whose target is known up to
  * the overload (OverloadSelectorFor, SelectorReturnType, SelectorSignature, SelectorFunction) and the overload hints of the type checker (HintBefore,
- * HintTarget, HintHolds, ClassHolds) with src/fire/Bytecode/Overloads.cs OverloadHint (Parse, Resolve/Find). */
+ * HintTarget, HintHolds, ClassHolds). */
 
 /* ---- OverloadHint ---- */
 /* exact: the hint of a method reference (SPEC 4.2.2, "\x02name\x1f argc\x1f params\x1f type params\x1f type..."): it binds - the overload of that
@@ -63,7 +63,7 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
         }
     return NULL;
 }
-/* OverloadHint.Find: the overload on an object of class `rc` (for a constructor `rc` is the class itself); NULL when it cannot be found */
+/* the overload on an object of class `rc` (for a constructor `rc` is the class itself); NULL when it cannot be found */
 static FcProto* fgHintFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
     const FcRtClass* c;
     const FcRtClass* declaringRc;
@@ -124,7 +124,7 @@ static const char* EnumHolds(FgGen* g, const char* v, const char* name) {
     fcSetAdd(g->isOfTypes, name);
     return fcFmt(g->c, "(%s.kind == K_Int && %s(%s))", v, IsOfFn(g, name), v);
 }
-/* The C++ test that the arguments are what the hint assumed (OverloadHint.Holds). */
+/* The C++ test that the arguments are what the hint assumed (vmHolds). */
 static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(void* ctx, int i), void* ctx) {
     FcList* tests = fcListNew(g->c);
     int i;

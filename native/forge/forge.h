@@ -1,10 +1,9 @@
-/* native/forge: the frontend of the compiler in C (docs/spec/FORGE_C.md, docs/ROADMAP_C_PORT.md Phase C) - a 1:1 port of the C# classes
- * (L3: file by file, same names, same order of output). This header: the context of one translation and what every part needs - texts,
- * lists, the exceptions of the C# code (as setjmp/longjmp on the context), the diagnostics.
+/* native/forge: the compiler of fire in C (docs/spec/FORGE_C.md). This header: the context of one translation and what every part needs - texts,
+ * lists, exceptions (setjmp/longjmp on the context), the diagnostics.
  *
- * Texts: the C# code counts in UTF-16 units (columns, lengths). A source is decoded into UTF-16 units once (FcU16); every other text is "fc8":
+ * Texts: columns and lengths count UTF-16 units. A source is decoded into UTF-16 units once (FcU16); every other text is "fc8":
  * each UTF-16 unit as its UTF-8 sequence (a surrogate on its own, 3 bytes), the unit 0 as C0 80 - NUL-terminated, lossless, compared with strcmp.
- * Printed, fc8 becomes UTF-8 (fcOut8). No global state (L6): everything hangs on FcCtx. */
+ * Printed, fc8 becomes UTF-8 (fcOut8). No global state: everything hangs on FcCtx. */
 #ifndef FORGE_H
 #define FORGE_H
 
@@ -29,18 +28,18 @@ void fcU16Put(FcU16* b, const uint16_t* s, int n);
 void fcU16Unit(FcU16* b, uint16_t c);
 void fcU16Free(FcU16* b);
 
-/* ---- lists (in the arena of the context): NULL is C#'s null, an empty list is a list ---- */
-struct FcList { void** items; int count, cap; bool own; };   /* own: an OwnNamespaceList (TypeRef.Namespaces) */
+/* ---- lists (in the arena of the context): NULL is no list, an empty list is a list ---- */
+struct FcList { void** items; int count, cap; bool own; };   /* own: the namespaces of a type of the program's own (FcTypeRef.namespaces) */
 
-/* ---- exceptions: the C# throw/catch/finally, on the context ---- */
-/* FC_ERR_RESOLVE: a ResolverException (one: message, line, source; the combined one of Resolver.Resolve: `list` of FcError*); FC_ERR_TYPECHECK: a
- * TypeCheckException (`list` of FcDiagnostic*); FC_ERR_LINKER: an exception of the linker (CompileDiagnostics.Of: its message, area Linker) */
+/* ---- exceptions: throw and catch on the context ---- */
+/* FC_ERR_RESOLVE: an error of the resolver (one: message, line, source; all of a program together: `list` of FcError*); FC_ERR_TYPECHECK: the
+ * errors of the type check (`list` of FcDiagnostic*); FC_ERR_LINKER: an error of the linker (its message, area Linker) */
 typedef enum FcErrKind { FC_ERR_NONE, FC_ERR_LEX, FC_ERR_PRE, FC_ERR_PARSE, FC_ERR_INTERNAL, FC_ERR_RESOLVE, FC_ERR_TYPECHECK, FC_ERR_LINKER, FC_ERR_COMPILE, FC_ERR_NOTSUPPORTED, FC_ERR_MARKUP, FC_ERR_NATIVE, FC_ERR_PROJECT, FC_ERR_PACKAGE } FcErrKind;   /* FC_ERR_NATIVE: NativeNotSupportedException of the generator (gen/) */
 typedef struct FcList FcList;
 typedef struct FcError { FcErrKind kind; const char* message; int line, column; const char* file; int source; FcList* list; } FcError;
 typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
-/* ---- diagnostics (Diagnostics.cs) ---- */
+/* ---- diagnostics ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
 typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */;
     int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */;
@@ -58,9 +57,9 @@ struct FcCtx {
     unsigned lambdaRefs[17];   /* by the number of parameters: which of them (bit i) some lambda or lambda type of the program declares `ref` (parser.c, programread.c) */
     FcTry* tryTop;
     FcError err;
-    /* DirectiveRegistry.Symbols (case-insensitive: kept in lower case) */
+    /* the symbols of `#if` (case-insensitive: kept in lower case) */
     FcList* symbols;
-    /* DiagnosticCollector: active when `collecting` */
+    /* the collector of warnings: active when `collecting` */
     bool collecting;
     FcList* diags;      /* FcDiagnostic* */
     FcList* declared;   /* FcDeclaredWarning* */
@@ -76,32 +75,32 @@ struct FcCtx {
     /* the units of the program (Unit.UseCustomUnits) */
     FcList* customUnits;   /* FcCustomUnit* in the order of their declarations */
     FbMap customTable;     /* symbol and name -> FcCustomUnit* */
-    /* Parser._declaredNamespaces */
+    /* the namespaces the program declares */
     FbMap declaredNamespaces;
-    FbMap unitWords;       /* Parser.DefineUnits: the symbols and names of the declared units */
+    FbMap unitWords;       /* DefineUnits: the symbols and names of the declared units */
     bool hasDeclaredNamespaces;
-    /* Parser.SourceImportNamespaces: by the index of a source, its import namespaces (NULL: none) */
+    /* by the index of a source, its import namespaces (NULL: none) */
     FcList* sourceImportNamespaces;
-    /* the qualifier of each source (ProcessedSource.Qualify), set by the linker before ParseMultiple; NULL: none */
-    /* the linker (Phase C 3): the set of included files shared by all sources of a program (NULL: one per source), the effects of its directives */
+    /* the qualifier of each source (what its names in messages begin with), set by the linker before ParseMultiple; NULL: none */
+    /* the linker: the set of included files shared by all sources of a program (NULL: one per source), the effects of its directives */
     FcList* sharedIncluded;
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
-    int programWordWidth;   /* TypeChecker.ProgramWordWidth of the target (0: 64; the generator, Phase D 1, sets it) */
+    int programWordWidth;   /* the width of `word` of the target (0: 64; the generator sets it) */
     void* directiveState;
     int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */
-    /* the ResourceTable of `new Resource("path")` (Preprocessor.ResolveResources): the full paths, a resource's id is its index; NULL: none */
+    /* the resources of `new Resource("path")` (fcResolveResources): the full paths, a resource's id is its index; NULL: none */
     FcList* resourcePaths;
-    FcList* resourceNames;   /* the names as written (ResourceEntry.Name), parallel to resourcePaths */
+    FcList* resourceNames;   /* the names as written, parallel to resourcePaths */
     bool resourcesNamedOnly; /* the table numbers the resources and says which file is missing, nothing is converted or read (the analysis of `forge serve`) */
     /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     FcList* filesSeen;       /* (the list of `fileSeen`) */
-    void* modelResources;    /* (Phase D 4, model/command.c) the model files of the model resources converted so far */
-    /* Linker.TestDriver (`forge test`, Phase D 4, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
+    void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
+    /* (`forge test`, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
     void* testDriverState;
-    /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
+    /* the markup generators: the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
     void* markupSchema;
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
@@ -121,11 +120,11 @@ struct FcCtx {
 
 void fcCtxInit(FcCtx* c);
 
-/* the model resources (Phase D 4, model/command.c): ResourceTable.Add converts a glTF, .fblocks or .fmesh resource into fire's model file when it is
+/* the model resources (model/command.c): fcResourceAdded converts a glTF, .fblocks or .fmesh resource into fire's model file when it is
  * added (an error is the preprocessor's); the linker reads every resource through fcResourceRead (malloc'd: the model file of a model, else the file) */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name);
 uint8_t* fcResourceRead(FcCtx* c, const char* fullPath, size_t* n);
-/* `forge test` (Phase D 4, tools/testdriver.c): after ParseMultiple, with c->testDriver set - the top level of the program's files is left out, the driver is
+/* `forge test` (tools/testdriver.c): after ParseMultiple, with c->testDriver set - the top level of the program's files is left out, the driver is
  * parsed as the last source "<tests>" (appended to `processed`); true when it was */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource);
 void fcCtxFree(FcCtx* c);
@@ -173,18 +172,18 @@ bool fcListHasStr(const FcList* l, const char* s);
 const char* fc8FromU16(FcCtx* c, const uint16_t* u, int n);
 int fcU16FromFc8(const char* s, FcU16* out);       /* appends the units of s; returns how many */
 int fc8Units(const char* s);                       /* the length of s in UTF-16 units */
-void fcOut8(FcBuf* out, const char* s);            /* fc8 as UTF-8 (a lone surrogate: U+FFFD, as .NET's encoder) */
+void fcOut8(FcBuf* out, const char* s);            /* fc8 as UTF-8 (a lone surrogate: U+FFFD) */
 void fcEsc(FcBuf* out, const char* s);             /* "text": printable ASCII as it is, \\ and \", every other UTF-16 unit \uXXXX */
 bool fcStartsWith(const char* s, const char* prefix);
 bool fcEndsWith(const char* s, const char* suffix);
 
-/* the classification of a UTF-16 unit as .NET does it (char.IsLetter, IsDigit, IsLetterOrDigit, IsWhiteSpace) */
+/* the classes of a UTF-16 unit (unicode.inc) */
 bool fcIsLetter(uint16_t c);
 bool fcIsDigit(uint16_t c);
 bool fcIsLetterOrDigit(uint16_t c);
 bool fcIsWhiteSpace(uint16_t c);
 
-/* a file as .NET's File.ReadAllText reads it (BOM, UTF-8 with U+FFFD for what is not) */
+/* a text file: UTF-8 with or without a BOM, or UTF-16 with one; U+FFFD for what is no UTF-8 */
 bool fcReadText(const char* path, FcU16* out);
 void fcSeen(FcCtx* c, const char* path);   /* (FcCtx.fileSeen) `path` is about to be read or looked for */
 void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for bytes in memory */
@@ -200,11 +199,11 @@ _Noreturn void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const ch
 
 /* diagnostics */
 const char* fcCodeOf(FcCtx* c, FcArea area, const char* rawMessage);
-void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d);           /* Diagnostic.ToLogLine, then '\n' */
-FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file);   /* CompileDiagnostics.Of */
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file);   /* DiagnosticCollector.Warn */
+void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d);           /* the diagnostic as a line of the log, with '\n' */
+FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file);   /* the diagnostics of an error */
+void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file);   /* fcWarn */
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w);
-/* a function of the port that the frontend does not call yet (the bytecode compiler will, Phase C 4) */
+/* a function that not every build calls (no warning about it) */
 #if defined(__GNUC__) || defined(__clang__)
 #define FC_LATER __attribute__((unused))
 #else

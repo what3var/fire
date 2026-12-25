@@ -1,11 +1,11 @@
-/* native/forge/fireuigenerator.c - port of the former src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
+/* native/forge/fireuigenerator.c - the generator of the interface: an FmDocument as the fire script of the
  * interface (docs/ui/markup.md) - ONE class, the base class of the code-behind, with the elements, the handlers, the data bindings (probes, with the
- * undefined that a broken path passes on) and Run()/Attach(). GeneratePreview's flag ([ThreadStatic] s_preview) travels in FmGen (L6). Also the
- * number formats of .NET the markup port needs (int.TryParse, double.TryParse, the custom format "0.0###..."). */
+ * undefined that a broken path passes on) and Run()/Attach(). Whether it writes the code of the design preview is in FmGen. Also the
+ * numbers of the markup: how they are read from an attribute (integers, doubles) and written ("0.0###..."). */
 
-/* ---- .NET's numbers ---- */
+/* ---- numbers ---- */
 
-/* the digits of a double as .NET's custom formats see it: 15 significant digits (DoublePrecisionCustomFormat), trailing zeros dropped; scale: the
+/* the digits of a double for the format "0.0###...": 15 significant digits, trailing zeros dropped; scale: the
  * position of the decimal point */
 static void fmDigits15(double a, char* digits, int* scale) {
     char buf[64];
@@ -94,7 +94,7 @@ static bool fmParseHex(const char* p, int* out) {
     *out = (int)(uint32_t)v;
     return true;
 }
-/* double.TryParse(text, AllowLeadingSign | AllowDecimalPoint, invariant) - and the symbols .NET always accepts */
+/* a number: a sign and a decimal point are allowed, no exponent and no white space - and the names of the infinities and of NaN */
 static bool fmParseNumber(const char* t, double* out) {
     const char* p = t;
     bool any = false;

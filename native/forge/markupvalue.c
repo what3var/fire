@@ -51,7 +51,7 @@ static FcList* fmXElements(FcCtx* c, const FcXNode* e) {
 }
 
 /* int.TryParse(text, out n) (NumberStyles.Integer, the invariant culture): white space around, a sign, digits */
-static bool fmNumWhite(char ch) { return ch == ' ' || (ch >= 0x09 && ch <= 0x0D); }   /* (the white space of .NET's number parsing) */
+static bool fmNumWhite(char ch) { return ch == ' ' || (ch >= 0x09 && ch <= 0x0D); }   /* (the white space allowed around a number) */
 static bool fmTryParseInt(const char* text, int* out) {
     const char* p = text;
     bool neg = false, any = false;

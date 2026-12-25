@@ -1,11 +1,8 @@
-/* native/forge/build/builder.c - the native builder (Phase D 2, commit 6f21d1a4): src/fire.Compiler/NativeBuilder.cs for linkage "source" (Build with the files,
- * the commands, the units side by side and the cache; WriteFiles, StrippingOf, OptimizeOf, WithDirection, ToolchainStamp, ArchiveCommand, BuildCommands,
- * BuildJobs, SplitCommands, CompileUnits, CppFallback, CppFallbackNote, NativesInCpp, CompilerCommand, IsSizeProfile, RunCommand, Run, CopyDirectory,
- * DefaultOutput), NativeBuilder.Quick.cs (QuickBuild), NativeBuilder.ProgramCache.cs (ProgramCache), src/fire.Native/NativeRuntimeFiles.cs (WriteTo: the files
- * of native/ that the C# forge carries as resources, read from the folder native/ of the repository here - FIRE_NATIVE_ROOT, else next to the tables) and from
- * src/fire.Package.Manager PackageHeaders.WriteTo and NativeLibraryCache.Root. Not yet: linkage static, shared and plugin (BuildStatic, LinkDlls,
- * WriteStaticFiles - the generator has no modules yet), the version info and icon of a Windows program (ApplyPeMetadata), the disk image
- * of bios16 (WatcomToolchain.AfterLink), ToolchainProvider (no compiler: the build says so), BuildMonitor and BuildTimes, TestToolchain. */
+/* native/forge/build/builder.c - the native builder: a program becomes C (gen/), its files are written with those of the runtime, the compiler of the
+ * toolchain builds them. Here is the build with linkage "source" (nbBuild), the C compiled in several units side by side, the cache of whole programs, the quick
+ * build (`--quick`), the natives in C++ of a program whose toolchain has only a C compiler, the Win32 resources and the ESP8266 project. The files of the
+ * runtime are read from the folder native/ (FIRE_NATIVE_ROOT, else next to the tables). Linkage static and shared: build/linkage.c; plugin: build/plugin.c;
+ * the version info and the icon of a Windows program: build/peres.c; the disk image of bios16: build/bootimage.c. */
 
 /* (build/stats.c) */
 static const char* nsMapOptions(FcCtx* c, const char* kind, const char* map);
@@ -13,7 +10,7 @@ static const char* nsMapFileOf(FcCtx* c, const char* exe);
 static void nbWriteStats(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, FcList* funcs, FcBuf* log);
 static void nbWriteStatsFrom(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, const char* toolchain, FcList* funcs, FcBuf* log);
 
-/* ---- QuickBuild (NativeBuilder.Quick.cs) ---- */
+/* ---- the quick build (`--quick`) ---- */
 /* The level of `--quick` / `--quick=<level>`: 0 or 1 (`0`, `1`, `O0`, `O1`, `-O0`, `-O1`); -1: not a level. */
 
 static int nbQuickParseLevel(const char* text) {
@@ -131,7 +128,7 @@ static FcList* nbSortedFiles(FcCtx* c, const char* dir, bool recursive) {
     if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fcCmpOrdinal);
     return l;
 }
-/* The resources of fire.Native.csproj: (resource name, file) - fire_rt.h, fire_rt_cpp.hpp, fire_json.h, fire_debug.h, cc/<name>.h, abi/<all>, platform/<folders>/<name>.hpp/.h/.asm */
+/* The files of the runtime: (name in the build folder, file under native/) - fire_rt.h, fire_rt_cpp.hpp, fire_json.h, fire_debug.h, cc/<name>.h, abi/<all>, platform/<folders>/<name>.hpp/.h/.asm */
 typedef struct NbResource { const char* name; const char* file; } NbResource;
 static FcList* nbResources(FcCtx* c) {
     FcList* r;
@@ -195,7 +192,7 @@ static FcList* nbPackageClosure(FcCtx* c, const char* platform) {
     }
     return result;
 }
-/* PackageHeaders.WriteTo: the headers of the installed packages into pkg/<import>/ - an include of a header of a package it uses goes to ../<import>/, one of the
+/* The headers of the installed packages into pkg/<import>/ - an include of a header of a package it uses goes to ../<import>/, one of the
  * platform to ../../platform/. */
 static void nbPackageHeadersWriteTo(FcCtx* c, FcStore* store, FcDict* instImports, const char* directory) {
     FcList* byImport = fcListNew(c);
@@ -284,7 +281,7 @@ static void nbPackageHeadersWriteTo(FcCtx* c, FcStore* store, FcDict* instImport
         }
     }
 }
-/* NativeRuntimeFiles.WriteTo: fire_rt.h (with fire_rt_cpp.hpp, fire_json.h, fire_debug.h), cc/, abi/, the headers of the packages and the platform package (with
+/* Writes fire_rt.h (with fire_rt_cpp.hpp, fire_json.h, fire_debug.h), cc/, abi/, the headers of the packages and the platform package (with
  * the packages it includes) into directory. */
 static void nbRuntimeFilesWriteTo(FcCtx* c, FcStore* store, FcDict* instImports, const char* directory, const char* platform) {
     FcList* res = nbResources(c);
@@ -342,7 +339,7 @@ static const char* nbWriteFiles(FcCtx* c, FcStore* store, FcDict* instImports, c
 }
 
 /* ---- running a tool (Run) ---- */
-/* The arguments of a command line as .NET splits them on POSIX (ProcessStartInfo.Arguments: quotes and backslashes as on Windows). */
+/* Splits the arguments of a command line on POSIX: quotes and backslashes as on Windows, so that one command line means the same everywhere. */
 static char** nbSplitArguments(const char* s, int* count) {
     size_t n = strlen(s);
     char** argv = (char**)calloc(n / 2 + 3, sizeof(char*));
@@ -428,7 +425,7 @@ static char* nbResolveExe(const char* exe) {
 }
 /* Runs a tool of the build in workDir: its output and errors (in that order), and whether it ended with 0. A rooted program puts its folder first in the PATH
  * (a portable toolchain finds its other programs there); Open Watcom gets WATCOM, INCLUDE, EDPATH. Thread-safe: no allocation in the context. */
-/* the log of a BuildMonitor (Phase D 3: publish, `build --all`): every tool's command and the lines of its output as it runs (NULL: none) */
+/* the log of a build that shows it as it runs (publish, `build --all`): every tool's command and the lines of its output as it runs (NULL: none) */
 static void (*nbMonitorLine)(const char* text, size_t n);
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir);
 static NbRunResult nbRun(const char* exe, const char* arguments, const char* workDir) {
@@ -449,7 +446,7 @@ static NbRunResult nbRun(const char* exe, const char* arguments, const char* wor
     return r;
 }
 #ifdef _WIN32
-/* Windows: CreateProcess with the command line as .NET passes it (fwRun, win32.h); the PATH and Open Watcom's variables as below, with ';' */
+/* Windows: CreateProcess (fwRun, win32.h); the PATH and Open Watcom's variables as below, with ';' */
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r = { false, NULL, 0, 0, -1 };
     long long started = nbNowMs();
@@ -470,7 +467,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         if (!env[n]) fbOutOfMemory();
         sprintf(env[n], "PATH=%.*s;%s", (int)dl, exe, old ? old : "");
         n++;
-        /* (Open Watcom: WATCOM, INCLUDE, EDPATH - WatcomToolchain.PrepareEnvironment) */
+        /* (Open Watcom: WATCOM, INCLUDE, EDPATH) */
         snprintf(root, sizeof root, "%.*s", (int)dl, exe);
         fwSlashes(root);
         if ((slash = strrchr(root, '/')) != NULL) {
@@ -546,7 +543,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         if (!pathEntry) fbOutOfMemory();
         sprintf(pathEntry, "PATH=%.*s:%s", (int)dl, exe, old ? old : "");
     }
-    /* (Open Watcom: WATCOM, INCLUDE, EDPATH - WatcomToolchain.PrepareEnvironment) */
+    /* (Open Watcom: WATCOM, INCLUDE, EDPATH) */
     if (exe[0] == '/') {
         char bin[4096], root[4096], probe[4200];
         const char* slash = strrchr(exe, '/');
@@ -1033,7 +1030,7 @@ static const char* nbCppFallbackNote(FcCtx* c, const NbToolchain* from, const Nb
         names->count > 0 ? fgJoin(c, names, ", ") : "a bridge of the compiler", nbKind(to));
 }
 
-/* ---- ProgramCache (NativeBuilder.ProgramCache.cs) ---- */
+/* ---- the cache of whole programs ---- */
 #define NB_KEPT_PROGRAMS 8
 static const char* nbNativeCacheRoot(FcCtx* c) {
     const char* env = getenv("FIRE_NATIVE_CACHE");
@@ -1195,7 +1192,7 @@ static void nbDeleteTree(FcCtx* c, const char* path) {
             if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
             full = nbCombine(c, path, e->d_name);
 #ifndef _WIN32
-            {   /* (a link is removed, not followed: Directory.Delete(recursive) of .NET leaves what a link points to alone) */
+            {   /* (a link is removed, not followed: what it points to stays) */
                 struct stat ls;
                 if (lstat(full, &ls) == 0 && S_ISLNK(ls.st_mode)) { remove(full); continue; }
             }
@@ -1493,10 +1490,10 @@ typedef struct NbBuild {
     int mode;                   /* -1: the source decides */
     int floatWidth, intWidth;   /* 0: none */
     bool keepSources;
-    /* a dry run (`forge-c buildplan`): the files are written and the commands planned, nothing runs; plan gets what FrontendDump.DumpBuildPlan prints */
+    /* a dry run (`forge-c buildplan`): the files are written and the commands planned, nothing runs; plan gets what nbDumpBuildPlan prints */
     bool dryRun;
     FcBuf* plan;
-    /* a project (Phase D 3, project/): the link of its plan instead of the one file `path` (NULL: the file) */
+    /* a project (project/): the link of its plan instead of the one file `path` (NULL: the file) */
     FcLinked* (*link)(FcCtx* c, const struct NbBuild* b, const FgOptions* o, FcNatives** registry, const char* kind);
     void* project;
     /* the store of the generator gets the natives of the project (ProjectNativeOverlay, project/): NULL none */
@@ -1564,7 +1561,7 @@ static void nbStableSort(FcList* l, int (*cmp)(const void*, const void*)) {
         l->items[k] = x;
     }
 }
-/* ---- `native.units` of packages (forge-c, Phase D 8): C files compiled on their own and linked into the program ----
+/* ---- `native.units` of packages (forge-c): C files compiled on their own and linked into the program ----
  * A package names in `units` C files that are no part of the generated program (packages/forge: libforge as one file, `forge amalgamate`): each is
  * compiled to an object of its own (with the C compiler and the options of the program - its own macros and names stay in it) and linked in; the program
  * gets the define FIRE_PKG_UNITS_<IMPORT> (upper case, letters and digits), so its bridge knows that the unit is there. In the order of the imports' keys. */
@@ -1991,7 +1988,7 @@ static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget*
 static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const FgTarget* target, const char* workDir, FcList* commands, bool dryRun, bool prepare,
     FcList* planned, FcBuf* log);
 static FcList* nbFirstOf(FcCtx* c, FcList* l, int n) { FcList* r = fcListNew(c); int i; for (i = 0; i < n && i < l->count; i++) fcListAdd(c, r, l->items[i]); return r; }
-/* NativeBuilder.Build for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
+/* nbBuild for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
     long long watch = nbNowMs();
@@ -2024,7 +2021,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
     if (b->overlay) b->overlay(c, b, &store);
     nbTimeLine("frontend: %lld ms", nbNowMs() - watch);
     watch = nbNowMs();
-    fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (BuildMonitor.Step of a build that reports, Phase D 4) */
+    fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (for a build that reports) */
     program = fgGenerateSources(c, linked, registry->names, target, o.stripping, config->stats, nbQuickSplitOf(config, kind), kind, &store);
     nbTimeLine("generator: %lld ms (%d units)", nbNowMs() - watch, program.units ? program.units->count : 1);
     /* natives in C++, and the machine's compiler is C only (TinyCC): the next compiler builds it, the log says so in one line */
@@ -2052,7 +2049,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             }
         if (toolchain->layout && streq0(toolchain->layout, "idf-component"))
             nbWriteText(c, nbCombine(c, directory, "CMakeLists.txt"), fcFmt(c,
-                "# Generated by fire.Native for target '%s': the program as an ESP-IDF component (call %s from the application).\n"
+                "# Generated by forge for target '%s': the program as an ESP-IDF component (call %s from the application).\n"
                 "idf_component_register(SRCS \"fire_program.c\"%s%s\n                       INCLUDE_DIRS \".\")\n"
                 "target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>)\n",
                 target->name, target->entryName, fcBufDone(c, &more), program.natives ? " \"fire_natives.cpp\"" : ""));

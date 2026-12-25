@@ -1,7 +1,7 @@
-/* native/forge/gen/stats.c - src/fire.Native/CppGenerator.Stats.cs (commit 808e9788): `forge build --stats` (docs/ROADMAP.md section 16) - what the generator
- * made of each fire function (FuncStat of NativeStats.cs); build/stats.c puts it together with the linker's map. ModuleOfStat is in split.c. */
+/* native/forge/gen/stats.c - `forge build --stats` (docs/ROADMAP.md section 16) - what the generator
+ * made of each fire function (FgFuncStat); build/stats.c puts it together with the linker's map. ModuleOfStat is in split.c. */
 
-/* NativeStats.FuncStat */
+/* what the generator made of one function */
 struct FgFuncStat {
     const char* cname;
     const char* fireName;

@@ -1,7 +1,7 @@
-/* native/forge/falstadimport.c - port of the former src/fire.UI.Markup/FalstadImport.cs (commit 7a594769): a circuit of Paul Falstad's simulator (the
+/* native/forge/falstadimport.c - the import of circuits: a circuit of Paul Falstad's simulator (the
  * text of File > Export As Text, or the XML format of the newer simulator, `<cir>`, read with xml.c) as a `.biscuit` schematic. The grid of the
- * schematic is 8 pixels of Falstad's; elements the package `circuits` does not have are left out and named in the warnings. The exceptions
- * C# catches while it reads an element (FormatException, IndexOutOfRangeException, OverflowException) are FC_ERR_INTERNAL thrown and caught here. */
+ * schematic is 8 pixels of Falstad's; elements the package `circuits` does not have are left out and named in the warnings. An element that cannot
+ * be read (a number that is none, a missing or too large one) is FC_ERR_INTERNAL, thrown and caught here: a warning, and the import goes on. */
 
 static const char* const fmKernelChips[] = { "TFlipFlop", "Latch", "RingCounter", "Multiplexer", "Demultiplexer", "HalfAdder", "FullAdder",
     "SipoShift", "PisoShift", "Adc", "Dac", "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment", NULL };
@@ -84,7 +84,7 @@ static bool fmParseFloat(const char* s, double* out) {
     }
     return false;
 }
-/* (int) of a double: saturating, NaN 0 (.NET 9 and later) */
+/* (int) of a double: saturating, NaN 0 */
 static int fmSatInt(double v) {
     if (isnan(v)) return 0;
     if (v >= 2147483647.0) return 2147483647;

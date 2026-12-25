@@ -1,5 +1,5 @@
-/* native/forge/typechecker3.c - TypeChecker.cs, third part: conditional access, members, access modifiers, records, lambdas, joins, calls,
- * `new`, TC031; then TypeChecker.TakeLocal.cs (TC035), SetterClaims.cs and the entry (Check/Run) (included by typechecker2.c). */
+/* native/forge/typechecker3.c - third part: conditional access, members, access modifiers, records, lambdas, joins, calls,
+ * `new`, TC031 (included by typechecker2.c). */
 
 typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
@@ -1990,7 +1990,7 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
  * (12-lambdas.md) - only when exactly one of the candidates can take a lambda there at all, with a lambda type: whichever overload the run time
- * picks (Overloads.Score: a lambda matches 'k:lambda', 'any' or no type, a type parameter) is then that one, so its parameter is the lambda's
+ * picks (vmScore: a lambda matches 'k:lambda', 'any' or no type, a type parameter) is then that one, so its parameter is the lambda's
  * typed target. NULL (the lambda stays untyped, as before): a second candidate could take it too ('any', no type, an open T, an unknown type,
  * another lambda type, an expression tree), or none has a lambda type there. The other parameter types (int, float, bool, char, string, word,
  * an enum, an array, a class or an interface) take no lambda. */
@@ -2184,7 +2184,7 @@ static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argName
 }
 
 /* ---- no overload fits (SPEC 5.4.3, DECISIONS Nachtrag 14.12.2026): a call whose arguments all have a known type that no candidate takes ----
- * The verdict is the run time's (Overloads.Select, vmSelect): the same scores (StaticScore), so where it says "none" the run time would throw the
+ * The verdict is the run time's (vmSelect): the same scores (StaticScore), so where it says "none" the run time would throw the
  * ArgumentException. Not decided here (false): an argument whose type is not known (`any`, a number of either kind, a class that is not fully known),
  * a candidate that may take one (TC_Unknown: a class or an interface the value may be at run time), a parameter typed by a type parameter of the
  * class (its type argument is checked at run time). */

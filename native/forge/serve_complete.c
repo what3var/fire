@@ -1,5 +1,4 @@
-/* native/forge/serve_complete.c - the completion of `forge serve`: the former src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
- * (L3). The rules (the C# tests: the former src/fire.Testing/CompletionTests.cs, now over the protocol):
+/* native/forge/serve_complete.c - the completion of `forge serve`. The rules (the tests: tools/spark/services/testing/completion_tests.fire):
  *   - after `x.`: the type of `x` is derived (serve_types.c) and only its members offered - inherited ones too, without what the code at the cursor may
  *     not use (`private`: only in the declaring class, `protected`: also in its derived classes), at a class only the static members, at an object only
  *     the instance members (at `this.` both); an unknown type: the accessible instance members of the program's own classes (those of the libraries
@@ -7,7 +6,7 @@
  *   - a name being typed: keywords (the contextual ones - is, of, from, under, where - only where they mean something: svFitsContext), type keywords,
  *     the types reachable here without qualification, the top-level namespaces, the parameters and variables visible here, the members of the class around (in a static method only the static ones), named arguments `name: ` at the start of an
  *     argument;
- *   - after a cast `x!` / `x$` and a typed copy `copy!` / `copy$` (svIsCastAt; TYPING 4.2.1, 4.9 - not in the C#): only types - the type keywords, the
+ *   - after a cast `x!` / `x$` and a typed copy `copy!` / `copy$` (svIsCastAt; TYPING 4.2.1, 4.9): only types - the type keywords, the
  *     widths (`int[8]`, `float[32]`), the array forms (`int[]`, `byte[]`, `int[8][]`) and the types reachable here; after `$` only what can be cut;
  *   - the score (CompareKeywords): what starts with the typed text first, exactly the typed case before, the shorter the name the better; the base
  *     scores: parameters and variables 0.25, members of the class 0.2 (less with every base), the own types 0.1, keywords 0.05, the library types 0;
@@ -535,7 +534,7 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
             svAddTopLevelNamespaces(&q, idPrefix);
         } else {
             svGetIdentifierSuggestions(&q, offset, idPrefix);
-            svDedupe(&q);   /* (the C# deduplicates the identifiers, then appends the named arguments) */
+            svDedupe(&q);   /* (before the named arguments are added: one that is also an identifier stays twice) */
             svAddNamedArgumentSuggestions(&q, start, idPrefix);
             for (i = 0; i < q.items->count; i++) ((SvItem*)q.items->items[i])->order = i;
             if (q.items->count > 1) qsort(q.items->items, (size_t)q.items->count, sizeof(void*), svCmpItemScore);

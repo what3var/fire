@@ -1,8 +1,7 @@
-/* native/forge/gen/support.c - what the generator needs from the rest of fire (commit 808e9788): OpInfo.cs (Decode), src/fire/Bytecode/DeclaredType.cs
- * (Parse, ConditionOf, NumberDemand, DisplayOf, TypedElementOf, ArrayOfTypeArg, LambdaParamsOf), the queries of src/fire/Bytecode/RuntimeClass.cs
- * (FlattenedFieldNames, FieldIndex, the Find* of a field, Candidates, FindMethodWithAccess, FindConstructor, ComputedSources, ...), Overloads.Overrides,
- * src/fire/Values/ArrayElem.cs (the parts the generator asks), GenericClassNames.PlainName, and the helpers of the port: texts (Split, Join, the
- * culture's order of texts), sets of ints, sorted keys. */
+/* native/forge/gen/support.c - what the generator needs from the rest of the compiler: the decoded instruction (Instr), the declared types
+ * (what a type text says: its unit, its elements, the type arguments of an array, the parameters of a lambda), the questions about a class
+ * (its fields with those of its bases, the overloads of a name, access, computed fields, ...), the kinds of elements of an array,
+ * and helpers: texts (Split, Join, the order of texts), sets of ints, sorted keys. */
 
 /* ---- texts ---- */
 #define FG_STREQ(a, b) (strcmp((a), (b)) == 0)
@@ -404,7 +403,7 @@ static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* r
     fcScratchResume(c, was);
     return names;
 }
-/* FieldIndex: name -> index + 1 (the last of a name wins, as the C# dictionary's indexer) */
+/* FieldIndex: name -> index + 1 (the last of a name wins) */
 static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const FcRtClass* rc) {
     FcDict* index = (FcDict*)fcDictGet(cache, rc);
     FcList* names;
@@ -420,7 +419,7 @@ static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const F
     return index;
 }
 
-/* Overloads.IsLoose / Overrides */
+/* fgIsLoose / Overrides */
 static bool fgIsLoose(const char* d) { return !d || !*d || d[0] == 'g'; }
 static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     int i;

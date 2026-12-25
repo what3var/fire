@@ -1,6 +1,6 @@
-/* native/forge/gen/overloads.c - src/fire.Native/CppGenerator.Overloads.cs (commit 808e9788): overloading by parameter type - the generated code scores
- * the arguments like the VM. Ported: MethodsFor, OverloadChoice, OverloadScoreExpr, OverloadClassFunctions. Not yet: the selectors of static, base and
- * constructor calls (OverloadSelectorFor, SelectorFunction) and the hints of the type checker (HintTarget, HintHolds). */
+/* native/forge/gen/overloads.c - overloading by parameter type - the generated code scores
+ * the arguments like the VM (MethodsFor, OverloadChoice, OverloadScoreExpr, OverloadClassFunctions). The selectors of static, base and
+ * constructor calls and the hints of the type checker: gen/selectors.c. */
 
 /* (the scores: FIRE_OV_* of fire_rt.h - the VM and the type checker score alike) */
 enum { FGOV_NoMatch = -1, FGOV_AnyScore = 80, FGOV_GenericScore = 160, FGOV_ObjectScore = 120, FGOV_InterfaceScore = 240, FGOV_ClassExact = 8000, FGOV_ClassStep = 8, FGOV_ExactKind = 8000,
@@ -23,7 +23,7 @@ static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int a
 static const char* ClearCallTArgs(const FcProto* proto) { return proto->typeParamCount == 0 ? "g_callTArgs = NULL; " : ""; }
 static const char* OvdFn(FgGen* g, const char* name) { return fcFmt(g->c, "%sovd_%s", Px, Mangle(g, name)); }
 
-/* The C++ expression of the score of the value `v` for a parameter with this descriptor (Overloads.Score). */
+/* The C++ expression of the score of the value `v` for a parameter with this descriptor (vmScore). */
 static const char* GenericFitsTest(FgGen* g, const char* spec, const char* ownerObj, bool generic, bool* usesOwnerOut);
 static const char* OverloadKindScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* ownerObj, bool generic) {
     const char* orUndefined = fcFmt(g->c, "%s.kind == K_Undefined ? %d : %d", v, FGOV_UndefinedScore, FGOV_NoMatch);

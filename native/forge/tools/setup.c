@@ -1,15 +1,14 @@
-/* native/forge/tools/setup.c - the toolchains forge downloads (Phase D 5, commit 044bb27b): src/fire.Native/ToolchainSetup.cs (InstallW64devkit, FindDownloadUrl,
- * SaveMachineToolchain), WatcomSetup (Install, Unpack, FindRoot), TinyccSetup.cs (Install, Verify, Unpack, FindRoot) and DownloadTransfer.cs (Fetch: the progress
- * lines, the check of the length). The same sources, the same checksum (TinyCC). The toolchains go to Toolchains/ next to forge-c (w64devkit/, watcom/, tcc/:
+/* native/forge/tools/setup.c - the toolchains forge downloads: w64devkit, Open Watcom, TinyCC (the progress
+ * lines, the check of the length). TinyCC is compared with a checksum. The toolchains go to Toolchains/ next to forge-c (w64devkit/, watcom/, tcc/:
  * shared by the users of the machine - the setup of fire gives users write access to it; one that cannot be written is an error, nothing goes elsewhere), the
  * archives and what is unpacked on the way to the user's downloads folder (tsDownloads), toolchain.json to the user's folder of fire (nbUserToolchainFile;
  * Toolchains/toolchain.json and the old Toolchain/ are only read). The download goes through the system, not a TLS of forge-c's own: on Windows WinHTTP (loaded when it is needed), on POSIX http:// over a
  * socket (with http_proxy) and https:// with the program curl (or wget) of the machine. The archives: a zip is unpacked by forge-c (the reader of .fpk,
- * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows, as in C#).
+ * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows).
  *
- *   forge-c toolchain-setup w64devkit|watcom|tcc [--archive <file>]   (what spark's setup does - SetupSteps; --archive: unpack this file instead of downloading)
+ *   forge-c toolchain-setup w64devkit|watcom|tcc [--archive <file>]   (what spark's setup does; --archive: unpack this file instead of downloading)
  *
- * ToolchainProvider.Require (build/provider.c) offers it on the command line when no compiler is found, as ConsoleToolchainPrompt does. */
+ * build/provider.c offers it on the command line when no compiler is found. */
 
 #define TS_USER_AGENT "fire-toolchain-setup"
 #define TS_W64_API "https://api.github.com/repos/skeeto/w64devkit/releases/latest"
@@ -51,7 +50,7 @@ static const char* tsWritable(FcCtx* c, const char* dir) {
                  "give users write access to it (the setup of fire does that: reinstall, or run the setup as administrator) or install fire to a folder you can write.", dir);
 }
 
-/* where the lines of the work go (ToolchainProvider.Log / the log of the setup) */
+/* where the lines of the work go (the log of a build or of the setup) */
 typedef void (*TsLog)(const char* line);
 static void tsLogf(TsLog log, FcCtx* c, const char* fmt, ...) {
     va_list ap;
@@ -100,7 +99,7 @@ static bool tsWatcomCanInstall(void) {
 #endif
 }
 
-/* ---- DownloadTransfer.Fetch: the bytes into a file (replaced), "Downloading... n% (m MB)" every 5 %; NULL, or why it failed ---- */
+/* ---- tsFetch: the bytes into a file (replaced), "Downloading... n% (m MB)" every 5 %; NULL, or why it failed ---- */
 typedef struct TsProgress { TsLog log; FcCtx* c; long long done, total; int lastPercent; } TsProgress;
 static void tsProgress(TsProgress* p, long long n) {
     int percent;
@@ -441,7 +440,7 @@ static bool tsMove(FcCtx* c, const char* from, const char* to) {
     return true;
 }
 
-/* ---- ToolchainSetup.SaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept - the user's
+/* ---- tsSaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept - the user's
  *      (nbUserToolchainFile; the file it is read from may be the machine's next to forge) ---- */
 static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
     const char* from = nbMachineToolchainFile(c);
@@ -468,7 +467,7 @@ static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
     nbWriteText(c, file, fcBufDone(c, &b));
 }
 
-/* ---- w64devkit (ToolchainSetup.InstallW64devkit, FindDownloadUrl) ---- */
+/* ---- w64devkit (tsInstallW64devkit, FindDownloadUrl) ---- */
 static const char* tsW64Url(FcCtx* c) {
     const char* text = tsFetchText(c, TS_W64_API);
     FcJsonReader j;
@@ -518,7 +517,7 @@ static const char* tsInstallW64devkit(FcCtx* c, const char* archive, TsLog log, 
     return gpp;
 }
 
-/* ---- Open Watcom (WatcomSetup.Install, Unpack, FindRoot) ---- */
+/* ---- Open Watcom ---- */
 static bool tsWatcomRoot1(FcCtx* c, const char* dir) {
     static const char* const bins[4] = { "binnt64", "binl64", "binnt", "binl" };
     int i;
@@ -538,7 +537,7 @@ static const char* tsWatcomFindRoot(FcCtx* c, const char* dir) {
     }
     return NULL;
 }
-/* WatcomSetup.Unpack: the folder of the archive with h/ and the compilers becomes Toolchains/watcom; NULL with *error */
+/* the folder of the archive with h/ and the compilers becomes Toolchains/watcom; NULL with *error */
 static const char* tsWatcomUnpack(FcCtx* c, const char* zip, TsLog log, const char** error) {
     const char* directory = nbCombine(c, nbToolchainRoot(c), "watcom");
     const char* temp = fcFmt(c, "%swatcom-unpack-%s", tsDownloads(c), nbGuid(c));
@@ -590,8 +589,8 @@ static const char* tsInstallWatcom(FcCtx* c, const char* archive, TsLog log, con
     return done;
 }
 
-/* ---- TinyCC (TinyccSetup.Install, Verify, Unpack, FindRoot) ---- */
-/* Verify: the SHA-256 of the file against the pinned one; NULL or the message of the InvalidDataException */
+/* ---- TinyCC ---- */
+/* the SHA-256 of the file against the pinned one; NULL or the message */
 static const char* tsVerify(FcCtx* c, const char* file, const char* expected) {
     size_t n = 0;
     uint8_t* data = fbReadFile(file, &n);

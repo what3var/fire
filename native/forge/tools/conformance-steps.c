@@ -66,7 +66,7 @@ static void cfMingwAll(CfMingwJob* jobs, int count, int threads) {
     for (i = 0; i < threads; i++) pthread_join(t[i], NULL);
     pthread_mutex_destroy(&pool.lock);
 }
-/* fire.exe and its five variants of other widths (fire-i32.exe, ...) from native/vm with MinGW - what CVm.WriteSources for Windows was: vm/fire.c with the
+/* fire.exe and its five variants of other widths (fire-i32.exe, ...) from native/vm with MinGW - what nvWriteSources for Windows was: vm/fire.c with the
  * defines of the widths, ws2_32 */
 static bool cfWinBuildVm(CfRunner* R, const char* dir, int threads, FcBuf* log) {
     static const char* const variants[6][2] = { { "fire", "" }, { "fire-i32", "-DFIRE_INT32=1" }, { "fire-i16", "-DFIRE_INT16=1" }, { "fire-f32", "-DFIRE_FLOAT32=1" },
@@ -90,7 +90,7 @@ static bool cfWinBuildVm(CfRunner* R, const char* dir, int threads, FcBuf* log) 
     }
     return ok;
 }
-/* the libraries of the packages for Windows (PackageLibrary.Ensure for windows with MinGW): every import whose natives have functions for a library, and
+/* the libraries of the packages for Windows (nlEnsure for windows with MinGW): every import whose natives have functions for a library, and
  * graphics with windows (fire_gfx.dll); an import that cannot be built for Windows is left out (fire.exe then says what is missing) */
 static void cfWinBuildLibs(CfRunner* R, const char* dir, int threads, FcBuf* notes) {
     FcCtx ctx;

@@ -10,7 +10,7 @@
 #if !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
 #define _DEFAULT_SOURCE 1   /* (POSIX besides C11 - realpath, setenv, ... -, also under -std=c11) */
 #endif
-/* native/forge/forge.c - the program forge-c: one file that includes the whole frontend in C (docs/spec/FORGE_C.md).
+/* native/forge/forge.c - the program forge-c: one file that includes the whole compiler (docs/spec/FORGE_C.md).
  *
  *   cc -O2 -fwrapv native/forge/forge.c -o forge-c -lm -lpthread   (gcc, clang; -Wall -Wextra without warnings; libm: Math.Pow of a unit conversion)
  *   x86_64-w64-mingw32-gcc -O2 -fwrapv native/forge/forge.c -o forge-c.exe -static   (Windows as the host: win32.h)
@@ -22,42 +22,41 @@
  *
  *   forge-c tokens <file.fire>                      the tokens of the preprocessed source (and the diagnostics)
  *   forge-c ast <file.fire>                         the syntax tree (and the diagnostics)
- *   forge-c diagnostics <file.fire>                 what `forge run` writes to stderr while it compiles, up to the type check (Phase C 3;
- *                                                   the prelude from FIRE_TABLES, the installed packages from FIRE_PACKAGES)
+ *   forge-c diagnostics <file.fire>                 what `forge run` writes to stderr while it compiles, up to the type check
+ *                                                  (the prelude from FIRE_TABLES, the installed packages from FIRE_PACKAGES)
  *   forge-c tokens|ast|diagnostics --list <files.txt> --out <folder>   one output per line of the list: <folder>/<n>.txt
- *   forge-c ui|biscuit|fdata <file>                 the script generated from a markup file (Phase C 5), as `forge ui|biscuit|fdata`
+ *   forge-c ui|biscuit|fdata <file>                 the script generated from a markup file, as `forge ui|biscuit|fdata`
  *   forge-c falstad <circuit.txt>                   a circuit of Falstad's simulator as a schematic, as `forge falstad`
  *   forge-c markup --list <files.txt> --out <folder>   per file what forge writes for it (both streams; the command by the extension)
- *   forge-c build|publish <project|solution> ...    projects and solutions, the package file .fpk (Phase D 3, project/; -lpthread)
+ *   forge-c build|publish <project|solution> ...    projects and solutions, the package file .fpk (project/; -lpthread)
  *   forge-c projectplan <project|solution>          the model of a project or solution, as `forge projectplan` (docs/spec/FORGE_C.md)
  *   forge-c fpk <file.fpk>                          a package as it is read, as `forge fpk`
- *   forge-c build-embed <folder>                    libforge and libfirevm as shared libraries (Phase D 7, build/embedlib.c)
+ *   forge-c build-embed <folder>                    libforge and libfirevm as shared libraries (build/embedlib.c)
  *
  * With FIRE_FORGE_LIBRARY this file is libforge (no main): native/abi/fire_embed.h, implemented in embed.c (docs/spec/EMBED.md).
  *
- * The output is byte for byte what `forge tokens` / `forge ast` / `forge diagnostics` of the C# compiler prints (src/fire.Compiler/FrontendDump.cs);
- * tests/compare-frontend.sh compares the two over the corpus. */
+ * The output of `tokens`, `ast` and `diagnostics` is stable text (docs/spec/FORGE_C.md): two compilers can be compared by it (tests/reference.sh does the
+ * same with whole programs). */
 #define FIRE_BASE_IMPLEMENTATION
 /* ---- native/forge/forge.h ---- */
-/* native/forge: the frontend of the compiler in C (docs/spec/FORGE_C.md, docs/ROADMAP_C_PORT.md Phase C) - a 1:1 port of the C# classes
- * (L3: file by file, same names, same order of output). This header: the context of one translation and what every part needs - texts,
- * lists, the exceptions of the C# code (as setjmp/longjmp on the context), the diagnostics.
+/* native/forge: the compiler of fire in C (docs/spec/FORGE_C.md). This header: the context of one translation and what every part needs - texts,
+ * lists, exceptions (setjmp/longjmp on the context), the diagnostics.
  *
- * Texts: the C# code counts in UTF-16 units (columns, lengths). A source is decoded into UTF-16 units once (FcU16); every other text is "fc8":
+ * Texts: columns and lengths count UTF-16 units. A source is decoded into UTF-16 units once (FcU16); every other text is "fc8":
  * each UTF-16 unit as its UTF-8 sequence (a surrogate on its own, 3 bytes), the unit 0 as C0 80 - NUL-terminated, lossless, compared with strcmp.
- * Printed, fc8 becomes UTF-8 (fcOut8). No global state (L6): everything hangs on FcCtx. */
+ * Printed, fc8 becomes UTF-8 (fcOut8). No global state: everything hangs on FcCtx. */
 #ifndef FORGE_H
 #define FORGE_H
 
 /* ---- native/base/fire_base.h ---- */
-/* native/base: what the tools in C (the VM, later forge) need besides the runtime (docs/ROADMAP_C_PORT.md, "Aufbau im Repository", L3):
+/* native/base: what the tools in C (the VM, forge) need besides the runtime:
  *
  *   FbArena      memory of one translation or one loaded program - many small allocations, freed at once (no single free)
  *   fbIntern     names: every text once in an arena, so that a name compares by its pointer
- *   FbMap        an ordered map text -> pointer: lookups by hash, iteration in the order of insertion (the C# code's Dictionary)
+ *   FbMap        an ordered map text -> pointer: lookups by hash, iteration in the order of insertion
  *   fbReadFile   a whole file into memory
  *
- * C11, no global state (everything hangs on a context the caller owns, L6), errors as results - an allocation that fails calls the handler of the
+ * C11, no global state (everything hangs on a context the caller owns), errors as results - an allocation that fails calls the handler of the
  * caller (`fbOutOfMemory`, which the program that includes this file defines). Header-only: `#define FIRE_BASE_IMPLEMENTATION` in one file. */
 #ifndef FIRE_BASE_H
 #define FIRE_BASE_H
@@ -248,18 +247,18 @@ void fcU16Put(FcU16* b, const uint16_t* s, int n);
 void fcU16Unit(FcU16* b, uint16_t c);
 void fcU16Free(FcU16* b);
 
-/* ---- lists (in the arena of the context): NULL is C#'s null, an empty list is a list ---- */
-struct FcList { void** items; int count, cap; bool own; };   /* own: an OwnNamespaceList (TypeRef.Namespaces) */
+/* ---- lists (in the arena of the context): NULL is no list, an empty list is a list ---- */
+struct FcList { void** items; int count, cap; bool own; };   /* own: the namespaces of a type of the program's own (FcTypeRef.namespaces) */
 
-/* ---- exceptions: the C# throw/catch/finally, on the context ---- */
-/* FC_ERR_RESOLVE: a ResolverException (one: message, line, source; the combined one of Resolver.Resolve: `list` of FcError*); FC_ERR_TYPECHECK: a
- * TypeCheckException (`list` of FcDiagnostic*); FC_ERR_LINKER: an exception of the linker (CompileDiagnostics.Of: its message, area Linker) */
+/* ---- exceptions: throw and catch on the context ---- */
+/* FC_ERR_RESOLVE: an error of the resolver (one: message, line, source; all of a program together: `list` of FcError*); FC_ERR_TYPECHECK: the
+ * errors of the type check (`list` of FcDiagnostic*); FC_ERR_LINKER: an error of the linker (its message, area Linker) */
 typedef enum FcErrKind { FC_ERR_NONE, FC_ERR_LEX, FC_ERR_PRE, FC_ERR_PARSE, FC_ERR_INTERNAL, FC_ERR_RESOLVE, FC_ERR_TYPECHECK, FC_ERR_LINKER, FC_ERR_COMPILE, FC_ERR_NOTSUPPORTED, FC_ERR_MARKUP, FC_ERR_NATIVE, FC_ERR_PROJECT, FC_ERR_PACKAGE } FcErrKind;   /* FC_ERR_NATIVE: NativeNotSupportedException of the generator (gen/) */
 typedef struct FcList FcList;
 typedef struct FcError { FcErrKind kind; const char* message; int line, column; const char* file; int source; FcList* list; } FcError;
 typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
-/* ---- diagnostics (Diagnostics.cs) ---- */
+/* ---- diagnostics ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
 typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */;
     int origin /* the source (index of the program) it was reported in + 1; 0: not known - forge serve's checkProject sorts them by file */;
@@ -277,9 +276,9 @@ struct FcCtx {
     unsigned lambdaRefs[17];   /* by the number of parameters: which of them (bit i) some lambda or lambda type of the program declares `ref` (parser.c, programread.c) */
     FcTry* tryTop;
     FcError err;
-    /* DirectiveRegistry.Symbols (case-insensitive: kept in lower case) */
+    /* the symbols of `#if` (case-insensitive: kept in lower case) */
     FcList* symbols;
-    /* DiagnosticCollector: active when `collecting` */
+    /* the collector of warnings: active when `collecting` */
     bool collecting;
     FcList* diags;      /* FcDiagnostic* */
     FcList* declared;   /* FcDeclaredWarning* */
@@ -295,32 +294,32 @@ struct FcCtx {
     /* the units of the program (Unit.UseCustomUnits) */
     FcList* customUnits;   /* FcCustomUnit* in the order of their declarations */
     FbMap customTable;     /* symbol and name -> FcCustomUnit* */
-    /* Parser._declaredNamespaces */
+    /* the namespaces the program declares */
     FbMap declaredNamespaces;
-    FbMap unitWords;       /* Parser.DefineUnits: the symbols and names of the declared units */
+    FbMap unitWords;       /* DefineUnits: the symbols and names of the declared units */
     bool hasDeclaredNamespaces;
-    /* Parser.SourceImportNamespaces: by the index of a source, its import namespaces (NULL: none) */
+    /* by the index of a source, its import namespaces (NULL: none) */
     FcList* sourceImportNamespaces;
-    /* the qualifier of each source (ProcessedSource.Qualify), set by the linker before ParseMultiple; NULL: none */
-    /* the linker (Phase C 3): the set of included files shared by all sources of a program (NULL: one per source), the effects of its directives */
+    /* the qualifier of each source (what its names in messages begin with), set by the linker before ParseMultiple; NULL: none */
+    /* the linker: the set of included files shared by all sources of a program (NULL: one per source), the effects of its directives */
     FcList* sharedIncluded;
     void (*directiveHook)(struct FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces);
-    int programWordWidth;   /* TypeChecker.ProgramWordWidth of the target (0: 64; the generator, Phase D 1, sets it) */
+    int programWordWidth;   /* the width of `word` of the target (0: 64; the generator sets it) */
     void* directiveState;
     int directiveLine;      /* the line of the directive the hook gets, in the text after the preprocessor (fcDiagAt; the line of an `#include`d file is mapped) */
-    /* the ResourceTable of `new Resource("path")` (Preprocessor.ResolveResources): the full paths, a resource's id is its index; NULL: none */
+    /* the resources of `new Resource("path")` (fcResolveResources): the full paths, a resource's id is its index; NULL: none */
     FcList* resourcePaths;
-    FcList* resourceNames;   /* the names as written (ResourceEntry.Name), parallel to resourcePaths */
+    FcList* resourceNames;   /* the names as written, parallel to resourcePaths */
     bool resourcesNamedOnly; /* the table numbers the resources and says which file is missing, nothing is converted or read (the analysis of `forge serve`) */
     /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     FcList* filesSeen;       /* (the list of `fileSeen`) */
-    void* modelResources;    /* (Phase D 4, model/command.c) the model files of the model resources converted so far */
-    /* Linker.TestDriver (`forge test`, Phase D 4, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
+    void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
+    /* (`forge test`, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
     void* testDriverState;
-    /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
+    /* the markup generators: the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
     void* markupSchema;
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
@@ -340,11 +339,11 @@ struct FcCtx {
 
 void fcCtxInit(FcCtx* c);
 
-/* the model resources (Phase D 4, model/command.c): ResourceTable.Add converts a glTF, .fblocks or .fmesh resource into fire's model file when it is
+/* the model resources (model/command.c): fcResourceAdded converts a glTF, .fblocks or .fmesh resource into fire's model file when it is
  * added (an error is the preprocessor's); the linker reads every resource through fcResourceRead (malloc'd: the model file of a model, else the file) */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name);
 uint8_t* fcResourceRead(FcCtx* c, const char* fullPath, size_t* n);
-/* `forge test` (Phase D 4, tools/testdriver.c): after ParseMultiple, with c->testDriver set - the top level of the program's files is left out, the driver is
+/* `forge test` (tools/testdriver.c): after ParseMultiple, with c->testDriver set - the top level of the program's files is left out, the driver is
  * parsed as the last source "<tests>" (appended to `processed`); true when it was */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource);
 void fcCtxFree(FcCtx* c);
@@ -392,18 +391,18 @@ bool fcListHasStr(const FcList* l, const char* s);
 const char* fc8FromU16(FcCtx* c, const uint16_t* u, int n);
 int fcU16FromFc8(const char* s, FcU16* out);       /* appends the units of s; returns how many */
 int fc8Units(const char* s);                       /* the length of s in UTF-16 units */
-void fcOut8(FcBuf* out, const char* s);            /* fc8 as UTF-8 (a lone surrogate: U+FFFD, as .NET's encoder) */
+void fcOut8(FcBuf* out, const char* s);            /* fc8 as UTF-8 (a lone surrogate: U+FFFD) */
 void fcEsc(FcBuf* out, const char* s);             /* "text": printable ASCII as it is, \\ and \", every other UTF-16 unit \uXXXX */
 bool fcStartsWith(const char* s, const char* prefix);
 bool fcEndsWith(const char* s, const char* suffix);
 
-/* the classification of a UTF-16 unit as .NET does it (char.IsLetter, IsDigit, IsLetterOrDigit, IsWhiteSpace) */
+/* the classes of a UTF-16 unit (unicode.inc) */
 bool fcIsLetter(uint16_t c);
 bool fcIsDigit(uint16_t c);
 bool fcIsLetterOrDigit(uint16_t c);
 bool fcIsWhiteSpace(uint16_t c);
 
-/* a file as .NET's File.ReadAllText reads it (BOM, UTF-8 with U+FFFD for what is not) */
+/* a text file: UTF-8 with or without a BOM, or UTF-16 with one; U+FFFD for what is no UTF-8 */
 bool fcReadText(const char* path, FcU16* out);
 void fcSeen(FcCtx* c, const char* path);   /* (FcCtx.fileSeen) `path` is about to be read or looked for */
 void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for bytes in memory */
@@ -419,11 +418,11 @@ _Noreturn void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const ch
 
 /* diagnostics */
 const char* fcCodeOf(FcCtx* c, FcArea area, const char* rawMessage);
-void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d);           /* Diagnostic.ToLogLine, then '\n' */
-FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file);   /* CompileDiagnostics.Of */
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file);   /* DiagnosticCollector.Warn */
+void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d);           /* the diagnostic as a line of the log, with '\n' */
+FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file);   /* the diagnostics of an error */
+void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file);   /* fcWarn */
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w);
-/* a function of the port that the frontend does not call yet (the bytecode compiler will, Phase C 4) */
+/* a function that not every build calls (no warning about it) */
 #if defined(__GNUC__) || defined(__clang__)
 #define FC_LATER __attribute__((unused))
 #else
@@ -435,7 +434,7 @@ void fcDeclare(FcCtx* c, FcDeclaredWarning* w);
 /* ---- (native/forge/forge.h ends: native/forge/forge.c) ---- */
 #ifdef _WIN32
 /* ---- native/forge/win32.h ---- */
-/* native/forge/win32.h - forge-c with Windows as its host (Phase D 2/3, docs/spec/FORGE_C.md "Windows als Host"): what the builder, the projects and the rest
+/* native/forge/win32.h - forge-c with Windows as its host (docs/spec/FORGE_C.md "Windows als Host"): what the builder, the projects and the rest
  * of the command line take from POSIX, in terms of Win32 and the C runtime - the folders (opendir), the files (stat, mkdir, realpath, flock), the threads
  * (pthread_create, a mutex), the time, the environment, and the programs a build runs (fwRun: CreateProcess with the output of the program read through pipes).
  * MinGW (x86_64-w64-mingw32-gcc) and MSVC: no header of POSIX is needed (MinGW's unistd.h, dirent.h and winpthreads are not used), nothing GNU-only.
@@ -573,7 +572,7 @@ static const char* fwSelfPath(char* buf, size_t n) {
 /* ---- the machine, the time, the environment ---- */
 #define _SC_NPROCESSORS_ONLN 84
 static long sysconf(int name) { SYSTEM_INFO si; (void)name; GetSystemInfo(&si); return (long)si.dwNumberOfProcessors; }
-/* the time as .NET ticks (100 ns since 0001-01-01, UTC) */
+/* the time in ticks (100 ns since 0001-01-01, UTC) */
 static long long fwNowTicks(void) {
     FILETIME ft;
     ULARGE_INTEGER u;
@@ -675,7 +674,7 @@ static unsigned __stdcall fwPipeReader(void* p) {
 }
 /* (the environment of a program is this process's: what a run sets is set around CreateProcess, under this lock) */
 static SRWLOCK fwEnvLock = SRWLOCK_INIT;
-/* Runs `exe` with the command line `arguments` (as .NET passes ProcessStartInfo.Arguments: behind the quoted program) in workDir (NULL: here); env: NAME=VALUE pairs
+/* Runs `exe` with the command line `arguments` (it goes behind the quoted program) in workDir (NULL: here); env: NAME=VALUE pairs
  * set for it (NULL-terminated, NULL: none). out/err NULL: the program has this process's streams. The exit code, -1 when it could not be started. */
 static int fwRunTimed(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err, long long* cpuMs);
 static int fwRun(const char* exe, const char* arguments, const char* workDir, const char* const* env, FcBuf* out, FcBuf* err) { return fwRunTimed(exe, arguments, workDir, env, out, err, NULL); }
@@ -812,10 +811,9 @@ static FILE* feProcessStderr(void) { return stderr; }
 #endif
 
 /* ---- native/forge/util.c ---- */
-/* native/forge/util.c: the context, texts, lists, exceptions (forge.h). No C# counterpart of its own: what .NET gives the C# code
- * (string, List, StringBuilder, char.IsLetter, File.ReadAllText, exceptions). */
+/* native/forge/util.c - the context, texts, lists, exceptions, the classes of characters, reading files (forge.h). */
 /* ---- native/forge/unicode.inc ---- */
-/* The letters (Lu Ll Lt Lm Lo) and decimal digits (Nd) of the BMP as ranges of UTF-16 units - what char.IsLetter / char.IsDigit of .NET say
+/* The letters (Lu Ll Lt Lm Lo) and decimal digits (Nd) of the BMP as ranges of UTF-16 units - which characters a name may have
  * (Unicode 15.1.0, from Python's unicodedata; written by the generator in docs/spec/FORGE_C.md). Do not edit. */
 static const uint16_t fcLetterRanges[][2] = {
     {0x0041,0x005A}, {0x0061,0x007A}, {0x00AA,0x00AA}, {0x00B5,0x00B5}, {0x00BA,0x00BA}, {0x00C0,0x00D6}, {0x00D8,0x00F6}, {0x00F8,0x02C1},
@@ -1381,8 +1379,8 @@ void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, 
 }
 /* ---- (native/forge/util.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/diag.c ---- */
-/* native/forge/diag.c - port of src/fire.Compiler/Diagnostics.cs (commit 8a0292a7): Diagnostic.ToLogLine, DiagnosticCollector, ErrorCatalog.CodeOf,
- * CompileDiagnostics.Of. The catalogue is native/tables/errors.def (written by `forge tables` from ErrorCatalog). */
+/* native/forge/diag.c - the diagnostics: the line a diagnostic is printed as, the collector of warnings, the code of a message (from the catalogue
+ * native/tables/errors.def) and the diagnostics of an error that ended a step (fcDiagnosticsOf). */
 
 typedef struct FcCatalogSource { const char* code; FcArea area; const char* text; } FcCatalogSource;
 static const FcCatalogSource fcCatalogSource[] = {
@@ -1752,11 +1750,11 @@ FIRE_ERROR(E6003, LINKER, "'{*}' {*} (module {*}){*} - {*}")
 #undef FIRE_ERROR
 };
 
-/* ErrorCatalog.Compiled_: the entries of the catalogue (not the general codes of the areas and the three of the native build that All() puts first),
+/* The entries of the catalogue (not the general codes of the areas and the three of the native build, which stand first in it),
  * "the most specific first" - ordered by the length of their fixed text, longest first, stable */
 static void fcCatalogMake(FcCtx* c) {
     int n = (int)(sizeof fcCatalogSource / sizeof fcCatalogSource[0]), i, k, first = 0;
-    /* (the first ten lines: E1000 ... E7000 and E7001 ... E7003, see Tables.cs) */
+    /* (the first ten lines: E1000 ... E7000 and E7001 ... E7003) */
     while (first < n && first < 10) first++;
     c->catalog = (FcCatalogEntry*)fcAlloc(c, sizeof(FcCatalogEntry) * (size_t)(n - first));
     c->catalogCount = 0;
@@ -1865,13 +1863,13 @@ static FcDiagnostic* fcDiagNew(FcCtx* c, int line, const char* message, FcSeveri
 
 static bool fcSameText(const char* a, const char* b) { return a == b || (a && b && strcmp(a, b) == 0); }
 
-/* DiagnosticCollector.OnReport and BuildMonitor.Step of a build that reports (`forge-c build|publish|bytecode --report json`, tools/report.c, Phase D 4): each
+/* The hooks of a build that reports (`forge-c build|publish|bytecode --report json`, tools/report.c): each
  * diagnostic as it is collected, each step of the build as it begins; NULL: no report. phase: BuildPhase (0 compile-fire, 1 package-natives, 2 generate-c,
  * 3 compile-c, 4 link, 5 flash, 6 pack) */
 static void (*fcOnReport)(const FcDiagnostic* d);
 static void (*fcMonitorStepHook)(int phase, const char* text, int done, int total);
 static void fcMonitorStep(int phase, const char* text, int done, int total) { if (fcMonitorStepHook) fcMonitorStepHook(phase, text, done, total); }
-/* BackgroundWork (src/fire.Native/BackgroundWork.cs): long work without a build window - the standard packages installed, the library of graphics and windows built.
+/* Long work without a build window - the standard packages installed, the library of graphics and windows built.
  * fcBgBegin/fcBgEnd keep what runs; every change calls fcBgChanged with the work begun last (NULL: nothing runs any more) - the report writes it as the event
  * "background", a forge-c with FIRE_PROGRESS_LINES as a line "##fire-progress <done> <total> <text>" on its error output. One thread does this work. */
 typedef struct FcBgItem { long id; char* text; int done, total; } FcBgItem;
@@ -1902,7 +1900,7 @@ static void fcBgEnd(long id) {
         }
     fcBgRaise();
 }
-/* BackgroundWork.WriteLines: the line of LinePrefix that says what runs now, on the error output */
+/* The line that says what runs now, on the error output */
 static void fcBgWriteLine(const FcBgItem* latest) {
     if (!latest) fputs("##fire-progress\n", stderr);
     else {
@@ -1953,7 +1951,7 @@ static bool fcNoWarnHas(const FcList* codes, const char* code) {
 static bool fcMutedAt(const FcCtx* c, int source, int line, const char* code);   /* (preprocessor.c) */
 static void fcHoldWarning(FcCtx* c, FcDiagnostic* d);                            /* (preprocessor.c) */
 
-/* DiagnosticCollector.Add: the same message for the same place once */
+/* The same message for the same place once */
 static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     int i;
     if (d->severity == FC_SEV_WARNING) {
@@ -1993,7 +1991,7 @@ void fcDeclare(FcCtx* c, FcDeclaredWarning* w) {
     if (c->collecting) fcListAdd(c, c->declared, w);
 }
 
-/* CompileDiagnostics.Of for the exceptions of the frontend */
+/* The diagnostics of an exception of the compiler */
 FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
     FcList* r = fcListNew(c);
     switch (e->kind) {
@@ -2041,7 +2039,7 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             break;
         }
         case FC_ERR_LINKER:
-        case FC_ERR_PROJECT:    /* (ProjectException, PackageException: the default of CompileDiagnostics.Of, Phase D 3) */
+        case FC_ERR_PROJECT:    /* (of a project, of a package: the message, area Linker) */
         case FC_ERR_PACKAGE:
             fcListAdd(c, r, fcDiagNew(c, 1, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LINKER, e->message), file, 0));
             break;
@@ -2063,11 +2061,11 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
 }
 /* ---- (native/forge/diag.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/lexer.h ---- */
-/* native/forge/lexer.h - src/fire/Lexing/Token.cs (commit f18c976c) and the interface of lexer.c (src/fire.Compiler/Lexer.cs). */
+/* native/forge/lexer.h - the tokens and the interface of lexer.c. */
 #ifndef FORGE_LEXER_H
 #define FORGE_LEXER_H
 
-/* TokenType, in the order of the C# enum (the names are printed) */
+/* the kinds of tokens (their names are printed by `forge tokens`) */
 #define FC_TOKEN_TYPES(X) \
     X(IntLiteral) X(FloatLiteral) X(StringLiteral) X(InterpolatedStringLiteral) X(CharLiteral) X(Identifier) \
     X(Var) X(Func) X(Class) X(Construct) X(Destruct) X(Return) \
@@ -2154,7 +2152,7 @@ typedef struct FcToken {
 typedef struct FcTokens { FcToken* items; int count, cap; } FcTokens;
 
 bool fcIsKeyword(const char* word);
-/* Lexer.Tokenize; a LexException is thrown on the context */
+/* fcTokenize; a LexException is thrown on the context */
 FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length);
 FcTokens fcTokenizeFc8(FcCtx* c, const char* source);
 /* the same in memory of its own (malloc): the caller frees `items` (fcParseMultiple: once the source is parsed) */
@@ -2163,8 +2161,8 @@ FcTokens fcTokenizeHeap(FcCtx* c, const uint16_t* source, int length);
 #endif
 /* ---- (native/forge/lexer.h ends: native/forge/forge.c) ---- */
 /* ---- native/forge/lexer.c ---- */
-/* native/forge/lexer.c - port of src/fire.Compiler/Lexer.cs (commit f18c976c), the token of src/fire/Lexing/Token.cs (commit f18c976c).
- * The source is UTF-16 units (columns count them, as in C#); lexemes and literal texts are fc8 (forge.h). */
+/* native/forge/lexer.c - the lexer: source text -> tokens (lexer.h).
+ * The source is UTF-16 units (columns count them); lexemes and literal texts are fc8 (forge.h). */
 
 static const char* const fcTokenTypeNames[] = {
 #define FC_TT_NAME(name) #name,
@@ -2255,7 +2253,7 @@ static bool lxIsIdentifierStart(uint16_t c) { return fcIsLetter(c) || c == '_'; 
 static bool lxIsIdentifierPart(uint16_t c) { return fcIsLetterOrDigit(c) || c == '_'; }
 static bool lxIsUnitSuffixChar(uint16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == 0xB5 || c == 0x3BC; }
 
-/* `inline c [Type] Name(params) { C }` (see Lexer.NoteInlineC) */
+/* `inline c [Type] Name(params) { C }` (see lxNoteInlineC) */
 static void lxNoteInlineC(FcLexer* l, FcTokens* ts) {
     FcToken* t = &ts->items[ts->count - 1];
     FcToken* inl;
@@ -2747,8 +2745,8 @@ FcTokens fcTokenizeFc8(FcCtx* c, const char* source) {
 }
 /* ---- (native/forge/lexer.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/conditional.c ---- */
-/* native/forge/conditional.c - port of src/fire.Compiler/Conditional.cs (commit 8bfb232a): ConditionalSymbols (For, Evaluate), InlineCScan,
- * ConditionalState. Texts of a line are UTF-16 units (FcSlice). The symbols are case-insensitive: they are kept in lower case. */
+/* native/forge/conditional.c - the symbols of `#if` for a build and the value of a condition, which lines a conditional block leaves out, and the scan that
+ * finds `inline c` blocks (their `#if` is C's). Texts of a line are UTF-16 units (FcSlice). The symbols are case-insensitive: they are kept in lower case. */
 
 typedef struct FcSlice { const uint16_t* p; int n; } FcSlice;
 
@@ -2786,7 +2784,7 @@ static void fcSymbolsRemove(FcCtx* c, FcList* symbols, const char* name) {
     if (i >= 0) fcListRemoveAt(symbols, i);
 }
 
-/* ConditionalSymbols.For(null, "vm"): the symbols of a VM run on this machine (TargetProfile.Host: 64-bit int and float, the word of 64 bits) */
+/* The symbols of a VM run on this machine (64-bit int and float, the word of 64 bits) */
 void fcSymbolsForHost(FcCtx* c, FcList* symbols) {
 #if defined(_WIN32)
     fcSymbolsAdd(c, symbols, "windows");
@@ -2849,7 +2847,7 @@ static bool fcEvalOr(FcEval* e) {
     return v;
 }
 
-/* ConditionalSymbols.Evaluate */
+/* the value of the condition of an `#if` */
 bool fcEvaluateCondition(FcCtx* c, FcSlice expression, FcList* symbols, int line) {
     FcEval e;
     const char** tokens = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(expression.n + 1));
@@ -2984,7 +2982,7 @@ static bool fcCondNameCondition(FcCtx* c, FcSlice argument, const char* directiv
     return fcSymbolsContains(c, symbols, fcSliceText(c, argument));
 }
 
-/* ConditionalState.TryHandle (throwOnError: true - the preprocessor) */
+/* A directive of conditional compilation (#if, #ifdef, #ifndef, #elif, #else, #endif); false: another one. An error is thrown */
 static bool fcCondTryHandle(FcCtx* c, FcCondState* s, const char* name, FcSlice argument, int line, FcList* symbols) {
     const char* low = fcLower(c, name);
     argument = fcSliceTrim(argument);
@@ -3038,9 +3036,9 @@ static void fcCondEnsureClosed(FcCtx* c, FcCondState* s) {
 }
 /* ---- (native/forge/conditional.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/preprocessor.c ---- */
-/* native/forge/preprocessor.c - port of src/fire.Compiler/Preprocessor.cs (commit df5ad3c3): Preprocessor, DirectiveRegistry (the default one:
- * `#include` and the directives Linker registers, with their numbers of parameters - without their effects), ProcessedSource. Not ported: the resources of `new Resource("path")` (only with a ResourceTable, which
- * the frontend dumps do not have). A markup file included with `#include` (.fxml, .biscuit, .fdata) is the script its generator makes (Phase C 5). */
+/* native/forge/preprocessor.c - the preprocessor: the directives of a source and what they do. The default set is `#include` and the directives
+ * of the linker with their numbers of parameters, without their effects (the linker registers its own); the resources of `new Resource("path")`, when the
+ * context collects them. A markup file included with `#include` (.fxml, .biscuit, .fdata) is the script its generator makes. */
 
 /* The line map (FORGE_C.md "Zeilen nach #include"): `#include` inserts the text of a file, so the lines the lexer and the parser count are those of the text
  * after the preprocessor. For each of them the map says where it comes from - the source's own file (slot 0) or an included file (slot k: files[k - 1]) -
@@ -3070,7 +3068,7 @@ typedef struct FcProcessed {
     FcList* noWarn;           /* the codes of the `#nowarn` lines of the file itself (an included file: FcIncludedFile.noWarn); NULL: none */
     FcList* projectNoWarn;    /* settings.noWarn of its project (FcCtx.noWarnNow when it was preprocessed): for the source and what it includes; NULL: none */
     FcList* noWarnProblems;   /* FcNoWarnProblem*: what its `#nowarn` lines name and no warning has (reported by fcParseMultiple); NULL: none */
-    /* set by the linker (Phase C 3): ProcessedSource.NotSerializable, Module, Qualify */
+    /* set by the linker */
     bool notSerializable;
     const char* module;
     const char* qualify;
@@ -3084,7 +3082,7 @@ typedef struct FcPreprocessor {
     FcList* includeChain;     /* full paths */
     FcList* usings;
     FcList* importNamespaces;
-    FcList* alreadyIncluded;  /* full paths (case-insensitive, as the C# set) */
+    FcList* alreadyIncluded;  /* full paths (case-insensitive) */
     /* the line map (FcLineMap): where each line written to the output comes from */
     int* mapSlot; int* mapLine; int mapCount, mapCap;
     FcList* mapFiles;         /* FcIncludedFile* */
@@ -3111,8 +3109,8 @@ static void fcPreLine(FcPreprocessor* pp, FcU16* out, int line) {
     pp->mapCount++;
 }
 
-/* the directives of the registry: DirectiveRegistry.CreateDefault (`include` with its handler) and what Linker registers, with the number of
- * parameters (the dumps register them without effects, src/fire.Compiler/FrontendDump.cs LinkerDirectives) - the line of each disappears */
+/* the directives (`include` has its handler here, the others go to the linker) with the number of
+ * parameters (the dumps take them without effects) - the line of each disappears */
 typedef struct FcDirectiveDef { const char* name; int paramCount; } FcDirectiveDef;
 static const FcDirectiveDef fcDirectives[] = {
     {"import", 1}, {"include", 1}, {"name", 1}, {"codename", 1}, {"author", 1}, {"comments", 1}, {"description", 1}, {"icon", 1}, {"debug", 0},
@@ -3336,7 +3334,7 @@ static const char* fmBaseNameOf(const char* path) {
     return last;
 }
 
-/* Preprocessor.ProcessFileRecursive; `line`: the line of the `#include` */
+/* fcProcessFileRecursive; `line`: the line of the `#include` */
 static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU16* out, int line) {
     FcCtx* c = pp->ctx;
     FcU16 text = {0};
@@ -3452,7 +3450,7 @@ static FcList* fcParseDirectiveArgs(FcCtx* c, FcSlice argText, const char* defNa
     return values;
 }
 
-/* the handler of `#include` (DirectiveRegistry.CreateDefault) */
+/* the handler of `#include` */
 static void fcIncludeHandler(FcPreprocessor* pp, const char* basePath, FcList* args, int line, FcU16* out) {
     FcCtx* c = pp->ctx;
     FcToken* arg = (FcToken*)args->items[0];
@@ -3518,7 +3516,7 @@ static void fcNoWarnReport(FcCtx* c) {
     }
 }
 
-/* Preprocessor.IsCode: the index is not in a string or behind `//` */
+/* pjIsCode: the index is not in a string or behind `//` */
 static bool fcIsCodeAt(const uint16_t* line, int n, int index) {
     bool inString = false;
     int i;
@@ -3532,7 +3530,7 @@ static bool fcIsCodeAt(const uint16_t* line, int n, int index) {
 }
 static bool fcIsWordUnit(uint16_t ch) { return fcIsLetterOrDigit(ch) || ch == '_'; }
 static bool fcIsRegexSpace(uint16_t ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == '\v' || fcIsWhiteSpace(ch); }
-/* Preprocessor.ResolveResources: `new Resource("path")` in the code of a line becomes `new Resource(<id>)` (the regex
+/* fcResolveResources: `new Resource("path")` in the code of a line becomes `new Resource(<id>)` (the regex
  * \bnew\s+Resource\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)) */
 static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int lineNo, FcU16* out) {
     static const uint16_t kResource[] = { 'R', 'e', 's', 'o', 'u', 'r', 'c', 'e' };
@@ -3579,7 +3577,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
             if (!fcFileExists(full)) fcPreError(c, fcFmt(c, "Resource file not found: '%s' ('%s', line %d).", rel, full, lineNo));
             for (k = 0; k < c->resourcePaths->count; k++) if (strcmp((const char*)c->resourcePaths->items[k], full) == 0) id = k;
             if (id < 0) {
-                if (!c->resourcesNamedOnly) fcResourceAdded(c, full, rel);   /* (a model becomes fire's model file now: Phase D 4) */
+                if (!c->resourcesNamedOnly) fcResourceAdded(c, full, rel);   /* (a model becomes fire's model file now: model/command.c) */
                 id = c->resourcePaths->count; fcListAdd(c, c->resourcePaths, (void*)full); if (c->resourceNames) fcListAdd(c, c->resourceNames, (void*)rel);
             }
             fcU16Put(out, p + copied, i - copied);
@@ -3665,7 +3663,7 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
     pp->hereLen = hereLenBefore;
 }
 
-/* fcProcessInner, and on an exception the buffer freed (an error of a directive's handler, Phase C 3) */
+/* fcProcessInner, and on an error the buffer freed (an error of a directive's handler) */
 static void fcProcessGuarded(FcPreprocessor* pp, const uint16_t* source, int length, const char* basePath, FcU16* out) {
     FcCtx* c = pp->ctx;
     FC_TRY(c) {
@@ -3676,7 +3674,7 @@ static void fcProcessGuarded(FcPreprocessor* pp, const uint16_t* source, int len
     } FC_END_TRY;
 }
 
-/* Preprocessor.Process(source, basePath, registry): the default registry with the symbols of the context */
+/* Preprocesses a source: `basePath` is the folder its includes are found from, the symbols of `#if` are those of the context */
 FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const char* basePath) {
     FcPreprocessor pp;
     FcU16 out = {0};
@@ -3734,9 +3732,9 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
 }
 /* ---- (native/forge/preprocessor.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/units.c ---- */
-/* native/forge/units.c - the part of src/fire/Values/Unit.cs (commit a3e43117) that the parser needs: Unit.Parse (dimensions, scale, offset,
- * conversion functions; the names only as far as a literal shows them), CaretExponents, NiceFactor, the units of the program (CustomUnit,
- * UseCustomUnits, IsCustomUnitWord, BuiltInMeaning). Texts are fc8. */
+/* native/forge/units.c - the units of literals and types: parsing one (dimensions, scale, offset,
+ * conversion functions; the names only as far as a literal shows them), exponents with a caret, the units of the program (`unit` declarations:
+ * fcUseCustomUnits) and what the built-in ones mean. Texts are fc8. */
 
 #define FC_MAX_DIMS 16
 typedef struct FcUnit {
@@ -3827,7 +3825,7 @@ static double fcNiceFactor(double factor) {
     return fabs(nice - factor) <= 8 * 2.220446049250313e-16 * fabs(factor) ? nice : factor;
 }
 
-/* .NET's ToString("G10") of a double */
+/* a double with 10 significant digits */
 static const char* fcG10(FcCtx* c, double v) {
     char t[64];
     char* p;
@@ -4009,11 +4007,10 @@ static void fcUnitParse(FcCtx* c, const char* symbol, FcUnit* out) {
 static const char* fcLiteralUnitText(FcCtx* c, const char* suffix);
 /* ---- (native/forge/units.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/unitv.c ---- */
-/* native/forge/unitv.c - the unit as a value of the type checker: src/fire/Values/Unit.cs (commit c7f13d97) - Parse with the name of the unit
- * (ParseWith, ParseCombined, the names of combined units: TermsOfText, MergeTerms, SimplifyTerms, RenderTerms, CombinedName), Multiply, Divide,
- * Equals, IsCompatibleWith, IsLinear, ConversionFactorTo, ToString, DemandText. The dimensions, the factor and the conversions are a FcUnit of
- * units.c; Unit.Unitless is fcUnitlessU (the same object every time, as in C#). Not ported: DecodeDemand (a demand text is no source text), the
- * caches of the last product and quotient (they only save work). */
+/* native/forge/unitv.c - the unit as a value of the type checker: parsing with the name of the unit
+ * (the names of combined units are sorted out and written as terms), multiplying, dividing,
+ * comparing, whether two are compatible or linear, the factor between them, the text of a unit and of a demand. The dimensions, the factor and the
+ * conversions are a FcUnit of units.c; no unit is fcUnitlessU (always the same object). */
 
 typedef struct FcTerm { const char* sym; int exp; } FcTerm;
 typedef struct FcTerms { FcTerm* items; int count, cap; } FcTerms;
@@ -4320,7 +4317,7 @@ static const FcU* fcUParse(FcCtx* c, const char* symbol) {
     return fcUParseWith(c, fcCaretExponents(c, symbol));
 }
 
-/* .NET's shortest round-trip text of a double ("R", and "G" since .NET Core 3): the fewest digits that read back as the value, in plain notation
+/* The shortest round-trip text of a double: the fewest digits that read back as the value, in plain notation
  * for a decimal exponent from -5 to 14, otherwise as d.dddE+xx */
 static const char* fcDoubleR(FcCtx* c, double v) {
     char t[64], digits[32];
@@ -4422,9 +4419,8 @@ static const char* fcLiteralUnitText(FcCtx* c, const char* suffix) {
 }
 /* ---- (native/forge/unitv.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/ast.h ---- */
-/* native/forge/ast.h - the syntax tree: src/fire/Ast/Expr.cs, Stmt.cs, TypeRef.cs (commit f18c976c), as tagged structs from the arena.
- * Every record of the C# tree is a struct here with the same fields in the same order (the dump prints them in that order); a node kind
- * is the C# type. C#'s null: NULL for pointers and lists, FC_NULL_INT for an int?. */
+/* native/forge/ast.h - the syntax tree: expressions, statements and types as tagged structs from the arena. The dump (ast.c) prints the fields of a
+ * struct in their order here. An absent value: NULL for pointers and lists, FC_NULL_INT for an int that need not be there. */
 #ifndef FORGE_AST_H
 #define FORGE_AST_H
 
@@ -4434,7 +4430,7 @@ typedef struct FcExpr FcExpr;
 typedef struct FcStmt FcStmt;
 typedef struct FcBlockStmt FcBlockStmt;
 
-/* ---- enums of the tree (names printed as the C# enums) ---- */
+/* ---- enums of the tree (the dump prints the names without their prefix) ---- */
 typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
@@ -4524,7 +4520,7 @@ typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
 typedef struct { FcExpr h; FcExpr* callee; FcList* args; FcList* typeArgs; FcList* argNames; bool awaited; bool dedicated; } FcCallExpr;
 typedef struct { FcExpr h; FcExpr* target; const char* name; } FcMemberExpr;
 typedef struct { FcExpr h; FcExpr* target; FcExpr* index; } FcIndexExpr;
-typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; } FcAssignExpr;   /* parenthesized: Parser.ParenthesizedAssignments; pattern: the binding of a pattern (`x is of T y`) */
+typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; } FcAssignExpr;   /* parenthesized: an assignment in parentheses (`if ((a = b))`); pattern: the binding of a pattern (`x is of T y`) */
 typedef struct FcWithSet { int line; const char* name; FcExpr* value; } FcWithSet;
 typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null */
 typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; } FcIncDecExpr;
@@ -4554,7 +4550,7 @@ typedef struct { FcStmt h; bool strict; } FcTypeCheckDirective;
 typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirective;
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
-typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; bool isGenerated; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded); isGenerated: a variable the parser made (`__switchN__`, `__withN__`) - no diagnostics about its type */
+typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; bool isGenerated; } FcVarDeclStmt;   /* switchValues: the variable holds the subject of a `switch` - the values of its cases; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded); isGenerated: a variable the parser made (`__switchN__`, `__withN__`) - no diagnostics about its type */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; FcStmt* undefinedBranch; } FcIfStmt;   /* undefinedBranch: `if (c) {} undefined {}` - runs when c is undefined (without one: otherwise) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;
@@ -4615,8 +4611,8 @@ void fcDumpDeclared(FcBuf* out, const FcDeclaredWarning* w);
 #endif
 /* ---- (native/forge/ast.h ends: native/forge/forge.c) ---- */
 /* ---- native/forge/ast.c ---- */
-/* native/forge/ast.c - the syntax tree as text: what src/fire.Compiler/FrontendDump.cs prints for the C# tree (the fields of each record in the order
- * of its primary constructor, then the ones it sets later; a node: its type; a list: [count] and its items as "-"). */
+/* native/forge/ast.c - the syntax tree as text, for `forge ast`: the fields of each node in the order of its struct (first those every node of the
+ * kind has, then the ones that are set later; a node: its type; a list: [count] and its items as "-"). */
 
 static const char* const fcExprKindNames[] = {
 #define FC_EKN(n) #n,
@@ -5111,10 +5107,10 @@ void fcDumpDeclared(FcBuf* out, const FcDeclaredWarning* w) {
 }
 /* ---- (native/forge/ast.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/dict.c ---- */
-/* native/forge/dict.c - .NET's Dictionary<K,V> and HashSet<T> as the C# code of the compiler uses them (L3: the order of the output hangs on the order
- * of enumeration): entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first) - exactly what
- * System.Collections.Generic does, so that an enumeration after Remove/Add gives the same order. Keys: texts (fc8, compared with strcmp), pointers
- * (ReferenceEqualityComparer), or a key with an equality of its own (a record's value equality). Memory from the arena of the context. */
+/* native/forge/dict.c - a dictionary and a set with a defined order of enumeration (the order of the compiler's output hangs on it):
+ * entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first), so an enumeration after
+ * Remove/Add always gives the same order. Keys: texts (fc8, compared with strcmp), pointers (by identity),
+ * or a key with an equality of its own (value equality). Memory from the arena of the context. */
 
 typedef enum FcKeyKind { FC_KEY_STR, FC_KEY_PTR, FC_KEY_CUSTOM } FcKeyKind;
 typedef struct FcDictEntry { const void* key; void* value; uint32_t hash; int next; } FcDictEntry;   /* next: < -1 free (-3 - next on the free list) */
@@ -5258,10 +5254,10 @@ static FcDict* fcDictCopy(FcCtx* c, const FcDict* src) {
 #define FC_VALI(v) ((int)(intptr_t)(v))
 /* ---- (native/forge/dict.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/parser.c ---- */
-/* native/forge/parser.c - port of src/fire.Compiler/Parser.cs (commit f18c976c), method by method in the order of the C# file. The tree is
- * native/forge/ast.h. A ParseException is thrown on the context (FC_ERR_PARSE); the `finally` blocks of the C# code are entries of a
- * cleanup stack on the parser (pushed where the C# `try` starts, run when an exception is caught inside the same parser - only
- * AttributesBeforeClass catches one -, popped without running on the normal path, which does the work of the `finally` itself). */
+/* native/forge/parser.c - the parser: tokens -> the syntax tree (ast.h). A syntax error is thrown on the context (FC_ERR_PARSE). What the parser
+ * has changed for a while (a flag, a scope) and must put back is an entry of a
+ * cleanup stack on the parser: run when an error is caught inside the parser - only
+ * AttributesBeforeClass catches one -, popped without running on the normal path, which puts things back itself. */
 
 typedef enum FcCleanupKind { CL_IN_DO_BODY, CL_SUPPRESS_COLON, CL_CAPTURE_USES, CL_UNTIL_SINGLE, CL_CLASS_NAME, CL_EXTENSION_NAME, CL_MEMBER_WARNINGS } FcCleanupKind;
 typedef struct FcCleanup { FcCleanupKind kind; int i; bool b; const void* p; } FcCleanup;
@@ -5402,7 +5398,7 @@ static FcStmt* mkVarDecl(FcParser* p, int line, const char* name, FcTypeRef* typ
 }
 static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, item); return l; }
 
-/* ---- low-level token handling (the end of Parser.cs) ---- */
+/* ---- low-level token handling ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
 /* (typechecker_next.c, TYPING phase 0: where `!` is written with whitespace - a report only, FIRE_TYPES_NEXT) */
@@ -5613,7 +5609,7 @@ static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sour
         for (ns = src->qualify; ns && ns[0]; ns = strchr(ns, '.') ? fcStrN(c, ns, (size_t)(strrchr(ns, '.') - ns)) : NULL)
             fbMapPut(&c->declaredNamespaces, ns, (void*)1);
     }
-    /* Parser.SourceImportNamespaces (for the resolver) */
+    /* the namespaces the imports of a source bring (for the resolver) */
     if (!c->sourceImportNamespaces) c->sourceImportNamespaces = fcListNew(c);
     while (c->sourceImportNamespaces->count <= sourceIndex) fcListAdd(c, c->sourceImportNamespaces, NULL);
     c->sourceImportNamespaces->items[sourceIndex] = src->importNamespaces && src->importNamespaces->count > 0 ? src->importNamespaces : NULL;
@@ -5691,7 +5687,7 @@ static bool MentionsValue(FcExpr* e) {
     }
 }
 
-/* EvalConversion; false where the C# code throws its InvalidOperationException */
+/* the value of a conversion of units, computed now; false: it cannot be */
 static bool EvalConversion(FcExpr* e, double value, double* out) {
     double a, b;
     switch (e->kind) {
@@ -7779,7 +7775,7 @@ static FcStmt* ParseReplace(FcParser* p) {
     ExpectStatementTerminator(p);
     assign = (FcAssignExpr*)fcNodeDup(p->ctx, assign, sizeof *assign);
     assign->replace = true;
-    assign->parenthesized = false;   /* (a copy: not the object of Parser.ParenthesizedAssignments) */
+    assign->parenthesized = false;   /* (a copy: the statement has no parentheses) */
     return mkExprStmt(p, keyword->line, (FcExpr*)assign);
 }
 
@@ -9156,8 +9152,8 @@ static FcList* ParseClassMember(FcParser* p) {
 enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
 static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
 
-/* AttributesBeforeClass: a ParseException while the attributes are read means they are no attributes (the position goes back; what the
- * `finally` blocks of the code in between restore is restored, as in C#) */
+/* An error while the attributes are read means they are no attributes (the position goes back; what the
+ * code in between would restore at its end is restored here) */
 static FcList* fcTryAttributes(FcParser* p, int start, int depth) {
     FcList* volatile attributes = NULL;
     FC_TRY(p->ctx) {
@@ -10491,7 +10487,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
                 int64_t w = 0;
                 Advance(p);
                 widthToken = Advance(p);
-                /* int.Parse(lexeme): digits only (a `_`, a prefix or a unit is a FormatException in C#) */
+                /* digits only (a `_`, a prefix or a unit: an internal error) */
                 for (q = widthToken->lexeme; *q; q++) {
                     if (*q < '0' || *q > '9' || w > 100000000) fcThrow(p->ctx, FC_ERR_INTERNAL, widthToken->line, widthToken->column, NULL, "FormatException: int.Parse of the width");
                     w = w * 10 + (*q - '0');
@@ -12087,9 +12083,9 @@ FC_LATER static int fdxCommand(int argc, char** argv) {
 }
 /* ---- (native/forge/declindex.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/typeref.c ---- */
-/* native/forge/typeref.c - what the resolver and the type checker ask of a type and of a generic name: src/fire/Ast/TypeRef.cs and
- * src/fire/Ast/GenericClassNames.cs (commit c7f13d97), src/fire/Values/ArrayElem.cs (Of), src/fire/Bytecode/DeclaredKind.cs (Of). A `Func<string, bool>`
- * of C# is a FcKnown: a function and its closure. */
+/* native/forge/typeref.c - what the resolver and the type checker ask of a type and of a generic name: its text, its part in a signature, the
+ * name of a specialised class and its parts, the kind of an array's elements, the declared kind. A FcKnown answers whether a name is known: a function and
+ * its closure. */
 
 typedef struct FcKnown { bool (*fn)(void* self, const char* name); void* self; } FcKnown;
 static bool fcKnows(FcKnown k, const char* name) { return k.fn(k.self, name); }
@@ -12181,7 +12177,7 @@ static void fcTrText(FcBuf* b, const FcTypeRef* t) {
 }
 FC_LATER static const char* fcTrString(FcCtx* c, const FcTypeRef* t) { FcBuf b = {0}; fcBufStr(&b, ""); fcTrText(&b, t); return fcBufDone(c, &b); }
 
-/* GenericClassNames.ResolveNewTarget */
+/* fcResolveNewTarget */
 typedef struct FcKnownMangled { FcCtx* c; FcKnown inner; int count; } FcKnownMangled;
 static bool fcKnownOrMangled(void* self, const char* n) {
     FcKnownMangled* k = (FcKnownMangled*)self;
@@ -12247,7 +12243,7 @@ static int fcTrArrayWidthCode(const FcTypeRef* t, int rank) {
     return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0);
 }
 
-/* DeclaredKind.Of(type) without an initializer: 0 when the declaration is no number, bool, defined word or defined char */
+/* the declared kind of a type: 0 when the declaration is no number, bool, defined word or defined char */
 static int fcDeclaredKindOf(const FcTypeRef* t) {
     if (!t || t->pointerDepth != 0 || t->arrayRank != 0 || t->lambdaSignature != NULL) return 0;
     if (streq0(t->baseName, "int") || streq0(t->baseName, "float") || streq0(t->baseName, "bool")) return 1;
@@ -12380,10 +12376,10 @@ static bool fcSigIsFull(const FcLambdaParam* p) {
 }
 /* ---- (native/forge/typeref.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/resolver.c ---- */
-/* native/forge/resolver.c - port of src/fire.Compiler/Resolver.cs and Resolver.StaticInits.cs (commit c7f13d97), with ResolvedRef
- * (src/fire/Resolving/ResolvedRef.cs) and AstNames (the end of Resolver.cs). Method by method in the order of the C# files. A ResolverException is
- * FC_ERR_RESOLVE on the context (message, line, source); the combined one that Resolve throws carries all errors in err.list. The walk of AstNames
- * (reflection over the properties of the records) is fcAstChildren: the fields of every node in the order of its record. */
+/* native/forge/resolver.c - the resolver: what every name of the program refers to (locals, captures, globals, members, classes), the checks of names and
+ * declarations, and the order of the static initialisers. An error is
+ * FC_ERR_RESOLVE on the context (message, line, source); the combined one that the resolver throws carries all errors in err.list. fcAstChildren
+ * gives the children of a node: the fields of every struct of the tree in their order. */
 
 /* ---- ResolvedRef ---- */
 typedef enum FcRefKind { RR_Local, RR_Global, RR_LambdaCaptures, RR_Native, RR_Extern, RR_TryableNative, RR_TryTake, RR_EnumMember, RR_StaticMember, RR_ImplicitThisMember } FcRefKind;
@@ -12406,7 +12402,7 @@ typedef struct FcResolvedRef {
 
 static FcResolvedRef* fcRef(FcCtx* c, FcRefKind kind) { FcResolvedRef* r = (FcResolvedRef*)fcAlloc(c, sizeof *r); r->kind = kind; return r; }
 
-/* TypeTag (src/fire/Bytecode/OpCode.cs) */
+/* the types an operation is made for */
 enum { TAG_Bool, TAG_Int, TAG_Float, TAG_Char, TAG_String, TAG_Word };
 /* FixedCoercion (filled by the type checker) */
 typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const struct FcU* unitv; } FcFixedCoercion;   /* type: a TypeTag, -1 null; unitv: the unit (NULL: none) */
@@ -12436,7 +12432,7 @@ typedef struct FcResolveResult {
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */
-    FcDict* contextParamTypes;     /* LambdaParam* -> FcTypeRef*: an untyped parameter of a lambda, typed by its target (TypeChecker.InferLambda) */
+    FcDict* contextParamTypes;     /* LambdaParam* -> FcTypeRef*: an untyped parameter of a lambda, typed by its target (InferLambda) */
     FcDict* derivedReturns;        /* BlockStmt* */
     FcDict* derivedDefinedFields;  /* FieldDecl* */
     FcDict* classes;               /* name -> ClassDecl* */
@@ -12462,7 +12458,7 @@ typedef struct FcResolveResult {
                                     * carry (a number, a string, an enum, a class) - the compiler types the receiver with it like a parameter `T this[]`, so
                                     * that an array not typed yet (`var a = [1, 2]`) binds the `T` the type checker bound (SPEC 5.5.1) */
     FcDict* provenLambdas;         /* Expr* (set): the initializer of a lambda declaration (a variable, a field) proven to fit it - no run-time check */
-    FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
+    FcDict* bitsOf;                /* the width of integers the type checker found: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
     FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */
     FcList* linkProblems;          /* FcLinkProblem*: what the sources of one module use of a class of another module that the class does not have (the type checker, typechecker1.c LinkMiss) */
@@ -12962,7 +12958,7 @@ typedef struct FcResolver {
     bool inBoundLambda;
     bool inUnboundLambda;        /* in the body of a lambda without 'on' (SPEC 4.2: it has no 'this') */
     FcExpr* reboundLambda;       /* the lambda literal of `(x => ...) on obj`: it gets its 'this' from the 'on' */
-    /* Resolver.StaticInits.cs */
+    /* the order of the initializers of static fields */
     FcDict receiverClasses;      /* MemberExpr* -> fc8 */
     FcDict staticInitDeps;       /* "C\x01F" -> FcList* of "C\x01F" */
     FcDict codeUnits;            /* member -> FcCodeUnit* */
@@ -13019,7 +13015,7 @@ static void ResolveExprAllowTake(FcResolver* r, FcExpr* expr);
 static void ResolveLambda(FcResolver* r, FcLambdaExpr* lambda);
 static void OrderStaticInits(FcResolver* r);
 
-/* the predicates of the C# lambdas */
+/* predicates that are passed on */
 static bool kIsKnownClassName(void* self, const char* n) { return IsKnownClassName((FcResolver*)self, n); }
 static bool kClassOrInterfaceOrException(void* self, const char* n) {
     FcResolver* r = (FcResolver*)self;
@@ -13066,7 +13062,7 @@ static const char* ResolveTypeRef(FcResolver* r, const FcTypeRef* tr) {
     return tr->typeArgs && tr->typeArgs->count > 0 ? fcResolveNewTarget(R_, tr, tr->typeArgs->count, K(r, kIsKnownClassName)) : fcTrResolveBaseName(R_, tr, K(r, kIsKnownClassName));
 }
 
-/* Resolver.Run */
+/* the passes of the resolver */
 static void CollectClasses(FcResolver* r, FcList* statements);
 static void CollectExterns(FcResolver* r, FcList* statements);
 static void CollectEnums(FcResolver* r, FcList* statements);
@@ -15697,7 +15693,7 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
     r->current = saved;
 }
 
-/* ---- Resolver.StaticInits.cs ---- */
+/* ---- the order of the initializers of static fields ---- */
 static const char* fcPair(FcResolver* r, const char* cls, const char* field) { return fcFmt(R_, "%s\x01%s", cls, field); }
 static const char* fcPairClass(FcResolver* r, const char* key) { const char* sep = strchr(key, '\x01'); return fcStrN(R_, key, (size_t)(sep - key)); }
 static const char* fcPairField(const char* key) { return strchr(key, '\x01') + 1; }
@@ -16221,17 +16217,17 @@ static int fcArrayParamUse(FcStmt* body, const char* name) {
 }
 /* ---- (native/forge/resolver.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/typechecker.c ---- */
-/* native/forge/typechecker.c - port of src/fire.Compiler/TypeChecker.cs, TypeChecker.TakeLocal.cs and SetterClaims.cs (commit 6bc618e7), the
- * part of Compiler.cs it uses (AnalyzeCoercion) and src/fire/Runtime/BuiltinMembers.cs. Method by method in the order of the C# file; the
- * TC0xx warnings and errors, E4052, the ownership hints TC031/TC035, TC018 (SetterClaims) are reported as there, and the tables the check leaves
+/* native/forge/typechecker.c - the type checker: the
+ * TC0xx warnings and errors, E4052, the ownership hints TC031/TC035/TC036, TC018 (setterclaims.c), and the tables the check leaves
  * for the bytecode compiler in ResolveResult (UnitChecks, LocalGuards, FixedCoercions, OverloadHints, MethodTypeArgs, ReceiverTypeArgs, the
- * expression trees, BitsOf, the proven members of `??.`, the derivation of `defined`: Derive) are filled as there (Phase C step 4).
+ * expression trees, BitsOf, the proven members of `??.`, the derivation of `defined`: Derive). Here: the types, the members of the built-in types,
+ * the state of the checker; the parts typechecker1.c ... typechecker4.c include one another.
  *
- * Not ported: the tools MemberLog, VarLog, FIRE_TYPECHECK_SUGGEST. A StaticType is an immutable FcST from the arena; `with` copies it. */
+ * A static type is an immutable FcST from the arena; a changed one is a copy. */
 
 #include <limits.h>
 
-/* (one translation unit with the parser and the resolver: the names of the C# methods they share get a prefix here) */
+/* (one translation unit with the parser and the resolver: the names they share get a prefix here) */
 #define Check tcCheck
 #define InterfaceClosure tcInterfaceClosure
 #define PlainName tcPlainName
@@ -16427,7 +16423,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
 static const char* stArgTextOf(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stArgText(c, &b, t); return fcBufDone(c, &b); }
 static const char* stStr(FcCtx* c, const FcST* t) { FcBuf b = {0}; fcBufStr(&b, ""); stText(c, &b, t); return fcBufDone(c, &b); }
 
-/* Compiler.CoercionInfo / AnalyzeCoercion */
+/* what a coercion (`x as T`, a unit) asks for */
 typedef struct FcCoercionInfo { FcExpr* inner; bool wantsUnit; const char* explicitUnit; bool wantsType; int explicitType; bool relabelAuto; } FcCoercionInfo;   /* explicitType: a token type, -1 null */
 static bool ciUnitIsAuto(const FcCoercionInfo* i) { return i->wantsUnit && i->explicitUnit == NULL; }
 static bool ciTypeIsAuto(const FcCoercionInfo* i) { return i->wantsType && i->explicitType < 0; }
@@ -16456,7 +16452,7 @@ static FcCoercionInfo fcAnalyzeCoercion(FcExpr* expr) {
     return info;
 }
 
-/* BuiltinMembers.Has (ValueKind: the kinds asked here) */
+/* the kinds of values asked here */
 typedef enum FcVK { FVK_String, FVK_Char, FVK_Int, FVK_Array, FVK_Buffer, FVK_Lambda } FcVK;
 static bool fcIsOwnership(const char* n) { return streq0(n, "TakeTo") || streq0(n, "TakeLocal") || streq0(n, "TakeUpwards") || streq0(n, "TakeGlobal"); }
 static bool fcBufferMethodsHas(const char* name);
@@ -16475,7 +16471,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 }
 
 /* ---- native/forge/typechecker1.c ---- */
-/* native/forge/typechecker1.c - TypeChecker.cs, first part: the checker, reporting, assignability, the types of declarations, members and
+/* native/forge/typechecker1.c - first part: the checker, reporting, assignability, the types of declarations, members and
  * methods, overloads (included by typechecker.c). */
 
 #define TC_AssignCode "TC001"
@@ -16930,7 +16926,7 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
  *  - arrays are invariant (3.4), but an array is an `IEnumerable<out T>` and an `IReadOnlyList<out T>` of its element type, a string of `char` (4.8);
  *  - `class` takes an object, an array and a buffer - not a number, a char, a bool, a string, a lambda (2);
  *  - classes and interfaces go up, not down (SPEC 5.1): a downcast needs a cast.
- * Single values and the elements of containers of value types keep the conversions of before for now (TYPING 8 phase 3: `TN03`, `TN04`). */
+ * Whether a single number fits without a cast NumberWhy says (4.2); the elements of containers of value types do not convert (ValueFits). */
 enum { REL_VALUE, REL_ELEMENT, REL_ARG };
 static const char* NumberText(FcTC* t, const FcST* x);
 static int InterfaceVariance(FcTC* t, const char* name, int k);   /* (typechecker2.c) */
@@ -19530,7 +19526,7 @@ static FcList* Assumptions(FcTC* t, FcList* candidates, FcList* owners, FcList* 
     }
     return result;
 }
-/* OverloadHint.Format: the parts separated by U+001F */
+/* the hint of an overload (gen/selectors.c reads it): the parts separated by U+001F */
 static const char* fcOverloadHintFormat(FcTC* t, const char* declaringClass, const char* method, int ordinal, int paramCount, int argc, FcList* assumptions) {
     FcBuf b = {0};
     int i;
@@ -20009,14 +20005,13 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
 }
 
 /* ---- native/forge/typechecker_next.c ---- */
-/* native/forge/typechecker_next.c - phase 0 of docs/spec/TYPING.md ("measure first"): a diagnostic that reports, as warnings TN01..TN07, every place
- * the NEW typing rules of TYPING.md would reject but today's checker accepts. It is a pure report: it changes nothing that compiles or runs.
+/* native/forge/typechecker_next.c - the switch FIRE_TYPES_NEXT (docs/spec/TYPING.md section 8): a pure report of places that a planned rule of the type
+ * checker would reject and today's checker accepts, as warnings TN01..TN07. It changes nothing that compiles or runs.
  *
  * Off by default. FIRE_TYPES_NEXT=1 reports the places in the sources the checker reports for (the program's own); FIRE_TYPES_NEXT=all also those of the
- * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md: they are a measurement
- * that goes when phases 2 and 3 of the plan make these places errors. Since phase 2 (one relation, TypeFits in typechecker1.c) TN01, TN02, TN06 and
- * TN07 are errors or warnings of the checker itself (TC001-TC003, TC038; 'any' into a byte buffer the warning that wants a cast as for every typed
- * array): TnReport drops them, only TN03 and TN04 (phase 3) are reported; TN05 the parser refuses first (E3178).
+ * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md. Today every rule of the
+ * table is an error or a warning of the checker itself (TC001-TC003, TC038; TypeFits and NumberWhy in typechecker1.c) or deliberate (a compound
+ * assignment cuts), so TnReport drops all codes but TN05 - and those forms the parser refuses first (E3178). The walk stays for the next rule.
  *
  *   TN01  covariance of a type argument of a class or of an interface without declared variance (List<Dog> -> List<Animal>; TYPING 3.1)
  *   TN02  covariance of an array (Dog[] -> Animal[]; TYPING 3.4)
@@ -20097,8 +20092,8 @@ static int tnLastSource = -1, tnLastLine = -1;
 static const char* tnLastCode;
 static void TnReport(FcTC* t, const char* code, const char* message, int line) {
     if (TnMode() < 2 && t->source < t->reportFrom) return;
-    /* (phase 2 made TN01, TN02, TN06 and TN07 errors of the relation - TypeFits, CheckDynamicAssignable: what is left are the places of phase 3) */
-    /* (phase 3 made TN03 and TN04 errors too - NumberWhy, ValueFits inside a container - or deliberate: a compound assignment cuts) */
+    /* (TN01, TN02, TN06, TN07: errors of the relation - TypeFits, CheckDynamicAssignable; TN03, TN04: of NumberWhy, of ValueFits inside a container - or
+     * deliberate: a compound assignment cuts) */
     if (!streq0(code, "TN05")) return;
     /* (one finding per place: a lambda literal is seen as the lambda and again as the value of its target) */
     if (tnLastChecker == t && tnLastSource == t->source && tnLastLine == line && streq0(tnLastCode, code)) return;
@@ -20386,7 +20381,7 @@ static void TnElementStore(FcTC* t, const FcST* array, const FcST* value, FcExpr
 }
 /* ---- (native/forge/typechecker_next.c ends: native/forge/typechecker1.c) ---- */
 /* ---- native/forge/typechecker2.c ---- */
-/* native/forge/typechecker2.c - TypeChecker.cs, second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
+/* native/forge/typechecker2.c - second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
 
 static void Check(FcTC* t, FcStmt* stmt);
 static void CheckScoped(FcTC* t, FcStmt* stmt);
@@ -23292,7 +23287,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     return ST_DYNAMIC;
 }
 
-/* CheckSwitchOverEnum: the members of the enum as Resolver.EnumTypeOf has them */
+/* CheckSwitchOverEnum: the members of the enum as fcEnumTypeOf has them */
 static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValues, int line) {
     FcEnumDecl* type = NULL;
     FcDict* covered = fcDictNew(TC_, FC_KEY_STR);
@@ -23322,8 +23317,8 @@ static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValue
 }
 
 /* ---- native/forge/typechecker3.c ---- */
-/* native/forge/typechecker3.c - TypeChecker.cs, third part: conditional access, members, access modifiers, records, lambdas, joins, calls,
- * `new`, TC031; then TypeChecker.TakeLocal.cs (TC035), SetterClaims.cs and the entry (Check/Run) (included by typechecker2.c). */
+/* native/forge/typechecker3.c - third part: conditional access, members, access modifiers, records, lambdas, joins, calls,
+ * `new`, TC031 (included by typechecker2.c). */
 
 typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
@@ -25314,7 +25309,7 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
  * (12-lambdas.md) - only when exactly one of the candidates can take a lambda there at all, with a lambda type: whichever overload the run time
- * picks (Overloads.Score: a lambda matches 'k:lambda', 'any' or no type, a type parameter) is then that one, so its parameter is the lambda's
+ * picks (vmScore: a lambda matches 'k:lambda', 'any' or no type, a type parameter) is then that one, so its parameter is the lambda's
  * typed target. NULL (the lambda stays untyped, as before): a second candidate could take it too ('any', no type, an open T, an unknown type,
  * another lambda type, an expression tree), or none has a lambda type there. The other parameter types (int, float, bool, char, string, word,
  * an enum, an array, a class or an interface) take no lambda. */
@@ -25508,7 +25503,7 @@ static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argName
 }
 
 /* ---- no overload fits (SPEC 5.4.3, DECISIONS Nachtrag 14.12.2026): a call whose arguments all have a known type that no candidate takes ----
- * The verdict is the run time's (Overloads.Select, vmSelect): the same scores (StaticScore), so where it says "none" the run time would throw the
+ * The verdict is the run time's (vmSelect): the same scores (StaticScore), so where it says "none" the run time would throw the
  * ArgumentException. Not decided here (false): an argument whose type is not known (`any`, a number of either kind, a class that is not fully known),
  * a candidate that may take one (TC_Unknown: a class or an interface the value may be at run time), a parameter typed by a type parameter of the
  * class (its type argument is checked at run time). */
@@ -26684,8 +26679,9 @@ static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line) {
 }
 
 /* ---- native/forge/typechecker4.c ---- */
-/* native/forge/typechecker4.c - TypeChecker.cs, last part: TC031 (what a call owns that the callee keeps without taking it), AstNodes; then
- * TypeChecker.TakeLocal.cs (TC035), SetterClaims.cs, CollectInterfaces and Check/Run (included by typechecker3.c). */
+/* native/forge/typechecker4.c - last part: TC031 (what a call owns that the callee keeps without taking it), the walk over the nodes of the tree;
+ * TC035/TC036 (locals that own what is stored elsewhere), the claims of setters, the interfaces of a program and the entry
+ * (Check/Run) (included by typechecker3.c). */
 
 /* AstNodes / AllNodes: every node below `root` in preorder, by the properties of the records - Expr and Stmt values and the Expr/Stmt items of
  * lists (`catches`: also a CatchClause, AllNodes of TakeLocal; `intoLambdas` false: a lambda's own nodes are left out) */
@@ -27208,7 +27204,7 @@ static void ReportStoredTemporaries(FcTC* t) {
     t->source = savedSource;
 }
 
-/* ---- TypeChecker.TakeLocal.cs (TC035) ---- */
+/* ---- a TakeLocal that ends too early (TC035) ---- */
 typedef struct FcTLFrame { FcList* statements; int index; struct FcTLFrame* outer; FcList* declared; } FcTLFrame;
 static void TakeLocalWalk(FcTC* t, FcList* statements, FcTLFrame* outer, FcList* declared);
 static void TakeLocalBody(FcTC* t, FcList* statements) { TakeLocalWalk(t, statements, NULL, fcListNew(TC_)); }
@@ -27340,7 +27336,7 @@ static void CheckBlockTakeLocal(FcTC* t, const char* name, FcTLFrame* frame, int
         if (declaredThere) return;
     }
 }
-/* TC036 (TypeChecker.TakeLocal.cs CheckStoredLocal): the new value of `name` (declared by the statement at frame->index) stored plainly in a field that
+/* TC036: the new value of `name` (declared by the statement at frame->index) stored plainly in a field that
  * outlives the block */
 static const char* fcSLRoot(FcExpr* e) {
     if (e->kind == EK_IdentifierExpr) return ((FcIdentifierExpr*)e)->name;
@@ -27630,8 +27626,8 @@ static void CheckBlockTakeLocals(FcTC* t, FcList* program) {
 }
 
 /* ---- native/forge/setterclaims.c ---- */
-/* native/forge/setterclaims.c - port of src/fire.Compiler/SetterClaims.cs (commit 6bc618e7): the paths through a setter, which call claims `value`
- * on each - what the type checker asks (Ambiguous, TC018) and the claim sites for the compiler (Sites). */
+/* native/forge/setterclaims.c - the paths through a setter, which call claims `value`
+ * on each - what the type checker asks (is a claim ambiguous, TC018) and the claim sites for the compiler. */
 
 #define SC_MaxPaths 4096
 typedef struct FcScEvent { void* node; bool isAssign; int line; } FcScEvent;
@@ -27968,7 +27964,7 @@ static void CollectInterfaces(FcTC* t, FcList* statements) {
     }
 }
 
-/* TypeChecker.Check: the conflicts found */
+/* The conflicts found */
 static void CheckLambdaReturnTypes(FcTC* t, FcStmt* stmt);
 static void CheckTypeArguments(FcTC* t, FcStmt* stmt);
 /* A method of a class that stands in the place of one of `class extends IFoo<T>` (it takes the same number of arguments - SPEC 5.5.2): its result fits the
@@ -28415,7 +28411,7 @@ static void CheckTypeArguments(FcTC* t, FcStmt* stmt) {
     t->cls = cls; t->bodyTypeParams = bodyTypeParams; t->bodyReceiverWhere = bodyReceiverWhere;
 }
 
-/* TypeChecker.Run: the warnings to the collector, the errors as a TypeCheckException */
+/* The warnings to the collector, the errors thrown as one (FC_ERR_TYPECHECK) */
 static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns) {
     FcList* found = fcTypeCheck(c, program, resolved, strict, firstUserSource, reportFrom, intWidth, floatWidth, nativeReturns);
     FcList* errors = fcListNew(c);
@@ -28438,7 +28434,7 @@ static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
 }
 
-/* ---- deriving `defined` for the parameters, returns and fields of the program (TypeChecker.cs: NoteCall, NoteReturn, DeriveReturns,
+/* ---- deriving `defined` for the parameters, returns and fields of the program (NoteCall, NoteReturn, DeriveReturns,
  * DerivationCandidates, FieldCandidates, SetBeforeRead, BaseConstructionSafe, FieldsOf, FieldNeed, NoteFieldWrite, DisqualifyFields, Derive) ---- */
 
 typedef struct FcCallInfo { bool* defined; int count; int calls; FcList** needs; } FcCallInfo;
@@ -28447,8 +28443,8 @@ typedef struct FcRetNote { bool ok; const char* needs; } FcRetNote;
 struct FcReturns { FcList* notes; bool ends; };
 static FcReturns* fcReturnsNew(FcTC* t, FcList* notes, bool ends) { FcReturns* r = (FcReturns*)fcAlloc(TC_, sizeof *r); r->notes = notes; r->ends = ends; return r; }
 
-/* Linker.ClassMeta (a plugin, `--linkage plugin`): the links of this process write the reflection metadata of every class, and the type checker derives no
- * `defined` (TypeChecker.DeriveDefinedOverride = false: a program that loads the plugin may call its methods with anything) */
+/* A plugin (`--linkage plugin`): the links of this process write the reflection metadata of every class, and the type checker derives no
+ * `defined` (a program that loads the plugin may call its methods with anything) */
 static bool fcLinkClassMeta = false;
 static bool fcDeriveDefined(void) { const char* v = getenv("FIRE_NO_DERIVE"); return !fcLinkClassMeta && !(v && strcmp(v, "1") == 0); }
 static bool fcInferUninitializedDefined(void) { const char* v = getenv("FIRE_INFER_UNINITIALIZED_DEFINED"); return !(v && strcmp(v, "0") == 0); }
@@ -29239,11 +29235,9 @@ static int ParamArrayUse(FcTC* t, FcLambdaParam* p) {
 /* ---- (native/forge/typechecker1.c ends: native/forge/typechecker.c) ---- */
 /* ---- (native/forge/typechecker.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/bytecode.c ---- */
-/* native/forge/bytecode.c - what the bytecode compiler builds (commit 6bc618e7): the opcodes (src/fire/Bytecode/OpCode.cs, through
- * native/tables/opcodes.def), Chunk.cs, FunctionProto.cs, HandlerTemplate.cs, ClassMeta.cs, RuntimeClass.cs (the parts the compiler fills:
- * AddMethod, AddConstructor), ExternSignature.cs, DeclaredType.cs (the texts the compiler writes), DeclaredKind.cs, NativeRegistry.cs (the indexes),
- * src/fire/Values/EnumType.cs and a constant of a chunk (src/fire/Values/Value.cs: Kind, Width, Wide, Unit, Enum). Lists and dictionaries keep
- * the order of .NET (dict.c); everything lives in the arena of the context. */
+/* native/forge/bytecode.c - what the bytecode compiler builds: the opcodes (native/tables/opcodes.def), chunks and their constants, functions, the
+ * templates of handlers, the meta data of classes and of enums, extern signatures, the declared types (the texts the compiler writes) and the indexes of the
+ * natives. Lists and dictionaries keep the order of insertion (dict.c); everything lives in the arena of the context. */
 
 typedef enum FcOp {
 #define FIRE_OP(name, number, operands, feature) OP_##name = number,
@@ -30105,7 +30099,7 @@ FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
 
 
 
-/* ---- EnumType: interned by its key (EnumType.Intern) ---- */
+/* ---- enum types: interned by their key ---- */
 typedef struct FcEnumType { const char* name; bool isFlags; FcList* names; FcList* values; const char* key; } FcEnumType;   /* values: int64_t* */
 
 static const char* fcEnumKeyOf(FcCtx* c, const char* name, bool isFlags, FcList* names, FcList* values) {
@@ -30389,7 +30383,7 @@ static FcRtClass* fcRtClassNew(FcCtx* c, const char* name, FcClassDecl* decl) {
     rc->extraConstructors = fcListNew(c);
     return rc;
 }
-/* Overloads.SameSignature: the same number of parameters and the same types (Overloads.TypeAt) */
+/* the type of a parameter for comparing signatures (the same number of parameters and the same types) */
 static const char* fcOverloadTypeAt(const FcProto* p, int i) {
     const char* t = p->paramTypes && i < p->paramTypes->count ? (const char*)p->paramTypes->items[i] : NULL;
     return t ? t : "";
@@ -30420,9 +30414,9 @@ static bool fcSameSignature(const FcProto* a, const FcProto* b) {
     for (i = 0; i < a->paramCount; i++) if (!fcSameOverloadType(a, b, i)) return false;
     return true;
 }
-/* RuntimeClass.AddMethod */
+/* adds a method: a second one of the same name and number of parameters is an overload */
 static void fcRtAddMethod(FcCtx* c, FcRtClass* rc, const char* name, FcProto* proto);
-/* RuntimeClass.AddConstructor */
+/* adds a constructor (more than one of a number of parameters: overloads) */
 static void fcRtAddConstructor(FcCtx* c, FcRtClass* rc, FcProto* proto);
 
 /* ---- ExternSignature ---- */
@@ -30589,7 +30583,7 @@ static FcList* fcTpRunTimeGroups(FcCtx* c, const FcTypeParam* tp, const char* (*
     }
     return groups;
 }
-/* DeclaredType.OfTypeParam */
+/* the text of a declared type that is a type parameter */
 static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const char* owner, const char* (*resolveName)(void* self, const char* n), void* self) {
     FcBuf b = {0};
     FcList* groups = fcTpRunTimeGroups(c, tp, resolveName, self);
@@ -30623,7 +30617,7 @@ static const char* fcDtOfTypeParam(FcCtx* c, FcTypeParam* tp, int index, const c
     }
     return fcBufDone(c, &b);
 }
-/* DeclaredType.Parse - what the compiler asks: the index and the class of a type parameter (-1: none) */
+/* The text of a type parameter read back: the index and the class of a type parameter (-1: none) */
 static int fcDtTypeParamIndex(FcCtx* c, const char* text, const char** typeParamClass) {
     const char* t = text;
     const char* end;
@@ -30677,7 +30671,7 @@ static int fcDkOfStore(const FcTypeRef* type, const FcExpr* initializer) {
 }
 static bool fcDkIsString(int required) { return (required & 0x1F) == DK_StringKind; }
 static bool fcDkIsUnitless(int required) { return (required & DK_UnitlessBit) != 0; }
-/* DeclaredKind.ZeroOf */
+/* the value a variable of a declared kind starts with */
 static FcConst* fcDkZeroOf(FcCtx* c, int required, const FcU* unit) {
     switch ((required & 0x1F) - 1) {
         case TAG_Int: return fcMakeIntU(c, 0, unit);
@@ -30727,7 +30721,7 @@ typedef struct FcCompiled {
 typedef struct FcAsmInfo {
     bool gui;                 /* SubsystemType.GUI (#noconsole) */
     const char* productName; const char* internalName; const char* fileDescription; const char* companyName; const char* comments; const char* iconPath;
-    int fileVersion[4], productVersion[4];   /* the four numbers (AssemblyInfo.FileVersion/ProductVersion, "0.0.0.0" at first) */
+    int fileVersion[4], productVersion[4];   /* the four numbers ("0.0.0.0" at first) */
 } FcAsmInfo;
 typedef struct FcLinked {
     FcCompiled* program;
@@ -30739,26 +30733,26 @@ typedef struct FcLinked {
     FcList* packageNativeCapabilities;   /* the category of the sandbox of each of packageNatives (a name: "none", "file-read", ..., "unknown"); NULL: none declared (an older program file) */
     FcList* sourceFiles; FcList* sourceHashes;   /* fc8 or NULL entries */
     int optimize;             /* OptimizeFor (a native build, gen/native.c): 0 Speed, 1 Size */
-    FcList* sourceModules;    /* LinkedProgram.SourceModules: "core", then the module of each source (NULL: a source of the program); NULL: none */
-    FcDict* moduleDeps;       /* LinkedProgram.ModuleDeps: module -> FcList* of the modules it needs; NULL: none */
-    FcList* sourceTextHashes; /* LinkedProgram.SourceTextHashes: the SHA-256 of each processed source (fc8); NULL: none */
+    FcList* sourceModules;    /* "core", then the module of each source (NULL: a source of the program); NULL: none */
+    FcDict* moduleDeps;       /* module -> FcList* of the modules it needs; NULL: none */
+    FcList* sourceTextHashes; /* the SHA-256 of each processed source (fc8); NULL: none */
     FcAsmInfo* asmInfo;       /* (the directives of the version info; NULL: none - set by the linkers of linker.c and gen/native.c) */
-    int stackTrace;           /* LinkedProgram.StackTrace (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
-    FcList* traceFiles;       /* LinkedProgram.TraceFiles: the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
+    int stackTrace;           /* (docs/spec/STACKTRACE.md): STM_Off, STM_Calls, STM_Lines (fcLinkTrace) */
+    FcList* traceFiles;       /* the name of each source in a trace (fc8, NULL entries: the prelude); NULL: none */
     int noStackGuard;         /* a native build without the check of the stack at the entry of every function (fcLinkStackGuard; 0: with it) */
 } FcLinked;
 /* ---- (native/forge/bytecode.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/compiler.c ---- */
-/* native/forge/compiler.c - port of src/fire.Compiler/Compiler.cs (commit 6bc618e7), part 1: the compiler object, the declared types, Compile,
+/* native/forge/compiler.c - the bytecode compiler, part 1: the compiler object, the declared types, fcCompile,
  * the classes, the prologues of functions, the methods and constructors, the statements. Part 2 (compiler2.c): the expressions, the calls and the
- * anchor rule; compilertrees.c: Compiler.Trees.cs. Method by method in the order of the C# file.
+ * anchor rule; compilertrees.c: expression trees.
  *
- * A Compiler of C# is a FcComp: one per function body (C# makes a new one for every method, constructor, lambda, default value), they share the
- * FcCompShared of the program (the references of the resolver, the natives, the errors, the RefParamTable, the enums, what the type checker left -
- * the [ThreadStatic] fields of C#). A NotSupportedException/InvalidOperationException is FC_ERR_NOTSUPPORTED on the context (no line: CompileExpr
- * gives it the line of the expression), a CompilerException FC_ERR_COMPILE (message and line); CompileStmt and the members of a class collect them. */
+ * A FcComp exists per function body (every method, constructor, lambda and default value has its own); they share the
+ * FcCompShared of the program (the references of the resolver, the natives, the errors, the RefParamTable, the enums, what the type checker left).
+ * An error without a line is FC_ERR_NOTSUPPORTED on the context (CompileExpr
+ * gives it the line of the expression), one with message and line FC_ERR_COMPILE; CompileStmt and the members of a class collect them. */
 
-/* (one translation unit with the resolver and the type checker: the names of the C# methods they share get a prefix here) */
+/* (one translation unit with the resolver and the type checker: the names they share get a prefix here) */
 #define ResolveTypeRef cpResolveTypeRef
 #define TypeText cpTypeText
 #define AccessText cpAccessText
@@ -30799,7 +30793,7 @@ typedef struct FcCompShared {
     int memberSource;
     FcDict* rawTreeLambdas;
     FcDict* rawTreeValues;
-    FcDict* bitsOf;            /* TypeChecker.BitsOf: Expr* -> int + 1 */
+    FcDict* bitsOf;            /* the width the type checker found: Expr* -> int + 1 */
     bool noOverloadHints;
     bool anchorAtRunTime;
 } FcCompShared;
@@ -30865,7 +30859,7 @@ static void fcCompCollect(FcComp* cm, int line, int source) {
 }
 static bool fcCompCatchable(FcCtx* c) { return c->err.kind == FC_ERR_COMPILE || c->err.kind == FC_ERR_NOTSUPPORTED; }
 
-/* ---- emitting (the C# code calls _chunk.EmitOp etc.) ---- */
+/* ---- emitting (into the chunk of the function) ---- */
 static void E_op(FcComp* cm, FcOp op) { fcChunkOp(CC_, CH_, op); }
 static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
 /* the flags of ConvertWidth: 16 (checked, TYPING 4.2.1) needs the feature level CheckedWidths - an older VM would cut where it must throw */
@@ -31507,13 +31501,13 @@ static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
 
 typedef struct FcStaticInit { FcRtClass* cls; const char* field; FcProto* init; } FcStaticInit;
 
-/* Compiler.Compile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing - Linker.GlobalJobsDefault), -1: none */
+/* fcCompile; globalJobsDefault: `"globalJobs"` of fire.native.json (the default when the program says nothing), -1: none */
 static const char* InterfaceRelationText(FcComp* cm, FcInterfaceDecl* id, const char* variance);
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault);
 static FcCompiled* fcCompileWith(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsDefault) {
     return fcCompileJobs(c, program, rr, natives, classMeta, -1, globalJobsDefault);
 }
-/* (globalJobsForced: the command line, then the project - `settings.globalJobs`, Linker.ForcedGlobalJobs; -1: the source decides) */
+/* (globalJobsForced: the command line, then the project - `settings.globalJobs`; -1: the source decides) */
 static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta, int globalJobsForced, int globalJobsDefault) {
     FcCompShared* sh = (FcCompShared*)fcAlloc(c, sizeof *sh);
     FcComp* compiler;
@@ -34038,9 +34032,9 @@ static bool fcReadingMethodsOf(FcCtx* c, FcList* parms, FcBlockStmt* body) {
 static FcCompiled* fcCompile(FcCtx* c, FcList* program, FcResolveResult* rr, FcNatives* natives, bool classMeta) { return fcCompileWith(c, program, rr, natives, classMeta, -1); }
 /* ---- (native/forge/compiler.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/compiler2.c ---- */
-/* native/forge/compiler2.c - port of src/fire.Compiler/Compiler.cs (commit 6bc618e7), part 2: from CompileTry's successor on - the expressions
+/* native/forge/compiler2.c - the bytecode compiler, part 2: the expressions
  * (CompileExpr with the unit checks and guards the type checker left), lambdas, arguments, calls, assignments, `++`/`--`, unary and binary
- * operators and the anchor rule (EmitCoercedOperands, AnalyzeCoercion). Method by method in the order of the C# file. */
+ * operators and the anchor rule (EmitCoercedOperands, AnalyzeCoercion). */
 
 #define FC_HANDOVER_NATIVE "__lambda_handover"
 
@@ -35548,7 +35542,7 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
         FcMemberExpr* me = (FcMemberExpr*)a->target;
         FcResolvedRef* staticTargetRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
         if (staticTargetRef && staticTargetRef->kind == RR_StaticMember) {
-            /* (`C.f = take x`: x goes to the program, as the field - not to the scope of the running call, Compiler.CompileAssign) */
+            /* (`C.f = take x`: x goes to the program, as the field - not to the scope of the running call, CompileAssign) */
             if (a->value->kind == EK_UnaryExpr && (((FcUnaryExpr*)a->value)->op == UOP_Take || ((FcUnaryExpr*)a->value)->op == UOP_TryTake)) {
                 CompileExpr(cm, ((FcUnaryExpr*)a->value)->operand);
                 EmitTakeToScope(cm, 0xFFFF, ((FcUnaryExpr*)a->value)->op == UOP_TryTake);
@@ -36124,7 +36118,7 @@ static void fcJsonEsc(FcBuf* b, const char* s) {
 static const char* fcJsonDouble(FcCtx* c, double d) { return fcDoubleR(c, d); }
 /* ---- (native/forge/compiler2.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/compilertrees.c ---- */
-/* native/forge/compilertrees.c - port of src/fire.Compiler/Compiler.Trees.cs (commit 6bc618e7): a `lambda expression<T>` becomes the tree that
+/* native/forge/compilertrees.c - expression trees: a `lambda expression<T>` becomes the tree that
  * describes it (docs/ROADMAP_EXPRESSIONS.md) - a builder lambda that makes the nodes (`new LambdaExpression(...)`), with the compiled lambda attached
  * (`__Attach`). The nodes are made as expressions of the tree and compiled like the code around them. */
 
@@ -36481,9 +36475,9 @@ static const char* fcValueText(FcCtx* c, const FcValue* v) {
 }
 /* ---- (native/forge/compilertrees.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/programfile.c ---- */
-/* native/forge/programfile.c - port of src/fire/Bytecode/ProgramFile.cs (commit 6bc618e7), the writer: a linked program as the bytes of the
+/* native/forge/programfile.c - the writer of program files: a linked program as the bytes of the
  * format `.fbc` (docs/spec/BYTECODE.md, section 48) - the names, the units and the enums as tables in front of the program, functions and chunks
- * written where they stand first and named by their number afterwards. With SHA-256 (the hashes of the sources, LinkedProgram.SourceHashes). */
+ * written where they stand first and named by their number afterwards. With SHA-256 (the hashes of the sources). */
 
 /* ---- SHA-256 (FIPS 180-4) ---- */
 typedef struct FcSha256 { uint32_t h[8]; uint8_t block[64]; size_t blockLen; uint64_t total; } FcSha256;
@@ -36850,8 +36844,8 @@ static void pfTestHooks(int* flags, int* level) {
     if (*level > 0xFFFF) *level = 0xFFFF;
 }
 
-/* ProgramFile.Write: the bytes of the program into `result` */
-/* The interfaces of the library modules of a linked program (ModuleInterface.Modules + Text, ordered by name): name, interface, name, ...; NULL: it does not
+/* A program as a file (programread.c and the VM read it; docs/spec/BYTECODE.md) */
+/* The interfaces of the library modules of a linked program (ordered by name): name, interface, name, ...; NULL: it does not
  * carry the modules of its sources (gen/plugins.c). */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked);
 
@@ -36991,11 +36985,11 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
 }
 /* ---- (native/forge/programfile.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/programread.c ---- */
-/* native/forge/programread.c - port of src/fire/Bytecode/ProgramFile.cs (commit a3e43117), the reader (ProgramFile.Read, for `forge-c dump <program.fbc>`,
- * Phase D 4): the bytes of the format `.fbc` (docs/spec/BYTECODE.md, section 48) as the linked program the C# reader makes of them - the tables, then the program;
- * a unit is the one that was written (Unit.Restore), an int of an enum is MakeEnum (64 bits, not wide, unitless), a missing unit of a constant is Unit.Unitless,
- * a key that comes twice in a dictionary keeps its place with the last value, the classes are linked to their bases (RelinkAfterDeserialize). Every error is a
- * ProgramFileException: fcThrow with "pf: <message>" (the exceptions of .NET the C# reader turns into "damaged (...)" carry the messages of .NET). */
+/* native/forge/programread.c - the reader of program files (for `forge-c dump <program.fbc>`):
+ * the bytes of the format `.fbc` (docs/spec/BYTECODE.md, section 48) as a linked program - the tables, then the program;
+ * a unit is the one that was written, an int of an enum is an enum value (64 bits, not wide, unitless), a missing unit of a constant is unitless,
+ * a key that comes twice in a dictionary keeps its place with the last value, the classes are linked to their bases at the end. Every error is
+ * thrown with the message "pf: <message>" ("damaged (...)" for bytes that make no sense). */
 
 typedef struct FcPfReader {
     FcCtx* c;
@@ -37071,7 +37065,7 @@ static const FcU* prUnitBody(FcPfReader* r) {
     return fcUNew(r->c, &u, display);
 }
 static const FcU* prUnitRef(FcPfReader* r) { int i = prCount(r); if (i == 0) return NULL; if (i - 1 >= r->unitCount) PR_FAIL(r, PR_INDEX); return r->units[i - 1]; }
-/* EnumType.Intern */
+/* the enum type of a key: the first one read is used by all */
 static FcEnumType* prIntern(FcPfReader* r, const char* name, bool isFlags, FcList* names, FcList* values) {
     const char* key = fcEnumKeyOf(r->c, name, isFlags, names, values);
     FcEnumType* t = (FcEnumType*)fcDictGet(r->interned, key);
@@ -37426,7 +37420,7 @@ static const char* prUtf8(FcPfReader* r, size_t at, int n) {
     fcU16Free(&units);
     return s;
 }
-/* ProgramFile.IsProgram: at least 6 bytes, the first four FBC\x1A */
+/* Is it a program file? At least 6 bytes, the first four FBC\x1A */
 static bool fcIsProgramFile(const uint8_t* b, size_t n) { return b && n >= 6 && memcmp(b, "FBC\x1A", 4) == 0; }
 static FcList* prEnumList(FcPfReader* r, FcList* names, FcList* values) { prEnumMembers(r, names, values); return names; }
 static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length) {
@@ -37581,12 +37575,10 @@ static const char* fcBaseName(const char* path) {
 static int fcCmpOrdinal(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 
 /* ---- native/forge/linker.c ---- */
-/* native/forge/linker.c - the linker (commit 6bc618e7): Linker.CompileAndLink (src/fire.Compiler/Linker.cs: the prelude, the directives of a build
- * with their effects, `#import` with its preludes and natives, the type check, the bytecode compiler, the linked program), ImportedPreludes.cs
- * (ParseImportName, WithDependencies, Insert), PackageImports.cs (RegisterNames, NativeReturnTypes, NativesOf), PackageLibrary.FileNameFor,
- * ProjectLibraries.cs (ImportKeys, PackageNamespaceOf), src/fire/Runtime/FloatNarrowing.cs and the store of the installed packages
- * (src/fire.Package.Manager/PackageStore.cs: the manifests `package.json` of `<store>/<package>/`, read with a small JSON reader). Not ported:
- * projects (BuildPlan), project libraries, targets, `-D`, OwnImports, packing a program, the conversion of model resources (ModelConverter). */
+/* native/forge/linker.c - the linker of a single file: the prelude, the directives of a build
+ * with their effects, `#import` with its preludes and natives, the type check, the bytecode compiler, the linked program; the floats of a program with
+ * narrow floats made narrow once; and the store of the installed packages (the manifests `package.json` of `<store>/<package>/`,
+ * read with a small JSON reader). A project, several files, -D or other widths: project/linkplan.c; a native target: gen/native.c. */
 
 /* ---- a small JSON reader (the manifests) ---- */
 typedef enum FcJsonKind { FJ_NULL, FJ_BOOL, FJ_NUM, FJ_STR, FJ_ARR, FJ_OBJ } FcJsonKind;
@@ -37705,8 +37697,8 @@ typedef struct FcPkgImport {
     FcList* capabilities;         /* their category of the sandbox (a name: the function's `capability`, else the package's, else "unknown"), in the same order */
     const char* dir;              /* the package's folder */
     const char* packageName;      /* the "name" of the package */
-    const char* packageVersion;   /* its "version" (a project's reference to it, Phase D 3) */
-    bool overlay;                 /* the natives of a project (ProjectNativeOverlay, Phase D 3): no package on the disk */
+    const char* packageVersion;   /* its "version" (a project's reference to it) */
+    bool overlay;                 /* the natives of a project (project/linkplan.c): no package on the disk */
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
     const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
@@ -37842,7 +37834,7 @@ typedef struct FcLinker {
     FcDict natives;             /* the names of the NativeRegistry */
     FcNatives registry;         /* the NativeRegistry with its indexes */
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
-    int executionMode;          /* AssemblyInfo.ExecutionMode: 0 Debug, 1 Release, 2 Performance */
+    int executionMode;          /* the mode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
     bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
     FcList* driverImports;      /* those `#import`s (FcDriverImport*, driverwarn.c; NULL: none yet) */
@@ -37852,7 +37844,7 @@ static void fcDriverNoteImport(FcLinker* L, const char* name);
 static void fcDriverOwnSource(FcLinker* L, FcProcessed* p);
 static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile);
 
-/* ImportedPreludes.ParseImportName */
+/* fcParseImportName */
 static const char* fcParseImportName(FcLinker* L, const char* name) {
     FcCtx* c = L->c;
     const char* lower = fcAsciiLower(c, name);
@@ -37866,7 +37858,7 @@ static const char* fcParseImportName(FcLinker* L, const char* name) {
     fcThrow(c, FC_ERR_PRE, 0, 0, NULL, fcFmt(c, "'%s' is not a known extension (installed packages: `ember list`, available ones: `ember find`; a library project of the solution needs a reference in the project file).", name));
 }
 
-/* ImportedPreludes.WithDependencies */
+/* fcWithDependencies */
 static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visited, FcList* out) {
     FcCtx* c = L->c;
     int i;
@@ -37885,7 +37877,7 @@ static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visit
     fcListAdd(c, out, (void*)importKey);
 }
 
-/* AssemblyInfo.FileVersion/ProductVersion = text: one to four numbers (int.TryParse: blanks around them, a sign), the missing ones 0 (the version
+/* a version as text: one to four numbers (blanks around them, a sign), the missing ones 0 (the version
  * info of Windows has four: 1.2.3 -> 1.2.3.0, as `settings.version` "1.2.3" of a package), else the version stays */
 static void fcVersionSet(int* v, const char* text) {
     int n[4] = { 0, 0, 0, 0 }, k;
@@ -37917,7 +37909,7 @@ static void fcLinkerAsmInfo(FcAsmInfo* a, const char* name, const char* value) {
     else if (streq0(name, "version")) fcVersionSet(a->productVersion, value);
     else if (streq0(name, "fileversion")) fcVersionSet(a->fileVersion, value);
 }
-/* the directives of a build with their effects (Linker.CompileAndLink's registry) */
+/* the directives of a build with their effects */
 static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces) {
     FcLinker* L = (FcLinker*)state;
     FcToken* arg = args->count > 0 ? (FcToken*)args->items[0] : NULL;
@@ -37931,7 +37923,7 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
         fcWithDependencies(L, fcParseImportName(L, arg->stringValue), fcDictNew(c, FC_KEY_STR), keys);
         for (i = 0; i < keys->count; i++) fcSetAdd(&L->nativeImports, keys->items[i]);
         fcDriverNoteImport(L, arg->stringValue);
-        /* ProjectLibraries.PackageNamespaceOf */
+        /* the namespace of a package's import (the key of an import -> its namespace) */
         pi = fcStoreFindImport(c, &L->store, arg->stringValue);
         if (pi && !pi->standard && pi->prelude && pi->prelude[0] && !fcListHasStr(importNamespaces, pi->name)) fcListAdd(c, importNamespaces, (void*)pi->name);
         return;
@@ -38000,9 +37992,9 @@ static FcProcessed* fcBuiltInPrelude(FcLinker* L, const char* name) {
 static void fcRegisterBridge(FcLinker* L, int which) {
 #define FIRE_BRIDGE_NATIVE(import, index, name) if (which == FC_BRIDGE_##import) fcRegisterNative(L, name);
 /* ---- native/tables/bridges.def ---- */
-/* The natives of the imports the compiler knows, behind those of natives.def in this order when a program imports them (ImportedPreludes.Insert): graphics,
- * windows, reflection - FIRE_BRIDGE_NATIVE(import, index, name), the index within the import. This file is the source (since M1; `forge tables` wrote it
- * from the C# bridges before): a new native goes at the end of its import, with the C library of graphics/windows and the VM (vm_natives.c, vm_reflect.c). */
+/* The natives of the imports the compiler knows, behind those of natives.def in this order when a program imports them: graphics,
+ * windows, reflection - FIRE_BRIDGE_NATIVE(import, index, name), the index within the import. This file is the source:
+ * a new native goes at the end of its import, with the C library of graphics/windows and the VM (vm_natives.c, vm_reflect.c). */
 FIRE_BRIDGE_NATIVE(graphics, 0, "__GRPHFbCreate")
 FIRE_BRIDGE_NATIVE(graphics, 1, "__GRPHFbDestroy")
 FIRE_BRIDGE_NATIVE(graphics, 2, "__GRPHFbWidth")
@@ -38177,7 +38169,7 @@ FIRE_BRIDGE_NATIVE(reflection, 16, "__refl_enum_of")
 #undef FIRE_BRIDGE_NATIVE
 }
 
-/* ImportedPreludes.Insert: the preludes behind the standard prelude (each insertion before the earlier ones); the number inserted */
+/* The preludes of the imports go in behind the standard prelude (each insertion before the earlier ones); the number inserted */
 static int fcInsertPreludes(FcLinker* L, FcList* processed) {
     FcCtx* c = L->c;
     int inserted = 0, i;
@@ -38200,7 +38192,7 @@ static int fcInsertPreludes(FcLinker* L, FcList* processed) {
     return inserted;
 }
 
-/* PackageImports.NativeReturnTypes */
+/* fcNativeReturnTypes */
 static FcDict* fcNativeReturnTypes(FcLinker* L) {
     FcCtx* c = L->c;
     FcDict* types = fcDictNew(c, FC_KEY_STR);
@@ -38288,7 +38280,7 @@ static void fcCheckLinks(FcCtx* c, FcResolveResult* resolved, FcStore* store) {
     }
 }
 
-/* Linker.CompileAndLink up to and with the type check (FrontendOnly) for one file */
+/* One file up to and with the type check */
 static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
     FcList* processed = fcListNew(c);
@@ -38307,7 +38299,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-    /* ("print" and the base natives: natives.def is NativeRegistry.CreateDefault) */
+    /* ("print" and the base natives: natives.def) */
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
@@ -38374,11 +38366,11 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
     c->directiveHook = NULL;
-    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     fe->program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`, Phase D 4) */
+    if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
     fe->resolved = fcResolve(c, fe->program, &L->natives, NULL);
     fe->firstUserSource = firstUserSource;
@@ -38392,9 +38384,9 @@ FIRE_NATIVE(37, "__SbCall", 0)
     return fe;
 }
 
-/* ---- the rest of Linker.CompileAndLink: the bytecode compiler and the linked program ---- */
+/* ---- the rest of the link: the bytecode compiler and the linked program ---- */
 
-/* FloatNarrowing (src/fire/Runtime/FloatNarrowing.cs): the constants of every chunk once, narrowed */
+/* A program with narrow floats: the constants of every chunk once, narrowed */
 typedef FcConst* (*FcNarrow)(FcCtx* c, const FcConst* v, int bits);
 static FcConst* fcNarrowFloat(FcCtx* c, const FcConst* v, int bits) {
     FcConst* k;
@@ -38445,7 +38437,7 @@ static void fcNarrow(FcCtx* c, FcCompiled* program, FcNarrow narrow, int bits) {
     }
 }
 
-/* PackageLibrary.Safe */
+/* nlSafe */
 static const char* fcPkgSafe(FcCtx* c, const char* text) {
     FcBuf b = {0};
     const unsigned char* p = (const unsigned char*)text;
@@ -38467,7 +38459,7 @@ static const char* fcPkgSafe(FcCtx* c, const char* text) {
 #define FC_LIB_PREFIX "lib"
 #define FC_LIB_EXT ".so"
 #endif
-/* PackageImports.NativesOf */
+/* the natives of a package's import */
 static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries, FcList** capabilities) {
     FcCtx* c = L->c;
     FcList* keys = fcListNew(c);
@@ -38491,9 +38483,9 @@ static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries, 
     }
 }
 
-/* Linker.CompileAndLink for one file (as `forge bytecode <file> [-m <mode>]`): the linked program. modeOverride: -1 none */
-/* ---- stack traces (docs/spec/STACKTRACE.md section 7, Linker.CompileAndLink and ExceptionTrace.DisplayFiles) ---- */
-/* `--stacktrace` (Linker.ProcessStackTrace): -1 none, else STM_* */
+/* The link of one file (as `forge bytecode <file> [-m <mode>]`): the linked program. modeOverride: -1 none */
+/* ---- stack traces (docs/spec/STACKTRACE.md section 7) ---- */
+/* `--stacktrace` : -1 none, else STM_* */
 static int fcProcessStackTrace = -1;
 /* `--types` of the command line (process-wide, like --stacktrace): -1 none, 0 lax, 1 strict. Besides the compiler it is the default of the markup binding mode (docs/ui/markup.md "Converters: lax and strict") */
 static int fcProcessTypes = -1;
@@ -38567,7 +38559,7 @@ static void fcLinkIncludedFiles(FcCtx* c, FcLinked* linked) {
         if (linked->sourceHashes) fcListAdd(c, linked->sourceHashes, NULL);   /* (no hash: spark compares the texts it built from - the program's sources) */
     }
 }
-/* (LinkedProgram.SourceModules of the included files: the module of the source each is included into) */
+/* (the module of an included file is that of the source it is included into) */
 static void fcLinkIncludedModules(FcCtx* c, FcList* modules) {
     int i;
     if (!c->lineIncluded || c->lineIncluded->count == 0 || !modules) return;
@@ -38607,7 +38599,7 @@ static void fcLinkStackGuard(FcLinked* linked, const char* projectSetting) {
     linked->noStackGuard = on ? 0 : 1;
 }
 
-/* LinkedProgram.StackTrace and TraceFiles: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
+/* What a trace has and the names of the files in it: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {
     int source = -1, project = fcStackTraceParse(projectSetting), i;
@@ -38672,7 +38664,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     for (i = 0; i < c->resourcePaths->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
         size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
+        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
         r->name = (const char*)c->resourceNames->items[i];
         r->data = (uint8_t*)fcAlloc(c, n + 1);
         if (data && n) memcpy((void*)r->data, data, n);
@@ -38704,7 +38696,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     }
     fcLinkIncludedFiles(c, linked);
     fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, user, 1);
-    /* (LinkedProgram.SourceModules: "core", then the module of each source - a plugin's bytecode, build/plugin.c) */
+    /* ("core", then the module of each source - a plugin's bytecode, build/plugin.c) */
     linked->sourceModules = fcListNew(c);
     for (i = 0; i < fe->processed->count; i++) fcListAdd(c, linked->sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)fe->processed->items[i])->module);
     fcLinkIncludedModules(c, linked->sourceModules);
@@ -38879,15 +38871,14 @@ static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* prog
     }
 }
 /* ---- (native/forge/driverwarn.c ends: native/forge/forge.c) ---- */
-/* the generator bytecode -> C (Phase D 1, gen/) */
+/* the generator bytecode -> C (gen/) */
 static bool fcStrictTag(const char* path);
 /* ---- native/forge/gen/gen.h ---- */
-/* native/forge/gen/gen.h - the generator bytecode -> C in C (docs/ROADMAP_C_PORT.md Phase D 1, docs/spec/FORGE_C.md "Phase D"): a 1:1 port of
- * src/fire.Native/CppGenerator*.cs and ProgramSplit.cs (commit 808e9788). This header: the types of the generator - CppGenerator's nested classes
- * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (OpInfo.cs: Instr), the target (src/fire/Runtime/TargetProfile.cs),
- * and the generator itself (FgGen: the fields of the partial class CppGenerator, every file). Memory: what lives for the whole generation in the arena of
+/* native/forge/gen/gen.h - the generator bytecode -> C (docs/spec/NATIVE_BACKEND.md, docs/spec/FORGE_C.md). This header: the types of the generator
+ * (Func, ClassInfo, Flow, Out, Region, HEntry, StepResult), the decoded instruction (Instr), the target,
+ * and the generator itself (FgGen: the state all its files share). Memory: what lives for the whole generation in the arena of
  * the context; a chunk (and the rest of each round of the fixpoint) on the scratch of the context (FcCtx.scratch, fgOnScratch), its flow states too,
- * emptied when it is done (C#: garbage) - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
+ * emptied when it is done - what later chunks and rounds read is made in the arena (FG_PERM). Texts are fc8 as in the frontend; the C the
  * generator writes is ASCII except in comments and #line paths. */
 #ifndef FIRE_GEN_H
 #define FIRE_GEN_H
@@ -38920,10 +38911,10 @@ typedef struct FgTarget {
     bool lineDirectives, supportsThreads;
     bool pointerCalls;            /* NativeTarget.PointerCalls (the PC targets of Open Watcom) */
     const char* memoryModel;
-    /* (the builder, Phase D 2) */
+    /* (the builder) */
     const char* const* linkLibs; int linkLibCount;
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
-    int stackTrace;               /* TargetProfile.StackTrace (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
+    int stackTrace;               /* (`"stackTrace"` of fire.native.json, docs/spec/STACKTRACE.md): 1 + STM_*, 0: none */
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
@@ -38933,7 +38924,7 @@ typedef struct FgCode { FgInstr* p; int n; } FgCode;
 /* ---- the kinds of a generated function ---- */
 typedef enum FgFuncKind { FK_Main, FK_Static, FK_Method, FK_Ctor, FK_Init, FK_Dtor, FK_Lambda, FK_FireBody } FgFuncKind;
 
-/* a set of ints in the order of .NET's HashSet (insertion; dict.c with the int as its key text) */
+/* a set of ints in the order of insertion (dict.c with the int as its key text) */
 typedef struct FgIntSet { FcDict* d; } FgIntSet;
 
 typedef struct FgSpecParam { int slot; int kind; int unit; } FgSpecParam;
@@ -38943,7 +38934,7 @@ typedef struct FgFlow FgFlow;
 typedef struct FgRegion FgRegion;
 typedef struct FgOut FgOut;
 typedef struct FgCAbi FgCAbi;
-/* the C interface of a method (CppGenerator.CAbi.cs): per parameter the static type it has in C (0: a Value), the type of its C return value */
+/* the C interface of a method (gen/cabi.c): per parameter the static type it has in C (0: a Value), the type of its C return value */
 struct FgCAbi {
     int* paramType;
     const char** paramWhat;
@@ -39046,10 +39037,10 @@ struct FgRegion {
 typedef struct FgEdge { int addr; FgFlow* state; } FgEdge;
 typedef struct FgStep { bool fallsThrough; bool hasJump; int jumpTarget; FgEdge* extra; int extraCount; } FgStep;
 
-/* a list of (string, int) - the SortedSet<(string Name, int Argc)> of the C#: kept as a dict of "name\x01argc", sorted when enumerated */
+/* a sorted set of (name, number of arguments): kept as a dict of "name\x01argc", sorted when enumerated */
 typedef struct FgNameArgc { const char* name; int argc; } FgNameArgc;
 
-/* ---- modules (CppGenerator.Modules.cs) ---- */
+/* ---- modules (gen/modules.c) ---- */
 /* ModuleSpec: a library module of the program - its name (`core`, the import key, the import name of a library of the project), the C name, its sources
  * and the classes it declares (in a fixed order: their names) */
 typedef struct FgModuleSpec FgModuleSpec;
@@ -39071,18 +39062,18 @@ typedef struct FgSharedNative { int argc; bool needsList; const char* import; } 
 /* ModuleNeeds: what a library module needs from the program */
 typedef struct FgModuleNeeds {
     FcDict* dispatchers;        /* SortedSet<(string, int)>: "name\x01argc" -> FgNameArgc* */
-    FcDict* fields; FcDict* fieldAddresses; FcDict* isOf;   /* SortedSet<string> ordinal */
+    FcDict* fields; FcDict* fieldAddresses; FcDict* isOf;   /* a set of texts, sorted when enumerated */
     FcDict* targOfs;            /* SortedSet<(string Cls, int Index)> (as FgGen.targOfs) */
-    FcDict* operators; FcDict* overloadClasses; FcDict* errorClasses;   /* SortedSet<string> ordinal */
+    FcDict* operators; FcDict* overloadClasses; FcDict* errorClasses;   /* a set of texts, sorted when enumerated */
     FcDict* refCallSites;       /* HashSet<(string, int)> */
     FcDict* staticFields;       /* SortedSet<(string Class, string Field)>: "class\x01field" */
     FcList* units;              /* const FcU* */
     FcList* enums;              /* const FcEnumType* */
     FcList* excTypes;           /* fc8 */
     FcList* arrClasses;         /* fc8: the texts of its arrays of a class, in the order of its numbers for them (the program decides the entries: fire_arrc_M) */
-    FcDict* jsonReads;          /* SortedSet<string> ordinal: what its code reads as JSON - "$reads", "$any" (a slot without a class), the declared types */
-    FcDict* reflectionNatives;  /* SortedSet<string> ordinal */
-    FcDict* classes;            /* SortedSet<string> ordinal */
+    FcDict* jsonReads;          /* a set of texts, sorted when enumerated: what its code reads as JSON - "$reads", "$any" (a slot without a class), the declared types */
+    FcDict* reflectionNatives;  /* a set of texts, sorted when enumerated */
+    FcDict* classes;            /* a set of texts, sorted when enumerated */
     FcDict* madeBy;             /* class -> FcList* of names; NULL: an interface of before */
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */
 } FgModuleNeeds;
@@ -39102,7 +39093,7 @@ typedef struct FgModuleOutput {
     FcList* splitKeys;          /* the body has the marks of the split (FgFuncKey*, in the order of its `func N`); NULL: none */
     bool nativesOwn;            /* linkage static/shared: the natives in C of its import live in its file (nativesC has more than declarations) */
 } FgModuleOutput;
-/* CppGenerator.GenerateSources (gen/native.c): the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), the stats */
+/* fgGenerateSources (gen/native.c): the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), the stats */
 typedef struct FgSources { const char* program; const char* natives; FcList* units; FcList* funcs; } FgSources;
 /* (module, ABI): a plugin's dependencies, the interfaces of linkage "shared" */
 typedef struct FgModuleDep { FgModuleSpec* spec; const char* module; const char* abi; } FgModuleDep;
@@ -39141,7 +39132,7 @@ struct FgGen {
     FcDict* interfaceDispatchers;   /* "iface\x01name\x01argc" */
     FcDict* operators;          /* SortedSet<string> (culture order) */
     FcDict* isOfTypes;          /* SortedSet<string> (culture order) */
-    FcDict* hasMembers;         /* SortedSet<string> ordinal */
+    FcDict* hasMembers;         /* a set of texts, sorted when enumerated */
     FcDict* targIds;            /* text -> id + 1 */
     FcDict* targListIds;        /* text -> id + 1 */
     FcDict* arrUnitTArgs;       /* the type arguments of the elements of the arrays with a unit, `float:m`, `int[16]:any` -> the test of the array's type (ArrayTArgOf) */
@@ -39151,7 +39142,7 @@ struct FgGen {
     int knownCallResult;        /* (what the CallMethod being made certainly gives, -1: no more than its callee says - ExactCallResult) */
     const char* pendingLambdaTArgs;
     FcDict* selectorPaths;      /* the path joined by \x01 -> FgSelectorPath* (Dictionary<string[], string>: insertion order) */
-    FcDict* fieldNames;         /* SortedSet<string> ordinal */
+    FcDict* fieldNames;         /* a set of texts, sorted when enumerated */
     FcDict* staticFields;       /* "class\x01field" -> index + 1 */
     FcDict* varRef;             /* key -> 1 */
     int version;
@@ -39172,7 +39163,7 @@ struct FgGen {
     bool usesGlobalOwn;
     FcDict* refCallSites;       /* HashSet<(string, int)> */
     FcDict* lambdaDefaults;     /* HashSet<FgFunc*> */
-    FcDict* callTArgTexts;      /* "method\x01argc" -> FcDict* (SortedSet<string> ordinal) */
+    FcDict* callTArgTexts;      /* "method\x01argc" -> FcDict* (a set of texts, sorted when enumerated) */
     FcDict* classTArgTexts;     /* class -> FcDict* */
     FcList* objTypeNames;
     FcDict* objTypeIndex;       /* name -> index + 1 */
@@ -39188,7 +39179,7 @@ struct FgGen {
     bool composesDefined;   /* a `defined T` is made at run time */
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
-    FcDict* fieldAddressTaken;  /* HashSet<string> */
+    FcDict* fieldAddressTaken;  /* a set of texts */
     FcDict* typeIsOfIds;        /* text -> id + 1 */
     FcDict* externDecls;        /* SortedDictionary<string, string> (culture order of the keys) */
     bool usesInlineC;
@@ -39211,7 +39202,7 @@ struct FgGen {
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */
     bool neutralAfter;
     bool noBorrow;              /* the load of this step reads a global that nothing runs while a call is on (cppgenerator3 Step): no holdTemp */
-    FcDict* standardNativesWritten;   /* HashSet<string> OrdinalIgnoreCase (lower case keys) */
+    FcDict* standardNativesWritten;   /* a set of texts OrdinalIgnoreCase (lower case keys) */
     FcDict* knownArrayElem;     /* "funcptr\x01var" -> elem + 1 */
     FcDict* needsDefaults;      /* "name\x01argc" -> 1/2 */
     FcDict* nativeThunks;       /* function -> FgNativeThunk* */
@@ -39221,49 +39212,49 @@ struct FgGen {
     FcDict* instImports;        /* FcPkgImport* -> FgInstImport* */
     FcDict* jsonFields;         /* FcRtClass* -> FcList* of FgJsonField* */
     FcDict* bridgeCache;        /* "bridge\x01import" -> FcDict* */
-    /* CppGenerator.CAbi.cs */
+    /* gen/cabi.c */
     FcDict* cRet;               /* FgFunc* -> int + 1 */
     FcDict* cAbiParams;         /* FgFunc* -> FgCAbi* (NULL value: none) */
-    /* CppGenerator.Debug.cs */
+    /* gen/debug.c */
     FcDict* funcDebug;
     FcDict* globalNames;        /* int -> name */
     FcDict* hiddenProtos;
     FcDict* protoNames;
-    FcDict* dbgLines;           /* SortedSet<(int Src, int Line)>: "src,line" (sorted when written) */
-    /* CppGenerator.Trace.cs (gen/trace.c) */
+    FcDict* dbgLines;           /* the lines with code, "src,line" (sorted when written) */
+    /* gen/trace.c */
     FcDict* traceFrameless;     /* function name -> 1: no frame (it cannot throw), 0: a frame */
     FcDict* traceCallees;       /* the C names of the functions (fN, fN_c) -> the name */
     int traceCalleesCount;
-    FcDict* traceNames;         /* FcChunk* -> its name in a trace (TraceNames) */
-    /* CppGenerator.Json.cs */
+    FcDict* traceNames;         /* FcChunk* -> its name in a trace */
+    /* gen/json.c */
     bool usesJson, callsJsonEngine;
-    /* CppGenerator.Overloads.cs */
+    /* gen/overloads.c, gen/selectors.c */
     FcDict* overloadSelectors;
     FcDict* exactCalls;   /* text -> FgExactCall*: the dispatchers of method references (cppgenerator2.c ExactDispatcher) */
-    FcDict* ovClassNames;       /* SortedSet<string> ordinal */
+    FcDict* ovClassNames;       /* a set of texts, sorted when enumerated */
     FcDict* ovGenericTests;
-    /* CppGenerator.Packed.cs */
+    /* gen/packed.c */
     FcDict* rawType;            /* field name -> its packed type */
     FcDict* rawLayouts;         /* FcRtClass* -> the offsets of its packed fields */
-    /* CppGenerator.Plugins.cs */
+    /* gen/plugins.c */
     bool openWorld, plugin;
-    /* CppGenerator.Reflection.cs */
+    /* gen/reflection.c */
     bool usesReflection, usesProbes, reflMembers, reflCall, reflNew;
-    FcDict* literalClasses;     /* HashSet<string> */
-    FcDict* literalMembers;     /* HashSet<string> */
-    FcDict* literalChunks;      /* HashSet<FcChunk*> */
+    FcDict* literalClasses;     /* a set of texts */
+    FcDict* literalMembers;     /* a set of texts */
+    FcDict* literalChunks;      /* a set of FcChunk* */
     FcDict* reflectionMethodNames;   /* NULL until made */
     int rfListIndex;
-    FcDict* reflNativesUsed;    /* SortedSet<string> ordinal (CppGenerator.Modules.cs: the reflection natives a module calls) */
-    /* CppGenerator.Split.cs */
-    int splitMode;              /* SplitMode?: -1 null, 0 Off, 1 On, 2 Auto */
+    FcDict* reflNativesUsed;    /* a set of texts, sorted when enumerated (gen/modules.c: the reflection natives a module calls) */
+    /* gen/split.c */
+    int splitMode;              /* -1 not set, 0 Off, 1 On, 2 Auto */
     FcList* splitUnits;         /* FgSplitUnit*, NULL: one file */
     FcList* splitKeys;          /* a library module with the marks of the split (linkage shared, GenerateStatic): the key of each `func N` (FgFuncKey*) */
-    /* CppGenerator.Stats.cs */
+    /* gen/stats.c */
     bool collectStats;
-    /* CppGenerator.PointerCalls.cs */
+    /* calls through pointers (gen/misc.c) */
     FcDict* pointerFuncs;
-    /* modules (CppGenerator.Modules.cs, ModuleDispatch.cs, StaticLinkage.cs, Plugins.cs: gen/modules.c, gen/moddispatch.c, gen/staticlinkage.c, gen/plugins.c) */
+    /* modules (gen/modules.c, gen/moddispatch.c, gen/staticlinkage.c, gen/plugins.c) */
     int role;                   /* ModuleRole: 0 Single, 1 Library, 2 Program */
     bool separate, dll;
     const char* libraryHead;
@@ -39278,7 +39269,7 @@ struct FgGen {
     FcDict* usedModules;        /* FgModuleSpec* (pointer keys) */
     FcDict* fixedIds;           /* name -> id + 1, NULL: ids by demand */
     int nextClassId, progBase;
-    FcDict* demandedClasses;    /* SortedSet<string> ordinal */
+    FcDict* demandedClasses;    /* a set of texts, sorted when enumerated */
     FcDict* madeBy;             /* SortedDictionary<string, SortedSet<string>> ordinal: owner -> FcDict* */
     const char* demandOwner;    /* NULL: outside a function body */
     bool keeping;
@@ -39286,12 +39277,12 @@ struct FgGen {
     FcDict* libDispatchers;     /* HashSet<(string, int)> */
     FcDict* libFields; FcDict* libFieldAddresses;
     bool tablesAll;
-    FcDict* externTables;       /* HashSet<string> */
+    FcDict* externTables;       /* a set of texts */
     FcDict* libraryClassTables; /* "module\x01class" -> table name */
     FcBuf libraryTablesCode;
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */
     FcDict* hostImports;        /* SortedDictionary ordinal: name -> C declaration */
-    FcDict* hostArrays;         /* HashSet<string> */
+    FcDict* hostArrays;         /* a set of texts */
     const char* libraryThunks;
     FcList* pluginDeps;         /* FgModuleDep* (module, abi) */
     FcList* pluginStaticInits;  /* FgPluginInit*: the static initialisers of a plugin's classes */
@@ -39331,17 +39322,16 @@ static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
 #define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
 #define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
 #define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
-/* a part of the generator that is not ported yet: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
+/* what the generator cannot do: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
 #define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 
 #endif
 /* ---- (native/forge/gen/gen.h ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/support.c ---- */
-/* native/forge/gen/support.c - what the generator needs from the rest of fire (commit 808e9788): OpInfo.cs (Decode), src/fire/Bytecode/DeclaredType.cs
- * (Parse, ConditionOf, NumberDemand, DisplayOf, TypedElementOf, ArrayOfTypeArg, LambdaParamsOf), the queries of src/fire/Bytecode/RuntimeClass.cs
- * (FlattenedFieldNames, FieldIndex, the Find* of a field, Candidates, FindMethodWithAccess, FindConstructor, ComputedSources, ...), Overloads.Overrides,
- * src/fire/Values/ArrayElem.cs (the parts the generator asks), GenericClassNames.PlainName, and the helpers of the port: texts (Split, Join, the
- * culture's order of texts), sets of ints, sorted keys. */
+/* native/forge/gen/support.c - what the generator needs from the rest of the compiler: the decoded instruction (Instr), the declared types
+ * (what a type text says: its unit, its elements, the type arguments of an array, the parameters of a lambda), the questions about a class
+ * (its fields with those of its bases, the overloads of a name, access, computed fields, ...), the kinds of elements of an array,
+ * and helpers: texts (Split, Join, the order of texts), sets of ints, sorted keys. */
 
 /* ---- texts ---- */
 #define FG_STREQ(a, b) (strcmp((a), (b)) == 0)
@@ -40113,7 +40103,7 @@ static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* r
     fcScratchResume(c, was);
     return names;
 }
-/* FieldIndex: name -> index + 1 (the last of a name wins, as the C# dictionary's indexer) */
+/* FieldIndex: name -> index + 1 (the last of a name wins) */
 static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const FcRtClass* rc) {
     FcDict* index = (FcDict*)fcDictGet(cache, rc);
     FcList* names;
@@ -40129,7 +40119,7 @@ static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const F
     return index;
 }
 
-/* Overloads.IsLoose / Overrides */
+/* fgIsLoose / Overrides */
 static bool fgIsLoose(const char* d) { return !d || !*d || d[0] == 'g'; }
 static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     int i;
@@ -40310,11 +40300,10 @@ static const char* fgAeName0(int type) {
 static bool fgAeIsFloat(int type) { return type == AE_F8 || type == AE_F16 || type == AE_F32 || type == AE_F64; }
 /* ---- (native/forge/gen/support.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/packages.c ---- */
-/* native/forge/gen/packages.c - what the generator reads of the natives of an installed package (commit 808e9788): from
- * src/fire.Package.Manager/Manifest.cs PackageNative, PackageNativeFunction and PackageNativeExtensions (SourcesFor, PlatformLayerFor, LinkLibrariesFor,
- * SupportsAny), from NativeSources.cs NativeSourceList, NativeUse, NativeHeaders (Point, Inline) and NativeSourceOrder (FileNameOf, Sort, CheckIncludes),
- * from PackageStore.cs InstalledImport.ReadNativeSources (with StripLocalIncludes, StripPragmaOnce, UsedImports), and src/fire.Native/NativeCTypes.cs.
- * The manifest is read again here (linker.c keeps only what the linker needs of it); the regular expressions of the C# are written out per line. */
+/* native/forge/gen/packages.c - what the generator reads of the natives of an installed package: from its package.json which sources, headers,
+ * libraries and platform layer a target gets, the order of the sources, the headers put into the C of the program or included by it, the C types of the
+ * native functions, and the text of the sources (without the includes of the package's own files and `#pragma once`).
+ * The manifest is read again here (linker.c keeps only what the linker needs of it). */
 
 /* NativeSourceList: the files in their order, with their build orders (INT_MIN: none) */
 typedef struct FgSrcList { FcList* files; FcList* orders; } FgSrcList;
@@ -40344,7 +40333,7 @@ typedef struct FgPkgNativeM {
 /* InstalledImport (with its package) */
 typedef struct FgInstImport {
     const char* name; const char* pkgName; const char* pkgVersion; const char* dir; FgPkgNativeM* native;
-    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (ProjectNativeOverlay, Phase D 3): obj/native, the project file; NULL: a package */
+    const char* buildDirectory; const char* descriptionFile;   /* the natives of a project (project/linkplan.c): obj/native, the project file; NULL: a package */
 } FgInstImport;
 
 static const char* fgPkgFnSymbol(const FgPkgFn* fn) { return fn->cfn && *fn->cfn ? fn->cfn : fn->cpp; }
@@ -40459,7 +40448,7 @@ static const char* fgReadText(FcCtx* c, const char* path) {
     free(text);
     return r;
 }
-/* InstalledImport.FullPath: a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths, Phase D 3) */
+/* a file of an import - relative to the package's folder, or rooted (the natives of a project have absolute paths) */
 static const char* fgPkgFile(FcCtx* c, const char* dir, const char* file) { return file[0] == '/' ? file : fcFmt(c, "%s/%s", dir, file); }
 /* The InstalledImport of an import of the store (its package's manifest read again) */
 static FgInstImport* fgInstalledImportCore(FcCtx* c, FcDict* cache, const FcPkgImport* pi);
@@ -40529,7 +40518,7 @@ static FcList* fgSourcesFor(FcCtx* c, const FgPkgNativeM* n, FcList* platformKey
         }
     if (!layerOnly)
         for (f = 0; f < n->sources->files->count; f++) if (fcSetAdd(seen, n->sources->files->items[f])) { int o = fgSrcOrderOf(n->sources, (const char*)n->sources->files->items[f]); fcListAdd(c, files, n->sources->files->items[f]); fcListAdd(c, orders, FC_IVAL(o == INT_MIN ? 0 : o)); }
-    /* NativeSourceOrder.Sort: by the order, stable */
+    /* by the build order, stable */
     {
         int* idx = (int*)fcAlloc(c, sizeof(int) * (size_t)(files->count + 1));
         for (i = 0; i < files->count; i++) idx[i] = i;
@@ -40637,7 +40626,7 @@ static int fgGuardDepth(FcCtx* c, FcList* lines) {
     }
     return 0;
 }
-/* NativeHeaders.Point */
+/* the includes of the package's own headers changed to where they are in the build folder (pkg/<import>/) */
 static const char* fgHeadersPoint(FcCtx* c, const char* text, FcDict* headers, FcDict* sources) {
     FcList* lines;
     FcBuf b = {0};
@@ -40665,7 +40654,7 @@ static const char* fgHeadersPoint(FcCtx* c, const char* text, FcDict* headers, F
     }
     return fcBufDone(c, &b);
 }
-/* NativeHeaders.Inline */
+/* the includes of the package's own headers replaced by their text (each once) */
 static const char* fgHeadersInline(FcCtx* c, const char* text, FcDict* headers, FcDict* sources, FcDict* placed, int outer, int nesting) {
     FcList* lines;
     FcBuf b = {0};
@@ -40710,7 +40699,7 @@ static const char* fgHeadersInline(FcCtx* c, const char* text, FcDict* headers, 
     }
     return fcBufDone(c, &b);
 }
-/* InstalledImport.StripLocalIncludes: `^([ \t]*)#include[ \t]+"(x)"[ \t]*(?:/\*.*\*\/[ \t]*|//.*)?\r?$` of a source of the build */
+/* fgStripLocalIncludes: `^([ \t]*)#include[ \t]+"(x)"[ \t]*(?:/\*.*\*\/[ \t]*|//.*)?\r?$` of a source of the build */
 static const char* fgStripLocalIncludes(FcCtx* c, const char* text, FcDict* names) {
     FcList* lines = fgLinesOf(c, text);
     FcBuf b = {0};
@@ -40748,7 +40737,7 @@ static const char* fgStripLocalIncludes(FcCtx* c, const char* text, FcDict* name
     }
     return fcBufDone(c, &b);
 }
-/* InstalledImport.StripPragmaOnce: `^[ \t]*#pragma[ \t]+once[ \t]*\r?$\n?` */
+/* fgStripPragmaOnce: `^[ \t]*#pragma[ \t]+once[ \t]*\r?$\n?` */
 static const char* fgStripPragmaOnce(FcCtx* c, const char* text) {
     FcList* lines = fgLinesOf(c, text);
     FcBuf b = {0};
@@ -40773,7 +40762,7 @@ static const char* fgStripPragmaOnce(FcCtx* c, const char* text) {
     return fcBufDone(c, &b);
 }
 
-/* InstalledImport.UsedImports */
+/* fgUsedImports */
 static FcList* fgUsedImports(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcList* keys) {
     FcList* r = fcListNew(c);
     int i, k;
@@ -40805,7 +40794,7 @@ static const char* fgSourceDisplay(FcCtx* c, const FgInstImport* imp, const char
     if (strncmp(name, imp->dir, n) != 0 || !(name[n] == '/' || name[n] == '\\')) return name;
     return fgReplace(c, name + n + 1, "\\", "/");
 }
-/* InstalledImport.ReadNativeSources */
+/* fgReadNativeSources */
 static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcList* keys) {
     FcList* used = fcListNew(c);
     FcList* texts = fcListNew(c);
@@ -40845,7 +40834,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", t->name));
         fcListAdd(c, texts, t);
     }
-    /* NativeSourceOrder.CheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */
+    /* pkCheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */
     {
         FcList* problems = fcListNew(c);
         for (i = 0; i < texts->count; i++) {
@@ -40919,7 +40908,7 @@ static const char* fgNativeReturnCType(const FgPkgFn* fn) { return fn->parameter
 static const char* fgNativeToValue(FcCtx* c, const char* cType, const char* expr) {
     return streq0(cType, "Real") ? fcFmt(c, "Float((Real)(%s))", expr) : streq0(cType, "bool") ? fcFmt(c, "Bool(%s)", expr) : fcFmt(c, "Int((int64_t)(%s))", expr);
 }
-/* CppGenerator.PackageNativeText: the C of a package as the generated file holds it (its ints are native ones; its `callLam` is fire_cbCall) */
+/* fgPackageNativeText: the C of a package as the generated file holds it (its ints are native ones; its `callLam` is fire_cbCall) */
 static const char* fgPackageNativeText(FcCtx* c, const char* text) {
     return fcFmt(c, "#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U IntNativeU\n#define FIRE_INT_1 IntNative\n#define callLam fire_cbCall\n%s"
         "\n#undef callLam\n#undef FIRE_INT_U\n#undef FIRE_INT_1\n#define FIRE_INT_U fire_IntU\n#define FIRE_INT_1 fire_Int1", text);
@@ -40927,10 +40916,9 @@ static const char* fgPackageNativeText(FcCtx* c, const char* text) {
 #define PackageNativeText(g, text) fgPackageNativeText((g)->c, (text))
 /* ---- (native/forge/gen/packages.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator.c ---- */
-/* native/forge/gen/cppgenerator.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 1: the registries, the specialisations of generic
+/* native/forge/gen/cppgenerator.c - the generator bytecode -> C, part 1: the registries (strings, units, enums), the specialisations of generic
  * methods, classes, fields and their layout, the static types, the guards of declarations, the type arguments, `inline c`, access, the natives of
- * the packages, the units of a demand (the C# file's lines 146-1970, in its order). The roles of the modules (Modular, LibraryRole, Px) as in C#:
- * gen/modules.c. */
+ * the packages, the units of a demand. The roles of the modules (Modular, LibraryRole, Px): gen/modules.c. */
 
 #define FG_SPEC(text) fgParseSpec(g->c, g->specCache, g->condCache, (text))
 #define FG_NAMES(rc) fgFlattenedFieldNames(g->c, g->rtNames, (rc))
@@ -40946,7 +40934,7 @@ enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x2
 enum { FunctionScope = -1, GlobalScope = -2 };
 #define TempBase (1 << 24)
 
-/* the role of the generator (CppGenerator.Modules.cs): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
+/* the role of the generator (gen/modules.c): Modular - the program is made of modules (linkage "static", FIRE_MODULES=1); LibraryRole - this
  * generator makes a library module; Px - the prefix of the names a library module keeps to itself (`core_`) */
 #define Modular (g->role != 0)
 #define LibraryRole (g->role == 1)
@@ -40956,7 +40944,7 @@ enum { FunctionScope = -1, GlobalScope = -2 };
 static bool fgDebugBuild(FgGen* g) { return g->program->mode == 0; }
 #define DebugBuild fgDebugBuild(g)
 #define Wrapped DebugBuild
-/* (stack traces: CppGenerator.Trace.cs, gen/trace.c) */
+/* (stack traces: gen/trace.c) */
 #define TraceOn (g->program->stackTrace != STM_Off)
 #define TraceLines (g->program->stackTrace == STM_Lines)
 static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
@@ -41036,7 +41024,7 @@ static int ArrClassId(FgGen* g, const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
 static const char* fgVarianceText(FgGen* g, const char* name);
 static const char* LineFileLiteral(FgGen* g, int sourceIndex);
-/* CppGenerator.Modules.cs: the C of a unit id and of an enum number in code (a library: through the tables of the program) */
+/* the C of a unit id and of an enum number in code (a library: through the tables of the program) */
 static const char* UnitC(FgGen* g, int unit) { return LibraryRole && unit != 0 ? fcFmt(g->c, "fire_units_%s[%d]", g->self->id, unit) : fcFmt(g->c, "%d", unit); }
 static const char* EnumC(FgGen* g, int index) { return LibraryRole && index != 0 ? fcFmt(g->c, "fire_enums_%s[%d]", g->self->id, index) : fcFmt(g->c, "%d", index); }
 /* the entry of an array of a class in g_arrClasses in code (a library: from the program's table fire_arrc_M); in a static table (TArg, JsonFieldInfo) the
@@ -41067,7 +41055,7 @@ static const char* Mangle(FgGen* g, const char* name) {
     }
     return fcBufDone(g->c, &b);
 }
-/* CppGenerator.ModuleDispatch.cs: the names of the helpers (with the prefix of a module) */
+/* the names of the helpers (with the prefix of a module) */
 static const char* CallFn(FgGen* g, const char* name, int argc, const char* prefix) { return fcFmt(g->c, "%s%s%s_%d", Px, prefix, Mangle(g, name), argc); }
 static const char* FieldFn(FgGen* g, const char* prefix, const char* field) { return fcFmt(g->c, "%s%s_%s", Px, prefix, Mangle(g, field)); }
 static const char* IsOfFn(FgGen* g, const char* typeName) { return fcFmt(g->c, "%sisof_%s", Px, Mangle(g, typeName)); }
@@ -41240,7 +41228,7 @@ static int EnumIndex(FgGen* g, const FcEnumType* type) {
     fcListAdd(g->c, g->enumList, (void*)type);
     return g->enumList->count;
 }
-/* EnumType.Matches: the name, or the plain name of a qualified one */
+/* whether a name means the enum: the name, or the plain name of a qualified one */
 static bool fgEnumMatches(const FcEnumType* e, const char* typeName) {
     const char* dot;
     if (streq0(e->name, typeName)) return true;
@@ -41293,7 +41281,7 @@ static bool IsPlainType(int type) {
     return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord;
 }
 
-/* DeclaredKind (src/fire/Bytecode/DeclaredKind.cs): the tag (TypeTag) of a declared kind, its bits */
+/* the tag (TypeTag) of a declared kind, its bits */
 static int fgDkTagOf(int declared) { return (declared & 0x1F) - 1; }
 static bool fgDkIsNonNull(int declared) { return (declared & DK_NonNullBit) != 0; }
 static bool fgDkIsUnitless(int declared) { return (declared & DK_UnitlessBit) != 0; }
@@ -41506,7 +41494,7 @@ static FgFunc* Specialize(FgGen* g, FgFunc* f, const FgInstr* ins, FgFunc* gener
     return spec;
 }
 
-/* ArrayOfParamParts (CppGenerator.cs below): the class and the place of the type parameter of a field `T items[]` */
+/* the class and the place of the type parameter of a field `T items[]` */
 static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, const char** cls, int* k);
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
@@ -42121,7 +42109,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (a plain field: the value known as a plain array may be a defined one that a site kept - the store makes the copy, typeArrayAt) */
         && (fgAeIsDefined(requiredArray & 0xFF) || fgAeTypeOf(requiredArray & 0xFF) == AE_U8 || fgAeTypeOf(requiredArray & 0xFF) == AE_Word);
     {
-        /* (in the order of the C#: each part may register strings, units and type arguments) */
+        /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
         const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, "")) : "";
@@ -43503,7 +43491,7 @@ static const char* OwnMethodId(const char* name, int argc) {
     return NULL;
 }
 static int OwnMethodIdKind(const char* name, int argc) { return OwnMethodId(name, argc) ? 1 : 0; }
-/* Has the class (or a base) a field, a property accessor or a method of this name (VM.ReflectHas)? */
+/* Has the class (or a base) a field, a property accessor or a method of this name (as the VM asks it in vm_reflect.c)? */
 static bool ClassHasMember(FgGen* g, const FcRtClass* rc, const char* name) {
     if (fcListHasStr(FG_NAMES(rc), name) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "get_%s", name), 0) || fgFindMethod(g->c, g->rtCands, rc, fcFmt(FG_TMP, "set_%s", name), 1)) return true;
     return fgHasMethodNamed(rc, name);
@@ -43789,7 +43777,7 @@ static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int ran
 }
 static const char* TypeArrayUnitArgs(FgGen* g, const FcChunk* chunk, int constIdx, int elemCode) { return TypeArrayUnitArgsOf(g, constIdx == 0xFFFF ? NULL : fgConstStr(chunk, constIdx), elemCode); }
 
-/* ArrayElem.Zero(Class, text): what an element of a defined array of a class starts with */
+/* what an element of a defined array of a class starts with */
 static const FcConst* fgArrayClassZero(FgGen* g, const char* text) {
     const char* at = strchr(text, '\x02');
     if (at) {
@@ -43978,7 +43966,7 @@ static const char* AdaptUnitCall(FgGen* g, const char* value, const char* demand
     return fcFmt(g->c, "(FIRE_LIKELY(%s.unit == %s && (%s.kind == K_Float%s)) ? %s : %s)", value, unitC, value, toFloat ? "" : fcFmt(g->c, " || %s.kind == K_Int", value), value, call);
 }
 
-/* ---- the dispatchers of interfaces (CppGenerator.cs) ---- */
+/* ---- the dispatchers of interfaces ---- */
 typedef struct FgIDisp { const char* iface; const char* name; int argc; } FgIDisp;
 typedef struct FgImpl { FgClassInfo* cls; FcProto* proto; } FgImpl;
 static const char* InterfaceDispatcherName(FgGen* g, const char* iface, const char* name, int argc) { return fcFmt(g->c, "icall_%s_%s_%d", Mangle(g, iface), Mangle(g, name), argc); }
@@ -44039,9 +44027,8 @@ static bool InterfaceDispatchWorthwhile(FgGen* g, const char* iface, const char*
 }
 /* ---- (native/forge/gen/cppgenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator2.c ---- */
-/* native/forge/gen/cppgenerator2.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 2: the whole program (Run: the fixpoint and the file),
- * the head, RegisterTargets, default values, the dispatchers, the field helpers, the class descriptors, the runtime hooks (the C# file's lines
- * 1971-3512, in its order). */
+/* native/forge/gen/cppgenerator2.c - the generator, part 2: the whole program (Run: the fixpoint and the file),
+ * the head, RegisterTargets, default values, the dispatchers, the field helpers, the class descriptors, the runtime hooks. */
 
 static void GenerateChunk(FgGen* g, FgFunc* f);
 static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg);
@@ -44275,7 +44262,7 @@ static const char* Run(FgGen* g) {
     }
 
     /* The natives in C++ (the packages that are still C++): a file of their own, built with a C++ compiler and linked with the program. */
-    fcBufStr(&nat, fgReplace(g->c, prelude, "// Generated by fire.Native from the bytecode - do not edit.", "// Generated by fire.Native: the natives in C++ of the program fire_natives.cpp belongs to - do not edit."));
+    fcBufStr(&nat, fgReplace(g->c, prelude, "// Generated by forge from the bytecode - do not edit.", "// Generated by forge: the natives in C++ of the program fire_natives.cpp belongs to - do not edit."));
     fcBufFmt(&nat, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
     fcBufFmt(&nat, "#define FIRE_PLATFORM_CPP_HEADER \"platform/%s/fire_platform.hpp\"\n", g->target->platform);
     fcBufStr(&nat, "#include \"fire_rt_cpp.hpp\"   // the runtime (fire_rt.h, the program has its state) and what C++ code expects of it\n");
@@ -44726,7 +44713,7 @@ static const char* Run(FgGen* g) {
 static const char* HeadDefines(FgGen* g) {
     FcBuf sb = {0};
     int i;
-    fcBufStr(&sb, "// Generated by fire.Native from the bytecode - do not edit.\n");
+    fcBufStr(&sb, "// Generated by forge from the bytecode - do not edit.\n");
     fcBufFmt(&sb, "// target: %s\n", g->target->name);
     fcBufFmt(&sb, "#define FIRE_TARGET \"%s\"\n", g->target->name);
     {
@@ -45182,7 +45169,7 @@ static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const ch
 }
 
 static int fgCmpIntItems(const void* a, const void* b) { int x = FC_VALI(*(void* const*)a), y = FC_VALI(*(void* const*)b); return x < y ? -1 : x > y; }
-/* The text of the VM for a call that finds no method (VM.DescribeMethodNotFound). */
+/* The text of the VM for a call that finds no method (vm_run.c). */
 static const char* DescribeMethodNotFound(FgGen* g, const FcRtClass* rc, const char* methodName, int argCount) {
     FcList* arities = fcListNew(g->c);
     const FcRtClass* c;
@@ -45199,7 +45186,7 @@ static const char* DescribeMethodNotFound(FgGen* g, const FcRtClass* rc, const c
         return fcFmt(g->c, "Method '%s' on '%s' has no overload with %d argument(s) (available: %s argument(s)).", methodName, rc->name, argCount, fgJoin(g->c, texts, ", "));
     }
 }
-/* The text of the VM for a `new` that finds no constructor (VM.DescribeConstructorNotFound). */
+/* The text of the VM for a `new` that finds no constructor (vm_run.c). */
 static const char* DescribeConstructorNotFound(FgGen* g, const FcRtClass* rc, int argCount) {
     FcList* arities = fcListCopy(g->c, rc->ctorArities);
     FcList* texts = fcListNew(g->c);
@@ -46172,10 +46159,9 @@ static const char* RecInitEnter(const FgClassInfo* cls) { return cls->rc->isReco
 static const char* RecInitLeave(const FgClassInfo* cls) { return cls->rc->isRecord ? "g_recInit = ri_.next; " : ""; }
 /* ---- (native/forge/gen/cppgenerator2.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator3.c ---- */
-/* native/forge/gen/cppgenerator3.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 3: the flow state (Flow, Out, Region), the switches of the
+/* native/forge/gen/cppgenerator3.c - the generator, part 3: the flow state (Flow, Out, Region), the switches of the
  * program (UseExceptions, ...), the code of a chunk (GenerateChunkCore: the two passes, the prologue, the frame of a function with catch blocks),
- * `#line`, the regions of `try`, leaving scopes, the exits, `return` through `finally`, the landing sites, and Step around StepCore (the C# file's
- * lines 3513-4679, in its order). */
+ * `#line`, the regions of `try`, leaving scopes, the exits, `return` through `finally`, the landing sites, and Step around StepCore. */
 
 /* ---- Flow ---- */
 /* (the flow states of a chunk live in its scratch - FcCtx.scratch, emptied when the chunk is done -, even inside FG_PERM) */
@@ -47086,7 +47072,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
                 int home = -1;
                 fcBufChar(&kinds, strstr(init, "0xFFFFFFFF") ? 'f' : strstr(init, "poolMark") ? 'p' : 'z');
                 if (IsTempId(ordered[i])) for (k = 0; k < n; k++) if (ordered[k] == HomeOf(ordered[i])) { home = k; break; }
-                fcBufUnit(&kinds, (uint16_t)(home < 0 ? '-' : '0' + home));   /* (a char of .NET: above 0x7F two bytes of UTF-8) */
+                fcBufUnit(&kinds, (uint16_t)(home < 0 ? '-' : '0' + home));   /* (a UTF-16 unit: above 0x7F two bytes of UTF-8) */
             }
             fcBufFmt(&decl, "    OwnList OL_[%d];\n", n);
             for (k = 0; k < n; k++) { fcListAdd(g->c, listMacros, (void*)ListName(g, ordered[k])); fcBufFmt(&decl, "#define %s (OL_[%d])\n", ListName(g, ordered[k]), k); }
@@ -48099,7 +48085,7 @@ static bool TypedNativeCall(FgGen* g, const FgInstr* ins) {
 }
 /* ---- (native/forge/gen/cppgenerator3.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/packed.c ---- */
-/* native/forge/gen/packed.c - src/fire.Native/CppGenerator.Packed.cs (commit 808e9788): packed objects - a field that is `defined` in every class that
+/* native/forge/gen/packed.c - packed objects - a field that is `defined` in every class that
  * has it, with a static kind and unit, is a C number behind the slots of the object (objRaw in fire_rt.h). */
 
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name) {
@@ -48247,7 +48233,7 @@ static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* o
 }
 /* ---- (native/forge/gen/packed.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cabi.c ---- */
-/* native/forge/gen/cabi.c - src/fire.Native/CppGenerator.CAbi.cs (commit 808e9788): Ebene 2, Stufe 2b - a method whose parameters or return value are
+/* native/forge/gen/cabi.c - numbers across a call as C numbers (docs/spec/NATIVE_BACKEND.md, level 2 stage 2b): a method whose parameters or return value are
  * declared `defined int` / `defined float` / `defined word` (`defined bool` for the return value) gets a body with those C types (`fN_c`). */
 
 static bool fgCAbiActive(const FgCAbi* a) { int i; if (a->retType != 0) return true; for (i = 0; i < a->paramCount; i++) if (a->paramType[i] != 0) return true; return false; }
@@ -48465,9 +48451,9 @@ static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi) {
 }
 /* ---- (native/forge/gen/cabi.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/overloads.c ---- */
-/* native/forge/gen/overloads.c - src/fire.Native/CppGenerator.Overloads.cs (commit 808e9788): overloading by parameter type - the generated code scores
- * the arguments like the VM. Ported: MethodsFor, OverloadChoice, OverloadScoreExpr, OverloadClassFunctions. Not yet: the selectors of static, base and
- * constructor calls (OverloadSelectorFor, SelectorFunction) and the hints of the type checker (HintTarget, HintHolds). */
+/* native/forge/gen/overloads.c - overloading by parameter type - the generated code scores
+ * the arguments like the VM (MethodsFor, OverloadChoice, OverloadScoreExpr, OverloadClassFunctions). The selectors of static, base and
+ * constructor calls and the hints of the type checker: gen/selectors.c. */
 
 /* (the scores: FIRE_OV_* of fire_rt.h - the VM and the type checker score alike) */
 enum { FGOV_NoMatch = -1, FGOV_AnyScore = 80, FGOV_GenericScore = 160, FGOV_ObjectScore = 120, FGOV_InterfaceScore = 240, FGOV_ClassExact = 8000, FGOV_ClassStep = 8, FGOV_ExactKind = 8000,
@@ -48490,7 +48476,7 @@ static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int a
 static const char* ClearCallTArgs(const FcProto* proto) { return proto->typeParamCount == 0 ? "g_callTArgs = NULL; " : ""; }
 static const char* OvdFn(FgGen* g, const char* name) { return fcFmt(g->c, "%sovd_%s", Px, Mangle(g, name)); }
 
-/* The C++ expression of the score of the value `v` for a parameter with this descriptor (Overloads.Score). */
+/* The C++ expression of the score of the value `v` for a parameter with this descriptor (vmScore). */
 static const char* GenericFitsTest(FgGen* g, const char* spec, const char* ownerObj, bool generic, bool* usesOwnerOut);
 static const char* OverloadKindScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* ownerObj, bool generic) {
     const char* orUndefined = fcFmt(g->c, "%s.kind == K_Undefined ? %d : %d", v, FGOV_UndefinedScore, FGOV_NoMatch);
@@ -48789,9 +48775,9 @@ static const char* OverloadClassFunctions(FgGen* g, bool classScores) {
 }
 /* ---- (native/forge/gen/overloads.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/selectors.c ---- */
-/* native/forge/gen/selectors.c - the rest of src/fire.Native/CppGenerator.Overloads.cs (commit 808e9788): the selectors of calls whose target is known up to
+/* native/forge/gen/selectors.c - the selectors of calls whose target is known up to
  * the overload (OverloadSelectorFor, SelectorReturnType, SelectorSignature, SelectorFunction) and the overload hints of the type checker (HintBefore,
- * HintTarget, HintHolds, ClassHolds) with src/fire/Bytecode/Overloads.cs OverloadHint (Parse, Resolve/Find). */
+ * HintTarget, HintHolds, ClassHolds). */
 
 /* ---- OverloadHint ---- */
 /* exact: the hint of a method reference (SPEC 4.2.2, "\x02name\x1f argc\x1f params\x1f type params\x1f type..."): it binds - the overload of that
@@ -48854,7 +48840,7 @@ static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
         }
     return NULL;
 }
-/* OverloadHint.Find: the overload on an object of class `rc` (for a constructor `rc` is the class itself); NULL when it cannot be found */
+/* the overload on an object of class `rc` (for a constructor `rc` is the class itself); NULL when it cannot be found */
 static FcProto* fgHintFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
     const FcRtClass* c;
     const FcRtClass* declaringRc;
@@ -48915,7 +48901,7 @@ static const char* EnumHolds(FgGen* g, const char* v, const char* name) {
     fcSetAdd(g->isOfTypes, name);
     return fcFmt(g->c, "(%s.kind == K_Int && %s(%s))", v, IsOfFn(g, name), v);
 }
-/* The C++ test that the arguments are what the hint assumed (OverloadHint.Holds). */
+/* The C++ test that the arguments are what the hint assumed (vmHolds). */
 static const char* HintHolds(FgGen* g, const FgHint* hint, const char* (*arg)(void* ctx, int i), void* ctx) {
     FcList* tests = fcListNew(g->c);
     int i;
@@ -49117,9 +49103,9 @@ static const char* ExactPrototypes(FgGen* g, const FgExactCall* x) {
 }
 /* ---- (native/forge/gen/selectors.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/json.c ---- */
-/* native/forge/gen/json.c - src/fire.Native/CppGenerator.Json.cs (commit 808e9788): JSON (`#import "json"`) in the native backend - UseJson,
- * RegisterJsonTargets, JsonReachType, JsonTypeArgTexts, JsonTypeParamCount, DefinedKindOf, DefinedTypeOf, JsonCountPlace, JsonRow, JsonCode; with
- * src/fire/Standard/JsonMethods.cs JsonFieldsOf (FieldsOf, ConstantString) and HasOnDeserialized. Not the plugins (PluginJson). */
+/* native/forge/gen/json.c - JSON (`#import "json"`) in the native backend: which classes a program reads and writes as JSON (UseJson,
+ * RegisterJsonTargets, JsonReachType), the tables of their fields (JsonRow, JsonCode) and what they are made of (FieldsOf, the constant defaults,
+ * OnDeserialized). The JSON of a plugin: gen/plugins.c. */
 
 typedef struct FgJsonField { const char* name; const char* jsonName; const char* type; const FcU* unit; } FgJsonField;
 
@@ -49135,7 +49121,7 @@ static void UseJson(FgGen* g) {
 }
 static const char* JsonCallType(const FgFunc* f) { return f->hasCallTArgs ? "(ctargs && ctargs[0] ? jsonTArgText(ctargs[0]) : NULL)" : "NULL"; }
 
-/* JsonMethods.ConstantString: the first argument of an attribute as a string constant (`[{"s":"x"}]`), NULL otherwise */
+/* The first argument of an attribute as a string constant (`[{"s":"x"}]`), NULL otherwise */
 static const char* fgJsonConstantString(FcCtx* c, const char* argsJson) {
     FcJsonReader j;
     FcJson* v;
@@ -49159,7 +49145,7 @@ static const FcU* fgSafeUnit(FcCtx* c, const char* demand) {
     return r;
 }
 static bool fgAttrNamed(const FcList* attrs, const char* name) { int i; for (i = 0; attrs && i < attrs->count; i++) if (streq0(((FcAttributeMeta*)attrs->items[i])->name, name)) return true; return false; }
-/* JsonMethods.FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
+/* FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
 static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
     FcList* result = (FcList*)fcDictGet(g->jsonFields, c);
     FcList* chain;
@@ -49275,7 +49261,7 @@ static FcList* JsonTypeArgTexts(FgGen* g, const char* type) {
     }
     return r;
 }
-/* RegisterJsonTargets: what reading JSON can make (see the C#) */
+/* RegisterJsonTargets: what reading JSON can make - the classes whose objects the engine creates and the setters it calls */
 /* A library (it has no RegisterJsonTargets - the program makes the objects of its classes): what its code reads as JSON - Json.Parse, Json.Deserialize with the
  * class as a text (a slot without a class) or as the type argument; the calls of the class Json itself do not count (what the program calls of it, it sees). */
 static void CollectJsonReads(FgGen* g) {
@@ -49333,7 +49319,7 @@ static void RegisterJsonTargets(FgGen* g) {
             fcListAdd(g->c, funcs, g->main);
             for (i = 0; i < funcs->count; i++) {
                 FgFunc* f = (FgFunc*)funcs->items[i];
-                FgCode code = f->decoded;   /* (as the C#: Func.Decoded - empty until the function is generated; one GetFunc made in this round is read in the next) */
+                FgCode code = f->decoded;   /* (empty until the function is generated; one GetFunc made in this round is read in the next) */
                 for (k = 0; k < code.n; k++) {
                     const FgInstr* ins = &code.p[k];
                     int set;
@@ -49612,12 +49598,10 @@ static const char* JsonCode(FgGen* g) {
 }
 /* ---- (native/forge/gen/json.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/misc.c ---- */
-/* native/forge/gen/misc.c - the smaller parts of the generator (commit 808e9788): from CppGenerator.cs the constants (UnitId, Constant, DoubleLiteral,
- * CString); from CppGenerator.Modules.cs FunctionPrototypes; from CppGenerator.Debug.cs Nested; from CppGenerator.Json.cs ProgramEnum;
- * from CppGenerator.Split.cs the marks; the parts of CppGenerator.PointerCalls.cs, CppGenerator.Json.cs, CppGenerator.Debug.cs and ProgramSplit.cs
- * that are not ported yet refuse (FG_UNPORTED). The reflection is gen/reflection.c. */
+/* native/forge/gen/misc.c - the smaller parts of the generator: the constants (UnitId, Constant, DoubleLiteral,
+ * CString), FunctionPrototypes, Nested, ProgramEnum, the marks of a split program, and the calls through pointers of Open Watcom (PC targets). */
 
-/* ---- Constants (CppGenerator.cs) ---- */
+/* ---- Constants ---- */
 static int UnitId(FgGen* g, const FcU* unit) {
     int i;
     if (!unit || fcUIsUnitless(unit)) return 0;
@@ -49659,8 +49643,8 @@ static int UnitId(FgGen* g, const FcU* unit) {
     return g->units->count - 1;
 }
 
-/* double.ToString("R", InvariantCulture) of .NET (Core 3.0 on): the shortest text that reads back as the number; `E+XX` when the digits before the
- * point are more than those of the number and more than 15 (a float: 9), `E-XX` below 0.0001 (Number.Formatting: FormatGeneral) */
+/* the text of a double in the C of the program: the shortest text that reads back as the number; `E+XX` when the digits before the
+ * point are more than those of the number and more than 15 (a float: 9), `E-XX` below 0.0001 */
 static const char* fgRoundTrip(FgGen* g, double d, bool single) {
     char buf[64], digits[40];
     int p, exp, nd = 0, i;
@@ -49748,7 +49732,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
     }
 }
 
-/* ---- CppGenerator.Modules.cs: FunctionPrototypes ---- */
+/* ---- the prototypes of the functions of a module ---- */
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
     for (i = 0; i < g->funcs->count; i++) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
@@ -49780,7 +49764,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     }
 }
 
-/* ---- CppGenerator.Debug.cs ---- */
+/* ---- debug builds: a statement run nested ---- */
 static const char* Nested(FgGen* g, const char* statement) {
     if (!DebugBuild) return statement;
     {
@@ -49790,7 +49774,7 @@ static const char* Nested(FgGen* g, const char* statement) {
     }
 }
 
-/* ---- CppGenerator.Json.cs ---- */
+/* ---- the enums of the program ---- */
 /* ProgramEnum: the enum of this name in the program; false: none */
 static bool ProgramEnumKnown(FgGen* g, const char* name, const FcEnumType** type) {
     FcList* enums = g->program->program->enums;
@@ -49946,7 +49930,7 @@ static const char* LibraryThunks(FgGen* g) {
     return fcBufDone(g->c, &sb);
 }
 
-/* ---- CppGenerator.PointerCalls.cs (only the PC targets of Open Watcom): the Values of a fire function by address; the regular expressions written out ---- */
+/* ---- calls through pointers (only the PC targets of Open Watcom): the Values of a fire function by address ---- */
 static bool PointerCallsOnOf(FgGen* g) { return g->target->pointerCalls && !DebugBuild && !Wrapped && !Modular && !g->openWorld; }
 typedef struct FgPDecl { const char* decl; const char* name; bool isValue; } FgPDecl;
 typedef struct FgPFunc { FcList* names; bool* byAddress; int count; } FgPFunc;
@@ -50253,7 +50237,7 @@ static const char* PointerCallsPass(FgGen* g, const char* text) {
     return fgJoin(g->c, lines, "\n");
 }
 
-/* ---- CppGenerator.Split.cs ---- */
+/* ---- the marks of a split program (gen/split.c reads them) ---- */
 #define SplitMarkPrefix "//@@fire-split "
 static const char* ProgramSplitMarker(FgGen* g, const char* what) { return fcFmt(g->c, SplitMarkPrefix "%s@@", what); }
 static const char* WithoutSplitMarks(FgGen* g, const char* text) {
@@ -50271,15 +50255,15 @@ static const char* WithoutSplitMarks(FgGen* g, const char* text) {
 }
 /* ---- (native/forge/gen/misc.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/reflection.c ---- */
-/* native/forge/gen/reflection.c - src/fire.Native/CppGenerator.Reflection.cs (commit 808e9788): reflection (`#import "reflection"`, SPEC 8.13) and
+/* native/forge/gen/reflection.c - reflection (`#import "reflection"`, SPEC 8.13) and
  * `probe`/`silence` (SPEC 8.14) in the native backend - what a program can reach by name (UseReflection, UseReflectionLevel, RegisterReflectionTargets,
  * RegisterKeptTargets), the tables (ReflectionRows, ReflectionTableClasses), the functions behind the `__refl_*` natives (ReflectionCode), the setters
- * that look for probes (WrapProbeSetter) and the registration of probes (ProbeCode); from src/fire/Bytecode/RuntimeClass.cs ComputedSources. The parts
- * of a library module (LibraryReflectionRows, the rows of the classes of the libraries) come with the modules (CppGenerator.Modules.cs). */
+ * that look for probes (WrapProbeSetter) and the registration of probes (ProbeCode). The parts
+ * of a library module (LibraryReflectionRows, the rows of the classes of the libraries) come with the modules (gen/modules.c). */
 
 static bool fgIsReflectionHelperClass(const FcRtClass* rc) { return rc && fcIsReflectionHelper(rc->name); }
 
-/* ---- the levels (the fields at the top of the C# file) ---- */
+/* ---- the levels ---- */
 static void UseReflection(FgGen* g) {
     if (g->usesReflection) return;
     g->usesReflection = true;
@@ -50319,7 +50303,7 @@ static bool fgIsReflectionNative(const char* native) {
 static const char* fgPlainMemberName(const char* name) { return strlen(name) > 4 && (fcStartsWith(name, "get_") || fcStartsWith(name, "set_")) ? name + 4 : name; }
 static bool LiteralMember(FgGen* g, const char* name) { return fcDictHas(g->literalMembers, name) || fcDictHas(g->literalMembers, fgPlainMemberName(name)); }
 
-/* ---- RuntimeClass.ComputedSources ---- */
+/* ---- ComputedSources ---- */
 /* A computed property (a getter, no setter, no field of that name): the fields and settable properties of `this` its value depends on - what its
  * getter reads, followed through the getters and methods of the class it calls. NULL when `name` is no computed property. */
 static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) {
@@ -50355,7 +50339,7 @@ static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) 
 static bool KeptClass(FgGen* g, const FcRtClass* rc) { return rc->keep || fcDictHas(g->literalClasses, rc->name); }
 static void AddDispatcher(FgGen* g, const char* name, int argc) { if (!fgHasNameArgc(g, g->dispatchers, name, argc)) { fgAddNameArgc(g, g->dispatchers, name, argc); g->version++; } }
 static void AddFieldName(FgGen* g, const char* name) { if (fcSetAdd(g->fieldNames, name)) g->version++; }
-/* the call of a library method from code outside the library: it tells the library the class of the caller (g_reflCaller; the C# trims the space
+/* the call of a library method from code outside the library: it tells the library the class of the caller (g_reflCaller; without a space
  * at its end at every use) */
 static const char* ReflectionCallerAssign(FgGen* g, FgFunc* f) {
     return g->usesReflection && CheckAccess && !fgIsReflectionHelperClass(f->chunk->ownerClass) ? fcFmt(g->c, "g_reflCaller = %s;", CallerId(g, f)) : "";
@@ -50425,7 +50409,7 @@ static void KeepMethod(FgGen* g, const char* name, FcProto* m) {
     else KeepInstanceMethod(g, name, m);
 }
 
-/* What reflection can reach by name (see the levels at the top of the C# file). */
+/* What reflection can reach by name (see the levels at the top of this file). */
 static void RegisterReflectionTargets(FgGen* g) {
     int count, i, k;
     const FcRtClass* c;
@@ -51511,7 +51495,7 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
 }
 /* ---- (native/forge/gen/reflection.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/debug.c ---- */
-/* native/forge/gen/debug.c - src/fire.Native/CppGenerator.Debug.cs (commit 808e9788): debug builds (mode `debug`, docs/spec/NATIVE_BACKEND.md
+/* native/forge/gen/debug.c - debug builds (mode `debug`, docs/spec/NATIVE_BACKEND.md
  * "Debug-Builds", docs/spec/NATIVE_DEBUG_PROTOCOL.md) - every fire function gets a frame on a shadow stack (fire_debug.h), pushed by its wrapper, and
  * the code updates its position where a line begins (`FIRE_DBG_L(source, line, scope state)`) and at every jump target. The scope state is a static
  * table per function: the levels of the scope chain with the names of their variables and their slots in the frame's array of variable addresses.
@@ -51549,7 +51533,7 @@ static FgFuncDebug* DebugBegin(FgGen* g, FgFunc* f, FgCode code, FgFlow** entry)
     int i;
     d->names = fcDictNew(g->c, FC_KEY_STR); d->levels = fcListNew(g->c); d->levelIndex = fcDictNew(g->c, FC_KEY_STR);
     d->dvNames = fcListNew(g->c); d->dvIndex = fcDictNew(g->c, FC_KEY_STR);
-    /* (C#: _funcDebug[f] = d - nothing reads it again; the information lives in the scratch of the chunk) */
+    /* (the information lives in the scratch of the chunk: nothing reads it again) */
     for (i = 0; i < code.n; i++) {
         FgFlow* st = entry[i];
         int id, declared;
@@ -51601,7 +51585,7 @@ static int DebugLevelOf(FgGen* g, FgFunc* f, FgFuncDebug* d, FgFlow* st, FcDict*
     return parent;
 }
 
-/* the source of a line (CppGenerator.Modules.cs DbgSrc: a library's own sources by its table, gen/modules.c) */
+/* the source of a line (a library's own sources by its table, gen/modules.c) */
 #define DbgSrc DbgSrcOf
 
 /* Before instruction `i` (pass 2): the position where a line begins (or a jump lands), else the scope state where it changed. */
@@ -51775,7 +51759,7 @@ static bool IsHiddenFunc(FgGen* g, FgFunc* f) {
     return fcDictHas(g->hiddenProtos, f->proto);
 }
 
-/* (CppGenerator.Packed.cs) The FirePlace of the field `index` of `rc` (the debugger). */
+/* The FirePlace of the field `index` of `rc` (the debugger). */
 static const char* PlaceOf(FgGen* g, const FcRtClass* rc, int index) {
     int slot, half, t, unit;
     FieldPlace(g, rc, index, &slot, &half);
@@ -51959,10 +51943,10 @@ static const char* DebugProgramTables(FgGen* g) {
 }
 /* ---- (native/forge/gen/debug.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/trace.c ---- */
-/* native/forge/gen/trace.c - src/fire.Native/CppGenerator.Trace.cs: stack traces of exceptions in the native build (docs/spec/STACKTRACE.md section 13).
+/* native/forge/gen/trace.c - stack traces of exceptions in the native build (docs/spec/STACKTRACE.md section 13).
  * A fire function that can throw keeps a frame on the C stack (`FireTFrame TF`, fire_rt.h), pushed at its start and taken off at every `return`; the code
  * stores the line where a line of the line table begins and at every jump target, the descriptor where a function spans files. The descriptors
- * (`kFI_fN`: the name by TraceNames, the file by LinkedProgram.TraceFiles) are static data of the module that has the function. A catch block makes the
+ * (`kFI_fN`: the name of the function in a trace, its file) are static data of the module that has the function. A catch block makes the
  * frame of its function the top while it runs (FIRE_TF_CATCH). A function that cannot throw has none. `off` generates none of it, `calls` no lines. */
 
 
@@ -51971,7 +51955,7 @@ static bool fgTrIdChar(char c) { return fgTrIdStart(c) || (c >= '0' && c <= '9')
 static bool fgTrSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 static bool fgTrSame(const char* a, const char* b) { return a == b || (a && b && strcmp(a, b) == 0); }
 
-/* TraceNames.Build (src/fire/Bytecode/TraceNames.cs): chunk -> name; the first name a chunk gets is its name */
+/* The names of functions in a trace: chunk -> name; the first name a chunk gets is its name */
 static const char* fgTraceClassDisplay(FgGen* g, const char* name) {
     size_t cut = strcspn(name, "`<");
     return cut > 0 && name[cut] ? fcStrN(g->c, name, cut) : name;
@@ -52184,7 +52168,7 @@ static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless) {
     if (before != frameless) g->version++;
 }
 
-/* `^\s*(?:[A-Za-z_][A-Za-z0-9_]*|Undef\(\)|-?[0-9][0-9A-Za-z.]*|\([A-Za-z_][A-Za-z0-9_ ]*\)\s*-?[0-9][0-9A-Za-z.]*)\s*$` (CppGenerator.Trace.cs TraceSimpleReturn) */
+/* `^\s*(?:[A-Za-z_][A-Za-z0-9_]*|Undef\(\)|-?[0-9][0-9A-Za-z.]*|\([A-Za-z_][A-Za-z0-9_ ]*\)\s*-?[0-9][0-9A-Za-z.]*)\s*$` - a simple return: it cannot throw */
 static bool fgTrEndsHere(const char* p, const char* end) { while (p < end && fgTrSpace(*p)) p++; return p == end; }
 static const char* fgTrNumber(const char* p, const char* end) {
     if (p < end && *p == '-') p++;
@@ -52282,10 +52266,10 @@ static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins) {
 }
 /* ---- (native/forge/gen/trace.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/split.c ---- */
-/* native/forge/gen/split.c - the program in several translation units (commit 808e9788; docs/spec/NATIVE_SPLIT.md, phase 1): src/fire.Native/ProgramSplit.cs
- * (Scan, Group, Describe, the declarations, Split), CppGenerator.Split.cs (SplitKeyOf, SplitNativesGroup, SplitNatives; the marks and WithoutSplitMarks are in
- * misc.c), from CppGenerator.Stats.cs ModuleOfStat and from StaticLinkage.cs what SplitNativesGroup asks (NativesStandAlone, NativeCImports, NativeCText,
- * NativePrefix). Positions are bytes of the fc8 text; what C# counts in UTF-16 units (the cost of a string, of the natives) is counted so (fgUnitsIn). */
+/* native/forge/gen/split.c - the program in several translation units (docs/spec/NATIVE_SPLIT.md): the C of the program is read
+ * again by its marks (gen/misc.c), its functions grouped into units, the declarations put into the common header; and which unit the natives in C of the
+ * packages go into (whether they stand alone, SplitNativesGroup, SplitNatives). Also ModuleOfStat for `--stats`.
+ * Positions are bytes of the fc8 text; the costs (of a string, of the natives) count UTF-16 units (fgUnitsIn). */
 
 #define PS_MarkPrefix SplitMarkPrefix
 #define PS_HeaderName "fire_program.h"
@@ -53209,7 +53193,7 @@ static int64_t psInlineCost(FcCtx* c, const PsItem* item, FcDict* inlineByName, 
     return cost;
 }
 
-/* ProgramSplit.Split: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
+/* fgSplit: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
  * call (FgNativeFn*); the last step on each file is ResolveLineResets with its name. */
 /* (`text` is the program's own buffer: its parts are cut out of it in place - a 0 where a mark begins - instead of copied; it lives until the units are made) */
 static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* natives, int64_t unitCost) {
@@ -53747,7 +53731,7 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     return result;
 }
 
-/* ---- CppGenerator.Stats.cs: ModuleOfStat ---- */
+/* ---- `--stats`: the module of a function ---- */
 static const char* ModuleOfStat(FgGen* g, FgFunc* f) {
     int i;
     const char* m;
@@ -53759,7 +53743,7 @@ static const char* ModuleOfStat(FgGen* g, FgFunc* f) {
     return m ? m : "core";
 }
 
-/* ---- CppGenerator.Split.cs ---- */
+/* ---- which unit a function goes into ---- */
 /* The key a function is grouped by: its module, then its source and first line, its class and its kind. */
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f) {
     FgFuncKey* k = (FgFuncKey*)fcAlloc(g->c, sizeof *k);
@@ -53787,7 +53771,7 @@ static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f) {
     return k;
 }
 
-/* ---- StaticLinkage.cs: whether the natives in C of an import stand alone ---- */
+/* ---- whether the natives in C of an import stand alone ---- */
 /* The C of the natives of an import (empty: none). */
 static const char* fgNativeCText(FgGen* g, const char* import) {
     const char* key = fcFmt(g->c, "ctext\x01%s", fcAsciiLower(g->c, import));
@@ -53959,10 +53943,10 @@ static FcList* ProgramSplitSplit(FgGen* g, char* programText, FcList* splitKeys)
 }
 /* ---- (native/forge/gen/split.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/stats.c ---- */
-/* native/forge/gen/stats.c - src/fire.Native/CppGenerator.Stats.cs (commit 808e9788): `forge build --stats` (docs/ROADMAP.md section 16) - what the generator
- * made of each fire function (FuncStat of NativeStats.cs); build/stats.c puts it together with the linker's map. ModuleOfStat is in split.c. */
+/* native/forge/gen/stats.c - `forge build --stats` (docs/ROADMAP.md section 16) - what the generator
+ * made of each fire function (FgFuncStat); build/stats.c puts it together with the linker's map. ModuleOfStat is in split.c. */
 
-/* NativeStats.FuncStat */
+/* what the generator made of one function */
 struct FgFuncStat {
     const char* cname;
     const char* fireName;
@@ -54053,9 +54037,9 @@ static FcList* FuncStats(FgGen* g) {
 }
 /* ---- (native/forge/gen/stats.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator4.c ---- */
-/* native/forge/gen/cppgenerator4.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 4: StepCore up to its switch - the local functions of
- * the C# method (S, SR, T, E, Check, the arguments of a call, the scalar shadows, StoreVar, ...) as functions over the state of one step (FgSC), and
- * CppGenerator.CFields.cs (fields as C types). The step files (cppgenerator4.c ... ) name the state of the step as the C# does: `d`, `f`, `st`,
+/* native/forge/gen/cppgenerator4.c - the generator, part 4: StepCore (the code of one instruction) up to its switch - its helpers
+ * (S, SR, T, E, Check, the arguments of a call, the scalar shadows, StoreVar, ...) as functions over the state of one step (FgSC), and
+ * the fields as C types. The step files (cppgenerator4.c ... cppgenerator8.c) name the state of the step by macros: `d`, `f`, `st`,
  * `ins`, `sb`, `locals` are macros over `x` (`x->chunk`, `x->fn` are written out); they are undefined at the end of the last step file. */
 
 typedef struct FgSC {
@@ -54079,7 +54063,7 @@ typedef struct FgSC {
 #define locals (x->locals)
 #define d (x->d)
 
-/* ---- CppGenerator.CFields.cs ---- */
+/* ---- fields as C types ---- */
 typedef struct FgCField { int slot, half, type; const FcRtClass* rc; int index; bool ok; } FgCField;
 static FgCField CFieldOf(FgGen* gg, const FcRtClass* rc, const char* name, FgFunc* from) {
     FgCField r;
@@ -54488,7 +54472,7 @@ static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList*
     *argsOut = fcBufDone(g->c, &args);
     return true;
 }
-/* The ArgumentException of VM.FillNamedArgs when the names do not fit the callee. */
+/* The ArgumentException of a call (as the VM's) when the names do not fit the callee. */
 static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names) {
     int positional = argc - names->count, i, k;
     bool* given;
@@ -54663,12 +54647,11 @@ static const char* xKnownArray(FgSC* x, int k, int elem) {
 }
 /* ---- (native/forge/gen/cppgenerator4.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator5.c ---- */
-/* native/forge/gen/cppgenerator5.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 5: StepCore - the start (aliases, borrowed slots, the scalar
+/* native/forge/gen/cppgenerator5.c - the generator, part 5: StepCore - the start (aliases, borrowed slots, the scalar
  * shadows, the fields that are C numbers, the safe point of a loop) and the instructions of the stack, the variables, the static fields, the
- * natives of the runtime, `return` and the end of the program. The switch goes on in the next part (cppgenerator6.c); an instruction that is not
- * ported yet refuses (FG_UNPORTED). */
+ * natives of the runtime, `return` and the end of the program. The switch goes on in the next part (cppgenerator6.c). */
 
-/* an emitter that prefixes its lines (the `x => E("  " + x)` of the C#) */
+/* an emitter that prefixes its lines */
 static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
 static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
 static FgStep fgStepEnd(const FgEdges* edges) { FgStep r; memset(&r, 0, sizeof r); if (edges) { r.extra = edges->items; r.extraCount = edges->count; } return r; }
@@ -54722,12 +54705,12 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
     if (st->scalar != 0 && !ScalarAware(ins->op) && !TypedNativeCall(g, ins) && !IntKeyHash(g, f, st, ins)
         && !(ins->op == OP_CallStaticMethod && (CAbiStaticCallee(g, f, ins) || streq0(Str(ins->a[0]), "Math")))
         && !(ins->op == OP_GetStaticField && ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1])))
-        /* (the C# has `&& !(ins.Op == OpCode.CallMethod && CAbiMethodCallee(...) != null)` here inside the comment of the line before: it does not count) */
+        /* (a CallMethod of a method with C types is no exception here: its scalar operands become Values) */
         && !(ins->op == OP_GetField && CAbiGetterCallee(g, f, st, ins))
         && !GuardTopProven(st, ins)
         && !(ins->op == OP_Return && f->cabi && f->cabi->retType != 0) && !cfield.ok) MaterializeAll(g, f, st, &e, -1, -1);
     cfield = CFieldAccess(g, f, st, ins);
-    /* (a field that is a C number: CppGenerator.CFields.cs) */
+    /* (a field that is a C number) */
     if (cfield.ok) {
         const char* fieldName = Str(ins->a[0]);
         int ct = cfield.type;
@@ -55387,7 +55370,7 @@ static FgStep StepCoreNative(FgSC* x) {
             args = fgJoin(g->c, argl, ", ");
             {
                 const char* t = T(first);
-                OwnerList();   /* (the C# asks `args.EndsWith("&" + OwnerList())`: the list of the temporaries is used) */
+                OwnerList();   /* (only for its effect: the list of the temporaries is used) */
                 E("%s%s = %s(%s);%s", TraceNat(g, native), t, SharedNative(g, fcFmt(g->c, "fire_win_%s", name), argc, needsList, "windows"), args, TraceNatEnd(g));
             }
             CheckNative();
@@ -55494,10 +55477,10 @@ static FgStep StepCoreNative(FgSC* x) {
 }
 /* ---- (native/forge/gen/cppgenerator5.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator6.c ---- */
-/* native/forge/gen/cppgenerator6.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 6: StepCore - the local functions of the arithmetic, the
- * comparisons and the conditional jumps (Binary, Compare, TypedWord, TypedArith, TypedCondition, ...: the end of the C# method), and the instructions
- * of the arithmetic, the units, the conversions, the comparisons, the jumps and the scopes. Every value a C# interpolation reads is read in its order
- * (a slot that is read first is made a Value first; a string or unit is registered first). */
+/* native/forge/gen/cppgenerator6.c - the generator, part 6: StepCore - the helpers of the arithmetic, the
+ * comparisons and the conditional jumps (Binary, Compare, TypedWord, TypedArith, TypedCondition, ...), and the instructions
+ * of the arithmetic, the units, the conversions, the comparisons, the jumps and the scopes. The order in which the values of a line are read matters
+ * (a slot that is read first is made a Value first; a string or unit is registered first): it decides the text of the C. */
 static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count);   /* (cppgenerator8.c) */
 
 /* ---- the local functions at the end of StepCore ---- */
@@ -56541,13 +56524,13 @@ static FgStep StepCore2(FgSC* x) {
 }
 /* ---- (native/forge/gen/cppgenerator6.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator7.c ---- */
-/* native/forge/gen/cppgenerator7.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 7: StepCore - the calls (CallExtern, CallStaticMethod,
- * CallMethod, CallBaseMethod), the fields (GetField, SetField...), NewObject and ConstructBase; NoteReflectionLiterals (CppGenerator.Reflection.cs).
- * Not yet: the selectors of overloads by type (OverloadedCall), the dispatchers of interfaces and the overload hints - FG_UNPORTED. */
+/* native/forge/gen/cppgenerator7.c - the generator, part 7: StepCore - the calls (CallExtern, CallStaticMethod,
+ * CallMethod, CallBaseMethod), the fields (GetField, SetField...), NewObject and ConstructBase; NoteReflectionLiterals (what the reflection reaches by a
+ * name written in the program). The selectors of overloads by type are in gen/selectors.c. */
 
 #undef g
 #undef f
-/* CppGenerator.Reflection.cs: TreeNodeClasses, NoteReflectionLiterals */
+/* the classes of expression trees, NoteReflectionLiterals */
 static bool fgTreeNodeClass(const char* n) {
     static const char* const t[] = { "Expression", "LambdaExpression", "MemberExpression", "CallExpression", "NewExpression", "IsTypeExpression", "ConvertExpression",
         "ParameterExpression", "ExpressionRewriter", "__ExpressionReplacer", "__ExpressionParameterRenamer" };
@@ -56595,7 +56578,7 @@ static bool fgAnyFieldIndex(FgGen* g, const char* field) {
 }
 #define g (x->g)
 #define f (x->f)
-/* The tail of a field helper: the scope list only when it is needed (the C# passes it as a function) */
+/* The tail of a field helper: the scope list only when it is needed (asking for it marks it as used) */
 static const char* xFieldTail(FgSC* x, const char* field) { return FieldTail(g, field, f, FieldHasList(g, field) ? fcFmt(g->c, "&%s", OwnerList()) : NULL); }
 static const char* xProbedSetter(FgSC* x, const FcRtClass* rc, const char* obj, const char* field, const char* value) {
     return MayBeProbed(g, rc, field) ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, %s%s); else ", obj, FieldFn(g, "sf", field), obj, value, xFieldTail(x, field)) : "";
@@ -57702,11 +57685,11 @@ static FgStep StepCore3(FgSC* x) {
 }
 /* ---- (native/forge/gen/cppgenerator7.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator8.c ---- */
-/* native/forge/gen/cppgenerator8.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 8: StepCore from MakeLambda on - lambdas, the guards of
+/* native/forge/gen/cppgenerator8.c - the generator, part 8: StepCore from MakeLambda on - lambdas, the guards of
  * the prologue, the type arguments, strings, arrays and buffers, ownership, pointers, exceptions and the fire threads; the end of the switch.
  * The probes and the selectors of lambdas with their reflection (gen/reflection.c). */
 
-/* ArrayElem.Bits */
+/* ---- the instructions from MakeLambda on ---- */
 
 /* The helper that an element access calls when its own test at the place failed: the out-of-line part of aget_g/aset_g where IndexHelpers splits them
  * (gen/cppgenerator2.c) - their inline test would only repeat the one that failed. */
@@ -58161,7 +58144,7 @@ static FgStep xMakeArrayLiteral(FgSC* x, uint32_t partsMask, bool parts) {
     d = first + 1; SetR(first, true); return Next();
 }
 
-/* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator (the cases with `when` of the C#) */
+/* ArrayGet / ArraySet on a buffer, a typed array or an object with typed specializations of its operator */
 static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     const char* isBuf;
     bool wordsGet;
@@ -59303,10 +59286,10 @@ static FgStep StepCore4(FgSC* x) {
 #undef BK
 /* ---- (native/forge/gen/cppgenerator8.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/modules.c ---- */
-/* native/forge/gen/modules.c - src/fire.Native/CppGenerator.Modules.cs (commit 661e55b3): the modules (ROADMAP 9, docs/spec/NATIVE_BACKEND.md "Getrennte
+/* native/forge/gen/modules.c - the modules (docs/ROADMAP.md section 9, docs/spec/NATIVE_BACKEND.md "Getrennte
  * Übersetzung") - the prelude (`core`), each import and each library of the project is a module whose C does not depend on the program that uses it. A
  * library module is generated by a generator of its own that sees only the classes of the module and of the modules it needs (LibraryView); the program
- * is the one module that knows every class. In the order of the C# file. */
+ * is the one module that knows every class. */
 
 /* ---- the role (ModuleRole: 0 Single, 1 Library, 2 Program) ---- */
 /* (FG_ROLE_*: gen/gen.h) */
@@ -60269,11 +60252,11 @@ static const char* UnsupportedStub(FgGen* g, FgFunc* f, const char* why) {
 }
 /* ---- (native/forge/gen/modules.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/moddispatch.c ---- */
-/* native/forge/gen/moddispatch.c - src/fire.Native/CppGenerator.ModuleDispatch.cs (commit 661e55b3): every module serves its own classes (ROADMAP 9, phase B2)
+/* native/forge/gen/moddispatch.c - every module serves its own classes (docs/ROADMAP.md section 9)
  * - with modules each module, a library or the program, generates the dispatchers, field helpers, `is of`, operators, class scores and type arguments of
  * objects for the call sites of its own code, switching over its own classes only (a library numbers them from 0: `cls - fire_mb_M`); an object of a class
- * the module does not serve goes through the tables of the runtime (FireMembers in fire_rt.h). Dazu TableSlotOf aus CppGenerator.Packed.cs. In the order of
- * the C# file (the names of the helpers, CallFn ... OperatorWrapper, are in gen/cppgenerator.c). */
+ * the module does not serve goes through the tables of the runtime (FireMembers in fire_rt.h). Also TableSlotOf, the slot of a field in those tables.
+ * The names of the helpers, CallFn ... OperatorWrapper, are in gen/cppgenerator.c. */
 
 /* ModId: the module of this generator as a C name in exported symbols (`prog` for the program) */
 static const char* ModId(FgGen* g) { return g->self ? g->self->id : "prog"; }
@@ -61028,7 +61011,7 @@ static int fgCmpTableMethod(const void* a, const void* b) {
 static int fgCmpUtf8Items(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 static void fgSortTableMethods(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpTableMethod); }
 
-/* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it) - CppGenerator.Packed.cs. */
+/* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it). */
 static int TableSlotOf(FgGen* g, const FcRtClass* rc, const char* name) {
     int index = fgFieldIndexOf(g, rc, name), slot, half;
     if (index < 0 || RawTypeAt(g, rc, index) != 0) return -1;
@@ -61355,11 +61338,11 @@ static const char* ModularHelpers(FgGen* g) {
 }
 /* ---- (native/forge/gen/moddispatch.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/staticlinkage.c ---- */
-/* native/forge/gen/staticlinkage.c - src/fire.Native/StaticLinkage.cs (commit 661e55b3) and src/fire/Runtime/ModuleInterface.cs (Hash): linkage "static" and
+/* native/forge/gen/staticlinkage.c - linkage "static" and
  * "shared" in the generator - the natives in C of a library module in its file, the `fire_cn_` functions, the keys of the libraries in the user-wide cache,
- * the interface files (.fireiface, JSON as System.Text.Json writes it), GenerateStatic, and for linkage "shared" on Windows the DLLs (HostDecl, the link
- * functions, the table of the host). In the order of the C# file. The keys name the generator by fgGeneratorIdentity (C#: GeneratorIdentity, the version of
- * its assembly): forge-c names itself by the time it was compiled - the cache of forge-c is its own; the measurements (`cgen static`) set a fixed text. */
+ * the interface files (.fireiface, JSON), GenerateStatic, and for linkage "shared" on Windows the DLLs (HostDecl, the link
+ * functions, the table of the host). The keys name the generator by fgGeneratorIdentity, the time this forge-c was compiled: a library another forge
+ * built is not taken; `cgen static|shared|plugin` sets a fixed text, so that its output can be compared. */
 
 /* ---- the library and the plan (StaticLibrary, StaticBuildPlan) ---- */
 /* (units: a new library split into units - the files of its units next to its C, FgSplitUnit names, the header not among them; NULL: its C file alone) */
@@ -61417,7 +61400,7 @@ static FcList* NativeFunctionsOf(FgGen* g, const char* import) {
             FgCNative* n = (FgCNative*)fcAlloc(g->c, sizeof *n);
             n->function = windows ? fcFmt(g->c, "fire_win_Win%s", (const char*)e->key) : fcFmt(g->c, "fire_gfx_%s", (const char*)e->key);
             n->argc = fn->arguments;
-            /* (graphics: whether it takes the list; windows: as C# - the tuple's second flag, whether the result is a reference) */
+            /* (graphics: whether it takes the list; windows: whether the result is a reference - the same place in the table) */
             n->needsList = windows ? fn->returnsReference : fn->needsList;
             fcListAdd(g->c, l, n);
         }
@@ -61592,7 +61575,7 @@ static FcList* OpenWorldNativesC(FgGen* g) {
     return l;
 }
 
-/* ---- the interface of a module (ModuleInterface.Hash) ---- */
+/* ---- the interface of a module (what its key and its .fireiface say) ---- */
 static const char* fgAccessName(int access) { return access == ACC_Private ? "Private" : access == ACC_Protected ? "Protected" : access == ACC_Public ? "Public" : ""; }
 static void fgAbiProto(FgGen* g, FcBuf* sb, const char* what, const FcProto* p) {
     int i;
@@ -61830,7 +61813,7 @@ static int fgCmpNameArgcOrdinal(const void* a, const void* b) {
     int c = strcmp(x->name, y->name);
     return c ? c : (x->argc < y->argc ? -1 : x->argc > y->argc);
 }
-/* ProgramFile.WriteUnit: the unit's body, then the table of its strings before it */
+/* a unit as text (base64 of its bytes in the program file): the unit's body, then the table of its strings before it */
 static const char* fgUnitBase64(FcCtx* c, const FcU* u) {
     FcPfWriter w;
     FcBuf body = {0};
@@ -61999,7 +61982,7 @@ static FcList* fgJsonStrings2(FcCtx* c, const FcJson* v) {
     if (v && v->kind == FJ_ARR) for (i = 0; i < v->items->count; i++) { const FcJson* x = (const FcJson*)v->items->items[i]; fcListAdd(c, l, (void*)(x->kind == FJ_STR ? x->s : "")); }
     return l;
 }
-/* EnumType.Intern: the enum of the program with the same key (the generator compares enums by their identity), else a new one */
+/* the enum of the program with the same key (the generator compares enums by their identity), else a new one */
 static const FcEnumType* fgEnumIntern(FcCtx* c, const FcLinked* program, const char* name, bool flags, FcList* members, FcList* values) {
     const char* key = fcEnumKeyOf(c, name, flags, members, values);
     FcEnumType* t;
@@ -62009,7 +61992,7 @@ static const FcEnumType* fgEnumIntern(FcCtx* c, const FcLinked* program, const c
     t->name = name; t->isFlags = flags; t->names = members; t->values = values; t->key = key;
     return t;
 }
-/* ProgramFile.ReadUnit of Convert.FromBase64String(text) */
+/* a unit read back from that text */
 typedef struct FgUnitReader { const uint8_t* p; size_t n, i; FcList* strings; } FgUnitReader;
 static uint64_t fgUrUInt(FgUnitReader* r) { uint64_t v = 0; int shift = 0; while (r->i < r->n) { uint8_t b = r->p[r->i++]; v |= (uint64_t)(b & 0x7F) << shift; if (!(b & 0x80)) break; shift += 7; } return v; }
 static int64_t fgUrInt(FgUnitReader* r) { uint64_t v = fgUrUInt(r); return (int64_t)(v >> 1) ^ -(int64_t)(v & 1); }
@@ -62281,7 +62264,7 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
 }
 /* Linkage "static" (ROADMAP 9): the program's C and, per library module, its static library in the cache - looked up by its key, or its C file written next to
  * where the library goes (the caller compiles it and puts the library there). shared: linkage "shared" (the libraries are shared libraries). cacheRoot: the
- * root of the cache (NativeLibraryCache.Root). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
+ * root of the cache (user-wide). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
  * the interfaces (as a library from the cache has them), the keys and the parts of the new files stay (fgGenerateLibraryApart); the last round's stays. */
 static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, const char* toolchainStamp, int stripping, const char* cacheRoot,
     bool shared, bool stats, int splitMode, FcStore* store) {
@@ -62581,7 +62564,7 @@ static const char* RuntimeDllC(FgGen* g, const char* head, const char* abi) {
         LinkFunction(g, "rt", NULL, NULL), CString(g, abi));
 }
 
-/* the hook is defined in the program's C - the regular expression of C# (multiline): `^(?!static|extern)[A-Za-z_][^\n;=(]*[\s\*]name(\(|\[\] =)` */
+/* the hook is defined in the program's C - a line that matches `^(?!static|extern)[A-Za-z_][^\n;=(]*[\s\*]name(\(|\[\] =)` */
 static bool fgDefinesHook(const char* programC, const char* name) {
     const char* line = programC;
     size_t n = strlen(name);
@@ -62682,9 +62665,9 @@ static void CommitStatic(const FgStaticLibrary* library) {
 }
 /* ---- (native/forge/gen/staticlinkage.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/plugins.c ---- */
-/* native/forge/gen/plugins.c - src/fire.Native/CppGenerator.Plugins.cs (commit 661e55b3): fire plugins (ROADMAP 9, phase D b) - what a program with linkage
+/* native/forge/gen/plugins.c - fire plugins (docs/spec/NATIVE_BACKEND.md "Plugins", docs/spec/PLUGINS.md) - what a program with linkage
  * "shared" says about itself for the plugins built for it (PluginHostInfo, `.firehost`), what the runtime checks a plugin against (g_pluginHost), and the
- * plugin itself: a library module of its own (PluginDeclarations, RegisterPluginTargets, PluginTrailer, GeneratePlugin). In the order of the C# file. */
+ * plugin itself: a library module of its own (PluginDeclarations, RegisterPluginTargets, PluginTrailer, GeneratePlugin). */
 
 #define FG_PLUGIN_FORMAT 1
 #define FG_PLUGIN_HEAD_MARK "@FIRE_PLUGIN_HEAD@"
@@ -63116,7 +63099,7 @@ static const char* PluginTrailer(FgGen* g) {
     jsonFixups = fcListNew(g->c);
     json = PluginJson(g, &sb, jsonFixups);
     /* (what a static initialiser made belongs to the plugin's own scope, also when a fire thread loads it - not to the thread's global scope, which its end takes
-     * along; VM.Plugins.cs and vm_plugin.c the same) */
+     * along; vm_plugin.c does the same) */
     if (g->pluginStaticInits && g->pluginStaticInits->count > 0) {
         fcBufStr(&sb, "static void fire_pl_static(Value* slot, Value r) {\n");
         fcBufStr(&sb, "    fire_pl_claim(r);\n");
@@ -63233,7 +63216,7 @@ static const char* PluginExtensionProblem(FcCtx* c, const FcLinked* program, con
 static const char* PluginNativesCpp(FgGen* g, const FgModuleOutput* output) {
     FcBuf nat = {0};
     int i, k;
-    fcBufStr(&nat, fgReplace(g->c, HeadDefines(g), "// Generated by fire.Native from the bytecode - do not edit.", "// Generated by fire.Native: the natives in C++ of a fire plugin - do not edit."));
+    fcBufStr(&nat, fgReplace(g->c, HeadDefines(g), "// Generated by forge from the bytecode - do not edit.", "// Generated by forge: the natives in C++ of a fire plugin - do not edit."));
     fcBufStr(&nat, HeadTail(g, 0));
     if (g->dll) { fcBufStr(&nat, DllHead(g)); fcBufStr(&nat, "#define FIRE_DLL_LINKED_ELSEWHERE 1   // (the pointers to the program are those of the plugin's C file)\n"); }
     fcBufFmt(&nat, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
@@ -63311,7 +63294,7 @@ static uint32_t fgParseFlags(const char* text) {
 
 /* A plugin (`--linkage plugin`, ROADMAP 9 phase D b): the classes of the program's own sources as a library module of their own, against the library modules of
  * the program (core, the imports, the libraries of the project) - the program that loads it must have these with the same interfaces. The switches are those of
- * that program (host, its `.firehost` file), else those of the plugin and its modules. cacheRoot: NativeLibraryCache.Root. */
+ * that program (host, its `.firehost` file), else those of the plugin and its modules. cacheRoot: the user-wide cache of the libraries. */
 static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, const char* name, FgPluginHostInfo* host, int stripping,
     const char* toolchainStamp, const char* cacheRoot, FcStore* store) {
     bool dll = streq0(target->platform, "windows");
@@ -63417,8 +63400,8 @@ static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives
     return plan;
 }
 
-/* The interfaces of the library modules of a linked program, as the program file carries them (ProgramFile FlagModules, programfile.c): ModuleInterface.Modules
- * + Text, ordered by name - name, interface, name, ...; NULL without the modules of its sources. */
+/* The interfaces of the library modules of a linked program, as the program file carries them (programfile.c, a flag of the file):
+ * ordered by name - name, interface, name, ...; NULL without the modules of its sources. */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked) {
     FcList* out;
     FcList* specs;
@@ -63441,10 +63424,9 @@ static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked) {
 }
 /* ---- (native/forge/gen/plugins.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/native.c ---- */
-/* native/forge/gen/native.c - what drives the generator (commit 808e9788): the built-in targets (src/fire/Runtime/TargetProfile.cs,
- * TargetProfile.Pc.cs), Linker.CompileAndLink with the engine `native` for a target (the symbols of the target and of the toolchain `files`, the
- * widths of the target, its imports), CppGenerator.GenerateSources and `forge-c cgen <options> <file>` - the measure of Phase D 1, what
- * FrontendDump.DumpNative of the C# forge writes (the C of `forge native`, then the natives in C++ and the units, each after `//==== <name>`). */
+/* native/forge/gen/native.c - what drives the generator: the built-in targets, the link of a program for a target (the symbols of the target and of the
+ * toolchain, the widths of the target, its imports), fgGenerateSources and `forge-c cgen <options> <file>`, which prints everything a native build would
+ * compile: the C of `forge native`, then the natives in C++ and the units, each after `//==== <name>`. */
 
 static const char* const fgImportsEmbedded[] = { "print", "io", "filesystem", "devices", "time", "reflection", "linq" };
 static const char* const fgImportsDos[] = { "print", "io", "filesystem", "devices", "time", "console", "machine", "dos", "xms", "x86", "graphics", "windows", "reflection", "linq" };
@@ -63471,7 +63453,7 @@ static const char* const fgToolchainsWatcom[] = { "watcom" };
 static const char* const fgToolchainsEsp32[] = { "esp-idf" };
 static const char* const fgToolchainsWasm[] = { "emscripten" };
 /* name, symbols, floatWidth, intWidth, wordWidth, optimize, stack, imports, hal, embedded, extension, display, platform, includes, platformPath, defines, entry, entryKind,
- * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, memoryModel, linkLibs, toolchains (Phase D 2) */
+ * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, memoryModel, linkLibs, toolchains */
 static const FgTarget fgTargets[] = {
     { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
     { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
@@ -63521,7 +63503,7 @@ typedef struct FgOptions {
 
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed);
 static FcList* fgSourceTextHashes(FcCtx* c, FcList* processed);
-/* Linker.CompileAndLink with Engine "native" and the ToolchainKind (its symbol for `#if`) for one file */
+/* The link of one file for a target: toolchainKind is the kind of the toolchain (its symbol for `#if`) */
 static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict, const FgOptions* o, FcNatives** registry, const char* toolchainKind) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
     FcList* processed = fcListNew(c);
@@ -63593,7 +63575,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
 /* ---- (native/tables/natives.def ends: native/forge/gen/native.c) ---- */
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
-    /* ConditionalSymbols.For(target, "native", floatWidth, defines, intWidth) and the toolchain `files` */
+    /* the symbols of `#if`: of the target, `native`, of the widths, of the toolchain */
     for (i = 0; i < t->symbolCount; i++) fcSymbolsAdd(c, c->symbols, t->symbols[i]);
     fcSymbolsAdd(c, c->symbols, "native");
     if ((o->floatWidth ? o->floatWidth : t->floatWidth) == 32) fcSymbolsAdd(c, c->symbols, "float32");
@@ -63625,11 +63607,11 @@ FIRE_NATIVE(37, "__SbCall", 0)
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`, Phase D 4) */
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     resolved = fcResolve(c, program, &L->natives, NULL);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
-    c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
+    c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
     fcDriverCheck(c, L, processed, program, resolved, false);
@@ -63646,7 +63628,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     for (i = 0; i < c->resourcePaths->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
         size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
+        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
         r->name = (const char*)c->resourceNames->items[i];
         r->data = (uint8_t*)fcAlloc(c, n + 1);
         if (data && n) memcpy((void*)r->data, data, n);
@@ -63695,8 +63677,8 @@ FIRE_NATIVE(37, "__SbCall", 0)
     return linked;
 }
 
-/* Linker.ModuleDependencies without a plan: the modules each module of the sources needs (ImportedPreludes.WithDependencies of its import; what cannot be
- * found ends the list - the C# catches the exception of the enumeration) */
+/* fgModuleDependencies without a plan: the modules each module of the sources needs (fcWithDependencies of its import; what cannot be
+ * found ends the list) */
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed) {
     FcCtx* c = L->c;
     FcDict* deps = fcDictNew(c, FC_KEY_STR);
@@ -63719,7 +63701,7 @@ static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed) {
     }
     return deps;
 }
-/* LinkedProgram.SourceTextHashes: the SHA-256 of each processed source */
+/* fgSourceTextHashes: the SHA-256 of each processed source */
 static FcList* fgSourceTextHashes(FcCtx* c, FcList* processed) {
     FcList* l = fcListNew(c);
     int i;
@@ -63764,7 +63746,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     return g;
 }
 
-/* SplitModes (ProgramSplit.cs): Parse ("auto", "on", "off", ...; -1: none of them), FromEnvironment (FIRE_SPLIT; -1: not set), ToolchainCan, AutoToolchain */
+/* Whether the program becomes several units: from a text ("auto", "on", "off", ...; -1: none of them), from FIRE_SPLIT (-1: not set), what the toolchain can */
 enum { FG_SPLIT_AUTO = 0, FG_SPLIT_ON = 1, FG_SPLIT_OFF = 2 };
 static int fgSplitModeParse(const char* text) {
     char b[16];
@@ -63789,7 +63771,7 @@ static int fgSplitFromEnvironment(void) {
 static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
 static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "emscripten")); }
 
-/* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
+/* fgGenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */
 /* (FgSources: gen/gen.h) */
 /* The split mode of the generator of a program (gen.h: splitMode -1 null, 1 On, 2 Auto): FIRE_SPLIT goes before the configuration (split: FG_SPLIT_*, -1: null);
@@ -63858,7 +63840,7 @@ static void fgRemoveTree(FcCtx* c, const char* dir) {
     (void)c; (void)dir;
 #endif
 }
-/* FrontendDump.DumpModules: `cgen` with the library modules - `modules` (GenerateModular, one file), `static`/`shared` (GenerateStatic into an empty cache of
+/* fgDumpModules: `cgen` with the library modules - `modules` (GenerateModular, one file), `static`/`shared` (GenerateStatic into an empty cache of
  * its own: the program, its natives, per library its C file and its interface, the log, the description for plugins); the keys name the generator "cgen" */
 static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcList* natives, const FgOptions* o, FcStore* store, FcBuf* out) {
     const char* identity;
@@ -63901,7 +63883,7 @@ static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcLis
     fgRemoveTree(c, cache);
 }
 
-/* FrontendDump.DumpPlugin: `cgen plugin|pluginhost` - GeneratePlugin into an empty cache of its own, the plugin named after the file: its C, its natives in C++,
+/* fgDumpPlugin: `cgen plugin|pluginhost` - GeneratePlugin into an empty cache of its own, the plugin named after the file: its C, its natives in C++,
  * the interfaces of the modules it needs and the log; `pluginhost` first the program with linkage "shared" into that cache, then the plugin for it */
 static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* linked, FcList* natives, const FgOptions* o, FcStore* store, FcBuf* out) {
     const char* identity = fgGeneratorIdentity;
@@ -63941,7 +63923,7 @@ static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* li
     fcOut8(out, plan->log);
 }
 
-/* `cgen:<options>` of one file: what FrontendDump.DumpNative writes */
+/* `cgen:<options>` of one file: what fgDumpNative writes */
 static void fgDumpNative(FcCtx* c, const char* options, const char* path, const char* prelude, const char* storeRoot, FcBuf* out) {
     FgOptions o;
     FcList* words = fgSplit(c, options, '+');
@@ -63993,7 +63975,7 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
 }
 /* ---- (native/forge/gen/native.c ends: native/forge/forge.c) ---- */
 
-/* the native builder (Phase D 2, build/): POSIX, or Windows through win32.h */
+/* the native builder (build/): POSIX, or Windows through win32.h */
 #ifndef _WIN32
 #include <dirent.h>
 #include <errno.h>
@@ -64008,12 +63990,9 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
 #endif
 #endif
 /* ---- native/forge/build/toolchain.c ---- */
-/* native/forge/build/toolchain.c - the toolchains of a native build (Phase D 2, commit 6f21d1a4): src/fire.Native/Toolchain.cs (ToolchainDef with its built-in
- * toolchains, WithBase, EffectiveCompiler, CCompilerFor; ToolchainDetector.Find/FindC), ToolchainSetup.cs (Root, SearchDirectories, FindProgram, Detect,
- * LoadMachineToolchain), MachineToolchains.cs (the compilers the machine chose for building and publishing: toolchain.json), Toolchains/ToolchainDriver.cs and
- * Toolchains/WatcomToolchain.cs (Open Watcom: its command line, where it is, its environment, the startup code), NativeConfig.cs (fire.native.json: the
- * switches, the targets of the configuration - TargetDef.Apply -, ResolveTarget, ResolveToolchain), src/fire/Runtime/TargetProfile.cs (AllowsToolchain) and
- * from src/fire.Compiler/PackageLibrary.cs OptimizingToolchain. POSIX only for now (Linux, macOS): a build on Windows is not ported yet. */
+/* native/forge/build/toolchain.c - the toolchains of a native build: the built-in ones and those of the configuration, which compilers this machine has, the ones
+ * the machine chose for building and publishing (toolchain.json), Open Watcom (its command line, where it is, its environment, the startup code), MSVC outside a
+ * developer prompt (vswhere), and fire.native.json (the switches, the targets of the configuration, which target and which toolchain a build takes). */
 
 /* ---- ToolchainDef ---- */
 typedef struct NbToolchain {
@@ -64046,7 +64025,7 @@ static FcList* nbStrings(FcCtx* c, int n, ...) {
 static NbToolchain* nbToolchainNew(FcCtx* c) { NbToolchain* t = (NbToolchain*)fcAlloc(c, sizeof *t); t->strip = -1; return t; }
 static const char* nbKind(const NbToolchain* t) { return t->kind ? t->kind : "gcc"; }
 
-/* The built-in toolchains, in the order of ToolchainDef.BuiltIn (the drivers - Open Watcom - after the first ones). */
+/* The built-in toolchains, in the order of nbBuiltIn (the drivers - Open Watcom - after the first ones). */
 static const char* const nbBuiltInNames[] = { "gcc", "clang", "msvc", "emscripten", "tcc", "files", "esp-idf", "watcom" };
 #define NB_BUILTIN_COUNT 8
 static NbToolchain* nbBuiltIn(FcCtx* c, const char* name) {
@@ -64067,7 +64046,7 @@ static NbToolchain* nbBuiltIn(FcCtx* c, const char* name) {
         case 4: t->kind = "tcc"; t->compiler = "tcc"; t->ccompiler = "tcc"; t->cstd = "c11"; t->optimization = "-O2"; t->args = nbStrings(c, 1, "-w"); break;
         case 5: t->kind = "files"; t->layout = "flat"; break;
         case 6: t->kind = "files"; t->layout = "idf-component"; break;
-        /* WatcomToolchain.Default (the direction - -Os or -Ot - comes from the build) */
+        /* Open Watcom (the direction - -Os or -Ot - comes from the build) */
         case 7: t->kind = "watcom"; t->compiler = "owcc"; t->ccompiler = "owcc"; t->cstd = "c99"; break;
     }
     return t;
@@ -64172,8 +64151,8 @@ static const char* nbCCompilerFor(FcCtx* c, const char* cxx) {
 }
 static const char* nbEffectiveCCompiler(FcCtx* c, const NbToolchain* t) { return t->ccompiler ? t->ccompiler : nbCCompilerFor(c, nbEffectiveCompiler(t)); }
 
-/* ---- ToolchainSetup ---- */
-/* AppContext.BaseDirectory: the folder of forge-c (set by main) */
+/* ---- where toolchains are ---- */
+/* the folder of forge-c (set by main) */
 static const char* nbBaseDirectory = ".";
 /* Toolchains/ next to the program: the portable toolchains, shared by the users of the machine (the setup gives users write access to it) */
 static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchains"); }
@@ -64223,10 +64202,10 @@ static const char* nbMachineToolchainFile(FcCtx* c) {
     return user ? user : shared;
 }
 #ifdef _WIN32
-static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* WatcomToolchain.CompilerFolders (Windows) */
+static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* the folders of its compilers (Windows) */
 #define NB_EXE ".exe"
 #else
-static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* WatcomToolchain.CompilerFolders (Linux) */
+static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* the folders of its compilers (Linux) */
 #define NB_EXE ""
 #endif
 static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
@@ -64320,7 +64299,7 @@ static const char* nbFindProgram(FcCtx* c, const char* name) {
     return NULL;
 }
 
-/* ---- Open Watcom (Toolchains/WatcomToolchain.cs) ---- */
+/* ---- Open Watcom ---- */
 static const char* nbWatcomCompilerIn(FcCtx* c, const char* root, const char* name) {
     int i;
     for (i = 0; i < 2; i++) {
@@ -64664,7 +64643,7 @@ static NbToolchain* nbMachineCppFallback(FcCtx* c, const NbMachine* m) {
     for (i = 0; i < 4; i++) if (!streq0(nbOrderPublish[i], "tcc") && nbMachineFound(c, m, nbOrderPublish[i])) return nbMark(c, nbMachineDefFor(c, m, nbOrderPublish[i]));
     return NULL;
 }
-/* ToolchainSetup.LoadMachineToolchain, Detect */
+/* nbLoadMachineToolchain, Detect */
 static NbToolchain* nbLoadMachineToolchain(FcCtx* c) { return nbMachineLoad(c, NULL).legacy; }
 static NbToolchain* nbDetect(FcCtx* c) {
     NbToolchain* chosen = nbLoadMachineToolchain(c);
@@ -64689,7 +64668,7 @@ static NbToolchain* nbDetect(FcCtx* c) {
     return NULL;
 }
 
-/* ---- the targets of a configuration (NativeConfig.Targets, TargetDef.Apply) ---- */
+/* ---- the targets of a configuration ("targets" of fire.native.json) ---- */
 typedef struct NbTargetDef { const char* name; const FcJson* json; } NbTargetDef;
 static const char* const* nbJsonArray(FcCtx* c, const FcJson* o, const char* key, int* count) {
     FcList* l = nbJsonList(c, o, key);
@@ -64759,7 +64738,7 @@ typedef struct NbConfig {
     const char* globalJobs;
     const char* linkage;
     int split;                  /* FG_SPLIT_* (SplitValue: auto when not given) */
-    bool splitGiven;            /* `"split"` was in the file (Split ?? ...: publish, Phase D 3) */
+    bool splitGiven;            /* `"split"` was in the file (else publish decides) */
     int quick;                  /* -1: a normal build, else the level */
     int pch;                    /* `"pch"`: the precompiled header of the runtime (build/pch.c) - -1 not given, 0 false, 1 true */
     const char* host;
@@ -64895,7 +64874,7 @@ static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) 
     }
     return t;
 }
-/* TargetProfile.AllowsToolchain */
+/* nbAllowsToolchain */
 static bool nbAllowsToolchain(const FgTarget* t, const char* kind) {
     int i;
     if (!t->toolchains || fcAsciiIEq(kind, "files")) return true;
@@ -64935,7 +64914,7 @@ static NbToolchain* nbResolveToolchain(FcCtx* c, NbConfig* k, const FgTarget* ta
     return nbResolveToolchainNamed(c, k, target, own, -1);
 }
 
-/* PackageLibrary.OptimizingToolchain: the compiler for the natives of the virtual machine - the machine's toolchain, unless that is TinyCC: then the machine's
+/* nbOptimizingToolchain: the compiler for the natives of the virtual machine - the machine's toolchain, unless that is TinyCC: then the machine's
  * compiler for publishing, else any optimising compiler found. TinyCC only when there is nothing else. */
 static NbToolchain* nbOptimizingToolchain(FcCtx* c, NbConfig* k, const FgTarget* target) {
     NbToolchain* chosen = nbResolveToolchain(c, k, target, NULL, -1);
@@ -64949,14 +64928,11 @@ static NbToolchain* nbOptimizingToolchain(FcCtx* c, NbConfig* k, const FgTarget*
 }
 /* ---- (native/forge/build/toolchain.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/builder.c ---- */
-/* native/forge/build/builder.c - the native builder (Phase D 2, commit 6f21d1a4): src/fire.Compiler/NativeBuilder.cs for linkage "source" (Build with the files,
- * the commands, the units side by side and the cache; WriteFiles, StrippingOf, OptimizeOf, WithDirection, ToolchainStamp, ArchiveCommand, BuildCommands,
- * BuildJobs, SplitCommands, CompileUnits, CppFallback, CppFallbackNote, NativesInCpp, CompilerCommand, IsSizeProfile, RunCommand, Run, CopyDirectory,
- * DefaultOutput), NativeBuilder.Quick.cs (QuickBuild), NativeBuilder.ProgramCache.cs (ProgramCache), src/fire.Native/NativeRuntimeFiles.cs (WriteTo: the files
- * of native/ that the C# forge carries as resources, read from the folder native/ of the repository here - FIRE_NATIVE_ROOT, else next to the tables) and from
- * src/fire.Package.Manager PackageHeaders.WriteTo and NativeLibraryCache.Root. Not yet: linkage static, shared and plugin (BuildStatic, LinkDlls,
- * WriteStaticFiles - the generator has no modules yet), the version info and icon of a Windows program (ApplyPeMetadata), the disk image
- * of bios16 (WatcomToolchain.AfterLink), ToolchainProvider (no compiler: the build says so), BuildMonitor and BuildTimes, TestToolchain. */
+/* native/forge/build/builder.c - the native builder: a program becomes C (gen/), its files are written with those of the runtime, the compiler of the
+ * toolchain builds them. Here is the build with linkage "source" (nbBuild), the C compiled in several units side by side, the cache of whole programs, the quick
+ * build (`--quick`), the natives in C++ of a program whose toolchain has only a C compiler, the Win32 resources and the ESP8266 project. The files of the
+ * runtime are read from the folder native/ (FIRE_NATIVE_ROOT, else next to the tables). Linkage static and shared: build/linkage.c; plugin: build/plugin.c;
+ * the version info and the icon of a Windows program: build/peres.c; the disk image of bios16: build/bootimage.c. */
 
 /* (build/stats.c) */
 static const char* nsMapOptions(FcCtx* c, const char* kind, const char* map);
@@ -64964,7 +64940,7 @@ static const char* nsMapFileOf(FcCtx* c, const char* exe);
 static void nbWriteStats(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, FcList* funcs, FcBuf* log);
 static void nbWriteStatsFrom(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, const char* toolchain, FcList* funcs, FcBuf* log);
 
-/* ---- QuickBuild (NativeBuilder.Quick.cs) ---- */
+/* ---- the quick build (`--quick`) ---- */
 /* The level of `--quick` / `--quick=<level>`: 0 or 1 (`0`, `1`, `O0`, `O1`, `-O0`, `-O1`); -1: not a level. */
 
 static int nbQuickParseLevel(const char* text) {
@@ -65082,7 +65058,7 @@ static FcList* nbSortedFiles(FcCtx* c, const char* dir, bool recursive) {
     if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fcCmpOrdinal);
     return l;
 }
-/* The resources of fire.Native.csproj: (resource name, file) - fire_rt.h, fire_rt_cpp.hpp, fire_json.h, fire_debug.h, cc/<name>.h, abi/<all>, platform/<folders>/<name>.hpp/.h/.asm */
+/* The files of the runtime: (name in the build folder, file under native/) - fire_rt.h, fire_rt_cpp.hpp, fire_json.h, fire_debug.h, cc/<name>.h, abi/<all>, platform/<folders>/<name>.hpp/.h/.asm */
 typedef struct NbResource { const char* name; const char* file; } NbResource;
 static FcList* nbResources(FcCtx* c) {
     FcList* r;
@@ -65146,7 +65122,7 @@ static FcList* nbPackageClosure(FcCtx* c, const char* platform) {
     }
     return result;
 }
-/* PackageHeaders.WriteTo: the headers of the installed packages into pkg/<import>/ - an include of a header of a package it uses goes to ../<import>/, one of the
+/* The headers of the installed packages into pkg/<import>/ - an include of a header of a package it uses goes to ../<import>/, one of the
  * platform to ../../platform/. */
 static void nbPackageHeadersWriteTo(FcCtx* c, FcStore* store, FcDict* instImports, const char* directory) {
     FcList* byImport = fcListNew(c);
@@ -65235,7 +65211,7 @@ static void nbPackageHeadersWriteTo(FcCtx* c, FcStore* store, FcDict* instImport
         }
     }
 }
-/* NativeRuntimeFiles.WriteTo: fire_rt.h (with fire_rt_cpp.hpp, fire_json.h, fire_debug.h), cc/, abi/, the headers of the packages and the platform package (with
+/* Writes fire_rt.h (with fire_rt_cpp.hpp, fire_json.h, fire_debug.h), cc/, abi/, the headers of the packages and the platform package (with
  * the packages it includes) into directory. */
 static void nbRuntimeFilesWriteTo(FcCtx* c, FcStore* store, FcDict* instImports, const char* directory, const char* platform) {
     FcList* res = nbResources(c);
@@ -65293,7 +65269,7 @@ static const char* nbWriteFiles(FcCtx* c, FcStore* store, FcDict* instImports, c
 }
 
 /* ---- running a tool (Run) ---- */
-/* The arguments of a command line as .NET splits them on POSIX (ProcessStartInfo.Arguments: quotes and backslashes as on Windows). */
+/* Splits the arguments of a command line on POSIX: quotes and backslashes as on Windows, so that one command line means the same everywhere. */
 static char** nbSplitArguments(const char* s, int* count) {
     size_t n = strlen(s);
     char** argv = (char**)calloc(n / 2 + 3, sizeof(char*));
@@ -65379,7 +65355,7 @@ static char* nbResolveExe(const char* exe) {
 }
 /* Runs a tool of the build in workDir: its output and errors (in that order), and whether it ended with 0. A rooted program puts its folder first in the PATH
  * (a portable toolchain finds its other programs there); Open Watcom gets WATCOM, INCLUDE, EDPATH. Thread-safe: no allocation in the context. */
-/* the log of a BuildMonitor (Phase D 3: publish, `build --all`): every tool's command and the lines of its output as it runs (NULL: none) */
+/* the log of a build that shows it as it runs (publish, `build --all`): every tool's command and the lines of its output as it runs (NULL: none) */
 static void (*nbMonitorLine)(const char* text, size_t n);
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir);
 static NbRunResult nbRun(const char* exe, const char* arguments, const char* workDir) {
@@ -65400,7 +65376,7 @@ static NbRunResult nbRun(const char* exe, const char* arguments, const char* wor
     return r;
 }
 #ifdef _WIN32
-/* Windows: CreateProcess with the command line as .NET passes it (fwRun, win32.h); the PATH and Open Watcom's variables as below, with ';' */
+/* Windows: CreateProcess (fwRun, win32.h); the PATH and Open Watcom's variables as below, with ';' */
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r = { false, NULL, 0, 0, -1 };
     long long started = nbNowMs();
@@ -65421,7 +65397,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         if (!env[n]) fbOutOfMemory();
         sprintf(env[n], "PATH=%.*s;%s", (int)dl, exe, old ? old : "");
         n++;
-        /* (Open Watcom: WATCOM, INCLUDE, EDPATH - WatcomToolchain.PrepareEnvironment) */
+        /* (Open Watcom: WATCOM, INCLUDE, EDPATH) */
         snprintf(root, sizeof root, "%.*s", (int)dl, exe);
         fwSlashes(root);
         if ((slash = strrchr(root, '/')) != NULL) {
@@ -65497,7 +65473,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         if (!pathEntry) fbOutOfMemory();
         sprintf(pathEntry, "PATH=%.*s:%s", (int)dl, exe, old ? old : "");
     }
-    /* (Open Watcom: WATCOM, INCLUDE, EDPATH - WatcomToolchain.PrepareEnvironment) */
+    /* (Open Watcom: WATCOM, INCLUDE, EDPATH) */
     if (exe[0] == '/') {
         char bin[4096], root[4096], probe[4200];
         const char* slash = strrchr(exe, '/');
@@ -65984,7 +65960,7 @@ static const char* nbCppFallbackNote(FcCtx* c, const NbToolchain* from, const Nb
         names->count > 0 ? fgJoin(c, names, ", ") : "a bridge of the compiler", nbKind(to));
 }
 
-/* ---- ProgramCache (NativeBuilder.ProgramCache.cs) ---- */
+/* ---- the cache of whole programs ---- */
 #define NB_KEPT_PROGRAMS 8
 static const char* nbNativeCacheRoot(FcCtx* c) {
     const char* env = getenv("FIRE_NATIVE_CACHE");
@@ -66146,7 +66122,7 @@ static void nbDeleteTree(FcCtx* c, const char* path) {
             if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
             full = nbCombine(c, path, e->d_name);
 #ifndef _WIN32
-            {   /* (a link is removed, not followed: Directory.Delete(recursive) of .NET leaves what a link points to alone) */
+            {   /* (a link is removed, not followed: what it points to stays) */
                 struct stat ls;
                 if (lstat(full, &ls) == 0 && S_ISLNK(ls.st_mode)) { remove(full); continue; }
             }
@@ -66444,10 +66420,10 @@ typedef struct NbBuild {
     int mode;                   /* -1: the source decides */
     int floatWidth, intWidth;   /* 0: none */
     bool keepSources;
-    /* a dry run (`forge-c buildplan`): the files are written and the commands planned, nothing runs; plan gets what FrontendDump.DumpBuildPlan prints */
+    /* a dry run (`forge-c buildplan`): the files are written and the commands planned, nothing runs; plan gets what nbDumpBuildPlan prints */
     bool dryRun;
     FcBuf* plan;
-    /* a project (Phase D 3, project/): the link of its plan instead of the one file `path` (NULL: the file) */
+    /* a project (project/): the link of its plan instead of the one file `path` (NULL: the file) */
     FcLinked* (*link)(FcCtx* c, const struct NbBuild* b, const FgOptions* o, FcNatives** registry, const char* kind);
     void* project;
     /* the store of the generator gets the natives of the project (ProjectNativeOverlay, project/): NULL none */
@@ -66515,7 +66491,7 @@ static void nbStableSort(FcList* l, int (*cmp)(const void*, const void*)) {
         l->items[k] = x;
     }
 }
-/* ---- `native.units` of packages (forge-c, Phase D 8): C files compiled on their own and linked into the program ----
+/* ---- `native.units` of packages (forge-c): C files compiled on their own and linked into the program ----
  * A package names in `units` C files that are no part of the generated program (packages/forge: libforge as one file, `forge amalgamate`): each is
  * compiled to an object of its own (with the C compiler and the options of the program - its own macros and names stay in it) and linked in; the program
  * gets the define FIRE_PKG_UNITS_<IMPORT> (upper case, letters and digits), so its bridge knows that the unit is there. In the order of the imports' keys. */
@@ -66942,7 +66918,7 @@ static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget*
 static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const FgTarget* target, const char* workDir, FcList* commands, bool dryRun, bool prepare,
     FcList* planned, FcBuf* log);
 static FcList* nbFirstOf(FcCtx* c, FcList* l, int n) { FcList* r = fcListNew(c); int i; for (i = 0; i < n && i < l->count; i++) fcListAdd(c, r, l->items[i]); return r; }
-/* NativeBuilder.Build for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
+/* nbBuild for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
     long long watch = nbNowMs();
@@ -66975,7 +66951,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
     if (b->overlay) b->overlay(c, b, &store);
     nbTimeLine("frontend: %lld ms", nbNowMs() - watch);
     watch = nbNowMs();
-    fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (BuildMonitor.Step of a build that reports, Phase D 4) */
+    fcMonitorStep(2, "Generating the C of the program", 0, 0);   /* (for a build that reports) */
     program = fgGenerateSources(c, linked, registry->names, target, o.stripping, config->stats, nbQuickSplitOf(config, kind), kind, &store);
     nbTimeLine("generator: %lld ms (%d units)", nbNowMs() - watch, program.units ? program.units->count : 1);
     /* natives in C++, and the machine's compiler is C only (TinyCC): the next compiler builds it, the log says so in one line */
@@ -67003,7 +66979,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             }
         if (toolchain->layout && streq0(toolchain->layout, "idf-component"))
             nbWriteText(c, nbCombine(c, directory, "CMakeLists.txt"), fcFmt(c,
-                "# Generated by fire.Native for target '%s': the program as an ESP-IDF component (call %s from the application).\n"
+                "# Generated by forge for target '%s': the program as an ESP-IDF component (call %s from the application).\n"
                 "idf_component_register(SRCS \"fire_program.c\"%s%s\n                       INCLUDE_DIRS \".\")\n"
                 "target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>)\n",
                 target->name, target->entryName, fcBufDone(c, &more), program.natives ? " \"fire_natives.cpp\"" : ""));
@@ -67196,11 +67172,11 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
 static const char* nbDefaultOutput(FcCtx* c, const FgTarget* target) { return fcFmt(c, "out%s", target->programExtension); }
 /* ---- (native/forge/build/builder.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/linkage.c ---- */
-/* native/forge/build/linkage.c - src/fire.Compiler/NativeBuilder.cs (commit 661e55b3): linkage "static" and "shared" of a native build - the choice in Build
- * (shared where gcc/clang can, else static; static with `files`: WriteStaticFiles), BuildStatic (every library module a static or shared library in the
- * user-wide cache, built once for its content and the switches of the program; the program's own C compiled and linked with them), LinkDlls (Windows),
- * WriteStaticFiles; and the dry run of `forge-c buildplan static|shared` (FrontendDump.DumpStaticPlan). The libraries that are not in the cache and the
- * program's C are compiled side by side (BuildJobs at a time, the costly ones first - C#: Parallel.For), then the program is linked; the log has each
+/* native/forge/build/linkage.c - linkage "static" and "shared" of a native build: the choice of the linkage
+ * (shared where gcc/clang can, else static; static with `files`: nbWriteStaticFiles), nbBuildStatic (every library module a static or shared library in the
+ * user-wide cache, built once for its content and the switches of the program; the program's own C compiled and linked with them), nbLinkDlls (Windows),
+ * nbWriteStaticFiles; and the dry run of `forge-c buildplan static|shared`. The libraries that are not in the cache and the
+ * program's C are compiled side by side (nbBuildJobs at a time, the costly ones first), then the program is linked; the log has each
  * library's lines together in the order of the plan. `--quick` builds the program and the libraries with its level (their own keys in the cache). */
 
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output);
@@ -67266,7 +67242,7 @@ static bool nbBuildLinkage(FcCtx* c, const NbBuild* b, NbConfig* config, const F
     return false;
 }
 
-/* the link of a build (Linker.CompileAndLink with the toolchain's symbol) */
+/* the link of a build (with the symbol of the toolchain for `#if`) */
 static FcLinked* nbLinkFor(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, const char* kind, FcNatives** registry, FgOptions* o) {
     memset(o, 0, sizeof *o);
     o->target = target;
@@ -67281,7 +67257,7 @@ static FcLinked* nbLinkFor(FcCtx* c, const NbBuild* b, NbConfig* config, const F
 
 /* The split mode of the program of linkage static/shared (fgSplitModeOf): as linkage "source" - `--quick` splits, else the configuration's (auto: by the size) */
 static int nbStaticSplitMode(const NbConfig* config, const NbToolchain* t, bool shared) { const char* kind = nbKind(t); return fgSplitModeOf(nbQuickSplitOf(config, kind), config->stats && !shared, kind); }
-/* GenerateStatic into the cache of the build (a dry run: a cache of its own, the generator named "cgen" - FrontendDump.DumpStaticPlan); NULL: not possible (why) */
+/* GenerateStatic into the cache of the build (a dry run: a cache of its own, the generator named "cgen"); NULL: not possible (why) */
 static FgStaticPlan* nbGenerateStatic(FcCtx* c, FcLinked* linked, FcNatives* registry, const FgTarget* target, NbToolchain* toolchain, NbConfig* config, FcStore* store, const char* cacheRoot,
     bool shared, const char** why) {
     FgStaticPlan* volatile plan = NULL;
@@ -67738,7 +67714,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         nbPchApply(c, config, kind, target, workDir, all, false, false, NULL, &log);
     }
     if (b->dryRun) {
-        /* FrontendDump.DumpStaticPlan: the commands, the files of the build, the C file of each library */
+        /* the text of `buildplan`: the commands, the files of the build, the C file of each library */
         FcBuf* p = b->plan;
         FcList* files = nbSortedFiles(c, workDir, true);
         const char* text = fcBufDone(c, &log);
@@ -67965,7 +67941,7 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
     for (i = 0; i < files->count; i++) fcBufFmt(&srcs, "%s\"%s\"", i ? " " : "", (const char*)files->items[i]);
     if (toolchain->layout && streq0(toolchain->layout, "idf-component"))
         nbWriteText(c, nbCombine(c, directory, "CMakeLists.txt"), fcFmt(c,
-            "# Generated by fire.Native for target '%s' with linkage \"static\": the program and its library modules as an ESP-IDF component (call %s from the application).\n"
+            "# Generated by forge for target '%s' with linkage \"static\": the program and its library modules as an ESP-IDF component (call %s from the application).\n"
             "idf_component_register(SRCS %s\n                       INCLUDE_DIRS \".\")\n"
             "target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>)\n",
             target->name, target->entryName, fcBufDone(c, &srcs)));
@@ -67982,11 +67958,9 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
 }
 /* ---- (native/forge/build/linkage.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/stats.c ---- */
-/* native/forge/build/stats.c - src/fire.Native/NativeStats.cs (commit 808e9788) and NativeBuilder.WriteStats (src/fire.Compiler/NativeBuilder.cs, commit
- * 6f21d1a4): the report of a native build with `--stats` - the code by origin (from the linker's map), the typing of the generated functions (gen/stats.c),
- * for DOS the memory the program needs to load - as text (into the log and <program>.stats.txt) and as JSON (<program>.stats.json, as System.Text.Json
- * writes the record indented with the default encoder). The regular expressions of the C# are written out by hand. Not ported: `forge stats a b` (Compare,
- * FromJson). */
+/* native/forge/build/stats.c - the report of a native build with `--stats`: the code by origin (from the linker's map), the typing of the generated functions
+ * (gen/stats.c), for DOS the memory the program needs to load - as text (into the log and <program>.stats.txt) and as JSON (<program>.stats.json, indented).
+ * `forge stats <before> <after>`, which compares two of them, is in tools/commands.c. */
 
 typedef struct NsOrigin { const char* name; long long bytes; int functions; } NsOrigin;
 typedef struct NsBiggest { const char* cname; const char* what; const char* origin; long long bytes; } NsBiggest;
@@ -68510,7 +68484,7 @@ static NsReport* nsAnalyze(FcCtx* c, const char* target, const char* exe, const 
     return r;
 }
 
-/* .NET's custom numeric format of a double ("0", "0.0"): 15 significant digits, then rounded half away from zero at the place */
+/* a double with a fixed number of decimals: 15 significant digits, then rounded half away from zero at the place */
 static const char* nsFixed(FcCtx* c, double v, int decimals) {
     char digits[40];
     char buf[64];
@@ -68728,7 +68702,7 @@ static const char* nsJson(FcCtx* c, const NsReport* r) {
     return fcBufDone(c, &b);
 }
 
-/* NativeBuilder.WriteStats: the report of the build into the log and next to the program (.stats.txt, .stats.json). The sizes of the code come from the
+/* nbWriteStats: the report of the build into the log and next to the program (.stats.txt, .stats.json). The sizes of the code come from the
  * linker's map (gcc, clang, MinGW, Open Watcom), else from the symbols of the program's object (objFile: TinyCC, `tcc -c`); a toolchain with neither
  * still gets the report of the generated functions, and its "Note" says that the sizes are missing. */
 static void nbWriteStatsFrom(FcCtx* c, const FgTarget* target, const char* exe, const char* workDir, const char* cFile, const char* mapFile, const char* objFile, const char* toolchain, FcList* funcs, FcBuf* log) {
@@ -68751,14 +68725,13 @@ static void nbWriteStats(FcCtx* c, const FgTarget* target, const char* exe, cons
 }
 /* ---- (native/forge/build/stats.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/command.c ---- */
-/* native/forge/build/command.c - the commands of the builder (Phase D 2, commit 6f21d1a4): `forge-c build <file> [options]` (CommandLine.cs / CommandLine.Report.cs:
- * ReportBuildFiles with the engine native - LoadConfig, KeepAll, ToolchainFor, NativeBuilder.BuildSafe, NativeOutcome - and the options it reads) and
- * `forge-c buildplan <options> <file>`, the measure of Phase D 2: what FrontendDump.DumpBuildPlan of the C# forge prints. */
+/* native/forge/build/command.c - the commands of the builder: `forge-c build <file> [options]` for a single file (the options it reads, the configuration, the
+ * toolchain, the build and its text) and `forge-c buildplan <options> <file>`: what the build would run - the commands, the files and the log, as text. */
 
-/* a project or a solution (Phase D 3, project/cli.c): 0 not one, 1 a program (b gets its plan, the names of target and toolchain the project's when not given),
+/* a project or a solution (project/cli.c): 0 not one, 1 a program (b gets its plan, the names of target and toolchain the project's when not given),
  * 2 a library (nothing to build) */
 static int (*nbProjectBuildPlan)(FcCtx* c, const char* path, NbBuild* b, NbConfig* config, const char** targetName, const char** toolchainName);
-/* `buildplan <options> <file>`: the plan of a native build of one file (see FrontendDump.DumpBuildPlan) */
+/* `buildplan <options> <file>`: the plan of a native build of one file (see nbDumpBuildPlan) */
 static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, const char* prelude, const char* storeRoot, FcBuf* out) {
     FcList* words = fgSplit(c, options, '+');
     NbConfig* config = nbConfigNew(c);
@@ -68779,7 +68752,7 @@ static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, con
         else if (streq0(w, "performance")) b.mode = 2;
         else if (streq0(w, "split")) config->split = FG_SPLIT_ON;
         else if (streq0(w, "nosplit")) config->split = FG_SPLIT_OFF;
-        else if (streq0(w, "static") || streq0(w, "shared") || streq0(w, "plugin")) config->linkage = w;   /* (FrontendDump.DumpStaticPlan: build/linkage.c; plugin: build/plugin.c) */
+        else if (streq0(w, "static") || streq0(w, "shared") || streq0(w, "plugin")) config->linkage = w;   /* (static, shared: build/linkage.c; plugin: build/plugin.c) */
         else if (streq0(w, "quick")) config->quick = 0;
         else if (streq0(w, "quick1")) config->quick = 1;
         else if (streq0(w, "speed")) { config->optimize = 0; config->optimizeFromCommandLine = true; }
@@ -68807,7 +68780,7 @@ static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, con
     toolchain = nbResolveToolchain(c, config, target, toolchainName, NB_PURPOSE_BUILD);
     /* (the toolchain `files` writes into a temporary folder: `<build>`) */
     {
-        /* (linkage plugin: the library is `<plugin>`, named after `plan-out` - FrontendDump) */
+        /* (linkage plugin: the library is `<plugin>`, named after `plan-out`) */
         const char* folder = config->linkage && streq0(config->linkage, "plugin") ? fcFullPath(c, ".", "plan-out") : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
         nbBuild(c, &b, config, target, toolchain, folder);
         if (nbDirExists(folder)) nbDeleteTree(c, folder);
@@ -68820,7 +68793,7 @@ typedef struct NbArgs {
     const char* file; const char* output; const char* targetName; const char* toolchainName; const char* configFile; const char* linkage;
     const char* host;     /* --host <program>: with --linkage plugin, the program (linkage "shared") the plugin is built for */
     const char* engine;   /* --engine vm|native (NULL: the configuration's, else vm - build/cvm.c) */
-    bool strict;          /* --types strict (Linker.ProcessDefaultTypeChecking; lax is the default) */
+    bool strict;          /* --types strict (lax is the default) */
     int mode, floatWidth, stripping, optimize, quick, split;
     bool keepAll, keep, stats;
 } NbArgs;
@@ -69553,12 +69526,10 @@ static int nbPrepareHeadersMain(int argc, char** argv, const char* prelude, cons
 }
 /* ---- (native/forge/build/pch.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/pkglib.c ---- */
-/* native/forge/build/pkglib.c - the natives of a package for the virtual machine (Phase D 2, commit de45e7e4): src/fire.Compiler/PackageLibrary.cs
- * (Rid, HostPlatformKeys, FileNameFor, Prebuilt, BuiltDirectories, NewestSource, RuntimeKey, Locate, Ensure with its remembered failures, GenerateCWrapper,
- * GenerateWrapper, the library of graphics and windows - EnsureGraphics, GenerateGraphicsWrapper), NativeRuntimeFiles.Fingerprint (src/fire.Native) and
- * StandardSources.NativeHashOf (src/fire.Compiler: the C of a package, the key of a library under Prebuilt/). OptimizingToolchain is in toolchain.c.
- * The libraries are the ones the VM in C and the C# VM load (native/abi/fire_pkg_abi.h); `forge-c pkglib` builds them, `forge-c pkglibplan` is the measure
- * (FrontendDump.DumpPackageLibraryPlan of the C# forge). A PackageException is an error text in the result (NlResult.error), not a throw. */
+/* native/forge/build/pkglib.c - the natives of a package for the virtual machine: a shared library with the C interface native/abi/fire_pkg_abi.h around the
+ * C or C++ of the package, and the same for graphics and windows - the generated wrappers, the key of a library (the hash of what it is built from), where it is
+ * found (Prebuilt/, the build folders), the build with a compiler of this machine (failures are remembered). nbOptimizingToolchain is in toolchain.c.
+ * `forge-c pkglib` builds them, `forge-c pkglibplan` prints what the build would do. An error is a text in the result (NlResult.error), not a throw. */
 
 /* RuntimeInformation: the runtime identifier of this machine (linux-x64, osx-arm64, ...) */
 static const char* nlRid(void) {
@@ -69607,7 +69578,7 @@ static const char* nlSafe(FcCtx* c, const char* text) {
     return r;
 }
 static const char* nlFileNameFor(FcCtx* c, const FgInstImport* imp) { return fcFmt(c, NL_PREFIX "fire_pkg_%s_%s" NL_EXTENSION, nlSafe(c, imp->pkgName), nlSafe(c, imp->name)); }
-/* InstalledImport.FullPath: Path.GetFullPath(Path.Combine(the package's folder, relative)) */
+/* the full path of a file of the package (relative to its folder, or rooted) */
 static const char* nlFullPath(FcCtx* c, const FgInstImport* imp, const char* relative) { return fcFullPath(c, ".", nbCombine(c, imp->dir, relative)); }
 
 /* What the manifest says besides what the generator reads (gen/packages.c): `reset` and the prebuilt `libraries` of the import (rid -> path). */
@@ -69672,7 +69643,7 @@ static long long nlNewestSource(FcCtx* c, const FgInstImport* imp) {
     return newest == LLONG_MIN ? 0 : newest;   /* (DefaultIfEmpty(DateTime.MinValue)) */
 }
 
-/* ---- the keys: NativeRuntimeFiles.Fingerprint, RuntimeKey, NativeHashOf ---- */
+/* ---- the keys: nlFingerprint, RuntimeKey, NativeHashOf ---- */
 static void nlUpperHex(const uint8_t* d, int n, char* out) { int i; for (i = 0; i < n; i++) { out[i * 2] = "0123456789ABCDEF"[d[i] >> 4]; out[i * 2 + 1] = "0123456789ABCDEF"[d[i] & 15]; } out[n * 2] = 0; }
 static const char* nlShaUpper(FcCtx* c, FcSha256* h) {
     const char* lower = fcShaHex(c, h);
@@ -69681,7 +69652,7 @@ static const char* nlShaUpper(FcCtx* c, FcSha256* h) {
     for (p = r; *p; p++) *p = (char)toupper((unsigned char)*p);
     return r;
 }
-/* the fc8 text as the UTF-8 bytes .NET hashes (Encoding.UTF8.GetBytes) */
+/* the fc8 text hashed as UTF-8 */
 static void nlHashFc8(FcSha256* h, const char* fc8) {
     FcBuf u = {0};
     fcBufStr(&u, "");
@@ -69835,7 +69806,7 @@ static void nlHashIncludedHeaders(FcCtx* c, FcDict* cache, FcStore* store, const
         fcShaUpdate(h, (const uint8_t*)"\n", 1);
     }
 }
-/* StandardSources.NativeHashOf: the C of an import for this machine (its sources, name and text, and the headers they include) and its functions */
+/* nlNativeHashOf: the C of an import for this machine (its sources, name and text, and the headers they include) and its functions */
 static const char* nlNativeHashOf(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
     FcList* sources = fgReadNativeSources(c, cache, store, imp, nlHostPlatformKeys(c));
     FcSha256 h;
@@ -69905,7 +69876,7 @@ static const char* nlGenerateCWrapper(FcCtx* c, FcDict* cache, FcStore* store, c
     const char* reset = nlManifestOf(c, imp).reset;
     int i, k;
     fcBufStr(&sb, "");
-    fcBufFmt(&sb, "/* Generated by fire.Compiler: the C ABI (native/abi/fire_pkg_abi.h) around the natives in C of the package %s %s, import \"%s\". */\n", imp->pkgName, imp->pkgVersion, imp->name);
+    fcBufFmt(&sb, "/* Generated by forge: the C ABI (native/abi/fire_pkg_abi.h) around the natives in C of the package %s %s, import \"%s\". */\n", imp->pkgName, imp->pkgVersion, imp->name);
     for (i = 0; i < libs->count; i++) fcBufFmt(&sb, "// fire-link: %s\n", (const char*)libs->items[i]);
     nlDefines(c, &sb, target, false);
     fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   /* the library has a runtime of its own (its state lives here) */\n");
@@ -69957,7 +69928,7 @@ static const char* nlGenerateWrapper(FcCtx* c, FcDict* cache, FcStore* store, co
     const char* reset = nlManifestOf(c, imp).reset;
     int i, k;
     fcBufStr(&sb, "");
-    fcBufFmt(&sb, "// Generated by fire.Compiler: the C ABI (native/abi/fire_pkg_abi.h) around the natives of the package %s %s, import \"%s\".\n", imp->pkgName, imp->pkgVersion, imp->name);
+    fcBufFmt(&sb, "// Generated by forge: the C ABI (native/abi/fire_pkg_abi.h) around the natives of the package %s %s, import \"%s\".\n", imp->pkgName, imp->pkgVersion, imp->name);
     for (i = 0; i < libs->count; i++) fcBufFmt(&sb, "// fire-link: %s\n", (const char*)libs->items[i]);   /* (`linkLibraries` of the package: the build links them) */
     nlDefines(c, &sb, target, true);
     fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the library has a runtime of its own (its state lives here)\n");
@@ -69986,7 +69957,7 @@ static const char* nlGenerateWrapper(FcCtx* c, FcDict* cache, FcStore* store, co
 static const char* nlWrapperOf(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
     return imp->native->isC ? nlGenerateCWrapper(c, cache, store, imp) : nlGenerateWrapper(c, cache, store, imp);
 }
-/* CppGenerator.DisplayLibraries: what fire's own display links on a target */
+/* nlDisplayLibraries: what fire's own display links on a target */
 static FcList* nlDisplayLibraries(FcCtx* c, const FgTarget* target) {
     if (streq0(target->platform, "windows")) return nbStrings(c, 2, "user32", "gdi32");
     if (streq0(target->name, "macos")) return nbStrings(c, 3, "framework:Cocoa", "framework:QuartzCore", "framework:GameController");
@@ -70005,7 +69976,7 @@ static const char* nlGenerateGraphicsWrapper(FcCtx* c, FcDict* cache, FcStore* s
     int i, k, m;
     both[0] = graphics; both[1] = windows;
     fcBufStr(&sb, "");
-    fcBufStr(&sb, "/* Generated by fire.Compiler: the C ABI (native/abi/fire_pkg_abi.h) around the natives of graphics and windows, for the virtual machine. */\n");
+    fcBufStr(&sb, "/* Generated by forge: the C ABI (native/abi/fire_pkg_abi.h) around the natives of graphics and windows, for the virtual machine. */\n");
     for (i = 0; i < libs->count; i++) fcBufFmt(&sb, "// fire-link: %s\n", (const char*)libs->items[i]);
     nlDefines(c, &sb, target, false);
     fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   /* the library has a runtime of its own (its state lives here) */\n");
@@ -70048,7 +70019,7 @@ static const char* nlKeyFile(FcCtx* c, const char* library) { return fcFmt(c, "%
 /* the trimmed text of a file (File.ReadAllText(...).Trim()), NULL: not there */
 static const char* nlReadTrimmed(FcCtx* c, const char* path) { const char* t = nbFileExists(path) ? fgReadText(c, path) : NULL; return t ? fgTrim(c, t) : NULL; }
 static bool nlSameRuntime(FcCtx* c, const char* library, const char* key) { const char* t = nlReadTrimmed(c, nlKeyFile(c, library)); return t && streq0(t, key); }
-/* Prebuilt/ next to forge-c (StandardSources.DefaultPrebuiltFolder) */
+/* Prebuilt/ next to forge-c (filled by `prebuild-standard`) */
 static const char* nlPrebuiltFolder(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Prebuilt"); }
 /* Locate: the library of an import on this machine if there is one (prebuilt, built earlier and not older than the sources, or under Prebuilt/); NULL otherwise */
 static const char* nlLocate(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
@@ -70128,7 +70099,7 @@ static void nlEndWork(FcCtx* c, const char* work, const char* what, FcBuf* log) 
     if (keep && *keep) { if (log) fcBufFmt(log, "The build of %s stays in %s\n", what, work); }
     else nbDeleteTree(c, work);
 }
-/* Ensure: the library of an import - located, or built now with a compiler of this machine. log gets the lines of the log (the C# `log`). */
+/* The library of an import - located, or built now with a compiler of this machine. log gets the lines of the log. */
 static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcBuf* log) {
     NlResult r = { NULL, NULL };
     const char* done;
@@ -70324,13 +70295,13 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
 }
 
 /* ---- the commands ---- */
-/* The import of the store by its name (PackageStore.FindImport), as an InstalledImport */
+/* The import of the store by its name (nlFindImport), as an InstalledImport */
 static FgInstImport* nlFindImport(FcCtx* c, FcDict* cache, FcStore* store, const char* name) {
     FcPkgImport* pi = fcStoreFindImport(c, store, name);
     return pi ? fgInstalledImport(c, cache, pi) : NULL;
 }
-/* `pkglibplan <import>` (`graphics+windows`: the library of both): what PackageLibrary would build - the file, the keys, the wrapper, the toolchain, the command
- * with the folder of the build as <build>, the files of that folder with their SHA-256 (FrontendDump.DumpPackageLibraryPlan of the C# forge) */
+/* `pkglibplan <import>` (`graphics+windows`: the library of both): what nlEnsure would build - the file, the keys, the wrapper, the toolchain, the command
+ * with the folder of the build as <build>, the files of that folder with their SHA-256 */
 static void nlDumpPlan(FcCtx* c, const char* name, const char* storeRoot, FcBuf* out) {
     FcStore store;
     FcDict* cache = fcDictNew(c, FC_KEY_PTR);
@@ -70436,11 +70407,9 @@ static int nlMain(int argc, char** argv, const char* storeRoot) {
 }
 /* ---- (native/forge/build/pkglib.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/provider.c ---- */
-/* native/forge/build/provider.c - a toolchain when one is needed (Phase D 2, commit de45e7e4): src/fire.Native/ToolchainSetup.cs ToolchainProvider.Require
- * (with RequireWatcom) and ToolchainRequest.Message, src/fire.Compiler/ConsoleToolchainPrompt.cs (the question on the command line) and
- * src/fire.Compiler/NativeBuilder.cs TestToolchain. The host of forge-c is the command line: it asks only when somebody is there (input and output a
- * terminal) - and then like the C# forge: "Fix automatically? [F]ix / [C]ancel (f): " where fire can download the toolchain (w64devkit on Windows x64, Open Watcom
- * on Windows or Linux x64 - Phase D 5, tools/setup.c), else the text alone and the answer "cancel". */
+/* native/forge/build/provider.c - a toolchain when one is needed and none was found: the question on the command line, and `forge-c toolchaintest`. It asks
+ * only when somebody is there (input and output a terminal): "Fix automatically? [F]ix / [C]ancel (f): " where fire can download the toolchain (w64devkit on
+ * Windows x64, Open Watcom on Windows or Linux x64 - tools/setup.c), else the text alone and the answer "cancel". */
 static bool tsW64CanInstall(void);
 static bool tsWatcomCanInstall(void);
 static bool tsProvide(FcCtx* c, bool watcom);   /* (tools/setup.c: the download, its lines on the output) */
@@ -70535,7 +70504,7 @@ static NbTestResult nbTestToolchain(FcCtx* c, NbToolchain* toolchain) {
     nbDeleteTree(c, work);
     return r;
 }
-/* `toolchaintest <name>`: TestToolchain of a built-in toolchain or one of fire.native.json in this folder (the measure: FrontendDump.DumpToolchainTest) */
+/* `toolchaintest <name>`: tests a built-in toolchain or one of fire.native.json in this folder */
 static void nbDumpToolchainTest(FcCtx* c, const char* name, FcBuf* out) {
     NbConfig* config = nbFileExists("fire.native.json") ? nbConfigLoad(c, "fire.native.json") : nbConfigNew(c);
     NbToolchain* t = nbResolveToolchain(c, config, fgHostTarget(), name, -1);
@@ -70547,11 +70516,9 @@ static void nbDumpToolchainTest(FcCtx* c, const char* name, FcBuf* out) {
 }
 /* ---- (native/forge/build/provider.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/peres.c ---- */
-/* native/forge/build/peres.c - the version info and the icon of a Windows program (Phase D 2, commit de45e7e4): src/fire/Utilities/PeResourceEditor.cs (the
- * resources it writes - VS_VERSIONINFO, the RT_ICON images and their RT_GROUP_ICON of an .ico file -, SetSubsystem), PeVersionInfo, src/fire.Compiler/Assembly/
- * AssemblyInfo.cs (ToVersionInfo) and NativeBuilder.ApplyPeMetadata. The C# forge writes the resources with the Win32 resource API (UpdateResource) and only on
- * Windows; forge-c builds on POSIX only, so ApplyPeMetadata leaves the program alone as the C# forge does there - what is ported is the content of the
- * resources, measured with `forge-c peres <file.fire>` against FrontendDump.DumpPeResources. */
+/* native/forge/build/peres.c - the version info and the icon of a Windows program: the content of the resources (VS_VERSIONINFO, the RT_ICON images and the
+ * RT_GROUP_ICON of an .ico file), the generated fire_project.rc that a resource compiler takes, the same resources written after the link with UpdateResource
+ * (nbApplyPeMetadata, only on Windows) and the subsystem of an .exe (nbPeSetSubsystem). `forge-c peres <file.fire>` prints the content of the resources. */
 
 /* PeVersionInfo (the fields ToVersionInfo sets; OriginalFilename and LegalCopyright stay null in a native build) */
 typedef struct NbPeVersionInfo {
@@ -70559,7 +70526,7 @@ typedef struct NbPeVersionInfo {
     int subsystem;              /* SubsystemType: 2 GUI, 3 Console */
     const char* companyName; const char* fileDescription; const char* productName; const char* legalCopyright; const char* originalFilename; const char* internalName; const char* comments;
 } NbPeVersionInfo;
-/* AssemblyInfo.ToVersionInfo */
+/* the version info of the settings (a file version that is not set is the product version) */
 static NbPeVersionInfo nbPeVersionInfoOf(const FcAsmInfo* a) {
     NbPeVersionInfo v;
     int k;
@@ -71039,8 +71006,8 @@ static void nbPeSetSubsystem(const char* exePath, int subsystem) {
     fwrite(v, 1, 2, f);
     fclose(f);
 }
-/* NativeBuilder.ApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
- * platform leaves the file alone, as the C# forge does). PeResourceEditor.SetVersionInfo (RT_VERSION 1), SetIcon (the old images removed, the new ones as 1..N, the
+/* nbApplyPeMetadata: version info and icon into a Windows program the toolchain made - with the Win32 resource API, so only on Windows (any other
+ * platform leaves the file alone). The version info is RT_VERSION 1; the icon (the old images removed, the new ones as 1..N, the
  * group under the names it had, else 1); a failure of the API is the line of the log and the program stays as it was.
  * A program with Win32 resources of its own (ownResources: the build action win32Resource of the project, build/builder.c nbResourcesFor) keeps them - what
  * the .rc says wins: version info only when it has none (RT_VERSION), the icon of the project's settings only when it has no icon group 1 - then as the group
@@ -71142,7 +71109,7 @@ static void nbApplyPeMetadata(FcCtx* c, const char* exe, const FcAsmInfo* info, 
 
 /* `peres <file.fire|project>`: the PE resources a native build for Windows writes for a source (its #noconsole, #name, ... #icon) or a project (its settings
  * `subsystem`, `name`, ... `icon` over the tags of its sources): the subsystem, VS_VERSIONINFO and, with an icon, its images and the group, each as its length
- * and hex (FrontendDump.DumpPeResources of the C# forge) */
+ * and hex */
 static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native);   /* (project/cli.c) */
 static void nbHexLine(FcBuf* out, const char* what, const uint8_t* p, size_t n) {
     size_t i;
@@ -71185,11 +71152,10 @@ static void nbDumpPeResources(FcCtx* c, const char* path, const char* prelude, c
 }
 /* ---- (native/forge/build/peres.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/bootimage.c ---- */
-/* native/forge/build/bootimage.c - the boot image of the targets without an operating system (Phase D 2, commit de45e7e4): src/fire.Native/Toolchains/Fat12Image.cs
- * (a FAT12 floppy of 1.44 MB: the boot sector, two FATs, the root directory, FIRE.EXE first and in one piece, then the files and folders of `disk`),
- * Toolchains/BiosBootSectors.cs (the boot sector of bios16, assembled from native/platform/bios16/fire_bios16_boot.asm) and WatcomToolchain.AfterLink
- * (after the link of a bios16 program: <name>.img next to it). `forge-c bootimage <exe>` is the measure (FrontendDump.DumpBootImage of the C# forge):
- * AfterLink on a file of one's own - Open Watcom is not needed for it. */
+/* native/forge/build/bootimage.c - the boot image of the targets without an operating system: a FAT12 floppy of 1.44 MB (the boot sector, two FATs, the root
+ * directory, FIRE.EXE first and in one piece, then the files and folders of `disk`), the boot sector of bios16 (assembled from
+ * native/platform/bios16/fire_bios16_boot.asm) and nbAfterLink (after the link of a bios16 program: <name>.img next to it).
+ * `forge-c bootimage <exe>` runs nbAfterLink on a file of one's own - Open Watcom is not needed for it. */
 
 static const uint8_t nbBios16BootSector[512] = {
     0xEB, 0x3C, 0x90, 0x46, 0x49, 0x52, 0x45, 0x20, 0x20, 0x20, 0x20, 0x00, 0x02, 0x01, 0x01, 0x00, 0x02, 0xE0, 0x00, 0x40, 0x0B, 0xF0, 0x09,
@@ -71225,7 +71191,7 @@ static const uint8_t nbBios16BootSector[512] = {
 #define NB_FAT_ROOT_SECTOR (1 + 2 * NB_FAT_FAT_SECTORS)
 #define NB_FAT_DATA_SECTOR (NB_FAT_ROOT_SECTOR + NB_FAT_ROOT_ENTRIES * 32 / NB_FAT_SECTOR_BYTES)
 #define NB_FAT_CLUSTERS (NB_FAT_SECTORS - NB_FAT_DATA_SECTOR)
-/* A file or folder on the disk: a folder has children, a file data. time: the local time (DateTime of .NET without a kind). */
+/* A file or folder on the disk: a folder has children, a file data. time: the local time . */
 typedef struct NbFatEntry {
     const char* name;
     const uint8_t* data; int size; bool isFolder;
@@ -71394,7 +71360,7 @@ static FcList* nbFat12FromFolder(FcCtx* c, const char* folder) {
     }
     return list;
 }
-/* WatcomToolchain.AfterLink: a bios16 program gets its disk image next to it (<name>.img: the boot sector, FIRE.EXE, the files and folders of `disk` next to the
+/* nbAfterLink: a bios16 program gets its disk image next to it (<name>.img: the boot sector, FIRE.EXE, the files and folders of `disk` next to the
  * program). The line of the log; NULL for every other platform. */
 static const char* nbAfterLink(FcCtx* c, const NbToolchain* toolchain, const FgTarget* target, const char* exe) {
     const char* image;
@@ -71419,9 +71385,9 @@ static const char* nbAfterLink(FcCtx* c, const NbToolchain* toolchain, const FgT
 }
 /* ---- (native/forge/build/bootimage.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/tools.c ---- */
-/* native/forge/build/tools.c - the commands of the builder's tools (Phase D 2, commit de45e7e4): `forge-c pkglib` (the libraries of packages for the VM,
- * build/pkglib.c) and the measures that FrontendDump of the C# forge prints the same way - `pkglibplan <import>`, `bootimage <exe>` (AfterLink of bios16),
- * `peres <file.fire>` (the PE resources), `toolchaintest <toolchain>` (TestToolchain). Returns -1 when argv is none of them. */
+/* native/forge/build/tools.c - the commands of the builder's tools: `forge-c pkglib` (the libraries of packages for the VM, build/pkglib.c),
+ * `pkglibplan <import>`, `bootimage <exe>` (the image of a bios16 program), `peres <file.fire>` (the PE resources), `toolchaintest <toolchain>`.
+ * Returns -1 when argv is none of them. */
 static int nbToolsMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -71456,19 +71422,17 @@ static int nbToolsMain(int argc, char** argv, const char* prelude, const char* s
 }
 /* ---- (native/forge/build/tools.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/cvm.c ---- */
-/* native/forge/build/cvm.c - the engine `vm` of `forge-c build` (Phase D 3, commit 7aa797f7): src/fire.Compiler/CVm.cs (VariantName, ParseVariant, SourceKey,
- * Current, CacheFolder, Locate, WriteSources, Build, BuildCommand - `forge-c build-vm` -, Pack), src/fire.Runtime/CVmPayload.cs (Append) and the part of
- * Linker.CompileAndLink that only a program with a file of its own does (PackageImports.EnsureLibraries, GraphicsLibrary.Locate: the libraries of its packages
- * and of graphics/windows, the natives of graphics bound to that library), CommandLine.Build with the engine vm (`<file> (<n> bytes)`).
- * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built as the former C# forge did - the same key
- * (`fire.key`), the same cache folder. `fire` is the only engine of a packed program. */
+/* native/forge/build/cvm.c - the engine `vm` of `forge-c build`: the VM `fire` (native/vm/fire.c) found or built - its variants for the widths of a
+ * program, the key of its sources (`fire.key`), the cache folder, `forge-c build-vm` - and a program packed with it: `fire` with the program file and the
+ * libraries of its natives behind it. Also the part of the link that only a program with a file of its own needs: the libraries of its packages and of
+ * graphics/windows, and the natives of graphics bound to that library. */
 
 #ifdef _WIN32
-#define NV_EXTENSION ".exe"   /* (CVm.VariantName with the program's extension: fire.exe) */
+#define NV_EXTENSION ".exe"   /* (nvVariantName with the program's extension: fire.exe) */
 #else
 #define NV_EXTENSION ""
 #endif
-/* the store whose headers go with the runtime of the VM (NativeRuntimeFiles.WriteTo: PackageHeaders) - set by the commands */
+/* the store whose headers go with the runtime of the VM (nbRuntimeFilesWriteTo) - set by the commands */
 static const char* nvStoreRoot = "Packages";
 /* VariantName: fire, fire-i32, fire-f32, fire-i32-f32, fire-i16, fire-i16-f32 */
 static const char* nvVariantName(FcCtx* c, int intWidth, int floatWidth) {
@@ -71498,7 +71462,7 @@ static bool nvParseVariant(FcCtx* c, const char* text, int* intWidth, int* float
     return true;
 }
 
-/* Sources(): what forge carries of the VM (fire.Compiler.csproj: the .c and .h of native/vm, the .h of native/base, the .def of native/tables) - their path under native/,
+/* The sources of the VM (the .c and .h of native/vm, the .h of native/base, the .def of native/tables) - their path under native/,
  * in the ordinal order of the paths */
 typedef struct NvSource { const char* path; const char* file; } NvSource;
 static int nvCmpSource(const void* a, const void* b) { return strcmp((*(const NvSource* const*)a)->path, (*(const NvSource* const*)b)->path); }
@@ -71557,7 +71521,7 @@ static bool nvCurrent(FcCtx* c, const char* exe, int intWidth, int floatWidth) {
     key = nlReadTrimmed(c, fcFmt(c, "%s.key", exe));
     return key && streq0(key, nvKeyOf(c, intWidth, floatWidth));
 }
-/* CacheFolder: <LocalApplicationData>/fire/vm/<rid> - LocalApplicationData of .NET on Linux and macOS: $XDG_DATA_HOME (when it is a rooted path), else ~/.local/share
+/* <LocalApplicationData>/fire/vm/<rid> - LocalApplicationData on Linux and macOS: $XDG_DATA_HOME (when it is a rooted path), else ~/.local/share
  * (created; without a home: the temp folder) */
 static const char* nvCacheFolder(FcCtx* c) {
     const char* xdg = getenv("XDG_DATA_HOME");
@@ -71795,12 +71759,12 @@ static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** err
     return true;
 }
 
-/* ---- what the linker does for a program with a file of its own (Linker.CompileAndLink with outname, the engine vm) ---- */
+/* ---- what the linker does for a program with a file of its own (the engine vm) ---- */
 static const char* neLocate(FcCtx* c, FcBuf* log, const char** error);   /* (build/embedlib.c) */
 static const char* neLibName(FcCtx* c, int which);
-/* PackageImports.EnsureLibraries and GraphicsLibrary.Locate: the libraries of the program's packages (the imports with natives in a library, in the ordinal order of
+/* The libraries of the program's packages (the imports with natives in a library, in the ordinal order of
  * their keys) and of graphics/windows; the natives of graphics then go to that library (linked->graphicsNatives, in the order of the registry). A library of a
- * package that cannot be had is a PackageException (FC_ERR_PACKAGE); one of graphics is a line on the log and the program goes without it. */
+ * package that cannot be had is an error (FC_ERR_PACKAGE); one of graphics is a line on the log and the program goes without it. */
 static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, const FcNatives* registry, FcBuf* log) {
     FcList* files = fcListNew(c);
     FcList* keys = fcListNew(c);
@@ -71823,7 +71787,7 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
         fcListAdd(c, files, (void*)r.path);
     }
     /* (the package script loads libfirevm, a library of its own (build/embedlib.c): it goes with the libraries - a packed program carries it, its natives find
-     * it next to the library of the package. Phase D 8) */
+     * it next to the library of the package) */
     if (fcDictHas(linked->nativeImports, "pkg:script")) {
         const char* error = NULL;
         const char* folder = neLocate(c, log, &error);
@@ -71849,8 +71813,8 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
     }
     return files;
 }
-/* CVm.Pack and the move of Linker.CompileAndLink: the VM of the program's widths, then the program file (without line tables) and the libraries; the subsystem
- * of a Windows program goes into the copy of the VM first (PeResourceEditor.SetSubsystem: a file that is no PE file is left alone). false: *error. */
+/* Packs a program: the VM of the program's widths, then the program file (without line tables) and the libraries, first into <out>.tmp, then moved; the subsystem
+ * of a Windows program goes into the copy of the VM first (nbPeSetSubsystem: a file that is no PE file is left alone). false: *error. */
 static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* outName, FcBuf* log, const char** error) {
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, log, error);
     const char* tempfile = fcFmt(c, "%s.tmp", outName);
@@ -71902,7 +71866,7 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
 /* the size of a file (FileInfo.Length) */
 static long long nvFileLength(const char* path) { struct stat st; return stat(path, &st) == 0 ? (long long)st.st_size : 0; }
 
-/* CommandLine.Build with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
+/* `build` with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
  * `<full path> (<n> bytes)` on out. Errors as forge: a compile error is DescribeErrors (exit 1). */
 static int nvBuildFile(FcCtx* c, const char* path, const char* output, const char* prelude, const char* storeRoot, bool strict, int mode, FcBuf* out, FcBuf* err) {
     FcFrontend* fe;
@@ -71919,13 +71883,12 @@ static int nvBuildFile(FcCtx* c, const char* path, const char* output, const cha
 }
 /* ---- (native/forge/build/cvm.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/plugin.c ---- */
-/* native/forge/build/plugin.c - src/fire.Compiler/NativeBuilder.Plugins.cs (BuildPlugin, PluginVmNatives, HostFileOf, PluginExtension) and the writer of
- * src/fire/Runtime/ModuleInterface.cs (ModuleInterface.Modules/Text, PluginBytecode.Write): `--linkage plugin` - the classes of the program's own sources as a fire
+/* native/forge/build/plugin.c - `--linkage plugin`: the classes of the program's own sources as a fire
  * plugin, a shared library (`<output>.so`/`.dll`, gen/plugins.c GeneratePlugin) that a program with linkage "shared" loads with `Library.Load`, and its bytecode for
- * the VM (`<output>.fireplugin`). A dry run (`forge-c buildplan plugin`, FrontendDump/NativeBuilder.PlanPlugin) writes the files and the bytecode into the folder of
- * the build and prints the commands instead of running them. After pkglib.c (the libraries of the natives for the VM). */
+ * the VM (`<output>.fireplugin`: the interfaces of its modules and the program file). A dry run (`forge-c buildplan plugin`) writes the files and the bytecode
+ * into the folder of the build and prints the commands instead of running them. After pkglib.c (the libraries of the natives for the VM). */
 
-/* ModuleInterface.Format: the format of the interfaces the VM compares (not the native backend's FG_INTERFACE_FORMAT) */
+/* The format of the interfaces the VM compares (not the native backend's FG_INTERFACE_FORMAT) */
 #define NB_MODULE_INTERFACE_FORMAT 1
 
 /* PluginExtension: the extension of a plugin's library on the target */
@@ -71949,7 +71912,7 @@ static const char* nbHostFileOf(FcCtx* c, const char* exe) {
     return nbCombine(c, nbDirName(c, full), fcFmt(c, "%s.firehost", nbStem(c, full)));
 }
 
-/* ModuleInterface.Modules + Text, ordered by name: the library modules of a linked program with their interfaces ("format:hash") - FgModuleDep* */
+/* Ordered by name: the library modules of a linked program with their interfaces ("format:hash") - FgModuleDep* */
 static FcList* nbModuleInterfaces(FcCtx* c, FcLinked* linked, FcList* natives) {
     FcList* result = fcListNew(c);
     FcList* specs;
@@ -72009,7 +71972,7 @@ static FcList* nbPluginVmNatives(FcCtx* c, FcLinked* program, FcStore* store, co
     return result;
 }
 
-/* PluginBytecode.Write: `FIREPLG2`, the length of the header, the header (JSON: its module, the interfaces of the modules it needs, its classes, natives, the
+/* The file `.fireplugin`: `FIREPLG2`, the length of the header, the header (JSON: its module, the interfaces of the modules it needs, its classes, natives, the
  * methods its `class extends` adds, its sources), then the program file with the line tables. deps: FgModuleDep*; packageNatives: pairs native, library. */
 static bool nbWritePluginBytecode(FcCtx* c, const char* path, const char* name, FcLinked* program, FcList* nativeNames, FcList* deps, FcList* packageNatives) {
     FcList* modules = program->sourceModules;
@@ -72109,8 +72072,8 @@ static FcLinked* nbPluginVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry
     return linked;
 }
 
-/* BuildPlugin (`--linkage plugin`, ROADMAP 9 phase D b, docs/spec/NATIVE_BACKEND.md "Plugins"): with `--host <program>` it is built for that program (its switches,
- * the files of its libraries - on Windows needed: the DLL imports from them). A dry run plans the commands (FrontendDump `buildplan plugin`). */
+/* `--linkage plugin` (docs/spec/NATIVE_BACKEND.md "Plugins"): with `--host <program>` it is built for that program (its switches,
+ * the files of its libraries - on Windows needed: the DLL imports from them). A dry run plans the commands (`buildplan plugin`). */
 static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL, false };
     const char* kind = nbKind(toolchain);
@@ -72312,7 +72275,7 @@ fail:
 }
 /* ---- (native/forge/build/plugin.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/build/embedlib.c ---- */
-/* native/forge/build/embedlib.c - libforge and libfirevm as shared libraries (Phase D 7, docs/spec/EMBED.md): `forge-c build-embed <folder>` and the libraries for
+/* native/forge/build/embedlib.c - libforge and libfirevm as shared libraries (docs/spec/EMBED.md): `forge-c build-embed <folder>` and the libraries for
  * a program that imports the packages `forge` or `script` (their natives load them: packages/forge, packages/script).
  *
  *   libfireforge.so   native/forge/forge.c with FIRE_FORGE_LIBRARY (fire_embed.h: fire_forge_*)
@@ -72465,7 +72428,7 @@ static const char* neLocate(FcCtx* c, FcBuf* log, const char** error) {
 }
 
 /* A program that imports script: FIRE_EMBED_PATH names the folder of the libraries for the programs forge starts (when it is not set already). The package
- * forge has libforge as a unit of its own (`native.units`, Phase D 8) - only a forge package installed without it (by a forge that does not know units)
+ * forge has libforge as a unit of its own (`native.units`) - only a forge package installed without it (by a forge that does not know units)
  * loads the library. */
 static void neEnsureFor(FcCtx* c, const FcLinked* linked, FcStore* store) {
     const char* error = NULL;
@@ -72518,7 +72481,7 @@ static int neBuildEmbedMain(int argc, char** argv) {
     return result;
 }
 
-/* ---- `forge-c amalgamate <file> [--check]`: libforge as one C file (Phase D 8) ----
+/* ---- `forge-c amalgamate <file> [--check]`: libforge as one C file ----
  * native/forge/forge.c with every file it includes by a local `#include "..."` put in where the include stands - recursively and every time, as the
  * preprocessor does (the X-macro tables of native/tables are included several times; headers keep their guards) -, each path relative to the file that
  * includes it (forge has two command.c, json.c and stats.c in different folders). `#include <...>` stays. The result is the native unit of the package
@@ -72632,11 +72595,11 @@ static int neAmalgamateMain(int argc, char** argv) {
 }
 /* ---- (native/forge/build/embedlib.c ends: native/forge/forge.c) ---- */
 
-/* the markup generators (Phase C 5) */
+/* the markup generators */
 /* ---- native/forge/markupmodel.c ---- */
-/* native/forge/markupmodel.c - port of the former src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
- * with the diagnostics in `list`), the values of attributes, elements, the resources and MarkupDocument; plus the helpers of the markup port
- * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
+/* native/forge/markupmodel.c - the model of a markup file: its diagnostics (FC_ERR_MARKUP
+ * with the diagnostics in `list`), the values of attributes, elements, the resources and the document; plus the text helpers of the markup
+ * (comparing without case, trimming, the end of a line). Texts are fc8 (forge.h). */
 
 /* MarkupDiagnostic. The problems of the Bind step (markupbind.c) carry a code (E8xxx, docs/tools/errors.md) and a column too; the old path leaves both 0. */
 typedef struct FmDiag { int line; const char* message; int col; int code; bool warning; } FmDiag;
@@ -72767,9 +72730,9 @@ static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     return e;
 }
 
-/* ---- what .NET does for the markup ---- */
+/* ---- texts for the markup ---- */
 
-/* a UTF-16 unit in simple upper case (ASCII and Latin-1; what OrdinalIgnoreCase and ToUpperInvariant do with these) */
+/* a UTF-16 unit in simple upper case (ASCII and Latin-1) */
 static uint16_t fmUpper(uint16_t u) {
     if (u >= 'a' && u <= 'z') return (uint16_t)(u - 32);
     if (u >= 0xE0 && u <= 0xFE && u != 0xF7) return (uint16_t)(u - 32);
@@ -74227,12 +74190,12 @@ FC_LATER static int fmdCommand(int argc, char** argv) {
 }
 /* ---- (native/forge/markupderive.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/xml.c ---- */
-/* native/forge/xml.c - what the markup generators use of System.Xml (XDocument.Load/Parse with LoadOptions.SetLineInfo, XElement.ToString with
- * SaveOptions.DisableFormatting): the former src/fire.UI.Markup/MarkupParser.cs and FalstadImport.cs (commit 7a594769) read their XML with it. Not a port of
- * .NET's reader (that is not C# of this repository) but its behaviour for what a markup file holds: elements, attributes with namespaces,
+/* native/forge/xml.c - XML for the markup files (markupparse.c) and the circuits of the newer simulator (falstadimport.c). It reads
+ * what a markup file holds: elements, attributes with namespaces,
  * text, CDATA, comments, processing instructions, a doctype (skipped), the five entities and character references; newlines normalized
- * (\r\n and \r to \n), attribute values normalized (\t \n to a space), text that is only white space dropped (no PreserveWhitespace); the line
- * and position of an element (its name) and an attribute; XmlException as a message with " Line n, position m." and its line. */
+ * (\r\n and \r to \n), attribute values normalized (\t \n to a space), text that is only white space dropped; the line
+ * and position of an element (its name) and an attribute; an error as a message with " Line n, position m." and its line. An element can be written
+ * back as text without added white space. */
 
 typedef enum FcXKind { FCX_ELEMENT, FCX_TEXT, FCX_CDATA, FCX_COMMENT, FCX_PI } FcXKind;
 
@@ -75651,12 +75614,11 @@ static FcXNode* fmpToXmlLoose(FcCtx* c, FmpDoc* d) {
 }
 /* ---- (native/forge/markupparse.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/json.c ---- */
-/* native/forge/json.c - what the markup generators use of System.Text.Json: JsonDocument.Parse with AllowTrailingCommas and comments skipped (the
- * reader's errors as JsonReaderException's message, with its LineNumber and BytePositionInLine), the start of every token (Utf8JsonReader.
- * TokenStartIndex: DataModelGenerator.LineIndex), TryGetProperty (the last property of a name wins, as JsonDocument), TryGetInt32, TryGetDouble,
- * and JsonSerializer.Serialize of an element (compact, JavaScriptEncoder.UnsafeRelaxedJsonEscaping) and of a string (the default encoder).
- * the former src/fire.UI.Markup/BiscuitGenerator.cs and DataModelGenerator.cs (commit 7a594769) read their files with it. Not a port of .NET's reader
- * (not C# of this repository) but its behaviour. The JSON is read as UTF-8 (JsonDocument.Parse(string) transcodes); strings are fc8. */
+/* native/forge/json.c - JSON for the markup generators, the data models, the project files and the packages: reading with trailing commas allowed and comments skipped (an
+ * error as its text with the line and the byte in it, both from 0), the start of every token (from which the data model generator knows the line of an
+ * element), fjProp (the last property of a name wins), numbers as int and as double,
+ * and writing an element (compact, only what JSON demands is escaped) and a string (everything outside ASCII and what HTML gives a meaning is escaped too).
+ * The rules and the error texts are those of System.Text.Json: files and messages must not change with the reader. The JSON is read as UTF-8; strings are fc8. */
 
 typedef enum FjKind { FJK_OBJECT, FJK_ARRAY, FJK_STRING, FJK_NUMBER, FJK_TRUE, FJK_FALSE, FJK_NULL } FjKind;
 
@@ -75981,7 +75943,7 @@ static FjValue* fjParse(FcCtx* c, const char* text, FjError* error, FcList* toke
     return root;
 }
 
-/* JsonDocument.Parse(bytes) without options (src/fire.Compiler/ModelConverter.cs reads glTF so): the root, or NULL and the JsonReaderException in `error` */
+/* strict JSON (glTF is read so): the root, or NULL and the error in `error` */
 static FjValue* fjParseStrict(FcCtx* c, const unsigned char* bytes, size_t n, FjError* error) {
     FjReader* r = (FjReader*)fcAlloc(c, sizeof *r);
     FjValue* volatile root;
@@ -76007,7 +75969,7 @@ static FjValue* fjProp(const FjValue* o, const char* name) {
     for (i = o->names->count - 1; i >= 0; i--) if (strcmp((const char*)o->names->items[i], name) == 0) return (FjValue*)o->items->items[i];
     return NULL;
 }
-/* JsonElement.TryGetInt32 (a number without fraction or exponent in the range of int; .NET also takes 1.0 and 1e2? no: only what Utf8Parser reads as an int) */
+/* an int: a number without fraction or exponent in the range of int */
 static bool fjTryGetInt32(const FjValue* v, int* out) {
     const char* p;
     int64_t x = 0;
@@ -76028,7 +75990,7 @@ static FC_LATER bool fjTryGetDouble(const FjValue* v, double* out) {
     return isfinite(*out);
 }
 
-/* the JSON escaping of a text: `relaxed` (UnsafeRelaxedJsonEscaping) keeps '"'-free HTML characters and non-ASCII; the default encoder escapes
+/* the JSON escaping of a text: `relaxed` keeps '"'-free HTML characters and non-ASCII; the default encoder escapes
  * those as \uXXXX (and '"' as ") */
 static void fjEscape(FcBuf* b, const char* s, bool relaxed) {
     const unsigned char* p = (const unsigned char*)s;
@@ -76143,7 +76105,7 @@ static FcList* fmXElements(FcCtx* c, const FcXNode* e) {
 }
 
 /* int.TryParse(text, out n) (NumberStyles.Integer, the invariant culture): white space around, a sign, digits */
-static bool fmNumWhite(char ch) { return ch == ' ' || (ch >= 0x09 && ch <= 0x0D); }   /* (the white space of .NET's number parsing) */
+static bool fmNumWhite(char ch) { return ch == ' ' || (ch >= 0x09 && ch <= 0x0D); }   /* (the white space allowed around a number) */
 static bool fmTryParseInt(const char* text, int* out) {
     const char* p = text;
     bool neg = false, any = false;
@@ -76578,14 +76540,14 @@ static FcList* fmStackWalk(FcCtx* c, FmElement* root) {
 }
 /* ---- (native/forge/markupvalue.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/fireuigenerator.c ---- */
-/* native/forge/fireuigenerator.c - port of the former src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
+/* native/forge/fireuigenerator.c - the generator of the interface: an FmDocument as the fire script of the
  * interface (docs/ui/markup.md) - ONE class, the base class of the code-behind, with the elements, the handlers, the data bindings (probes, with the
- * undefined that a broken path passes on) and Run()/Attach(). GeneratePreview's flag ([ThreadStatic] s_preview) travels in FmGen (L6). Also the
- * number formats of .NET the markup port needs (int.TryParse, double.TryParse, the custom format "0.0###..."). */
+ * undefined that a broken path passes on) and Run()/Attach(). Whether it writes the code of the design preview is in FmGen. Also the
+ * numbers of the markup: how they are read from an attribute (integers, doubles) and written ("0.0###..."). */
 
-/* ---- .NET's numbers ---- */
+/* ---- numbers ---- */
 
-/* the digits of a double as .NET's custom formats see it: 15 significant digits (DoublePrecisionCustomFormat), trailing zeros dropped; scale: the
+/* the digits of a double for the format "0.0###...": 15 significant digits, trailing zeros dropped; scale: the
  * position of the decimal point */
 static void fmDigits15(double a, char* digits, int* scale) {
     char buf[64];
@@ -76674,7 +76636,7 @@ static bool fmParseHex(const char* p, int* out) {
     *out = (int)(uint32_t)v;
     return true;
 }
-/* double.TryParse(text, AllowLeadingSign | AllowDecimalPoint, invariant) - and the symbols .NET always accepts */
+/* a number: a sign and a decimal point are allowed, no exponent and no white space - and the names of the infinities and of NaN */
 static bool fmParseNumber(const char* t, double* out) {
     const char* p = t;
     bool any = false;
@@ -80040,9 +80002,8 @@ static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* 
 static bool gxConvertResource(FcCtx* c, const char* fullPath, const char* name);
 static FcList* gxSourcePatterns(FcCtx* c);
 /* ---- native/forge/biscuitgenerator.c ---- */
-/* native/forge/biscuitgenerator.c - port of the former src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
- * takes), BiscuitDocument and BiscuitGenerator - the schematic of a circuit (`.biscuit`: JSON, json.c) as ONE class that derives from
- * Circuits.Circuit, with a field for every named element and a member for every port. */
+/* native/forge/biscuitgenerator.c - the generator of schematics, and which generator a markup file takes (fmGenerateScript): the schematic of a circuit
+ * (`.biscuit`: JSON, json.c) becomes ONE class that derives from Circuits.Circuit, with a field for every named element and a member for every port. */
 
 /* MarkupFiles: Path.GetExtension(path) is `ext`, whatever its case */
 static bool fmExtensionIs(const char* path, const char* ext) {
@@ -80059,7 +80020,7 @@ static bool fmIsBuiltinGenerated(const char* path) { return fmIsUiMarkup(path) |
 static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sourceName);
 static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
 
-/* MarkupFiles.GenerateScript: the script generated from the file (an FC_ERR_MARKUP when it has mistakes) */
+/* fmGenerateScript: the script generated from the file (an FC_ERR_MARKUP when it has mistakes) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
@@ -80422,10 +80383,9 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
 }
 /* ---- (native/forge/biscuitgenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/datamodelgenerator.c ---- */
-/* native/forge/datamodelgenerator.c - port of the former src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
+/* native/forge/datamodelgenerator.c - the generator of data models: a data model (`.fdata`: JSON, json.c)
  * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
- * (DataModelDocument.cs is the designer's model in spark; the generator does not use it - not ported.) Where C# would end with an exception of
- * System.Text.Json (TryGetInt32 or GetString on a value of another kind), forge-c reports an internal error. */
+ * A value of another kind than the field wants (a text for a number) is reported as an internal error. */
 
 #define FM_DATA_CURRENT_FORMAT 1
 
@@ -80500,7 +80460,7 @@ static const char* fmDataLit(FcCtx* c, const char* text) {
 }
 static bool fmDataBool(const FjValue* e, const char* name) { const FjValue* v = fjProp(e, name); return v && v->kind == FJK_TRUE; }
 
-/* (a TryGetInt32 or GetString of System.Text.Json on a value of another kind: an InvalidOperationException in C#) */
+/* (a number or a text was wanted, the value is of another kind: an internal error) */
 static _Noreturn void fmDataKindError(FcCtx* c, const char* wanted, const FjValue* v) {
     static const char* const kinds[] = { "Object", "Array", "String", "Number", "True", "False", "Null" };
     fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "Unhandled exception. System.InvalidOperationException: The requested operation requires an element of type '%s', but the target element has type '%s'.", wanted, kinds[v->kind]));
@@ -81029,10 +80989,10 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
 }
 /* ---- (native/forge/datamodelgenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/falstadimport.c ---- */
-/* native/forge/falstadimport.c - port of the former src/fire.UI.Markup/FalstadImport.cs (commit 7a594769): a circuit of Paul Falstad's simulator (the
+/* native/forge/falstadimport.c - the import of circuits: a circuit of Paul Falstad's simulator (the
  * text of File > Export As Text, or the XML format of the newer simulator, `<cir>`, read with xml.c) as a `.biscuit` schematic. The grid of the
- * schematic is 8 pixels of Falstad's; elements the package `circuits` does not have are left out and named in the warnings. The exceptions
- * C# catches while it reads an element (FormatException, IndexOutOfRangeException, OverflowException) are FC_ERR_INTERNAL thrown and caught here. */
+ * schematic is 8 pixels of Falstad's; elements the package `circuits` does not have are left out and named in the warnings. An element that cannot
+ * be read (a number that is none, a missing or too large one) is FC_ERR_INTERNAL, thrown and caught here: a warning, and the import goes on. */
 
 static const char* const fmKernelChips[] = { "TFlipFlop", "Latch", "RingCounter", "Multiplexer", "Demultiplexer", "HalfAdder", "FullAdder",
     "SipoShift", "PisoShift", "Adc", "Dac", "SevenSegmentDecoder", "Monostable", "PhaseComparator", "Vco", "SevenSegment", NULL };
@@ -81115,7 +81075,7 @@ static bool fmParseFloat(const char* s, double* out) {
     }
     return false;
 }
-/* (int) of a double: saturating, NaN 0 (.NET 9 and later) */
+/* (int) of a double: saturating, NaN 0 */
 static int fmSatInt(double v) {
     if (isnan(v)) return 0;
     if (v >= 2147483647.0) return 2147483647;
@@ -82183,25 +82143,25 @@ static FmFalstadResult fmFalstadConvert(FcCtx* c, const char* text, const char* 
 }
 /* ---- (native/forge/falstadimport.c ends: native/forge/forge.c) ---- */
 
-/* the model converter (Phase D 4, model/): glTF, .fblocks, .fmesh -> .f3d, after json.c */
+/* the model converter (model/): glTF, .fblocks, .fmesh -> .f3d, after json.c */
 #include <sys/stat.h>
 /* ---- native/forge/model/modelconverter.c ---- */
-/* native/forge/model/modelconverter.c - fire's model file (.f3d, docs/graphics/models.md) from glTF 2.0 (Phase D 4): src/fire.Compiler/ModelConverter.cs
- * (commit 6c1b0f0e), 1:1 - Convert (the buffers, the accessors, the nodes parent before child, the meshes, the clips sampled at FramesPerSecond), Write
- * (the bytes of the file), the helpers of the poses (QuatOf, PoseMatrix, Mul, Decompose). BlockModel.cs and MeshModel.cs (model/blockmodel.c,
- * model/meshmodel.c) write their models through the same Write.
+/* native/forge/model/modelconverter.c - fire's model file (.f3d, docs/graphics/models.md) from glTF 2.0:
+ * the conversion (the buffers, the accessors, the nodes parent before child, the meshes, the clips sampled at so many frames a second), the
+ * bytes of the file, the helpers of the poses (quaternion, pose matrix, product, decomposition). model/blockmodel.c and
+ * model/meshmodel.c write their models through the same writer.
  *
- * What the C# code gets from .NET is written out here: the JsonElement operations with their exceptions (the type and the message of .NET - a
- * default element, a wrong kind, a missing key, an index past the end, a number that is no int), Math.Round (to even), the saturating conversions of
- * .NET 9+ (double -> int: NaN 0), Math.Min/Max (NaN, -0), Enumerable.Min/Max over doubles, Array.BinarySearch, Convert.FromBase64String,
- * Uri.UnescapeDataString. An exception is an FcError of kind FC_ERR_INTERNAL with the name of the .NET exception in `file` and its message (mdThrow);
- * mdConvertFile catches it and hands both to the caller - which decides as C# does whether it is one it catches (mdCaught). */
+ * What can be wrong in a glTF is thrown as a FcError of kind FC_ERR_INTERNAL (mdThrow): `file` is the kind of the error as a type name (`System.IO.InvalidDataException`, ...)
+ * (System.FormatException, System.IO.FileNotFoundException, ...), `message` its text - a wrong kind, a missing key, an index past the end, a number
+ * that is no int. mdConvertFile catches it and hands both to the caller, which decides by the kind whether it is an error of the file (mdCaught) or an
+ * internal one. The arithmetic is spelled out so that a file gets the same bytes everywhere: rounding to even, conversions that saturate (NaN: 0),
+ * minimum and maximum with NaN and -0. */
 
 #include <float.h>
 
-#define MD_FPS 30   /* ModelConverter.FramesPerSecond */
+#define MD_FPS 30   /* frames per second of an animation */
 
-/* ---- the exceptions of .NET ---- */
+/* ---- the errors: a type (its name says what went wrong, callers test it) and a message ---- */
 static _Noreturn void mdThrow(FcCtx* c, const char* type, const char* message) { fcThrow(c, FC_ERR_INTERNAL, 0, 0, type, message); }
 static _Noreturn void mdInvalidData(FcCtx* c, const char* message) { mdThrow(c, "System.IO.InvalidDataException", message); }
 static _Noreturn void mdIndexOut(FcCtx* c) { mdThrow(c, "System.IndexOutOfRangeException", "Index was outside the bounds of the array."); }
@@ -82209,7 +82169,7 @@ static _Noreturn void mdListIndexOut(FcCtx* c) {
     mdThrow(c, "System.ArgumentOutOfRangeException", "Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')");
 }
 static _Noreturn void mdFormat(FcCtx* c) { mdThrow(c, "System.FormatException", "One of the identified items was in an invalid format."); }
-/* the exceptions the callers of ConvertFile catch (Program.cs `model`, ResourceTable.Add): IOException (and FileNotFoundException, ...), InvalidDataException,
+/* the errors that say what is wrong with the file (the callers of mdConvertFile report them; any other is internal): IOException (and FileNotFoundException, ...), InvalidDataException,
  * FormatException, KeyNotFoundException, InvalidOperationException, IndexOutOfRangeException */
 static bool mdCaught(const char* type) {
     return type && (strcmp(type, "System.IO.InvalidDataException") == 0 || strcmp(type, "System.IO.IOException") == 0 || strcmp(type, "System.IO.FileNotFoundException") == 0
@@ -82289,9 +82249,9 @@ static bool mdBool(FcCtx* c, const FjValue* v) {
     return false;
 }
 
-/* ---- numbers as .NET has them ---- */
-static double mdRound(double x) { return nearbyint(x); }   /* Math.Round: to even (the default rounding of the FPU) */
-static int mdToInt(double x) {                              /* (int)x, saturating (.NET 9+) */
+/* ---- numbers ---- */
+static double mdRound(double x) { return nearbyint(x); }   /* to even (the default rounding of the FPU) */
+static int mdToInt(double x) {                              /* (int)x, saturating, NaN 0 */
     if (x != x) return 0;
     if (x >= 2147483647.0) return INT32_MAX;
     if (x <= -2147483648.0) return INT32_MIN;
@@ -82464,7 +82424,7 @@ static const uint8_t* mdWrite(FcCtx* c, MdPart** parts, int partCount, MdClip* c
         int pi;
         mdPoseMatrix(c, parts[i]->t, parts[i]->r, parts[i]->s, m);
         if (parts[i]->parent >= 0) {
-            if (parts[i]->parent >= i) mdIndexOut(c);   /* (world[parent] of a later part is null in C#: never, the parents come first) */
+            if (parts[i]->parent >= i) mdIndexOut(c);   /* (never: the parents come first) */
             mdMul(world + 16 * parts[i]->parent, m, world + 16 * i);
         } else memcpy(world + 16 * i, m, sizeof m);
         for (pi = 0; pi < parts[i]->positions.count; pi++) {
@@ -82684,7 +82644,7 @@ static MdBytes mdBase64(FcCtx* c, const char* s) {
         if (bits >= 8) { bits -= 8; mdW8(&out, (uint8_t)(acc >> bits)); }
     }
     if (count % 4 != 0 || pad > 2) { fcBufFree(&out); mdThrow(c, "System.FormatException", bad); }
-    if (pad > 0 && (acc & ((1u << bits) - 1)) != 0) { /* (.NET takes non-zero bits before the padding) */ }
+    if (pad > 0 && (acc & ((1u << bits) - 1)) != 0) { /* (non-zero bits before the padding are accepted) */ }
     r.n = out.len;
     r.p = (const uint8_t*)fcBufDone(c, &out);
     return r;
@@ -82725,7 +82685,7 @@ static const char* mdUnescape(FcCtx* c, const char* s) {
 }
 static const char* mdNative(FcCtx* c, const char* fc8) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, fc8); return fcBufDone(c, &b); }
 
-/* File.ReadAllBytes with the exceptions of .NET for what is missing */
+/* a file as bytes; an error for what is missing */
 static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
     MdBytes r;
     size_t n = 0;
@@ -83117,7 +83077,7 @@ static bool mdExtIs(const char* path, const char* ext) {
 static bool mdIsModelSource(const char* path) { return mdExtIs(path, ".gltf") || mdExtIs(path, ".glb") || mdExtIs(path, ".fblocks") || mdExtIs(path, ".fmesh"); }
 
 /* ConvertBytes: the .f3d of the content of a model file (`bytes`: NULL reads the file; else the text of an editor - serve's generate with an
- * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the exception (the name of its .NET type, its message) when it cannot be
+ * overlay - in its place; a .gltf finds its buffers next to `path`); NULL and the error (its type, its message) when it cannot be
  * read */
 static const uint8_t* mdConvertBytes(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, int fps, size_t* size, const char** errType, const char** errMessage) {
     const uint8_t* volatile result = NULL;
@@ -83150,11 +83110,10 @@ static const uint8_t* mdConvertFile(FcCtx* c, const char* path, int fps, size_t*
 }
 /* ---- (native/forge/model/modelconverter.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/model/blockmodel.c ---- */
-/* native/forge/model/blockmodel.c - the block models (`.fblocks`, docs/graphics/models.md) as forge turns them into the model file (Phase D 4):
- * src/fire.Compiler/BlockModel.cs (commit 6c1b0f0e), the part a build uses - CreateDefault, Set, Parse (with ParseParts, ParseAnimations, ParseColor,
- * which the mesh models share), FaceVisible, Quads (the greedy rectangles), ToF3d, Rotation, Mul, PoseOf. The editing (regions, copy, fill, the
- * text of ToJson, picking) is spark's and stays in C#. The blocks: a cell of the grid holds the index of its block + 1 (the dictionary of C#; only
- * looked up - the order of its entries does not reach the file). */
+/* native/forge/model/blockmodel.c - the block models (`.fblocks`, docs/graphics/models.md) as forge turns them into the model file:
+ * the part a build uses - bmCreateDefault, bmParse (with the parts, the animations and the colors,
+ * which the mesh models share), which faces are visible, the greedy rectangles, the model file, the poses. The editing (regions, copy, fill,
+ * writing the text, picking) is in spark (tools/spark/ext/blocks). The blocks: a cell of the grid holds the index of its block + 1. */
 
 typedef struct BmPart { const char* name; int parent; double pivot[3]; } BmPart;
 typedef struct BmKey { int part; double time; double rotate[3], move[3], scale[3]; } BmKey;
@@ -83533,7 +83492,7 @@ static MdClip* bmClips(FcCtx* c, const BmPart* parts, int partCount, const int* 
     int fps = MD_FPS, a, f, k, i;
     for (a = 0; a < animCount; a++) {
         const BmAnimation* anim = &anims[a];
-        int frames = (int)((uint32_t)mdToInt(mdRound(anim->length * fps)) + (anim->loop ? 0u : 1u));   /* (int arithmetic of C#: wraps) */
+        int frames = (int)((uint32_t)mdToInt(mdRound(anim->length * fps)) + (anim->loop ? 0u : 1u));   /* (int arithmetic wraps) */
         MdVec** poses;
         if (frames < 1) frames = 1;
         poses = (MdVec**)fcAlloc(c, sizeof(MdVec*) * (size_t)frames);
@@ -83642,10 +83601,10 @@ static const uint8_t* bmToF3d(FcCtx* c, const BmModel* m, size_t* size) {
 static const uint8_t* mdConvertBlocks(FcCtx* c, const char* text, size_t* n) { return bmToF3d(c, bmParse(c, text), n); }
 /* ---- (native/forge/model/blockmodel.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/model/meshmodel.c ---- */
-/* native/forge/model/meshmodel.c - the mesh models (`.fmesh`, docs/graphics/models.md) as forge turns them into the model file (Phase D 4):
- * src/fire.Compiler/MeshModel.cs (commit 6c1b0f0e), the part a build uses - CreateDefault (AddBox), Parse, Normal (Newell's), ToF3d. The parts and
- * animations are those of the block models (model/blockmodel.c). The editing (extrude, mirror, weld, the text of ToJson, picking) is spark's and stays
- * in C#. */
+/* native/forge/model/meshmodel.c - the mesh models (`.fmesh`, docs/graphics/models.md) as forge turns them into the model file:
+ * the part a build uses - mmCreateDefault (a box), mmParse, the normal of a face (Newell's), the model file. The parts and
+ * animations are those of the block models (model/blockmodel.c). The editing (extrude, mirror, weld, writing the text, picking) is in spark
+ * (tools/spark/ext/mesh). */
 
 typedef struct MmFace { int* v; int n; int color, part; } MmFace;
 typedef struct MmModel {
@@ -83817,14 +83776,14 @@ static const uint8_t* mmToF3d(FcCtx* c, const MmModel* m, size_t* size) {
 static const uint8_t* mdConvertMesh(FcCtx* c, const char* text, size_t* n) { return mmToF3d(c, mmParse(c, text), n); }
 /* ---- (native/forge/model/meshmodel.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/model/command.c ---- */
-/* native/forge/model/command.c - where forge uses the model converter (Phase D 4, commit 6c1b0f0e): a resource "x.gltf" / "x.glb" / "x.fblocks" /
- * "x.fmesh" becomes fire's model file when it is added to the program (ResourceTable.Add of src/fire.Compiler/Preprocessor.cs - the program carries
- * what scene3d reads), and `forge model <file> [-o <file.f3d>] [--fps n]` (src/fire.Compiler/Program.cs). The converted bytes hang on the context
+/* native/forge/model/command.c - where forge uses the model converter: a resource "x.gltf" / "x.glb" / "x.fblocks" /
+ * "x.fmesh" becomes fire's model file when it is added to the program (fcResourceAdded - the program carries
+ * what scene3d reads), and `forge model <file> [-o <file.f3d>] [--fps n]`. The converted bytes hang on the context
  * (`modelResources`) until the linker takes the resources (fcResourceRead). */
 
 typedef struct MdResource { const char* path; const uint8_t* data; size_t n; struct MdResource* next; } MdResource;
 
-/* ResourceTable.Add for a new resource: a model is converted now - an exception the table catches is the PreprocessorException of the line */
+/* A new resource: a model is converted now - an error of its content (mdCaught) is the error of the line */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     const char *type, *message;
     size_t n = 0;
@@ -83834,7 +83793,7 @@ void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
     data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
     if (!data) {
         if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
-        /* (one it does not catch: what FrontendDump prints for an exception that is no compile error, `internal: <type>: <message>`) */
+        /* (any other error is no compile error: `internal: <type>: <message>`) */
         fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: %s: %s", strrchr(type, '.') ? strrchr(type, '.') + 1 : type, message));
     }
     r = (MdResource*)fcAlloc(c, sizeof *r);
@@ -83918,7 +83877,7 @@ static int mdModelCommand(int argc, char** argv) {
 }
 /* ---- (native/forge/model/command.c ends: native/forge/forge.c) ---- */
 
-/* projects and solutions, the package file (Phase D 3, project/), with the builder */
+/* projects and solutions, the package file (project/), with the builder */
 #ifndef _WIN32
 #include <fcntl.h>
 #endif
@@ -84179,12 +84138,11 @@ static void gxSparkValidate(FcCtx* c, const FjValue* spark, FcList* problems, Gx
 
 /* ---- (native/forge/project/generators.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/projectmodel.c ---- */
-/* native/forge/project/projectmodel.c - the model of projects and solutions (Phase D 3, commit de45e7e4): the former src/fire.Project/FireProject.cs (FireProject,
- * ProjectReference, ProjectNative, OutputType, ImportName, DeriveImportName, Validate), FireSolution.cs, ProjectSettings.cs (Merge, WithAbsolutePaths,
- * Validate, the stripping as text), ProjectPublish.cs (FileBuildActions, PublishSettings, CopyItem, ProjectContent) and ProjectOutput.cs (Folder,
- * ProgramPath, ModeTag). The files are read as System.Text.Json reads them with the options of FireProject/FireSolution (property names in any case,
- * comments, trailing commas, the last property of a name wins): json.c parses, the classes are filled here. Not ported: writing the files (ToJson, Save -
- * the IDE writes them), Clean. */
+/* native/forge/project/projectmodel.c - the model of projects and solutions (docs/tools/projects.md): the project with its references, natives,
+ * type of output, import name and checks, the solution, the settings (merged from the solution and the project, their paths made absolute, the stripping as
+ * text), publishing and build actions, and where the output goes (folder, program path, tag of the mode). A file is read tolerantly (property names in any case,
+ * comments, trailing commas, the last property of a name wins): json.c parses, the structs are filled here. Writing the files is
+ * the IDE's; forge only writes a version it counted up (`versionAutoIncrement`). */
 
 /* ---- the model ---- */
 typedef struct PjSettings {
@@ -84246,12 +84204,12 @@ typedef struct PjSolution { int format; const char* name; FcList* projects; FcLi
 #define PJ_EXE 0
 #define PJ_LIBRARY 1
 
-/* the exceptions of fire.Projects and fire.Package.Manager (ProjectException, PackageException): their message */
+/* the errors of the projects and of the packages: their message */
 _Noreturn static void pjThrow(FcCtx* c, const char* message) { fcThrow(c, FC_ERR_PROJECT, 0, 0, NULL, message); }
 _Noreturn static void pkThrow(FcCtx* c, const char* message) { fcThrow(c, FC_ERR_PACKAGE, 0, 0, NULL, message); }
 
-/* ---- texts and paths as .NET has them (Linux) ---- */
-static int pjCmpIgnoreCase(const char* a, const char* b) {   /* StringComparer.OrdinalIgnoreCase (ASCII; the rest by its units) */
+/* ---- texts and paths ---- */
+static int pjCmpIgnoreCase(const char* a, const char* b) {   /* ignoring case (ASCII; the rest by its units) */
     for (;; a++, b++) {
         int x = (unsigned char)*a, y = (unsigned char)*b;
         if (x >= 'a' && x <= 'z') x -= 32;
@@ -84312,7 +84270,7 @@ static const char* pjStem(FcCtx* c, const char* p) {
     return dot ? fcStrN(c, name, (size_t)(dot - name)) : fcStr(c, name);
 }
 static const char* pjCombine(FcCtx* c, const char* a, const char* b) { return b[0] == '/' ? fcStr(c, b) : nbCombine(c, a, b); }
-/* Path.GetRelativePath(directory, path) of full paths, with `/` (ProjectFiles.Relative) */
+/* Path.GetRelativePath(directory, path) of full paths, with `/` (pjRelative) */
 static const char* pjRelative(FcCtx* c, const char* directory, const char* path) {
     FcList* a = fgSplit(c, directory, '/');
     FcList* b = fgSplit(c, path, '/');
@@ -84558,7 +84516,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     /* StrippingTextConverter: a number as its text, a string as it is */
     if ((x = pjProp(v, "stripping")) != NULL && x->kind != FJK_NULL) {
         if (x->kind == FJK_STRING) s->stripping = x->text;
-        else if (x->kind == FJK_NUMBER) s->stripping = x->text;   /* (an integer; .NET writes a double again in its invariant form) */
+        else if (x->kind == FJK_NUMBER) s->stripping = x->text;   /* (the text of the number as it stands) */
         else pjThrow(j->c, fcFmt(j->c, "The %s file is not valid: settings.stripping: a number (0-3) or a name (none, protected, methods, all).", j->what));
     }
     s->optimize = pjStr(j, v, "optimize", path);
@@ -84583,7 +84541,7 @@ static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
         && !s->versionAutoIncrement && !s->defaultNamespace;
 }
 
-/* ProjectSettings.Merge(high, low) */
+/* the settings of two levels as one: what `high` does not set is `low`'s */
 #define PJ_PICK(f) r->f = high && high->f ? high->f : low ? low->f : NULL
 #define PJ_PICKI(f) r->f = high && high->f != FC_NULL_INT ? high->f : low ? low->f : FC_NULL_INT
 static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSettings* low) {
@@ -84669,7 +84627,7 @@ static const char* pjDefaultNamespace(FcCtx* c, const PjSettings* settings, cons
     return pjNamespaceOfName(c, projectName);
 }
 
-/* ProjectSettings.Validate */
+/* the problems of the settings */
 static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) {
     int i;
     if (s->subsystem && !pjIn(pjSubsystems, 2, s->subsystem)) fcListAdd(c, problems, (void*)fcFmt(c, "settings.subsystem '%s' is not one of: %s.", s->subsystem, pjNames(c, pjSubsystems, 2)));
@@ -84702,7 +84660,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         }
 }
 
-/* ---- FileBuildActions (ProjectPublish.cs) ---- */
+/* ---- the build actions of files ---- */
 /* (win32Resource - spark shows it as "Win32-Resource", which is read as well: a .rc compiled with the resource compiler of the toolchain, a .res as it is,
  * linked into a program for Windows - build/builder.c nbResourcesFor; not compiled as a source, not copied, ignored for other targets) */
 enum { PJ_ACT_BUILD, PJ_ACT_IGNORE, PJ_ACT_COPY, PJ_ACT_COPYALWAYS, PJ_ACT_WIN32RESOURCE };
@@ -84787,10 +84745,10 @@ static bool pjIsSourceFile(FcCtx* c, const char* path) {
     for (i = 0; i < sizeof pjSourceExtensions / sizeof pjSourceExtensions[0]; i++) if (pjIEq(ext, pjSourceExtensions[i])) return true;
     return gxIsGeneratedFile(path);   /* (a file a generator of a package makes source of: tools/generate.c) */
 }
-/* MarkupFiles.IsGenerated: .fxml, .biscuit, .fdata */
+/* fmIsGenerated: .fxml, .biscuit, .fdata */
 static bool pjIsMarkupFile(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and those of the generators of packages) */
 
-/* FireProject.Parse + Load */
+/* a .fireproj read */
 static PjProject* pjProjectParse(FcCtx* c, const char* text, const char* full) {
     PjJson j = { c, "project", text };
     FjError error;
@@ -84987,7 +84945,7 @@ static const char* pjDeriveImportName(FcCtx* c, const char* name) {
 }
 static const char* pjImportName(FcCtx* c, const PjProject* p) { return !pjIsWhite(p->import) ? p->import : pjDeriveImportName(c, p->name); }
 
-/* PackageManifest.ImportNamePattern: ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$ */
+/* an import name: ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$ */
 static bool pjIsImportName(const char* s) {
     const char* p = s;
     if (!s) return false;
@@ -85070,7 +85028,7 @@ static const char* pjFileTypesData(FcCtx* c, const PjProject* p) {
     }
     return fcBufDone(c, &b);
 }
-/* FireProject.Validate */
+/* the problems of a project */
 /* (gxSparkValidate: a file of the project) */
 static bool pjExistsBelow(void* dir, const char* rel) {
     FcCtx t;
@@ -85184,11 +85142,11 @@ static const char* pjProgramPath(FcCtx* c, const char* projectDirectory, const c
 /* ---- (native/forge/project/projectmodel.c ends: native/forge/forge.c) ---- */
 static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the generators of a library project, when it is loaded) */
 /* ---- native/forge/project/projectfiles.c ---- */
-/* native/forge/project/projectfiles.c - which files a project consists of (Phase D 3, commit de45e7e4): the former src/fire.Project/ProjectFiles.cs (PatternToRegex,
- * Walk, Resolve, Folders, ContentFiles, Expand, Relative - not HiddenEntries, which only the explorer of spark shows), ProjectFolders.cs (ProjectFolderMap
- * with StateOf, Normalize, Matching, Scan; GitIgnore - not GitignoreSync and ProjectFolderEdits, which change files) and Notes.cs (ProjectNotes.Folder).
+/* native/forge/project/projectfiles.c - which files a project consists of: the patterns of `files` and of the build actions, the walk through its folders,
+ * the folders of the project with their states (.gitignore included), the content files, and the folder of its notes. What is
+ * only shown (hidden entries) or changed (.gitignore, renaming folders) is spark's.
  * The regular expressions that a pattern becomes (`*` -> [^/]*, `**` -> .*, `**` / -> (?:.* /)?, `?` -> [^/], `{a,b}` -> (?:a|b), the sets of a .gitignore)
- * are matched by a small backtracking matcher over the same tree; on Linux, as there, case-sensitively. */
+ * are matched by a small backtracking matcher over the same tree; on Linux case-sensitively. */
 
 /* ---- the patterns as regular expressions ---- */
 enum { PG_LIT, PG_ONE, PG_STAR, PG_ANY, PG_DIRS, PG_SET, PG_GROUP };
@@ -85278,7 +85236,7 @@ static void pgAddLit(FcCtx* c, FcList* seq, const char** p) {
     *p = (const char*)q;
     fcListAdd(c, seq, n);
 }
-/* ProjectFiles.PatternToRegex */
+/* a glob pattern compiled to a sequence of nodes */
 static FcList* pgCompileGlob(FcCtx* c, const char* pattern) {
     const char* p = pjReplaceChar(c, pattern, '\\', '/');
     FcList* stack[256];   /* the open groups: the group's node list of alternatives is the list below */
@@ -85309,7 +85267,7 @@ static FcList* pgCompileGlob(FcCtx* c, const char* pattern) {
         else if (*p == ',' && depth > 0) { seq = fcListNew(c); fcListAdd(c, groups[depth - 1]->alts, seq); p++; }
         else pgAddLit(c, seq, &p);
     }
-    /* (an unclosed `{`: .NET cannot make the expression - here the rest is the group) */
+    /* (an unclosed `{`: the rest is the group) */
     while (depth > 0) seq = stack[--depth];
     return seq;
 }
@@ -85383,7 +85341,7 @@ static bool pjIsHiddenName(const char* name) {
     return name[0] == '.';
 }
 
-/* ProjectFiles.Walk: every file below `directory` (relative, `/`) without the folders of builds and of other projects */
+/* pjWalk: every file below `directory` (relative, `/`) without the folders of builds and of other projects */
 static void pjWalkInto(FcCtx* c, const char* dir, const char* rel, FcList* found) {
     FcList* files = fcListNew(c);
     FcList* folders = fcListNew(c);
@@ -85647,7 +85605,7 @@ static PjFolderMap* pjFolderMapScan(FcCtx* c, const PjProject* p) {
     return s.map;
 }
 
-/* ---- ProjectFiles.Resolve ---- */
+/* ---- the files of a project ---- */
 static bool pjMarkupFirst(const char* r) { return pjIsMarkupFile(r); }
 static int pjCmpResolveOrder(const void* a, const void* b) {
     const char* x = *(const char* const*)a;
@@ -85714,7 +85672,7 @@ static FcList* pjResolveFiles(FcCtx* c, const PjProject* p, FcList* problems, bo
     }
     return result;
 }
-/* ProjectFiles.Folders(map): the folders that are not excluded */
+/* pjFolders(map): the folders that are not excluded */
 static FcList* pjFolders(FcCtx* c, const PjFolderMap* m) {
     FcList* r = fcListNew(c);
     int i;
@@ -85724,7 +85682,7 @@ static FcList* pjFolders(FcCtx* c, const PjFolderMap* m) {
     }
     return r;
 }
-/* ProjectFiles.ContentFiles(map, compiled) */
+/* pjContentFiles(map, compiled) */
 static FcList* pjContentFiles(FcCtx* c, const PjFolderMap* m, const FcList* compiled) {
     FcDict* set = fcDictNew(c, FC_KEY_STR);
     FcList* sorted = fcListCopy(c, m->files);
@@ -85747,7 +85705,7 @@ static FcList* pjContentFiles(FcCtx* c, const PjFolderMap* m, const FcList* comp
     }
     return r;
 }
-/* ProjectFiles.Expand with a rank (`rank` NULL: 0 for all); `entryOf` gets the index of the entry of each file */
+/* pjExpand with a rank (`rank` NULL: 0 for all); `entryOf` gets the index of the entry of each file */
 typedef int (*PjRank)(FcCtx* c, const char* rel);
 static PjRank pjExpandRank;
 static FcCtx* pjExpandCtx;
@@ -85788,11 +85746,9 @@ static FcList* pjExpand(FcCtx* c, const char* directory, const FcList* patterns,
 }
 /* ---- (native/forge/project/projectfiles.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/manifest.c ---- */
-/* native/forge/project/manifest.c - the description of a package, `package.json` (Phase D 3, commit de45e7e4): src/fire.Package.Manager/Manifest.cs
- * (PackageManifest with Parse, ToJson, Validate, IsDocumentName, the patterns of names; PackageImport, PackageNative, PackageNativeFunction;
- * SemanticVersion.TryParse) and from NativeSources.cs the converters of NativeSourceList and NativeUse and NativeSourceOrder.CheckIncludes/CheckAllPlatforms.
- * ToJson is JsonSerializer.Serialize with the options of PackageManifest - Utf8JsonWriter indented by two spaces, nulls left out, the encoder
- * UnsafeRelaxedJsonEscaping - byte for byte (an entry of a source list with a build order is a raw value: no new line before it, as .NET writes it). */
+/* native/forge/project/manifest.c - the description of a package, `package.json`: reading, checking (the patterns of names, versions, the sources and
+ * headers of the natives per platform) and writing. It is written indented by two spaces, without what is not set, with only what JSON demands escaped;
+ * an entry of a source list with a build order stands on one line. The same description always gives the same bytes. */
 
 /* PackageNative: what the generator reads of it (FgPkgNativeM) and the rest */
 typedef struct PkNative { FgPkgNativeM m; FcList* libraries /* FgKeyed (const char*) */; const char* reset; } PkNative;
@@ -85965,7 +85921,7 @@ static void pkWNative(FcCtx* c, PkW* w, const PkNative* n) {
     if (n->m.units->count > 0) { pkWName(w, "units"); pkWStrList(w, n->m.units); }   /* (forge-c only, D8: written only when there are some) */
     pkWEnd(w, '}');
 }
-/* PackageManifest.ToJson */
+/* the manifest as JSON (package.json of a .fpk) */
 static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     PkW w;
     int i, k;
@@ -86007,7 +85963,7 @@ static const char* pkManifestToJson(FcCtx* c, const PkManifest* m) {
     return fcBufDone(c, &w.b);
 }
 
-/* ---- PackageManifest.Parse (the names as they are written: camelCase, no other case) ---- */
+/* ---- a manifest read (the names as they are written: camelCase, no other case) ---- */
 _Noreturn static void pkInvalid(FcCtx* c, const char* message) { pkThrow(c, fcFmt(c, "The package description is not valid JSON: %s", message)); }
 static const char* pkStr(FcCtx* c, const FjValue* o, const char* name, const char* otherwise) {
     FjValue* v = fjProp(o, name);
@@ -86180,7 +86136,7 @@ static bool pkIsName(const char* s) {   /* ^[A-Za-z0-9][A-Za-z0-9._-]*$ */
     for (p++; *p; p++) if (!(isalnum((unsigned char)*p) || *p == '.' || *p == '_' || *p == '-') || (unsigned char)*p >= 0x80) return false;
     return true;
 }
-/* SemanticVersion.TryParse (int.TryParse: white space around and a sign are allowed) */
+/* Is it a version (SemVer)? White space around a number and a sign are allowed */
 static bool pkIsVersion(FcCtx* c, const char* text) {
     const char* t;
     const char* dash;
@@ -86271,7 +86227,7 @@ static FcList* pkValidate(FcCtx* c, const PkManifest* m, PkExists exists, void* 
     if (m->spark) gxSparkValidate(c, m->spark, problems, NULL, NULL);   /* (its files are checked with the project: the forge file of a pack lies elsewhere) */
     return problems;
 }
-/* PackageManifest.IsDocumentName */
+/* pkIsDocumentName */
 static bool pkIsDocumentName(FcCtx* c, const char* fileName) {
     const char* stem = pjStem(c, fileName);
     const char* ext = pjLower(c, pjExtension(c, fileName));
@@ -86282,7 +86238,7 @@ static bool pkIsDocumentName(FcCtx* c, const char* fileName) {
     return named && (!*ext || streq0(ext, ".md") || streq0(ext, ".txt"));
 }
 
-/* ---- NativeSourceOrder.CheckIncludes / CheckAllPlatforms ---- */
+/* ---- pkCheckIncludes / CheckAllPlatforms ---- */
 typedef const char* (*PkRead)(void* state, const char* path);
 static FcList* pkCheckIncludes(FcCtx* c, FcList* names, FcList* texts) {
     FcDict* position = fcDictNew(c, FC_KEY_STR);
@@ -86332,11 +86288,10 @@ static FcList* pkCheckAllPlatforms(FcCtx* c, const PkNative* n, PkRead read, voi
 }
 /* ---- (native/forge/project/manifest.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/workspace.c ---- */
-/* native/forge/project/workspace.c - what is open of projects and what a build of one needs (Phase D 3, commit de45e7e4): the former src/fire.Project/Workspace.cs
- * (LoadedProject.Refresh, Workspace: Open, LoadProject, FindByName, Startup, ReferencedProjects, BuildOrder - not the changes, which the IDE makes),
- * BuildPlan.cs (SourceFile, LibraryPlan, BuildPlan.Create with TryReadSource and Merge, LibraryOrder), ProjectNatives.cs (Discover, Resolve,
- * ExpandOrdered), ProjectPublish.cs (ProjectContent.ItemsOf, CopyTo, IsSame, CopyFile; PublishSettings.TargetFolders, DefaultTarget, Choices) and from
- * src/fire.Compiler ProjectBuilder.cs (SelectProject, PlanOrThrow, PackageVersion, PackagePathFor, Flatten with Preprocessor.MapResourcePaths). */
+/* native/forge/project/workspace.c - what is open of projects and what a build of one needs: the workspace (a project or solution loaded with the projects it
+ * refers to, found by name, the start project, the build order), the build plan (the sources of a project and of its libraries, generated ones included,
+ * the order of the libraries, the merged settings), the natives of a project, the content files copied next to a program, the targets it is published
+ * for, and what a build asks (which project, the version of a package, the path of a package file). */
 
 typedef struct PjCopyItem { const char* source; const char* relativePath; bool always; } PjCopyItem;
 typedef struct PjLoaded {
@@ -86379,7 +86334,7 @@ static void pjRefresh(FcCtx* c, PjLoaded* l) {
             else if (action == PJ_ACT_WIN32RESOURCE) fcListAdd(c, l->win32Resources, (void*)file);
         }
 }
-/* LoadedProject.BuildContentFiles: the content without the files of undecided folders */
+/* pjBuildContentFiles: the content without the files of undecided folders */
 static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
     FcList* r = fcListNew(c);
     int i;
@@ -86665,8 +86620,8 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
 typedef struct PjSource { const char* path; const char* text; const char* projectName; FcList* warnings /* FcDiagnostic*: the warnings of the markup file the text was made from (docs/tools/errors.md E8053); NULL: none */; } PjSource;
 typedef struct PjLibrary { const char* importName; PjLoaded* project; FcList* sources /* PjSource* */; FcList* requires; FcList* packages /* PjReference* */; PjSettings* settings; PjNativePart* native; } PjLibrary;
 typedef struct PjPlan { PjLoaded* project; FcList* sources; FcList* libraries /* PjLibrary*, the order of the dictionary */; FcList* packages; PjSettings* settings; FcList* errors; PjNativePart* native;
-    /* (Phase D 4, tools/commands.c) no project: the sources of the command line - 1 files (Linker.SourcePaths: each named by its file name, from its folder),
-     * 2 texts (no SourcePaths: unnamed, from baseFolder - BasePath -, else the current folder); 0: a project */
+    /* (tools/commands.c) no project: the sources of the command line - 1 files (each named by its file name, from its folder),
+     * 2 texts (unnamed, from baseFolder, else the current folder); 0: a project */
     int files; const char* baseFolder; } PjPlan;
 static PjLibrary* pjPlanLibrary(const PjPlan* plan, const char* name) {
     int i;
@@ -87050,7 +87005,7 @@ static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* ou
     return nbCombine(c, dir, fcFmt(c, "%s-%s.fpk", plan->project->project->name, pjPackageVersion(c, plan->settings->version)));
 }
 
-/* Preprocessor.MapResourcePaths: the path of every `new Resource("path")` in the code of the line by what `map` makes of it */
+/* pjMapResourcePaths: the path of every `new Resource("path")` in the code of the line by what `map` makes of it */
 typedef const char* (*PjMapResource)(void* state, const char* written);
 static const char* pjMapResourcePaths(FcCtx* c, const char* line, PjMapResource map, void* state) {
     FcU16 u = {0}, out = {0};
@@ -87111,7 +87066,7 @@ static const char* pjMapResourcePaths(FcCtx* c, const char* line, PjMapResource 
     fcU16Free(&out);
     return r;
 }
-/* ProjectBuilder.Flatten */
+/* pjFlatten */
 typedef struct PjFlat { FcCtx* c; FcBuf sb; FcDict* done; FcList* imports; FcList* resourceKeys; FcList* resourceValues; const char* baseDirectory; const char* file; } PjFlat;
 static bool pjLineDirective(const char* line, const char* word, const char** arg, size_t* argLen) {   /* ^[ \t]*#word[ \t]+"([^"\r\n]+)" */
     const char* p = line;
@@ -87277,7 +87232,7 @@ static bool pjCopyFile(FcCtx* c, const char* source, const char* destination, co
 #else
         times[1] = st.st_mtim;
 #endif
-        times[1].tv_nsec = times[1].tv_nsec / 100 * 100;   /* (.NET sets the time in ticks; only the time of the last write) */
+        times[1].tv_nsec = times[1].tv_nsec / 100 * 100;   /* (in steps of 100 ns, as Windows has it; only the time of the last write) */
         times[0].tv_sec = 0;
         times[0].tv_nsec = UTIME_OMIT;
         utimensat(AT_FDCWD, temp, times, 0);
@@ -87343,13 +87298,13 @@ static FcList* pjPublishTargetFolders(FcCtx* c, const PjLoaded* project, const c
 }
 /* ---- (native/forge/project/workspace.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/linkplan.c ---- */
-/* native/forge/project/linkplan.c - the linker with a project (Phase D 3, commit de45e7e4): Linker.CompileAndLink of src/fire.Compiler/Linker.cs with a
- * BuildPlan - the symbols of `#if` with the project's defines, the project's settings before the tags of the sources (ApplySettings, the widths, the
- * type checking), the files of the project named relative to it, `#import` of the libraries of the project (src/fire.Compiler/ProjectLibraries.cs:
- * TryImport, Process, NamespaceOf, UnknownHint, ImportKeys), the C++ natives of the projects in the overlay of the store (ProjectNativeOverlay.cs), a
- * library as its own import, the check of the package references and of a library without an entry point - for the engine `vm` (ProjectBuilder.Check:
- * no target) and for a native build for a target (NativeBuilder.Build). The single files keep their own linker (linker.c, gen/native.c): this one is
- * the same steps with the plan, written once more instead of changing those (their measures stay as they are). */
+/* native/forge/project/linkplan.c - the linker with a project: the steps of linker.c with a
+ * build plan - the symbols of `#if` with the project's defines, the project's settings before the tags of the sources (the widths, the
+ * type checking), the files of the project named relative to it, `#import` of the libraries of the project
+ * (or the hint which one is meant), the C++ natives of the projects in the overlay of the store, a
+ * library as its own import, the check of the package references and of a library without an entry point - for the engine `vm`
+ * (no target) and for a native build for a target. A single file has a linker of its own (linker.c, gen/native.c): this one is
+ * the same steps with the plan, written once more. */
 
 typedef struct PjLinker {
     FcLinker L;                 /* (first: the directives of linker.c take it) */
@@ -87359,9 +87314,9 @@ typedef struct PjLinker {
     FcDict* ownBuiltIn;         /* the keys whose prelude is the program's own */
 } PjLinker;
 
-/* ProjectLibraries.NamespaceOf: the import name, none for a standard library */
-static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: ImportedPreludes.FindImportNames) */
-/* Linker.ModuleDependencies with a plan: a library of the project needs the libraries it requires and those its sources import (else ImportedPreludes.WithDependencies) */
+/* NamespaceOf: the import name, none for a standard library */
+static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: svFindImportNames) */
+/* pjModuleDependencies with a plan: a library of the project needs the libraries it requires and those its sources import (else fcWithDependencies) */
 static FcDict* pjModuleDependencies(FcLinker* L, const PjPlan* plan, FcList* processed) {
     FcCtx* c = L->c;
     FcDict* deps = fcDictNew(c, FC_KEY_STR);
@@ -87410,9 +87365,9 @@ static FcDict* pjModuleDependencies(FcLinker* L, const PjPlan* plan, FcList* pro
     return deps;
 }
 static const char* pjLibraryNamespace(const PjLibrary* lib) { return lib->project->project->standard ? NULL : lib->importName; }
-/* ProjectNativeOverlay.KeyOf */
+/* the key in the store of the native part of a project */
 static const char* pjOverlayKey(FcCtx* c, const char* importName) { return fcFmt(c, "pkg:%s", pjLower(c, importName)); }
-/* ProjectLibraries.UnknownHint */
+/* pjUnknownHint */
 static const char* pjUnknownHint(FcCtx* c, const PjPlan* plan, const char* name) {
     FcList* names = fcListNew(c);
     FcDict* seen = fcDictNew(c, FC_KEY_STR);
@@ -87434,7 +87389,7 @@ static const char* pjUnknownHint(FcCtx* c, const PjPlan* plan, const char* name)
     pjStableSort(names, pjCmpIgnoreCaseQ);
     return fcFmt(c, "The libraries the project references are imported as: %s.", fgJoin(c, names, ", "));
 }
-/* the import directive with a plan (Linker.CompileAndLink's registry), the other directives as linker.c has them */
+/* the import directive with a plan, the other directives as linker.c has them */
 static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces) {
     PjLinker* P = (PjLinker*)state;
     FcLinker* L = &P->L;
@@ -87473,7 +87428,7 @@ static void pjLinkDirective(FcCtx* c, void* state, const char* name, FcList* arg
     }
     fcLinkerDirective(c, &P->L, name, args, line, importNamespaces);
 }
-/* ProjectNativeOverlay.Register for one native part: the package it stands for (also `forge serve`, serve_diag.c) */
+/* One native part of the plan as a package import: the package it stands for (also `forge serve`, serve_diag.c) */
 static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const char* version) {
     FcPkgImport* pi = (FcPkgImport*)fcAlloc(c, sizeof *pi);
     int k;
@@ -87500,7 +87455,7 @@ static FcPkgImport* pjOverlayImport(FcCtx* c, const PjNativePart* part, const ch
     pi->overlayFile = part->projectFile;
     return pi;
 }
-/* ProjectNativeOverlay.Register: the native parts of the plan stand for packages that are not installed (before the installed ones) */
+/* the overlay of the store: the native parts of the plan stand for packages that are not installed (before the installed ones) */
 static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan) {
     FcList* parts = pjNativeParts(c, plan);
     FcList* merged = fcListNew(c);
@@ -87510,7 +87465,7 @@ static void pjOverlayRegister(FcCtx* c, FcStore* store, const PjPlan* plan) {
     for (i = 0; i < store->imports->count; i++) fcListAdd(c, merged, store->imports->items[i]);
     store->imports = merged;
 }
-/* ImportedPreludes.Insert with the keys that are the program's own (`own`: their prelude is not inserted) */
+/* fcInsertPreludes with the keys that are the program's own (`own`: their prelude is not inserted) */
 static int pjInsertPreludes(PjLinker* P, FcList* processed) {
     FcLinker* L = &P->L;
     FcCtx* c = L->c;
@@ -87535,7 +87490,7 @@ static int pjInsertPreludes(PjLinker* P, FcList* processed) {
 #undef PJ_WANTS
     return inserted;
 }
-/* Preprocessor.Process of a text (fc8) from a folder */
+/* a text (fc8) of a folder preprocessed */
 static FcProcessed* pjPreprocessText(FcCtx* c, const char* text, const char* folder) {
     FcU16 u = {0};
     uint16_t* copy;
@@ -87547,7 +87502,7 @@ static FcProcessed* pjPreprocessText(FcCtx* c, const char* text, const char* fol
     fcU16Free(&u);
     return p;
 }
-/* Linker.IsDeclaration */
+/* pjIsDeclaration */
 static bool pjIsDeclaration(const FcStmt* s) {
     switch (s->kind) {
         case SK_ClassDecl: case SK_InterfaceDecl: case SK_EnumDecl: case SK_ExternDecl: case SK_ClassExtensionDecl: case SK_NamespaceDecl: case SK_MethodDecl:
@@ -87557,7 +87512,7 @@ static bool pjIsDeclaration(const FcStmt* s) {
         default: return false;
     }
 }
-/* SemanticVersion.CompareTo of two versions that parse */
+/* compares two versions that parse (SemVer: a version with a pre-release part is before the one without) */
 static int pjVersionCompare(FcCtx* c, const char* a, const char* b) {
     const char* ta = pjTrim(c, a);
     const char* tb = pjTrim(c, b);
@@ -87578,8 +87533,8 @@ static int pjVersionCompare(FcCtx* c, const char* a, const char* b) {
     return strcmp(sa, sb) < 0 ? -1 : 1;
 }
 
-/* ---- a reference `github:owner/repo[@ref][#name]` (PackageStore.FindBySpec, GitHubSpec.Parse, PackageLock.Load/ForRepository of src/fire.Package.Manager,
- * commit de45e7e4): the package the lock file of the store (ember-lock.json, written by `ember install github:...`) says came from that repository. forge only
+/* ---- a reference `github:owner/repo[@ref][#name]`:
+ * the package the lock file of the store (ember-lock.json, written by `ember install github:...`) says came from that repository. forge only
  * reads the lock file; installing from GitHub (the network) is ember's. ---- */
 static bool pjGhChars(const char* s, size_t n, const char* extra) {
     size_t i;
@@ -87729,11 +87684,11 @@ static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, con
 typedef struct PjLinkIn {
     PjPlan* plan;
     const char* prelude; const char* storeRoot;
-    const FgOptions* o;          /* NULL: the VM, no target (ProjectBuilder.Check) */
+    const FgOptions* o;          /* NULL: the VM, no target */
     const char* toolchainKind;   /* the symbol of the toolchain (a native build) */
     int modeOverride;            /* -1: none (the VM; a native build takes o->mode) */
     int floatWidthOverride;      /* 0: none */
-    int intWidthOverride;        /* 0: none (-i, Linker.ProcessIntWidth; a native build takes o->intWidth) - Phase D 4 */
+    int intWidthOverride;        /* 0: none (-i; a native build takes o->intWidth) */
     FcStore** storeOut;          /* gets the store of the link, with the overlay of the plan (the engine vm: the libraries of its packages, build/cvm.c); NULL: not wanted */
 } PjLinkIn;
 
@@ -87754,9 +87709,9 @@ static void pjNoWarnCheck(FcCtx* c, const PjPlan* plan) {
         if (!fcIsWarningCode(fcWarningCodeOf(c, code))) fcCollect(c, pjNoWarnProblem(c, plan->project->project->filePath, code));
     }
 }
-/* Linker.ProcessIntWidth: -i of a command whose links take no width of their own (publish: every link of the process) - 0: none */
+/* -i of a command whose links take no width of their own (publish: every link of the process) - 0: none */
 static int pjProcessIntWidth;
-/* Linker.CompileAndLink with the plan: the linked program; `registry` gets the NativeRegistry (the generator's names) */
+/* The plan linked: the linked program; `registry` gets the registry of the natives (the generator's names) */
 static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     PjLinker* P = (PjLinker*)fcAlloc(c, sizeof *P);
     FcLinker* L = &P->L;
@@ -87833,7 +87788,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
 /* ---- (native/tables/natives.def ends: native/forge/project/linkplan.c) ---- */
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
-    /* ConditionalSymbols.For(target, Engine, floatWidth, EffectiveDefines(), intWidth) and the toolchain */
+    /* the symbols of `#if`: of the target, the engine and the widths, the defines and the toolchain */
     if (plan->settings->defines) for (i = 0; i < plan->settings->defines->count; i++) if (!fcListHasStr(defines, (const char*)plan->settings->defines->items[i])) fcListAdd(c, defines, plan->settings->defines->items[i]);
     /* "windowClass": "instance" - the symbol windowclass_instance: Window.DefaultClass of the package windows is the program's name and two random
      * numbers, so the windows of two instances are not grouped (docs/ui/windows.md) */
@@ -87902,7 +87857,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
         fcListAdd(c, processed, p);
     }
     c->noWarnNow = NULL;
-    /* ProjectLibraries.Process: the libraries the sources import (and what they need, the needed ones first) - a file may import more */
+    /* the libraries the sources import (and what they need, the needed ones first) - a file may import more */
     if (P->projectImports->count > 0) {
         FcDict* byImport = fcDictNew(c, FC_KEY_STR);   /* lower import name -> FcList* of (FcProcessed*, path) pairs */
         FcList* order;
@@ -87966,11 +87921,11 @@ FIRE_NATIVE(37, "__SbCall", 0)
     }
     sourceModules = fcListNew(c);
     for (i = 0; i < processed->count; i++) fcListAdd(c, sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)processed->items[i])->module);
-    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`, Phase D 4) */
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
     if (plan->project->project->type == PJ_LIBRARY) {
         FcList* errors = fcListNew(c);
@@ -87995,7 +87950,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     fcCheckLinks(c, resolved, &L->store);
     /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
     if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);
-    /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
+    /* (the project's settings.globalJobs before `#globaljobs`; after it "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
@@ -88010,7 +87965,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     for (i = 0; i < c->resourcePaths->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
         size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
+        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
         r->name = (const char*)c->resourceNames->items[i];
         r->data = (uint8_t*)fcAlloc(c, n + 1);
         if (data && n) memcpy((void*)r->data, data, n);
@@ -88042,7 +87997,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     if (plan->settings->intWidth != FC_NULL_INT) L->directiveIntWidth = plan->settings->intWidth;
     if (plan->settings->mode) L->executionMode = streq0(plan->settings->mode, "debug") ? 0 : streq0(plan->settings->mode, "performance") ? 2 : 1;
     if (plan->settings->floatWidth != FC_NULL_INT) L->directiveFloatWidth = plan->settings->floatWidth;
-    /* (and the subsystem, the version info and the icon over #noconsole, #name, ... #icon: Linker.ApplySettings - what a native build for Windows writes
+    /* (and the subsystem, the version info and the icon over #noconsole, #name, ... #icon - what a native build for Windows writes
      * into the program, the subsystem also into a program of the VM) */
     if (plan->settings->subsystem) L->asmInfo.gui = streq0(plan->settings->subsystem, "gui");
     if (plan->settings->name) fcLinkerAsmInfo(&L->asmInfo, "name", plan->settings->name);
@@ -88094,12 +88049,11 @@ FIRE_NATIVE(37, "__SbCall", 0)
 }
 /* ---- (native/forge/project/linkplan.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/fpk.c ---- */
-/* native/forge/project/fpk.c - the package file `.fpk` (Phase D 3, commit de45e7e4): src/fire.Package.Manager/Fpk.cs (Forge, ReadManifest, Extract) and
- * ProjectBuilder.PackLibrary of src/fire.Compiler/ProjectBuilder.cs. A package is a zip as System.IO.Compression's ZipArchive writes it: the entries in
+/* native/forge/project/fpk.c - the package file `.fpk`: written, read and unpacked, and a library packed as one (pjPackLibrary).
+ * A package is a zip: the entries in
  * the order they are added, no data descriptors, made by Unix (3) with version 2.0, the mode of the file in the external attributes (package.json: a
- * regular file 0644), Deflate (CompressionLevel.Optimal) - with the deflater of packages/compression at level 6, not zlib-ng: the compressed bytes
- * differ from those of the C# forge, everything else (names, order, CRC, sizes, attributes) is the same; the times are those of the files and of now,
- * as there. The reader takes any zip with Stored and Deflate entries. */
+ * regular file 0644), Deflate with the deflater of packages/compression at level 6; the times are those of the files and of now.
+ * The reader takes any zip with Stored and Deflate entries. */
 
 /* ---- packages/compression/native/fire_cmp_deflate.h ---- */
 /* fire compression engine (C99, no library): Deflate (RFC 1951) both ways, with the framings zlib (RFC 1950) and gzip (RFC 1952). Both directions are
@@ -89211,7 +89165,7 @@ static void pkDosTime(time_t t, uint16_t* dosTime, uint16_t* dosDate) {
     *dosDate = (uint16_t)((tmv.tm_year - 80) << 9 | (tmv.tm_mon + 1) << 5 | tmv.tm_mday);
 }
 static bool pkNonAscii(const char* s) { for (; *s; s++) if ((unsigned char)*s >= 0x80) return true; return false; }
-/* one entry: the bytes compressed with Deflate (an empty one stored, as .NET does) */
+/* one entry: the bytes compressed with Deflate (an empty one stored) */
 static bool pkZipAdd(PkZipOut* z, const char* name, const uint8_t* data, size_t n, time_t mtime, uint32_t mode) {
     FcCtx* c = z->c;
     PkCentral* e = (PkCentral*)fcAlloc(c, sizeof *e);
@@ -89226,7 +89180,7 @@ static bool pkZipAdd(PkZipOut* z, const char* name, const uint8_t* data, size_t 
     e->name = utf8;
     e->crc = fire_cmp_crc(0, data, n);
     e->usize = (uint32_t)n;
-    if (n == 0) { e->method = 0; e->version = 20; }   /* (stored, the version as for Deflate - .NET's) */
+    if (n == 0) { e->method = 0; e->version = 20; }   /* (stored, the version as for Deflate) */
     else {
         FireDeflate* d = fire_def_new(FIRE_CMP_RAW, 6);
         uint8_t buf[65536];
@@ -89351,7 +89305,7 @@ static const PkZipEntry* pkZipFind(const PkZip* z, const char* name) {
     return NULL;
 }
 
-/* ---- Fpk.Forge ---- */
+/* ---- pkForge ---- */
 typedef struct PkForge { FcCtx* c; const char* baseDir; } PkForge;
 static const char* pkAbsolute(void* state, const char* path) { PkForge* f = (PkForge*)state; return pjFull(f->c, path, f->baseDir); }
 static bool pkAbsoluteExists(void* state, const char* path) { return nbFileExists(pkAbsolute(state, path)); }
@@ -89529,7 +89483,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
     return result;
 }
 
-/* ---- Fpk.ReadManifest / Extract ---- */
+/* ---- pkReadManifest / Extract ---- */
 typedef struct PkInZip { const PkZip* zip; FcCtx* c; } PkInZip;
 static bool pkInZip(void* state, const char* path) { PkInZip* z = (PkInZip*)state; return pkZipFind(z->zip, pjReplaceChar(z->c, path, '\\', '/')) != NULL; }
 static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkPath) {
@@ -89596,19 +89550,18 @@ static FC_LATER PkManifest* pkExtract(FcCtx* c, const char* fpkPath, const char*
 }
 /* ---- (native/forge/project/fpk.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/command.c ---- */
-/* native/forge/project/command.c - the commands of projects and solutions (Phase D 3, commit de45e7e4): `forge-c build <project|solution>` (CommandLine.cs:
- * RunProject, BuildPlanned, CopyContent, ChooseEngine, EffectiveModeName; CommandLine.Report.cs with the text reporter: ReportBuildAll, BuildProgram,
- * NativeOutcome, ReportCopyContent for `--all`), ProjectBuilder.Check and PackLibrary (ProjectBuilder.cs), `forge-c publish` (CommandLine.Publish and
- * ProjectPublisher.cs) and the measures: `forge-c projectplan <file>` (what FrontendDump.DumpProjectPlan of the C# forge prints: the workspace, the build
- * order, every project's files, folders, build actions and its BuildPlan) and `forge-c fpk <file.fpk>` (FrontendDump.DumpPackage: the manifest as
- * Fpk.ReadManifest reads it and every entry). The engine `vm` packs the program with the VM in C (build/cvm.c), `native` builds it with the builder. */
+/* native/forge/project/command.c - the commands of projects and solutions: `forge-c build <project|solution>` (one project or `--all`: which engine, the build
+ * of each in its order, the content copied next to the program, the packages of libraries), the check of a project (pjCheck) and what
+ * `forge-c projectplan <file>` prints: the workspace, the build
+ * order, every project's files, folders, build actions and its build plan; and `forge-c fpk <file.fpk>`: the manifest
+ * as pkReadManifest reads it and every entry. The engine `vm` packs the program with the VM in C (build/cvm.c), `native` builds it with the builder. */
 
 /* ---- the collector of the command line: the warnings printed when they come, each once ---- */
 typedef struct PjOut { FcCtx* c; FcList* seen; FcBuf* err; } PjOut;
 static bool pjSameDiag(const FcDiagnostic* o, const FcDiagnostic* d) {
     return o->line == d->line && o->severity == d->severity && o->column == d->column && fcSameText(o->message, d->message) && fcSameText(o->code, d->code) && fcSameText(o->file, d->file);
 }
-/* the warnings of a step (its context): those not reported yet into `err` - or to pjOnWarning (the collector of a build that reports, Phase D 4) */
+/* the warnings of a step (its context): those not reported yet into `err` - or to pjOnWarning (the collector of a build that reports) */
 static void (*pjOnWarning)(const FcDiagnostic* d);
 static void pjForwardWarnings(PjOut* out, FcCtx* step) {
     int i, k;
@@ -89633,7 +89586,7 @@ static void pjForwardWarnings(PjOut* out, FcCtx* step) {
 
 /* ---- the link of a plan in a step of its own ---- */
 static void pjStepInit(FcCtx* step) { fcCtxInit(step); step->collecting = true; }
-/* a NativeBuilder.Build of a plan: nbBuild links the plan (NbBuild.link) */
+/* the native build of a plan: nbBuild links the plan (NbBuild.link) */
 static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNatives** registry, const char* kind) {
     PjLinkIn in;
     FcLinked* linked;
@@ -89673,9 +89626,9 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     in.storeOut = store;
     return pjLink(c, &in, registry);
 }
-/* (ProjectNativeOverlay.Register for the generator: the natives of the plan's projects in its store, before the installed packages) */
+/* (for the generator: the natives of the plan's projects in its store, before the installed packages) */
 static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project); }
-/* ProjectBuilder.Check: the plan compiled (VM: no target; a native build: for the target) */
+/* pjCheck: the plan compiled (VM: no target; a native build: for the target) */
 static void pjCheck(FcCtx* step, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target) {
     PjLinkIn in;
     FgOptions o;
@@ -89723,7 +89676,7 @@ static const char* pjEffectiveModeName(PjOut* out, PjPlan* plan, const char* pre
 /* the log of the monitor of a build (BuildMonitor with a log: publish, --all) - NULL: none */
 static FcBuf* pjMonitorOut;
 
-/* ---- ProjectBuilder.PackLibrary ---- */
+/* ---- pjPackLibrary ---- */
 static bool pjInList(const FcList* l, const void* x) { int i; for (i = 0; i < l->count; i++) if (l->items[i] == x) return true; return false; }
 static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char* outputDirectory, const char* prelude, const char* storeRoot, bool log) {
     PjLoaded* project = plan->project;
@@ -89760,7 +89713,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         } FC_END_TRY;
         pjForwardWarnings(out, &step);
     }
-    { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
     version = pjPackageVersion(c, plan->settings->version);
     outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "bin"), ".");
@@ -89832,7 +89785,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         fcRethrow(c);
     } FC_END_TRY;
     nbDeleteTree(c, workDir);
-    if (log && pjMonitorOut) fcBufFmt(pjMonitorOut, "Packed %s\n", packagePath);   /* (BuildMonitor.LogLine: a publish's log) */
+    if (log && pjMonitorOut) fcBufFmt(pjMonitorOut, "Packed %s\n", packagePath);   /* (frLogLine: a publish's log) */
     return packagePath;
 }
 
@@ -89885,13 +89838,13 @@ typedef struct PjBuildArgs {
     int mode, floatWidth, stripping, optimize, quick, split;
     bool keepAll, keep, stats, all, check;
     FcList* defines;
-    /* (Phase D 4, tools/commands.c) -i, --debug-info (NativeLaunch.DebugToolchain); planHook: the overlays, -D and --types in each plan of the command */
+    /* (tools/commands.c) -i, --debug-info (pjDebugToolchain); planHook: the overlays, -D and --types in each plan of the command */
     int intWidth;
     bool debugInfo;
     void (*planHook)(FcCtx* c, const void* state, PjPlan* plan);
     const void* hookState;
 } PjBuildArgs;
-/* NativeLaunch.DebugToolchain: a copy (through JSON: without MachineChoice) without optimisation, with debug information, not stripped */
+/* pjDebugToolchain: a copy (through JSON: without MachineChoice) without optimisation, with debug information, not stripped */
 static NbToolchain* pjDebugToolchain(FcCtx* c, const NbToolchain* t) {
     NbToolchain* copy = (NbToolchain*)fcAlloc(c, sizeof *copy);
     *copy = *t;
@@ -90030,7 +89983,7 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
         r = nbBuild(&step, &b, config, target, toolchain, to);
     } FC_CATCH(&step) {
         if (!report) {
-            /* (NativeBuilder.Build: a compile error is an exception - DescribeErrors) */
+            /* (without a report the error of the compiler goes to the caller) */
             pjForwardWarnings(po, &step);
             c->err = step.err;
             fcRethrow(c);
@@ -90609,10 +90562,10 @@ static FcList* nbTypeIconsFor(FcCtx* c, const NbBuild* b, FcDict* ownIds, FcBuf*
 }
 /* ---- (native/forge/build/desktop.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/publisher.c ---- */
-/* native/forge/project/publisher.c - Publish (Phase D 3, commit de45e7e4): src/fire.Compiler/ProjectPublisher.cs (Publish, PublishOne, Companions, the stamps
- * of what was built - StampKey, IsUpToDate, WriteStamp -, CleanProblem, EmptyFolder; PublishResult.Summary) and CommandLine.Publish. The engines `native`
- * and `vm` (a program that carries the VM in C, build/cvm.c) and the packages of libraries. The key of a stamp hashes
- * forge-c itself where C# hashes its two assemblies: a program published by one forge is built again by the other. */
+/* native/forge/project/publisher.c - `publish`: every project of a solution that has publish settings (or the named one) built and put into its folder with its
+ * content and companions, the stamps of what was built (a program whose stamp fits is up to date and not built again), the checks before a folder is
+ * emptied, the summary. The engines `native` and `vm` (a program that carries the VM, build/cvm.c) and the packages of libraries. The key of a stamp hashes
+ * forge itself: another forge builds the program again. */
 
 typedef struct PjPublishOptions { const char* toolchain; bool includeDisabled; int quick; bool rebuild; } PjPublishOptions;
 typedef struct PjPublishResult {
@@ -90621,7 +90574,7 @@ typedef struct PjPublishResult {
 } PjPublishResult;
 
 static const char* pjPublishSummary;   /* the summary of the last pjPublish */
-/* PublishOptions.TextOf: the overlays of the command line (`--overlay`) put into each plan after it is made (tools/commands.c); NULL: the files */
+/* tcTextOf: the overlays of the command line (`--overlay`) put into each plan after it is made (tools/commands.c); NULL: the files */
 static void (*pjPublishPlanHook)(FcCtx* c, const void* state, PjPlan* plan);
 static const void* pjPublishHookState;
 static const char* nsDescribe(FcCtx* c);   /* (project/standard.c: CompileErrors.Describe) */
@@ -91086,7 +91039,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     r->folders = folders; r->filesCopied = copied; r->diagnostics = diagnostics;
     return r;
 }
-/* ProjectPublisher.Publish; `projects` NULL: the members that have publishing on */
+/* pjPublish; `projects` NULL: the members that have publishing on */
 static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, const PjPublishOptions* options, const char* prelude, const char* storeRoot, bool* ok) {
     FcList* order = pjBuildOrder(w);
     FcList* asked = fcListNew(c);
@@ -91130,7 +91083,7 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
         if (!one->ok) fcListAdd(c, failed, project);
         fcListAdd(c, results, one);
     }
-    /* PublishResult.Summary */
+    /* the summary */
     *ok = true;
     for (i = 0; i < results->count; i++) {
         PjPublishResult* r = (PjPublishResult*)results->items[i];
@@ -91151,15 +91104,15 @@ static FcList* pjPublish(FcCtx* c, PjOut* po, PjWorkspace* w, FcList* projects, 
     if (skipped > 0) fcBufFmt(&summary, ", %d skipped", skipped);
     if (options->quick >= 0 && anyNative) fcBufFmt(&summary, " - %s, not for release", nbQuickLabel(c, options->quick, NULL));
     fcBufChar(&summary, '.');
-    pjPublishSummary = fcBufDone(c, &summary);   /* (PublishResult.Summary: the end of the report, tools/report.c) */
+    pjPublishSummary = fcBufDone(c, &summary);   /* (the end of the report, tools/report.c) */
     pjLog(fcFmt(c, "========== Publish: %s ==========", pjPublishSummary));
     return results;
 }
 /* ---- (native/forge/project/publisher.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/project/cli.c ---- */
-/* native/forge/project/cli.c - the command line of projects and solutions and the measures of Phase D 3 (commit de45e7e4): the options of `build` and
- * `publish` with a project (CommandLineParser.Parse, the part they read), `forge-c publish` (CommandLine.Publish), `forge-c projectplan <file>` (what
- * FrontendDump.DumpProjectPlan prints) and `forge-c fpk <file.fpk>` (FrontendDump.DumpPackage). */
+/* native/forge/project/cli.c - the command line of projects and solutions: the options of `build` and
+ * `publish` with a project, `forge-c publish`, `forge-c projectplan <file>` (the model of a project or solution as text)
+ * and `forge-c fpk <file.fpk>` (a package as it is read). */
 
 static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
     int i;
@@ -91234,7 +91187,7 @@ static int pjBuildCommand(int argc, char** argv, const char* prelude, const char
     if (r >= 0) return r;
     return pjBuildMain(&a, prelude, storeRoot);
 }
-/* CommandLine.Publish: the projects of the solution that publish (or -p, or the one project of a .fireproj), the log on stdout, the diagnostics on stderr */
+/* `publish`: the projects of the solution that publish (or -p, or the one project of a .fireproj), the log on stdout, the diagnostics on stderr */
 static int pjPublishRun(FcCtx* c, const char* file, int files, const char* projectName, const char* toolchainName, int quick, const char* prelude, const char* storeRoot) {
     FcBuf out = {0}, err = {0};
     PjOut po;
@@ -91283,7 +91236,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
     fcBufFree(&err);
     return result;
 }
-/* `forge-c publish <project|solution> [-p <project>] [--toolchain <name>] [--quick[=0|1]]` (CommandLine.Publish) */
+/* `forge-c publish <project|solution> [-p <project>] [--toolchain <name>] [--quick[=0|1]]` */
 static int pjPublishCommand(int argc, char** argv, const char* prelude, const char* storeRoot) {
     PjBuildArgs a;
     FcCtx ctx;
@@ -91296,7 +91249,7 @@ static int pjPublishCommand(int argc, char** argv, const char* prelude, const ch
     return result;
 }
 
-/* ---- `projectplan <file>`: the measure of the model (FrontendDump.DumpProjectPlan prints the same) ---- */
+/* ---- `projectplan <file>`: what the model of the projects says, as text ---- */
 typedef struct PjDump { FcCtx* c; FcBuf* o; const char* root; } PjDump;
 static const char* pjDumpPath(PjDump* d, const char* path) { return path ? pjRelative(d->c, d->root, pjFull(d->c, path, ".")) : "-"; }
 static void pjDumpLine(PjDump* d, const char* indent, const char* key, const char* value) {
@@ -91502,7 +91455,7 @@ static int pjProjectPlanDump(const char* path, FILE* f) {
     return 0;
 }
 
-/* ---- `fpk <file.fpk>`: a package as Fpk.ReadManifest reads it, and its entries ---- */
+/* ---- `fpk <file.fpk>`: a package as pkReadManifest reads it, and its entries ---- */
 static int pjPackageDump(const char* path, FILE* f) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -91559,7 +91512,7 @@ static int pjProjectBuildPlanHook(FcCtx* c, const char* path, NbBuild* b, NbConf
     return 1;
 }
 
-/* `fbc <mode> <project|solution>`: the program of the startup project linked for the VM (a library: as ProjectBuilder.Check compiles it) */
+/* `fbc <mode> <project|solution>`: the program of the startup project linked for the VM (a library: as pjCheck compiles it) */
 static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native) {
     PjWorkspace* w = pjWorkspaceOpen(c, path);
     PjPlan* plan = pjPlanOrThrow(w, pjSelectProject(w, NULL));
@@ -91583,7 +91536,7 @@ static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelu
 /* native/forge/project/plan.c - `forge plan --json <project|solution> [--relative]` (docs/spec/PLAN_JSON.md, docs/ROADMAP_IDE.md I5/E11): the model of a project
  * or solution as forge computes it - the projects, their references, files, build actions, settings, libraries with their import names, the build order,
  * the natives, the generators and the start project - so that a client (spark) needs no project model of its own. It is the same computation as `build`
- * (workspace.c: pjWorkspaceOpen, pjPlanCreate) and as `projectplan` (cli.c, the measure of the model as text); only the sources are not generated (a plan
+ * (workspace.c: pjWorkspaceOpen, pjPlanCreate) and as `projectplan` (cli.c, the model as text); only the sources are not generated (a plan
  * reads which files there are, it does not run generators: pjPlanNoGenerate). Paths are absolute, with `--relative` relative to the folder of the file. */
 
 typedef struct PnOut { FcCtx* c; PkW w; const char* root; } PnOut;
@@ -91924,13 +91877,12 @@ static int pnPlanMain(int argc, char** argv) {
 #include <sys/file.h>
 #endif
 /* ---- native/forge/project/standard.c ---- */
-/* native/forge/project/standard.c - the standard packages (Phase D 3, commit de45e7e4): src/fire.Compiler/StandardSources.cs (Projects, ImportsOf, HashOf,
- * the stamps `.source-stamps.json`, EnsureInstalled, Install, UsePrebuilt) and PackageStore.Install (src/fire.Package.Manager): what forge does when it starts -
- * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since, are packed (ProjectBuilder.PackLibrary) and
- * installed into the store, with a library from Prebuilt/ when it belongs to their C. The same stamps as the C# forge: what the one installed, the other does
- * not install again. `forge-c install-standard` does it on its own (Program.cs). ember stays the C# program (installing from the sources, from GitHub). */
+/* native/forge/project/standard.c - the standard packages: what forge does when it starts -
+ * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since (the stamps `.source-stamps.json`), are packed and
+ * installed into the store, with a library from Prebuilt/ when it belongs to their C. `forge-c install-standard` does it on its own.
+ * Installing other packages: project/install.c, and ember (tools/ember) from an index or from GitHub. */
 
-static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: ImportedPreludes.FindImportNames) */
+static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: svFindImportNames) */
 
 /* ImportsOf: the names the files of a project import (`#import "name"`), not its tests */
 static FcList* nsImportsOf(FcCtx* c, const PjLoaded* project) {
@@ -92082,7 +92034,7 @@ static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* pack
     return note;
 }
 
-/* PackageStore.Install: the package file into the store (in place of an installed package of the same name); an import of another package is an error */
+/* the package file into the store (in place of an installed package of the same name); an import of another package is an error */
 static void nsStoreInstall(FcCtx* c, const char* root, const char* fpk) {
     PkManifest* m = pkReadManifest(c, fpk);
     FcStore store;
@@ -92228,7 +92180,7 @@ static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8) {
     if (logHook) logHook(fc8);
     else if (log) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, fc8); fprintf(log, "%s\n", u.p); fcBufFree(&u); }
 }
-/* one installation at a time per store: a lock file (the C# forge took a named mutex, they did not see each other's); -1: it could not be made. `forge install` takes it too. */
+/* one installation at a time per store: a lock file; -1: it could not be made. `forge install` takes it too. */
 static int nsLockStore(FcCtx* c, const char* storeRoot) {
     int fd;
     nbMkdirs(c, storeRoot);
@@ -92342,7 +92294,7 @@ static int nsEnsureInstalled(const char* prelude, const char* storeRoot, FILE* l
 /* native/forge/project/install.c - `forge install <package.fpk | project | solution | folder>`: a package file, or a library built from its project, into the package
  * store - the one thing `ember install <file>.fpk` and `forge build <library> -o <folder>` did in two steps (what spark's *Install Library*, *Install Package File* and
  * *Install Changed Packages of the Solution* ran), with the pieces forge has: the check and the packing of a library (pjPackLibrary, versionAutoIncrement with
- * pjAutoVersion / pjWriteProjectVersion), PackageStore.Install (nsStoreInstall) and the marks of the store (`.source-stamps.json`, the one `install-standard` keeps for
+ * pjAutoVersion / pjWriteProjectVersion), niInstall (nsStoreInstall) and the marks of the store (`.source-stamps.json`, the one `install-standard` keeps for
  * the standard packages: a hash of the folder of a project that was installed from it). docs/tools/forge.md "forge install". */
 
 /* the project file a folder stands for: the one `.fireproj` in it, else the one `.firesln`; NULL with the reason in *why (nothing, or more than one) */
@@ -92546,10 +92498,10 @@ static int niInstallMain(int argc, char** argv, const char* prelude, const char*
     return result;
 }
 /* ---- (native/forge/project/install.c ends: native/forge/forge.c) ---- */
-/* the rest of the command line (Phase D 4, tools/): `forge test` */
+/* the rest of the command line (tools/): `forge test` */
 /* ---- native/forge/tools/testdriver.c ---- */
-/* native/forge/tools/testdriver.c - the driver of `forge test` (Phase D 4, commit b833e71b): src/fire.Compiler/TestDriver.cs (Generate, EmitCase, Escape, Quote),
- * TestFilter.cs and the linker's part (Linker.CompileAndLink with `TestDriver` set: the statements at the top level of the program's files are left out, the
+/* native/forge/tools/testdriver.c - the driver of `forge test`: which tests run (`--filter`), and the source that runs them (when a program is
+ * linked with it, the statements at the top level of the program's files are left out, the
  * driver is the last source, "<tests>"). The driver is fire source: every class with a `[Test]` method gets one object; `[PrepareTesting]` once, for every test
  * (and every set of `[Parameters]`) `[PrepareTest]`, the test and `[CleanTest]`, at the end `[CleanTesting]`; it reports with lines that start with
  * TD_MARKER (tools/testrunner.c reads them). */
@@ -92570,7 +92522,7 @@ static TdFilter* tdFilterParse(FcCtx* c, const char* text) {
         const char *a, *b;
         while (*end && *end != ',' && *end != ';') end++;
         a = p; b = end;
-        /* (string.Trim: white space of .NET) */
+        /* (without the white space around it) */
         while (a < b && (*a == ' ' || (*a >= 0x09 && *a <= 0x0D))) a++;
         while (b > a && (b[-1] == ' ' || (b[-1] >= 0x09 && b[-1] <= 0x0D))) b--;
         if (b > a) fcListAdd(c, f->patterns, (void*)fcStrN(c, a, (size_t)(b - a)));
@@ -92804,8 +92756,8 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     return fcBufDone(c, &sb);
 }
 
-/* the linker's part (Linker.CompileAndLink with TestDriver set; called after ParseMultiple of every way the C linker goes): the statements at the top level of
- * the program's files are left out (IsDeclaration), the driver is parsed as the last source "<tests>" (Parser.ParseSource) */
+/* the linker's part (called after the parser on every way the linker goes): the statements at the top level of
+ * the program's files are left out, the driver is parsed as the last source "<tests>" */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource) {
     FcList* kept;
     const char* text;
@@ -92845,17 +92797,13 @@ bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUs
 }
 /* ---- (native/forge/tools/testdriver.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/testrunner.c ---- */
-/* native/forge/tools/testrunner.c - `forge test` (Phase D 4, commit b833e71b): src/fire.Compiler/TestRunner.cs (TestProtocol, RunInVm, RunNative, Driver,
- * WriteSummary) and CommandLine.Test of CommandLine.cs. The tests run as a program: in the VM - the VM in C, `fire run <program.fbc>` (the C# forge runs
- * them in its own VM in the process; the VM in C prints the same) - or with --engine native as a native program for this machine (NativeBuilder.Build into
+/* native/forge/tools/testrunner.c - `forge test`. The tests run as a program: in the VM (`fire run <program.fbc>`) or with --engine native as a native program for this machine (built into
  * a folder fire-test-<guid> of the temp folder). Both report through the lines of the driver (tools/testdriver.c) on stdout.
  *
- * Where the VM is: FIRE_VM_EXE, else `fire` (`fire-i32`, ...) next to forge-c - as CVm.Locate finds it; building it into the cache when there is none
- * is CVm's (the engine vm of Phase D 3) and not here. The libraries of the program's packages and of a project's own natives (the overlay of the store) are
- * built as for the engine vm and found by the VM through FIRE_PKG_PATH (PackageImports.RegisterForRun). The command line is CommandLineParser.Parse
- * (tools/commands.c): several files (as files: the Linker with their paths), -D, -f, -i, --types. Not ported: the spinner of a console (`[\\] ...`
- * while a test runs, only in a terminal - the output of the VM is read when it has ended); cancelling is TestRunner.Cancel, spark's, not the command
- * line's. */
+ * Where the VM is: nvLocate (build/cvm.c) - FIRE_VM_EXE, `fire` (`fire-i32`, ...) next to forge-c, the cache of the user, else built into it.
+ * The libraries of the program's packages and of a project's own natives (the overlay of the store) are
+ * built as for the engine vm and found by the VM through FIRE_PKG_PATH. The command line is that of tcParse
+ * (tools/commands.c): several files, -D, -f, -i, --types. */
 
 typedef enum TrStatus { TR_PASSED, TR_FAILED, TR_ERROR } TrStatus;
 typedef struct TrResult { const char* cls; const char* method; const char* name; const char* description; TrStatus status; const char* message; bool finished; FcBuf output;
@@ -92893,7 +92841,7 @@ static bool trFrame(FcCtx* c, const char* line, const char** fn, const char** wh
     *where = fcFmt(c, "%.*s", (int)(line + n - 1 - (open + 1)), open + 1);
     return true;
 }
-/* OutputLocations.WithoutTestDriver and TestProtocol.WithTrace: the message of a failed test with its trace up to the test (without the frames of Testing.Assert
+/* OutputLocations.WithoutTestDriver and trWithTrace: the message of a failed test with its trace up to the test (without the frames of Testing.Assert
  * and of the driver) */
 static const char* trWithTrace(FcCtx* c, const char* text) {
     const char* at = strstr(text, "\n   at ");
@@ -92962,7 +92910,7 @@ static void trClose(TrProtocol* p) {
     if (trReport) trEmitResult(p->current, false);
     p->current = NULL;
 }
-/* TestProtocol.Line */
+/* trLine */
 static void trLine(TrProtocol* p, const char* line) {
     FcCtx* c = p->c;
     FcList* parts;
@@ -93011,7 +92959,7 @@ static void trLine(TrProtocol* p, const char* line) {
         p->done = true;
     }
 }
-/* TestProtocol.Stopped: the program stopped - the running test is an error with this message */
+/* trStopped: the program stopped - the running test is an error with this message */
 static void trStopped(TrProtocol* p, const char* message) {
     if (p->current && !p->current->finished) { p->current->status = TR_ERROR; p->current->message = message; p->current->finished = true; trClose(p); }
     else fcListAdd(p->c, p->run->problems, (void*)fcFmt(p->c, "The test run stopped: %s", message));
@@ -93168,7 +93116,7 @@ typedef struct TrArgs {
     const char* linkage;    /* --linkage (NULL: the project's, as `forge build` takes it) */
     int mode; bool keepAll;
     bool debugInfo;         /* --debug-info: the native tests built for the debugger (with -m DEBUG and FIRE_DEBUG: Test Explorer > Debug of spark) */
-    FcList* files;          /* the files of the command line (several: their texts, Phase D 4) */
+    FcList* files;          /* the files of the command line (several: their texts) */
     FcList* defines;        /* -D */
     int floatWidth, intWidth, types;   /* -f, -i (0: none), --types (-1: none) */
     NbConfig* (*config)(FcCtx* c, const struct TrArgs* a);   /* the configuration of --engine native with the switches of the command line (KeepAll) */
@@ -93195,8 +93143,7 @@ static void trPlanOptions(FcCtx* c, const TrArgs* a, PjPlan* plan) {
 /* the files need the link of a plan (several, or what the link of one file does not take) */
 static bool trPlanWanted(const TrArgs* a) { return (a->files && a->files->count > 1) || (a->defines && a->defines->count > 0) || a->floatWidth || a->intWidth || a->types >= 0 || a->overlays; }
 
-/* the VM for the widths of a program (CVm.Locate: FIRE_VM_EXE, next to forge-c, in the cache, or built into it now - build/cvm.c; the C# forge runs the
- * tests in its own VM) */
+/* the VM for the widths of a program (FIRE_VM_EXE, next to forge-c, in the cache, or built into it now - build/cvm.c) */
 static const char* trLocateVm(FcCtx* c, int intWidth, int floatWidth) {
     const char* error = NULL;
     const char* vm = nvLocate(c, intWidth, floatWidth, NULL, &error);
@@ -93273,7 +93220,7 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
         linked = pjLink(c, &in, &registry);
         c->testDriver = NULL;
         if (d.tests > 0) {
-            /* (the libraries of its packages and of the project's own natives, for the VM: PackageImports.RegisterForRun) */
+            /* (the libraries of its packages and of the project's own natives, for the VM) */
             nvStoreRoot = storeRoot;
             trPkgPath = tcPkgPath(c, nvEnsureLibraries(c, linked, store, registry, NULL));
         }
@@ -93396,7 +93343,7 @@ static void trWriteSummary(FcCtx* c, const TrRun* run, FcBuf* o) {
         lines = fgSplit(c, r->message, '\n');
         for (k = 0; k < lines->count; k++) fcBufFmt(o, "          %s\n", (const char*)lines->items[k]);
         if (r->output.len > 0) {
-            /* (TrimEnd: the white space of .NET at the end) */
+            /* (without the white space at the end) */
             const char* text = fcStrN(c, r->output.p, r->output.len);
             size_t n = r->output.len;
             while (n > 0 && (text[n - 1] == ' ' || (text[n - 1] >= 0x09 && text[n - 1] <= 0x0D))) n--;
@@ -93425,7 +93372,7 @@ static void trWriteSummary(FcCtx* c, const TrRun* run, FcBuf* o) {
     fcBufFmt(o, " (%.2f s)\n", run->seconds);
 }
 
-/* ---- CommandLine.Test ---- */
+/* ---- tcTest ---- */
 static bool trIsProjectFile(const char* path) { return fcEndsWith(path, ".fireproj") || fcEndsWith(path, ".firesln") || fcEndsWith(path, ".FIREPROJ") || fcEndsWith(path, ".FIRESLN"); }
 
 /* the one solution, else the one project of the current folder (Directory.GetFiles: NULL and the count when there is not exactly one) */
@@ -93490,7 +93437,7 @@ static void trReportDone(const TrRun* run) {
 }
 
 /* `forge-c test [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m <mode>] [--filter A.B,C] [-D name] [-f 32|64] [-i 16|32|64]`
- * (the options parsed by CommandLineParser.Parse, tools/commands.c) */
+ * (the options are read in tools/commands.c) */
 static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -93606,19 +93553,18 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
 }
 /* ---- (native/forge/tools/testrunner.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/commands.c ---- */
-/* native/forge/tools/commands.c - the rest of the command line (Phase D 4, commit b833e71b): src/fire.Compiler/CommandLine.cs (CommandLineParser.Parse
- * with its Usage, CommandLineRunner.Run, Execute, RunProject, ExecutePlan, Bytecode, SourceFiles, BaseDirectory), CommandLine.Report.cs (TextOf, ReadSource)
- * and of src/fire.Compiler/Program.cs `tables`, `prebuild-standard`, `stats`, which say what they lack. The link of several sources - the files of the command
- * line, named by their file names (Linker.SourcePaths) or as texts (no paths) - is the linker of a plan (project/linkplan.c) with a plan of its own that
- * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides as the linker of C# takes them.
+/* native/forge/tools/commands.c - the rest of the command line: the options and the usage (tcParse), run, bytecode, dump,
+ * native, `tables`, `prebuild-standard`, `stats`, `data`. The link of several sources - the files of the command
+ * line, named by their file names or as texts (no paths) - is the linker of a plan (project/linkplan.c) with a plan of its own that
+ * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides.
  *
- * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`; the C# forge runs it in its own VM in the
- * process - the VM in C prints the same, an exception nobody caught as the same line). What forge-c does not port says `unported: ...`. */
+ * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`): a process of its own.
+ * What cannot be done says `unported: ...`. */
 
 /* ---- native/forge/tools/dump.c ---- */
-/* native/forge/tools/dump.c - `forge-c dump` (Phase D 4, commit a3e43117): src/fire/Bytecode/ProgramDump.cs - a linked program as text, everything a program
+/* native/forge/tools/dump.c - `forge-c dump`: a linked program as text, everything a program
  * file holds (programfile.c) in the order it holds it, one thing per line, made to be compared; a function or a chunk the program holds twice is printed once
- * and then named by its number. The texts are fc8; Q escapes by UTF-16 units as C# does. */
+ * and then named by its number. The texts are fc8; the escapes count UTF-16 units. */
 
 typedef struct TdDumper { FcCtx* c; FcBuf* w; bool lines; FcDict* protos; FcDict* chunks; } TdDumper;
 
@@ -93655,7 +93601,7 @@ static const char* tdL(FcCtx* c, const FcList* l) {
     fcBufChar(&b, ']');
     return fcBufDone(c, &b);
 }
-/* the keys of a set (a HashSet in the order of .NET) as L does it; NULL: null */
+/* the keys of a set (in the order of insertion) as L does it; NULL: null */
 static const char* tdLKeys(FcCtx* c, FcDict* set) {
     FcList* l;
     if (!set) return "null";
@@ -94253,7 +94199,7 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     if (rc->thisReads) FC_DICT_EACH(rc->thisReads, e) tdLine(d, 1, fcFmt(c, "thisReads %s %s", tdQ(c, (const char*)e->key), tdL(c, (FcList*)e->value)));
 }
 static const char* const tdModes[] = { "Debug", "Release", "Performance" };
-/* ProgramDump.Text: the program as text into `w` (fc8) */
+/* the program as text into `w` (fc8) */
 static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* w) {
     TdDumper D;
     TdDumper* d = &D;
@@ -94336,7 +94282,7 @@ typedef struct TcOptions {
 
 static const char* const tcUsage =
 /* ---- native/forge/tools/usage.inc ---- */
-/* native/forge/tools/usage.inc - the usage text forge prints (once CommandLineParser.Usage of the C# forge) (tools/commands.c) */
+/* native/forge/tools/usage.inc - the usage text forge prints (tools/commands.c) */
     "Usage:\n"
     "  forge run   <file>... [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--global-jobs safepoints|sleep|sync] [-- <arguments of the program>...]\n"
     "  forge build <file>... [-o <target.exe>] [-m DEBUG|RELEASE|PERFORMANCE] [-f 32|64] [-i 32|64] [--engine vm|native] [-t <target>] [--toolchain <name>] [--config <file>] [--keep] [--stripping 0-3] [--keep-all] [--optimize speed|size] [--linkage source|static|shared|plugin] [--host <program>] [--split auto|on|off] [--quick[=0|1]] [--global-jobs safepoints|sleep|sync]\n"
@@ -94472,7 +94418,7 @@ static bool tcIn(TcCommand c, TcCommand a, TcCommand b, TcCommand d) { return c 
 #define TC_FAIL(msg) do { o->error = (msg); return o; } while (0)
 #define TC_NEXT(inl) ((inl) ? (inl) : (i + 1 < argc ? argv[++i] : NULL))
 static const char* tcSandboxSpec = NULL;   /* run --sandbox=<spec> */
-/* CommandLineParser.Parse (argv[1] is the command) */
+/* tcParse (argv[1] is the command) */
 static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     TcOptions* o = (TcOptions*)fcAlloc(c, sizeof *o);
     const char* cmd = argc >= 2 ? argv[1] : "";
@@ -94627,7 +94573,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             if (o->globalJobs < 0) TC_FAIL("--global-jobs must be followed by safepoints, sleep or sync.");
         } else if (tcTryOption(arg, "--stacktrace", "--stacktrace", &inl)) {
             const char* v = TC_NEXT(inl);
-            fcProcessStackTrace = v ? fcStackTraceParse(tcUnquote(c, v)) : -1;   /* (Linker.ProcessStackTrace: process-wide) */
+            fcProcessStackTrace = v ? fcStackTraceParse(tcUnquote(c, v)) : -1;   /* (for the whole process) */
             if (fcProcessStackTrace < 0) TC_FAIL("--stacktrace must be followed by off, calls or lines.");
         } else if (tcTryOption(arg, "--stack-guard", "--stack-guard", &inl)) {
             const char* v = TC_NEXT(inl);
@@ -94723,7 +94669,7 @@ static const char* tcReadSource(FcCtx* c, const TcOptions* o, const char* path) 
     fcU16Free(&t);
     return text;
 }
-/* the overlays in a plan: the texts of its files and of its libraries' files (BuildPlan.Create with textOf) */
+/* the overlays in a plan: the texts of its files and of its libraries' files */
 static void tcApplyOverlays(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     int i, k;
     if (o->overlays->count == 0) return;
@@ -94795,7 +94741,7 @@ static PjPlan* tcTestFilesPlan(FcCtx* c, FcList* paths, FcList* defines, int typ
     }
     return tcFilesPlan(c, &o, paths, texts, 1, NULL);
 }
-/* a project's plan with the defines and the type checking of the command line (Linker.Defines with the project's, ProcessDefaultTypeChecking before its own) */
+/* a project's plan with the defines and the type checking of the command line (the defines are added to the project's, `--types` wins over its own) */
 static void tcPlanOptions(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     PjSettings* s;
     int i;
@@ -94805,7 +94751,7 @@ static void tcPlanOptions(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     s->defines = s->defines ? fcListCopy(c, s->defines) : fcListNew(c);
     for (i = 0; i < o->defines->count; i++) fcListAdd(c, s->defines, o->defines->items[i]);
     if (o->types >= 0) s->typeChecking = o->types == 1 ? "strict" : "lax";
-    if (o->globalJobs >= 0) s->globalJobs = tcGlobalJobsName(o->globalJobs);   /* (Linker.ProcessGlobalJobs before the project's globalJobs) */
+    if (o->globalJobs >= 0) s->globalJobs = tcGlobalJobsName(o->globalJobs);   /* (--global-jobs wins over the project's globalJobs) */
     plan->settings = s;
 }
 /* the names of the files (Path.GetFileName: the text of `start`, the title of a compile) */
@@ -94829,7 +94775,7 @@ static PjPlan* tcPlanOfFiles(FcCtx* c, const TcOptions* o, int files, const char
     }
     return tcFilesPlan(c, o, o->files, texts, files, files == 2 ? tcBaseDirectory(c, o) : NULL);
 }
-/* the link of a plan for the VM (Linker.CompileAndLink without a target), the widths and the mode of the command line; *store gets its store */
+/* the link of a plan for the VM (no target), the widths and the mode of the command line; *store gets its store */
 static FcLinked* tcLinkVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* prelude, const char* storeRoot, FcStore** store, FcNatives** registry) {
     PjLinkIn in;
     memset(&in, 0, sizeof in);
@@ -95066,7 +95012,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             break;
         }
     if (o->command == TC_DUMP && o->files->count == 1) {
-        /* a program file (ProgramFile.IsProgram of its head): ProgramFile.Read, its error "<file>: <message>" (1) */
+        /* a program file (by its first bytes): read; its error "<file>: <message>" (1) */
         const char* file = (const char*)o->files->items[0];
         size_t n = 0;
         uint8_t* bytes = fbReadFile(file, &n);
@@ -95089,7 +95035,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 const char* m = step.err.message ? step.err.message : "?";
                 if (fcStartsWith(m, "pf: ")) { fprintf(stderr, "%s: ", file); tcErrLine(m + 4); result = 1; }
                 else if (fcStartsWith(m, "unhandled: ")) {
-                    /* (an exception the C# reader does not turn into a ProgramFileException: the forge ends with it) */
+                    /* (an unexpected error of the reader: forge ends with it) */
                     const char* colon = strstr(m + 11, ": ");
                     fprintf(stderr, "Unhandled exception. System.%.*s", colon ? (int)(colon - (m + 11)) : 0, m + 11);
                     tcErrLine(colon ? colon : m + 11);
@@ -95116,7 +95062,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
         fcBufStr(&bytes, "");
         bytes.len = 0;
         if (o->command == TC_DUMP) {
-            /* ProgramDump.Text: to -o, else to the output */
+            /* The dump as text: to -o, else to the output */
             FcBuf text = {0};
             fcBufStr(&text, "");
             tdProgram(&step, linked, true, &text);
@@ -95167,8 +95113,8 @@ static int tcTest(const TcOptions* o, const char* prelude, const char* storeRoot
     return trTestRun(&a, prelude, storeRoot);
 }
 
-/* the plans of a publish: the overlays (PublishOptions.TextOf), --types and --global-jobs (Linker.ProcessDefaultTypeChecking, ProcessGlobalJobs: process-wide in C#);
- * not -D (CommandLine.Publish passes no Defines), -i goes process-wide (pjProcessIntWidth) */
+/* the plans of a publish: the overlays (tcTextOf), --types and --global-jobs;
+ * not -D (publish does not use it), -i goes process-wide (pjProcessIntWidth) */
 static void tcPublishPlanHook(FcCtx* c, const void* state, PjPlan* plan) {
     TcOptions o = *(const TcOptions*)state;
     tcApplyOverlays(c, &o, plan);
@@ -95188,7 +95134,7 @@ static PjBuildArgs tcArgs(const TcOptions* o) {
     a.host = o->host;
     return a;
 }
-/* `build <files>` (CommandLine.Build, NativeBuild) with what the build of one file (build/command.c) does not take: several files, -D, -i, --overlay,
+/* `build <files>` with what the build of one file (build/command.c) does not take: several files, -D, -i, --overlay,
  * --debug-info, --global-jobs - the plan of the files */
 static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
     FcBuf out = {0}, err = {0};
@@ -95270,8 +95216,8 @@ static int tcBuild(FcCtx* c, const TcOptions* o, const char* prelude, const char
 
 /* the length of an fc8 text in UTF-16 units (string.Length) */
 static size_t tcLength16(const char* s) { const unsigned char* p = (const unsigned char*)s; size_t n = 0; while (*p) { fc8Next(&p); n++; } return n; }
-/* `native <files> [-o out.c]` (Native): the C of the program for the target - NativeBuilder.GenerateLinked with the toolchain "files" - written next to
- * fire_rt.h (WriteFiles), and how to compile it */
+/* `native <files> [-o out.c]` (Native): the C of the program for the target - generated for the toolchain "files" - written next to
+ * fire_rt.h, and how to compile it */
 static int tcNative(FcCtx* c, const TcOptions* o, const char* prelude, const char* storeRoot) {
     FcCtx step;
     volatile int result = 0;
@@ -95350,7 +95296,7 @@ static int tcNative(FcCtx* c, const TcOptions* o, const char* prelude, const cha
     return result;
 }
 
-/* ---- `forge data` (DataCommand.cs): the migrations and the schema of a database, done by the program itself in the VM ---- */
+/* ---- `forge data`: the migrations and the schema of a database, done by the program itself in the VM ---- */
 static const char* const tcDataUsage =
     "forge data migrate|status|diff|import [<file>... | <project.fireproj> | <solution.firesln>] --url <url> [options]\n"
     "\n"
@@ -95468,7 +95414,7 @@ static const char* tcRunDriver(FcCtx* c, PjPlan* plan, const char* driver, const
     fcCtxFree(&step);
     return printed;
 }
-/* `forge data migrate|status|diff|import [<file>... | <project> | <solution>] --url <url> [...]` (DataCommand.Run) */
+/* `forge data migrate|status|diff|import [<file>... | <project> | <solution>] --url <url> [...]` */
 static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const char* storeRoot) {
     const char* command;
     const char* url = NULL; const char* user = NULL; const char* password = getenv("FIRE_DATA_PASSWORD"); const char* to = NULL; const char* title = NULL;
@@ -95570,7 +95516,7 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
     return 0;
 }
 
-/* a command nobody took: what CommandLineParser.Parse says of it (an unknown command, or the error of a known one) with the usage */
+/* a command nobody took: what tcParse says of it (an unknown command, or the error of a known one) with the usage */
 static int tcUnknownCommand(int argc, char** argv) {
     FcCtx ctx;
     TcOptions* o;
@@ -95583,7 +95529,7 @@ static int tcUnknownCommand(int argc, char** argv) {
     return r;
 }
 
-/* ---- `forge stats <before.stats.json> <after.stats.json>` (Program.cs): NativeStats.FromJson and Compare of src/fire.Native/NativeStats.cs (commit 808e9788) ---- */
+/* ---- `forge stats <before.stats.json> <after.stats.json>`: two files of `--stats` compared ---- */
 typedef struct TsOrigin { const char* name; long long bytes; } TsOrigin;
 typedef struct TsTyping { const char* module; long long functions, bytes, withCAbi; } TsTyping;
 typedef struct TsBiggest { const char* cname; const char* what; long long bytes; } TsBiggest;
@@ -95650,7 +95596,7 @@ static TsReport* tsFromJson(FcCtx* c, const char* text) {
     if (!tsList(c, fjProp(v, "Code"), 0, &r->code) || !tsList(c, fjProp(v, "Data"), 0, &r->data) || !tsList(c, fjProp(v, "Typing"), 1, &r->typing) || !tsList(c, fjProp(v, "Biggest"), 2, &r->biggest)) return NULL;
     return r;
 }
-/* a number rounded half away from zero to `decimals` places, from its exact decimal digits (the custom formats of .NET) */
+/* a number rounded half away from zero to `decimals` places, from its exact decimal digits */
 static const char* tsRound(FcCtx* c, double v, int decimals) {
     char exact[400];
     char* dot;
@@ -95804,10 +95750,10 @@ static int tcStats(FcCtx* c, int argc, char** argv) {
     return 0;
 }
 
-/* ---- `tables <folder>` (Tables.Write): the tables of native/tables as files - the opcodes, the messages with a code and the natives every program has as
- * forge-c carries them (compiled in from the .def files: the same lines as the C# definitions write), the prelude as forge-c reads it (FIRE_TABLES). Only the
+/* ---- `tables <folder>` : the tables of native/tables as files - the opcodes, the messages with a code and the natives every program has as
+ * forge-c carries them (compiled in from the .def files), the prelude as forge-c reads it (FIRE_TABLES). Only the
  * files that changed are written; "Written: <names>" or "The tables are up to date." ---- */
-/* Tables.CString: '"' and '\' escaped, \n, \t, every other control as \xNN followed by `" "` */
+/* a string of the .def files: '"' and '\' escaped, \n, \t, every other control as \xNN followed by `" "` */
 static void tcCString(FcBuf* b, const char* s) {
     const unsigned char* p = (const unsigned char*)s;
     fcBufChar(b, '"');
@@ -96478,8 +96424,8 @@ static int tcTables(const char* folder, const char* prelude) {
     return result;
 }
 
-/* ---- `prebuild-standard <Source> <Prebuilt>` (StandardSources.Prebuild): for the build of the solution - the projects of Source packed into a store of its
- * own, every native part of it built for this machine (PackageLibrary.Ensure, EnsureGraphics) and kept under Prebuilt/<package>/<rid>/ with the fingerprint of its
+/* ---- `prebuild-standard <Source> <Prebuilt>` : the projects of Source packed into a store of its
+ * own, every native part of it built for this machine (nlEnsure, EnsureGraphics) and kept under Prebuilt/<package>/<rid>/ with the fingerprint of its
  * C (.hash) and of the runtime (.runtime); the libraries on the output, one per line, the messages on the error output ---- */
 /* StorePrebuilt: nothing to do when it is that file already or the one there has the same fingerprints; a file that cannot be replaced stays */
 static bool tcStorePrebuilt(FcCtx* c, const char* built, const char* lib, const char* hash, const char* key, const char* what) {
@@ -96574,9 +96520,9 @@ static int tcPrebuildStandard(const char* folder, const char* prebuiltFolder, co
 static int tcReportMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/report.c) */
 static bool tcWantsReport(int argc, char** argv);
 
-/* the commands forge-c takes here (CommandLineRunner.Run and the rest of Program.cs); -1: the caller's (the measures and the commands of the earlier steps) */
-static int cfConformanceMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/conformance.c, Phase D 6) */
-static int pdPackageDistMain(int argc, char** argv);   /* (tools/dist.c, Phase D 6) */
+/* the commands of the command line that are done here; -1: not one of them, the caller (forge.c) looks further */
+static int cfConformanceMain(int argc, char** argv, const char* prelude, const char* storeRoot);   /* (tools/conformance.c) */
+static int pdPackageDistMain(int argc, char** argv);   /* (tools/dist.c) */
 static int tcMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -96590,10 +96536,10 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
     if (tcWantsReport(argc, argv)) return tcReportMain(argc, argv, prelude, storeRoot);
     if (streq0(cmd, "tables") && argc == 3) return tcTables(argv[2], prelude);
     if (streq0(cmd, "prebuild-standard") && argc >= 4) return tcPrebuildStandard(argv[2], argv[3], prelude);
-    if (streq0(cmd, "conformance")) return cfConformanceMain(argc, argv, prelude, storeRoot);   /* Phase D 6 (tools/conformance.c) */
-    if (streq0(cmd, "package-dist")) return pdPackageDistMain(argc, argv);   /* Phase D 6 (tools/dist.c) */
+    if (streq0(cmd, "conformance")) return cfConformanceMain(argc, argv, prelude, storeRoot);   /* tools/conformance.c */
+    if (streq0(cmd, "package-dist")) return pdPackageDistMain(argc, argv);   /* tools/dist.c */
     {
-        /* (BackgroundWork.WriteLines: with FIRE_PROGRESS_LINES the work without a build window on the error output - spark shows it in its status bar) */
+        /* (with FIRE_PROGRESS_LINES the work without a build window on the error output - spark shows it in its status bar) */
         const char* lines = getenv("FIRE_PROGRESS_LINES");
         if (lines && *lines && !streq0(lines, "0")) fcBgChanged = fcBgWriteLine;
     }
@@ -96613,7 +96559,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
         return result;
     }
     if (fcAsciiIEq(cmd, "build") || fcAsciiIEq(cmd, "publish")) {
-        /* CommandLineParser.Parse first (its errors with the usage); what the builds of the earlier steps take goes to them */
+        /* tcParse first (its errors with the usage); what the builds of the earlier steps take goes to them */
         bool gap;
         fcCtxInit(c);
         o = tcParse(c, argc, argv);
@@ -96621,7 +96567,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
         gap = o->command == TC_BUILD && (o->files->count > 1 || o->defines->count > 0 || o->intWidth || o->overlays->count > 0 || o->debugInfo || o->globalJobs >= 0 || o->host
             || (o->types >= 0 && o->files->count == 1 && tcIsProjectFile((const char*)o->files->items[0])));
         if (o->command == TC_PUBLISH && (o->overlays->count > 0 || o->defines->count > 0 || o->intWidth || o->types >= 0 || o->globalJobs >= 0)) {
-            /* (CommandLine.Publish: the overlays as PublishOptions.TextOf; -i, --types and --global-jobs process-wide as Linker.Process*; -D it takes and does not use) */
+            /* (the overlays as tcTextOf; -i, --types and --global-jobs for every link of the process; -D it takes and does not use) */
             nsEnsureInstalled(prelude, storeRoot, stderr);
             pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
             result = pjPublishRun(c, o->files->count == 1 ? (const char*)o->files->items[0] : NULL, o->files->count, o->projectName, o->toolchainName, o->quick, prelude, storeRoot);
@@ -96674,17 +96620,15 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
 }
 /* ---- (native/forge/tools/commands.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/report.c ---- */
-/* native/forge/tools/report.c - the report for tools (Phase D 4, commit b833e71b): `forge-c build|publish|bytecode --report json`, what spark reads
- * (docs/tools/forge.md, "The report for tools"). src/fire.Compiler/ForgeReport.cs (ForgeReportWriter: one JSON object per line - start, progress, log,
- * diagnostic, output, project, end) and CommandLine.Report.cs (WantsReport, BeginReport, RunReported, ReportBuild, ReportBytecode, ReportBuildFiles,
- * ToolchainFor, NativeOutcome, ReportCopyContent, ReportBuildProject, BuildProgram, ReportBuildAll, ReportPublish), with NativeLaunch.DebugToolchain
- * (`--debug-info`) and NativeBuilder.BuildSafe (the errors of a native build as its result).
+/* native/forge/tools/report.c - the report for tools: `forge-c build|publish|bytecode --report json`, what spark reads
+ * (docs/tools/forge.md, "The report for tools"): one JSON object per line - start, progress, log,
+ * diagnostic, output, project, end - for a file, a project, a solution or a publish, with `--debug-info`.
  *
- * The steps of a build (BuildMonitor.Step) come from the linkers, the builder and the packer through fcMonitorStep, the warnings of the code as they are
- * collected through fcOnReport (DiagnosticCollector.OnReport; diag.c) - a native build collects its own and reports them at its end, as BuildSafe does.
+ * The steps of a build come from the linkers, the builder and the packer through fcMonitorStep, the warnings of the code as they are
+ * collected through fcOnReport (diag.c) - a native build collects its own and reports them at its end.
  * Cancelling: the line "cancel" on the input or SIGTERM/SIGINT; the tools that run are ended (the children of this process), the build stops at its next
- * step and the report ends with "cancelled" (exit 3). The events "background" (BackgroundWork, diag.c: the standard packages installed, the library of graphics
- * and windows built - spark's status bar) come as the work begins and ends. Not ported: cancelling a step of the frontend while it runs (it stops at the next step). */
+ * step (a step of the frontend is not interrupted) and the report ends with "cancelled" (exit 3). The events "background" (diag.c: the standard packages
+ * installed, the library of graphics and windows built - spark's status bar) come as the work begins and ends. */
 
 /* ---- ForgeReportWriter ---- */
 static pthread_mutex_t frLock = PTHREAD_MUTEX_INITIALIZER;
@@ -96768,7 +96712,7 @@ static void frLogLine(const char* text, size_t n) {
     free(line);
 }
 static void frLog(const char* line) { frFlushPending(); frLogLine(line, strlen(line)); }
-/* Background: what runs without a build window (BackgroundWork.Latest), without a text when nothing runs any more */
+/* What runs without a build window, without a text when nothing runs any more */
 static void frBackground(const FcBgItem* item) {
     FcBuf b;
     frBegin(&b, "background");
@@ -96889,7 +96833,7 @@ static void frFlushPending(void) {
     }
 }
 
-/* DiagnosticCollector.Add with OnReport: the same message for the same place once */
+/* A diagnostic of the collector: the same message for the same place once */
 static void frCollected(const FcDiagnostic* d) {
     int i;
     for (i = 0; i < frSeenCount; i++) {
@@ -96963,7 +96907,7 @@ static void* frReadInput(void* arg) {
         else if (len == sizeof line - 1) len = 0;   /* (a line too long for a command: dropped) */
     }
 }
-/* BuildMonitor.Step: cancelled, the build stops here (ThrowIfCancellationRequested); else the progress */
+/* fcMonitorStep: cancelled, the build stops here; else the progress */
 static void frCheckpoint(void) {
     if (frCancel && frCancelArmed) { frCancelArmed = false; longjmp(frCancelJump, 1); }
 }
@@ -97013,7 +96957,7 @@ static NbToolchain* frToolchainFor(FcCtx* c, const TcOptions* o, NbConfig* confi
     NbToolchain* t = nbResolveToolchain(c, config, target, o->toolchainName ? o->toolchainName : plan ? plan->settings->toolchain : NULL, NB_PURPOSE_BUILD);
     return o->debugInfo ? pjDebugToolchain(c, t) : t;
 }
-/* NativeBuilder.BuildSafe and NativeOutcome: the native build of a plan (its own collector: the warnings come with its result), its log, its diagnostics,
+/* The native build of a plan (its own collector: the warnings come with its result), its log, its diagnostics,
  * the copies next to it and what it wrote. `project`: the name for the log of `--all` */
 static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool copies, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output,
                                const char* prelude, const char* storeRoot, const char* project) {
@@ -97096,7 +97040,7 @@ static FrOutcome frNativeBuild(FcCtx* c, const TcOptions* o, PjPlan* plan, bool 
         return frOutcome(0, out, NULL);
     }
 }
-/* the program of a plan packed with the VM in C (Linker.CompileAndLink with outname): the link, the libraries of its packages, the pack - into `program` */
+/* the program of a plan packed with the VM in C : the link, the libraries of its packages, the pack - into `program` */
 static void frPackVm(FcCtx* c, const TcOptions* o, PjPlan* plan, const char* prelude, const char* storeRoot, const char* program) {
     FcStore* store = NULL;
     FcNatives* registry = NULL;
@@ -97206,7 +97150,7 @@ static PjPlan* frPlan(FcCtx* c, const TcOptions* o, PjWorkspace* w, PjLoaded* pr
     tcPlanOptions(c, o, plan);
     return plan;
 }
-/* ProjectBuilder.Check in a step of its own: the warnings to the report; an error goes to the caller */
+/* frCheck in a step of its own: the warnings to the report; an error goes to the caller */
 static void frCheck(FcCtx* c, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target, PjOut* po) {
     FcCtx step;
     pjStepInit(&step);
@@ -97446,7 +97390,7 @@ static FrOutcome frPublish(FcCtx* c, const TcOptions* o, const char* prelude, co
         failure = c->err.message;
     } FC_END_TRY;
     if (failure) return frFailure(c, 2, failure);
-    /* (the overlays as PublishOptions.TextOf; -i, --types, --global-jobs process-wide as Linker.Process*; -D publish does not use - as the C# forge) */
+    /* (the overlays as tcTextOf; -i, --types, --global-jobs for every link of the process; -D publish does not use) */
     pjPublishPlanHook = tcPublishPlanHook; pjPublishHookState = o; pjProcessIntWidth = o->intWidth;
     options.toolchain = o->toolchainName; options.includeDisabled = projects != NULL; options.quick = o->quick; options.rebuild = false;
     pjPublishSummary = NULL;
@@ -97504,7 +97448,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
     if (!isatty(0) && pthread_create(&input, NULL, frReadInput, NULL) == 0) pthread_detach(input);
     fcBufStr(&frPending, "");
     frPending.len = 0;
-    /* (the work without a build window as the events "background"; StandardSources.EnsureInstalled with the log of the report) */
+    /* (the work without a build window as the events "background"; nsEnsureInstalled with the log of the report) */
     fcBgChanged = frBackground;
     nsEnsureInstalledIn(prelude, NULL, storeRoot, true, NULL, frLogLines);
     fcCtxInit(c);
@@ -97552,18 +97496,17 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
 }
 /* ---- (native/forge/tools/report.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/setup.c ---- */
-/* native/forge/tools/setup.c - the toolchains forge downloads (Phase D 5, commit 044bb27b): src/fire.Native/ToolchainSetup.cs (InstallW64devkit, FindDownloadUrl,
- * SaveMachineToolchain), WatcomSetup (Install, Unpack, FindRoot), TinyccSetup.cs (Install, Verify, Unpack, FindRoot) and DownloadTransfer.cs (Fetch: the progress
- * lines, the check of the length). The same sources, the same checksum (TinyCC). The toolchains go to Toolchains/ next to forge-c (w64devkit/, watcom/, tcc/:
+/* native/forge/tools/setup.c - the toolchains forge downloads: w64devkit, Open Watcom, TinyCC (the progress
+ * lines, the check of the length). TinyCC is compared with a checksum. The toolchains go to Toolchains/ next to forge-c (w64devkit/, watcom/, tcc/:
  * shared by the users of the machine - the setup of fire gives users write access to it; one that cannot be written is an error, nothing goes elsewhere), the
  * archives and what is unpacked on the way to the user's downloads folder (tsDownloads), toolchain.json to the user's folder of fire (nbUserToolchainFile;
  * Toolchains/toolchain.json and the old Toolchain/ are only read). The download goes through the system, not a TLS of forge-c's own: on Windows WinHTTP (loaded when it is needed), on POSIX http:// over a
  * socket (with http_proxy) and https:// with the program curl (or wget) of the machine. The archives: a zip is unpacked by forge-c (the reader of .fpk,
- * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows, as in C#).
+ * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows).
  *
- *   forge-c toolchain-setup w64devkit|watcom|tcc [--archive <file>]   (what spark's setup does - SetupSteps; --archive: unpack this file instead of downloading)
+ *   forge-c toolchain-setup w64devkit|watcom|tcc [--archive <file>]   (what spark's setup does; --archive: unpack this file instead of downloading)
  *
- * ToolchainProvider.Require (build/provider.c) offers it on the command line when no compiler is found, as ConsoleToolchainPrompt does. */
+ * build/provider.c offers it on the command line when no compiler is found. */
 
 #define TS_USER_AGENT "fire-toolchain-setup"
 #define TS_W64_API "https://api.github.com/repos/skeeto/w64devkit/releases/latest"
@@ -97605,7 +97548,7 @@ static const char* tsWritable(FcCtx* c, const char* dir) {
                  "give users write access to it (the setup of fire does that: reinstall, or run the setup as administrator) or install fire to a folder you can write.", dir);
 }
 
-/* where the lines of the work go (ToolchainProvider.Log / the log of the setup) */
+/* where the lines of the work go (the log of a build or of the setup) */
 typedef void (*TsLog)(const char* line);
 static void tsLogf(TsLog log, FcCtx* c, const char* fmt, ...) {
     va_list ap;
@@ -97654,7 +97597,7 @@ static bool tsWatcomCanInstall(void) {
 #endif
 }
 
-/* ---- DownloadTransfer.Fetch: the bytes into a file (replaced), "Downloading... n% (m MB)" every 5 %; NULL, or why it failed ---- */
+/* ---- tsFetch: the bytes into a file (replaced), "Downloading... n% (m MB)" every 5 %; NULL, or why it failed ---- */
 typedef struct TsProgress { TsLog log; FcCtx* c; long long done, total; int lastPercent; } TsProgress;
 static void tsProgress(TsProgress* p, long long n) {
     int percent;
@@ -97995,7 +97938,7 @@ static bool tsMove(FcCtx* c, const char* from, const char* to) {
     return true;
 }
 
-/* ---- ToolchainSetup.SaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept - the user's
+/* ---- tsSaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept - the user's
  *      (nbUserToolchainFile; the file it is read from may be the machine's next to forge) ---- */
 static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
     const char* from = nbMachineToolchainFile(c);
@@ -98022,7 +97965,7 @@ static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
     nbWriteText(c, file, fcBufDone(c, &b));
 }
 
-/* ---- w64devkit (ToolchainSetup.InstallW64devkit, FindDownloadUrl) ---- */
+/* ---- w64devkit (tsInstallW64devkit, FindDownloadUrl) ---- */
 static const char* tsW64Url(FcCtx* c) {
     const char* text = tsFetchText(c, TS_W64_API);
     FcJsonReader j;
@@ -98072,7 +98015,7 @@ static const char* tsInstallW64devkit(FcCtx* c, const char* archive, TsLog log, 
     return gpp;
 }
 
-/* ---- Open Watcom (WatcomSetup.Install, Unpack, FindRoot) ---- */
+/* ---- Open Watcom ---- */
 static bool tsWatcomRoot1(FcCtx* c, const char* dir) {
     static const char* const bins[4] = { "binnt64", "binl64", "binnt", "binl" };
     int i;
@@ -98092,7 +98035,7 @@ static const char* tsWatcomFindRoot(FcCtx* c, const char* dir) {
     }
     return NULL;
 }
-/* WatcomSetup.Unpack: the folder of the archive with h/ and the compilers becomes Toolchains/watcom; NULL with *error */
+/* the folder of the archive with h/ and the compilers becomes Toolchains/watcom; NULL with *error */
 static const char* tsWatcomUnpack(FcCtx* c, const char* zip, TsLog log, const char** error) {
     const char* directory = nbCombine(c, nbToolchainRoot(c), "watcom");
     const char* temp = fcFmt(c, "%swatcom-unpack-%s", tsDownloads(c), nbGuid(c));
@@ -98144,8 +98087,8 @@ static const char* tsInstallWatcom(FcCtx* c, const char* archive, TsLog log, con
     return done;
 }
 
-/* ---- TinyCC (TinyccSetup.Install, Verify, Unpack, FindRoot) ---- */
-/* Verify: the SHA-256 of the file against the pinned one; NULL or the message of the InvalidDataException */
+/* ---- TinyCC ---- */
+/* the SHA-256 of the file against the pinned one; NULL or the message */
 static const char* tsVerify(FcCtx* c, const char* file, const char* expected) {
     size_t n = 0;
     uint8_t* data = fbReadFile(file, &n);
@@ -98247,9 +98190,9 @@ static int tsMain(int argc, char** argv) {
 }
 /* ---- (native/forge/tools/setup.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/conformance.c ---- */
-/* native/forge/tools/conformance.c - `forge-c conformance` (docs/ROADMAP_C_PORT.md, Phase D step 6; docs/tools/testing.md "Without the test program"):
- * the data-driven core of the former C# test program (fire.Testing), without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
- * of tests/run-cases.sh / tests/run-cases-vm.sh (the VM: TestCasesVm.cs; native: the cases "native == VM" of Program.cs, NatVerdict).
+/* native/forge/tools/conformance.c - `forge-c conformance` (docs/tools/testing.md):
+ * the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
+ * of tests/run-cases.sh / tests/run-cases-vm.sh.
  *
  *   forge-c conformance [<group>|<group>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>] [--cases <dir>]
  *                       [--toolchain <name>] [--cache <dir>] [--list] [--no-retry] [--keep]
@@ -98260,7 +98203,7 @@ static int tsMain(int argc, char** argv) {
  * because the machine was busy - run-cases.sh), unless --no-retry.
  *
  * The VM: --fire, else FIRE_VM_EXE, else the six variants next to forge-c when they are current (a distribution), else the VM of this forge-c's sources in
- * the user's cache (the folder `forge-c run` uses, CVm.CacheFolder) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
+ * the user's cache (the folder `forge-c run` uses) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
  * variant next to fire), built with `forge-c build-vm` when they are missing.
  * The libraries of the packages' natives: FIRE_PKG_PATH, then next to this forge-c (its Packages/ and Prebuilt/) - as run-cases-vm.sh. */
 
@@ -98985,7 +98928,7 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     return false;
 }
 
-/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator in Program.cs): what `forge-c native` writes for the case, one rule a line -
+/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator): what `forge-c native` writes for the case, one rule a line -
  *   <pattern>        the C contains it (`*` is any text within a line; `\b` at the start: the match starts a word)
  *   !<pattern>       the C does not contain it
  *   =<n> <pattern>   the C contains it exactly n times
@@ -99131,7 +99074,7 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
     free(text); free(name); free(out);
 }
 
-/* ---- native (Program.cs: the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
+/* ---- native (the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
 static bool cfStderrHas(const char* err, const char* text) { return strstr(err, text) != NULL; }
 static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
@@ -99347,7 +99290,7 @@ static void cfRunAll(CfRunner* R, int threads) {
 
 /* ---- the VM and its variants ---- */
 static const char* const cfVariants[6] = { "default", "i32", "i16", "f32", "i32-f32", "i16-f32" };
-/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into (CVm.CacheFolder/<key>), built with `forge-c build-vm` where one is
+/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into, built with `forge-c build-vm` where one is
  * missing or old */
 static const char* cfLocateVm(FcCtx* c, const char* self, const char* storeRoot) {
     const char* dir;
@@ -99478,7 +99421,7 @@ static void cfMingwAll(CfMingwJob* jobs, int count, int threads) {
     for (i = 0; i < threads; i++) pthread_join(t[i], NULL);
     pthread_mutex_destroy(&pool.lock);
 }
-/* fire.exe and its five variants of other widths (fire-i32.exe, ...) from native/vm with MinGW - what CVm.WriteSources for Windows was: vm/fire.c with the
+/* fire.exe and its five variants of other widths (fire-i32.exe, ...) from native/vm with MinGW - what nvWriteSources for Windows was: vm/fire.c with the
  * defines of the widths, ws2_32 */
 static bool cfWinBuildVm(CfRunner* R, const char* dir, int threads, FcBuf* log) {
     static const char* const variants[6][2] = { { "fire", "" }, { "fire-i32", "-DFIRE_INT32=1" }, { "fire-i16", "-DFIRE_INT16=1" }, { "fire-f32", "-DFIRE_FLOAT32=1" },
@@ -99502,7 +99445,7 @@ static bool cfWinBuildVm(CfRunner* R, const char* dir, int threads, FcBuf* log) 
     }
     return ok;
 }
-/* the libraries of the packages for Windows (PackageLibrary.Ensure for windows with MinGW): every import whose natives have functions for a library, and
+/* the libraries of the packages for Windows (nlEnsure for windows with MinGW): every import whose natives have functions for a library, and
  * graphics with windows (fire_gfx.dll); an import that cannot be built for Windows is left out (fire.exe then says what is missing) */
 static void cfWinBuildLibs(CfRunner* R, const char* dir, int threads, FcBuf* notes) {
     FcCtx ctx;
@@ -100509,23 +100452,23 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
 
 /* ---- (native/forge/tools/conformance.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/dist.c ---- */
-/* native/forge/tools/dist.c - `forge-c package-dist` (docs/ROADMAP_C_PORT.md, Phase D step 6): the forge/VM part of a distribution of fire without .NET -
- * what the publish of fire.Compiler (forge.exe, FireVm.targets, StandardSources.targets) puts next to spark, made with a C compiler and forge-c only.
+/* native/forge/tools/dist.c - `forge-c package-dist` (docs/BUILDING.md): the forge/VM part of a distribution of fire -
+ * what stands next to spark, made with a C compiler and forge-c only.
  *
  *   forge-c package-dist <folder> [--dry-run] [--name <program>] [--packages <folder>] [--no-vm] [--no-prebuilt] [--no-embed]
  *
- * The layout (flat, as setup.iss installs the publish folder into {app}; spark starts forge from its own folder):
+ * The layout (flat, as setup-fire.iss installs the publish folder into {app}; spark starts forge from its own folder):
  *   <folder>/forge[.exe]          this forge-c (--name: another name; default forge, so that spark finds it)
  *   <folder>/fire[.exe], fire-i32, fire-i16, fire-f32, fire-i32-f32, fire-i16-f32 (+ .key)   the VM in C and its variants (`build-vm --all`)
- *   <folder>/native/              what forge-c reads at run time: tables/ (the prelude, the .def), runtime/, abi/, platform/, forge/ (the sources of libforge, M3) (the C runtime of native
+ *   <folder>/native/              what forge-c reads at run time: tables/ (the prelude, the .def), runtime/, abi/, platform/, forge/ (the sources of libforge) (the C runtime of native
  *                                 builds), vm/ and base/ (the sources of the VM, built on a machine without one next to forge)
- *   <folder>/Source/              the standard packages as projects (packages/ of the repository: StandardSources.EnsureInstalled installs them)
- *   <folder>/Templates/           the templates that ship with fire (templates/ of the repository: `forge templates`, the TemplateCatalog of spark)
+ *   <folder>/Source/              the standard packages as projects (packages/ of the repository: forge installs them when it starts)
+ *   <folder>/Templates/           the templates that ship with fire (templates/ of the repository: `forge templates`, File > New of spark)
  *   <folder>/Samples/             the sample projects (Help > Samples; samples/ of the repository: a folder with a project file is a sample, one
  *                                 without is a category, `sample.json` gives title, description and the files to open - docs/tools/templates.md)
  *   <folder>/Prebuilt/<package>/<rid>/   the libraries of their natives for this machine (`prebuild-standard`)
- *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
- *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
+ *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`): the package script loads
+ *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c and
  *                                 stamped with the key the forge of the folder computes, so that it takes them as they are.
  * Packages/ (the store) and Toolchains/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
  * tables in native/tables next to it - forge.c), which checks the layout on the way. They are built for this machine: a distribution for Windows is made on
@@ -100698,7 +100641,7 @@ static int pdPackageDistMain(int argc, char** argv) {
         printf("  %-34s %4d files, %6lld KB (from %s)\n", "Source/", n, (b + 1023) / 1024, packages);
         total += n; bytes += b;
     }
-    /* Templates/: the templates that ship with fire (templates/ of the repository, next to native/ - `forge templates`, TemplateCatalog of the C# spark) */
+    /* Templates/: the templates that ship with fire (templates/ of the repository, next to native/ - `forge templates`) */
     {
         long long b = 0;
         const char* from = nbCombine(c, fcDirectoryName(c, nbNativeRoot), "templates");
@@ -100710,7 +100653,7 @@ static int pdPackageDistMain(int argc, char** argv) {
             total += n; bytes += b;
         }
     }
-    /* Samples/: the sample projects of Help > Samples (samples/ of the repository, next to native/ - the C# spark's build copies them from there too) */
+    /* Samples/: the sample projects of Help > Samples (samples/ of the repository, next to native/) */
     {
         long long b = 0;
         const char* from = nbCombine(c, fcDirectoryName(c, nbNativeRoot), "samples");
@@ -102156,9 +102099,8 @@ static int gxGeneratorsMain(int argc, char** argv, const char* prelude, const ch
 }
 /* ---- (native/forge/tools/generate.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/tools/templates.c ---- */
-/* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md; docs/ROADMAP_IDE.md E11: forge reads and enumerates the
- * templates, so that spark and the command line have the same ones): the port of the former src/fire.Project TemplateCatalog.cs, FireTemplate.cs (TemplateDescription)
- * and TemplateInstaller.cs (TemplateValues, Instantiate, CreateProject, CreateSolution). The templates are folders: `templates/` of the repository (what
+/* native/forge/tools/templates.c - `forge templates` and `forge new` (docs/tools/templates.md): forge reads and enumerates the
+ * templates, so that spark and the command line have the same ones. The templates are folders: `templates/` of the repository (what
  * ships with fire - `Templates/` next to forge in a distribution, `forge package-dist` puts it there), `~/spark/templates/` (the user's own), and
  * `templates/` of every installed package; each with `Code/<title>/` (files for a project that exists) and `Project/<title>/` (a whole project).
  *
@@ -102238,7 +102180,7 @@ static bool tmIsImage(const char* name) {
     const char* dot = strrchr(name, '.');
     return dot && (gxIEq(dot, ".png") || gxIEq(dot, ".bmp") || gxIEq(dot, ".gif"));
 }
-/* TemplateCatalog.AddTemplate */
+/* adds the template of a folder */
 static void tmAdd(FcCtx* c, FcList* list, const char* dir, bool project, const char* package, const char* version) {
     TmTemplate* t;
     const FjValue* desc = NULL;
@@ -102360,7 +102302,7 @@ static const char* tmBuiltinRoot(FcCtx* c) {
     return NULL;
 }
 typedef struct TmOptions { FcList* roots; bool noUser, noPackages, rootsGiven; const char* store; } TmOptions;
-/* TemplateCatalog.Load */
+/* tmLoad */
 static FcList* tmLoad(FcCtx* c, const TmOptions* o) {
     FcList* list = fcListNew(c);
     int i, k;
@@ -102386,7 +102328,7 @@ static FcList* tmLoad(FcCtx* c, const TmOptions* o) {
             tmScanScopes(c, folder, list, name, version);
         }
     }
-    /* (a stable sort: List.Sort of .NET is not stable, but its keys tell every pair of templates apart but two of the same title and source) */
+    /* (a stable sort) */
     for (i = 1; i < list->count; i++) {
         void* x = list->items[i];
         for (k = i; k > 0 && tmCmp((const TmTemplate*)list->items[k - 1], (const TmTemplate*)x) > 0; k--) list->items[k] = list->items[k - 1];
@@ -104004,8 +103946,8 @@ static int ftFormatMain(int argc, char** argv) {
 }
 /* ---- (native/forge/format.c ends: native/forge/forge.c) ---- */
 
-/* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
- * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
+/* `ui|biscuit|fdata <file>` (fmGenerateScript, the script on stdout, the diagnostics of an error on stderr) and
+ * `falstad <file>` (fmFalstadConvert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
 static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf* err, const char* project) {
     FcCtx ctx;
     FcU16 text = {0};
@@ -104046,7 +103988,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
                 fcBufChar(err, '\n');
             }
         } else {
-            /* (an exception C# does not catch there: its first line - "Unhandled exception. ..." - without the stack) */
+            /* (an error nobody expected: a message that says so itself stays as it is, any other gets "internal: ") */
             if (!ctx.err.message || !fcStartsWith(ctx.err.message, "Unhandled exception.")) fcBufStr(err, "internal: ");
             fcOut8(err, ctx.err.message ? ctx.err.message : "?");
             fcBufChar(err, '\n');
@@ -104059,7 +104001,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
 }
 static bool fcIsMarkupCommand(const char* s) { return strcmp(s, "ui") == 0 || strcmp(s, "biscuit") == 0 || strcmp(s, "fdata") == 0 || strcmp(s, "falstad") == 0; }
 
-/* Program.cs: `-o <file>` of ui, biscuit, fdata, falstad - File.WriteAllText; its IOException is the message and exit 1 (Phase D 4) */
+/* `-o <file>` of ui, biscuit, fdata, falstad: writes the file; what goes wrong is the message and exit 1 */
 static void tcWriteAllText(const char* path, FcBuf* text, FcBuf* err, int* result) {
     FILE* f = fopen(path, "wb");
     FcCtx scratch;
@@ -104068,7 +104010,7 @@ static void tcWriteAllText(const char* path, FcBuf* text, FcBuf* err, int* resul
     full = fcFullPath(&scratch, ".", path);
     if (!f) {
         if (errno == EACCES || errno == EISDIR || errno == EPERM || errno == EROFS) {
-            /* (UnauthorizedAccessException is no IOException: the C# forge ends with it unhandled) */
+            /* (no access: not a message of the file but the end of forge, exit 134) */
             fcBufFmt(err, "Unhandled exception. System.UnauthorizedAccessException: Access to the path '%s' is denied.\n", full);
             *result = 134;
         } else {
@@ -104083,7 +104025,7 @@ static void tcWriteAllText(const char* path, FcBuf* text, FcBuf* err, int* resul
     fcCtxFree(&scratch);
 }
 
-/* FrontendDump.Token */
+/* a token as a line of `forge tokens` */
 static void fcDumpToken(FcBuf* o, const FcToken* t) {
     int i;
     fcBufFmt(o, "%d:%d %s ", t->line, t->column, fcTokenTypeName(t->type));
@@ -104148,12 +104090,12 @@ static void fcDumpRun(FcCtx* c, FcDumpJob* job) {
     if (n) memcpy((void*)source, text.p, sizeof(uint16_t) * (size_t)n);
     fcU16Free(&text);
     if (strncmp(job->command, "cgen:", 5) == 0) {
-        /* `cgen <options>`: the C `forge native <file>` writes (Phase D 1, gen/native.c) */
+        /* `cgen <options>`: the C `forge native <file>` writes (gen/native.c) */
         fgDumpNative(c, job->command + 5, job->path, job->prelude, job->store, job->out);
         return;
     }
     if (strncmp(job->command, "buildplan:", 10) == 0) {
-        /* `buildplan <options>`: what a native build of the file would run (Phase D 2, build/) */
+        /* `buildplan <options>`: what a native build of the file would run (build/) */
         nbDumpBuildPlan(c, job->command + 10, job->path, job->prelude, job->store, job->out);
         return;
     }
@@ -104163,7 +104105,7 @@ static void fcDumpRun(FcCtx* c, FcDumpJob* job) {
         int mode = strcmp(m, "debug") == 0 ? 0 : strcmp(m, "release") == 0 ? 1 : strcmp(m, "performance") == 0 ? 2 : -1;
         FcLinked* linked;
         c->collecting = true;   /* (the warnings: `forge-c bytecode` prints them as forge does) */
-        if (pjIsProjectFile(job->path)) linked = pjLinkProjectFile(c, job->path, job->prelude, job->store, mode, strcmp(m, "native") == 0);   /* (a project, Phase D 3) */
+        if (pjIsProjectFile(job->path)) linked = pjLinkProjectFile(c, job->path, job->prelude, job->store, mode, strcmp(m, "native") == 0);   /* (a project) */
         else
         linked = fcLinkFile(c, job->path, job->prelude, job->store, fcStrictTag(job->path), mode);
         fcProgramFileWrite(c, linked, true, job->out);
@@ -104200,7 +104142,7 @@ static void fcDumpRun(FcCtx* c, FcDumpJob* job) {
     }
 }
 
-/* one file: what FrontendDump.Dump writes (on an exception of the frontend only the diagnostics after what was written before) */
+/* one file: what fcDump writes (on an exception of the frontend only the diagnostics after what was written before) */
 static int fcDump(const char* command, const char* path, FILE* out, const char* prelude, const char* store) {
     FcCtx ctx;
     FcBuf o = {0};
@@ -104219,18 +104161,18 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
         if (strncmp(command, "fbc:", 4) == 0) { o.len = 0; fcBufStr(&o, "error\n"); }
         if ((strncmp(command, "fbc:", 4) == 0 || strncmp(command, "cgen:", 5) == 0 || strncmp(command, "buildplan:", 10) == 0) && ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message
             && fcStartsWith(ctx.err.message, "unhandled: ")) {
-            /* (an exception of .NET the C# code does not catch - a model resource, Phase D 4: `internal: <type>: <message>`) */
+            /* (an unexpected error of a model resource: `internal: <kind>: <message>`) */
             o.len = 0; fcBufStr(&o, "internal: "); fcOut8(&o, ctx.err.message + 11); fcBufChar(&o, '\n');
             fwrite(o.p, 1, o.len, out); fcBufFree(&o); fcCtxFree(&ctx);
             return 1;
         }
         if (strncmp(command, "cgen:", 5) == 0 || strncmp(command, "buildplan:", 10) == 0) {
-            /* (FrontendDump.DumpNative: a program the backend refuses, a part of the generator in C that is not ported yet, a compile error) */
+            /* (a program the backend refuses, what forge cannot do, a compile error) */
             o.len = 0;
             if (ctx.err.kind == FC_ERR_NATIVE) { fcBufStr(&o, "unsupported: "); fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "unported: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "native-config: ")) {
-                /* (a NativeConfigException of the builder: what FrontendDump prints for an exception that is no compile error) */
+                /* (an error of the configuration of the builder: no compile error) */
                 fcBufStr(&o, "internal: NativeConfigException: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
             }
             else fcBufStr(&o, "error\n");
@@ -104271,17 +104213,17 @@ static const char* fcFindStore(const char* exe, char* buf, size_t n) {
 
 /* forge serve: the language services (docs/spec/FORGE_SERVE.md) - after everything they use, the markup schema included */
 /* ---- native/forge/serve.c ---- */
-/* native/forge/serve.c - `forge-c serve`: the language services as a process (docs/spec/FORGE_SERVE.md, docs/ROADMAP_C_PORT.md L4 and Phase C step 6).
+/* native/forge/serve.c - `forge-c serve`: the language services as a process (docs/spec/FORGE_SERVE.md).
  * One JSON message per line over stdio. Three threads: the reader (stdin -> the queue of messages; a `cancel` marks a queued request), the main
  * thread (the documents, the projects, the answers to the requests - completion and the other questions run here, on the symbol index, in the
  * order of the messages), the analysis thread (the diagnostics: debounced, latest wins, one at a time, pushed as `diagnostics`).
  *
- *   serve_index.c     ScriptSymbolIndex.cs          the symbol index (token based)
- *   serve_types.c     ScriptSymbolIndex.Types.cs    the type derivation; BuiltinMembers.cs
- *   serve_complete.c  CompletionEngine.cs           the suggestions and their order
- *   serve_diag.c      LiveDiagnostics.cs            the analysis on the frontend in C
- *   serve_nav.c       NavigationEngine.cs           hover, signature, definition, references; outline, folding
- *   serve_markup.c    MarkupCompletion.cs           the completion of markup files (when the markup schema is ported)
+ *   serve_index.c     the symbol index (token based)
+ *   serve_types.c     the type derivation
+ *   serve_complete.c  the suggestions and their order
+ *   serve_diag.c      the diagnostics: the frontend (linker.c, project/linkplan.c) over the open documents
+ *   serve_nav.c       hover, signature, definition, references; outline, folding (serve_refactor.c: rename, move)
+ *   serve_markup.c    the completion of markup files
  */
 
 #ifdef _WIN32
@@ -104343,13 +104285,11 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 #endif
 
 /* ---- native/forge/serve_index.c ---- */
-/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/ScriptSymbolIndex.cs and
- * ScriptSymbolIndex.Types.cs (commit 1c549476), method for method (L3). Token based on the real lexer, not the parser (which fails exactly where the user
- * types); the type derivation of expressions for the completion. Differences to the C#: the caches of the preludes, the imports and the other files of
- * the project hang on SvLang (the server), not on statics; a class that another index shares and that this index completes (a `class extends X`
- * placeholder) is copied first instead of changed in place; `AllDeclaredNames` is not collected (nothing reads it any more).
- *
- * Memory: every index has its own context (its arena: tokens, classes, members, the lazily made caches); what a question computes on the way (the
+/* native/forge/serve_index.c - the symbol index of `forge serve` (docs/spec/FORGE_SERVE.md): the classes, members and enums of a document and of what it
+ * uses. Token based on the real lexer, not the parser (which fails exactly where the user
+ * types); the type derivation of expressions for the completion: serve_types.c. The caches of the preludes, the imports and the other files of
+ * the project hang on SvLang (the server); a class that another index shares and that this index completes (a `class extends X`
+ * placeholder) is copied first instead of changed in place.
  * chains of an expression, the lists of a scan) goes to the scratch context of the language state, emptied after every request. */
 
 typedef enum SvMemberKind { SM_FIELD, SM_METHOD, SM_PROPERTY, SM_CONSTRUCTOR } SvMemberKind;
@@ -104446,7 +104386,7 @@ struct SvIndex {
     bool retired;
 };
 
-/* ---- the language state: what C# keeps in statics ---- */
+/* ---- the language state: what stays between the requests ---- */
 typedef struct SvProjFile { const char* path; uint64_t hash; int len; uint16_t* text; SvIndex* index; FcList* imports; } SvProjFile;
 
 struct SvLang {
@@ -104587,7 +104527,7 @@ static void svIndexRelease(SvLang* S, SvIndex* x) {
     svIndexFree(S, x);
 }
 
-/* ---- regular expressions of the C#, by hand ---- */
+/* ---- lines found by a pattern ---- */
 
 /* UsingLine: ^[ \t]*#using[ \t]+(Name(\.Name)*)[ \t]*\r?$ (multiline, ignore case), distinct */
 static void svFindUsings(SvIndex* x) {
@@ -104657,8 +104597,8 @@ static void svHarvestIncludes(SvIndex* x) {
     }
 }
 
-/* ImportedPreludes.FindImportNames: `^[ \t]*#import[ \t]+"([^"\r\n]+)"` over the text with the inactive branches of `#if` blanked
- * (ConditionalSymbols.Apply with the symbols of the host), distinct ignoring case */
+/* svFindImportNames: `^[ \t]*#import[ \t]+"([^"\r\n]+)"` over the text with the inactive branches of `#if` blanked
+ * (with the symbols of the host), distinct ignoring case */
 static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n) {
     FcList* names = fcListNew(c);
     FcList* symbols = fcListNew(c);
@@ -105291,7 +105231,7 @@ static SvIndex* svPreludeIndex(SvLang* S) {
     return S->prelude;
 }
 
-/* ImportedPreludes.TrySourceFor: the prelude of an import key (`graphics`, `pkg:name`) - NULL: none */
+/* the prelude of an import key (`graphics`, `pkg:name`) - NULL: none */
 static bool svPreludeSourceOfImport(SvLang* S, const char* key, FcU16* out) {
     FcPkgImport* pi = fcStartsWith(key, "pkg:") ? fcStoreFindKey(&S->pctx, &S->L->store, key) : fcStoreFindImport(&S->pctx, &S->L->store, key);
     if (!pi || !pi->prelude || !pi->prelude[0]) return false;
@@ -105377,7 +105317,7 @@ static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
     }
 }
 
-/* a class of another index that this one is about to change: a copy of its own (the C# changed the shared one) */
+/* a class of another index that this one is about to change: a copy of its own (the other index keeps its class) */
 static void svCloneClassIfShared(SvIndex* x, SvClass** slot) {
     SvClass* k = *slot;
     SvClass* copy;
@@ -105659,7 +105599,7 @@ static const char* svEnclosingClassAt(SvIndex* x, int offset) {
     return best;
 }
 
-/* the `///` lines above `declLine` of this index's source (DocComments.ExtractRaw), NULL: none */
+/* the `///` lines above `declLine` of this index's source, NULL: none */
 static const char* svDocAt(SvIndex* x, FcCtx* out, int declLine) {
     FcList* lines = fcListNew(out);
     int line, i;
@@ -105682,8 +105622,8 @@ static const char* svDocAt(SvIndex* x, FcCtx* out, int declLine) {
 }
 /* ---- (native/forge/serve_index.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_types.c ---- */
-/* native/forge/serve_types.c - the type derivation of the symbol index: the former src/fire.Editor/Language/ScriptSymbolIndex.Types.cs (commit 1c549476) and
- * BuiltinMembers.cs, method for method (L3). After `x.` the members of the class of `x`: `new X(...)`, `this`/`base`, variables, parameters, fields,
+/* native/forge/serve_types.c - the type derivation of the symbol index.
+ * After `x.` the members of the class of `x`: `new X(...)`, `this`/`base`, variables, parameters, fields,
  * class and enum names, calls, fields and indexes on them (chained); the type of a variable from its declaration or what is assigned to it; the type
  * of a member from its declaration, the `return`s of its body or the assignments `this.f = ...` of its class. Everything else is Unknown. */
 
@@ -106598,8 +106538,7 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
 }
 /* ---- (native/forge/serve_types.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_complete.c ---- */
-/* native/forge/serve_complete.c - the completion of `forge serve`: the former src/fire.Editor/Language/CompletionEngine.cs (commit 1c549476), method for method
- * (L3). The rules (the C# tests: the former src/fire.Testing/CompletionTests.cs, now over the protocol):
+/* native/forge/serve_complete.c - the completion of `forge serve`. The rules (the tests: tools/spark/services/testing/completion_tests.fire):
  *   - after `x.`: the type of `x` is derived (serve_types.c) and only its members offered - inherited ones too, without what the code at the cursor may
  *     not use (`private`: only in the declaring class, `protected`: also in its derived classes), at a class only the static members, at an object only
  *     the instance members (at `this.` both); an unknown type: the accessible instance members of the program's own classes (those of the libraries
@@ -106607,7 +106546,7 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
  *   - a name being typed: keywords (the contextual ones - is, of, from, under, where - only where they mean something: svFitsContext), type keywords,
  *     the types reachable here without qualification, the top-level namespaces, the parameters and variables visible here, the members of the class around (in a static method only the static ones), named arguments `name: ` at the start of an
  *     argument;
- *   - after a cast `x!` / `x$` and a typed copy `copy!` / `copy$` (svIsCastAt; TYPING 4.2.1, 4.9 - not in the C#): only types - the type keywords, the
+ *   - after a cast `x!` / `x$` and a typed copy `copy!` / `copy$` (svIsCastAt; TYPING 4.2.1, 4.9): only types - the type keywords, the
  *     widths (`int[8]`, `float[32]`), the array forms (`int[]`, `byte[]`, `int[8][]`) and the types reachable here; after `$` only what can be cut;
  *   - the score (CompareKeywords): what starts with the typed text first, exactly the typed case before, the shorter the name the better; the base
  *     scores: parameters and variables 0.25, members of the class 0.2 (less with every base), the own types 0.1, keywords 0.05, the library types 0;
@@ -107135,7 +107074,7 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
             svAddTopLevelNamespaces(&q, idPrefix);
         } else {
             svGetIdentifierSuggestions(&q, offset, idPrefix);
-            svDedupe(&q);   /* (the C# deduplicates the identifiers, then appends the named arguments) */
+            svDedupe(&q);   /* (before the named arguments are added: one that is also an identifier stays twice) */
             svAddNamedArgumentSuggestions(&q, start, idPrefix);
             for (i = 0; i < q.items->count; i++) ((SvItem*)q.items->items[i])->order = i;
             if (q.items->count > 1) qsort(q.items->items, (size_t)q.items->count, sizeof(void*), svCmpItemScore);
@@ -107149,14 +107088,14 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
 }
 /* ---- (native/forge/serve_complete.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_diag.c ---- */
-/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the former src/fire.Editor/Language/LiveDiagnostics.cs (commit 1c549476: Analyze,
- * AnalyzeInProject, Sorted; Remembered is the cache of serve.c) and src/fire.Compiler/ProjectLibraries.cs (Process, TryImport, UnknownHint,
- * NamespaceOf; BuildPlan.LibraryOrder), on the frontend in C (linker.c). The prelude, the other files of the project (each a source of its own,
+/* native/forge/serve_diag.c - the live diagnostics of `forge serve`: the analysis of a document alone or in its
+ * project (what the last one found is kept in serve.c),
+ * on the frontend (linker.c). The prelude, the other files of the project (each a source of its own,
  * before the document), the libraries the program imports, the preludes of the `#import`s, the document as the last source; parser (the first error),
  * resolver and compiler (all their errors), the type check (warnings lax, errors strict). Only what lies in the document is reported (and the warnings
  * of the libraries, with their path). The natives of the projects as the build has them (project/linkplan.c): the C++ natives of the project and of
- * its libraries from their project files (`projectFile`: ProjectNativeOverlay - the project's own always, a library's when it is imported), a standard
- * library project's own built-in natives (the bridge lists of graphics, windows, reflection: Linker.BuiltInKey). The check of all the files of a
+ * its libraries from their project files (`projectFile`: project/linkplan.c - the project's own always, a library's when it is imported), a standard
+ * library project's own built-in natives (the bridge lists of graphics, windows, reflection). The check of all the files of a
  * project (`checkProject`): svAnalyzeProjectFiles, one analysis of all of them. Runs on the analysis thread (and the check thread): everything in the
  * context of the analysis, nothing shared with the requests. */
 
@@ -107213,7 +107152,7 @@ static const SvLib* svLibFind(const SvAnalysisIn* in, const char* name) {
 }
 static bool svIsOwn(SvAnalyzer* A, const char* name) { return A->in->ownImport && svEqIC(name, A->in->ownImport); }
 
-/* ProjectLibraries.TryImport */
+/* the import of a library of the plan */
 static bool svTryImportLibrary(SvAnalyzer* A, const char* name) {
     const SvLib* lib = A->in->hasPlan ? svLibFind(A->in, name) : NULL;
     int i;
@@ -107226,7 +107165,7 @@ static bool svTryImportLibrary(SvAnalyzer* A, const char* name) {
     return true;
 }
 
-/* the native part of a project file (ProjectNatives.Resolve), NULL: none or it cannot be read */
+/* the native part of a project file, NULL: none or it cannot be read */
 static PjNativePart* svNativePartOf(FcCtx* c, const char* projectFile) {
     PjNativePart* volatile part = NULL;
     if (!projectFile || !*projectFile) return NULL;
@@ -107240,7 +107179,7 @@ static PjNativePart* svNativePartOf(FcCtx* c, const char* projectFile) {
     return part;
 }
 
-/* the natives of the projects as project/linkplan.c has them: ProjectNativeOverlay.Register (the project's and the libraries' C++ natives before
+/* the natives of the projects as project/linkplan.c has them (the project's and the libraries' C++ natives before
  * the installed packages; the project's own import at once, a library's when it is imported) and a standard library's own built-in natives */
 static void svProjectNatives(SvAnalyzer* A) {
     FcCtx* c = A->c;
@@ -107265,7 +107204,7 @@ static void svProjectNatives(SvAnalyzer* A) {
         L->store.imports = merged;
     }
     if (own) fcSetAdd(&L->nativeImports, pjOverlayKey(c, own->importName));
-    /* Linker.BuiltInKey: the natives of the VM that a standard library of an import the compiler knows has (its prelude is the project's own files) */
+    /* the natives of the VM that a standard library of an import the compiler knows has (its prelude is the project's own files) */
     if (in->ownImport) {
         const char* lower = svLowerAscii(c, in->ownImport);
         if (streq0(lower, "graphics")) fcRegisterBridge(L, FC_BRIDGE_graphics);
@@ -107274,7 +107213,7 @@ static void svProjectNatives(SvAnalyzer* A) {
     }
 }
 
-/* ProjectLibraries.UnknownHint */
+/* svUnknownHint */
 static const char* svUnknownHint(SvAnalyzer* A, const char* name) {
     const SvAnalysisIn* in = A->in;
     FcList* imports;
@@ -107332,7 +107271,7 @@ static const char* svFolderOf(FcCtx* c, const char* path) { return fcDirectoryNa
 
 static bool svIsBlank(const uint16_t* s, int n) { int i; for (i = 0; i < n; i++) if (!fcIsWhiteSpace(s[i])) return false; return true; }
 
-/* BuildPlan.LibraryOrder */
+/* svLibraryOrder */
 static void svLibVisit(const SvAnalysisIn* in, const char* name, FcDict* visited, FcList* out, FcCtx* c) {
     const SvLib* lib = svLibFind(in, name);
     int i;
@@ -107490,7 +107429,7 @@ static void svAnalyzerStart(SvAnalyzer* A, FcList* extraImports, bool withOthers
         }
 }
 
-/* (in the try) ProjectLibraries.Process: the files of the libraries the program imports and the preludes of the imports go in after the prelude */
+/* (errors are caught by the caller) the files of the libraries the program imports and the preludes of the imports go in after the prelude */
 static void svAnalyzerLibraries(SvAnalyzer* A, FcList* processed, FcDict* libraryPaths) {
     FcCtx* c = A->c;
     const SvAnalysisIn* in = A->in;
@@ -108913,7 +108852,7 @@ static bool svIsNewName(const char* s);
 static bool svIsNamespaceName(const char* s);
 static bool svScopeParamsOk(FcJson* params);
 
-/* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
+/* `tests` (the test explorer of spark): the methods with [Test] of the classes of one file, found by parsing only - its
  * `#include` lines left out (blank, so the lines stay), nothing compiled or run. params: `path`, `text?` (else the file is read). Result:
  * {"tests":[{"class","method","title","description","line","parameters"}],"problems":["<file>: <message>"]} - a file that does not parse has no tests and a problem. */
 static void svTestsCollect(FcCtx* c, FcList* stmts, FcBuf* b, bool* first) {
@@ -109413,7 +109352,7 @@ static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
     }
     fcBufChar(b, ']');
 }
-/* `checkProject` (F0): the diagnostics of every file of a project in one request - what spark did with `diagnose` per file (LiveDiagnostics.AnalyzeProjectFiles).
+/* `checkProject` (F0): the diagnostics of every file of a project in one request - what spark did with `diagnose` per file (svAnalyzeProjectFiles).
  * params: `project` (a .fireproj or .firesln: the server makes the plan, as `build` - with `name` a project of a solution, else its start project) or `key`
  * (a project sent with `project`); the open documents are overlays. A file a generator makes source of is checked by its generator (its diagnostics, with
  * their file); every other file is analysed in the context of the project, as `diagnose` would. Result:
@@ -110308,11 +110247,10 @@ static int svServe(int argc, char** argv, const char* prelude, const char* store
 }
 
 /* ---- native/forge/serve_nav.c ---- */
-/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): the former src/fire.Editor/Language/NavigationEngine.cs
- * (commit 1c549476: TryResolveSymbol, FindOpenCall, TryResolveCall, ResolvedSymbol.Header, PickOverload) for `hover`, `definition` and `signature`;
- * new on the same index: `references` (every identifier of the document whose resolution is the same declaration), `symbols` (the outline of the
+/* native/forge/serve_nav.c - the questions about a place of `forge serve` (docs/spec/FORGE_SERVE.md): `hover`, `definition` and `signature` (the symbol
+ * at a place, the open call around it, the overload that fits), `references` (every identifier of the document whose resolution is the same declaration), `symbols` (the outline of the
  * document's own classes, enums and namespaces), `folding` (blocks, comment runs, `#if`), `preludeSource`. The `///` comments go out raw (the client
- * parses them: DocComments.Parse). Included in serve.c after the server's types. */
+ * parses them). Included in serve.c after the server's types. */
 
 typedef struct SvResolved {
     const char* file;      /* the file of the declaration: NULL the document, else a file of the project or an #include */
@@ -113160,9 +113098,9 @@ static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) { (v
 /* ---- (native/forge/serve_nav.c ends: native/forge/serve.c) ---- */
 #ifdef SV_HAVE_MARKUP
 /* ---- native/forge/serve_markup.c ---- */
-/* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: the former src/fire.UI.Markup/MarkupCompletion.cs (commit 1c549476:
- * Suggest, Rank, ElementsIn, AttributesFor, Describe, Values, TargetOf, ValuesOf, Prefixes, ExtensionValues, DocumentInfo), method for method, on the
- * markup schema in C (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
+/* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: elements, attributes, values, prefixes and
+ * extensions, and what the document itself declares, on the
+ * markup schema (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
  * text up to the caret (it is being typed: not well formed); what the document declares (keys, names, handlers, prefixes) is read with patterns.
  * Included by serve.c when markupdefs.c is part of the program (FM_P defined). */
 
@@ -113702,7 +113640,7 @@ static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x, bool typing) {
     return o;
 }
 
-/* MarkupCompletion.Suggest: the text up to the caret is parsed (markupparse.c, as far as it goes: the tree and where the parser stopped say what is being typed
+/* smSuggest: the text up to the caret is parsed (markupparse.c, as far as it goes: the tree and where the parser stopped say what is being typed
  * - a tag name, an attribute, a value - and which elements are open around it) */
 static SmResult smSuggest(SmCtx* m, int offset) {
     FcCtx* t = m->t;
@@ -113792,7 +113730,7 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 
 /* ---- the model of the designer (spark.markup, ROADMAP_IDE F4): `markupModel` and `markupAttributes` ---- */
 
-/* MarkupText (the former src/fire.UI.Markup/MarkupText.cs): the elements read straight from the text, also while it is half typed (it never fails) - for an
+/* The elements read straight from the text, also while it is half typed (it never fails) - for an
  * editor that changes attributes in place without rewriting the file. Offsets in UTF-16 units. */
 typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; bool bare; } SmTAttr;
 typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;
@@ -113818,7 +113756,7 @@ static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
 }
 static int smTLine(const uint16_t* s, int at) { int line = 1, i; for (i = 0; i < at; i++) if (s[i] == '\n') line++; return line; }
 
-/* MarkupText.Elements: the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
+/* the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
  * is there when its value is in quotes (its text is what is between them, without entities) or when it is a switch (`bare`: nameStart is where it starts - its
  * `!` or its name -, the value "true" or "false", valueStart and valueEnd the end of the name) */
 static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
@@ -114015,7 +113953,7 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
 }
 
 /* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}],"element"?}:
- * what the schema has for the element (MarkupCompletion.AttributesFor), with the editor of each value - the properties of spark's designer.
+ * what the schema has for the element (smAttributesFor), with the editor of each value - the properties of spark's designer.
  * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events"; default: the value while the attribute is not given, as markup
  * text (the [Default v] of the member: `Anchor` "Top, Left"; the designer prefers the value of a fresh instance, `@default` of markupModel). `element`: the name of the
  * element the `@default` lines of markupModel's script give for the tag (a class of the project: its qualified name). `known` false: no element of the markup. */
@@ -114580,7 +114518,7 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);   /* (as a fire program: a reader of its output that is gone is the write's error, not its end - the processes it starts get the default back) */
 #endif
     {
-        /* (the builder, Phase D 2: Toolchains/ next to the program - AppContext.BaseDirectory -, the files of the runtime in native/ next to the tables) */
+        /* (the builder: Toolchains/ next to the program, the files of the runtime in native/ next to the tables) */
         char exeBuf[4096], tablesBuf[4096];
         const char* root = getenv("FIRE_NATIVE_ROOT");
         const char* slash;
@@ -114600,7 +114538,7 @@ int main(int argc, char** argv) {
 /* The command line (fire_forge_main of the library, native/forge/embed.c): the prelude and the store found, the folders of the builder set. */
 static int fcCliMain(int argc, char** argv, const char* prelude, const char* store) {
     char fbcCommand[256];
-    nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project, Phase D 3) */
+    nbProjectBuildPlan = pjProjectBuildPlanHook;   /* (buildplan of a project) */
     gxSetFolders(prelude, store);   /* (the generators of packages: the store they come from, the prelude they are compiled with) */
     if (argc >= 2 && strcmp(argv[1], "plan") == 0) return pnPlanMain(argc, argv);   /* docs/spec/PLAN_JSON.md */
     if (argc >= 2 && strcmp(argv[1], "generate") == 0) return gxGenerateMain(argc, argv, prelude, store);   /* docs/spec/GENERATORS.md */
@@ -114608,26 +114546,26 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     if (argc >= 2 && strcmp(argv[1], "templates") == 0) return tmTemplatesMain(argc, argv, store);   /* docs/tools/templates.md */
     if (argc >= 2 && strcmp(argv[1], "format") == 0) return ftFormatMain(argc, argv);   /* docs/tools/formatter.md */
     if (argc >= 2 && strcmp(argv[1], "new") == 0) return tmNewMain(argc, argv, store);
-    { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
-    /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
+    { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* the rest of the command line, the report (tools/) */
+    /* (the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
     if (argc >= 2 && strcmp(argv[1], "install-standard") == 0) { nsEnsureInstalled(prelude, store, stdout); return 0; }
     if (argc >= 2 && strcmp(argv[1], "install") == 0) return niInstallMain(argc, argv, prelude, store);   /* project/install.c */
     if (argc >= 2 && strcmp(argv[1], "prepare-headers") == 0) { nsEnsureInstalled(prelude, store, stderr); return nbPrepareHeadersMain(argc, argv, prelude, store); }   /* build/pch.c */
     if (argc >= 2 && (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "publish") == 0 || strcmp(argv[1], "bytecode") == 0)) nsEnsureInstalled(prelude, store, stderr);
     if (argc >= 2 && strcmp(argv[1], "build") == 0) {
         int i;
-        for (i = 2; i < argc; i++) if (argv[i][0] != '-' && pjIsProjectFile(argv[i])) return pjBuildCommand(argc, argv, prelude, store);   /* Phase D 3 */
-        return nbBuildMain(argc, argv, prelude, store);   /* Phase D 2 */
+        for (i = 2; i < argc; i++) if (argv[i][0] != '-' && pjIsProjectFile(argv[i])) return pjBuildCommand(argc, argv, prelude, store);   /* project/command.c */
+        return nbBuildMain(argc, argv, prelude, store);   /* build/command.c */
     }
-    if (argc >= 2 && strcmp(argv[1], "publish") == 0) return pjPublishCommand(argc, argv, prelude, store);   /* Phase D 3 */
-    if (argc >= 2 && strcmp(argv[1], "build-vm") == 0) return nvBuildVmMain(argc, argv, store);
-    if (argc >= 2 && strcmp(argv[1], "build-embed") == 0) return neBuildEmbedMain(argc, argv);   /* Phase D 7: libforge and libfirevm (build/embedlib.c) */
-    if (argc >= 2 && strcmp(argv[1], "amalgamate") == 0) return neAmalgamateMain(argc, argv);   /* Phase D 8: libforge as one C file (build/embedlib.c) */
-    if (argc >= 2 && strcmp(argv[1], "toolchain-setup") == 0) return tsMain(argc, argv);   /* Phase D 5: a portable toolchain downloaded (tools/setup.c) */   /* Phase D 3: the VM in C into a folder (build/cvm.c) */
+    if (argc >= 2 && strcmp(argv[1], "publish") == 0) return pjPublishCommand(argc, argv, prelude, store);   /* project/cli.c */
+    if (argc >= 2 && strcmp(argv[1], "build-vm") == 0) return nvBuildVmMain(argc, argv, store);   /* the VM in C into a folder (build/cvm.c) */
+    if (argc >= 2 && strcmp(argv[1], "build-embed") == 0) return neBuildEmbedMain(argc, argv);   /* libforge and libfirevm (build/embedlib.c) */
+    if (argc >= 2 && strcmp(argv[1], "amalgamate") == 0) return neAmalgamateMain(argc, argv);   /* libforge as one C file (build/embedlib.c) */
+    if (argc >= 2 && strcmp(argv[1], "toolchain-setup") == 0) return tsMain(argc, argv);   /* a portable toolchain downloaded (tools/setup.c) */
     if (argc == 3 && strcmp(argv[1], "projectplan") == 0) return pjProjectPlanDump(argv[2], stdout);
     if (argc == 3 && strcmp(argv[1], "fpk") == 0) return pjPackageDump(argv[2], stdout);
-    { int r = nbToolsMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 2: pkglib and the measures of the tools (build/tools.c) */
-    if (argc >= 3 && strcmp(argv[1], "model") == 0) return mdModelCommand(argc, argv);   /* Phase D 4: `forge model` (model/command.c) */
+    { int r = nbToolsMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* pkglib and the other commands of the tools (build/tools.c) */
+    if (argc >= 3 && strcmp(argv[1], "model") == 0) return mdModelCommand(argc, argv);   /* `forge model` (model/command.c) */
     /* `fbc <mode> ...`: the mode is part of the command */
     if (argc >= 4 && (strcmp(argv[1], "fbc") == 0 || strcmp(argv[1], "cgen") == 0 || strcmp(argv[1], "buildplan") == 0) && strlen(argv[2]) < 200) {
         snprintf(fbcCommand, sizeof fbcCommand, "%s:%s", argv[1], argv[2]);
@@ -114740,7 +114678,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     if (argc >= 3 && fcIsMarkupCommand(argv[1]) && strcmp(argv[2], "--list") != 0) {
         FcBuf out = {0}, err = {0};
         int result, i;
-        const char* to = NULL;   /* (Program.cs: `-o <file>` anywhere after the file; without it to the output) */
+        const char* to = NULL;   /* (`-o <file>` anywhere after the file; without it to the output) */
         const char* project = NULL;   /* (`--project <file.fireproj>` of `forge ui`: the project whose classes `local:` and DataType name) */
         for (i = 3; i + 1 < argc; i++) if (strcmp(argv[i], "-o") == 0) { to = argv[i + 1]; break; }
         for (i = 3; i + 1 < argc; i++) if (strcmp(argv[i], "--project") == 0) { project = argv[i + 1]; break; }
@@ -114755,7 +114693,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
         return result;
     }
     /* `markup --list <files.txt> --out <folder>`: per file what `forge ui|biscuit|fdata|falstad <file> 2>&1` writes (the command by the extension:
-     * .fxml, .biscuit, .fdata, else falstad) - the measure of Phase C 5 */
+     * .fxml, .biscuit, .fdata, else falstad) */
     if (argc == 6 && (fcIsCommand(argv[1]) || strcmp(argv[1], "markup") == 0) && strcmp(argv[2], "--list") == 0 && strcmp(argv[4], "--out") == 0) {
         size_t len = 0;
         uint8_t* list = fbReadFile(argv[3], &len);
@@ -114800,14 +114738,14 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     }
     if (argc >= 2 && strcmp(argv[1], "markup-schema") == 0) return fmdCommand(argc, argv);   /* docs/ROADMAP_FXML.md phase 3 */
     if (argc >= 2 && strcmp(argv[1], "declindex") == 0) return fdxCommand(argc, argv);   /* docs/ROADMAP_FXML.md phase 2 */
-    if (argc >= 2) return tcUnknownCommand(argc, argv);   /* (CommandLineParser.Parse: "Unknown command ..." with the usage, Phase D 4) */
+    if (argc >= 2) return tcUnknownCommand(argc, argv);   /* ("Unknown command ..." with the usage) */
     fprintf(stderr, "usage: forge-c tokens|ast|diagnostics <file.fire> | forge-c tokens|ast|diagnostics --list <files.txt> --out <folder>\n");
     return 2;
 }
 
 /* libforge: the interface of native/abi/fire_embed.h (docs/spec/EMBED.md) */
 /* ---- native/forge/embed.c ---- */
-/* native/forge/embed.c - libforge: the compiler behind native/abi/fire_embed.h (docs/spec/EMBED.md, ROADMAP_C_PORT L6, Phase D 7).
+/* native/forge/embed.c - libforge: the compiler behind native/abi/fire_embed.h (docs/spec/EMBED.md).
  *
  * forge.c with FIRE_FORGE_LIBRARY is the library (no main); without it this file is in forge-c as well (main is a thin program over fcCliMain). A
  * translation is what `forge run` does before it starts the VM (tools/commands.c tcRun): the plan of the file or the project (tcFilesPlan, pjWorkspaceOpen),
@@ -114830,7 +114768,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
  * look the functions up by name. Texts are UTF-8 and NUL-terminated; a text a getter returns belongs to the handle and lives until the handle is freed.
  *
  * Instances: every FireForge is independent - translations in several threads at once are fine (each one has its context). The VM runs on the runtime of fire
- * (native/runtime/fire_rt.h), whose state is that of the process (L1: the same runtime as a native program): a FireVm is independent in its settings, but one
+ * (native/runtime/fire_rt.h), whose state is that of the process (the same runtime as a native program): a FireVm is independent in its settings, but one
  * program runs at a time in a copy of libfirevm - a second fire_vm_run waits for the first (in any thread). Nothing calls exit(): an exception nothing catches,
  * `terminate(code)` and an error of the runtime end the program, fire_vm_run returns. What is shared in the process is listed in docs/spec/EMBED.md. */
 #ifndef FIRE_EMBED_H

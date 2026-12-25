@@ -1,9 +1,7 @@
-/* native/forge/linker.c - the linker (commit 6bc618e7): Linker.CompileAndLink (src/fire.Compiler/Linker.cs: the prelude, the directives of a build
- * with their effects, `#import` with its preludes and natives, the type check, the bytecode compiler, the linked program), ImportedPreludes.cs
- * (ParseImportName, WithDependencies, Insert), PackageImports.cs (RegisterNames, NativeReturnTypes, NativesOf), PackageLibrary.FileNameFor,
- * ProjectLibraries.cs (ImportKeys, PackageNamespaceOf), src/fire/Runtime/FloatNarrowing.cs and the store of the installed packages
- * (src/fire.Package.Manager/PackageStore.cs: the manifests `package.json` of `<store>/<package>/`, read with a small JSON reader). Not ported:
- * projects (BuildPlan), project libraries, targets, `-D`, OwnImports, packing a program, the conversion of model resources (ModelConverter). */
+/* native/forge/linker.c - the linker of a single file: the prelude, the directives of a build
+ * with their effects, `#import` with its preludes and natives, the type check, the bytecode compiler, the linked program; the floats of a program with
+ * narrow floats made narrow once; and the store of the installed packages (the manifests `package.json` of `<store>/<package>/`,
+ * read with a small JSON reader). A project, several files, -D or other widths: project/linkplan.c; a native target: gen/native.c. */
 
 /* ---- a small JSON reader (the manifests) ---- */
 typedef enum FcJsonKind { FJ_NULL, FJ_BOOL, FJ_NUM, FJ_STR, FJ_ARR, FJ_OBJ } FcJsonKind;
@@ -122,8 +120,8 @@ typedef struct FcPkgImport {
     FcList* capabilities;         /* their category of the sandbox (a name: the function's `capability`, else the package's, else "unknown"), in the same order */
     const char* dir;              /* the package's folder */
     const char* packageName;      /* the "name" of the package */
-    const char* packageVersion;   /* its "version" (a project's reference to it, Phase D 3) */
-    bool overlay;                 /* the natives of a project (ProjectNativeOverlay, Phase D 3): no package on the disk */
+    const char* packageVersion;   /* its "version" (a project's reference to it) */
+    bool overlay;                 /* the natives of a project (project/linkplan.c): no package on the disk */
     const void* overlayNative;    /* (an overlay) its natives as the manifest of a package has them (FgPkgNativeM*) */
     const char* overlayBuildDir;  /* (an overlay) InstalledPackage.BuildDirectory: <project>/obj/native */
     const char* overlayFile;      /* (an overlay) InstalledPackage.DescriptionFile: the project file */
@@ -259,7 +257,7 @@ typedef struct FcLinker {
     FcDict natives;             /* the names of the NativeRegistry */
     FcNatives registry;         /* the NativeRegistry with its indexes */
     int directiveIntWidth, directiveFloatWidth;   /* FC_NULL_INT: none */
-    int executionMode;          /* AssemblyInfo.ExecutionMode: 0 Debug, 1 Release, 2 Performance */
+    int executionMode;          /* the mode: 0 Debug, 1 Release, 2 Performance */
     FcAsmInfo asmInfo;          /* the rest of AssemblyInfo (the subsystem, the version info, the icon) */
     bool ownSource;             /* a source of the program itself is being preprocessed: its `#import`s of packages are noted (driverwarn.c) */
     FcList* driverImports;      /* those `#import`s (FcDriverImport*, driverwarn.c; NULL: none yet) */
@@ -269,7 +267,7 @@ static void fcDriverNoteImport(FcLinker* L, const char* name);
 static void fcDriverOwnSource(FcLinker* L, FcProcessed* p);
 static void fcDriverCheck(FcCtx* c, FcLinker* L, FcList* processed, FcList* program, FcResolveResult* resolved, bool withFile);
 
-/* ImportedPreludes.ParseImportName */
+/* fcParseImportName */
 static const char* fcParseImportName(FcLinker* L, const char* name) {
     FcCtx* c = L->c;
     const char* lower = fcAsciiLower(c, name);
@@ -283,7 +281,7 @@ static const char* fcParseImportName(FcLinker* L, const char* name) {
     fcThrow(c, FC_ERR_PRE, 0, 0, NULL, fcFmt(c, "'%s' is not a known extension (installed packages: `ember list`, available ones: `ember find`; a library project of the solution needs a reference in the project file).", name));
 }
 
-/* ImportedPreludes.WithDependencies */
+/* fcWithDependencies */
 static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visited, FcList* out) {
     FcCtx* c = L->c;
     int i;
@@ -302,7 +300,7 @@ static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visit
     fcListAdd(c, out, (void*)importKey);
 }
 
-/* AssemblyInfo.FileVersion/ProductVersion = text: one to four numbers (int.TryParse: blanks around them, a sign), the missing ones 0 (the version
+/* a version as text: one to four numbers (blanks around them, a sign), the missing ones 0 (the version
  * info of Windows has four: 1.2.3 -> 1.2.3.0, as `settings.version` "1.2.3" of a package), else the version stays */
 static void fcVersionSet(int* v, const char* text) {
     int n[4] = { 0, 0, 0, 0 }, k;
@@ -334,7 +332,7 @@ static void fcLinkerAsmInfo(FcAsmInfo* a, const char* name, const char* value) {
     else if (streq0(name, "version")) fcVersionSet(a->productVersion, value);
     else if (streq0(name, "fileversion")) fcVersionSet(a->fileVersion, value);
 }
-/* the directives of a build with their effects (Linker.CompileAndLink's registry) */
+/* the directives of a build with their effects */
 static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* args, int line, FcList* importNamespaces) {
     FcLinker* L = (FcLinker*)state;
     FcToken* arg = args->count > 0 ? (FcToken*)args->items[0] : NULL;
@@ -348,7 +346,7 @@ static void fcLinkerDirective(FcCtx* c, void* state, const char* name, FcList* a
         fcWithDependencies(L, fcParseImportName(L, arg->stringValue), fcDictNew(c, FC_KEY_STR), keys);
         for (i = 0; i < keys->count; i++) fcSetAdd(&L->nativeImports, keys->items[i]);
         fcDriverNoteImport(L, arg->stringValue);
-        /* ProjectLibraries.PackageNamespaceOf */
+        /* the namespace of a package's import (the key of an import -> its namespace) */
         pi = fcStoreFindImport(c, &L->store, arg->stringValue);
         if (pi && !pi->standard && pi->prelude && pi->prelude[0] && !fcListHasStr(importNamespaces, pi->name)) fcListAdd(c, importNamespaces, (void*)pi->name);
         return;
@@ -420,7 +418,7 @@ static void fcRegisterBridge(FcLinker* L, int which) {
 #undef FIRE_BRIDGE_NATIVE
 }
 
-/* ImportedPreludes.Insert: the preludes behind the standard prelude (each insertion before the earlier ones); the number inserted */
+/* The preludes of the imports go in behind the standard prelude (each insertion before the earlier ones); the number inserted */
 static int fcInsertPreludes(FcLinker* L, FcList* processed) {
     FcCtx* c = L->c;
     int inserted = 0, i;
@@ -443,7 +441,7 @@ static int fcInsertPreludes(FcLinker* L, FcList* processed) {
     return inserted;
 }
 
-/* PackageImports.NativeReturnTypes */
+/* fcNativeReturnTypes */
 static FcDict* fcNativeReturnTypes(FcLinker* L) {
     FcCtx* c = L->c;
     FcDict* types = fcDictNew(c, FC_KEY_STR);
@@ -531,7 +529,7 @@ static void fcCheckLinks(FcCtx* c, FcResolveResult* resolved, FcStore* store) {
     }
 }
 
-/* Linker.CompileAndLink up to and with the type check (FrontendOnly) for one file */
+/* One file up to and with the type check */
 static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
     FcList* processed = fcListNew(c);
@@ -550,7 +548,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-    /* ("print" and the base natives: natives.def is NativeRegistry.CreateDefault) */
+    /* ("print" and the base natives: natives.def) */
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 #include "../tables/natives.def"
 #undef FIRE_NATIVE
@@ -576,11 +574,11 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
     c->directiveHook = NULL;
-    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char step[64]; snprintf(step, sizeof step, "Compiling fire: parsing %d sources", processed->count); fcMonitorStep(0, step, 0, 4); }   /* (for a build that reports) */
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     fe->program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`, Phase D 4) */
+    if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
     fe->resolved = fcResolve(c, fe->program, &L->natives, NULL);
     fe->firstUserSource = firstUserSource;
@@ -594,9 +592,9 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     return fe;
 }
 
-/* ---- the rest of Linker.CompileAndLink: the bytecode compiler and the linked program ---- */
+/* ---- the rest of the link: the bytecode compiler and the linked program ---- */
 
-/* FloatNarrowing (src/fire/Runtime/FloatNarrowing.cs): the constants of every chunk once, narrowed */
+/* A program with narrow floats: the constants of every chunk once, narrowed */
 typedef FcConst* (*FcNarrow)(FcCtx* c, const FcConst* v, int bits);
 static FcConst* fcNarrowFloat(FcCtx* c, const FcConst* v, int bits) {
     FcConst* k;
@@ -647,7 +645,7 @@ static void fcNarrow(FcCtx* c, FcCompiled* program, FcNarrow narrow, int bits) {
     }
 }
 
-/* PackageLibrary.Safe */
+/* nlSafe */
 static const char* fcPkgSafe(FcCtx* c, const char* text) {
     FcBuf b = {0};
     const unsigned char* p = (const unsigned char*)text;
@@ -669,7 +667,7 @@ static const char* fcPkgSafe(FcCtx* c, const char* text) {
 #define FC_LIB_PREFIX "lib"
 #define FC_LIB_EXT ".so"
 #endif
-/* PackageImports.NativesOf */
+/* the natives of a package's import */
 static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries, FcList** capabilities) {
     FcCtx* c = L->c;
     FcList* keys = fcListNew(c);
@@ -693,9 +691,9 @@ static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries, 
     }
 }
 
-/* Linker.CompileAndLink for one file (as `forge bytecode <file> [-m <mode>]`): the linked program. modeOverride: -1 none */
-/* ---- stack traces (docs/spec/STACKTRACE.md section 7, Linker.CompileAndLink and ExceptionTrace.DisplayFiles) ---- */
-/* `--stacktrace` (Linker.ProcessStackTrace): -1 none, else STM_* */
+/* The link of one file (as `forge bytecode <file> [-m <mode>]`): the linked program. modeOverride: -1 none */
+/* ---- stack traces (docs/spec/STACKTRACE.md section 7) ---- */
+/* `--stacktrace` : -1 none, else STM_* */
 static int fcProcessStackTrace = -1;
 /* `--types` of the command line (process-wide, like --stacktrace): -1 none, 0 lax, 1 strict. Besides the compiler it is the default of the markup binding mode (docs/ui/markup.md "Converters: lax and strict") */
 static int fcProcessTypes = -1;
@@ -769,7 +767,7 @@ static void fcLinkIncludedFiles(FcCtx* c, FcLinked* linked) {
         if (linked->sourceHashes) fcListAdd(c, linked->sourceHashes, NULL);   /* (no hash: spark compares the texts it built from - the program's sources) */
     }
 }
-/* (LinkedProgram.SourceModules of the included files: the module of the source each is included into) */
+/* (the module of an included file is that of the source it is included into) */
 static void fcLinkIncludedModules(FcCtx* c, FcList* modules) {
     int i;
     if (!c->lineIncluded || c->lineIncluded->count == 0 || !modules) return;
@@ -809,7 +807,7 @@ static void fcLinkStackGuard(FcLinked* linked, const char* projectSetting) {
     linked->noStackGuard = on ? 0 : 1;
 }
 
-/* LinkedProgram.StackTrace and TraceFiles: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
+/* What a trace has and the names of the files in it: Debug always lines; the command line, the last `#stacktrace` of the program, the project, the mode's default
  * (Performance off, else lines) - StackTraceModes.Effective; the names of the sources (the program's `userCount` from `firstUser`). */
 static void fcLinkTrace(FcCtx* c, FcLinked* linked, const FcList* program, const FcList* processed, const char* projectSetting, int configured, int firstUser, int userCount) {
     int source = -1, project = fcStackTraceParse(projectSetting), i;
@@ -874,7 +872,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     for (i = 0; i < c->resourcePaths->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
         size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
+        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file) */
         r->name = (const char*)c->resourceNames->items[i];
         r->data = (uint8_t*)fcAlloc(c, n + 1);
         if (data && n) memcpy((void*)r->data, data, n);
@@ -906,7 +904,7 @@ static FcLinked* fcLinkFileFe(FcCtx* c, const char* path, const char* preludePat
     }
     fcLinkIncludedFiles(c, linked);
     fcLinkTrace(c, linked, fe->program, NULL, NULL, -1, user, 1);
-    /* (LinkedProgram.SourceModules: "core", then the module of each source - a plugin's bytecode, build/plugin.c) */
+    /* ("core", then the module of each source - a plugin's bytecode, build/plugin.c) */
     linked->sourceModules = fcListNew(c);
     for (i = 0; i < fe->processed->count; i++) fcListAdd(c, linked->sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)fe->processed->items[i])->module);
     fcLinkIncludedModules(c, linked->sourceModules);
