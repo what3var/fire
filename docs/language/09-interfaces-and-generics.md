@@ -627,6 +627,24 @@ print(Util.Describe("x"))           // a string
 print(Util.Describe<string>("x"))   // something
 ```
 
+A number gives its unit to the type argument: `T` is `int:cm` for `3cm` and `int` for `3`. Where the compiler does not know the unit (`x!int` of an
+`any`), `T` is `int:any`, and the result fits no `List<int>`. The compiler warns (`TC063`); write the type argument there:
+
+```fire
+class Util {
+    public static List<T> ListOf<T>(T x) {
+        var list = new List<T>()
+        list.Add(x)
+        return list
+    }
+}
+any x = 3
+List<int> a = Util.ListOf<int>(x!int)
+List<int:any> b = Util.ListOf(x!int)
+print(a.Count + b.Count)            // 2
+// List<int> c = Util.ListOf(x!int) // warning TC063: a List<int:any> at run time
+```
+
 ## Generic types of the standard library
 
 | Type | Meaning |

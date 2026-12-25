@@ -1,0 +1,1 @@
+warning TC063: The unit of the inferred type argument 'int' is not known here: it is 'int : any' at run time, but parameter 'l' of 'I' is of type 'List<int>', which takes only 'int' there: where it is checked at run time it is refused - write the type argument in the call ('F<int>(...)'), or declare 'int : any' (line 34)

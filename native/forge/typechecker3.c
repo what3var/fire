@@ -1978,6 +1978,34 @@ static FcList* fcTakeParams(FcTC* t, FcList* params, int n) {
     return l;
 }
 
+/* a type argument whose text for the run time says `int : any` though no declaration says so: marked (openUnit), in the class `List<T>` too */
+static const FcST* fcMarkOpenUnit(FcTC* t, const FcST* s, int depth) {
+    FcST* r;
+    FcList* args = NULL;
+    int i;
+    if (s == NULL || depth > 8) return s;
+    if (s->kind == STK_Int || s->kind == STK_Float) {
+        if (s->raw || s->unit != NULL || s->anyUnit || s->openUnit) return s;
+        r = stCopy(TC_, s);
+        r->openUnit = true;
+        return r;
+    }
+    if (s->kind != STK_Class || s->args == NULL) return s;
+    for (i = 0; i < s->args->count; i++) {
+        const FcST* a = (const FcST*)s->args->items[i];
+        const FcST* m = fcMarkOpenUnit(t, a, depth + 1);
+        if (m != a && args == NULL) {
+            int k;
+            args = fcListNew(TC_);
+            for (k = 0; k < i; k++) fcListAdd(TC_, args, s->args->items[k]);
+        }
+        if (args != NULL) fcListAdd(TC_, args, (void*)m);
+    }
+    if (args == NULL) return s;
+    r = stCopy(TC_, s);
+    r->args = args;
+    return r;
+}
 /* _methodTypeArgs[c]: the type arguments found, as the run time takes them */
 static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* map) {
     FcList* texts = fcListNew(TC_);
@@ -1987,6 +2015,11 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
         fcListAdd(TC_, texts, (void*)(fcDictTry(map, ((FcTypeParam*)typeParams->items[i])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
     }
     fcDictPut(t->rr->methodTypeArgs, c, texts);
+    for (i = 0; i < typeParams->count; i++) {
+        const char* name = ((FcTypeParam*)typeParams->items[i])->name;
+        void* found;
+        if (fcDictTry(map, name, &found)) fcDictPut(map, name, (void*)fcMarkOpenUnit(t, (const FcST*)found, 0));
+    }
 }
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
