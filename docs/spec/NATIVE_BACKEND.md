@@ -272,7 +272,7 @@ Gesucht wird sie ab dem Ordner der Quelle nach oben, oder mit `--config`:
 }
 ```
 
-* **Ein Ziel** hat `extends`, `platform`, `platformPath`, `includes`, `defines`, `entry` (`kind`: `process` oder `function`), `compileArgs`, `linkLibs`, `supportsThreads`, `floatWidth`, `intWidth`, `wordWidth`, `stackBytes`, `symbols`, `imports`, `embedded`, `toolchain`, `optimize`, `stackTrace`, `lineDirectives`.
+* **Ein Ziel** hat `extends`, `platform`, `platformPath`, `includes`, `defines`, `entry` (`kind`: `process` oder `function`), `compileArgs`, `linkLibs`, `supportsThreads`, `floatWidth`, `intWidth`, `wordWidth`, `stackBytes`, `symbols`, `imports`, `embedded`, `toolchain`, `optimize`, `stackTrace`, `lineDirectives`, `memoryReserve` (die Reserve für die `OutOfMemoryException`, Bytes oder `"4 KB"`: [STACKTRACE.md](STACKTRACE.md), Abschnitt 14).
 * **Eingebaute Ziele**: `windows`, `linux`, `macos`, `esp32`, `esp8266`, `freertos`, `wasm`, `dos16`, `dos32`, `win16`, `bios16`, `bios16-dos`.
 * **Toolchains** haben ein `kind`: `gcc`, `clang`, `msvc`, `custom` (ein eigener Befehl mit `{cpp}`, `{dir}`, `{out}`, `{args}`, `{libs}`) oder `files` (nur die Quellen, wahlweise als ESP-IDF-Komponente). `"strip": false` lässt die Symbole stehen.
 * **Rangfolge**: Befehlszeile, dann Projekt oder Direktive der Quelle, dann diese Datei, dann das Ziel.

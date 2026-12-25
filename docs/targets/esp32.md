@@ -186,6 +186,8 @@ What ends up in the image (measured 12/2026 with ESP-IDF v6.1.1, the same GPIO p
   `spi`, `audio`, `json`, ...). `graphics`, `windows` and `ui` are not available on the target.
 - **Threads** are FreeRTOS tasks (stack 8 KB, `stackBytes` of the target); the program runs on a task of its own with `FIRE_MAIN_STACK_BYTES`
   (16 KB) because the main task of ESP-IDF has only 3.5 KB.
+- **Memory:** a heap that is used up is the catchable `OutOfMemoryException` with a reserve of 4 KB, in a program that catches it (`"memoryReserve"` of
+  the project, `0`: none); it belongs to the thread whose allocation failed - [Memory and stack](../language/14-exceptions.md#running-out-of-memory-or-stack). There is no stack guard.
 - **WiFi first, then the network:** [`WiFi.Station`](../networking/wifi.md) joins, then `net`, `http` and `tls` work (lwIP, mbedTLS).
 - **Pins:** GPIO through the driver of ESP-IDF, [software PWM](../devices/gpio.md#software-pwm) through a `gptimer`; I2C bus 0 on GPIO 21/22, bus 1 on 18/19; SPI hosts 2 and 3; sound as PWM on a pin
   (`new Audio.Output(25)`). The pins can be changed with defines of the target ([GPIO](../devices/gpio.md), [I2C](../devices/i2c.md),

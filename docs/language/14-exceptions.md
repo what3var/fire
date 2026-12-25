@@ -303,6 +303,14 @@ try {
   (`"ab".PadLeft(3000000000)`: "A string of 3000000000 characters is longer than one can be (at most 2147483647)."); memory that runs out somewhere else
   in the runtime throws at the next call of a function or the next safe point (the jump back of a loop). When even the reserve does not suffice, the
   program ends like a crash (below).
+  **Small targets** have a small reserve: 4 KB for `dos32` and `esp32`, 1 KB for `dos16` and `esp8266`; the other small targets and wasm have none -
+  there running out of memory ends the program. A program that catches neither `OutOfMemoryException` nor `Exception` contains nothing of it.
+  Functions do not check at their entry there: memory that runs out in the runtime throws at the jump back of a loop that allocates, at a `return` out
+  of a `try` block, at the end of a `try` block, and - when none of these came - at the end of the program or of the thread, as an exception nothing
+  catches. So it is never lost, but code without a loop goes on until then; when the reserve is used up before, the program ends with "fire runtime
+  error: Out of memory." (exit code 1). The exception belongs to the thread whose allocation failed.
+  `--memory-reserve <size>` or the project's `"memoryReserve"` (`4096`, `"4 KB"`, `"1 MB"`; `0`: none) sets the size of a native program on every
+  target; the VM always has 1 MB. On a PC less than about 256 KB may not suffice: its allocator takes memory in large blocks.
 - **`StackOverflowException`**: the VM counts its frames and its operand stack; a native program checks at the entry of each function whether the
   stack of its thread is nearly used up (the last eighth, at least 32 KB, at most 256 KB). Its trace shows the 48 innermost and the 16 outermost frames.
   The `catch` block runs on top of the deep stack - with a smaller reserve for its own calls; once it has ended, the full limit is back. A stack that

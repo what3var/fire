@@ -175,7 +175,7 @@ Speicher, Stack und Absturz wie im nativen Build ([STACKTRACE.md](STACKTRACE.md#
 * **Speicher**: die Laufzeit meldet eine `OutOfMemoryException` an, der nächste Aufruf wirft sie. `new T[n]` und Puffer werfen sofort.
 * **Absturz**: der Handler schreibt die Frames der VM dieses Threads ohne Speicher anzufordern (`vm_trace.c`) und beendet den Prozess mit Exitcode 70.
 
-`--stack-guard` gilt nur für native Programme; die VM zählt immer.
+`--stack-guard` und `--memory-reserve` gelten nur für native Programme; die VM zählt immer und hat immer 1 MB Reserve.
 
 ### Rückrufe ohne Kontext
 
