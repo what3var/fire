@@ -21,6 +21,10 @@ Wert zu sparen, um genau solche "Schalter" zu ermöglichen. Nenne ich nur den Na
 Property auf true bzw false gesetzt."**
 
 Stand: in Arbeit. Die Property heißt `Docked`: `Element.Dock` ist schon die Seite in einem `DockPanel` (`DockPanel.Dock="Top"`).
+Vorgeschlagen dazu: auf der gestreckten Achse zählen auch `Width`/`Height` nicht (Ränder, Mindest- und Höchstgrößen schon); `Docked` auf `false` setzt beide Ausrichtungen
+auf den Standard zurück, wenn beide auf `Fill` stehen.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das machen wir so, wie du vorschlägst. Das ist gut so. Auch der Name "Docked""**
 
 ### Nachtrag 25.12.2026: `.fxml` in `wwwroot`, `ToFloat`, `try delete this`, `ref` invariant, `ref` über eine Threadgrenze
 
