@@ -2146,7 +2146,9 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   Typarguments - `!int` ist `defined int`, `int![]` `defined int[]` (Elemente nie undefined, nur Rang 1), `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
   steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; die Texte `$k@Klasse`, `$k@` und `=Text` in `IsOfType` und `CastTo` (`x is of T`, `x!T`); dieselben Texte in den Typen
   der Felder für JSON. Stufe 12 (`ParamArrays`, 24.12.2026): `TypeArray` und der Array-Typ eines Felds mit einem Typparameter in den Typargumenten der Elemente
-  (Abschnitt 2, `TypeArray`). Der Prelude hat solche Parameter
+  (Abschnitt 2, `TypeArray`); dazu `T[]` im Text eines Typarguments (`new List<T[]>()`, `List<T[]> l`, `class Tafel<T> : List<T[]>`): `[$0@Box`, ein `[` je Rang vor dem Text der
+  Elemente (`List<[$0@Box>`, `[[$0@`; `defined T[]` ist `![$0@Box`). VM und native Laufzeit machen daraus, wenn `T` bekannt ist, den Text des Arrays (`Dog[]`, `int![]`); `any` oder nicht bekannt:
+  das Typargument ist nicht bekannt. Bis dahin stand dort nichts, die Liste war eine `List<any>`. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).

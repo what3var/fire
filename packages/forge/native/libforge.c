@@ -16316,6 +16316,7 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     else if (stIsNumber(t->element) && !t->element->raw && t->element->bits && t->element->bits != 64) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
         FcST* e = stCopy(c, t->element);
         e->bits = 0;
+        if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) e->unit = NULL;   /* (written so it says none) */
         r->element = e;
         r->argBits = t->element->bits;
     }
@@ -18345,12 +18346,31 @@ static const FcST* DefinedArrayArg(FcTC* t, const FcST* d) {
     if (stIsValueKind(e)) r->element = stWithNull(TC_, e, NUL_Defined);
     return r;
 }
+/* `T[]` in a type argument, `T` = `int`: an `int[]` as a written one, whose elements have the plain width (a `List<int[8][]>` is no `List<T[]>` of a `Box<int>`) */
+static const FcST* PlainArrayArg(FcTC* t, const FcST* d) {
+    const FcST* e = d->element;
+    FcST* r;
+    if (e == NULL || d->argBits) return d;
+    if (e->kind == STK_Array) {
+        const FcST* inner = PlainArrayArg(t, e);
+        if (inner == e) return d;
+        r = stCopy(TC_, d);
+        r->element = inner;
+        return r;
+    }
+    if (!stIsNumber(e) || e->raw || e->bits) return d;
+    r = stCopy(TC_, d);
+    r->argBits = 64;
+    if (e->unit && !e->anyUnit && fcUIsUnitless(e->unit)) r->element = stWithUnit(TC_, e, NULL, false);   /* (an array written `int[]` says no unit) */
+    return r;
+}
 /* a type argument as written: `defined int` is one of its own (`da`); of a plain one nothing says that a value of it is defined */
 static const FcST* TypeArgOf(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     const FcST* d = Declared(t, ref, 0, map);
     if (d == NULL) return ST_DYNAMIC;
     d = stOpenArray(TC_, d);
     if (d->kind == STK_Array) {
+        if (ref->arrayRank > 0 && map != NULL && fcDictHas(map, ref->baseName)) d = PlainArrayArg(t, d);
         if (ref->nonNull && !d->da) return DefinedArrayArg(t, d);
         if (!d->da && d->element && d->element->nul == NUL_Defined) {   /* (`List<T>` with the `T` of a defined array given to `T a`: a list of `int[]`) */
             FcST* r = stCopy(TC_, d);
@@ -29285,8 +29305,8 @@ FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026
 FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
-/* 12: an array whose elements name a type parameter in their type arguments */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29569,8 +29589,8 @@ FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026
 FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
-/* 12: an array whose elements name a type parameter in their type arguments */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29669,8 +29689,8 @@ FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026
 FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
-/* 12: an array whose elements name a type parameter in their type arguments */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29763,8 +29783,8 @@ FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026
 FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
-/* 12: an array whose elements name a type parameter in their type arguments */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -29862,8 +29882,8 @@ FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026
 FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
-/* 12: an array whose elements name a type parameter in their type arguments */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30271,12 +30291,23 @@ static const char* fcTArgDefinedOf(FcCtx* c, const char* t) {
     if (t[0] == '!') return t + 1;
     return n > 3 && t[n - 1] == ']' && t[n - 2] == '[' && t[n - 3] == '!' ? fcFmt(c, "%.*s[]", (int)(n - 3), t) : NULL;
 }
+/* the arrays of what `t` is: "int[]" of "int"; of a `defined` type the plain one ("int[][]" of "int![]"); a type nothing is known of: itself */
+static const char* fcTArgArray(FcCtx* c, const char* t) {
+    const char* of = fcTArgDefinedOf(c, t);
+    if (!t[0] || !strcmp(t, "any")) return t;
+    if (of) t = of;
+    return strchr(t, '$') ? fcFmt(c, "[%s", t) : fcFmt(c, "%s[]", t);
+}
 static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
 static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
     FcBuf b = {0};
     const char* p = *s;
-    if ((*p == '!' || *p == '?') && p[1] == '$') {   /* (`defined T`, `undefined T`) */
+    if (*p == '[') {   /* (`T[]`) */
+        (*s)++;
+        return fcTArgArray(c, fcTypeTextSubstAt(c, s, args, nested));
+    }
+    if ((*p == '!' || *p == '?') && (p[1] == '$' || p[1] == '[')) {   /* (`defined T`, `undefined T`, `defined T[]`) */
         const char* t;
         (*s)++;
         t = fcTypeTextSubstAt(c, s, args, nested);
@@ -31014,6 +31045,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
         const FcLambdaSignature* sig = type->lambdaSignature;
         if (sig->isSelector) return 0;
         if (sig->isExpression) *text = DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner);
+        else if (rank > 1 && TypeNamesParam(cm, type, owner)) return 0;   /* (as `List<T> l[][]`: not looked at) */
         else {   /* (with its types where they are known here: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
             FcRtClass* at = cm->enclosingClass;
             const char* types;
@@ -31122,7 +31154,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     const char* text = BareTypeArgText(cm, tr, owner, target, index);
     bool undef = tr->mayUndef && text[0] == '$';
     if (!text[0] || (!tr->nonNull && !undef)) return text;
-    if (tr->arrayRank > 0) return DefinedArrayText(cm, text);
+    if (tr->arrayRank > 0 && text[0] != '[') return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
 }
@@ -31134,7 +31166,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
     /* (a type argument that is an array type or a lambda type is known at run time too - DECISIONS Nachtrag 22.12.2026 (2): the type argument of the
      * elements and "[]" per rank, `int[]`, `Dog[][]`, `List<int>[]` - a buffer `byte[]`/`word[]`; the numbers of an array with their width and
      * their unit since feature level 9, `int[8][]`, `float:m[]` -; a lambda type by the number of its parameters, `lambda/2`, what an array of lambdas
-     * checks (D6). Not known: an array of a type parameter, of `any`.) */
+     * checks (D6). Not known: an array of `any`.) */
     if (tr->arrayRank > 0) {
         FcTypeRef* elem = fcTrCopy(CC_, tr);
         const char* e;
@@ -31155,7 +31187,13 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
             e = code == AE_U8 ? "byte" : code == AE_Word ? "word" : TypeArgText(cm, elem, owner, NULL, 0);
             if (code != AE_U8 && code != AE_Word && (fcStartsWith(e, "int[") || fcStartsWith(e, "float["))) fcChunkUseFeature(CH_, FC_LEVEL_TypeArgArrays);
         }
-        if (!e[0] || strchr(e, '$') || !strcmp(e, "any")) return "";
+        if (!e[0] || !strcmp(e, "any")) return "";
+        if (strchr(e, '$')) {   /* (`T[]`, `List<T>[]`: "[" before the type of the elements, one per rank - the array type is made where `T` is known, feature level 12) */
+            for (i = 0; i < tr->arrayRank; i++) fcBufChar(&b, '[');
+            fcBufStr(&b, e);
+            fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);
+            return fcBufDone(CC_, &b);
+        }
         fcBufStr(&b, e);
         for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know an array type as a type argument) */
@@ -31230,7 +31268,7 @@ static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
 }
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
-    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?')) {
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?' || text[0] == '[')) {
         /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
         FcBuf b = {0};
         const char* s = text;
@@ -32851,7 +32889,7 @@ static const char* WhereCondText(FcComp* inner, const FcTypeConstraint* tc, FcLi
         if (ref->lambdaSignature ? ref->lambdaSignature->paramTypeNames->count == 0 && ref->lambdaSignature->returnTypeName == NULL : streq0(ref->baseName, "lambda")) return "L";
     }
     t = TypeArgText(inner, ref, inner->enclosingClass, NULL, 0);
-    if (!t[0]) return ref->arrayRank > 0 ? "A" : "Tany";
+    if (!t[0] || t[0] == '[') return ref->arrayRank > 0 ? "A" : "Tany";
     if (ref->arrayRank == 0 && ref->lambdaSignature == NULL && ref->unit == NULL && (streq0(ref->baseName, "int") || streq0(ref->baseName, "float"))) return fcFmt(c, "W%s", t);
     if (t[0] == '$') return fcFmt(c, "T%s\x02%s", t, t[strlen(t) - 1] == '@' ? WherePlaces(inner, ref->baseName, parms, NULL, false) : "");
     return fcFmt(c, "T%s", t);
@@ -38900,7 +38938,7 @@ struct FgModuleSpec {
 };
 /* ModuleFlags: the switches of the generator that hold for the whole program, one bit each in the order of the record (ToString: '0'/'1') */
 enum { MF_Exceptions, MF_Threads, MF_Actors, MF_Reflection, MF_Probes, MF_ElementPointers, MF_TryDepth, MF_GlobalOwn, MF_TakeUpwards, MF_TakeEnumerate,
-    MF_Json, MF_TimeObj, MF_StringCall, MF_Graphics, MF_Windows, MF_FirstValue, MF_DefinedParts, MF_Count };
+    MF_Json, MF_TimeObj, MF_StringCall, MF_Graphics, MF_Windows, MF_FirstValue, MF_DefinedParts, MF_ArrayParts, MF_Count };
 /* the natives in C of other files a generator calls (linkage "static": the `fire_cn_` functions) */
 typedef struct FgSharedNative { int argc; bool needsList; const char* import; } FgSharedNative;
 /* ModuleNeeds: what a library module needs from the program */
@@ -39021,6 +39059,7 @@ struct FgGen {
     bool targSteps;         /* a condition asks deeper in a type argument (`List<List<T>>`): targStep, fireWhereStep */
     const char* guardOwn;   /* the list of the running call, while the guard of a parameter is written (fitsTArgFresh); NULL */
     bool composesDefined;   /* a `defined T` is made at run time */
+    bool composesArrays;    /* a `T[]` in a type argument is made at run time */
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
     FcDict* fieldAddressTaken;  /* HashSet<string> */
@@ -42198,6 +42237,9 @@ static const char* ViewToken(FgGen* g, const FcRtClass* rc, const char* cls, int
 /* The C of a type argument's text (`const TArg*`): "" and "any" NULL, a constant one its TArg, `$...` through `dollar` (the type parameters of the code around,
  * of an object, of a TArg), a nested one with them `fireTArgCompose(&ta_List, 1, ...)`. */
 typedef const char* (*FgDollarFn)(FgGen* g, const char* token, void* ctx);
+/* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
+typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
+static const char* DollarAround(FgGen* g, const char* a, void* ctx);
 static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, void* ctx) {
     FcList* parts;
     FcBuf b = {0};
@@ -42211,6 +42253,11 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
         NoteDefinedTArgs(g);
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
         return fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targUndefined(%s)", TokenCExpr(g, token + 1, dollar, ctx));
+    }
+    if (token[0] == '[') {   /* (`T[]`, `List<T>[]`) */
+        bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
+        if (!g->composesArrays) { g->composesArrays = true; g->version++; }
+        return fcFmt(g->c, "fireTArgArray(%s, %s)", TokenCExpr(g, token + 1, dollar, ctx), open ? "true" : "false");
     }
     lt = strchr(token, '<');
     parts = fcListNew(g->c);
@@ -42234,8 +42281,6 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
 /* `$j` of an object's type arguments (ctx: the C of the Obj*) / of a TArg's (ctx: the C of the const TArg*) */
 static const char* DollarOfObj(FgGen* g, const char* token, void* ctx) { const char* o = (const char*)ctx; return fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%d] : NULL)", o, o, atoi(token + 1)); }
 static const char* DollarOfTArg(FgGen* g, const char* token, void* ctx) { const char* t = (const char*)ctx; int j = atoi(token + 1); return fcFmt(g->c, "(%d < %s->nargs ? %s->args[%d] : NULL)", j, t, t, j); }
-/* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
-typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
 static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     FgDollarAround* d = (FgDollarAround*)ctx;
     size_t al = strlen(a);
@@ -42463,7 +42508,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
     FcList* parts;
     int i, depth = 0;
     size_t start;
-    if (!lt || text[0] == '$' || fgIsArrayText(text)) return NULL;   /* ("List<int>[]" is an array type, not a nested one) */
+    if (!lt || text[0] == '$' || text[0] == '[' || fgIsArrayText(text)) return NULL;   /* ("List<int>[]" is an array type, not a nested one) */
     *head = fcStrN(g->c, text, (size_t)(lt - text));
     parts = fcListNew(g->c);
     for (start = (size_t)(lt - text) + 1, i = (int)start; text[i]; i++) {
@@ -42503,6 +42548,11 @@ static const char* TArgRef(FgGen* g, const char* text) {
         if (ArrayOfTypeArg(g, text, &elem, &elemText) && elemText) ArrClassId(g, elemText);
     }
     return fcFmt(g->c, "&%sta_%d", Px, id);
+}
+
+/* Does the TArg of a number with a unit, of `byte` and `word` name that of its arrays (TArg.arr): the program makes a `T[]`, and the run time does not know their unit */
+static bool ArrayCompanion(FgGen* g, const char* text) {
+    return g->composesArrays && !fgIsArrayText(text) && text[0] != '!' && (streq0(text, "byte") || streq0(text, "word") || (strchr(text, ':') && !fcStartsWith(text, "in:") && fgNumberDemand(g->c, text, NULL, NULL)));
 }
 
 /* The object of the running method as an Obj* (NULL outside of a method). */
@@ -42903,6 +42953,11 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             fcBufStr(&targOfCode, "    }\n");
             fcBufStr(&targOfCode, "}\n");
         }
+        if (g->composesArrays) {   /* (the array types of the numbers the run time cannot make one of, ArrayCompanion) */
+            FcList* numbers = fcListNew(g->c);
+            FC_DICT_EACH(g->targIds, e) if (ArrayCompanion(g, (const char*)e->key) && !fcDictHas(g->targIds, fcFmt(g->c, "%s[]", (const char*)e->key))) fcListAdd(g->c, numbers, (void*)e->key);
+            for (i = 0; i < numbers->count; i++) { TArgRef(g, fcFmt(g->c, "%s[]", (const char*)numbers->items[i])); changed = true; }
+        }
         if (g->targSteps) {   /* (the element type of every array type that is a type argument: the step `[` of a condition's place, fireWhereStep) */
             FcList* arrays = fcListNew(g->c);
             FC_DICT_EACH(g->targIds, e) {
@@ -42943,7 +42998,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         }
     }
     if (g->targSteps) {
-        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
+        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return t && !t->holds ? t->args[0] : NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
     }
     {   /* tao_<Head>: an object's type arguments as that class or interface (TArg.objArg), through its targOf_ functions */
         FcList* heads = fgSortedKeys(g->c, objArgArity, true);
@@ -43034,8 +43089,10 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             const char* body = fcFmt(g->c, "%stah_%d, %s, %s, %s, %d, %d, %s%s%s", Px, id, fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false",
                 kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass), nestedFields);
             const char* first = g->composesDefined ? TArgFirstFn(g, text, id, &sb) : "NULL";   /* (`defined T`, made of it at run time, takes it over) */
+            const char* arr = ArrayCompanion(g, text) ? TArgRef(g, fcFmt(g->c, "%s[]", text)) : NULL;
+            if (arr) fcBufFmt(&sb, "static const TArg %s;\n", arr + 1);   /* (its element type is this one: each names the other) */
             fcDictPut(bodies, text, (void*)body);
-            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), body, streq0(first, "NULL") ? "" : fcFmt(g->c, ", NULL, %s", first));
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), body, arr ? fcFmt(g->c, ", NULL, %s, false, %s", first, arr) : streq0(first, "NULL") ? "" : fcFmt(g->c, ", NULL, %s", first));
         }
     }
     byId = fgByValue(g, g->targListIds);
@@ -49031,6 +49088,63 @@ static const FcU* fgSafeUnit(FcCtx* c, const char* demand) {
 }
 static bool fgAttrNamed(const FcList* attrs, const char* name) { int i; for (i = 0; attrs && i < attrs->count; i++) if (streq0(((FcAttributeMeta*)attrs->items[i])->name, name)) return true; return false; }
 /* JsonMethods.FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
+/* A type argument as TypeArgText writes it ("[$0", "List<[$0>") in the way of the types of JSON fields ("$0[]", "List<$0[]>") */
+static const char* fgJsonSuffixAt(FgGen* g, const char** s) {
+    FcBuf b = {0};
+    if (**s == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcFmt(g->c, "%s[]", e); }
+    if (**s == '!' && (*s)[1] == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcTArgDefined(g->c, e); }
+    fcBufStr(&b, "");
+    while (**s && !strchr("<,>", **s)) fcBufChar(&b, *(*s)++);
+    if (**s == '<') {
+        do { fcBufChar(&b, *(*s)++); fcBufStr(&b, fgJsonSuffixAt(g, s)); } while (**s == ',');
+        if (**s == '>') fcBufChar(&b, *(*s)++);
+    }
+    return fcBufDone(g->c, &b);
+}
+/* jsSubstAt of the run time */
+static const char* fgJsonSubstAt(FgGen* g, const char** s, FcList* args, bool nested) {
+    const char* p = *s;
+    const char* t;
+    char mark = *p == '!' || *p == '?' ? *p++ : 0;
+    if (*p == '$') {
+        int k = atoi(p + 1);
+        t = k < args->count && ((const char*)args->items[k])[0] ? (const char*)args->items[k] : nested ? "any" : "";
+        for (p++; *p >= '0' && *p <= '9'; p++) {}
+    } else {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        while (*p && !strchr("<,>", *p)) fcBufChar(&b, *p++);
+        if (*p == '<') {
+            do { fcBufChar(&b, *p++); fcBufStr(&b, fgJsonSubstAt(g, &p, args, true)); } while (*p == ',');
+            if (*p == '>') fcBufChar(&b, *p++);
+        }
+        t = fcBufDone(g->c, &b);
+    }
+    while (*p == '[' || (*p == '!' && p[1] == '[')) {
+        bool defined = *p == '!';
+        p += defined ? 3 : 2;
+        if (!*t || streq0(t, "any")) continue;
+        t = fcFmt(g->c, "%s[]", fcTArgBare(g->c, t));
+        if (defined) t = fcTArgDefined(g->c, t);
+    }
+    *s = p;
+    return mark == '!' ? fcTArgDefined(g->c, t) : mark == '?' ? (t[0] == '!' ? t + 1 : t[0] == '$' ? fcFmt(g->c, "?%s", t) : t) : t;
+}
+/* The type of a field that the base class `of` of `c` declares, in the type parameters of `c` (`class Ints : Rows<int>`: "List<$0>" is "List<int>") */
+static const char* fgJsonInherited(FgGen* g, const FcRtClass* c, const FcRtClass* of, const char* type) {
+    FcList* args;
+    int i;
+    if (c == of || !strchr(type, '$')) return type;
+    args = fcListNew(g->c);
+    for (i = 0; i < 16; i++) fcListAdd(g->c, args, (void*)fcFmt(g->c, "$%d", i));
+    for (; c && c != of; c = c->base) {
+        FcList* next = fcListNew(g->c);
+        for (i = 0; c->baseTypeArgs && i < c->baseTypeArgs->count; i++) fcListAdd(g->c, next, (void*)fcTypeTextSubst(g->c, (const char*)c->baseTypeArgs->items[i], args));
+        args = next;
+    }
+    for (i = 0; i < args->count; i++) { const char* s = (const char*)args->items[i]; args->items[i] = (void*)fgJsonSuffixAt(g, &s); }
+    return fgJsonSubstAt(g, &type, args, false);
+}
 static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
     FcList* result = (FcList*)fcDictGet(g->jsonFields, c);
     FcList* chain;
@@ -49066,7 +49180,7 @@ static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
                 if (*demand && !fcStartsWith(demand, "any")) unit = fgSafeUnit(g->c, demand);
             }
             jf = (FgJsonField*)fcAlloc(g->c, sizeof *jf);
-            jf->name = name; jf->jsonName = jsonName; jf->type = info && info->typeText ? info->typeText : "";
+            jf->name = name; jf->jsonName = jsonName; jf->type = info && info->typeText ? fgJsonInherited(g, c, r, info->typeText) : "";
             jf->unit = unit && fcUIsUnitless(unit) ? NULL : unit;
             fcListAdd(g->c, result, jf);
         }
@@ -49145,6 +49259,37 @@ static FcList* JsonTypeArgTexts(FgGen* g, const char* type) {
         fcListAdd(g->c, r, (void*)arg);
     }
     return r;
+}
+/* The parts the run time makes a type argument of that only the object names (jsTArgOf): of "Dictionary<string,List<$0>>" the TArgs "Dictionary<any,any>",
+ * "string" and "List<any>" */
+static void JsonParts(FgGen* g, const char* type) {
+    const char* lt = strchr(type, '<');
+    const char* s;
+    const char* start;
+    FcBuf any = {0};
+    int depth = 0, end = (int)strlen(type);
+    if (type[0] == '!' || type[0] == '?') { JsonParts(g, type + 1); return; }
+    if (end > 2 && type[end - 1] == ']' && type[end - 2] == '[') {
+        if (!g->composesArrays) { g->composesArrays = true; g->version++; }
+        JsonParts(g, fcStrN(g->c, type, (size_t)(end - (end > 3 && type[end - 3] == '!' ? 3 : 2))));
+        return;
+    }
+    if (!*type || streq0(type, "any") || type[0] == '$') return;
+    if (!strchr(type, '$')) { TArgRef(g, type); return; }
+    if (!lt) return;
+    fcBufPut(&any, type, (size_t)(lt - type) + 1);
+    for (s = start = lt + 1; *s; s++) {
+        if (*s == '<') depth++;
+        else if (*s == '>' || (*s == ',' && depth == 0)) {
+            if (*s == '>' && depth-- > 0) continue;
+            JsonParts(g, fcStrN(g->c, start, (size_t)(s - start)));
+            fcBufStr(&any, *s == '>' ? "any>" : "any,");
+            if (*s == '>') break;
+            start = s + 1;
+        }
+    }
+    ArrClassId(g, fcDtOfName(g->c, fcStrN(g->c, type, (size_t)(lt - type))));   /* (the arrays of it: fire_arrClassOfComposed) */
+    TArgRef(g, fcBufDone(g->c, &any));
 }
 /* RegisterJsonTargets: what reading JSON can make (see the C#) */
 /* A library (it has no RegisterJsonTargets - the program makes the objects of its classes): what its code reads as JSON - Json.Parse, Json.Deserialize with the
@@ -49246,6 +49391,7 @@ static void RegisterJsonTargets(FgGen* g) {
                 const FcEnumType* enumType;
                 int a;
                 UnitId(g, field->unit);
+                if (g->usesJson && strchr(field->type, '$') && strchr(field->type, '<')) JsonParts(g, fgTrimStart(field->type, '#'));
                 args = JsonTypeArgTexts(g, field->type);
                 for (a = 0; a < args->count; a++) TArgRef(g, (const char*)args->items[a]);
                 {   /* (the declared type itself: an object with `$type` read for it is checked by its TArg - jsFits, TYPING 8 phase 4) */
@@ -49267,11 +49413,7 @@ static int JsonTypeParamCount(FgGen* g, const FcRtClass* rc) {
     fields = JsonFieldsOf(g, rc);
     for (i = 0; i < fields->count; i++) {
         const char* t = ((FgJsonField*)fields->items[i])->type;
-        if (t[0] == '$') {
-            int end = 1;
-            while (t[end] >= '0' && t[end] <= '9') end++;
-            if (end > 1) { int v = atoi(fcStrN(g->c, t + 1, (size_t)(end - 1))) + 1; if (v > count) count = v; }
-        }
+        for (; (t = strchr(t, '$')) != NULL; t++) { int v = atoi(t + 1) + 1; if (v > count) count = v; }
     }
     return count < 255 ? count : 255;
 }
@@ -59358,7 +59500,7 @@ static uint32_t CurrentFlags(FgGen* g) {
     b[MF_Exceptions] = g->usesExceptions; b[MF_Threads] = g->usesThreads; b[MF_Actors] = g->usesActors; b[MF_Reflection] = g->usesReflection; b[MF_Probes] = g->usesProbes;
     b[MF_ElementPointers] = g->usesElementPointers; b[MF_TryDepth] = g->usesTryDepth; b[MF_GlobalOwn] = g->usesGlobalOwn; b[MF_TakeUpwards] = g->usesTakeUpwards;
     b[MF_TakeEnumerate] = g->usesTakeEnumerate; b[MF_Json] = g->usesJson; b[MF_TimeObj] = g->needsTimeObj; b[MF_StringCall] = g->usesStringCall; b[MF_Graphics] = g->usesGraphics;
-    b[MF_Windows] = g->usesWindows; b[MF_FirstValue] = g->usesFirstValue; b[MF_DefinedParts] = g->composesDefined;
+    b[MF_Windows] = g->usesWindows; b[MF_FirstValue] = g->usesFirstValue; b[MF_DefinedParts] = g->composesDefined; b[MF_ArrayParts] = g->composesArrays;
     for (i = 0; i < MF_Count; i++) if (b[i]) f |= 1u << i;
     return f;
 }
@@ -59386,6 +59528,7 @@ static void ApplyForcedFlags(FgGen* g) {
     g->usesStringCall |= FG_FLAG(f, MF_StringCall);
     g->usesFirstValue |= FG_FLAG(f, MF_FirstValue);
     g->composesDefined |= FG_FLAG(f, MF_DefinedParts);
+    g->composesArrays |= FG_FLAG(f, MF_ArrayParts);
 }
 
 /* FIRE_MODULES=1 (tests, phase A of ROADMAP 9): every native build is made of modules, in one file. */
@@ -104204,6 +104347,7 @@ typedef struct SvMember {
     int declLine;
     const char* typeName;      /* NULL: none */
     bool typeIsArray;
+    const char* typeText;      /* a lambda type as it is written, `undefined lambda<int>` (typeName: "lambda"); NULL: another type */
     bool isStatic;
     SvAccess access;
     const char* signature;     /* NULL: none */
@@ -104787,12 +104931,20 @@ static int svExpressionEnd(SvIndex* x, int startIdx, int limit) {
 static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool isStatic, SvAccess access) {
     int start = i, nameAt, nameIdx, afterName;
     const char* typeName;
+    const char* typeText = NULL;
     const char* name;
     bool returnsArray, isArray;
     SvMember* m;
     if (SVTY(x, i) == TT_Readonly) i++;
     if (i >= bodyEnd) return bodyEnd;
     nameAt = svReadTypeThenName(x, i, bodyEnd, &typeName, &returnsArray);
+    if (nameAt >= 0 && typeName && !strcmp(typeName, "lambda")) {
+        FcBuf b = {0};
+        int k;
+        fcBufStr(&b, "");
+        for (k = i > 0 && SVTY(x, i - 1) == TT_Undefined ? i - 1 : i; k < nameAt; k++) svTypeToken(&b, SVT(x, k));   /* (the caller has read an `undefined` in front) */
+        typeText = fcBufDone(x->c, &b);
+    }
     if (nameAt >= 0) i = nameAt;
     else if (svIsTypeKeyword(SVTY(x, i))) return start + 1;
     if (i >= bodyEnd || SVTY(x, i) != TT_Identifier) return start + 1;
@@ -104806,7 +104958,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         bodyOpen = svFindBodyBrace(x, afterParams);
         bodyClose = bodyOpen >= 0 && bodyOpen < bodyEnd ? svMatchBrace(x, bodyOpen) : -1;
         m = svMemberNew(x, name, SM_METHOD, paramCount, SVT(x, nameIdx)->line);
-        m->typeName = typeName; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
         svSetParams(x, m, parms, true);
         m->bodyStart = bodyClose >= 0 ? bodyOpen : -1;
         m->bodyEnd = bodyClose;
@@ -104820,7 +104972,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     }
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_LBrace) {
         m = svMemberNew(x, name, SM_PROPERTY, 0, SVT(x, nameIdx)->line);
-        m->typeName = typeName; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
         svAddMember(x, info, m);
         return svMatchBrace(x, afterName) + 1;
     }
@@ -104841,13 +104993,14 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         }
         afterName = svExpressionEnd(x, afterName + 1, bodyEnd);
     }
+    if (typeText && isArray) typeText = fcFmt(x->c, "%s[]", typeText);
     m = svMemberNew(x, name, SM_FIELD, 0, SVT(x, nameIdx)->line);
-    m->typeName = typeName; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+    m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
     svAddMember(x, info, m);
     while (afterName + 1 < bodyEnd && SVTY(x, afterName) == TT_Comma && SVTY(x, afterName + 1) == TT_Identifier) {
         int more = afterName + 1;
         m = svMemberNew(x, SVT(x, more)->lexeme, SM_FIELD, 0, SVT(x, more)->line);
-        m->typeName = typeName; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
         svAddMember(x, info, m);
         afterName = more + 1;
         while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket) afterName = svSkipBrackets(x, afterName, bodyEnd);
@@ -110606,7 +110759,7 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->text) return r->text;
     if (r->member) {
         const SvMember* m = r->member;
-        const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
+        const char* type = m->typeText ? m->typeText : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
         const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
         switch (m->kind) {
             case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);

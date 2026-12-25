@@ -12,7 +12,7 @@ S lit open: O list[]
 DS: DS 1
 arr: arr 1
 TA: TA 1
-arr of cats: arr 1
+arr of cats: An array of List<Cat> cannot be stored where an array of List<Dog[]> is declared.
 def: def 1
 def into plain: own 1
 write: w
@@ -28,4 +28,4 @@ D: D 1DS 1
 ref 1
 w8: own 1
 w8 no: An array of List<int> cannot be stored where an array of List<int[8]> is declared.
-{"$type":"Gen","Fld":[[{"n":1}]]}
+{"$type":"Gen<Dog>","Fld":[[{"n":1}]]}

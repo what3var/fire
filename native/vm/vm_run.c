@@ -367,6 +367,7 @@ static void vmTTextSplit(const char* t, size_t len, VmTText* out) {
 /* a type parameter of the call inside a declared type argument, `List<List<T>> l`, where the call does not know its type argument: not checked, as in `List<T> l` (only in what a
  * declaration asks, vmSpecTArg; an object made with an unknown `T` is one of `any`) */
 #define VM_TARG_OPEN "\x1f"
+static bool g_vmOpenTArgs;   /* (vmSpecTArg: VM_TARG_OPEN for what the call does not know) */
 static bool vmTTextIsOpen(const char* a, size_t n) { return n == 1 && a[0] == VM_TARG_OPEN[0]; }
 static bool vmTTextIsAny(const char* a, size_t n) { return n == 0 || (n == 3 && !memcmp(a, "any", 3)); }
 /* the text with `$k...` replaced by args[k] (NULL: `any`) into out (cap bytes); nested: `any` for one that is not known, "" at the top */
@@ -387,6 +388,19 @@ static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args,
         memmove(out + at + 1, out + at, end - at);
         out[at] = '!';
         return end + 1;
+    }
+    if (len && t[0] == '[') {   /* (`T[]`: the array type of what T stands for, a plain one - fcTArgArray, fireTArgArray; an `any[]` is not told apart from any other array) */
+        size_t end = vmTTextSubstAt(t + 1, len - 1, args, nargs, nested, out, pos, cap);
+        if (end + 3 >= cap) return end;
+        if (end == pos || (end - pos == 3 && !memcmp(out + pos, "any", 3)) || memchr(out + pos, VM_TARG_OPEN[0], end - pos)) {
+            if (!g_vmOpenTArgs) return end;
+            out[pos] = VM_TARG_OPEN[0];
+            return pos + 1;
+        }
+        if (out[pos] == '!') { memmove(out + pos, out + pos + 1, end - pos - 1); end--; }
+        if (fireIsDefinedArrText(out + pos, end - pos)) { memcpy(out + end - 3, "[]", 2); end--; }
+        memcpy(out + end, "[]", 2);
+        return end + 2;
     }
     if (len && t[0] == '$') {
         int k = atoi(t + 1);
@@ -794,7 +808,6 @@ static void vmObjViewDisplay(Vm* vm, Value v, const char* targ, char* has, size_
     if (hn < cap) snprintf(has + hn, cap - hn, ">");
     else has[cap - 1] = 0;
 }
-static bool g_vmOpenTArgs;   /* (vmSpecTArg: VM_TARG_OPEN for what the call does not know) */
 /* DeclaredType.WantedTypeArg: the type argument a declaration `Bag<int> b` asks for at place k (`$k@Class` of the code around resolved); NULL: not known. */
 static const char* vmWantedTypeArg(Vm* vm, const char* w, size_t n, Value self, TArgs ctargs, char* buf, size_t cap) {
     const char* at;

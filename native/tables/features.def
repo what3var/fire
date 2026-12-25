@@ -50,8 +50,8 @@ FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026
 FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
-/* 12: an array whose elements name a type parameter in their type arguments */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */

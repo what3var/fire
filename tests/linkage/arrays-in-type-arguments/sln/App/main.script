@@ -5,6 +5,13 @@ class Cat : Animal { }
 
 class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
 
+class Take {
+	public static string Dogs(List<Dog[]> l) { return "dogs" }
+	public static string Cats(List<Cat[]> l) { return "cats" }
+	public static string Metres(List<float:m[]> l) { return "metres" }
+	public static string Bytes(List<byte[]> l) { return "bytes" }
+}
+
 List<Dog> dogs[] = [new List<Dog>(), new List<Dog>()]
 List<Cat> cats[] = [new List<Cat>()]
 any anyCats = cats
@@ -20,3 +27,12 @@ any anyPacks = packs
 P.Try("packs", () => "" + Reader.Read.Count(packs))
 P.Try("packs as animals", () => "" + Reader.Read.Count<Animal>(packs))
 P.Try("packs as cats", () => "" + Reader.Read.Count<Cat>(anyPacks))
+any dogPacks = new Reader.Shelf<Dog>().Packs()
+P.Try("new dogs", () => Take.Dogs(Reader.Read.New(new Dog())))
+P.Try("dogs of a shelf", () => Take.Dogs(dogPacks))
+P.Try("dogs as cats", () => Take.Cats(dogPacks))
+P.Try("words", () => Reader.Read.Words(new Reader.Shelf<string>().Packs()))
+P.Try("metres", () => Take.Metres(new Reader.Shelf<float:m>().Packs()))
+P.Try("bytes", () => Take.Bytes(new Reader.Shelf<byte>().Packs()))
+P.Try("a number in dogs", () => { dogPacks.Add([1]); return "added" })
+P.Try("a dog in dogs", () => { dogPacks.Add([new Dog()]); return "added" })

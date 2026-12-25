@@ -6,3 +6,11 @@ shelf of cats: An array of List<Cat> cannot be stored where an array of List<Dog
 packs: 2
 packs as animals: 2
 packs as cats: Parameter 'l' is of type IEnumerable<IEnumerable<Cat>>, not IEnumerable<Dog[]> (an object of class 'List').
+new dogs: dogs
+dogs of a shelf: dogs
+dogs as cats: Parameter 'l' is of type List<Cat[]>, not List<Dog[]>.
+words: words
+metres: metres
+bytes: bytes
+a number in dogs: Parameter 'value' is of type T (Dog[]), not Array.
+a dog in dogs: added

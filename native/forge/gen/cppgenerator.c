@@ -1434,6 +1434,9 @@ static const char* ViewToken(FgGen* g, const FcRtClass* rc, const char* cls, int
 /* The C of a type argument's text (`const TArg*`): "" and "any" NULL, a constant one its TArg, `$...` through `dollar` (the type parameters of the code around,
  * of an object, of a TArg), a nested one with them `fireTArgCompose(&ta_List, 1, ...)`. */
 typedef const char* (*FgDollarFn)(FgGen* g, const char* token, void* ctx);
+/* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
+typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
+static const char* DollarAround(FgGen* g, const char* a, void* ctx);
 static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, void* ctx) {
     FcList* parts;
     FcBuf b = {0};
@@ -1447,6 +1450,11 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
         NoteDefinedTArgs(g);
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
         return fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targUndefined(%s)", TokenCExpr(g, token + 1, dollar, ctx));
+    }
+    if (token[0] == '[') {   /* (`T[]`, `List<T>[]`) */
+        bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
+        if (!g->composesArrays) { g->composesArrays = true; g->version++; }
+        return fcFmt(g->c, "fireTArgArray(%s, %s)", TokenCExpr(g, token + 1, dollar, ctx), open ? "true" : "false");
     }
     lt = strchr(token, '<');
     parts = fcListNew(g->c);
@@ -1470,8 +1478,6 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
 /* `$j` of an object's type arguments (ctx: the C of the Obj*) / of a TArg's (ctx: the C of the const TArg*) */
 static const char* DollarOfObj(FgGen* g, const char* token, void* ctx) { const char* o = (const char*)ctx; return fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%d] : NULL)", o, o, atoi(token + 1)); }
 static const char* DollarOfTArg(FgGen* g, const char* token, void* ctx) { const char* t = (const char*)ctx; int j = atoi(token + 1); return fcFmt(g->c, "(%d < %s->nargs ? %s->args[%d] : NULL)", j, t, t, j); }
-/* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
-typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
 static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     FgDollarAround* d = (FgDollarAround*)ctx;
     size_t al = strlen(a);
@@ -1699,7 +1705,7 @@ static FcList* TArgNestedParts(FgGen* g, const char* text, const char** head) {
     FcList* parts;
     int i, depth = 0;
     size_t start;
-    if (!lt || text[0] == '$' || fgIsArrayText(text)) return NULL;   /* ("List<int>[]" is an array type, not a nested one) */
+    if (!lt || text[0] == '$' || text[0] == '[' || fgIsArrayText(text)) return NULL;   /* ("List<int>[]" is an array type, not a nested one) */
     *head = fcStrN(g->c, text, (size_t)(lt - text));
     parts = fcListNew(g->c);
     for (start = (size_t)(lt - text) + 1, i = (int)start; text[i]; i++) {
@@ -1739,6 +1745,11 @@ static const char* TArgRef(FgGen* g, const char* text) {
         if (ArrayOfTypeArg(g, text, &elem, &elemText) && elemText) ArrClassId(g, elemText);
     }
     return fcFmt(g->c, "&%sta_%d", Px, id);
+}
+
+/* Does the TArg of a number with a unit, of `byte` and `word` name that of its arrays (TArg.arr): the program makes a `T[]`, and the run time does not know their unit */
+static bool ArrayCompanion(FgGen* g, const char* text) {
+    return g->composesArrays && !fgIsArrayText(text) && text[0] != '!' && (streq0(text, "byte") || streq0(text, "word") || (strchr(text, ':') && !fcStartsWith(text, "in:") && fgNumberDemand(g->c, text, NULL, NULL)));
 }
 
 /* The object of the running method as an Obj* (NULL outside of a method). */
@@ -2139,6 +2150,11 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             fcBufStr(&targOfCode, "    }\n");
             fcBufStr(&targOfCode, "}\n");
         }
+        if (g->composesArrays) {   /* (the array types of the numbers the run time cannot make one of, ArrayCompanion) */
+            FcList* numbers = fcListNew(g->c);
+            FC_DICT_EACH(g->targIds, e) if (ArrayCompanion(g, (const char*)e->key) && !fcDictHas(g->targIds, fcFmt(g->c, "%s[]", (const char*)e->key))) fcListAdd(g->c, numbers, (void*)e->key);
+            for (i = 0; i < numbers->count; i++) { TArgRef(g, fcFmt(g->c, "%s[]", (const char*)numbers->items[i])); changed = true; }
+        }
         if (g->targSteps) {   /* (the element type of every array type that is a type argument: the step `[` of a condition's place, fireWhereStep) */
             FcList* arrays = fcListNew(g->c);
             FC_DICT_EACH(g->targIds, e) {
@@ -2179,7 +2195,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         }
     }
     if (g->targSteps) {
-        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
+        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return t && !t->holds ? t->args[0] : NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
     }
     {   /* tao_<Head>: an object's type arguments as that class or interface (TArg.objArg), through its targOf_ functions */
         FcList* heads = fgSortedKeys(g->c, objArgArity, true);
@@ -2270,8 +2286,10 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             const char* body = fcFmt(g->c, "%stah_%d, %s, %s, %s, %d, %d, %s%s%s", Px, id, fcStartsWith(text, "float") && fgNumberDemand(g->c, text, NULL, NULL) ? "true" : "false",
                 kind, adapt, arrElem, arrClass, isA, ArrClassMap(g, arrClass), nestedFields);
             const char* first = g->composesDefined ? TArgFirstFn(g, text, id, &sb) : "NULL";   /* (`defined T`, made of it at run time, takes it over) */
+            const char* arr = ArrayCompanion(g, text) ? TArgRef(g, fcFmt(g->c, "%s[]", text)) : NULL;
+            if (arr) fcBufFmt(&sb, "static const TArg %s;\n", arr + 1);   /* (its element type is this one: each names the other) */
             fcDictPut(bodies, text, (void*)body);
-            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), body, streq0(first, "NULL") ? "" : fcFmt(g->c, ", NULL, %s", first));
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg %sta_%d = {%s, %s%s};\n", Px, id, CString(g, fgDisplayNested(g, text)), body, arr ? fcFmt(g->c, ", NULL, %s, false, %s", first, arr) : streq0(first, "NULL") ? "" : fcFmt(g->c, ", NULL, %s", first));
         }
     }
     byId = fgByValue(g, g->targListIds);
