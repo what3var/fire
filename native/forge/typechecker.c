@@ -90,10 +90,16 @@ static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
     if (t->kind != STK_Array || t->element == NULL) return t;
     r = stCopy(c, t);
     if (t->closedArray && stIsNumber(t->element)) r->argBits = t->elemBits ? t->elemBits : 64;   /* (the width stays known: a `List<int[8][]>` is no `List<int[]>`) */
+    else if (stIsNumber(t->element) && !t->element->raw && t->element->bits && t->element->bits != 64) {   /* (the `T[]` of a `List<T[]>` whose `T` is `int[8]`: the same type as an `int[8][]` written) */
+        FcST* e = stCopy(c, t->element);
+        e->bits = 0;
+        r->element = e;
+        r->argBits = t->element->bits;
+    }
     r->closedArray = false;
     r->literal = 0;
     r->elemBits = 0;
-    r->element = stOpenArray(c, t->element);
+    r->element = stOpenArray(c, r->element);
     return r;
 }
 static const FcST* stClassOf(FcCtx* c, const char* name, FcList* args) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Class; r->cls = name; r->args = args; return r; }
@@ -142,9 +148,10 @@ static int stArgWidth(const FcST* x) { return (x->kind == STK_Int || x->kind == 
 static const FcST* stElementArg(FcCtx* c, const FcST* a) {
     const FcST* e = a->element;
     FcST* r;
-    int bits = a->elemBits == 64 ? 0 : a->elemBits;
+    int width = a->closedArray ? a->elemBits : a->argBits;   /* (an array that is a type argument, the `int[8][]` of a `List<int[8][]>`: stOpenArray keeps its width there) */
+    int bits = width == 64 ? 0 : width;
     bool plain;   /* (an `int a[]` holds numbers without a unit, the run time refuses another one: the type argument says so - `int`, not `int : any`) */
-    if (e == NULL || !a->closedArray || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
+    if (e == NULL || !(a->closedArray || a->argBits) || (e->kind != STK_Int && e->kind != STK_Float) || e->raw) return e;
     plain = e->unit == NULL && !e->anyUnit;
     if (!plain && (bits == 0 || e->bits)) return e;
     r = stCopy(c, e);

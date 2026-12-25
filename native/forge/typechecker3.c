@@ -1930,7 +1930,7 @@ static void BindArg(FcTC* t, const FcTypeRef* type, int arrayRanks, const FcST* 
         return;
     }
     if (type->typeArgs && type->typeArgs->count > 0) {
-        const char* generic = GenericName(t, PlainName(t, type->baseName), type->typeArgs->count);
+        const char* generic = NameOf(t, type);   /* (as resolved where the parameter is declared: `Shelf<T>` in the namespace of `Shelf`) */
         FcList* actual = NULL;
         int i;
         if (arg->kind == STK_String && (streq0(PlainName(t, type->baseName), "IEnumerable") || streq0(PlainName(t, type->baseName), "IReadOnlyList"))) { actual = fcListNew(TC_); fcListAdd(TC_, actual, (void*)ST_CHAR); }
