@@ -154,7 +154,7 @@ Grenze und wie man sie ändert (geprüft: tests/ide/generator-sandbox).
 
 | Ort | was | Fehler |
 |---|---|---|
-| `#include "x.fsm"` (preprocessor.c über `fmIsGenerated`/`fmGenerateScript`, biscuitgenerator.c) | der erzeugte Quelltext an der Stelle; seine Zeilen sind die Zeile des `#include`, die Zeilen danach die der Datei ([FORGE_C.md](FORGE_C.md#zeilen-nach-include-29112026)) | ein Fehler des Präprozessors mit **der Datei der Eingabe** und ihrer Zeile (`x.fsm(3): error E2000: 'x.fsm': ... (line 3)`); Warnungen als Warnungen der Übersetzung |
+| `#include "x.fsm"` (preprocessor.c über `fmIsGenerated`/`fmGenerateScript`, biscuitgenerator.c) | der erzeugte Quelltext an der Stelle; seine Zeilen sind die Zeile des `#include`, die Zeilen danach die der Datei ([FORGE_C.md](FORGE_C.md#zeilen-nach-include)) | ein Fehler des Präprozessors mit **der Datei der Eingabe** und ihrer Zeile (`x.fsm(3): error E2000: 'x.fsm': ... (line 3)`); Warnungen als Warnungen der Übersetzung |
 | die Quellen eines Projekts (`pjIsSourceFile`, `pjIsMarkupFile`, `pjTryReadSource`) | eine `.fsm` ist eine Quelle wie `.fxml` | ein Fehler des Plans `lights.fsm: line 3: ...; line 5: ...`; Warnungen auf stderr |
 | Ressourcen (`fcResourceAdded`, model/command.c) | `new Resource("x.rle")`: die Bytes des Konverters statt der Datei | ein Fehler des Präprozessors mit der Datei der Eingabe |
 | `forge serve` | dieselben Wege in der Analyse; `checkProject` und `generate` (FORGE_SERVE.md) | wie oben, `file` die Eingabe |

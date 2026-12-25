@@ -242,7 +242,7 @@ ein Fehler der Eingabe ist eine Diagnose mit `file` der Eingabe und ihrer Zeile.
 
 **Zeilen nach `#include`**: die Diagnosen (`diagnostics`, `diagnose`, `checkProject`) nennen die Zeile der Datei, nicht die des Textes nach dem
 Präprozessor - eine Zeile nach einem `#include` zählt die eingefügten nicht, ein Fehler in einer eingefügten `.fire` steht mit `file` (ihr voller Pfad)
-und ihrer Zeile da, der Code eines erzeugten Skripts auf der Zeile des `#include` ([FORGE_C.md](FORGE_C.md#zeilen-nach-include-29112026)). Hover, Definition,
+und ihrer Zeile da, der Code eines erzeugten Skripts auf der Zeile des `#include` ([FORGE_C.md](FORGE_C.md#zeilen-nach-include)). Hover, Definition,
 Referenzen arbeiten ohnehin auf den Texten selbst.
 
 Was angeboten wird und in welcher Reihenfolge, ist das von spark (die Regeln im Kopf von `serve_complete.c`): nur was der Code am Cursor
