@@ -17,6 +17,9 @@ namespace SparkMarkup {
         public bool Horizontal = false
         public bool Full = false
         public defined int Z = 0
+        // does the element fill the width (height) of an absolute container (Model.Fills)? It is not moved or sized on that axis
+        public bool FillW = false
+        public bool FillH = false
         construct(defined int element = -1, defined int x = 0, defined int y = 0, defined int w = 0, defined int h = 0, string layout = "") {
             this.Element = element
             this.X = x
@@ -524,7 +527,8 @@ namespace SparkMarkup {
     // An absolute container (Canvas, Panel, the root of a window - a UI.Panel that does not arrange its children itself): the element goes where it is
     // dropped - its corner where the pointer holds it (GrabX/GrabY), Left and Top from the corner of the container snapped to the grid; its rectangle there, of
     // its size; at the end of the children (drawn on top, unless a ZIndex says otherwise). Moved inside the same container it stays where it is in the markup
-    // (InPlace): Left/Top change by the distance it was moved. It keeps Anchor and ZIndex there; Anchor is its own (Owned).
+    // (InPlace): Left/Top change by the distance it was moved. It keeps Anchor and ZIndex there; Anchor is its own (Owned). On an axis it fills (Box.FillW,
+    // FillH) it does not move: no Left (Top) is written, and the rectangle is as wide (high) as the container.
     class CanvasPlacement : SparkMarkup.Placement {
         construct() : base() { }
 
@@ -555,14 +559,21 @@ namespace SparkMarkup {
             // (a guide within reach wins over the grid: an edge or the middle of the element on an edge or the middle of a sibling or of the container)
             var guides = this.Reach > 0 ? this.Guides : undefined
             var none = SparkMarkup.Snaplines.None()
-            var sx = guides == undefined ? none : guides.Nearest(true, new List<int>([cornerX, cornerX + w / 2, cornerX + w]), this.Reach)
-            var sy = guides == undefined ? none : guides.Nearest(false, new List<int>([cornerY, cornerY + h / 2, cornerY + h]), this.Reach)
+            var fillW = moved != undefined && moved.FillW
+            var fillH = moved != undefined && moved.FillH
+            var sx = guides == undefined || fillW ? none : guides.Nearest(true, new List<int>([cornerX, cornerX + w / 2, cornerX + w]), this.Reach)
+            var sy = guides == undefined || fillH ? none : guides.Nearest(false, new List<int>([cornerY, cornerY + h / 2, cornerY + h]), this.Reach)
             left = UI.M.Max(0, sx != none ? cornerX - originX + sx : SparkMarkup.Layout.Snap(cornerX - originX, this.Grid))
             top = UI.M.Max(0, sy != none ? cornerY - originY + sy : SparkMarkup.Layout.Snap(cornerY - originY, this.Grid))
-            ins.Set("Left", left == 0 ? "" : "" + left)
-            ins.Set("Top", top == 0 ? "" : "" + top)
-            ins.Mark("rect", originX + left, originY + top, UI.M.Max(8, w), UI.M.Max(8, h))
-            if (guides != undefined) { replace ins.Lines = guides.Lines(originX + left, originY + top, w, h, SparkMarkup.Snaplines.All()) }
+            if (!fillW) { ins.Set("Left", left == 0 ? "" : "" + left) }
+            if (!fillH) { ins.Set("Top", top == 0 ? "" : "" + top) }
+            var rx = !fillW ? originX + left : ins.InPlace ? moved.X : box.X
+            var ry = !fillH ? originY + top : ins.InPlace ? moved.Y : box.Y
+            var rw = fillW && !ins.InPlace ? box.W : w
+            var rh = fillH && !ins.InPlace ? box.H : h
+            ins.Mark("rect", rx, ry, UI.M.Max(8, rw), UI.M.Max(8, rh))
+            // (the guides of the axes it moves on: 1 + 2 + 4 its edges and middle across, 8 + 16 + 32 down)
+            if (guides != undefined) { replace ins.Lines = guides.Lines(rx, ry, rw, rh, (fillW ? 0 : 7) + (fillH ? 0 : 56)) }
             return ins
         }
     }

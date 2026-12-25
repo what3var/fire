@@ -88,6 +88,48 @@ class F4Tests {
         Testing.Assert.AreEqual(9, s.Length[0])
         s.Clear()
         Testing.Assert.AreEqual(3, l.Lex("<Label Text=\"over", 0, s))
+        s.Clear()
+        // (switches: <Button, Docked, !Enabled - with its `!` -, />; a lone ! is none)
+        Testing.Assert.AreEqual(0, l.Lex("<Button Docked !Enabled ! />", 0, s))
+        Testing.Assert.AreEqual(4, s.Count)
+        Testing.Assert.AreEqual("2 8 6, 2 15 8", s.Kind[1] + " " + s.Start[1] + " " + s.Length[1] + ", " + s.Kind[2] + " " + s.Start[2] + " " + s.Length[2])
+    }
+
+    static string Changed(SparkMarkup.Model m, string text, string name, string value) {
+        var c = SparkMarkup.Change.Of(text, m.Elements[0], name, value)
+        return text.Substring(0, c.Start) + c.Text + text.Substring(c.Start + c.Length)
+    }
+
+    [Test "switches (attributes without a value): the model reads them, an edit of one keeps it a switch (another value than true and false is written in quotes), taken away with its !; a piece of markup likewise; which axes of an absolute container an element fills by its markup, in the order of the attributes"]
+    undefined Switches() {
+        var text = "<Button Docked !Enabled Text=\"x\"/>"
+        var m = SparkMarkup.Model.FromJson("{\"elements\":[{\"tag\":\"Button\",\"line\":1,\"start\":0,\"startTagEnd\":34,\"end\":34,\"insertAt\":32,\"selfClosing\":true,\"parent\":-1,\"attributes\":[" +
+            "{\"name\":\"Docked\",\"value\":\"true\",\"nameStart\":8,\"valueStart\":14,\"valueEnd\":14,\"switch\":true}," +
+            "{\"name\":\"Enabled\",\"value\":\"false\",\"nameStart\":15,\"valueStart\":23,\"valueEnd\":23,\"switch\":true}," +
+            "{\"name\":\"Text\",\"value\":\"x\",\"nameStart\":24,\"valueStart\":29,\"valueEnd\":32}]}],\"problems\":[],\"preview\":null,\"previewLines\":[]}", 1)
+        Testing.Assert.AreEqual("<Button !Docked !Enabled Text=\"x\"/>", F4Tests.Changed(m, text, "Docked", "false"))
+        Testing.Assert.AreEqual("<Button Docked Enabled Text=\"x\"/>", F4Tests.Changed(m, text, "Enabled", "true"))
+        Testing.Assert.AreEqual("<Button Docked Enabled=\"{Binding On}\" Text=\"x\"/>", F4Tests.Changed(m, text, "Enabled", "{Binding On}"))
+        Testing.Assert.AreEqual("<Button Docked Text=\"x\"/>", F4Tests.Changed(m, text, "Enabled", ""))
+        Testing.Assert.AreEqual("<Button Docked !Enabled Text=\"x\" Visible=\"false\"/>", F4Tests.Changed(m, text, "Visible", "false"))
+        // the same in a piece of markup
+        Testing.Assert.AreEqual("true", SparkMarkup.Edits.GetAttribute(text, "Docked"))
+        Testing.Assert.AreEqual("false", SparkMarkup.Edits.GetAttribute(text, "Enabled"))
+        Testing.Assert.IsTrue(SparkMarkup.Edits.GetAttribute(text, "Dock") == undefined)
+        Testing.Assert.AreEqual("<Button Docked Enabled Text=\"x\"/>", SparkMarkup.Edits.SetAttribute(text, "Enabled", "true"))
+        Testing.Assert.AreEqual("<Button Docked Text=\"x\"/>", SparkMarkup.Edits.SetAttribute(text, "Enabled", ""))
+        Testing.Assert.AreEqual("<A Left=\"5\" B/>", SparkMarkup.Edits.SetAttribute("<A Left=\"4\" B/>", "Left", "5"))
+        Testing.Assert.AreEqual("<A !B Left=\"5\">", SparkMarkup.Edits.SetAttribute("<A !B>", "Left", "5"))
+        // what fills: Docked, then another alignment on one axis
+        Testing.Assert.IsTrue(m.Fills(0, false) && m.Fills(0, true))
+        var a = new SparkMarkup.Attr()
+        a.Name = "HorizontalAlign"
+        a.Value = "End"
+        m.Elements[0].Attributes.Add(take a)
+        Testing.Assert.IsTrue(!m.Fills(0, false) && m.Fills(0, true))
+        m.Elements[0].Attributes[3].Value = "Stretch"
+        m.Elements[0].Attributes[0].Value = "false"
+        Testing.Assert.IsTrue(m.Fills(0, false) && !m.Fills(0, true))
     }
 
     [Test "an attribute set, changed and taken away as an edit of the start tag (MarkupText.SetAttribute of the C# designer)"]
@@ -386,6 +428,15 @@ class F4Tests {
         m.Code.AcceptCompletion()
         Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Text=\"\""), m.Code.Text)
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return Code.Text.Substring(Code.Caret - 1, 2) == "\"\"" }, 10000), "the caret is not in the quotes: " + m.Code.Caret)
+        // a `!`: the switches that are false
+        w.UIRoot.ClosePopup(m.Code.CompletionList)
+        m.Code.SetCaret(m.Code.Caret + 1)
+        Fixture.Type(w.UIRoot, " !")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return Code.CompletionOpen() && Code.CompletionItems.Count > 0 && Code.CompletionItems[0].Label.StartsWith("!") }, 30000), "no switches after !")
+        Fixture.Type(w.UIRoot, "Enab")
+        Testing.Assert.IsTrue(m.Code.CompletionOpen())
+        m.Code.AcceptCompletion()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Text=\"\" !Enabled"), m.Code.Text)
         // the Insert selector
         w.UIRoot.ClosePopup(m.Code.CompletionList)
         m.Code.GoTo(1, 0)

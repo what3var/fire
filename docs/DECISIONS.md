@@ -20,7 +20,11 @@ ist bool und hat nur einen Zweck: Erhält der Setter "true" als value, setzt er 
 Wert zu sparen, um genau solche "Schalter" zu ermöglichen. Nenne ich nur den Namen der Property (zb "<Button Dock>"), oder mit vorangestelltem "!" (zb "<Button !Dock>"), wird die
 Property auf true bzw false gesetzt."**
 
-Stand: in Arbeit. Die Property heißt `Docked`: `Element.Dock` ist schon die Seite in einem `DockPanel` (`DockPanel.Dock="Top"`).
+Die Property heißt `Docked`: `Element.Dock` ist schon die Seite in einem `DockPanel` (`DockPanel.Dock="Top"`).
+
+**Umgesetzt** (25.12.2026): `Fill` streckt in `Panel`, `Canvas` und im Fenster über den ganzen Container; `Left`/`Top` und `Width`/`Height` dieser Achse zählen dann nicht, `Margin` und die
+Grenzen schon ([Filling a Panel or Canvas](ui/containers.md#filling-a-panel-or-canvas)). `Docked` setzt beide Achsen. [Schalter](ui/markup.md#switches) gehen für jede
+`bool`-Property; `forge format`, `forge serve` und der Designer von spark verstehen sie.
 
 ### Nachtrag 25.12.2026: `.fxml` in `wwwroot`, `ToFloat`, `try delete this`, `ref` invariant, `ref` über eine Threadgrenze
 
