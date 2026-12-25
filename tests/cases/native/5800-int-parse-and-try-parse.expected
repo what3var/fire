@@ -10,7 +10,7 @@
 '-9223372036854775808' -9223372036854775808 -9.223372036854776E+18 undefined
 '18446744073709551615' undefined 1.8446744073709552E+19 18446744073709551615
 '18446744073709551616' undefined 1.8446744073709552E+19 undefined
-'5mm' undefined undefined undefined
+'5mm' 5mm 5mm undefined
 '5 x' undefined undefined undefined
 '' undefined undefined undefined
 '' undefined undefined undefined

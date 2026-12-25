@@ -1916,10 +1916,11 @@ class extends string {
     public string PadLeft(int width, any fill) { return __StringCall(15, this, width, fill) }
     public string PadRight(int width) { return __StringCall(16, this, width) }
     public string PadRight(int width, any fill) { return __StringCall(16, this, width, fill) }
-    public int : any ToInt() { return __StringCall(17, this) }
-    public float : any ToFloat() { return __StringCall(18, this) }
-    public int : any TryToInt() { return __StringCall(19, this) }
-    public float : any TryToFloat() { return __StringCall(20, this) }
+    // (the same as `int.Parse(text)`, ... of the text - one reading of a number, SPEC 8.12)
+    public int : any ToInt() { return __int.Parse(this) }
+    public float : any ToFloat() { return __float.Parse(this) }
+    public int : any TryToInt() { return __int.TryParse(this) }
+    public float : any TryToFloat() { return __float.TryParse(this) }
     public int CompareTo(any other) { return __StringCall(21, this, other) }
     public int CompareIgnoreCase(any other) { return __StringCall(23, this, other) }
     public bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }
@@ -1934,11 +1935,11 @@ class extends string {
 
 // `int.Parse(text)`, `float.TryParse(text)`, ... (SPEC 8.12): the static methods of the number types - the compiler reads `int` in front of a dot as the class __int
 class __int {
-    public static int TryParse(string text) {
+    public static int : any TryParse(string text) {
         if (text == undefined) { return undefined }
         return __StringCall(25, text)
     }
-    public static defined int Parse(string text) {
+    public static defined int : any Parse(string text) {
         var number = __int.TryParse(text)
         if (number != undefined) { return number }
         if (text == undefined) { throw new ArgumentException("undefined is not a whole number.") }
@@ -1946,11 +1947,11 @@ class __int {
     }
 }
 class __float {
-    public static float TryParse(string text) {
+    public static float : any TryParse(string text) {
         if (text == undefined) { return undefined }
         return __StringCall(26, text)
     }
-    public static defined float Parse(string text) {
+    public static defined float : any Parse(string text) {
         var number = __float.TryParse(text)
         if (number != undefined) { return number }
         if (text == undefined) { throw new ArgumentException("undefined is not a number.") }

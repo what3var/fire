@@ -1,0 +1,23 @@
+'5' 5 | 5 | 5 5
+' -7 ' -7 | -7 | -7 -7
+'1_000' 1000 | 1000 | 1000 1000
+'0xFF' 255 | '0xFF' is not a number. | 255 undefined
+'5mm' 5mm | 5mm | 5mm 5mm
+'5 mm' 5mm | 5mm | 5mm 5mm
+'2.5 km/h' '2.5 km/h' is not a whole number. | 2.5km/h | undefined 2.5km/h
+'5apples' '5apples' is not a whole number. | '5apples' is not a number. | undefined undefined
+'12a' '12a' is not a whole number. | '12a' is not a number. | undefined undefined
+'' '' is not a whole number. | '' is not a number. | undefined undefined
+'1,5' '1,5' is not a whole number. | '1,5' is not a number. | undefined undefined
+'9223372036854775808' '9223372036854775808' is not a whole number. | 9.223372036854776E+18 | undefined 9.223372036854776E+18
+'1e3' '1e3' is not a whole number. | 1000 | undefined 1000
+'1e999' '1e999' is not a whole number. | '1e999' is not a number. | undefined undefined
+'1e999mm' '1e999mm' is not a whole number. | '1e999mm' is not a number. | undefined undefined
+'nan' 'nan' is not a whole number. | 'nan' is not a number. | undefined undefined
+'inf' 'inf' is not a whole number. | 'inf' is not a number. | undefined undefined
+5cm
+15mm
+Expected unit 'unitless', got: mm.
+Expected unit 'unitless', got: mm.
+undefined
+9

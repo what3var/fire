@@ -1,5 +1,5 @@
 // SPEC 8.12: int.Parse/TryParse, float.Parse/TryParse, word.Parse/TryParse - the number a whole text is. TryParse gives undefined for a text that is none,
-// Parse throws an ArgumentException; blanks at the ends, a sign, '_' between digits, 0x/0b for the whole numbers; the rest behind a number, a unit, a comma, a
+// Parse throws an ArgumentException; blanks at the ends, a sign, '_' between digits, 0x/0b for the whole numbers; a unit behind an int or a float (since 25.12.2026); any other rest, a comma, a
 // number out of range are none.
 foreach (t in ["5", " -7 ", "\t+3\n", "1_000", "0xFF", "-0x10", "0b101", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "18446744073709551615", "18446744073709551616",
         "5mm", "5 x", "", " ", "1.5", "1e3", "-2.5E-3", ".5", "5.", ".", "1,5", "1e999", "nan", "inf", "-0", "-1", "0x", "1__0", "_1", "1_", "- 5", "٣"]) {
