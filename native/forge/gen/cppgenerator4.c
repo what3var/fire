@@ -397,23 +397,30 @@ static const char* xArgs(FgSC* x, int first, int count) {
 }
 #define Args(first, count) xArgs(x, (first), (count))
 /* A call with named arguments of a callee that is known; false when the names do not fit the callee. */
-static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList* names, int64_t mask, const char* self, const char** preOut, const char** argsOut) {
+/* named arguments: per parameter the argument it gets, -1: its default value; NULL: the names do not fit (NamedMismatch says how) */
+static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names) {
     int positional = argc - names->count, i, k, p;
     int* argOf;
-    FcBuf pre = {0};
-    FcBuf args = {0};
-    bool namedCalls = false;
-    if (!proto->paramNames) return false;
-    if (positional > proto->paramCount) return false;
-    argOf = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(proto->paramCount + 1));
+    if (!proto->paramNames || positional > proto->paramCount) return NULL;
+    argOf = (int*)fcAlloc(gg->c, sizeof(int) * (size_t)(proto->paramCount + 1));
     for (p = 0; p < proto->paramCount; p++) argOf[p] = -1;
     for (i = 0; i < positional; i++) argOf[i] = i;
     for (k = 0; k < names->count; k++) {
         int at = -1;
         for (p = 0; p < proto->paramNames->count; p++) if (streq0((const char*)proto->paramNames->items[p], (const char*)names->items[k])) { at = p; break; }
-        if (at < 0 || argOf[at] >= 0) return false;
+        if (at < 0 || argOf[at] >= 0) return NULL;
         argOf[at] = positional + k;
     }
+    for (p = 0; p < proto->paramCount; p++) if (argOf[p] < 0 && (p >= proto->paramDefaults->count || !proto->paramDefaults->items[p])) return NULL;
+    return argOf;
+}
+static bool xNamedCallArgs(FgSC* x, FcProto* proto, int first, int argc, FcList* names, int64_t mask, const char* self, const char** preOut, const char** argsOut) {
+    int p;
+    int* argOf = fgNameMap(g, proto, argc, names);
+    FcBuf pre = {0};
+    FcBuf args = {0};
+    bool namedCalls = false;
+    if (!argOf) return false;
     fcBufStr(&pre, ""); fcBufStr(&args, "");
     for (p = 0; p < proto->paramCount; p++) {
         int j = argOf[p];

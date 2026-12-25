@@ -2771,7 +2771,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, Undef(), &declaring, exact);
                 if (!m) { vmMethodNotFound(c, name, (int)argc); goto unwind; }
                 if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
-                if (!vmCandidates(prog, c, name, (int)argc)->runtimeChoice) vmIcSet(ch, at, 0, m);
+                if (!vmCandidates(prog, c, name, (int)argc)->runtimeChoice && !vm->pendingArgNames) vmIcSet(ch, at, 0, m);
             }
             vmPushCall(vm, m, (int)argc, 0, Undef(), FR_CALL);
             if (g_unwind.active) goto unwind;
@@ -3158,7 +3158,16 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* name = KNAME(U16(ip + 2));
             ip += 4;
             SYNC();
-            if (slot < fr->scope->hi) { requireRef(fr->scope->slots[slot], name ? name : "?"); CHECK(); }
+            if (slot < fr->scope->hi) {
+                const char* d = fr->proto ? vmTypeAt(fr->proto, (int)slot) : NULL;
+                if (d && d[0] == '&' && d[1] == 'g' && d[2] && d[3] && fr->scope->slots[slot].wide) {   /* (`ref T`: what `T` is in this call) */
+                    VmSpec* rs = vmSpec(vm, d + 3);
+                    const char* targ = rs->typeParam < 0 ? NULL : rs->owner[0] ? vmTypeArgOf(vm, fr->self, rs->owner, rs->typeParam) : vmTArgTextAt(fr->ctargs, (uint32_t)rs->typeParam);
+                    requireRefTArg(fr->scope->slots[slot], name ? name : "?", targ);
+                } else if (d && d[0] == '&') requireRefOf(fr->scope->slots[slot], name ? name : "?", d + 1, vmSigAt(fr->proto, (int)slot));
+                else requireRef(fr->scope->slots[slot], name ? name : "?");
+                CHECK();
+            }
             break;
         }
         case OP_CastTo: {

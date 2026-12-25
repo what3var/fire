@@ -1,0 +1,19 @@
+title: Methods overloaded by type of a generic class over the boundary of modules - the T, a ref variable, named arguments, through any (static, shared, FIRE_MODULES=1)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+env FIRE_MODULES=1
+forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/modules
+unenv FIRE_MODULES
+run $OUT/modules
+expect $CASE/app.expected

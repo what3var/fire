@@ -1,0 +1,12 @@
+#import "time"
+class G {
+    public string A(int a, string b = "d") { return "" + a + b }
+    public string A(string a, int c) { return a + c }
+    public int F(int x) { return x }
+    public undefined Up(string s, ref int n) { n = n + 1 }
+}
+any g = new G()
+class W { public static string Work() { int i = 1; g.Up(n: i, s: "s"); return "" + g.A(b: "x", a: 1) + g.A(c: 2, a: "q") + g.F(3) + i } }
+print(await W.Work())
+print(g.A(c: 2, a: "q"))
+//# name: Named arguments of a call on an object of another thread: overloads, default values, ref

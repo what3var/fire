@@ -98,7 +98,7 @@ Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer,
 |---|---|---|
 | `CopyArgs` | 4 x u16 | 4 Bits je Argument (die ersten 16): 1 `flat`, 2 `copy`, 3 eine Adresse (`ref`), 4 ein Wert, der noch niemandem gehören kann (er geht an den Aufruf), 5 `take`, 6 dasselbe wie 4 für den Wert eines Setters, 7 ein `new`, 8 `try take` |
 | `ArgNames` | u16 Namen | die Namen der letzten, benannten Argumente, durch `\|` getrennt |
-| `OverloadHint` | u16 Text | welche Überladung der Typprüfer gefunden hat. Beginnt der Text mit `\x02`, ist er **bindend** (Methodenreferenz; ein Aufruf oder ein `New`, den nur der Typ eines Lambdas entscheidet): genau die Überladung mit dieser Signatur oder die, die sie überschreibt. `\x03<Deskriptor>` (Stufe 12) hinter einer Adresse nennt den deklarierten Typ ihrer Variable, für die Wahl unter Überladungen mit `ref`-Parametern; die VM schreibt eine Nummer dafür in das Byte `wide` der Adresse. Sonst spart er dem Generator nur die Wahl |
+| `OverloadHint` | u16 Text | welche Überladung der Typprüfer gefunden hat. Beginnt der Text mit `\x02`, ist er **bindend** (Methodenreferenz; ein Aufruf oder ein `New`, den nur der Typ eines Lambdas entscheidet): genau die Überladung mit dieser Signatur oder die, die sie überschreibt. `\x03<Deskriptor>` (Stufe 12) hinter einer Adresse nennt den deklarierten Typ ihrer Variable, für die Wahl unter Überladungen mit `ref`-Parametern und, bei einem Aufruf, dessen Methode der Compiler nicht kennt, für den Vergleich in `RequireRefParam`; die VM schreibt eine Nummer dafür in das Byte `wide` der Adresse. Sonst spart er dem Generator nur die Wahl |
 | `SetTypeArgs` | u16 Text, u8 wofür | die Typargumente (`\|` dazwischen): 0 des nächsten `new`, sonst des nächsten Aufrufs; 3 geschriebene |
 | `TakeCallTypeArgs` | – | am Anfang einer generischen Methode: hier hat der Aufruf seine Typargumente |
 | `AwaitReply` | – | der nächste Aufruf ist eine Nachricht an einen Aktor und wartet auf die Antwort |
@@ -520,7 +520,7 @@ Die Datei trägt zwei Nummern:
 | 10 | `DefinedTypeArgs` | `defined` und `undefined` im Text eines Typarguments (`!int`, `int![]`, `?$0@Box`), die Marke `\x0e`, `FirstValue`, Typparameter in `IsOfType` und `CastTo`, `ref`-Parameter von Lambdas ([DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)) |
 | 11 | `TryDeletes`, `NumberTexts` | `TryDelete`; `__StringCall` 25 bis 27 (`int.Parse`, `float.TryParse`, ..., SPEC 8.12) |
 | 12 | `ParamArrays` | Arrays, deren Elemente einen Typparameter in ihren Typargumenten haben (`List<T> l[]`, `T a[][]`, `undefined lambda<T> l[]`), `T[]` und Lambda-Typen mit Typparametern im Text eines Typarguments |
-| 12 | `RefOverloads` | der Typ einer Adresse (`OverloadHint` mit `\x03`): Überladungen, die sich in `ref`-Parametern unterscheiden |
+| 12 | `RefOverloads` | der Typ einer Adresse (`OverloadHint` mit `\x03`): Überladungen, die sich in `ref`-Parametern unterscheiden; Aufrufe unbekannter Methoden, die eine Variable an einen `ref`-Parameter geben können |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

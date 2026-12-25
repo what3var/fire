@@ -240,6 +240,7 @@ static Value vmMsgFn(Value self, const Value* args, OwnList* list) {
     Vm* vm = g_vmCur;
     VmProto* m = (VmProto*)(uintptr_t)args[0].i;
     int argc = (int)args[1].i;
+    const char* names = args[1].i >> 32 ? (const char*)(uintptr_t)args[2 + argc].i : NULL;   /* (named arguments: behind the arguments) */
     Value r;
     (void)list;
     OwnList* al = g_argIn;
@@ -249,6 +250,7 @@ static Value vmMsgFn(Value self, const Value* args, OwnList* list) {
     g_argIn = NULL;
     if (!vmRoom(vm, argc)) return Undef();
     for (i = 0; i < argc; i++) vm->stack[vm->sp++] = args[2 + i];
+    vm->pendingArgNames = names;
     vmPushCall(vm, m, argc, 0, self, FR_NESTED);
     {   /* what came with the message (its unclaimed arguments - m.own of the runtime, the argument list of a job) is the call's: the method keeps what it
          * takes, the rest dies with its scope (SPEC 2.4; the generated code: the callee takes the argument list on entry) */
@@ -288,11 +290,11 @@ static void vmArgListEnd(OwnList* al, Vm* vm) {
 static bool vmThreadArgs(Vm* vm, VmProto* m, Value* a, uint32_t argc) {
     uint64_t mask = vm->copyMask;
     OwnList* temp = &vm->frames[vm->nframes - 1].scope->temp;
-    uint32_t i;
+    uint32_t i, refs = vmArgRefs(vm, m, (int)argc);
     vm->copyMask = 0;
     for (i = 0; i < argc && i < 16 && mask; i++) {
         uint32_t bits = (uint32_t)(mask >> (4 * i)) & 15u;
-        if (bits == 3) { if (!((m->refMask >> i) & 1)) a[i] = ptrRead(a[i]); }
+        if (bits == 3) { if (!((refs >> i) & 1)) a[i] = ptrRead(a[i]); }
         else if (bits == 1 || bits == 2) { a[i] = copyValue(a[i], bits == 2, temp); if (g_unwind.active) return false; }
         else if (bits == 5 && ownedOf(a[i]) && takeAlive(a[i])) takeToList(a[i], temp);
     }
@@ -301,7 +303,7 @@ static bool vmThreadArgs(Vm* vm, VmProto* m, Value* a, uint32_t argc) {
 static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const char* name) {
     OwnList al;
     bool aw = vm->awaitNext != 0;
-    Value av[2 + 64];
+    Value av[3 + 64];
     Value* a = vm->stack + vm->sp - argc;
     Value r;
     uint32_t i;
@@ -330,9 +332,11 @@ static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const cha
         } else {
             if (!vmThreadArgs(vm, m, a, argc)) return -1;
             for (i = 0; i < argc; i++) av[2 + i] = a[i];
+            i = argc + 2;
+            if (vm->pendingArgNames) { av[1] = Int((int64_t)argc | ((int64_t)1 << 32)); av[i++] = VM_PTRV(vm->pendingArgNames); vm->pendingArgNames = NULL; }
             vmArgList(&al, a, argc);
             g_argIn = &al;   /* (what is fresh goes with the call: rule 10) */
-            r = globalsCall(recv, vmMsgFn, av, argc + 2, name);
+            r = globalsCall(recv, vmMsgFn, av, i, name);
             g_argIn = NULL;
             vmArgListEnd(&al, vm);
         }

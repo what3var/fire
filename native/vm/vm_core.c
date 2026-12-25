@@ -345,6 +345,28 @@ static int vmScoreFull(Vm* vm, Value v, const char* d, const char* op, Value own
     return base;
 }
 /* (`name`: the method, for the exception of a choice that fails for a reason of its own - vm->ovError, raised by the call) */
+/* A call with named arguments (`f(1, size: 2)`; `names`: those of the last arguments, "size|color"): at[i] = the parameter of argument i. False: a name the
+ * method does not have or that is given already, a parameter without a value - no candidate (vmNamedArgs says which). */
+static bool vmNameMap(const VmProto* p, int argc, const char* names, int* at) {
+    const char* s;
+    int k = 1, i, j;
+    bool given[64];
+    for (s = names; *s; s++) if (*s == '|') k++;
+    if (!p->paramNames || p->nparams > 64 || argc > 64 || k > argc || argc - k > p->nparams) return false;
+    for (i = 0; i < p->nparams; i++) given[i] = i < argc - k;
+    for (i = 0; i < argc - k; i++) at[i] = i;
+    for (s = names; i < argc; i++) {
+        const char* e = strchr(s, '|');
+        size_t n = e ? (size_t)(e - s) : strlen(s);
+        for (j = 0; j < p->nparams && (uint32_t)j < p->nparamNames; j++) if (p->paramNames[j] && strlen(p->paramNames[j]) == n && !strncmp(p->paramNames[j], s, n)) break;
+        if (j >= p->nparams || (uint32_t)j >= p->nparamNames || given[j]) return false;
+        given[j] = true;
+        at[i] = j;
+        s = e ? e + 1 : s + n;
+    }
+    for (i = 0; i < p->nparams; i++) if (!given[i] && !((uint32_t)i < p->ndefaults && p->defaults[i])) return false;
+    return true;
+}
 static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args, int argc, Value owner, TArgs ctargs, int typeArgCount, const char* name) {
     int best = -1;
     int64_t bestScore = INT64_MIN;
@@ -352,18 +374,27 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
     uint32_t c;
     int ties[8], nties = 0, k, i;
     bool untyped = false;
+    const char* names = vm->pendingArgNames;   /* (named arguments: each is scored at the parameter of its name) */
+    int at[64], first = -1;
+    if (argc > 64) names = NULL;
+    for (i = 0; i < argc && i < 64; i++) at[i] = i;
     for (c = 0; c < n; c++) {
         VmProto* p = cands[c];
         int64_t total = 0;
         bool fits = true;
         if (typeArgCount > 0 && p->typeParamCount != typeArgCount) continue;   /* (`M<string>(x)`: a generic one is meant) */
-        for (i = 0; i < argc && i < p->nparams; i++) {
-            const char* d = vmTypeAt(p, i);
+        if (FIRE_UNLIKELY(names != NULL)) {
+            if (!vmNameMap(p, argc, names, at)) continue;
+            if (first < 0) first = (int)c;
+        }
+        for (i = 0; i < argc && (names || i < p->nparams); i++) {
+            int q = names ? at[i] : i;
+            const char* d = vmTypeAt(p, q);
             int s;
             if (d && d[0] == '&') {   /* (`ref`: the type of the variable, SPEC 5.4.3) */
                 refs = true;
-                s = isPtr(args[i]) ? ovRefScore(args[i], d + 1, vmSigAt(p, i), vmScoreFull(vm, ptrRead(args[i]), d + 1, vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL)) : SC_NOMATCH;
-            } else s = vmScoreFull(vm, derefArg(args[i]), d, vmOpAt(p, i), owner, p->typeParamCount > 0 ? ctargs : NULL);
+                s = isPtr(args[i]) ? ovRefScore(args[i], d + 1, vmSigAt(p, q), vmScoreFull(vm, ptrRead(args[i]), d + 1, vmOpAt(p, q), owner, p->typeParamCount > 0 ? ctargs : NULL)) : SC_NOMATCH;
+            } else s = vmScoreFull(vm, derefArg(args[i]), d, vmOpAt(p, q), owner, p->typeParamCount > 0 ? ctargs : NULL);
             if (s < 0) { if (s == FIRE_OV_UNTYPED) untyped = true; fits = false; break; }
             total += s;
         }
@@ -377,7 +408,12 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
         for (c = 0; c < n && best < 0; c++) {
             VmProto* p = cands[c];
             bool may = typeArgCount == 0 || p->typeParamCount == typeArgCount;
-            for (i = 0; may && i < argc && i < p->nparams; i++) { const char* d = vmTypeAt(p, i); if (d && d[0] == '&') may = ovRefMay(args[i], d + 1, vmSigAt(p, i)); }
+            if (may && names) may = vmNameMap(p, argc, names, at);
+            for (i = 0; may && i < argc && (names || i < p->nparams); i++) {
+                int q = names ? at[i] : i;
+                const char* d = vmTypeAt(p, q);
+                if (d && d[0] == '&') may = ovRefMay(args[i], d + 1, vmSigAt(p, q));
+            }
             if (may) best = (int)c;
         }
         if (best < 0) { vm->ovError = 3; vm->ovErrorName = name; }
@@ -387,15 +423,18 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
     for (k = 0; k < nties && best >= 0; k++) {
         VmProto* p = cands[best];
         VmProto* q = cands[ties[k]];
-        for (i = 0; i < argc && i < p->nparams && i < q->nparams; i++) {
-            const char* x = vmTypeAt(p, i);
-            const char* y = vmTypeAt(q, i);
-            if (args[i].kind == K_Lambda && x && y && !strcmp(x, "k:lambda") && !strcmp(y, "k:lambda") && *vmSigAt(p, i) && *vmSigAt(q, i) && strcmp(vmSigAt(p, i), vmSigAt(q, i)) != 0) {
+        int at2[64];
+        if (names && !(vmNameMap(p, argc, names, at) && vmNameMap(q, argc, names, at2))) continue;
+        for (i = 0; i < argc && (names || (i < p->nparams && i < q->nparams)); i++) {
+            int pi = names ? at[i] : i, qi = names ? at2[i] : i;
+            const char* x = vmTypeAt(p, pi);
+            const char* y = vmTypeAt(q, qi);
+            if (args[i].kind == K_Lambda && x && y && !strcmp(x, "k:lambda") && !strcmp(y, "k:lambda") && *vmSigAt(p, pi) && *vmSigAt(q, qi) && strcmp(vmSigAt(p, pi), vmSigAt(q, qi)) != 0) {
                 vm->ovError = 2; vm->ovErrorName = name;
             }
         }
     }
-    return best;
+    return best < 0 ? first : best;
 }
 /* The method a call of `name` with these arguments reaches on an object of `cls` (NULL: none); `declaring`: the class that declares it. */
 /* The candidate of the exact signature of a method reference (OverloadHint "\x02name\x1f argc\x1f params\x1f type params\x1f type...", SPEC 4.2.2):
@@ -449,7 +488,7 @@ static VmProto* vmFindMethodEx(Vm* vm, VmClass* cls, const char* name, int argc,
         return c->protos[i];
     }
     i = 0;
-    if ((c->runtimeChoice || explicitCount > 0) && args) {
+    if ((c->runtimeChoice || explicitCount > 0 || (vm->pendingArgNames && c->n > 1)) && args) {
         i = vmSelect(vm, c->protos, c->n, args, argc, self, vm->pendingTArgs, explicitCount, name);
         if (i < 0) {
             /* (nothing fits: the first candidate - of the named generic ones - whose checks report what does not fit) */
@@ -476,7 +515,7 @@ static VmProto* vmFindCtorEx(Vm* vm, VmClass* c, int argc, const Value* args, co
     uint32_t i, n = 0;
     VmProto* cands[64];
     vm->ovError = 0;
-    if (c->nxctors == 0 || !args) {
+    if ((c->nxctors == 0 && !vm->pendingArgNames) || !args) {
         for (i = 0; i < c->nctors; i++) if (c->ctors[i].arity == argc) return c->ctors[i].p;
         {
             VmProto* best = NULL;
@@ -575,13 +614,14 @@ static Value vmCallNested(Vm* vm, VmProto* p, int argc, const Value* args, Value
 
 /* The way each argument goes in (CopyArgs, 4 bits each): 1 flat copy, 2 deep copy, 3 an address (a `ref` parameter keeps it), 4/7 the
  * result of a call - it belongs to the call when it lies freshly with the caller, 5 `take x`, 6 a claim of a setter, 8 `try take x`. */
-static void vmApplyCopyMask(Vm* vm, VmScope* s, uint64_t mask, VmProto* p, int argc, VmScope* from, Value* held, uint8_t* nheld) {
+/* (`refs`: the arguments - bit i - that go to a `ref` parameter) */
+static void vmApplyCopyMask(Vm* vm, VmScope* s, uint64_t mask, uint32_t refs, int argc, VmScope* from, Value* held, uint8_t* nheld) {
     int i;
     for (i = 0; i < argc && i < 16; i++) {
         uint32_t bits = (uint32_t)(mask >> (4 * i)) & 15u;
         Value* a = &s->slots[i];
         if (bits == 0) continue;
-        if (bits == 3) { if (!((p->refMask >> i) & 1)) { Value v = ptrRead(*a); retain(v); release(*a); *a = v; } continue; }
+        if (bits == 3) { if (!((refs >> i) & 1)) { Value v = ptrRead(*a); retain(v); release(*a); *a = v; } continue; }
         if (!ownedOf(*a) && bits != 1 && bits != 2) continue;
         switch (bits) {
             case 1: case 2: {
@@ -720,6 +760,14 @@ static bool vmRoom(Vm* vm, int argc) {
     return !g_unwind.active;
 }
 
+/* the arguments of a call that go to a `ref` parameter of `p`: the parameters themselves, with names those of the names */
+static uint32_t vmArgRefs(Vm* vm, const VmProto* p, int argc) {
+    uint32_t refs = 0;
+    int at[64], i;
+    if (FIRE_LIKELY(vm->pendingArgNames == NULL) || !vmNameMap(p, argc, vm->pendingArgNames, at)) return (uint32_t)p->refMask;
+    for (i = 0; i < argc && i < 32; i++) if (at[i] < 32 && ((p->refMask >> at[i]) & 1)) refs |= (uint32_t)1 << i;
+    return refs;
+}
 static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8_t kind) {
     VmFrame* f;
     VmScope* s;
@@ -729,7 +777,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     Value held[6];
     uint8_t nheld = 0;
     VmProto* asked = p;
-    if (FIRE_UNLIKELY(p->nspecs != 0) && self.kind == K_Class) p = vmSpecializationFor(vm, p, self, vm->stack + vm->sp - argc, argc);
+    if (FIRE_UNLIKELY(p->nspecs != 0) && self.kind == K_Class && !vm->pendingArgNames) p = vmSpecializationFor(vm, p, self, vm->stack + vm->sp - argc, argc);
     n = argc > p->nparams ? argc : p->nparams;
     VmScope* from = vm->nframes > 0 ? vm->frames[vm->nframes - 1].scope : NULL;
     /* the guards (vmGuardTrip): the frames, the operand stack, the C stack, a pending OutOfMemoryException - thrown once the frame is there */
@@ -742,7 +790,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     if (FIRE_UNLIKELY(vm->copyMask != 0)) {
         uint64_t mask = vm->copyMask;
         vm->copyMask = 0;
-        vmApplyCopyMask(vm, s, mask, p, argc, from, held, &nheld);
+        vmApplyCopyMask(vm, s, mask, vmArgRefs(vm, p, argc), argc, from, held, &nheld);
     }
     if (FIRE_UNLIKELY(vm->pendingArgNames != NULL)) {
         const char* names = vm->pendingArgNames;

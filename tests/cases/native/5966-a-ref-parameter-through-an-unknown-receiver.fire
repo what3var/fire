@@ -1,0 +1,50 @@
+class M {
+    public undefined One(ref string x) { x = "text" }
+    public undefined Any(ref any x) { x = "text" }
+    public undefined Kind(ref Animal a) { a.n = 2 }
+    public undefined List(ref int xs[]) { xs[0] = 9 }
+    public undefined Gen<T>(ref T x) { }
+    public undefined Def(ref float f) { f = 2.5 }
+}
+class Animal { public int n = 1 }
+class Dog : Animal { }
+class Cat : Animal { }
+class Box<T> { public T v; public undefined Put(ref T x) { x = this.v } }
+class H { public int n = 1; public string t = "t" }
+class R {
+    public static undefined Go(any o) {
+        int i = 1
+        string s = "s"
+        any a = 5
+        any t = "t"
+        float f = 1.5
+        Dog d = new Dog()
+        Animal an = new Dog()
+        int xs[] = [1]
+        float ys[] = [1.5]
+        var h = new H()
+        try { o.One(i) } catch (ArgumentException e) { print(e.Message) }
+        try { o.One(h.n) } catch (ArgumentException e) { print(e.Message) }
+        try { o.One(xs[0]) } catch (ArgumentException e) { print(e.Message) }
+        try { o.One(x: i) } catch (ArgumentException e) { print(e.Message) }
+        try { o.Any(i) } catch (ArgumentException e) { print(e.Message) }
+        try { o.Kind(d) } catch (ArgumentException e) { print(e.Message) }
+        try { o.List(ys) } catch (ArgumentException e) { print(e.Message) }
+        try { o.Def(i) } catch (ArgumentException e) { print(e.Message) }
+        print("" + i + " " + h.n + " " + xs[0] + " " + ys[0] + " " + (d is of Dog))
+        o.One(s); o.One(h.t); o.One(t); o.Any(a); o.Kind(an); o.List(xs); o.Gen(i); o.Def(f)
+        print("" + s + " " + h.t + " " + t + " " + a + " " + an.n + " " + xs[0] + " " + f)
+        any l = (ref string x) => { x = "lambda" }
+        try { l(i) } catch (ArgumentException e) { print(e.Message) }
+        l(s)
+        print("" + i + " " + s)
+        var b = new Box<string>()
+        b.v = "boxed"
+        any bb = b
+        try { bb.Put(i) } catch (ArgumentException e) { print(e.Message) }
+        bb.Put(s)
+        print("" + i + " " + s)
+    }
+}
+R.Go(new M())
+//# name: A ref parameter through a receiver of unknown type: the variable must have exactly the type, else an ArgumentException and the variable is unchanged

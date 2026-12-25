@@ -1470,7 +1470,11 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_RequireRefParam: {
             const char* v = Var(g, st, 0, ins->a[0], locals);
-            E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
+            const char* rd = f->proto ? fcOverloadTypeAt(f->proto, ins->a[0]) : "";
+            const char* ta = rd[0] == '&' && rd[1] == 'g' && rd[2] == ':' && rd[3] ? TypeArgOfSpec(g, FG_SPEC(rd + 3), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL) : NULL;
+            if (ta) E("requireRefTArg(%s, %s, %s.wide && %s != NULL ? (%s)->display : NULL);", v, CString(g, fgConstStr(x->chunk, ins->a[1])), v, ta, ta);
+            else if (rd[0] == '&') E("requireRefOf(%s, %s, %s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])), CString(g, rd + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(f->proto, ins->a[0]))));
+            else E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
             Check();
             return Next();
         }

@@ -1773,7 +1773,9 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
-    NoteRefArgs(t, name, c->args);
+    if (NoteRefArgs(t, name, c->args)) {
+        if (fcDictHas(&t->notedCalls, c)) fcDictRemove(t->rr->refUnknownCalls, c); else fcSetAdd(t->rr->refUnknownCalls, c);
+    }
     if (c->callee->kind == EK_MemberExpr && ((FcMemberExpr*)c->callee)->target->kind == EK_ArrayLiteralExpr) {   /* (`[1m, 2m].Select(...)`: its method asks what T is) */
         FcLitArray* lit = (FcLitArray*)fcDictGet(t->rr->literalArrays, ((FcMemberExpr*)c->callee)->target);
         if (lit != NULL && lit->unit == NULL && lit->types != NULL && lit->types->count > 0) {

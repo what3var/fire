@@ -1,0 +1,14 @@
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref any': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'a' is declared 'ref Animal': a variable declared 'Dog' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'xs' is declared 'ref int[]': a variable declared 'float[]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'f' is declared 'ref float': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+1 1 1 1.5 True
+text text text text 2 9 2.5
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+1 lambda
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+1 boxed

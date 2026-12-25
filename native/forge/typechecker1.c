@@ -3450,8 +3450,9 @@ static bool IsActorClass(FcTC* t, const char* name) {
  * constructor: "#new") of that name has a `ref` parameter at all */
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
 static const FcLambdaParam* FirstRefParam(const FcList* params);
-static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
+static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* true: a variable of the call may go to a `ref` parameter */
     int i, k;
+    bool any = false;
     if (t->refNames == NULL) {
         t->refNames = fcDictNew(TC_, FC_KEY_STR);
         FC_DICT_EACH(t->classes, e) {
@@ -3463,17 +3464,20 @@ static void NoteRefArgs(FcTC* t, const char* name, const FcList* args) {
             }
         }
     }
-    if (args == NULL || args->count == 0 || fcDictCount(t->refNames) == 0 || name == NULL || !fcDictHas(t->refNames, name)) return;
+    if (args == NULL || args->count == 0) return false;
+    if ((name == NULL || !fcDictHas(t->refNames, name)) && (args->count > 16 || TC_->lambdaRefs[args->count] == 0)) return false;   /* (a method, or a lambda in a variable of any name) */
     for (k = 0; k < args->count; k++) {
         FcExpr* a = (FcExpr*)args->items[k];
         const FcST* type;
         FcTypeRef* r;
         if (!IsRefVariable(a)) continue;
+        any = true;
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
         r = type->kind == STK_Object ? fcTcTypeRef(t, "class", FC_NULL_INT) : ContextParamType(t, type);
         if (r != NULL) fcDictPut(t->rr->refArgTypes, a, r); else fcDictRemove(t->rr->refArgTypes, a);
     }
+    return any;
 }
 static void ReportOnce(FcTC* t, const char* code, const char* message, int line, bool error) {
     int i;
