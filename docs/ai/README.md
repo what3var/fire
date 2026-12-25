@@ -61,7 +61,7 @@ that left out its oldest turns) does not compute the instructions again.
 
 A user interface starts a job and takes the text in its timer or frame loop:
 
-```fire
+```fire fragment
 session.Start(AI.Chat.Question("", question))
 // ... in the timer of the window:
 if (session.Busy || session.State == AI.State.Done) { bubble.Text += session.Take() }

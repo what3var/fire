@@ -6,7 +6,7 @@ nothing on its own: `Setup.Tools.Install` runs a plan that the user has seen and
 
 ## Run again after an update: `Setup.ProgramStamp`
 
-```fire
+```fire fragment
 #import "setup"
 
 var previous = Setup.ProgramStamp.Parse(settings.Get("programStamp"))   // undefined at the first start
@@ -62,7 +62,7 @@ tools only offers to install them.
 
 ## Plan and run the installation: `Setup.Tools.InstallPlan`, `Install`
 
-```fire
+```fire fragment
 var plan = Setup.Tools.InstallPlan("git")
 print(plan.CommandLine)                                  // /usr/bin/apt-get install -y git
 if (plan.CanRun && UserAgrees(plan)) {

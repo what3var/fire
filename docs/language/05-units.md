@@ -178,7 +178,7 @@ declaration of `V` or `W` of your own is an error (`E3000`).
 - Different dimensions (`5mm + 2kg`, `5mm + 2`) throw an `UnitMismatchException`. The type checker reports it already where it knows both units (`TC006`).
 - `x++` and `x--` count in the unit of `x`: `5cm` becomes `6cm`.
 
-```fire
+```fire error TC006
 var a = 1500mm
 var b = 2m
 print(a < b)                    // True
@@ -296,7 +296,7 @@ print(board.Thickness())        // 2cm
 When one operand asks for automatic conversion with `:` (no unit after it), the **other** operand decides the unit; when both operands ask for it, the
 result is unitless. `!` asks for the type the same way, `:!` for both:
 
-```fire
+```fire error TC007
 float b = 2km
 int a = 500m
 var c = b + a:!         // b decides: 2.5km (a is converted, and to float with !) - c is a float in km

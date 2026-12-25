@@ -85,6 +85,7 @@ class Person {
     [Column "full_name"] [Required] [Length 100] public string name
     [Unique] public string email
     public int age
+    public string city
     DateTime born                                   // stored as ISO text (sortable)
     Level level                                     // stored by the name of the member
     [Json] Address address                          // a record or class as JSON text
@@ -135,6 +136,8 @@ The mapping can be given in code instead of attributes - for classes of a librar
 attribute of its name and counts before one written on the field; it is given before a connection uses the class (it reads the mapping once):
 
 ```fire
+class Author { public int id; public string fullName; public string secret; public List<Book> books }
+class Book { public string number; public string title; public int authorId; public Author author }
 Data.Mapping.Entity<Author>().Table("authors").Key(a => a.id).Column(a => a.fullName, "full_name").Required(a => a.fullName)
     .Length(a => a.fullName, 80).Ignore(a => a.secret).HasMany(a => a.books, "authorId")
 Data.Mapping.Entity<Book>().Table("books").Key(b => b.number).Index(b => b.authorId).Check(b => b.title, "length(title) > 0").BelongsTo(b => b.author, "authorId")
@@ -152,7 +155,7 @@ db.Transaction(t => {                 // Commit at the end, Rollback when it thr
     t.Execute("update account set balance = balance + ? where id = ?", [10, 2])
 })
 db.Begin()                            // the same by hand
-db.Execute(...)
+db.Execute("delete from account where balance = 0")
 db.Commit()                           // or db.Rollback()
 ```
 
@@ -164,6 +167,7 @@ the outer one goes on. `InTransaction` tells whether one is open.
 Every call can be **awaited** - `await` runs it as a task of its own while the caller waits, so other tasks go on:
 
 ```fire
+var other = new Data.Connection("sqlite:other.db")
 generic List people = await db.QueryList("Person", "select * from person")
 any both = await [db.Scalar("select count(*) from person"), other.Scalar("select max(id) from person")]   // two connections at once
 ```
@@ -178,9 +182,9 @@ A connection belongs to one task at a time. Many tasks - a server's requests, wo
 ```fire
 var pool = new Data.Pool("sqlite:shop.db", undefined, 10)      // at most 10 open at once (url, credentials, max)
 var c = pool.Take()                     // a connection, moved to this task (opened when none is idle; waits when all are in use)
-c.Execute(...)
+c.Execute("delete from person where age < ?", [18])
 pool.Give(take c)                       // back: the pool's again
-int n = pool.Use(c => c.Scalar("select count(*) from person"))   // take, run, give back - also when it throws
+int persons = pool.Use(c => c.Scalar("select count(*) from person"))!int   // take, run, give back - also when it throws
 pool.Close()                            // at the end: closes the idle ones (those in use when they come back)
 ```
 
@@ -192,7 +196,7 @@ pool.Close()                            // at the end: closes the idle ones (tho
 **For an Http.AppServer** (`#import "http.data"`): the link `Http.Database` gives every request a connection of the pool - taken when the request first
 asks for it, given back when the request ends (also when it throws; an open transaction is rolled back then):
 
-```fire
+```fire fragment
 var server = new Http.AppServer("0.0.0.0", 8080)
 server.PushTo(new Http.Sessions()).PushTo(new Http.Database(pool)).PushTo(new Http.Rpc("/rpc")).PushTo(take routes)
 routes.Map("GET", "/count", func (Http.Context ctx) => "" + Http.Database.Of(ctx).Scalar("select count(*) from person"))
@@ -259,7 +263,7 @@ List<Person> london = await db.From<Person>().Where(p => p.city == "London").ToL
 
 ### Projections, groups, joins
 
-```fire
+```fire fragment
 record Line { public string Name; float total; construct(string n, float t) { this.Name = n; this.total = t } }
 record Total { public int Customer; int count; float sum; construct(int c, int n, float s) { this.Customer = c; this.count = n; this.sum = s } }
 List<string> names = db.From<Customer>().OrderBy(c => c.name).Select(c => c.name)
@@ -290,11 +294,11 @@ List<Data.Pair<Customer, Order>> pairs = db.From<Customer>().LeftJoin<Order>((c,
 
 ```fire
 var s = db.Session()
-Person p = s.Find<Person>(7)             // read and kept (a second Find gives the same object - one object per row)
-p.age = 37                               // a change: Save finds it by comparing with what was read
+Person found = s.Find<Person>(7)         // read and kept (a second Find gives the same object - one object per row)
+found.age = 37                           // a change: Save finds it by comparing with what was read
 s.Add(new Person("Grace", "grace@x.org"))  // a new object: the session owns it, Save inserts it
 s.Remove(s.Find<Person>(3))              // Save deletes it
-List<Person> london = s.From<Person>().Where(p => p.city == "London").ToList()   // queries of the session: its objects
+List<Person> parisians = s.From<Person>().Where(p => p.city == "Paris").ToList()   // queries of the session: its objects
 s.Save()                                 // INSERT, UPDATE (only the changed columns), DELETE - all or nothing
 await s.Save()                           // the same, awaited
 ```
@@ -317,6 +321,7 @@ await s.Save()                           // the same, awaited
 Navigation fields connect the classes; the foreign key stays an ordinary field (a column):
 
 ```fire
+class Tag { [Key] int id; string name }
 class Customer {
     [Key] int id
     string name
@@ -506,6 +511,7 @@ class AddEmail {
         m.DropColumn("people", "email")
     }
 }
+var db = new Data.Connection("sqlite:shop.db")
 db.Migrate()
 ```
 

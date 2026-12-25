@@ -51,7 +51,7 @@ The versions are TLS 1.2 and 1.3; SNI is sent; a server that closes without `clo
 Some protocols carry the TLS records themselves instead of putting TLS under them - SQL Server's TDS sends the handshake inside its PRELOGIN packets and
 then the packets inside TLS. `new Tls.Engine(serverName, options)` is a client session without a socket:
 
-```fire
+```fire fragment
 var e = new Tls.Engine("db.local", options)
 while (!e.Step()) {                 // the handshake, step by step
     send(e.Drain())                 // the records to send (empty: none)

@@ -110,7 +110,7 @@ is the list. Only the main window waits for the display's refresh (vsync), the a
 With markup, `window.Open(other)` attaches another window (an object of another generated class, or a root); the other window's `OnTick()` runs in
 every cycle. Keep it alive as long as it is open - for example as a field of the window that opened it:
 
-```fire
+```fire fragment
 #include "Main.fxml"
 #include "Tools.fxml"
 
@@ -231,7 +231,7 @@ the screen when it is first shown (`Show`, `Run`, `Tick`):
 | `StartupPosition.Minimized` | minimized |
 | `StartupPosition.Maximized` | maximized |
 
-```fire
+```fire fragment
 var dialog = new Window(new Framebuffer(480, 300), "Options")
 dialog.Owner = mainWindow
 dialog.StartupPosition = StartupPosition.ParentCenter
@@ -513,7 +513,7 @@ the highlighted menu item, selected text, the caption of the active pane): white
 choice (`ui.AccentForeground = 0x202020`), `-1` lets the root choose again. A picture of your own on the accent (a white icon) follows it with
 [`Framebuffer.Tinted`](../graphics/README.md#framebuffer): make the tinted copy when the colour changes, keep it, and blit that:
 
-```fire
+```fire fragment
 defined int fg = ui.AccentForeground
 var icon = white.Tinted(UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255))   // (white: the icon as loaded)
 ```

@@ -63,7 +63,7 @@ A parameter, a field, a property, a return value or a variable declared with an 
 Anything else is an `ArgumentException` at run time (`Parameter 'c' is of type Color, not Int.`) - also a value of another enum. A number goes in with a
 cast, and the number of an enum value comes out with one:
 
-```fire
+```fire error TC001
 Color c = Color.Green
 c = 2!Color             // a number: with a cast
 int n = c!int           // 2
@@ -93,7 +93,8 @@ type where it is declared (`var StartupPosition = StartupPosition.Default`, `var
 A `switch` over an enum value without `case default` that does not name every member gets the warning `TC010` (also in strict mode - a forgotten
 member is a hint, not an error):
 
-```fire
+```fire error TC010
+Color c = Color.Blue
 switch (c) {            // warning TC010: The switch over 'Color' has no case for Green ...
     case Color.Red:
         print("red")

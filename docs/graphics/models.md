@@ -6,7 +6,7 @@ a tree of **parts** with their colours, and **animations** that move the parts. 
 
 ![The robot of the tests: at rest, waving, jumping, and waving in the lean renderer](../images/model-animation.png)
 
-```fire
+```fire fragment
 #import "scene3d"
 
 var robot = new Object(Model.FromResource(new Resource("robot.glb")))   // glTF: converted when the program is built

@@ -240,6 +240,8 @@ Only `undefined` counts: `false`, `0`, `""` and an empty list are values. `a ??=
 then); it is `a ?? (a = b)`, so - as with `+=` - its target must not contain a call, `++`, `--` or an assignment.
 
 ```fire
+class Node { public string name = "end"; public Node next; public List<string> items }
+Node node = new Node()
 string name = undefined
 print(name ?? "nobody")                 // nobody
 print(node?.next?.name ?? "no next")    // ?. and ?? together: the chain gives undefined, ?? the fallback
@@ -248,7 +250,7 @@ print((count ?? 0) + 1)                 // 1 - ?? binds looser than +, write the
 name ??= "Ada"
 name ??= "Grace"                        // name is defined: nothing happens
 print(name)                             // Ada
-this.items ??= new List<string>()       // a field made on first use (the object owns the new list)
+node.items ??= new List<string>()       // a field made on first use (the object owns the new list)
 ```
 
 - **Precedence** as in C#: below `||` and above `?:` - `a ?? b || c` is `a ?? (b || c)`, `a ?? b ? x : y` is `(a ?? b) ? x : y`. It is

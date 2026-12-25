@@ -5,7 +5,7 @@ renderer itself, in C, by both software renderers (Software and Fast, also into 
 
 ![A camp fire with smoke and sparks, snow, an explosion and fog - left the software renderer, right the lean one (Fast)](../images/effects.png)
 
-```fire
+```fire fragment
 #import "scene3d"
 #import "scene3d.effects"
 
@@ -86,7 +86,7 @@ Spin and texture scroll belong to every `Object` (they are part of `scene3d`); o
 
 ## Fog and tint (the whole picture)
 
-```fire
+```fire fragment
 scene.Fog(S3D.Rgb(140, 150, 175), 5m, 25m)   // colour, start, end
 scene.NoFog()
 scene.Tint(S3D.Rgb(0, 0, 0), 0.5)            // half way to black (fading out: raise it to 1 over a second)

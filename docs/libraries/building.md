@@ -46,7 +46,7 @@ namespace Shapes {
 
 `App/main.fire`
 
-```fire
+```fire fragment
 #import "Shapes"
 
 var shapes = new List<Shapes.IShape>()
@@ -63,7 +63,7 @@ forge run App/App.fireproj
 
 `Shapes/testing/shapes_tests.fire`
 
-```fire
+```fire fragment
 #import "testing"
 #import "Shapes"
 
@@ -109,7 +109,7 @@ Host/  Host.fireproj   references Api, "settings": { "linkage": "shared" }
 
 `Kit/kit.fire`
 
-```fire
+```fire fragment
 #import "Api"
 
 namespace Kit {
@@ -121,7 +121,7 @@ namespace Kit {
 
 `Host/main.fire`
 
-```fire
+```fire fragment
 #import "Api"
 #import "reflection"
 

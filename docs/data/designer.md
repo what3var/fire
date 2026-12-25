@@ -55,7 +55,7 @@ declared twice, two entities with the same table, an entity without a key, a rel
 
 ## What is generated
 
-```fire
+```fire outline
 namespace Shop {
     enum Level { Low, Mid, High }
     record Address { public string city; public string zipCode; construct(string city, string zipCode) { ... } }
@@ -84,7 +84,7 @@ namespace Shop {
 }
 ```
 
-```fire
+```fire fragment
 var ctx = new Shop.Context(new Data.Connection("sqlite:shop.db"))
 ctx.Ensure()
 List<Shop.Customer> big = ctx.Customers.Where(c => c.level == Shop.Level.High).Include(c => c.purchases).ToList()

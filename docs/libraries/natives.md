@@ -55,7 +55,7 @@ inline Value kit_twice(Value a) { return Int(a.i * 2); }
 
 `Kit/kit.fire`
 
-```fire
+```fire fragment
 #import "Api"
 
 namespace Kit {

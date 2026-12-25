@@ -61,7 +61,7 @@ print(rows[1][0])           // 3
 An array stored in a variable or a field declared with the element type `int`, `int[8|16|32|64]`, `float`, `float[8|16|32|64]`, `bool`, `char` or
 `byte` becomes a **typed array**: the array itself knows its element type, so every write keeps it - through any reference, also `ref a[i]` and `a[i]++`:
 
-```fire
+```fire error TC001
 int[8] small[4]                 // four 8-bit ints, made right here
 small[0] = 300$int[8]           // `small[0] = 300` is TC001: 300 never fits an int[8]
 print(small[0])                 // 44 - cut to 8 bits like an int[8] variable
@@ -104,7 +104,7 @@ try {
 
 **`defined` arrays.** `defined int a[]` (any value type: `int`, `int[N]`, `float`, `float[N]`, `bool`, `char`) holds elements that are never `undefined`:
 
-```fire
+```fire error TC001
 defined float speeds[] = new float[3]
 print(speeds[0])                // 0 - a new defined array starts at 0 (false, '\0')
 speeds[1] = 2.5
@@ -133,7 +133,7 @@ implements the interface, a string, a value of the enum - or `undefined`; anythi
 interface it implements) is declared - that view would let a `Cat` into the array of `Dog`. A method that only reads takes an
 `IReadOnlyList<Animal>` or an `IEnumerable<Animal>`, which take a `Dog[]`:
 
-```fire
+```fire error TC001
 enum Color { Red, Green }
 class Animal { }
 class Dog : Animal { }

@@ -91,7 +91,7 @@ server.RunStdio()                                         // or: server.HttpServ
 accepts, reads, answers and sends what is due. One session per client (`Mcp-Session-Id`), the notifications of a session on its GET stream (server-sent
 events, with a ping now and then) or with its next answer.
 
-```fire
+```fire fragment
 var host = new Mcp.HttpHost(server, "127.0.0.1", 0)   // 0: a free port; a taken one throws
 host.Token = Mcp.HttpHost.NewToken()                  // then every request needs "Authorization: Bearer <token>" (else 401)
 print(host.Url)                                       // http://127.0.0.1:40155/mcp
@@ -117,7 +117,7 @@ var agent = new AI.Agent("LFM3-1.7B-QAD-Q4_0.gguf", "You help in the editor.")
 foreach (t in client.Tools()) {
     Mcp.Tool tool = t
     string name = tool.Name
-    agent.ToolWithSchema(name, tool.Description, tool.Schema, func (JsonObject args) on client => CallTool((taking name), args).Text)
+    agent.ToolWithSchema(name, tool.Description, tool.Schema, func (JsonObject args) on client => CallTool((taking name), args).Text!string)
 }
 print(agent.Ask("Which errors does the project have?"))
 ```

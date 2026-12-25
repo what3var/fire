@@ -12,7 +12,7 @@ class Config {
 }
 var cfg = new Config()
 
-var h = probe cfg.Volume changed { print(name + ": " + old + " -> " + value) }
+any h = probe cfg.Volume changed { print(name + ": " + old + " -> " + value) }
 probe cfg.Volume changing (int old, int nv) => nv <= 100     // false stops the write
 
 cfg.Volume = 20             // Volume: 10 -> 20
@@ -66,8 +66,8 @@ class Shape { string label = "shape" }
 class Circle : Shape {
     public float Radius
     construct(float r) { this.Radius = r }
-    float Diameter { get { return this.Radius * 2 } set { this.Radius = value / 2 } }
-    float Scale(float f) { this.Radius *= f; return this.Radius }
+    public float Diameter { get { return this.Radius * 2 } set { this.Radius = value / 2 } }
+    public float Scale(float f) { this.Radius *= f; return this.Radius }
 }
 
 var c = new Circle(5.0)
@@ -80,7 +80,7 @@ print(Reflect.Get(c, "Radius"))                 // 5
 Reflect.Set(c, "Diameter", 20.0)
 print(c.Radius)                                 // 10
 print(Reflect.Call(c, "Scale", [2.0]))          // 20
-Circle c2 = Reflect.New("Circle", [1.5])                 // Reflect gives `any`: the declaration checks it
+Circle c2 = Reflect.New("Circle", [1.5])!Circle          // Reflect gives `any`: the cast checks it
 print(Reflect.Has(c, "Area"))                   // False
 try {
     Reflect.Get(c, "nope")
@@ -183,7 +183,7 @@ method that was left out. The JSON `"$type"` is data of the run as well: at leve
 [Keep]
 class Plugin { construct() { } }          // made only by a name that comes at run time
 any p = Reflect.New(Environment.Args[0], [])  // works natively because of [Keep]
-Plugin q = Reflect.New("Plugin", [])          // a literal: works without [Keep] as well
+Plugin q = Reflect.New("Plugin", [])!Plugin          // a literal: works without [Keep] as well
 ```
 
 ### Selectors

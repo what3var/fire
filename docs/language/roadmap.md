@@ -29,6 +29,5 @@ Nothing open here; the questionable points are in [ROADMAP 25](../ROADMAP.md#25-
 
 | # | Task | Why |
 |---|---|---|
-| 5.1 | Run every code block of these pages in the test suite (VM and native), so the reference cannot go out of date | the programs among the examples are checked by hand (`forge diagnostics` over every block), nothing in the test suite does it |
 | 5.4 | Solutions for the exercises (a `solutions` folder with one `.fire` file per exercise) | self-study |
 | 5.5 | A German translation of the reference | the editor has an English UI, but users may prefer German texts |

@@ -174,7 +174,7 @@ A process started with `ProcessOptions.Owned = true` belongs to this program - t
 var options = new ProcessOptions()
 options.Owned = true
 var p = Process.Start("forge", ["run", "app.fire"], options)
-...
+Sleep(1s)
 print(p.TreeIds)    // the processes it started that were recorded: here the VM forge started
 p.KillTree()        // forge, the VM and what the program started - by their recorded ids
 Process.KillOwned() // at the end of this program: every owned process that still runs, with its tree

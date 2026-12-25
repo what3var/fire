@@ -165,7 +165,8 @@ forge test tools/spark/api/spark.api.fireproj         the interface of the exten
 ```
 
 The processes underneath are suites of `forge conformance` (below): `ide` (`tests/ide`: `forge serve`, the plan, markup, templates, generators) and `spark`
-(`tests/spark`: spark's frame driven by `spark --play`). The packages have their own tests (`packages/<name>/testing`).
+(`tests/spark`: spark's frame driven by `spark --play`). The documentation is checked in `ide` as well: `docs-links` (every link) and `docs-examples` (every `fire` block is compiled;
+[the markers of a block](../README.md#about-these-pages)); both need Python 3. The packages have their own tests (`packages/<name>/testing`).
 
 `forge test <project> --filter <Class>` runs one of them (`--filter Class.Method,Other` several).
 

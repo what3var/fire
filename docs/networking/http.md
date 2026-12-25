@@ -34,7 +34,7 @@ runs in the thread of its server. A route's lambda must not fail with a *runtime
 there and leaves the body to `response.Stream`, an `Http.BodyStream` (an `IO.Stream`) that reads it from the connection as it arrives - with a
 `Content-Length`, chunked or up to the end of the connection, through the redirects `Send` follows like `Request`:
 
-```fire
+```fire fragment
 var client = new Http.Client()
 var r = client.Send("GET", "https://example.org/big.bin", undefined, headers)
 if (r.Ok) { r.SaveTo("/tmp/big.bin") }      // a piece at a time; the file is deleted when it fails
@@ -50,7 +50,7 @@ nothing). For own headers per hop (a token only for one host) set `FollowRedirec
 
 `Http.Client` keeps a body in memory (up to `maxBodyBytes`) or streams it (`Send`); a large file that should survive an interrupted connection goes into a file with `Http.Download`:
 
-```fire
+```fire fragment
 var d = new Http.Download("https://example.org/big.bin", "/tmp/big.bin")
 d.OnProgress(func (Http.Download x) => print(x.Received + " of " + x.Total))   // Total is -1 while the size is not known
 d.Run()                                                         // or: while (d.Step()) { ... } in the timer of a window
@@ -202,7 +202,7 @@ of a stream.
 ```fire
 class Counter : Http.IRouter {
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
-        Http.Session s = ctx.Item("session")
+        Http.Session s = ctx.Item("session")!Http.Session
         int n = Http.Num.Parse(s.Get("n", "0")) + 1
         s.Set("n", n)
         return Http.Response.FromText("visit " + n)
@@ -233,7 +233,7 @@ new id (`HttpOnly; SameSite=Lax`, with `secure` also `Secure`; an ended session 
 Methods and properties of classes marked `[Remote]` are called over HTTP with JSON (docs/ROADMAP_HTTP.md step 4). The package brings `reflection` and `json`;
 `http` stays without them.
 
-```fire
+```fire fragment
 #import "http.rpc"
 [Remote]
 [Lifetime "session"]                         // one instance per session (Http.Sessions before Http.Rpc); "request" (default), "single"
@@ -320,7 +320,7 @@ ws.Close()
 
 FXML views as web pages (docs/ROADMAP_HTTP.md step 6). The code-behind of a View with `[Page "/path"]` is a page:
 
-```fire
+```fire fragment
 #import "http.pages"
 #include "Hello.fxml"                 // <View Class="Hello"> with a TextBox nameBox, a Button OnClick="Greet", a Label title, ...
 [Page "/hello"]
@@ -373,7 +373,7 @@ the server runs (`Http.Files` never serves it), it has to be included like every
 
 A page that implements `Http.IPage` gets `Opened(Http.Browser browser)` once, before its first HTML: the place to read the route and to set the title.
 
-```fire
+```fire fragment
 [Page "/user/{id}"]
 class UserPage : UserBase, Http.IPage {
     public undefined Opened(Http.Browser browser) {

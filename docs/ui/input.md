@@ -145,7 +145,7 @@ basket.ShowBorder = true
 basket.Add(new UI.Label("Basket"))
 list.OnDragStart = func (int x, int y) => {
     if (list.SelectedItem == undefined) { return undefined }
-    return new UI.DragData(list.SelectedItem, list.SelectedItem, "fruit")
+    return new UI.DragData(list.SelectedItem!string, list.SelectedItem, "fruit")
 }
 basket.AllowDrop = true
 basket.OnDragOver = func (UI.DragData d, int x, int y) => {
