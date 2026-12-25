@@ -1305,7 +1305,7 @@ namespace Spark.Services {
                 + "file(TO_CMAKE_PATH \"$ENV{IDF_PATH}\" FIRE_SDK)\n"
                 + "if(EXISTS \"${FIRE_SDK}/components/esp8266\")\n"
                 + "    message(FATAL_ERROR \"The target esp32 needs ESP-IDF, but IDF_PATH is '${FIRE_SDK}' - an ESP8266_RTOS_SDK (for the target esp8266). \"\n"
-                + "        \"Run idf.py of ESP-IDF, or in spark set the ESP-IDF folder in Options > General.\")\n"
+                + "        \"Run idf.py of ESP-IDF, or in spark set the ESP-IDF folder in Options > Boards.\")\n"
                 + "endif()\n"
                 + "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
                 + "project(" + name + ")\n"
