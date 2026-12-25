@@ -268,6 +268,7 @@ struct FgGen {
     const char* pendingNewTArgsText;   /* (the text of the type arguments of the next `new`, when they are constant: ExactObjType) */
     int knownCallResult;        /* (what the CallMethod being made certainly gives, -1: no more than its callee says - ExactCallResult) */
     const char* pendingLambdaTArgs;
+    void* argSlots;             /* the FgSC of a SetTypeArgs: where the arguments of its call are (ArgumentValue) */
     FcDict* selectorPaths;      /* the path joined by \x01 -> FgSelectorPath* (Dictionary<string[], string>: insertion order) */
     FcDict* fieldNames;         /* a set of texts, sorted when enumerated */
     FcDict* foreachRaws;        /* "class\x01items\x01count" -> number + 1: the classes with `[RawList]` that a `foreach` reads by an index (ForeachHelpers) */

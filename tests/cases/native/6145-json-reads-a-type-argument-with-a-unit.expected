@@ -1,0 +1,18 @@
+{"$type":"Box<int:cm>","v":{"$value":5,"$unit":"cm"}}
+<object Box>
+{"$type":"Box<int>","v":5}
+{"$type":"List<int>","$values":[5]}
+{"$type":"List<Box<int>>","$values":[{"v":5}]}
+{"$type":"Box<float>","v":5.0}
+{"$type":"Box<int:cm>","v":{"$value":5,"$unit":"cm"}}
+{"$type":"List<int:cm>","$values":[{"$value":5,"$unit":"cm"}]}
+{"$type":"List<Box<int:cm>>","$values":[{"v":{"$value":5,"$unit":"cm"}}]}
+{"$type":"Box<float:cm>","v":{"$value":5.0,"$unit":"cm"}}
+{"$type":"Box<int:kg>","v":{"$value":5,"$unit":"kg"}}
+{"$type":"List<int:kg>","$values":[{"$value":5,"$unit":"kg"}]}
+{"$type":"List<Box<int:kg>>","$values":[{"v":{"$value":5,"$unit":"kg"}}]}
+{"$type":"Box<float:kg>","v":{"$value":5.0,"$unit":"kg"}}
+{"$type":"Box<int:cm>","v":{"$value":7,"$unit":"cm"}}
+{"$type":"Box<int:cm>","v":{"$value":500,"$unit":"cm"}}
+$.v: expected 'int:cm', found 'int:kg'.
+{"$type":"Box<int>","v":{"$value":5,"$unit":"kg"}}

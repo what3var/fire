@@ -1,0 +1,7 @@
+error TC002: Cannot assign a value of type 'List<int>' to parameter 'l' of 'Cm' of type 'List<int : cm>': its type argument 'int' is no 'int : cm' - the type arguments of 'List' are invariant (line 10)
+error TC002: Cannot assign a value of type 'List<int : cm>' to parameter 'l' of 'Plain' of type 'List<int>': its type argument 'int : cm' is no 'int' - the type arguments of 'List' are invariant (line 13)
+error TC002: Cannot assign a value of type 'List<int : cm>' to parameter 'l' of 'Plain' of type 'List<int>': its type argument 'int : cm' is no 'int' - the type arguments of 'List' are invariant (line 17)
+error TC002: Cannot assign a value of type 'List<int : cm>' to parameter 'l' of 'Plain' of type 'List<int>': its type argument 'int : cm' is no 'int' - the type arguments of 'List' are invariant (line 18)
+error TC001: Cannot assign a value of type 'List<int : cm>' to 'l' of type 'List<int>': its type argument 'int : cm' is no 'int' - the type arguments of 'List' are invariant (line 21)
+error TC001: Cannot assign a value of type 'List<int : cm>' to 'm' of type 'List<int : any>': its type argument 'int : cm' is no 'int : any' - the type arguments of 'List' are invariant (line 22)
+error TC001: Cannot assign a value of type 'List<int>' to 'n' of type 'List<int : any>': its type argument 'int' is no 'int : any' - the type arguments of 'List' are invariant (line 42)

@@ -205,7 +205,7 @@ try {
 `:` never fails; use it only when you really mean a conversion. `value:` without a unit takes the unit from the other operand (see below).
 A conversion into another dimension is allowed - it is a cast - but the compiler warns where it knows both units (`TC053`, also in strict mode):
 `5kg:cm` is `5000cm`, which is rarely meant; `::cm` relabels instead. There is no warning for `::`, for a number without a unit (`7:s`), for the
-target `unitless`, and for a value from `any` (its unit is not known before it runs; the run time converts it the same way).
+target `unitless`, and for a value from `any` whose unit the compiler does not know (the run time converts it the same way).
 
 ```fire
 var distance = 2.5km
@@ -237,6 +237,7 @@ A unit after the name (`int length : mm`) or at the type (`float:m width`) fixes
 - `: any` accepts every unit unchanged; `: any m` accepts every unit of the dimension of `m` without converting it.
 - A declaration **without** a unit takes the unit of its initializer: after `int e = 5mm`, `e = 2cm` holds `20mm`. Without an initializer (or with a
   number without unit) it is unitless. `var` is free: `var x = 5mm` and later `x = 3s` is allowed.
+- The compiler remembers the unit of the last value of a `var` and of an `any` variable. It reports a wrong unit where it knows it (`TC006`).
 - The return type of a method and a property can have a unit too: `float:m Length()` converts its result into metres.
 
 An **array** with a unit (`float:km/h speeds[]`, `float speeds[] : km/h`, `int sizes[3] : mm`, a parameter `float v[] : m`, a field, a return
@@ -270,6 +271,18 @@ class Run {
     public float:km/h Speed() { return dist / time }
 }
 print(new Run(10km, 48min).Speed())   // 12.5km/h
+```
+
+```fire error TC006
+any u = 3
+var numbers = new List<int>()
+numbers.Add(u)                  // 3 has no unit
+u = 5cm
+try {
+    numbers.Add(u)              // TC006: the list takes numbers without a unit
+} catch (UnitMismatchException e) {
+    print(e.Message)            // Expected unit 'unitless', got: cm.
+}
 ```
 
 ```fire

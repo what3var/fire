@@ -1,0 +1,44 @@
+#lax
+#import "json"
+class Box<T> {
+	public T v
+	construct(T x) { v = x }
+}
+class U {
+	public static undefined Go() {
+		var b = new Box<int:cm>(5cm)
+		string t = Json.Serialize(b)
+		print(t)
+		var c = Json.Deserialize(t)
+		print(c)
+	}
+}
+U.Go()
+class V {
+	public static Box<T> Mk<T>(T x) { return new Box<T>(x) }
+	public static List<T> Li<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static undefined Read(string t) {
+		try {
+			any c = Json.Deserialize(t)
+			print(Json.Serialize(c))
+		} catch (e) { print(e.Message) }
+	}
+	public static undefined Go(any p) {
+		V.Read(Json.Serialize(V.Mk(p!int)))
+		V.Read(Json.Serialize(V.Li(p!int)))
+		V.Read(Json.Serialize(V.Li(V.Mk(p!int))))
+		V.Read(Json.Serialize(V.Mk(p!float)))
+	}
+}
+V.Go(5)
+V.Go(5cm)
+V.Go(5kg)
+V.Read("\{\"$type\":\"Box<int:cm>\",\"v\":7\}")
+V.Read("\{\"$type\":\"Box<int:cm>\",\"v\":\{\"$value\":5,\"$unit\":\"m\"\}\}")
+V.Read("\{\"$type\":\"Box<int:cm>\",\"v\":\{\"$value\":5,\"$unit\":\"kg\"\}\}")
+V.Read("\{\"$type\":\"Box<int>\",\"v\":\{\"$value\":5,\"$unit\":\"kg\"\}\}")
+//# name: JSON writes and reads a type argument with a unit

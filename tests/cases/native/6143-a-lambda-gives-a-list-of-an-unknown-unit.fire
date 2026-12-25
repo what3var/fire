@@ -1,0 +1,17 @@
+#lax
+class U {
+	public static List<T> ListOf<T>(T x) { return new List<T>() }
+	public static undefined Try(undefined lambda<> f) {
+		try {
+			f()
+			print("ok")
+		} catch (e) { print(e.Message) }
+	}
+}
+List<int> lambda<any> g = (any x) => U.ListOf(x!int)
+List<int> lambda<any> h = (any x) => { return U.ListOf(x!int) }
+U.Try(() => print(g(3).Count))
+U.Try(() => print(g(5cm).Count))
+U.Try(() => print(h(3).Count))
+U.Try(() => print(h(5cm).Count))
+//# name: A lambda gives a list whose unit the run time knows

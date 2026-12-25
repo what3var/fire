@@ -18,7 +18,7 @@ c-c: i
 a/b: i
 f*a: f
 q/q: i
-cast: Parameter 'l' is of type List<int>, not List<int : any>.
+cast: i
 castf: i
 ternary: i
 ternary len: i

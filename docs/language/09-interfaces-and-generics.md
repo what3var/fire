@@ -676,8 +676,8 @@ print(Util.Describe("x"))           // a string
 print(Util.Describe<string>("x"))   // something
 ```
 
-A number gives its unit to the type argument: `T` is `int:cm` for `3cm` and `int` for `3`. Where the compiler does not know the unit (`x!int` of an
-`any`), `T` is `int:any`, and the result fits no `List<int>`. The compiler warns (`TC063`); write the type argument there:
+A number gives its unit to the type argument: `T` is `int:cm` for `3cm` and `int` for `3`. Where the compiler does not know the unit (`x!int` of a
+parameter `any`), `T` takes the unit of the value when the method is called. The list keeps this unit. Write the type argument for a list of mixed units:
 
 ```fire
 class Util {
@@ -686,13 +686,24 @@ class Util {
         list.Add(x)
         return list
     }
+    public static undefined Show(any x) {
+        var list = Util.ListOf(x!int)       // List<int> for 3, List<int:cm> for 5cm
+        try {
+            list.Add(1m)
+            print(list[1])
+        } catch (UnitMismatchException e) {
+            print(e.Message)
+        }
+    }
 }
-any x = 3
-List<int> a = Util.ListOf<int>(x!int)
-List<int:any> b = Util.ListOf(x!int)
-print(a.Count + b.Count)            // 2
-// List<int> c = Util.ListOf(x!int) // warning TC063: a List<int:any> at run time
+Util.Show(5cm)                              // 100cm
+Util.Show(3)                                // Expected unit 'unitless', got: m.
+var mixed = Util.ListOf<int:any>(3)
+mixed.Add(5cm)
+print(mixed[1])                             // 5cm
 ```
+
+A declaration of the result is checked too: `List<int> a = Util.ListOf(x!int)` throws an `ArgumentException` when `x` is `5cm`.
 
 ## Generic types of the standard library
 

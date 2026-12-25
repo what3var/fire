@@ -1,0 +1,48 @@
+#lax
+// a parameter without a type of a lambda takes the numbers of the list, whatever their unit; what an unwritten R of 'Select' is has none
+#import "linq"
+class U {
+	public static List<T> ListOf<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static undefined Go(any p) {
+		var l = U.ListOf(p!int)
+		foreach (x in l.Where(x => x > 0)) print(x)
+	}
+	public static undefined G2(any p) {
+		var l = U.ListOf(p!int)
+		foreach (x in l.Where(x => true)) print(x)
+	}
+	public static undefined G3(any p) {
+		foreach (x in U.ListOf(p!int).Select(x => x)) print(x)
+	}
+}
+try {
+	U.Go(3)
+} catch (e) { print(e.Message) }
+U.G2(5)
+U.G3(5)
+try {
+	U.G2(5cm)
+} catch (e) { print(e.Message) }
+try {
+	U.G3(5cm)
+} catch (e) { print(e.Message) }
+class U4 {
+	public static undefined Go(any p) {
+		var l = U.ListOf(U.ListOf(p!int))
+		foreach (x in l.Where(x => x.Count > 0)) print(x[0])
+		foreach (x in l.Select(x => x[0])) print(x)
+		print(U.ListOf(p!int).Sum())
+		print(U.ListOf(p!int).Max())
+		print(U.ListOf(p!int).First())
+		print(U.ListOf(p!int).Select(x => x * 2).Sum())
+	}
+}
+U4.Go(3)
+try {
+	U4.Go(3cm)
+} catch (e) { print(e.Message) }
+//# name: Linq on a list whose unit the run time knows

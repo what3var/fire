@@ -1486,9 +1486,33 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
 /* `$j` of an object's type arguments (ctx: the C of the Obj*) / of a TArg's (ctx: the C of the const TArg*) */
 static const char* DollarOfObj(FgGen* g, const char* token, void* ctx) { const char* o = (const char*)ctx; return fcFmt(g->c, "(objTArgs(%s) ? objTArgs(%s)[%d] : NULL)", o, o, atoi(token + 1)); }
 static const char* DollarOfTArg(FgGen* g, const char* token, void* ctx) { const char* t = (const char*)ctx; int j = atoi(token + 1); return fcFmt(g->c, "(%d < %s->nargs ? %s->args[%d] : NULL)", j, t, t, j); }
+/* "$=int=1;2/0:List": a number with the unit an argument of the call has (fireTArgOfValue; a place: from the top of the stack, then the way into it) */
+static const char* ArgumentValue(FgGen* g, int depth);
+static const char* TArgOfArguments(FgGen* g, const char* token) {
+    const char* eq = strchr(token + 2, '=');
+    const char* base = TArgRef(g, fcStrN(g->c, token + 2, (size_t)(eq - token) - 2));
+    FcList* places = fgSplit(g->c, eq + 1, ';');
+    const char* r = base;
+    int i;
+    for (i = places->count - 1; i >= 0; i--) {
+        const char* place = (const char*)places->items[i];
+        const char* path = strchr(place, '/');
+        const char* step = path;
+        const char* of = "NULL";
+        while (step && step[1] == '*') step = strchr(step + 1, '/');
+        if (step) {
+            const char* at = strchr(step, ':') + 1;
+            of = TArgOfFn(g, fcStrN(g->c, at, strcspn(at, "/")), atoi(step + 1));
+            TArgOfExpr(g, fcStrN(g->c, at, strcspn(at, "/")), atoi(step + 1), "o");   /* (the function is written) */
+        }
+        r = fcFmt(g->c, "fireTArgOfValue(%s, %s, %s, %s, %s)", base, ArgumentValue(g, atoi(place)), CString(g, path ? path : ""), of, r);
+    }
+    return r;
+}
 static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     FgDollarAround* d = (FgDollarAround*)ctx;
     size_t al = strlen(a);
+    if (a[1] == '=') return TArgOfArguments(g, a);
     if (a[al - 1] == '@') return !d->callTArgs ? (d->open ? "&g_targOpen" : "NULL") : fcFmt(g->c, d->open ? "fireTArgOr(%s ? %s[%d] : NULL)" : "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1));
     if (d->ownerObj && !streq0(d->ownerObj, "NULL") && strchr(a, '@')) { int at = fgIndexOf(a, '@'); return TArgOfExpr(g, a + at + 1, atoi(a + 1), d->ownerObj); }
     return d->open ? "&g_targOpen" : "NULL";   /* (static code: no object that knows it) */
@@ -1816,6 +1840,7 @@ static const char* TArgsExpr(FgGen* g, FgFunc* f, const char* text) {
             part = TokenCExpr(g, t, DollarAround, &around);
         }
         else if (t[0] != '$') part = TArgRef(g, t);
+        else if (t[1] == '=') part = TArgOfArguments(g, t);
         else {
             int at = fgIndexOf(t, '@');
             int k = atoi(t + 1);
@@ -2094,6 +2119,8 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
         FcList* units = fgSortedKeys(g->c, g->arrUnitTArgs, true);
         for (i = 0; i < units->count; i++) fcBufFmt(&sb, "        if (%s) return %s;\n", (const char*)fcDictGet(g->arrUnitTArgs, units->items[i]), TArgRef(g, (const char*)units->items[i]));
     }
+    /* (a unit the program does not name in a type argument: `[u!int].ToList()`) */
+    fcBufFmt(&sb, "        if (!(t_->flags & (TU_DIMONLY | TU_ANY))) return t_->elem == E_I64 ? fireTArgUnit(%s, t_->unit) : t_->elem == E_F64 ? fireTArgUnit(%s, t_->unit) : NULL;\n", TArgRef(g, "int"), TArgRef(g, "float"));
     fcBufStr(&sb, "        return NULL;\n    }\n");
     fcBufStr(&sb, "    switch (t_->elem) {\n");
     for (i = AE_I8; i <= AE_F64; i++) fcBufFmt(&sb, "        case %d: return %s;\n", i, TArgRef(g, ArrNumberTArg(i)));
@@ -2203,7 +2230,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         }
     }
     if (g->targSteps) {
-        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return t && !t->holds ? t->args[0] : NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
+        fcBufFmt(&viewCode, "FIRE_MAYBE_UNUSED static const void* %stargStep(const void* h, const char* cls, int k) {\n    const TArg* t = targPlain((const TArg*)h);\n    if (cls) return fireWhereTArgView(t, cls, k);\n%s    return t && !t->holds && t->args ? t->args[0] : NULL;\n}\n", Px, fcBufDone(g->c, &stepCode));
     }
     {   /* tao_<Head>: an object's type arguments as that class or interface (TArg.objArg), through its targOf_ functions */
         FcList* heads = fgSortedKeys(g->c, objArgArity, true);

@@ -53,7 +53,7 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
   a lambda made in generic code those it uses - `new Box<int>()` takes only ints, a whole number for `Box<float>` becomes a float,
   `Parameter 'v' is of type T (int), not String.`). A number type argument is what the same declaration means: `Box<int>` holds ints without a unit
   (`UnitMismatchException` for `5cm`), `Box<int : cm>` ints converted into cm, `Box<int : any m>` lengths in their own unit, `Box<int : any>` ints
-  in any unit. A type argument found for a generic method from a value carries that value's unit (`Max(5cm, 3cm)`: `int : cm`; unknown: `int : any`). Without a known
+  in any unit. A type argument found for a generic method from a value carries that value's unit (`Max(5cm, 3cm)`: `int : cm`), at run time where the type checker does not know it (5.8). Without a known
   type argument that is `any` (`new Box<any>()`) a type parameter is checked by its `where` conditions (`is of`, `is in`) and not at all without them;
   `any` and `class` are not checked.
 - A **declaration `string`** (a variable, a field, a static field, a property, a parameter, a return value, an element of `string a[]`, a type parameter
@@ -525,7 +525,7 @@ not changed; the new container belongs where the copy goes, as for every copy. `
   - `value:unit` → the unit is explicitly forced/converted to `unit`. `:` never fails: a value of the same dimension is converted (`2km:m` is `2000m`), one of another dimension (or a unitless one) gets its number in the base unit with the target unit (`5mm:kg` is `0.005kg`, `7:s` is `7s`).
     Another dimension is allowed - it is a cast - but a warning where the compiler knows both units (`TC053`, in lax and strict mode; owner,
     21.12.2026): for `x:unit`, `x!int:unit`/`x!float:unit` and `x:` (3.2), not for `::`, a value without a unit, the target `unitless` or a value
-    from `any` (no static unit: the run time converts it the same way, also for a unit cast `x!int:cm`).
+    from `any` whose unit is not known (3.5: the run time converts it the same way, also for a unit cast `x!int:cm`).
   - To `unitless` the **dimension is calculated out**: the number in the base unit, `12mm:unitless` is `0.012` (an int stays an int when the result is whole: `2km:unitless` is `2000`).
 - `::` operator (**relabel**): `value::unit` gives the same number the other unit and calculates nothing - `12mm::unitless` is `12`, `12mm::m` is `12m`. The unit after `::` is always written out.
 - `!` operator for **type** coercion: `value!`, `value!int`.
@@ -711,6 +711,10 @@ in it always happens in that dimension **and** factor:
   Without an initializer, with a unitless one (`int n = 5`) and for parameters, properties and return values a declaration without a unit is **unitless**: `n = 5mm` is reported
   (`TC006`) and refused at run time. When the compiler cannot see the unit of the initializer (a value of type `any`), the unit stays free. `var` without a unit is always
   free: `var x = 5mm` and later `x = 3s` are allowed.
+- For a `var` and for an **`any` variable** the type checker keeps the unit of the last assignment, for `any` also the kind of number: after `any u = 3` the value `u!int` is an
+  `int` without a unit, after `u = 5cm` it is an `int:cm`, and a wrong unit is reported there (`TC006`). A pattern variable (`u is of int i`) has the unit of the
+  tested value. The declared type does not change. After a branch, a loop, a `try` or a lambda that assigns the variable, and for a variable given to a `ref` parameter
+  the unit is not known; the run time has it.
 - A `float` declaration holds a float: `float f = 3` holds `3.0` (`f / 2` is `1.5`), the same for parameters and return values.
 - `: any` takes every unit unchanged, `: any m` takes every unit of the dimension of `m` (`3km`, `20cm`, ...) without converting it - the code then asks `is in` or converts itself.
 
@@ -948,7 +952,8 @@ different kinds `any lambda<...>`. A lambda type without one there is the error 
 an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
 a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`; an `int` or a `float` has no unit, as the result of a method: `1m` is the
 `UnitMismatchException` at the call - and where the lambda is written there and the unit of its result is known, the error `TC006` in both modes: `int lambda<int> k = x => 3m`, also as an
-argument, in a field, a `return` or an array literal);
+argument, in a field, a `return` or an array literal; a result `T` is what `T` stands for: a call of the field `T lambda<int>` of a `Box<int:s>` gives seconds,
+`1min` as `60s`, and `3m` is the `UnitMismatchException` at the call);
 `any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (DECISIONS Nachtrag (7): "Ja, wie bei
 aufrufen in methoden") - a call through that type gives `undefined`, the value is discarded like the unused result of a method call
 (`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`). **Using the result of a call that gives nothing is `TC019`** wherever a
@@ -1935,10 +1940,15 @@ of its own (`List<int>`), an array and a lambda type (`int[8][]`, `int lambda<in
 type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
 it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
 widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
-(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). Where the type checker does not know the unit (`x!int` of an `any`), `T` is
-`int:any`. A class with such a type argument that goes where `int` or `int:m` is declared (`List<int> l = M.L(u!int)`) is no
-error but the warning `TC063`, in both modes: a `List<int:any>` is no `List<int>` at run time. The type argument written in the
-call (`M.L<int>(u!int)`) or a declared `List<int:any>` answers it.
+(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). **The unit of an inferred type argument always comes from the value**; `int:any` is one only where it
+is written (`M.L<int:any>(x)`). Where the type checker does not know the unit (a parameter `any`, a value from JSON), `T` takes the unit that the
+argument has when the method is called: `M.L(u!int)` is a `List<int>` for `3` and a `List<int:cm>` for `5cm`. The unit also comes from inside
+an argument: a type argument of an object (`List<T> l`), an element of an array (`T a[]`, the first one that is not `undefined`). Of several
+arguments the first that has a value decides, and the others are converted into its unit or refused. Without such a value - `undefined`, an empty array,
+the result of a lambda that has not run yet (`s => s.ToInt()`) - `T` is a number without a unit.
+The unit is fixed from then on: after `var l = M.L(u!int)` with `u = 3`, `l.Add(5cm)` is the `UnitMismatchException`. Where a definite type is declared
+for the result (`List<int> l = M.L(u!int)`, a field, a parameter, a `return`, the result of a lambda) and the unit is not proven, it is checked there:
+`Variable 'l' is of type List<int>, not List<int : cm>.`
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 

@@ -1679,7 +1679,8 @@ struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t k
     Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */
     bool elems; /* `defined int[]` (`plain`: the TArg of `int[]`): the elements are never undefined, the array itself may be */
     const TArg* arr; /* of a number with a unit, `byte` and `word`: the TArg of its arrays, where the program makes a `T[]` (fireTArgArray); NULL: made at run time */
-    const char* lam; uint32_t nlam; /* a lambda type made at run time (fireTArgLambda, `holds` NULL): the text of CheckLambdaTypes and the number of its parameters */ };
+    const char* lam; uint32_t nlam; /* a lambda type made at run time (fireTArgLambda, `holds` NULL): the text of CheckLambdaTypes and the number of its parameters */
+    const TArg* numOf; uint32_t unit; /* a number type made at run time with the unit a value has (fireTArgUnit, `holds` NULL): the one without a unit, and the unit */ };
 /* does the value have the type `t`: the generated test, or - of an array type or a lambda type made at run time, `holds` NULL - by its element type, its types */
 FIRE_FN bool targArrayHolds(Value v, const TArg* t);
 FIRE_FN bool targHolds(Value v, const TArg* t) { return t->holds ? t->holds(v) : targArrayHolds(v, t); }
@@ -7230,12 +7231,14 @@ FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped);
 /* an argument that was made for the running call (`callOwn` its list) for a `T` that is `defined int[]`: `l.Add(new int[3])` - nobody else holds it, it becomes one */
 FIRE_FN bool fitsTArgFresh(Value v, const TArg* ta, const OwnList* callOwn) { return ta->elems && targHolds(v, ta) && arrHoldsDefinedAt(v, callOwn, false); }
 FIRE_FN bool targElemsHold(Value v, const TArg* ta) { bool untyped = v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; return targHolds(v, ta) && arrHoldsDefinedAt(v, NULL, untyped); }
+FIRE_FN Value targAdaptUnit(Value v, const TArg* ta);
 FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
     if (v->kind == K_Undefined) return !ta->plain || ta->elems;   /* (a `T` with a `defined` type argument is never undefined) */
     if (FIRE_UNLIKELY(ta->elems)) return targElemsHold(*v, ta);
     if ((targHolds(*v, ta) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
         if (ta->adapt) *v = ta->adapt(*v);
+        else if (FIRE_UNLIKELY(ta->numOf != NULL)) *v = targAdaptUnit(*v, targPlain(ta));
         else if (v->kind == K_Int && ta->isFloat) *v = Float((Real)v->i, v->unit);
         return true;
     }
@@ -7323,7 +7326,7 @@ FIRE_FN TArgs internTArgsV(uint32_t n, ...) {
 /* A type argument with type arguments of its own that the code makes at run time (`new List<List<T>>()`, the type arguments a class gives an interface
  * `IEnumerable<KeyValuePair<K, V>>`): `tmpl` the TArg of its class ("List"), the type arguments (NULL: `any`). The same TArg for the same ones (interned,
  * never freed); its display "List<int>" as the VM writes it (vmTTextDisplayAt). DECISIONS Nachtrag 19.12.2026 (3). */
-typedef struct fire_TArgComposed { struct fire_TArgComposed* next; TArg ta; } fire_TArgComposed;
+typedef struct fire_TArgComposed { struct fire_TArgComposed* next; TArg ta; struct Str* unitText; /* (of a number with a unit: the unit as the exception names it, immortal) */ } fire_TArgComposed;
 extern FIRE_RT_DATA fire_TArgComposed* g_targsComposed;
 /* the entry of g_arrClasses for the arrays of a composed type argument (`new T[n]` in the `List<Box<T>>` of a `Shelf<Dog>`): the one of that very type
  * ("Box<Dog>") - the template's is that of a `Box<any>`. A program that does not name the type has none: made here from the entry of the class alone ("Box")
@@ -7414,11 +7417,19 @@ FIRE_FN const TArg* fireTArgCompose(const TArg* tmpl, uint32_t n, ...) {
 FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText);
 FIRE_FN uint32_t targArrClass(const TArg* t) { return t->arrClass && t->arrMap ? t->arrMap[t->arrClass] : t->arrClass; }
 FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam);
+FIRE_FN bool fire_isIntValue(Value v) { return v.kind == K_Int && v.reserved == 0; }
+FIRE_FN bool fire_isFloatValue(Value v) { return v.kind == K_Float; }
 FIRE_FN bool targArrayHolds(Value v, const TArg* t) {
     const TArg* e;
     uint32_t ac;
+    if (t->numOf) {
+        if (v.kind != t->kind || v.unit != t->unit) return false;
+        v.unit = 0;
+        return targHolds(v, t->numOf);
+    }
     if (t->lam) return v.kind == K_Lambda && lamOf(v)->nparams == t->nlam && lambdaTypesFit(v, t->lam, NULL, NULL, NULL, NULL);
     e = t->args[0];
+    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, TU_UNIT, Undef());
     ac = targArrClass(e);
     return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, ac ? TU_CLASS : 0, Undef());
 }
@@ -7441,7 +7452,7 @@ FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     size_t len;
     if (FIRE_TARG_IS_OPEN(t)) return t;
     t = targPlain(t);
-    if (targIsAny(t) || (!t->arr && !t->arrElem)) return open ? &g_targOpen : NULL;
+    if (targIsAny(t) || (!t->arr && !t->arrElem && !(t->numOf && t->numOf->arrElem))) return open ? &g_targOpen : NULL;
     if (t->arr) return t->arr;
     args = internTArgsN(&t, 1);
     for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam) return &e->ta;
@@ -7546,11 +7557,112 @@ FIRE_FN const TArg* fireTArgDefined(const TArg* t) {
 #endif
     return &e->ta;
 }
+/* ---- the unit of an inferred type argument comes from the value (SPEC 5.8, DECISIONS Nachtrag 25.12.2026 (5)): `ListOf(u!int)` is a List<int> for 3 and a
+ * List<int : cm> for 5cm (vmTArgOfValues of the VM) ---- */
+/* the number type `base` ("int", "float", "int[16]") in the unit `u` - interned, never freed; `base` itself for none */
+FIRE_FN const TArg* fireTArgUnit(const TArg* base, uint32_t u) {
+    fire_TArgComposed* e;
+    char* display;
+    Str* s;
+    size_t len;
+    if (unitIsUnitless(u)) return base;
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.numOf == base && e->ta.unit == u && !e->ta.plain) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.numOf == base && e->ta.unit == u && !e->ta.plain) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    len = strlen(base->display) + strlen(g_ud[u].name) + 4;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    s = (Str*)fire_malloc(sizeof(Str) + (strlen(g_ud[u].name) + 3) * sizeof(fire_char16));
+    if (FIRE_UNLIKELY(!e || !display || !s)) allocFailed();
+    s->h.rc = IMMORTAL; s->h.type = R_Str;
+    s->length = utf8ToUtf16(g_ud[u].name, (fire_char16*)(s + 1), (uint32_t)strlen(g_ud[u].name) + 3);
+    s->data = (const fire_char16*)(s + 1);
+    snprintf(display, len, "%s : %s", base->display, g_ud[u].name);
+    e->ta = *base;
+    e->ta.display = display;
+    e->ta.holds = NULL; e->ta.adapt = NULL; e->ta.arrElem = 0; e->ta.arrClass = 0; e->ta.arr = NULL;
+    e->ta.numOf = base; e->ta.unit = u;
+    e->unitText = s;
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+/* a value of its kind into the unit of such a type: converted, the UnitMismatchException, the check of the width */
+FIRE_FN Value targAdaptUnit(Value v, const TArg* ta) {
+    const fire_TArgComposed* e = (const fire_TArgComposed*)((const char*)ta - offsetof(fire_TArgComposed, ta));
+    v = adaptUnit(v, ta->unit, false, ta->isFloat, StrV(e->unitText));
+    if (ta->numOf->adapt && !targHolds(v, ta) && (v.kind == K_Int || v.kind == K_Float)) {   /* (the width of the plain one: "int[16]") */
+        uint32_t u = v.unit;
+        v.unit = 0;
+        v = ta->numOf->adapt(v);
+        v.unit = u;
+    }
+    return v;
+}
+FIRE_FN Value arrElemGet(Arr* a, uint32_t i);
+/* the first element of an array that is not undefined */
+FIRE_FN Value fireFirstElem(Value v) {
+    uint32_t i;
+    Value e = Undef();
+    for (i = 0; i < arrOf(v)->length && e.kind == K_Undefined; i++) e = arrElemGet(arrOf(v), i);
+    return e;
+}
+/* `base` with the unit that `v`, an argument of the call, says at `path`: "" the number itself, "/ *" (without the space) an element of the array, "/0:List" the type
+ * argument of the object as that class (`of`: the function of the first such step). `next`: what the arguments behind it say - v may be undefined, an empty array. */
+FIRE_NOINLINE FIRE_FN const TArg* fireTArgOfValue(const TArg* base, Value v, const char* path, const TArg* (*of)(struct Obj*), const TArg* next) {
+    const TArg* t = NULL;   /* (from the first type argument on: that one, no value) */
+    if (FIRE_IS_PTR_KIND(v.kind)) v = ptrRead(v);   /* (a `ref` argument) */
+    while (*path) {
+        const char* end = strchr(path + 1, '/');
+        if (!end) end = path + strlen(path);
+        if (path[1] == '*') {
+            if (t) {
+                const TArg* a = targPlain(t);
+                t = fireIsArrText(a->display, strlen(a->display)) && a->args ? a->args[0] : NULL;
+                if (!t) return next;
+            } else if (v.kind == K_Buffer) return base;
+            else if (v.kind != K_Array || !leafAlive(v)) return next;
+            else if (arrOf(v)->typed && !(arrOf(v)->typed->flags & (TU_CLASS | TU_ANY | TU_DIMONLY)) && arrOf(v)->typed->elem != E_CLASS)
+                return arrOf(v)->typed->flags & TU_UNIT ? fireTArgUnit(base, arrOf(v)->typed->unit) : base;
+            else v = fireFirstElem(v);
+        } else if (t) {
+            char cls[200];
+            const char* at = strchr(path, ':');
+            size_t n = at && at < end ? (size_t)(end - at) - 1 : 0;
+            int k = atoi(path + 1);
+            if (n + 1 > sizeof cls) return next;
+            memcpy(cls, at + 1, n);
+            cls[n] = 0;
+            t = targPlain(t);
+            t = t->head && !strcmp(t->head, cls) ? ((uint32_t)k < t->nargs ? t->args[k] : NULL) : t->asArg ? t->asArg(t, cls, k) : NULL;
+            if (!t) return next;
+        } else {
+            t = of && v.kind == K_Class && leafAlive(v) ? of(asObj(v)) : NULL;
+            if (!t) return next;
+        }
+        path = end;
+    }
+    if (t) {
+        t = targPlain(t);
+        return !targIsAny(t) && (t->kind == K_Int || t->kind == K_Float) ? t : next;
+    }
+    if (v.kind == K_Int || v.kind == K_Float) return fireTArgUnit(base, v.unit);
+    return v.kind == K_Char || v.kind == K_Bool || v.kind == K_Word ? base : next;
+}
 /* OpCode.FirstValue: what a `T v` without a value starts with (SPEC 5.8) - undefined, for a `defined` type argument its first value */
 FIRE_FN Value fireFirstValue(const TArg* t, OwnList* list) {
     if (!t || !t->plain || t->elems) return Undef();
     if (!t->first) { fireNoFirstValue(t->display); return Undef(); }
-    return t->first(t->plain, list);
+    {
+        Value v = t->first(t->plain, list);
+        if (t->numOf) v.unit = t->unit;
+        return v;
+    }
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -9825,6 +9937,7 @@ FIRE_FN void paramArrName(const char* elem, int rank, char* out, size_t cap) {
 typedef bool (*FireIsOfFn)(Value);
 FIRE_FN FireIsOfFn paramElemTest(const TArg* ta, const char* elem, int ranks) {   /* (an "Dog[]" tells nothing of a Dog itself: its entry among the arrays' classes does) */
     uint32_t i;
+    if (ranks == 0 && ta->numOf) return ta->isFloat ? fire_isFloatValue : fire_isIntValue;   /* (the unit: as for `x!int[]`, not asked) */
     if (ranks == 0) return ta->holds;   /* (never NULL: only an array type has none) */
     for (i = 0; i < g_arrClassCount; i++) if (g_arrClasses[i].display && arrDisplaySame(g_arrClasses[i].display, elem)) return g_arrClasses[i].fits;
     return NULL;
@@ -10208,6 +10321,8 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
     {
         Arr* a = arrOf(v);
         uint32_t i;
+        TNum num;
+        bool isNumber = targNumParse(want->display, strcspn(want->display, " :"), &num);
         if (a->typed) {   /* (an array of a class: the class - its bases and interfaces - then, for a T with type arguments, each element) */
             const ArrClass* ac = g_arrClasses && a->typed->unit ? &g_arrClasses[a->typed->unit - 1] : NULL;
             char head[160];
@@ -10224,6 +10339,7 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
         for (i = 0; i < a->length; i++) {
             Value x = arrElemGet(a, i);
             if (x.kind == K_Undefined) { if (defined) return false; continue; }
+            if (isNumber) { if (!targNumHolds(x, &num)) return false; continue; }   /* (its kind and its width - the unit apart, as for a typed array and in the VM) */
             if (!targHolds(x, want) || !objFitsTArgs(x, want)) return false;
         }
         return true;

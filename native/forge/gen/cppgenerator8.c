@@ -1124,7 +1124,10 @@ static FgStep StepCore4(FgSC* x) {
         case OP_Call: return xCall(x);
         case OP_GuardLocal: return xGuardLocal(x);
         case OP_SetTypeArgs: {
-            const char* typeArgs = TArgsExpr(g, f, Str(ins->a[0]));
+            const char* typeArgs;
+            g->argSlots = x;
+            typeArgs = TArgsExpr(g, f, Str(ins->a[0]));
+            g->argSlots = NULL;
             if (ins->a[1] == 1) E("g_callTArgs = %s;", typeArgs);
             else if (ins->a[1] == 3) E("g_callTArgs = %s; g_explicitTArgs = %d;", typeArgs, fgSplit(g->c, Str(ins->a[0]), '|')->count);
             else if (ins->a[1] == 2) g->pendingLambdaTArgs = typeArgs;
@@ -1788,3 +1791,9 @@ static FgStep StepCore4(FgSC* x) {
 #undef K
 #undef U
 #undef BK
+
+/* the argument of the call at `depth` from the top of the stack, as a Value (TArgOfArguments) */
+static const char* ArgumentValue(FgGen* g, int depth) {
+    FgSC* x = (FgSC*)g->argSlots;
+    return x != NULL && depth <= x->d ? xS(x, x->d - depth) : "Undef()";
+}

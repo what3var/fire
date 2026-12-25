@@ -1,0 +1,13 @@
+#import "Api"
+namespace Plug {
+    class Maker : Api.IMaker {
+        construct() { }
+        public any Make(any x) { return Api.Lists.Unbox(Api.Lists.Pack(x!int)) }
+        public string Take(any l) {
+            try {
+                List<int> p = l!List<int>
+                return "plugin: List<int>"
+            } catch (e) { return e.Message }
+        }
+    }
+}

@@ -1,0 +1,95 @@
+#lax
+// the places of a T: a value, a type argument of an object, an element of an array; units of the program, widths, 'defined', 'ref', JSON
+#import "linq"
+#import "json"
+unit Foot: ft { coerce in => 12 }
+unit Inch: in { coerce m => 0.0254 }
+class Box<T> {
+	public T v
+	construct(T x) { v = x }
+	public T Get() { return v }
+}
+class Two<A, B> {
+	construct(A a, B b) { }
+}
+class IntBox : Box<int:cm> { construct() : base(1cm) { } }
+class U {
+	public static List<T> ListOf<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static List<T> Of<T>(Box<T> b) { return new List<T>() }
+	public static List<T> Arr<T>(T x[]) { return new List<T>() }
+	public static List<T> En<T>(IEnumerable<T> x) { return new List<T>() }
+	public static List<T> Defd<T>(defined T x) { return new List<T>() }
+	public static List<T> Two2<T>(T a, T b) { return new List<T>() }
+	public static List<T> Rf<T>(ref T a) { return new List<T>() }
+	public static string Is<T>(T x) { return x is of T ? "yes" : "no" }
+	public static T Cst<T>(T x, any y) { return y!T }
+	public static List<T> Num<T>(T x) where T is of int { return new List<T>() }
+	public static Box<T> Mk<T>(T x) { return new Box<T>(x) }
+	public static undefined Show(string n, any l) {
+		try {
+			List<int> p = l!List<int>
+			print(n + ": " + "int")
+		} catch (e) { print(n + ": " + e.Message) }
+	}
+	public static undefined Try(string n, any lambda<> f) {
+		try {
+			print(n + ": " + f())
+		} catch (e) { print(n + ": " + e.Message) }
+	}
+	public static undefined Go(any p, any q, any f, any none) {
+		U.Show("apples", U.ListOf(q!int))
+		U.Show("float", U.ListOf(f!float))
+		U.Show("box", U.Of(U.Mk(p!int)))
+		U.Show("box q", U.Of(U.Mk(q!int)))
+		U.Show("sub", U.Of(new IntBox()))
+		U.Show("list box", U.Arr([U.Mk(p!int)]))
+		U.Show("en box", U.En([U.ListOf(p!int)]))
+		U.Show("defined", U.Defd(p!int))
+		U.Show("two", U.Two2(p!int, 3m))
+		U.Show("two2", U.Two2(3m, p!int))
+		U.Show("undef", U.ListOf(none!int))
+		U.Show("num", U.Num(p!int))
+		int w : any = p!int
+		U.Show("ref any", U.Rf(w))
+		U.Show("empty", U.Arr([]))
+		U.Show("typed any", U.Arr([w, w]))
+		var la0 = new List<int:any>()
+		la0.Add(2cm)
+		la0.Add(3m)
+		var arr = la0.ToArray()
+		U.Show("typed any2", U.Arr(arr))
+		U.Show("typed en", U.En(arr))
+		U.Show("tolist", arr.ToList())
+		U.Show("where", la0.Where(x => x > 0cm).ToList())
+		U.Show("dist", U.ListOf(p!int).Where(x => true).ToList())
+		int[16] n : any = 5cm
+		U.Show("narrow", U.ListOf(n))
+		U.Try("is", () => U.Is(p!int))
+		U.Try("cst", () => U.Cst(p!int, 3m))
+		U.Try("cst bad", () => U.Cst(p!int, 3))
+		var l = U.ListOf(p!int)
+		l.Add(1m)
+		print(l[1])
+		U.Try("add", () => l.Add(3))
+		U.Try("sum", () => l.Sum())
+		var la = U.ListOf(q!int)
+		la.Add(2ft)
+		print(la[1])
+		U.Try("add", () => la.Add(3cm))
+		var b = U.Mk(p!int)
+		U.Try("field", () => { b.v = 3
+			return b.v })
+		b.v = 2m
+		print(b.v)
+		print(b.Get())
+		print(Json.Serialize(b))
+		var cpy = Json.Deserialize(Json.Serialize(b))
+		print(cpy)
+	}
+}
+U.Go(5cm, 24in, 2.5cm, undefined)
+//# name: Where the unit of an inferred type argument comes from

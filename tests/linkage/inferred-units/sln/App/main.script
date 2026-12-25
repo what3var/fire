@@ -1,0 +1,28 @@
+#import "Api"
+#import "reflection"
+class App {
+    public static undefined Show(string from, any l) {
+        try {
+            List<int> p = l!List<int>
+            print(from + ": " + Api.Lists.Kind(l) + ", " + Api.Lists.Add(l, 5cm) + ", " + Api.Lists.Add(l, 4))
+        } catch (e) { print(from + ": " + Api.Lists.Kind(l) + ", " + e.Message + " " + Api.Lists.Add(l, 3m) + ", " + Api.Lists.Add(l, 4)) }
+    }
+    public static undefined Go(any x) {
+        App.Show("program", Api.Lists.Of(x!int))
+        App.Show("box", Api.Lists.Unbox(Api.Lists.Pack(x!int)))
+        App.Show("library", Api.Lists.Made(x))
+    }
+}
+App.Go(3)
+App.Go(5cm)
+App.Go(7kg)
+any path = Environment.Get("FIRE_TEST_PLUGIN")
+if (path != undefined) {
+    Library.Load(path)
+    Api.IMaker m = Reflect.New("Plug.Maker", [])
+    App.Show("plugin", m.Make(3))
+    App.Show("plugin", m.Make(5cm))
+    App.Show("plugin", m.Make(7kg))
+    print(m.Take(Api.Lists.Made(3)))
+    print(m.Take(Api.Lists.Made(5cm)))
+}
