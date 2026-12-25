@@ -301,7 +301,7 @@ namespace Http {
         }
 
         // The number of living instances of lifetime session and single.
-        defined int Instances() {
+        public defined int Instances() {
             var h = this.home
             int n = await h.Count()
             return n

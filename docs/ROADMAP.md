@@ -154,8 +154,8 @@ und `x86`, die Natives eines Packages im Package, skalare Locals, Parameter, Rü
   (`arrElemGet`); eine API für Natives mit direktem Zugriff auf die Zahlen eines passend typisierten Arrays; die Packages darauf umstellen (die Stellen, die ein neues Array füllen,
   bleiben); ein Test, dass unsere Packages ein gepacktes Array nicht entpacken.
 * **Mehrdimensional und Literale gleich gepackt anlegen.** Nur `new int[n]` entsteht direkt gepackt; `int m[3][4]`, `new int[3][4]` und `int a[] = [1, 2, 3]` legen erst Values an.
-* **`print` eines float mit einer Stelle zu viel:** `print(1.0 / 16777216.0)` gibt in VM und nativ `5.9604644775390625E-08`; die kürzeste Darstellung, die den Wert wieder ergibt, ist
-  `5.960464477539063E-08`.
+* **`override` eines `protected`-Members, über den Code der Basisklasse gerufen:** geprüft wird gegen die Klasse, die den `override` deklariert, nicht gegen die, die den
+  Member einführt (SPEC 5.1.1).
 * `word` mit 16 Bit ist auf keinem echten 16-Bit-Rechner geprüft (nur DOSBox-X und auf dem PC mit `wordWidth` 16).
 
 **Offen, Ziele:**

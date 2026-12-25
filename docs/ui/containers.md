@@ -400,5 +400,5 @@ When the focus moves into an element that is hidden (Tab, arrow keys), the viewe
 ## Own containers
 
 A container derives from `UI.Panel` (or `UI.Element`) and overrides `MeasureCore(root, availableWidth, availableHeight)` - measure the children with
-`child.Measure(root, w, h)` and set `this.Cw`/`this.Ch` to the content size - and `ArrangeCore(root, w, h)` - place each child with
-`child.Arrange(root, x, y, w, h)`. `-1` as available size means unlimited. The panels in `packages/ui/20_elements.fire` are short examples.
+`child.Measure(root, aw, ah)` and set `this.Cw`/`this.Ch` to the content size - and `ArrangeCore(root, w, h)` - place each child with
+`child.Arrange(root, px, py, pw, ph)`. `-1` as available size means unlimited. The panels in `packages/ui/20_elements.fire` are short examples.

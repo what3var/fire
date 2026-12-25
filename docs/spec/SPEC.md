@@ -1114,7 +1114,7 @@ variable, a field, an element of an array or buffer; a value is the `ArgumentExc
 - **`override`** writes its access modifier (`public override ...`), and it is the access of the member it overrides: without one `E4085`, another one
   `E4086` - as in C#. A **private member cannot be overridden** (`E4087`): every method is virtual, so the code of the base class would call the override,
   which is not its own private member. (A `protected` member called through the code of the base class is checked against the class that declares
-  the override - see "Open" in docs/ROADMAP_IDE.md, Spur 10.)
+  the override - an open point of [the roadmap](../ROADMAP.md).)
 - **Checked:** at compile time wherever the class of the object is known (`TC012`, in lax mode too); for a value of type `any`, a member a bound lambda
   reaches through its target, and the reflection (`Reflect.Get/Set/Call/New`, `Member.Get/Set/Call`) at run time: `AccessDeniedException`
   (`#performance` leaves the run-time checks out). `Member.Access` of the reflection says `"public"`, `"private"` or `"protected"` - a member without a
@@ -3507,7 +3507,7 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   be seen: every constructor of its class sets it among its first plain statements - before any call, `this` handed out or read of
   it - and the program does not ask for it (`== undefined`, `is of`, `?.` on the name), and nothing reaches it before: the constructors of the base classes
   (which run first, also without `: base(...)`) and what they call of their own use no member that the class or a class derived from it declares (an
-  override could read the field) and do not hand out `this`; the field initializers of the derived classes call nothing and do not read it; it starts at 0 then. `FIRE_INFER_UNINITIALIZED_DEFINED=0` leaves out the fields without an initializer; `FIRE_DERIVE_LOG=1` shows the decisions.
+  override could read the field) and do not hand out `this`; the field initializers of the derived classes call nothing and do not read it; it starts at 0 then. `FIRE_INFER_UNINITIALIZED_DEFINED=0` leaves out the fields without an initializer.
   **JSON and reflection** can write a field or call a method past what the checker sees: a program that reads JSON into objects
   (`Json.Deserialize`, also in a package it uses) derives no field, one that uses reflection (`reflection`, also through `ui`, `data`, ...) no field
   and no parameter, and a method whose name is in a string keeps its parameters as declared - unless the class says otherwise with

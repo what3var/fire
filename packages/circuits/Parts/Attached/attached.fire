@@ -34,7 +34,7 @@ namespace Circuits {
         /// <summary>A pin by name or number.</summary>
         public Port Pin(any key) { return this.PortAt(key) }
 
-        defined int PinCount { get { return this.ports.Count } }
+        public defined int PinCount { get { return this.ports.Count } }
 
         /// <summary>The supply of the logic: high is above half of it, DriveHigh drives it.</summary>
         public defined float:V Supply {

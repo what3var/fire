@@ -15,8 +15,8 @@ namespace Circuits {
         public Port D { get { return this.ports[0] } }
         public Port G { get { return this.ports[1] } }
         public Port S { get { return this.ports[2] } }
-        Circuits.Model Model { get { return this.model } }
-        bool IsPChannel { get { return this.model.Kind == "PMOS" } }
+        public Circuits.Model Model { get { return this.model } }
+        public bool IsPChannel { get { return this.model.Kind == "PMOS" } }
 
         public override bool Compile(Circuits.Solver solver) {
             var kind = 3

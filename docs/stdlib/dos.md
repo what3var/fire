@@ -30,8 +30,8 @@ block.Close()
 | Member | Meaning |
 |---|---|
 | `new DosRegisters()`, `new DosRegisters(ax)` | `Ax`, `Bx`, `Cx`, `Dx`, `Si`, `Di`, `Ds`, `Es` (0: the program's own data segment), `Flags` after the call; `Carry`, and the halves `Ah`, `Al`, `Bh`, `Bl`, `Ch`, `Cl`, `Dh`, `Dl` |
-| `Dos.Interrupt(number, registers)` | INT `number` (0..255); the registers hold what the function gave back (and are returned) |
-| `Dos.Call(registers)` | INT 21h |
+| `Dos.Interrupt(number, r)` | INT `number` (0..255); the registers hold what the function gave back (and are returned) |
+| `Dos.Call(r)` | INT 21h |
 | `Dos.Version()` | `[major, minor]` |
 | `Dos.Alloc(paragraphs)`, `Dos.Free(segment)`, `Dos.LargestFree()` | blocks of DOS memory (16-byte paragraphs) |
 | `Dos.GetVector(number)`, `Dos.SetVector(number, address)` | an interrupt vector as segment * 65536 + offset (set only addresses that stay valid; a handler of your own: `Machine.Irq`) |

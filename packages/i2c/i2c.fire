@@ -125,7 +125,7 @@ namespace I2c {
         }
 
         // Reads `count` bytes from the device into the buffer.
-        undefined ReadInto(defined int address, byte buffer[], defined int offset, defined int count) {
+        public undefined ReadInto(defined int address, byte buffer[], defined int offset, defined int count) {
             this.Check()
             if (__I2cRead(this.handle, address, buffer, offset, count) < 0) { I2c.Errors.Throw() }
         }
@@ -224,7 +224,7 @@ namespace I2c {
         }
 
         // Takes all devices off the bus.
-        static undefined Reset() { __I2cSimReset() }
+        public static undefined Reset() { __I2cSimReset() }
     }
 }
 
@@ -288,15 +288,15 @@ namespace I2c {
         I2c.BusDevice busDevice
         defined int address
         // how many bytes Read() reads
-        defined int ReadSize = 1
+        public defined int ReadSize = 1
 
         construct(Driver driver, I2c.BusDevice bus, defined int address) : base(driver, bus.Name + "/0x" + I2c.Target.Hex(address)) {
             this.busDevice = bus
             this.address = address
         }
 
-        defined int Address { get { return this.address } }
-        I2c.BusDevice OnBus { get { return this.busDevice } }
+        public defined int Address { get { return this.address } }
+        public I2c.BusDevice OnBus { get { return this.busDevice } }
 
         public override bool Connected() { return this.busDevice.Connected() }
         public override bool Connect() { return this.busDevice.Connect() }
@@ -324,7 +324,7 @@ namespace I2c {
         }
 
         public defined int ReadRegister(defined int register) { return this.busDevice.Bus.ReadRegister(this.address, register) }
-        undefined WriteRegister(defined int register, defined int value) { this.busDevice.Bus.WriteRegister(this.address, register, value) }
+        public undefined WriteRegister(defined int register, defined int value) { this.busDevice.Bus.WriteRegister(this.address, register, value) }
 
         // two hex digits (the address in an identifier)
         public static string Hex(defined int value) {

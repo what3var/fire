@@ -16,7 +16,7 @@ namespace Circuits {
         public Port Plus { get { return this.ports[0] } }
         public Port Minus { get { return this.ports[1] } }
         public Port Out { get { return this.ports[2] } }
-        Circuits.Model Model { get { return this.model } }
+        public Circuits.Model Model { get { return this.model } }
 
         public override bool Compile(Circuits.Solver solver) {
             this.index = solver.AddNonlinear(5, this.Plus, this.Minus, this.Out, this.model.P0, this.model.P1, this.model.P2, this.model.P3)

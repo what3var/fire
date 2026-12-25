@@ -106,7 +106,7 @@ A surface with a framebuffer of its own, as large as the element:
 | `framebuffer`, `renderer` | what to paint on, and with |
 | `Continuous` | paint in every cycle (an animation, a live picture) |
 | `Invalidate()` | paint again at the next cycle |
-| `SetSource(framebuffer)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
+| `SetSource(source)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
 | `OnMouseDown(x, y, button)`, `OnMouseMove(x, y)`, `OnMouseUp(x, y, button)` | the mouse, relative to the surface |
 
 A small paint program in code:

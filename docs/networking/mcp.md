@@ -33,7 +33,7 @@ client.Close()
 | `Mcp.Client` | |
 | --- | --- |
 | `new Mcp.Client(transport)` | the client owns the transport (closes it) |
-| `Initialize(name, version)` | the handshake; then `ServerName`, `ServerVersion`, `ProtocolVersion`, `Instructions`, `Capabilities` (JSON text) |
+| `Initialize(clientName, clientVersion)` | the handshake; then `ServerName`, `ServerVersion`, `ProtocolVersion`, `Instructions`, `Capabilities` (JSON text) |
 | `Tools()` | a list of `Mcp.Tool`: `Name`, `Title`, `Description`, `Schema` (the JSON schema of its arguments) - all pages |
 | `CallTool(name, arguments)` | an `Mcp.ToolResult`: `Text` (its text parts), `IsError`, `Content` (the parts as `JsonObject`s), `Structured` |
 | `Resources()`, `ReadResource(uri)`, `Subscribe(uri)` | `Mcp.Resource`: `Uri`, `Name`, `Description`, `MimeType` |

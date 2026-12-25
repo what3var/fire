@@ -6,9 +6,9 @@ namespace Circuits {
         }
         public Port A(defined int i) { return this.ports[i] }
         public Port B(defined int i) { return this.ports[this.bits + i] }
-        Port S(defined int i) { return this.ports[2 * this.bits + i] }
+        public Port S(defined int i) { return this.ports[2 * this.bits + i] }
         public Port CarryIn { get { return this.ports[3 * this.bits] } }
-        Port CarryOut { get { return this.ports[3 * this.bits + 1] } }
+        public Port CarryOut { get { return this.ports[3 * this.bits + 1] } }
         /// <summary>The sum with the carry (as a number).</summary>
         public defined int Sum {
             get {

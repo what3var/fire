@@ -22,7 +22,7 @@ namespace Circuits {
 
         destruct() { try { I2c.Sim.Remove(this.address) } catch (Exception e) { } }
 
-        defined int Address { get { return this.address } }
+        public defined int Address { get { return this.address } }
         public Port Out(defined int channel) { return this.ports[channel] }
 
         public override undefined Update(float time) {

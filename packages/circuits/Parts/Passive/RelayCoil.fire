@@ -32,8 +32,8 @@ namespace Circuits {
             this.Add(new Circuits.RelayCoilState(this))
         }
 
-        Port Coil1 { get { return this.ports[0] } }
-        Port Coil2 { get { return this.ports[1] } }
+        public Port Coil1 { get { return this.ports[0] } }
+        public Port Coil2 { get { return this.ports[1] } }
 
         public Circuits.RelayCoil Leader() {
             if (this.leader == undefined) { return this }
@@ -47,7 +47,7 @@ namespace Circuits {
 
         /// <summary>Is it pulled in (the contacts of its label switched over)?</summary>
         public bool Energized { get { return this.Leader().Position == 1 } }
-        float:A CoilCurrent { get { return this.Inductor.CurrentRaw() * 1A } }
+        public float:A CoilCurrent { get { return this.Inductor.CurrentRaw() * 1A } }
         public override defined float CurrentRaw() { return this.Inductor.CurrentRaw() }
 
         public undefined Switch(defined int position) {

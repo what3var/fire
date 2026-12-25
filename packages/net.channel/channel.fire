@@ -99,7 +99,7 @@ namespace Net {
         /// <summary>Waits for channels on `port` ("" listens on every interface; port 0 takes a free one - see Port).</summary>
         construct(string host, defined int port) { this.listener = new Net.TcpListener(host, port) }
 
-        public int Port { get { return this.listener.Port } }
+        public defined int Port { get { return this.listener.Port } }
 
         /// <summary>The next channel that connects (waits without a limit unless one is given: then Net.TimeoutException).</summary>
         public Net.Channel<T> Accept(any timeout = undefined) {

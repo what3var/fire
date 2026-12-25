@@ -11,7 +11,7 @@ namespace UI {
         public bool IsDirty = false
         public bool IsPinned = false
         public string ToolTip = ""
-        any Tag
+        public any Tag
 
         construct(string header = "", UI.Element content = undefined) {
             this.Header = header
@@ -53,7 +53,7 @@ namespace UI {
         public bool Shortcuts = true
         public bool ShowBorder = true
         // the pages fill the control (Add takes their fixed size away); false: they keep it
-        bool FillContent = true
+        public bool FillContent = true
         // the widest a tab gets (its text is cut)
         public defined int MaxTabWidth = 220
         public undefined lambda OnSelect
@@ -285,7 +285,7 @@ namespace UI {
         }
 
         // Puts the page `from` at the place `to` (the selection goes with its page); OnReorder.
-        undefined Move(defined int from, defined int to) {
+        public undefined Move(defined int from, defined int to) {
             var n = this.Tabs.Count
             if (from < 0 || from >= n || to < 0 || to >= n || from == to) { return }
             var selected = this.SelectedTab
@@ -821,7 +821,7 @@ namespace UI {
         }
 
         // Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown/PageUp, Ctrl+W, Ctrl+F4 - true if the key was one of them (and did something).
-        bool HandleKey(UI.Keys key, UI.KeyMods mod) {
+        public bool HandleKey(UI.Keys key, UI.KeyMods mod) {
             if (!UI.Keyboard.Shortcut(mod) || this.Tabs.Count == 0) { return false }
             if (key == UI.Keys.Tab) {
                 if (this.MostRecentOrder) { this.SelectRecent(UI.Keyboard.Shift(mod)) } else { this.SelectNext(UI.Keyboard.Shift(mod)) }

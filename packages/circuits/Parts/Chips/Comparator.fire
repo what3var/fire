@@ -25,7 +25,7 @@ namespace Circuits {
             return true
         }
 
-        bool State {
+        public bool State {
             get {
                 var plan = this.Plan()
                 if (plan == undefined) { return false }

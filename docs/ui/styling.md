@@ -175,7 +175,7 @@ A binding ties a property of an element to a property of another object - the **
 
 | Markup | Meaning |
 | --- | --- |
-| `Text="{Binding Name}"` | follows `Name` of the data context (`window.SetDataContext(obj)`) |
+| `Text="{Binding Name}"` | follows `Name` of the data context (`window.SetDataContext(context)`) |
 | `{Binding Player.Stats.Hp}` | a path through objects; replacing an object on the way reconnects |
 | `Mode=TwoWay` | the element writes back (a `TextBox` while typing, a `CheckBox` when toggled) |
 | `Mode=OneTime` | read once |
@@ -258,7 +258,7 @@ A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the
 | `glass`, `transparency` | effects (see [appearance](windows.md#corners-shadows-glass-and-acrylic)) |
 
 `theme.SetColors(dark, accent)` sets all colours at once for a light or dark look with an accent (`0xRRGGBB`); brushes of your own that are not a
-`SolidBrush` stay. `accentText` and `selectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(rgb)` takes white, or black
+`SolidBrush` stay. `accentText` and `selectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(back)` takes white, or black
 where the accent is light (yellow, orange, light green) - by the WCAG contrast ratio (`UI.Theme.Contrast(a, b)`, `UI.Theme.Luminance(rgb)`); a third argument
 `theme.SetColors(dark, accent, 0x202020)` gives it yourself. A list (`ItemsControl.FocusPen`) and a text box (`TextBox.FocusPen`) can have a focus frame of their own instead of
 `borderFocus` (a transparent pen: none). A change of the theme repaints everything. Usually you do not touch it: the root follows the system

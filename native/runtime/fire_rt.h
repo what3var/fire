@@ -910,22 +910,41 @@ FIRE_FN int64_t fire_natI(Value v) { return v.kind == K_Float ? (int64_t)v.f : (
 #define FIRE_NATI(v) ((v).kind == K_Float ? (int64_t)(v).f : (int64_t)(v).i)
 #define FIRE_NATR(v) ((v).kind == K_Float ? (v).f : (Real)(v).i)
 
-/* The fewest digits (`%.*e`) that read back as the same number: `digits` is d.ddde+XX. `single`: the number is a float32. */
+/* Does the text read back as the number? (stored through volatile: a compiler that keeps the x87 registers - Open Watcom - would compare with more bits than a
+ * float or a double has) */
+FIRE_FN bool fire_readsBack(const char* text, double v, bool single) {
+    volatile double back = strtod(text, NULL);
+    volatile float backF = (float)back, vF = (float)v;
+    return single ? backF == vF : back == v;
+}
+/* The fewest digits (`%.*e`) that read back as the same number: `sci` is d.ddde+XX. `single`: the number is a float32. */
 /* (the precision is at most 16; where gcc inlines this into a small caller - a unit of a split program - it does not see that and warns about truncation) */
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-truncation"
 #endif
 FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
-    int lo = 0, hi = single ? 8 : 16;
+    int lo = 0, hi = single ? 8 : 16, e2;
+    /* A power of two: the numbers below it lie twice as close as those above it, so the nearest text of a length may read back as the number below while the next
+     * text of the same length reads back as the number itself (2^-24: 5.960464477539063E-08). Each length is tried with both, from the shortest on. */
+    if (fabs(frexp(v, &e2)) == 0.5) {
+        for (; lo < hi; lo++) {
+            char* e;
+            snprintf(sci, cap, "%.*e", lo, v);
+            if (fire_readsBack(sci, v, single)) return;
+            for (e = strchr(sci, 'e') - 1; e >= sci && (*e == '9' || *e == '.'); e--) if (*e == '9') *e = '0';
+            if (e < sci || *e == '-') continue;   /* (only nines: the next text is one of fewer digits, which was tried) */
+            (*e)++;
+            if (fire_readsBack(sci, v, single)) return;
+        }
+        snprintf(sci, cap, "%.*e", hi, v);
+        return;
+    }
     /* (more digits never read back worse: the smallest precision that works is found by bisection) */
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         snprintf(sci, cap, "%.*e", mid, v);
-        /* (stored through volatile: a compiler that keeps the x87 registers - Open Watcom - would compare with more bits than a float or a double has) */
-        volatile double back = strtod(sci, NULL);
-        volatile float backF = (float)back, vF = (float)v;
-        if (single ? backF == vF : back == v) hi = mid; else lo = mid + 1;
+        if (fire_readsBack(sci, v, single)) hi = mid; else lo = mid + 1;
     }
     snprintf(sci, cap, "%.*e", lo, v);
 }
@@ -16853,8 +16872,8 @@ FIRE_FN Value syncValue(Value v, bool flat) {
     bool known, ss;
     if (v.kind != K_Class) return kindError("sync on a value of type %s which is not an object.", v.kind);
     copy = asObj(v);
-    /* (the original is written while the main program is held: a section - also when it is not in the shared domain, which costs only a short wait.
-     * An original of another fire thread is not held by it: docs/ROADMAP_TASKS.md 1e, open.) */
+    /* (the original is written while the main program is held: a section - also when it is not in the shared domain, which costs only a short wait;
+     * an original of another fire thread: a section of that thread, below) */
 #ifdef FIRE_NO_GIL
     {
         /* (an original of another fire thread: that thread's section; else - the main program's - a section of the main program) */

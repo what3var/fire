@@ -165,8 +165,8 @@ print(Circuits.Models.Names("NPN").Count)
 
 ### Parts given by a formula
 
-`Formula(current, parameters)` is a part with two terminals whose current (from A through the part to B) is a formula of `V` = V(A) - V(B);
-`Formula3(current1, current2, parameters)` has three terminals X, Y, Ref with the currents into X and Y as formulas of `V1` = V(X) - V(Ref) and
+`Formula(formula, parameters)` is a part with two terminals whose current (from A through the part to B) is a formula of `V` = V(A) - V(B);
+`Formula3(formula1, formula2, parameters)` has three terminals X, Y, Ref with the currents into X and Y as formulas of `V1` = V(X) - V(Ref) and
 `V2` = V(Y) - V(Ref). The kernel compiles a formula once and derives it by itself (dual numbers): it runs as fast as a part of the package, the same
 in the virtual machine and in a native build.
 
@@ -193,7 +193,7 @@ diode.Set("n=2")                   // other parameters: the circuit compiles aga
 ```
 
 A formula can also be a **model**: `Circuits.Model.Formula(name, current, parameters)` and `Circuits.Model.Formula3(...)`, kind `"FORMULA"` and
-`"FORMULA3"`. `new Circuits.Formula("tunnel", "Ip=8m")` takes the model and changes some of its parameters; `model.Evaluate(v)` gives the value
+`"FORMULA3"`. `new Circuits.Formula("tunnel", "Ip=8m")` takes the model and changes some of its parameters; `model.Evaluate(v1)` gives the value
 of its formula, to look at its curve. The library has `tunnel` (a tunnel diode with its negative resistance), `varistor` and `lamp` (a filament
 that grows hotter with its voltage).
 
@@ -295,13 +295,13 @@ same name. `Bind(c => ...)` runs now and every time a parameter changes - it set
 #import "circuits"
 
 class LowPass : Circuits.Circuit {
-    construct(float r : any, float cap : any) : base("lowpass") {
+    construct(defined float r : any, defined float cap : any) : base("lowpass") {
         this.Parameter("R", r)
         this.Parameter("C", cap)
-        var input = this.AddPort("in")
-        var output = this.AddPort("out")
-        var res = this.Add(new Circuits.Resistor(1))
-        var c = this.Add(new Circuits.Capacitor(1))
+        any input = this.AddPort("in")
+        any output = this.AddPort("out")
+        any res = this.Add(new Circuits.Resistor(1))
+        any c = this.Add(new Circuits.Capacitor(1))
         input.Connect(res.A)
         res.B.Connect(c.A)
         c.B.Connect(this.Ground)
@@ -433,7 +433,7 @@ Derive from `Circuits.TwoTerminal` (or `Circuits.Part` with `AddPort`) and put t
 | Method of the part | When | Solver calls |
 |---|---|---|
 | `Stamp(solver)` | when the circuit is compiled | `Conductance(p, q, g)`, `VoltageBranch(k, plus, minus)` |
-| `StampStep(solver)` | every step | `CurrentInto(port, amps)`, `BranchValue(k, volts)` |
+| `StampStep(solver)` | every step | `CurrentInto(p, amps)`, `BranchValue(k, volts)` |
 | `Commit(solver)` | after every step | `BranchCurrent(k)`, `NodeVoltage(node)`; `solver.StepTime`, `solver.Dt` |
 | `Branches()` | | the number of extra unknowns (1 for a voltage source; its index is `Branch`) |
 | `Reset()`, `CurrentRaw()` | | back to time 0; the current of the part |
@@ -496,8 +496,8 @@ change in the program when it later runs on the board.
 | Part | Pins | |
 |---|---|---|
 | `GpioLine(line, supply = 3.3V, outputResistance = 25 Ohm)` | `P` | a line of the simulated GPIO chip: while the program has the line as an output, the pin drives the circuit with 0 V or the supply; otherwise the line follows the circuit (high above half the supply) - a button, a sensor, a signal for the program |
-| `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(k)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
-| `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(k)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
+| `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(channel)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
+| `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(channel)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
 | `SpiShiftOut(supply = 5V)` | `Q(0..7)` | a shift register with outputs (like a 74HC595): the last byte the program sent over SPI |
 | `SpiShiftIn(supply = 5V)` | `D(0..7)` | a shift register with inputs (like a 74HC165): the program reads the levels as the first byte of every transfer |
 
@@ -597,7 +597,7 @@ c.AdvanceRealTime()                                // (or the circuit view) - th
 `circuit.PlayTo(plus, minus = ground, device = "default", fullScale = 1V, rate = 44100Hz)` and `circuit.RecordFrom(source, device = "default", fullScale = 1V, rate = 44100Hz)` make the
 stream and attach it; on a stream of `Output` or `Input` the same is `stream.PlayTo(device, fullScale = 1V, latency = 50ms)` and `stream.RecordFrom(device, fullScale, latency)`,
 `StopDevice()` ends it. The names are those of `Audio.Output` and `Audio.Input` ("default", "pulse", "alsa:<pcm>", ...); `"sim"` is a simulated device of the kernel: it keeps what it
-played (`stream.SimPlayed()`, volts) and records what the program gives it (`stream.SimInput(bytes)`, 16 bit mono). `Playing`, `Recording`, `FramesPlayed`, `FramesRecorded` tell
+played (`stream.SimPlayed()`, volts) and records what the program gives it (`stream.SimInput(data)`, 16 bit mono). `Playing`, `Recording`, `FramesPlayed`, `FramesRecorded` tell
 how it goes. Louder samples than full scale are clipped; a stereo input is mixed to one.
 
 * **Latency.** An output starts when `latency` of sound is there and keeps about that much between the circuit and the speaker; more means fewer dropouts and later sound.
@@ -813,12 +813,12 @@ A click toggles switches (a `momentary` one while it is held) and logic inputs -
 | move, stretch | drag the selection; drag an end of a selected element |
 | rotate, flip, duplicate, delete | R (Shift+R counterclockwise), F, Ctrl+D, Del (or `RotateSelection(ccw)`, `MirrorSelection(horizontal)`, ...) |
 | copy, paste | `SelectionText()` gives the selection as JSON (the format of the file), `PasteText(text)` inserts it a little offset and selects it; names stay when they are free |
-| find, replace | `FindNext(text, backwards)` selects and shows the next element whose name or value contains the text; `ReplaceAll(find, replace, selectionOnly)` |
+| find, replace | `FindNext(text, backwards)` selects and shows the next element whose name or value contains the text; `ReplaceAll(find, replacement, selectionOnly)` |
 | undo, redo | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (`Undo()`, `Redo()`) |
 | properties | double click or Enter: the view's own editor, or `OnEdit` of the program |
 | the circuit | `SetCircuitProperty("class" / "namespace" / "timeStep", text)` and `CircuitProperty(key)` (with undo); `Positions()` lists what can be operated while it runs (potentiometers - a group once -, switches, push buttons, selector switches, logic inputs) and `Operate(index, value)` operates it; `Ports()` lists the Pin elements and the parts bound to devices; `PortLines()` the inputs and outputs (`index|name|direction|pin|color|error`), `AddPort(direction, pin)`, `SetPort(index, key, value)`, `RemovePort(index)` change them with undo |
 | zoom, pan | the wheel zooms at the pointer, the middle or right button pans; `FitToView()` |
-| context menu | a right click without dragging: on an element Attach Scope (voltage, current, power), an XY scope, Attach FFT Analyzer; on a pin a scope for that pin; properties, rotate, flip, duplicate, delete; on a scope time, spectrum or XY; on empty space run, reset, select all, fit, grid, values, current. `AttachScope(element, quantity, display)` does the same from a program |
+| context menu | a right click without dragging: on an element Attach Scope (voltage, current, power), an XY scope, Attach FFT Analyzer; on a pin a scope for that pin; properties, rotate, flip, duplicate, delete; on a scope time, spectrum or XY; on empty space run, reset, select all, fit, grid, values, current. `AttachScope(e, quantity, display)` does the same from a program |
 
 The view draws at the full resolution of the screen (a UI.Root with `Scaling` above 1): lines and text are sharp, not stretched. Changes that keep the connections
 (moving a scope, a text, or a group as a whole) do not compile the circuit again - the simulation and the scopes go on.
@@ -826,7 +826,7 @@ The view draws at the full resolution of the screen (a UI.Root with `Scaling` ab
 **Info box.** While exactly one element is selected, a box at the top right shows its values, like the one at the bottom right of Falstad's simulator: its kind
 and name, its properties with a unit, the voltage across it, the current through it and the power (a part with more pins: the voltage of each pin). For a scope
 (also as FFT analyzer or XY) and a probe it shows what was recorded: max, min, peak to peak, average, rms, frequency and period, the time it covers - and for a
-spectrum the strongest line and the width of a bin. `InfoLines(element)` gives the lines.
+spectrum the strongest line and the width of a bin. `InfoLines(e)` gives the lines.
 
 `OnChange` (or `TakeChanged()`) reports every change - `view.Schematic.ToText()` is the file to save.
 

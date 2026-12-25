@@ -21,7 +21,7 @@ class Terrain : Object {
     }
 
     // A terrain from a picture (a framebuffer in the colour mode Rgba): one height per pixel, its brightness (0..255).
-    static Terrain FromImage(Framebuffer image, defined float cell : any m = 1m, defined float step : any m = 10cm, TerrainMode mode = TerrainMode.Smooth) {
+    public static Terrain FromImage(Framebuffer image, defined float cell : any m = 1m, defined float step : any m = 10cm, TerrainMode mode = TerrainMode.Smooth) {
         return new Terrain(image.ReadBytes(), image.Width(), image.Height(), cell, step, mode)
     }
 
@@ -35,13 +35,13 @@ class Terrain : Object {
     }
 
     // The heights again (the same number of them, or another grid): the mesh is made anew.
-    undefined SetHeights(any heights, defined int columns, defined int rows, defined float cell : any m = 1m, defined float step : any m = 10cm) {
+    public undefined SetHeights(any heights, defined int columns, defined int rows, defined float cell : any m = 1m, defined float step : any m = 10cm) {
         this.Build(heights, columns, rows, S3D.Length(cell), S3D.Length(step), this.mode)
     }
 
-    defined int Columns { get { return this.columns } }
-    defined int Rows { get { return this.rows } }
-    TerrainMode Mode { get { return this.mode } }
+    public defined int Columns { get { return this.columns } }
+    public defined int Rows { get { return this.rows } }
+    public TerrainMode Mode { get { return this.mode } }
 
     // The height of the ground (its y in the world) below the point (x, z) of the world, or undefined outside the terrain. The terrain may be moved, scaled and turned around
     // the vertical axis. For a figure that walks on it: figure.Y = terrain.HeightAt(figure.X, figure.Z).

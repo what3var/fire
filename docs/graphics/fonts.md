@@ -151,7 +151,7 @@ per code point. `Font.FontFor(text)` says which font draws the first character o
 baseline; the height of the line is that of the font.
 
 **For tests and tools**: `font.Shape(text, size, ligatures, kerning)` gives the laid out glyphs (`"glyph@index:x,y"` in visual order, separated by `;`, positions in 1/64 pixel);
-`Graphemes.Next(text, i)` / `Graphemes.Previous(text, i)` the grapheme clusters (UAX #29: a letter with its marks, a pair of surrogates, emoji sequences with
+`Graphemes.Next(text, index)` / `Graphemes.Previous(text, index)` the grapheme clusters (UAX #29: a letter with its marks, a pair of surrogates, emoji sequences with
 joiners and modifiers, flags, Hangul jamo, CR LF) - the text fields of `ui` move the caret and delete by them.
 
 ## In the UI

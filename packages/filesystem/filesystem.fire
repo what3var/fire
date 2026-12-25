@@ -20,7 +20,7 @@ namespace IO {
         }
 
         // The path, as given on opening.
-        string Name { get { return this.name } }
+        public string Name { get { return this.name } }
 
         // The FileAccess for a FileMode when none is given (-1).
         static IO.FileAccess AccessFor(IO.FileMode mode, IO.FileAccess access) {
@@ -36,7 +36,7 @@ namespace IO {
         // The character that separates directories on this system ("/" or "\").
         public static string DirectorySeparatorChar { get { return __IOPathSeparator() } }
         // The other separator that is accepted too ("/" on Windows, "/" elsewhere).
-        static string AltDirectorySeparatorChar { get { return "/" } }
+        public static string AltDirectorySeparatorChar { get { return "/" } }
 
         // Joins path parts; an absolute part discards everything before it (like Path.Combine in .NET).
         public static string Combine(string a, string b) { return IO.Path.Checked(__IOPathCombine(a, b)) }
@@ -179,7 +179,7 @@ namespace IO {
         // the file system keeps it (ext4, btrfs, xfs, tmpfs since 5.x) - else the last change of its status (ctime: also its rights, owner and links), else
         // the last change of its content. IO.File.GetTimes(path).CreatedFrom says which.
         public static DateTime GetCreationTimeUtc(string path) { return IO.File.GetTimes(path).Created }
-        static DateTime GetCreationTime(string path) { return IO.File.GetCreationTimeUtc(path).ToLocal() }
+        public static DateTime GetCreationTime(string path) { return IO.File.GetCreationTimeUtc(path).ToLocal() }
 
         // The times of the file as precise as the system keeps them (100 ns; whole seconds where it keeps no more), see IO.FileTimes.
         public static IO.FileTimes GetTimes(string path) {
@@ -214,14 +214,14 @@ namespace IO {
         // A stream on the file (see IO.FileStream).
         public static IO.FileStream Open(string path, IO.FileMode mode, IO.FileAccess access = (-1)!IO.FileAccess) { return new IO.FileStream(path, mode, access) }
         public static IO.FileStream OpenRead(string path) { return new IO.FileStream(path, IO.FileMode.Open, IO.FileAccess.Read) }
-        static IO.FileStream OpenWrite(string path) { return new IO.FileStream(path, IO.FileMode.OpenOrCreate, IO.FileAccess.Write) }
+        public static IO.FileStream OpenWrite(string path) { return new IO.FileStream(path, IO.FileMode.OpenOrCreate, IO.FileAccess.Write) }
         // Creates the file or empties it.
         public static IO.FileStream Create(string path) { return new IO.FileStream(path, IO.FileMode.Create) }
 
         // A TextReader/TextWriter on the file (see there); CreateText overwrites, AppendText appends.
         public static IO.TextReader OpenText(string path) { return new IO.TextReader(new IO.FileStream(path)) }
         public static IO.TextWriter CreateText(string path) { return new IO.TextWriter(new IO.FileStream(path, IO.FileMode.Create)) }
-        static IO.TextWriter AppendText(string path) { return new IO.TextWriter(new IO.FileStream(path, IO.FileMode.Append)) }
+        public static IO.TextWriter AppendText(string path) { return new IO.TextWriter(new IO.FileStream(path, IO.FileMode.Append)) }
 
         public static byte[] ReadAllBytes(string path) {
             var stream = new IO.FileStream(path)
@@ -354,14 +354,14 @@ namespace IO {
         }
 
         // The root of the path: "/" or "C:\".
-        static string GetDirectoryRoot(string path) { return IO.Path.GetPathRoot(IO.Path.GetFullPath(path)) }
+        public static string GetDirectoryRoot(string path) { return IO.Path.GetPathRoot(IO.Path.GetFullPath(path)) }
 
         // The drives ("C:\", "D:\") on Windows, "/" elsewhere.
         public static List<string> GetLogicalDrives() { return new List<string>(__IORoots()) }
 
         // The time of the last change (local time).
         public static DateTime GetLastWriteTime(string path) { return IO.Directory.GetLastWriteTimeUtc(path).ToLocal() }
-        static DateTime GetLastWriteTimeUtc(string path) {
+        public static DateTime GetLastWriteTimeUtc(string path) {
             var t = __IOEntryTime(path)
             if (t == undefined) { IO.IOErrors.Throw() }
             return DateTime.FromUnixSeconds(t)

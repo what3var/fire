@@ -3,7 +3,7 @@
 
 Every element and attribute the markup knows, read from the classes of the packages (`[Markup]`, `[NoMarkup]`, `[Content]`, see [markup](markup.md#members-of-your-own-classes-property-elements-converters-text)). The prose is in [markup.md](markup.md); this page is the list and is made by the tool.
 
-**Every element** has: `AllowDrop`, `Anchor`, `AutoSize`, `Background`, `ClipToBounds`, `Cursor`, `DataContext`, `DockPanel.Dock`, `Docked`, `Enabled`, `Font`, `FontSize`, `Foreground`, `Grid.Column`, `Grid.ColumnSpan`, `Grid.Row`, `Grid.RowSpan`, `HasFocus`, `Height`, `HorizontalAlign`, `Left`, `Ligatures`, `Margin`, `MaxHeight`, `MaxWidth`, `MinHeight`, `MinWidth`, `Pen`, `Style`, `Template`, `ToolTip`, `Top`, `VerticalAlign`, `Visible`, `Width`, `ZIndex`; events `OnDragOver`, `OnDragStart`, `OnDrop`.
+**Every element** has: `AllowDrop`, `Anchor`, `AutoSize`, `Background`, `ClipToBounds`, `Cursor`, `DataContext`, `DockPanel.Dock`, `Docked`, `Enabled`, `Font`, `FontSize`, `Foreground`, `Grid.Column`, `Grid.ColumnSpan`, `Grid.Row`, `Grid.RowSpan`, `HasFocus`, `Height`, `HorizontalAlign`, `Left`, `Ligatures`, `Margin`, `MaxHeight`, `MaxWidth`, `MinHeight`, `MinWidth`, `Pen`, `Style`, `Template`, `ToolTip`, `Top`, `VerticalAlign`, `Visible`, `Width`, `ZIndex`; events `OnDragDone`, `OnDragLeave`, `OnDragOver`, `OnDragStart`, `OnDrop`.
 
 | element | class | package | children | other properties | other events |
 |---|---|---|---|---|---|
@@ -12,7 +12,7 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `Button` | `UI.Button` | ui | none | `ContentAlign (Fill/Start/Center/End/Auto)`, `Icon`, `IconSize`, `Image`, `Text`, `WordWrap` | `OnClick` |
 | `Canvas` | `UI.Canvas` | ui | elements | `Filled`, `ShowBorder` |  |
 | `CheckBox` | `UI.CheckBox` | ui | none | `IsChecked`, `Text` | `OnChange` |
-| `CodeEditor` | `UI.Code.CodeEditor` | ui.code | none | `AutoComplete`, `AutoIndent`, `DebugFrameLine`, `DebugLine`, `FindBar`, `HighlightCurrentLine`, `HoverDelay`, `InsertSpaces`, `Language`, `MatchBrackets`, `Palette`, `ReadOnly`, `ShowFolding`, `ShowLineNumbers`, `ShowMarkers`, `TabSize`, `Text`, `WordWrap`, `WrapColumn` | `OnCaret`, `OnChange`, `OnCompletion`, `OnCtrlClick`, `OnEditMenu`, `OnGutterMenu`, `OnHover`, `OnMarker`, `OnSignatureHelp` |
+| `CodeEditor` | `UI.Code.CodeEditor` | ui.code | none | `AutoComplete`, `AutoIndent`, `DebugFrameLine`, `DebugLine`, `FindBar`, `HighlightCurrentLine`, `HoverDelay`, `InsertSpaces`, `Language`, `MatchBrackets`, `Palette`, `ReadOnly`, `ShowFolding`, `ShowLineNumbers`, `ShowMarkers`, `TabSize`, `Text`, `WordWrap`, `WrapColumn` | `OnCaret`, `OnChange`, `OnCompletion`, `OnCtrlClick`, `OnEditMenu`, `OnFold`, `OnGutterMenu`, `OnHover`, `OnMarker`, `OnSignatureHelp` |
 | `Column` | `-` | ui | none | `Header`, `Member` |  |
 | `ComboBox` | `UI.ComboBox` | ui | parts | `DisplayMember`, `ItemsSource`, `MaxDropDownItems`, `SelectedIndex` | `OnSelect` |
 | `ContextMenu` | `UI.MenuItem` | ui | parts |  |  |
@@ -20,11 +20,11 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `DataGridColumn` | `UI.DataGridColumn` | ui | none | `Format`, `Header`, `Member`, `ReadOnly`, `Sortable`, `Type (Auto/Text/Number/Integer/Bool)` |  |
 | `DockManager` | `UI.Docking.DockManager` | ui.docking | parts | `BottomSize`, `HoverCycles`, `LeaveCycles`, `LeftSize`, `RightSize`, `SeparateWindows`, `SlideSteps`, `TopSize` |  |
 | `DockPanel` | `UI.DockPanel` | ui | elements | `Filled`, `LastChildFill`, `ShowBorder` |  |
-| `Document` | `UI.Docking.Document` | ui.docking | single | `CanClose`, `Group`, `Header`, `IsDirty`, `IsPinned`, `Path`, `Title` |  |
-| `Documents` | `UI.Docking.DocumentArea` | ui.docking | parts | `AllowPin`, `EmptyText`, `Horizontal`, `Shortcuts` | `OnClosed`, `OnClosing`, `OnPin`, `OnSelect` |
+| `Document` | `UI.Docking.Document` | ui.docking | single | `CanClose`, `Group`, `Header`, `IsDirty`, `IsPinned`, `Path`, `Tag`, `Title` |  |
+| `Documents` | `UI.Docking.DocumentArea` | ui.docking | parts | `AllowPin`, `EmptyText`, `Horizontal`, `Shortcuts`, `SplitterSize` | `OnClosed`, `OnClosing`, `OnPin`, `OnReorder`, `OnSelect` |
 | `DrawingCanvas` | `UI.DrawingCanvas` | ui | none | `Continuous` | `OnMouseDown`, `OnMouseMove`, `OnMouseUp`, `OnPaint` |
 | `Ellipse` | `UI.Ellipse` | ui | none | `Fill`, `Stroke` |  |
-| `FindBar` | `UI.Code.FindBar` | ui.code | elements | `Filled`, `Horizontal`, `MatchCase`, `Padding`, `ShowBorder`, `Spacing`, `Target`, `UseRegex`, `WholeWord` | `OnClose` |
+| `FindBar` | `UI.Code.FindBar` | ui.code | elements | `Filled`, `Horizontal`, `MatchCase`, `Padding`, `ReplaceText`, `ShowBorder`, `Spacing`, `Target`, `UseRegex`, `WholeWord` | `OnClose` |
 | `FlowPanel` | `UI.FlowPanel` | ui | elements | `Filled`, `LineSpacing`, `ShowBorder` |  |
 | `Grid` | `UI.Grid` | ui | elements | `Columns`, `Filled`, `Rows`, `ShowBorder` |  |
 | `HostView` | `UI.Host.HostView` | ui.host | none | `Arguments`, `AutoStart`, `Program`, `Sandbox`, `WorkingDirectory` | `OnExited`, `OnMessage` |
@@ -53,17 +53,17 @@ Every element and attribute the markup knows, read from the classes of the packa
 | `SplitPanel` | `UI.SplitPanel` | ui | elements | `Horizontal`, `KeepRatio`, `MinFirst`, `MinSecond`, `Orientation`, `Position`, `Ratio`, `SplitterSize` | `OnSplitterMoved` |
 | `Stack` | `UI.Stack` | ui | elements | `Filled`, `Horizontal`, `Orientation`, `Padding`, `ShowBorder`, `Spacing` |  |
 | `StackPanel` | `UI.StackPanel` | ui | elements | `Filled`, `Horizontal`, `Orientation`, `Padding`, `ShowBorder`, `Spacing` |  |
-| `StatusBar` | `UI.Docking.StatusBar` | ui.docking | elements | `CanOverflow`, `Filled`, `Horizontal`, `Row`, `ShowBorder`, `ShowGrip`, `Side (Left/Top/Right/Bottom)`, `StretchItems`, `Text` |  |
+| `StatusBar` | `UI.Docking.StatusBar` | ui.docking | elements | `CanOverflow`, `Filled`, `Horizontal`, `Row`, `ShowBorder`, `ShowGrip`, `Side (Left/Top/Right/Bottom)`, `Spacing`, `StretchItems`, `Text` |  |
 | `Stepper` | `UI.Stepper` | ui | parts | `DisplayMember`, `ItemsSource`, `SelectedIndex`, `Wrap` | `OnChange` |
 | `Suggestion` | `-` | ui | none | `Text` |  |
-| `TabControl` | `UI.TabControl` | ui | parts | `AllowPin`, `AllowReorder`, `MaxTabWidth`, `MostRecentOrder`, `SelectedIndex`, `Shortcuts`, `ShowBorder` | `OnClosed`, `OnClosing`, `OnPin`, `OnReorder`, `OnSelect` |
-| `TabItem` | `UI.TabItem` | ui | single | `CanClose`, `Header`, `IsDirty`, `IsPinned` |  |
+| `TabControl` | `UI.TabControl` | ui | parts | `AllowPin`, `AllowReorder`, `FillContent`, `MaxTabWidth`, `MostRecentOrder`, `SelectedIndex`, `Shortcuts`, `ShowBorder` | `OnClosed`, `OnClosing`, `OnPin`, `OnReorder`, `OnSelect` |
+| `TabItem` | `UI.TabItem` | ui | single | `CanClose`, `Header`, `IsDirty`, `IsPinned`, `Tag` |  |
 | `TextArea` | `UI.TextArea` | ui | none | `AcceptsReturn`, `AcceptsTab`, `FadeBottom`, `MaxLength`, `ReadOnly`, `TabSize`, `Text`, `UndoLimit`, `WordWrap` | `OnChange`, `OnKey` |
 | `TextBox` | `UI.TextBox` | ui | none | `FocusPen`, `Hint`, `MaxLength`, `PasswordChar`, `ReadOnly`, `Text`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TitleBar` | `UI.TitleBar` | ui | elements | `BarHeight`, `ButtonRule`, `ButtonWidth`, `CanClose`, `CanMaximize`, `CanMinimize`, `Filled`, `KeepDesktopFrame`, `LastChildFill`, `MakeFrameless`, `ResizeBorder`, `ShowBorder`, `ShowButtons`, `ShowMaximize`, `ShowMinimize` | `OnClose` |
 | `ToolBar` | `UI.ToolBar` | ui | elements | `Filled`, `Horizontal`, `Padding`, `ShowBorder`, `Spacing` |  |
-| `ToolStrip` | `UI.Docking.ToolStrip` | ui.docking | elements | `CanOverflow`, `Filled`, `Horizontal`, `Row`, `ShowBorder`, `ShowGrip`, `Side (Left/Top/Right/Bottom)`, `StretchItems`, `Text` |  |
-| `ToolStripButton` | `UI.Docking.ToolStripButton` | ui.docking | none | `Checkable`, `Icon`, `IsChecked`, `Overflow (AsNeeded/Never/Always)`, `ShowText`, `Spring`, `Text` | `OnClick` |
+| `ToolStrip` | `UI.Docking.ToolStrip` | ui.docking | elements | `CanOverflow`, `Filled`, `Horizontal`, `Row`, `ShowBorder`, `ShowGrip`, `Side (Left/Top/Right/Bottom)`, `Spacing`, `StretchItems`, `Text` |  |
+| `ToolStripButton` | `UI.Docking.ToolStripButton` | ui.docking | none | `Checkable`, `Icon`, `IconSize`, `Image`, `IsChecked`, `Overflow (AsNeeded/Never/Always)`, `ShowText`, `Spring`, `Text` | `OnClick` |
 | `ToolStripLabel` | `UI.Docking.ToolStripLabel` | ui.docking | none | `Color`, `Overflow (AsNeeded/Never/Always)`, `Spring`, `Text`, `WordWrap` |  |
 | `ToolStripProgressBar` | `UI.Docking.ToolStripProgressBar` | ui.docking | none | `Maximum`, `Overflow (AsNeeded/Never/Always)`, `Spring`, `Value` |  |
 | `ToolStripSeparator` | `UI.Docking.ToolStripSeparator` | ui.docking | none | `Overflow (AsNeeded/Never/Always)`, `Spring` |  |

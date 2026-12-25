@@ -22,7 +22,7 @@ namespace Circuits {
             this.P3 = this.duty
         }
 
-        defined float:any Frequency {
+        public defined float:any Frequency {
             get { return this.frequency * 1Hz }
             set {
                 this.frequency = Circuits.Units.Hertz(value)

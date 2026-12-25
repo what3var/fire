@@ -1908,7 +1908,7 @@ static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget*
         "file(TO_CMAKE_PATH \"$ENV{IDF_PATH}\" FIRE_SDK)\n"
         "if(NOT EXISTS \"${FIRE_SDK}/components/esp8266\")\n"
         "    message(FATAL_ERROR \"The target esp8266 needs ESP8266_RTOS_SDK, but IDF_PATH is '${FIRE_SDK}' - that is no ESP8266_RTOS_SDK (ESP-IDF builds only the \"\n"
-        "        \"ESP32 family). Run idf.py of ESP8266_RTOS_SDK (after its export.sh), or in spark set the folder of ESP8266_RTOS_SDK in Options > General.\")\n"
+        "        \"ESP32 family). Run idf.py of ESP8266_RTOS_SDK (after its export.sh), or in spark set the folder of ESP8266_RTOS_SDK in Options > Boards.\")\n"
         "endif()\n"
         "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
         "project(%s)\n", target->name, name),

@@ -139,7 +139,7 @@ one of them (a program can use them without markup as well). `GreeterBase` has
 | `ShowMessage(text, caption, buttons, icon)` | a window: a message box over it (`UIRoot.ShowMessage`; with `dialogs` imported its message box with a symbol, centred over the window - [dialogs](dialogs.md#messages-from-anywhere-showmessage)); the answer as `UI.MessageResult` |
 | `Open(other)` | a window: another window of the markup (an object of another generated class) or a `UI.Root` is attached to this one: this window's `Run`/`Tick` works it off as well, its own `OnTick()` is called in each cycle, until it is closed. Keep the other window alive as long as it is open (the call moves it under this window) |
 | `Attach(container)` | a view: adds the panel to a container (the `UIRoot` of a window itself, a `Panel` or a `Stack`) |
-| `DataContext`, `SetDataContext(obj)` | only with bindings, see below |
+| `DataContext`, `SetDataContext(context)` | only with bindings, see below |
 
 The names of the generated members start with `fx`, plus `Framebuffer Window UIRoot View DataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
 

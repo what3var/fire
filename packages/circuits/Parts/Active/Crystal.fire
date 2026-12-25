@@ -18,7 +18,7 @@ namespace Circuits {
             cs.B.Connect(b)
         }
 
-        Port A { get { return this.ports[0] } }
-        Port B { get { return this.ports[1] } }
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
     }
 }

@@ -26,12 +26,12 @@ class DosRegisters {
     // The halves of AX..DX.
     public defined int Ah { get { return (this.Ax >> 8) & 255 } }
     public defined int Al { get { return this.Ax & 255 } }
-    defined int Bh { get { return (this.Bx >> 8) & 255 } }
-    defined int Bl { get { return this.Bx & 255 } }
-    defined int Ch { get { return (this.Cx >> 8) & 255 } }
-    defined int Cl { get { return this.Cx & 255 } }
-    defined int Dh { get { return (this.Dx >> 8) & 255 } }
-    defined int Dl { get { return this.Dx & 255 } }
+    public defined int Bh { get { return (this.Bx >> 8) & 255 } }
+    public defined int Bl { get { return this.Bx & 255 } }
+    public defined int Ch { get { return (this.Cx >> 8) & 255 } }
+    public defined int Cl { get { return this.Cx & 255 } }
+    public defined int Dh { get { return (this.Dx >> 8) & 255 } }
+    public defined int Dl { get { return this.Dx & 255 } }
 }
 
 class Dos {
@@ -57,7 +57,7 @@ class Dos {
         return r
     }
     // INT 21h, the functions of DOS.
-    static DosRegisters Call(DosRegisters r) { return Dos.Interrupt(33, r) }
+    public static DosRegisters Call(DosRegisters r) { return Dos.Interrupt(33, r) }
 
     // The version of DOS as [major, minor] (5.0: [5, 0]).
     public static int[] Version() {
@@ -69,21 +69,21 @@ class Dos {
     }
 
     // A block of DOS memory of `paragraphs` x 16 bytes: its segment (DosException when there is not that much: the message says how much there is).
-    static defined int Alloc(defined int paragraphs) {
+    public static defined int Alloc(defined int paragraphs) {
         var r = new DosRegisters(18432)
         r.Bx = paragraphs
         Dos.Call(r)
         if (r.Carry) { throw new DosException("DOS has no block of " + paragraphs + " paragraphs (the largest free one has " + r.Bx + ").") }
         return r.Ax
     }
-    static undefined Free(defined int segment) {
+    public static undefined Free(defined int segment) {
         var r = new DosRegisters(18688)
         r.Es = segment
         Dos.Call(r)
         if (r.Carry) { throw new DosException("The segment " + segment + " is no block of DOS (error " + r.Ax + ").") }
     }
     // The largest free block of DOS memory, in paragraphs.
-    static defined int LargestFree() {
+    public static defined int LargestFree() {
         var r = new DosRegisters(18432)
         r.Bx = 65535
         Dos.Call(r)
@@ -91,14 +91,14 @@ class Dos {
     }
 
     // The interrupt vector `number` as segment * 65536 + offset.
-    static defined int GetVector(defined int number) {
+    public static defined int GetVector(defined int number) {
         var r = new DosRegisters(13568 + (number & 255))
         Dos.Call(r)
         return r.Es * 65536 + r.Bx
     }
     // Points the vector `number` at segment * 65536 + offset (only an address that stays valid - a handler of a resident program, a vector read
     // before; a handler of your own: Machine.Irq).
-    static undefined SetVector(defined int number, defined int address) {
+    public static undefined SetVector(defined int number, defined int address) {
         var r = new DosRegisters(9472 + (number & 255))
         r.Ds = (address >> 16) & 65535
         r.Dx = address & 65535
@@ -107,13 +107,13 @@ class Dos {
 
     // Where the bytes of a buffer are, from `offset` on: segment * 65536 + offset - for a function that wants a buffer in DS:DX, ES:DI, ...
     // (valid while the buffer lives).
-    static defined int FarOf(byte buffer[], defined int offset = 0) {
+    public static defined int FarOf(byte buffer[], defined int offset = 0) {
         Dos.Check()
         var at = __DosFarOf(buffer, offset)
         if (at == undefined) { throw new ArgumentException("No such place in the buffer: " + offset + ".") }
         if (at == -1) { throw new DosException("The buffer lies above the first megabyte (dos32): DOS cannot reach it - take DOS memory (Dos.Alloc) and fill it with Machine.Memory.") }
         return at
     }
-    static defined int SegmentOf(byte buffer[], defined int offset = 0) { return (Dos.FarOf(buffer, offset) >> 16) & 65535 }
-    static defined int OffsetOf(byte buffer[], defined int offset = 0) { return Dos.FarOf(buffer, offset) & 65535 }
+    public static defined int SegmentOf(byte buffer[], defined int offset = 0) { return (Dos.FarOf(buffer, offset) >> 16) & 65535 }
+    public static defined int OffsetOf(byte buffer[], defined int offset = 0) { return Dos.FarOf(buffer, offset) & 65535 }
 }
