@@ -24,5 +24,4 @@ while (!held2.IsDone) { sync globals }
 var never = new Completion()
 never.Wait()
 print("no")
-//# engine: vm
 //# name: Threads: terminate ends the wait of a read for a section

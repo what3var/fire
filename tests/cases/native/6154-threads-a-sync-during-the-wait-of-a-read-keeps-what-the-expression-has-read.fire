@@ -1,0 +1,31 @@
+class Box { public string S
+    public int A[]
+    construct(string s, int n) { this.S = s + n
+        this.A = [n, n] } }
+var x = 0
+var y = 0
+var held = new Completion()
+var held1 = held.Share()
+var done = new Completion()
+var done1 = done.Share()
+var end = new Completion()
+var end1 = end.Share()
+fire handover held1 handover done {
+    sync global {
+        x = 1; held1.Set(1)
+        while (!done.IsDone) { }
+        y = 1
+    }
+}
+// While the reader waits in the middle of an expression, another thread replaces the text and the array that the expression has read already
+fire handover held handover done1 handover end1 {
+    var box = new Box("text ", 1)
+    held.Wait()
+    fire taking box handover done1 { box.S = "other " + 2; box.A = [7, 8, 9]; sync box; done1.Set(1) }
+    var r = box.S + y
+    var a = box.A
+    sync global { print(r + " " + box.S + " " + a[0] + " " + x) }
+    end1.Set(1)
+}
+end.Wait()
+//# name: Threads: a sync served while an expression waits to read a global keeps what the expression has read already

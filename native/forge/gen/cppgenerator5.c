@@ -199,7 +199,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 d++; return Next();
             }
             /* (a function, a method or a lambda too: a thread may call it - the main program pays one test of a byte) */
-            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') { E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); xCheckRead(x); } else E("%s = %s;", S(d), gv);
+            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') xLoadShared(x, S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
         case OP_StoreGlobal:
@@ -397,7 +397,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             if ((constant = ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1]))) != NULL) { xPushConstant(x, constant); d++; return Next(); }
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
-            if (g->usesThreads) { E("FIRE_DOM_LOAD(%s, %s);", S(d), sfVar); xCheckRead(x); } else E("%s = %s;", S(d), sfVar);
+            if (g->usesThreads) xLoadShared(x, S(d), sfVar); else E("%s = %s;", S(d), sfVar);
             SetR(d, VarRef(g, sfVar));
             d++; return Next();
         }
