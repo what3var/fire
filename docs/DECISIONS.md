@@ -6,9 +6,23 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Offen
 
-(Zurzeit nichts; unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
+* **Eine Liste mit unbekannter Einheit** (25.12.2026): `ListOf(u!int)` mit `any u` ergibt eine `List<int:any>` (Warnung `TC063`). Ein Parameter `List<int>` lehnt sie zur Laufzeit ab, auch wenn der Wert
+  `3` war; eine lokale Variable, ein `return` und ein Lambda-Ergebnis nehmen sie, auch wenn der Wert `5cm` war. Was soll gelten?
+
+(Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 
 ## Entschieden
+
+### Nachtrag 25.12.2026 (4): `try sync`, die Einheit eines Lambda-Ergebnisses
+
+**Frage:** `try sync` wartet heute wie `sync`, das Handbuch sagt "wartet nicht". Das Hauptprogramm lässt einen anderen Thread nativ nur an einem sicheren Punkt schreiben. Vorschlag: `false` nur, wenn ein
+anderer Thread das Original gerade benutzt oder schon darauf wartet; sonst wartet `try sync` kurz bis zum nächsten sicheren Punkt.
+Und: `int lambda<int> k = (int x) => { return 3m }` übersetzt ohne Meldung und wirft erst beim Aufruf. Vorschlag: ein Fehler beim Übersetzen, wo die Einheit bekannt ist.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Die ersten beiden kannst du gerne so bauen. Würde try sync immer false liefern, wenn der zielthread nicht an einem sicheren punkt ist, wäre es ja fast
+unmöglich, überhaupt so einen Punkt zu erwischen."**
+
+Stand: in Arbeit.
 
 ### Nachtrag 25.12.2026 (3): `[RawList]` - `foreach` liest das Array einer Kollektion direkt
 
