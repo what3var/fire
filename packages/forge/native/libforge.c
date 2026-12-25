@@ -1465,7 +1465,7 @@ FIRE_ERROR(E3027, PARSER, "An array field is written with the brackets after the
 FIRE_ERROR(E3028, PARSER, "'operator[]' needs either 1 parameter (read access: index) or 2 parameters (write access: index, value)")
 FIRE_ERROR(E3029, PARSER, "'operator{*}' needs exactly 1 parameter (the right operand - 'this' is the left one)")
 FIRE_ERROR(E3030, PARSER, "Expected an overloadable operator after 'operator' ('[]', '+', '-', '*', '/', '%', '^', '&', '|', '#', '<<', '>>', '==', '!=', '<', '<=', '>', '>=')")
-FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods and constructors")
+FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods, constructors and lambdas")
 FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
 FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
@@ -10989,6 +10989,19 @@ static FcList* fdxJoinAttrs(FdxScan* s, FcList* a, FcList* b) {
     return a;
 }
 
+/* The first token after the unit of a type (`:V`, `:m/s^2`, `:1/s`), from its colon; the colon itself when no name of a member can follow there. */
+static int fdxSkipUnit(const FdxScan* s, int colon, int end) {
+    int j = colon + 1;
+    for (;;) {
+        if (j >= end || FDXT(s, j)->newlineBefore) return colon;
+        if (FDXTY(s, j) == TT_LParen) { int close = fdxMatchForward(s, j, TT_LParen, TT_RParen); if (close < 0) return colon; j = close + 1; }
+        else if (fdxWord(FDXT(s, j))) j++;
+        else return colon;
+        if (j + 1 < end && FDXTY(s, j) == TT_Caret) { j++; if (FDXTY(s, j) == TT_Minus) j++; if (j < end) j++; }
+        if (j < end && (FDXTY(s, j) == TT_Star || FDXTY(s, j) == TT_Slash)) { j++; continue; }
+        return j < end ? j : colon;
+    }
+}
 /* ---- types and lambdas ---- */
 /* The type before a name at i (the declaration `[defined] T[<...>] [lambda...] [[]] Name`): the index of the name, or -1; the range of the type tokens */
 static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* isDefined, bool* isArray) {
@@ -11051,6 +11064,7 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         }
     }
     *tTo = j;
+    if (j + 1 < end && FDXTY(s, j) == TT_Colon && j > *tFrom && fdxTypeKeyword(FDXTY(s, *tFrom))) j = fdxSkipUnit(s, j, end);   /* (`float:m/s Speed`: the unit is not part of the text) */
     while (j + 1 < end && FDXTY(s, j) == TT_LBracket && FDXTY(s, j + 1) == TT_RBracket) { *isArray = true; j += 2; }
     if (j < end && FDXTY(s, j) == TT_Identifier && !FDXT(s, j)->newlineBefore) return j;
     *isArray = false;
@@ -11113,6 +11127,7 @@ static FcList* fdxReadParams(FdxScan* s, int paren, int* after) {
                 else if (u == TT_Assign) { assign = q; break; }
             }
             if (assign >= 0) e = assign;
+            for (q = from + 1; q < e; q++) if (FDXTY(s, q) == TT_Colon && FDXTY(s, q - 1) == TT_Identifier) { e = q; break; }   /* (`float x : m`: a unit behind the name) */
             for (n = e - 1; n >= from; n--) if (FDXTY(s, n) == TT_Identifier) break;
             if (n >= from) {
                 p = (FdxParam*)fcAlloc(s->c, sizeof *p);
@@ -67257,7 +67272,7 @@ static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget*
         "file(TO_CMAKE_PATH \"$ENV{IDF_PATH}\" FIRE_SDK)\n"
         "if(NOT EXISTS \"${FIRE_SDK}/components/esp8266\")\n"
         "    message(FATAL_ERROR \"The target esp8266 needs ESP8266_RTOS_SDK, but IDF_PATH is '${FIRE_SDK}' - that is no ESP8266_RTOS_SDK (ESP-IDF builds only the \"\n"
-        "        \"ESP32 family). Run idf.py of ESP8266_RTOS_SDK (after its export.sh), or in spark set the folder of ESP8266_RTOS_SDK in Options > General.\")\n"
+        "        \"ESP32 family). Run idf.py of ESP8266_RTOS_SDK (after its export.sh), or in spark set the folder of ESP8266_RTOS_SDK in Options > Boards.\")\n"
         "endif()\n"
         "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
         "project(%s)\n", target->name, name),
@@ -94740,7 +94755,7 @@ static const char* const tcUsage =
     "--config  The native build configuration (default: the nearest fire.native.json next to the first file, else built-in defaults): engine, target,\n"
     "        toolchain (which C++ compiler), own targets. The editor edits the same file.\n"
     "--toolchain  The compiler of a native build (gcc, clang, msvc, tcc, or one of fire.native.json). Without it: the project's own toolchain, else the\n"
-    "        compiler chosen for this machine (spark: Tools > Options > Compilers) - build and test use the Build compiler, publish the Publish compiler.\n"
+    "        compiler chosen for this machine (spark: Tools > Toolchain Settings) - build and test use the Build compiler, publish the Publish compiler.\n"
     "--stripping 0-3  How much a native build leaves out of what the program does not reach (docs/spec/NATIVE_BACKEND.md; \"stripping\" in fire.native.json or the project):\n"
     "        0 none (everything stays, as in the VM), 1 protected (every class and public member stays), 2 methods (every class with its constructors, fields\n"
     "        and properties stays, a method only when it is used), 3 all (the default: only what the program reaches). Names work as well (--stripping methods).\n"
@@ -96268,7 +96283,7 @@ FIRE_ERROR(E3027, PARSER, "An array field is written with the brackets after the
 FIRE_ERROR(E3028, PARSER, "'operator[]' needs either 1 parameter (read access: index) or 2 parameters (write access: index, value)")
 FIRE_ERROR(E3029, PARSER, "'operator{*}' needs exactly 1 parameter (the right operand - 'this' is the left one)")
 FIRE_ERROR(E3030, PARSER, "Expected an overloadable operator after 'operator' ('[]', '+', '-', '*', '/', '%', '^', '&', '|', '#', '<<', '>>', '==', '!=', '<', '<=', '>', '>=')")
-FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods and constructors")
+FIRE_ERROR(E3031, PARSER, "'ref' parameters are only possible in methods, constructors and lambdas")
 FIRE_ERROR(E3032, PARSER, "A 'ref' parameter cannot have a default value")
 FIRE_ERROR(E3033, PARSER, "Invalid assignment target")
 FIRE_ERROR(E3034, PARSER, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'")
