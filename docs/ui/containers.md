@@ -71,9 +71,9 @@ is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Heig
 
 After the layout, `actualWidth` and `actualHeight` hold the size the element got.
 
-**One difference to WPF:** an element with `Fill` and a fixed `Width` (or `Height`) sits at the start (left, top) instead of in the middle. Many
-controls have a fixed default width (a `Button` 90, a `TextBox` 160, a `ListBox` 160 x 120); set `Width="-1"` to let them fill, as the text boxes
-in the grid above do.
+**One difference to WPF:** an element that says nothing about its alignment and has a fixed `Width` (or `Height`) sits at the start (left, top) instead of in the
+middle. Many controls have a fixed default width (a `Button` 90, a `TextBox` 160, a `ListBox` 160 x 120); set `HorizontalAlign="Fill"` (or `Docked` for both
+directions, or `Width="-1"`) to let them fill.
 
 ## Alignment
 
@@ -84,14 +84,14 @@ in the grid above do.
 | `Start` | at the start of the space the container gives (left, top), as big as the element asks for |
 | `Center` | in the middle of it |
 | `End` | at the end (right, bottom) |
-| `Fill` | the element takes all of it (within `MinWidth`...`MaxHeight`); with a fixed `Width` (`Height`) it keeps that size and sits at the start |
+| `Fill` | the element takes all of it (within `MinWidth`...`MaxHeight`), also when it has a `Width` (`Height`) of its own - a `Button` has one from the start. That size is only what it asks its container for |
 
 The names of earlier versions are the same values and still work in markup (in any case) and in code: `Stretch` = `Fill`, `Left` and `Top` = `Start`,
 `Right` and `Bottom` = `End` (`UI.HAlign.Left == UI.HAlign.Start`). New code and the documentation use the new names.
 
 A property that was never set (in code `UI.HAlign.Auto`, which is why `element.HorizontalAlign == UI.HAlign.Fill` is `false` for an untouched element;
-`element.FillsWidth()` / `FillsHeight()` ask for "Fill or never set") behaves like `Fill` - with one exception, the running direction of a
-`StackPanel`: there an element stays the size it asks for, unless you say `Fill` yourself. That way all layouts written before `Fill` took the rest keep
+`element.FillsWidth()` / `FillsHeight()` ask for "Fill or never set") behaves like `Fill` - with two exceptions: an element with a `Width` (`Height`) of its own keeps it and sits at the start, and in the running direction of a
+`StackPanel` an element stays the size it asks for, unless you say `Fill` yourself. That way all layouts written before `Fill` took the rest keep
 their look.
 
 How the containers use the values:
@@ -100,7 +100,7 @@ How the containers use the values:
 | --- | --- |
 | `StackPanel`, `Stack` | across the running direction: `Start`, `Center`, `End`, `Fill` in the whole width (height) of the stack. In the running direction see [StackPanel](#stackpanel) |
 | `DockPanel` | across the side of a docked child: the space that is left (a `Top` child has the whole width, a `Left` child the height that is left). In the dock direction the child gets its size, whatever the value; the last child gets all that is left and positions itself in it |
-| `Grid` | in the cell (or in the cells it spans) |
+| `Grid` | in the cell (or in the cells it spans): `Docked` fills them |
 | `WrapPanel` | across the row (column): the thickness of the row is that of its biggest child; in the running direction every child gets its size (`ItemWidth`/`ItemHeight`) |
 | `Panel`, `Canvas` | `Start` (and the default) puts the child at `Left`/`Top` with the size it asks for. `Fill` stretches it over the whole panel ([below](#filling-a-panel-or-canvas)), `Center` and `End` place it in the whole panel (`Left`/`Top` do not apply on that axis). A child with an `Anchor` other than `Top, Left` is placed by its anchors; of the alignments only `Fill` applies to it |
 | `Border`, `ScrollViewer`, `SplitPanel`, tab pages, `DockManager`... | in the space the container gives the one child (the pane, the page, the viewport; in the `ScrollViewer` the content is at least as big as the viewport) |
@@ -145,8 +145,8 @@ is why `ui.Add(new UI.Button("OK", 20, 40))` places the button at (20, 40).
 `Docked` is a property like any other: `element.Docked = true` in code, `<Setter Property="Docked" Value="true"/>` in a style, `Docked="{Binding Full}"`. Reading it says
 whether both alignments are `Fill`. `false` takes both back to their default when both are `Fill`, and does nothing otherwise. It sets the two
 alignments and nothing else, so in one element the attributes count in the order they are written: `Docked HorizontalAlign="End"` fills the height and
-sits at the right, `HorizontalAlign="End" Docked` fills both. In the other containers `Docked` is `Fill` on both axes as well; there an element with a `Width` or `Height`
-keeps it, see [Alignment](#alignment). (`DockPanel.Dock` is something else: the side of a `DockPanel` a child sits at.)
+sits at the right, `HorizontalAlign="End" Docked` fills both. In the other containers it fills the space the element gets there: the inside of a `Border` (the border itself keeps its size),
+the cells of a `Grid`, see [Alignment](#alignment) and the rest in the running direction of a `StackPanel`. (`DockPanel.Dock` is something else: the side of a `DockPanel` a child sits at.)
 
 `panel.Add(child)`, `panel.Remove(child)` (not destroyed: it still belongs to the panel), `panel.Clear()` (destroys all children), `panel.Children`.
 
@@ -250,7 +250,7 @@ wants in the running direction and the whole space across it, where `HorizontalA
 In the running direction (the width of a horizontal stack, the height of a vertical one) the alignment of the children decides what happens with the
 space the children do not need:
 
-- **`Fill`** (set explicitly; a child with a fixed `Width`/`Height` does not count): the child takes a share of the free space. Several children with `Fill`
+- **`Fill`** (set explicitly): the child takes a share of the free space, on top of the size it asks for (its `Width`/`Height`, when it has one). Several children with `Fill`
   share it equally, **added** to the size each one asks for (so a stack that is as big as its children changes nothing, and a `MinWidth` is kept); a
   child with a `MaxWidth` takes at most that, the others share what it leaves. An element between a fixed-size label and a button, e.g. a text box with
   `HorizontalAlign="Fill"`, takes exactly the rest.

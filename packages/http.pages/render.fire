@@ -749,12 +749,12 @@ namespace Http {
                 UI.StackPanel sp = p
                 if (sp.Horizontal) {
                     if (v != UI.VAlign.Auto) { t = "align-self:" + Http.PageView.Flex(v!int) + ";" }
-                    if (h == UI.HAlign.Fill && e.Width < 0) { t = t + "flex:1 1 0;min-width:0;" }
+                    if (h == UI.HAlign.Fill) { t = t + (e.Width < 0 ? "flex:1 1 0;min-width:0;" : "flex:1 0 auto;") }
                     if (h == UI.HAlign.Center) { t = t + "margin-left:auto;margin-right:auto;" }
                     if (h == UI.HAlign.End) { t = t + "margin-left:auto;" }
                 } else {
                     if (h != UI.HAlign.Auto) { t = "align-self:" + Http.PageView.Flex(h!int) + ";" }
-                    if (v == UI.VAlign.Fill && e.Height < 0) { t = t + "flex:1 1 0;min-height:0;" }
+                    if (v == UI.VAlign.Fill) { t = t + (e.Height < 0 ? "flex:1 1 0;min-height:0;" : "flex:1 0 auto;") }
                     if (v == UI.VAlign.Center) { t = t + "margin-top:auto;margin-bottom:auto;" }
                     if (v == UI.VAlign.End) { t = t + "margin-top:auto;" }
                 }
@@ -764,6 +764,20 @@ namespace Http {
             if (h != UI.HAlign.Auto) { t = "justify-self:" + Http.PageView.Flex(h!int) + ";" }
             if (v != UI.VAlign.Auto) { t = t + "align-self:" + Http.PageView.Flex(v!int) + ";" }
             return t
+        }
+
+        // Does the container give the element a space along the width (height) that Fill can stretch it over? Not where the element's own size is what it gets: the
+        // running direction of a stack, a row of wrapped elements, the depth of a side in a DockPanel.
+        static bool HasSpace(UI.Element e, bool width) {
+            UI.Element p = e.Parent
+            if (p == undefined || p is of UI.WrapPanel || p is of UI.FlowPanel) { return false }
+            if (p is of UI.StackPanel) { UI.StackPanel sp = p; return sp.Horizontal != width }
+            if (p is of UI.DockPanel) {
+                UI.DockPanel dp = p
+                if (dp.LastChildFill && dp.Children[dp.Children.Count - 1] == e) { return true }
+                return (e.Dock == UI.Dock.Top || e.Dock == UI.Dock.Bottom) == width
+            }
+            return true
         }
 
         // (Start, Center, End, Fill have the same numbers in HAlign and VAlign)
@@ -777,8 +791,9 @@ namespace Http {
         // The layout part of the style of an element: what its kind says, its size, margin, place and font.
         string LookOf(UI.Element e) {
             var s = ""
-            // (stretched over a Panel or Canvas - Fill - its Width and Height do not count)
-            var placed = e.Parent != undefined && Http.PageView.Places(e.Parent)
+            // (stretched over its space - Fill - its Width and Height do not count)
+            var freeW = e.StretchesWidth() && Http.PageView.HasSpace(e, true)
+            var freeH = e.StretchesHeight() && Http.PageView.HasSpace(e, false)
             if (e.TemplateRoot != undefined) { s = "" }
             else if (e is of UI.Image) {
                 UI.Image im = e
@@ -818,12 +833,12 @@ namespace Http {
             else if (e is of UI.Button) { UI.Button b = e; if (b.ContentAlign == UI.HAlign.Start) { s = "justify-content:flex-start;" } }
             else if (Http.PageView.Painted(e)) {
                 // (its size is that of the picture: the one the layout of the UI library gave it)
-                if (e.Width < 0 || (placed && e.StretchesWidth())) { s = "width:" + e.ActualWidth + "px;" }
-                if (e.Height < 0 || (placed && e.StretchesHeight())) { s = s + "height:" + e.ActualHeight + "px;" }
+                if (e.Width < 0 || freeW) { s = "width:" + e.ActualWidth + "px;" }
+                if (e.Height < 0 || freeH) { s = s + "height:" + e.ActualHeight + "px;" }
             }
             if (!e.AutoSize) {
-                if (e.Width >= 0 && !(placed && e.StretchesWidth())) { s = s + "width:" + e.Width + "px;" }
-                if (e.Height >= 0 && !(placed && e.StretchesHeight())) { s = s + "height:" + e.Height + "px;" }
+                if (e.Width >= 0 && !freeW) { s = s + "width:" + e.Width + "px;" }
+                if (e.Height >= 0 && !freeH) { s = s + "height:" + e.Height + "px;" }
             }
             if (e.MinWidth > 0) { s = s + "min-width:" + e.MinWidth + "px;" }
             if (e.MinHeight > 0) { s = s + "min-height:" + e.MinHeight + "px;" }
