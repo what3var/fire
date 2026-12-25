@@ -417,6 +417,9 @@ print(Show.Of<int>(1))          // generic - written type arguments mean the gen
   - A lambda carries the types of its parameters and of its result, so a lambda that came through `any` chooses between
     `Of(int lambda<int> f)` and `Of(string lambda<string> f)` by them. Only a lambda without types (`any f = x => x`) cannot: the call throws
     and asks for the cast (`f!(int lambda<int>)`). A method reference chooses the overload its method fits: `Show.Of(Tools.Twice)`.
+- `ref` belongs to the type: `F(int n)`, `F(ref int n)` and `F(ref string s)` are three overloads. One with a `ref` parameter only takes a variable that is
+  declared with exactly that type (also at run time, when the receiver is an `any`); a variable of another type goes to another overload, or the call is an
+  error. Beside `F(ref int n)`, `F(int n)` comes first. An `any` variable goes by what it holds.
 - Two methods with the same parameter types in one class are an error (`E4000`; `Color` twice is the same type, `int` and `Color` are not). So are
   two whose types the run time cannot tell apart, and the message says why: the width of a single number (`int n` next to `int[8] n`;
   a value carries none). The width and the unit of the elements of an array do count, also inside a type argument (`List<int[8][]>` next to

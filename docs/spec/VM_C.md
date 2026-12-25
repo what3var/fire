@@ -374,7 +374,7 @@ wie der Generator für "geborgte" Slots), damit Code dazwischen es nicht freigib
 Defaults (verschachtelt). Was ein Frame dem Aufrufer gibt, sagt `retMode`: das Ergebnis, einen anderen Wert (Setter, `SetIndex`: der zugewiesene Wert)
 oder nichts. Methoden werden über den Namen gesucht (`Candidates` wie `RuntimeClass`: Basisklassen, überschriebene ausgelassen, exakte Arität vor
 Defaults; bei Überladung nach Typ entscheiden die Werte, `Overloads.Score/Select`), mit einem Inline-Cache je Codeposition, wenn die Wahl nicht von
-den Werten abhängt. `OverloadHint` wird übergangen (die Wertung findet dieselbe Überladung). Properties: ein fehlendes Feld ist `get_`/`set_`.
+den Werten abhängt. `OverloadHint` wird übergangen (die Wertung findet dieselbe Überladung), außer dem bindenden (`\x02`) und dem Typ einer Adresse (`\x03`: `ovRefType`, SPEC 5.4.3). Properties: ein fehlendes Feld ist `get_`/`set_`.
 Operatoren einer Klasse (`operator+`, ...) für den linken Operanden, auch in den verschmolzenen `JumpIfNot*`. Methoden auf Basistypen: die
 Erweiterungsklassen `$string`/`$char`/... des Preludes, dann die eingebauten (`ToString`, `ToBytes`, die Puffer-Methoden, die Besitz-Methoden).
 `GetEnumerator` auf Array/Puffer/String baut den `ListEnumerator` des Preludes.
