@@ -12,5 +12,5 @@ try {
     print(999)
 }
 print(result)
-//# note: what the test program said to expect (for a reader, it was not checked): boom / 999 / 1
+//# note: what to expect, for a reader (not checked): boom / 999 / 1
 //# name: Bytecode-Test: Exceptions (throw/try/catch/finally, typisiertes Matching)

@@ -20,5 +20,5 @@ print(c.Diameter)
 c.Diameter = 20.0
 print(c.radius)
 print(c.Area)
-//# note: what the test program said to expect (for a reader, it was not checked): 10 / 10 / 300
+//# note: what to expect, for a reader (not checked): 10 / 10 / 300
 //# name: Bytecode-Test: Properties (C#-artig, get/set)

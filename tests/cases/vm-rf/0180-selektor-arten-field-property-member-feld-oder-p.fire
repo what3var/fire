@@ -22,5 +22,5 @@ try { W.Call(x => x.v, c) } catch (e) { print("6 " + e.Message) }
 print(W.Meth(x => x.Twice, c))
 try { W.Meth(x => x.v, c) } catch (e) { print("7 " + e.Message) }
 try { W.Meth(x => x.P, c) } catch (e) { print("8 " + e.Message) }
-//# note: the reflection library was added by the test program; now the case imports it itself, so it is a program for forge run too
+//# note: the case imports the reflection library itself, so it is a program for forge run too
 //# name: Selektor-Arten: field, property, member (Feld oder Property), method (nur Methode), selector (alles)

@@ -20,5 +20,5 @@ print(c.Diameter)
 c.Diameter = 20.0mm
 print(c.radius)
 print(c.Area)
-//# note: what the test program said to expect (for a reader, it was not checked): 10 / 10mm / 300mm^2
+//# note: what to expect, for a reader (not checked): 10 / 10mm / 300mm^2
 //# name: Bytecode-Test: Einheiten bei Multiplikation/Division mit unitless (Bugfix)

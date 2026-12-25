@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The reference of a compiler (docs/ROADMAP_C_PORT.md, phase A 4): what forge makes of the corpus, to compare two compilers - the one in C# against the one in C,
+# The reference of a compiler: what forge makes of the corpus, to compare two compilers - two builds of forge (gcc against tcc),
 # or a compiler before and after a change. Two references of compilers that mean the same are the same files.
 #
 #   tests/reference.sh <forge> <output folder> [jobs]

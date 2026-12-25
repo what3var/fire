@@ -11,5 +11,5 @@ foreach (x in list) {
     print(x)
 }
 print("foreach done")
-//# note: what the test program said to expect (for a reader, it was not checked): 10 / 20 / foreach done
+//# note: what to expect, for a reader (not checked): 10 / 20 / foreach done
 //# name: Bytecode-Test: break in foreach (mit Prelude-List)

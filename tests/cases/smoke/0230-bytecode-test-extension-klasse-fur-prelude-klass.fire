@@ -9,5 +9,5 @@ list.Add(1)
 list.Add(2)
 list.Add(3)
 print(list.Peek())
-//# note: what the test program said to expect (for a reader, it was not checked): 3
+//# note: what to expect, for a reader (not checked): 3
 //# name: Bytecode-Test: Extension-Klasse für Prelude-Klasse 'List' (nur mit Prelude)

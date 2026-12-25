@@ -6,5 +6,5 @@ print("0b1010 & 0b0110 = " + (0b1010 & 0b0110))
 
 var zeroBits = 0b
 print("0b (null Bit, weiterhin die alte Einheiten-Bedeutung) = " + zeroBits)
-//# note: what the test program said to expect (for a reader, it was not checked): 4291592320 / 108 / 2 / 0b
+//# note: what to expect, for a reader (not checked): 4291592320 / 108 / 2 / 0b
 //# name: Operatoren: 0x/0b-Literale, inkl. weiterhin gültigem '0b' als Bit-Einheit

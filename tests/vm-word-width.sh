@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A word buffer in the width of the program (docs/spec/VM_C.md): the VM in C keeps a word in 64 bits, but the elements of `word a[]` have the width of the
-# program's `word` - 2, 4 or 8 bytes, as in a native build for that target (and the C# VM: width/8). The case native/2735 (its bytes through
+# program's `word` - 2, 4 or 8 bytes, as in a native build for that target. The case native/2735 (its bytes through
 # ToLittleEndian/ToBigEndian, ToString, ToUnicode, Json) runs
 #   - in the VM with the words of a 32-bit and a 16-bit program: forge-c writes every program for the VM with 64-bit words (the VM runs only on this
 #     machine), so the width in the program file is set by hand (the byte after the mode, the float and the int width);

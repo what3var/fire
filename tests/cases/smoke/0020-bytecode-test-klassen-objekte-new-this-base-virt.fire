@@ -27,5 +27,5 @@ a.Speak()
 
 var d = new Dog("Rex")
 d.Speak()
-//# note: what the test program said to expect (for a reader, it was not checked): Generic / Rex / 42
+//# note: what to expect, for a reader (not checked): Generic / Rex / 42
 //# name: Bytecode-Test: Klassen/Objekte (new, this, base, virtuelle Methoden)

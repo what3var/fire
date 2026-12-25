@@ -29,5 +29,5 @@ class Deeper : Thing, IMore { public Base() { } public More() { } }
 var d = Type.Of("Deeper")
 print(",".Join(d.Interfaces) + " | " + ",".Join(d.DeclaredInterfaces))
 //# modes: Debug Release
-//# note: the reflection library was added by the test program; now the case imports it itself, so it is a program for forge run too
+//# note: the case imports the reflection library itself, so it is a program for forge run too
 //# name: Type: Find/Has/Fields/Properties/Methods/Interfaces, Named und IsSubclassOf

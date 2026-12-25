@@ -11,5 +11,5 @@ class Calculator {
 var calc = new Calculator()
 print(calc.Add(1, 2))
 print(calc.Add(1, 2, 3))
-//# note: what the test program said to expect (for a reader, it was not checked): 3 / 6
+//# note: what to expect, for a reader (not checked): 3 / 6
 //# name: Bytecode-Test: Methodenüberladung (unterschiedliche Argumentzahl)

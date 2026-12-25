@@ -9,5 +9,5 @@ fire taking inv {
     var result = try sync flat inv
     print("Fire-Thread: try sync flat Ergebnis = " + result)
 }
-//# note: what the test program said to expect (for a reader, it was not checked): 'Fire-Thread: try sync flat Ergebnis = true'
+//# note: what to expect, for a reader (not checked): 'Fire-Thread: try sync flat Ergebnis = true'
 //# name: Multithreading-SPRACHSYNTAX: 'try sync flat' als Ausdruck (nicht-blockierend, flach)
