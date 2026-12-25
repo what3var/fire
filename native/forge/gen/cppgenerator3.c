@@ -326,6 +326,7 @@ static void Propagate(FgPropagate* p, int addr, FgFlow* state, int from, bool ow
         if (joined != existing->types[k]) { existing->types[k] = joined; typesChanged = true; }
     }
     if (existing->topConst != state->topConst && existing->topConst != 0) { existing->topConst = 0; typesChanged = true; }
+    for (k = 0; k < 64; k++) if (existing->lam[k] != 0 && existing->lam[k] != state->lam[k]) { existing->lam[k] = 0; typesChanged = true; }
     if (existing->topPlain && !state->topPlain) { existing->topPlain = false; typesChanged = true; }
     if (typesChanged) fgWorkPush(g, p->work, target);
 }
@@ -1855,6 +1856,9 @@ static int RunsFireCode(const FgInstr* ins) {
 }
 
 static FgStep StepCore(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
+/* The lambda literals the slots probably hold (FgFlow.lam): what a field or a variable was given, so that a call can test for that one and go there directly */
+static void LamBefore(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st);
+static void LamAfter(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st, int before, FcDict* locals);
 /* Applies the effect of one instruction to `st`; with a builder it also emits the C. */
 static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals) {
     int before = st->depth, k;
@@ -1874,7 +1878,9 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         || (st->arrayCount > 0 && ins->op == OP_ClaimToArray && before >= 1 && before <= 64 && st->types[before - 1] != TypeUnknown && IsPlainType(st->types[before - 1]))
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
     g->topConst = st->topConst; g->topPlain = st->topPlain; st->topConst = 0; st->topPlain = false;   /* (known for the next instruction only) */
+    LamBefore(g, f, chunk, ins, st);
     result = StepCore(g, f, chunk, ins, st, sb, locals);
+    LamAfter(g, f, chunk, ins, st, before, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
         st->borrowed |= 1ULL << (st->depth - 1);

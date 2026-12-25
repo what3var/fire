@@ -1,0 +1,105 @@
+class Item { public int id
+    construct(int id) { this.id = id }
+    destruct() { print("destroyed " + this.id) } }
+class P {
+    int lambda<int, int> op
+    any free
+    construct() { this.op = func (int a, int b) => { return a + b } }
+    public int Field(int n) { int acc = 0; for (int i = 0; i < n; i = i + 1) { acc = this.op(acc, i) } return acc }
+    public undefined Swap() { this.op = func (int a, int b) => { return a - b } }
+    // the lambda replaces itself while it runs
+    public int Replacing(int n) {
+        this.op = func (int a, int b) on this => { if (b == 2) { this.op = func (int c, int d) => { return c + 1000 } } return a + b }
+        return this.Field(n)
+    }
+    public static int Param(int lambda<int, int> f, int n) { int acc = 0; for (int i = 0; i < n; i = i + 1) { acc = f(acc, i) } return acc }
+    // a variable with one literal, then another
+    public static any Reassigned(int n) {
+        var add = func (a, b) => { return a + b }
+        var acc = 0
+        for (int i = 0; i < n; i = i + 1) { if (i == 5) { add = func (a, b) => { return a * 2 } } acc = add(acc, i) }
+        return acc
+    }
+    public static any Captured(int n) {
+        var step = 3
+        var more = func (a, b) => { step = step + 1; return a + b + step }
+        var acc = 0
+        for (int i = 0; i < n; i = i + 1) { acc = more(acc, i) }
+        return acc + " " + step
+    }
+    public static undefined Kinds() {
+        var twice = func (x) => { return x + x }
+        print(twice(2) + " " + twice(2.5) + " " + twice("ab") + " " + twice(3cm) + " " + twice(1.5m) + " " + twice(9223372036854775807))
+        var not = func (bool b) => { return !b }
+        print(not(true) + " " + not(false))
+        var same = func (x) => { return x }
+        print(same(1) + " " + same(true) + " " + same(undefined) + " " + same(1.5) + " " + same("s"))
+        float lambda<float, float> mul = func (float a, float b) => { return a * b }
+        print(mul(1.5, 2.0) + " " + mul(2, 3))
+        var nothing = func (int x) => { if (x > 1) { return x } }
+        print(nothing(1) + " " + nothing(2))
+        var pick = func (x) => { if (x is of int) { return "int " + x } return "other " + x }
+        print(pick(1) + " " + pick(1.5) + " " + pick("t"))
+    }
+    public static int Fib(int n) {
+        any fib = undefined
+        fib = func (any self, int k) => { if (k < 2) { return k } return self(self, k - 1) + self(self, k - 2) }
+        return fib(fib, n)
+    }
+    public static undefined Errors() {
+        var div = func (int a, int b) => { if (b == 0) { throw new Exception("by zero") } return a / b }
+        try { print(div(6, 3)); print(div(1, 0)) } catch (Exception e) { print(e.Message) }
+        any five = 5; any text = "t"
+        try { print(div(five, text)) } catch (Exception e) { print(e.Message) }
+        try { print(div(4m, 2)) } catch (Exception e) { print(e.Message) }
+        any f = div
+        try { print(f(1)) } catch (Exception e) { print(e.Message) }
+        any none = undefined
+        try { print(none(1, 2)) } catch (Exception e) { print(e.Message) }
+        try { delete f } catch (Exception e) { print(e.Message) }
+        try { print(div(8, 2)) } catch (Exception e) { print(e.Message) }
+    }
+    // the lambda bound to an object that goes
+    public static undefined Bound() {
+        var item = new Item(1)
+        var id = func (int k) on item => { return this.id + k }
+        print(id(1) + id(2))
+        delete item
+        try { print(id(3)) } catch (Exception e) { print(e.Message) }
+    }
+    // objects through a lambda that also takes numbers: their owners
+    public static undefined Objects() {
+        var same = func (x) => { return x }
+        print(same(1) + 1)
+        any it = same(new Item(2))
+        print(it.id)
+        var make = func (int k) => { return new Item(k) }
+        any made = make(3)
+        print("made " + made.id)
+        make(4)
+        print("end of Objects")
+    }
+}
+var p = new P()
+print(p.Field(10)); p.Swap(); print(p.Field(10)); print(p.Replacing(5))
+print(P.Param(func (int a, int b) => { return a + b }, 10) + " " + P.Param(func (int a, int b) => { return a - b }, 10))
+int lambda<int, int> kept = func (int a, int b) => { return a * 2 + b }
+print(P.Param(kept, 10))
+print(P.Reassigned(10))
+print(P.Captured(4))
+P.Kinds()
+print(P.Fib(15))
+P.Errors()
+P.Bound()
+P.Objects()
+var add = func (a, b) => { return a + b }
+var acc = 0
+for (var i = 0; i < 100; i = i + 1) { acc = add(acc, i) }
+print(acc)
+add = func (a, b) => { return a - b }
+for (var i = 0; i < 100; i = i + 1) { acc = add(acc, i) }
+print(acc)
+var limit = 2147483647
+var over = func (a) => { return a * a * a }
+print(over(limit))
+//# name: a lambda known from its literal: variables, parameters and fields called directly, reassigned, replaced while it runs, captures, recursion, kinds and units, exceptions, destroyed lambdas and objects

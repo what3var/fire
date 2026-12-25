@@ -22,6 +22,7 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
     return fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) { %s(%s, %s%s);%s } else ", o, FieldFn(g, "sf", name), o, ScalarValueOf(g, KindOfType(ct), UnitOfType(ct), number), FieldTail(g, name, f, "NULL"), leave);
 }
 static FgStep StepCoreNative(FgSC* x);
+static bool xLamHeldLater(FgSC* x, int slot, int argc);
 
 static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, FgFlow* fst, FcBuf* fsb, FcDict* flocals) {
     /* (positional: the names of the fields are the macros of the step) */
@@ -38,6 +39,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         int k;
         for (k = 0; k < 64; k++) if (k != keepAlias) MaterializeAlias(g, st, k, &e);
     }
+    g->holdCallee = false;
     if (st->borrowed != 0) {
         int consumed = RunsFireCode(ins);
         if (consumed >= 0 && d - consumed > 0) {
@@ -47,6 +49,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 if (((hold >> k) & 1ULL) == 0) continue;
                 hold &= ~(1ULL << k);
                 st->borrowed &= ~(1ULL << k);
+                if (ins->op == OP_Call && k == d - consumed - 1 && xLamHeldLater(x, k, consumed)) { g->holdCallee = true; continue; }   /* (held where another lambda is called) */
                 if (st->alias[k] || ((st->scalar >> k) & 1ULL) != 0 || ((st->refs >> k) & 1ULL) == 0 || BaseKindOfType(st->types[k]) == KindObj || BaseKindOfType(st->types[k]) == KindArr || BaseKindOfType(st->types[k]) == KindBuf) continue;
                 E("holdTemp(%s, &%s);", SlotName(g, st->region, k), OwnerList());
             }
@@ -154,6 +157,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             else if (R(d - 1)) { MarkVarRef(g, key); E("%s = %s; retain(%s);", v, SR(d - 1), v); }
             else E("%s = %s;", v, SR(d - 1));
             JoinVarType(g, key, Ty(d - 1));
+            xNoteLam(x, key, d - 1);
             if ((id != GlobalScope || v[0] == 'B') && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
             st->scopes[st->scopeCount - 1].declared = declared + 1;
             g->kindsKept = true;
@@ -179,6 +183,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             v = Var(g, st, ins->a[0], ins->a[1], locals);
             StoreVar(v, d - 1);
             if (!xRawParam(x, v)) JoinVarType(g, VarKey(g, f, v), Ty(d - 1));
+            xNoteLam(x, VarKey(g, f, v), d - 1);
             if (!xRawParam(x, v) && !ScalarVar(v)) xKnowArray(x, v, d - 1);
             g->kindsKept = true;
             if (ins->op == OP_StoreLocalPop) d--;
@@ -216,6 +221,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             NoteGlobalWrite(g, ins->a[0]);
             StoreVar(gv, d - 1);
             JoinVarType(g, VarKey(g, f, gv), Ty(d - 1)); g->kindsKept = true;
+            xNoteLam(x, VarKey(g, f, gv), d - 1);
             if (gv[0] == 'B') { g->neutralAfter = true; if (!ScalarVar(gv)) xKnowArray(x, gv, d - 1); }   /* (as OpCode.StoreLocal: the other typed arrays stay known) */
             if (ins->op == OP_StoreGlobalPop) d--;
             return Next();

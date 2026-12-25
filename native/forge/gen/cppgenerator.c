@@ -10,7 +10,8 @@
 #define FG_NOTSUP(...) fcThrow(g->c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(g->c, __VA_ARGS__))
 
 /* the kinds of the static types (see "Static types of values" below) */
-enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7 };
+enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7,
+    KindLam = 8 };   /* (KindLam: a lambda made from one literal of the program - its unit is the number of the function + 1) */
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
 enum { FunctionScope = -1, GlobalScope = -2 };
@@ -597,6 +598,14 @@ static int NumberCopyType(int type) {
         default: return 0;
     }
 }
+/* Does a number of this type pass the check of a declared parameter (`int a`) as it is? */
+static bool NumberFitsGuard(const FgFunc* f, const FgInstr* guard, int type) {
+    int declared = ((((guard->a[1] & 0x7F) + 1) | (guard->a[1] & DK_UnitlessBit)) & 0xFF), tag = fgDkTagOf(declared);
+    const char* demand = guard->a[3] == 0xFFFF ? "" : fgTrimStart(fgConstStr(f->chunk, guard->a[3]), '#');
+    if (BaseKindOfType(type) == KindBool) return tag == TAG_Bool;
+    if (tag != (BaseKindOfType(type) == KindInt ? TAG_Int : TAG_Float)) return false;
+    return (type >> 8) == 0 ? !*demand || streq0(demand, "unitless") || streq0(demand, "any") : !fgDkIsUnitless(declared) && streq0(demand, "any");
+}
 static bool NumberCopyable(FgGen* g, const FgFunc* f) {
     FgCode code;
     int i;
@@ -626,7 +635,8 @@ static FgFunc* NumberCopy(FgGen* g, FgFunc* f, const int* argTypes, int argc, co
         FgSpecParam* p;
         for (n = 0; takes && n < code.n; n++) {
             const FgInstr* c = &code.p[n];
-            if ((c->op == OP_GuardLocal || c->op == OP_RequireRefParam) && c->a[0] == i) takes = false;
+            if (c->op == OP_GuardLocal && c->a[0] == i && f->kind == FK_Lambda) takes = NumberFitsGuard(f, c, type);
+            else if ((c->op == OP_GuardLocal || c->op == OP_RequireRefParam) && c->a[0] == i) takes = false;
             else if (c->op == OP_GuardLocalType && c->a[0] == i) {
                 FgSpec* spec = FG_SPEC(fgConstStr(f->chunk, c->a[1]));
                 takes = spec->typeParamIndex >= 0 && spec->altCount == 0 && !spec->typeArgs && spec->typeParamClass && spec->typeParamClass[0] && spec->typeParamClass[0] != '$'

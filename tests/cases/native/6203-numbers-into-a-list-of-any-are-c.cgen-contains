@@ -1,0 +1,9 @@
+# numbers reach the code that takes them as C numbers (docs/NATIVE_BACKEND.md "Copies for numbers")
+# the list: the copy of Add for an int, where the list is one of `any` (no type argument to check against)
+(targOf_List_0(objAtP(&P*)) == NULL) ? f*_c(P*, (FireInt)s*.i) : 
+# the lambda: one test that it is the literal the variable was given, then its copy for two ints; the other way stays
+if (FIRE_LIKELY(lamIs(s*, f*_t))) s*_n = f*_c(s*, (FireInt)s*.i, (FireInt)s*.i); else *callLamU(
+@static FireInt f*_c(Value lam, FireInt P0, FireInt P1)
+!addR(
+!scopeList(
+@

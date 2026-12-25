@@ -71,7 +71,7 @@ static bool xIntInPlace(FgSC* x, const char* op, FgFlow** after, int* target) {
     *after = fgFlowClone(g, st);
     (*after)->depth = d - 2;
     fgFlowClearTypes(*after, d - 2);
-    for (k = d - 2; k < d; k++) { (*after)->refs &= ~(1ULL << k); (*after)->borrowed &= ~(1ULL << k); (*after)->scalar &= ~(1ULL << k); (*after)->alias[k] = NULL; }
+    for (k = d - 2; k < d; k++) { (*after)->refs &= ~(1ULL << k); (*after)->borrowed &= ~(1ULL << k); (*after)->scalar &= ~(1ULL << k); (*after)->lam[k] = 0; (*after)->alias[k] = NULL; }
     return true;
 }
 /* `+` where the types are not known: the operator of a class, texts, numbers */
@@ -479,7 +479,7 @@ static const char* xTypedCondition(FgSC* x, const char* op, int ia, int ib, bool
     *mayThrow = false;
     if (eq && (Ty(ia) == TypeUndefined) != (Ty(ib) == TypeUndefined)) {
         int other = Ty(ia) == TypeUndefined ? Ty(ib) : Ty(ia);
-        if ((other & TypeNone) == 0 && BaseKindOfType(other) != KindUnknown && BaseKindOfType(other) != KindArr) {
+        if ((other & TypeNone) == 0 && BaseKindOfType(other) != KindUnknown && BaseKindOfType(other) != KindArr && BaseKindOfType(other) != KindLam) {
             bool overloaded = false;
             const char* om = fcFmt(g->c, "operator%s", op);
             for (i = 0; i < g->classList->count && !overloaded; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, om, 1).proto) overloaded = true;

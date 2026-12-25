@@ -252,9 +252,150 @@ static FgStep xMakeLambda(FgSC* x) {
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true);
+    if (ScalarsOn && !Wrapped && !Modular && !LibraryRole && target->index < 0xFFFF && g->funcs->items[target->index] == target) { SetT(first, TypeOf(KindLam, target->index + 1)); g->kindsKept = true; }
     return Next();
 }
 
+static void LamBefore(FgGen* gg, FgFunc* ff, FcChunk* chunk, const FgInstr* i, FgFlow* fst) {
+    FgSC xs = { gg, ff, NULL, NULL, NULL, NULL, NULL, 0, NULL, -1 };
+    FgSC* x = &xs;
+    int op = i->op;
+    if (!(op == OP_SetField || op == OP_SetFieldClaim || op == OP_SetFieldOnThis) || fst->depth < 1 || fst->depth > 64) return;
+    st = fst; d = fst->depth;
+    xNoteLam(x, fcFmt(FG_TMP, "F.%s", fgConstStr(chunk, i->a[0])), fst->depth - 1);
+}
+static void LamAfter(FgGen* gg, FgFunc* ff, FcChunk* chunk, const FgInstr* i, FgFlow* fst, int before, FcDict* flocals) {
+    FgSC xs = { gg, ff, NULL, NULL, NULL, NULL, NULL, 0, NULL, -1 };
+    FgSC* x = &xs;
+    int top = fst->depth - 1, k, lam = 0;
+    st = fst; d = fst->depth;
+    switch (i->op) {
+        case OP_ClaimToScope: case OP_ReleaseTemps: case OP_CheckUnit: case OP_CheckLambdaSignature: case OP_CheckLambdaTypes: case OP_GuardTopType: case OP_EnterScope: case OP_ExitScope:
+        case OP_CopyArgs: case OP_Jump: case OP_GuardTop:
+            return;
+        case OP_LoadLocal: lam = xLamGuess(x, VarKey(gg, ff, Var(gg, fst, i->a[0], i->a[1], flocals))); break;
+        case OP_LoadGlobal: lam = xLamGuess(x, VarKey(gg, ff, GlobalVar(gg, i->a[0], flocals))); break;
+        case OP_GetField: lam = xLamGuess(x, fcFmt(FG_TMP, "F.%s", fgConstStr(chunk, i->a[0]))); break;
+        case OP_Dup: if (top >= 1 && top < 64) lam = fst->lam[top - 1]; break;
+        default: break;
+    }
+    for (k = before < top ? before : top; k < 64; k++) if (k >= 0) fst->lam[k] = 0;
+    if (top >= 0 && top < 64) fst->lam[top] = (unsigned short)lam;
+}
+
+/* May the body of a lambda run other code of the program (then what it is called through can go meanwhile), given arguments that are numbers? Only what loads,
+ * computes with and compares its parameters is taken. */
+static bool xLamOnlyComputes(FgSC* x, const FgFunc* target) {
+    FgCode code = fgDecodedOf(g, target->chunk);
+    int i;
+    for (i = 0; i < code.n; i++)
+        switch (code.p[i].op) {
+            case OP_LoadConst: case OP_LoadLocal: case OP_StoreLocal: case OP_StoreLocalPop: case OP_DeclareLocal: case OP_Pop: case OP_Dup: case OP_Return: case OP_Jump:
+            case OP_JumpIfFalse: case OP_JumpIfFalsePeek: case OP_JumpIfTruePeek: case OP_JumpIfNotLt: case OP_JumpIfNotLtEq: case OP_JumpIfNotGt: case OP_JumpIfNotGtEq:
+            case OP_JumpIfNotEq: case OP_JumpIfNotNotEq: case OP_AndRight: case OP_OrRight: case OP_LogicalNot: case OP_Neg: case OP_Add: case OP_Sub: case OP_Mul: case OP_Div:
+            case OP_Mod: case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: case OP_Eq: case OP_NotEq: case OP_BitAnd: case OP_BitOr: case OP_BitXor: case OP_ShiftLeft:
+            case OP_ShiftRight: case OP_ShiftRightLogical: case OP_EnterScope: case OP_ExitScope: case OP_ReleaseTemps: case OP_ClaimToScope: case OP_GuardLocal: case OP_GuardTop:
+            case OP_CheckUnit: case OP_ArithLocalConstPop: case OP_IsOfType: case OP_ConvertWidth:
+                break;
+            default: return false;
+        }
+    return target->captureCount == 0;
+}
+/* The copy for numbers a call of the lambda in `slot` can go to; `*test`: what the arguments must be besides (a parameter that may be undefined); NULL: none */
+static FgFunc* xLambdaCopy(FgSC* x, int slot, int argc, FgFunc** literal, const char** test) {
+    int lam = xLamOf(x, slot), types[16], i, place;
+    const char* owner;
+    FgFunc* target;
+    FgFunc* copy;
+    *test = ""; *literal = NULL;
+    if (lam <= 0 || lam > g->funcs->count || argc == 0 || argc > 16 || !SlotScalars()) return NULL;
+    target = (FgFunc*)g->funcs->items[lam - 1];
+    if (target->kind != FK_Lambda || !target->proto || target->proto->paramCount != argc || target->proto->refMask != 0) return NULL;
+    for (i = 0; i < argc; i++) {
+        int type = Ty(slot + 1 + i), kind = BaseKindOfType(type);
+        if ((type & TypeNone) != 0) return NULL;   /* (a round that does not know the argument yet) */
+        if (IsNullable(type) && (kind == KindInt ? (type & (NarrowBit | CutBit)) != 0 : kind == KindFloat || kind == KindBool)) type = TypeOf(kind, UnitOfType(type)) | (kind == KindInt ? NarrowBit : 0);
+        types[i] = type;
+    }
+    if (!(copy = NumberCopy(g, target, types, argc, &owner, &place)) || owner) return NULL;
+    for (i = 0; i < argc; i++) {
+        int type = CAbiOf(g, copy)->paramType[i];
+        if (type != 0 && IsNullable(Ty(slot + 1 + i))) *test = fcFmt(g->c, "%s && %s.kind == %s", *test, S(slot + 1 + i), KindOfType(type) == KindInt ? "K_Int" : KindOfType(type) == KindFloat ? "K_Float" : "K_Bool");
+    }
+    *literal = target;
+    return copy;
+}
+static const char* xLamArg(FgSC* x, int type, int k) {
+    const char* v;
+    if (IsScalar(k)) return KindOfType(type) == KindFloat ? SF(k) : KindOfType(type) == KindBool ? SB(k) : SN(k);
+    v = S(k);
+    return KindOfType(type) == KindFloat ? fcFmt(g->c, "%s.f", v) : KindOfType(type) == KindBool ? fcFmt(g->c, "(%s.i != 0)", v) : fcFmt(g->c, "(FireInt)%s.i", v);
+}
+/* `f(args)` where f probably (or certainly: KindLam) is a lambda made from a literal of this program, and its arguments are plain numbers: one test that it is
+ * this lambda, alive and bound to no object, then the call of its copy for numbers; else the call as everywhere. A lambda that is certainly this one gives what
+ * the copy gives on both ways (the same code runs), so the result is a number of the program again - unless an argument
+ * may be undefined, which only the other way takes. */
+static bool xCallKnownLambda(FgSC* x, int slot, int argc, FgStep* r) {
+    FgFunc* literal;
+    const char* test;
+    const char* s;
+    const char* owner;
+    const char* call;
+    const char* decl;
+    const char* hold = "";
+    FcList* items;
+    FgFunc* copy = xLambdaCopy(x, slot, argc, &literal, &test);
+    bool sure = copy && !*test && BK(slot) == KindLam && (Ty(slot) & TypeNone) == 0;
+    int i, ret, type;
+    if (!copy) return false;
+    s = S(slot);
+    NoteCopyCall(g, copy, f, ins->addr);
+    items = fcListNew(g->c);
+    for (i = 0; i < argc; i++) { int pt = CAbiOf(g, copy)->paramType[i]; fcListAdd(g->c, items, (void*)(pt == 0 ? S(slot + 1 + i) : xLamArg(x, pt, slot + 1 + i))); }
+    call = fcFmt(g->c, "%s(%s, %s)", CName(g, copy), s, fgJoin(g->c, items, ", "));
+    items = fcListNew(g->c);
+    for (i = 0; i < argc; i++) fcListAdd(g->c, items, (void*)S(slot + 1 + i));
+    decl = CArray(g, "Value", "args", items);
+    owner = OwnerList();
+    if (g->holdCallee) hold = fcFmt(g->c, "holdTemp(%s, &%s); ", s, owner);
+    ret = CAbiOf(g, copy)->retType;
+    type = ReturnType(g, copy);
+    if (sure && ret != 0) {
+        const char* shadow;
+        const char* rest = fcFmt(g->c, "%s%scallLamU(%s, %d, args, &%s)", "", "", s, argc, owner);
+        SetT(slot, ret);
+        shadow = ScalarName(g, f, st, slot);
+        E("if (FIRE_LIKELY(lamIs(%s, %s_t)%s)) %s = %s; else { %s%s%s = %s; }", s, literal->name, test, shadow, call, hold, decl, shadow,
+            KindOfType(ret) == KindBool ? fcFmt(g->c, "(%s.i != 0)", rest) : CNumberOf(g, ret, rest));
+        SetR(slot, false);
+        if (slot < 64) { st->alias[slot] = NULL; st->scalar |= 1ULL << slot; }
+        g->kindsKept = true;
+        Check();
+        d = slot + 1; *r = Next(); return true;
+    }
+    if (sure && IsPlainType(type)) {
+        E("if (FIRE_LIKELY(lamIs(%s, %s_t)%s)) %s = %s; else { %s%s%s = callLamU(%s, %d, args, &%s); }", s, literal->name, test, s, xCopyValue(x, copy, call), hold, decl, s, s, argc, owner);
+        Check();
+        SetR(slot, false); SetT(slot, type); g->kindsKept = true;
+    }
+    else {
+        const char* adopted = IsPlainType(type) && type != TypeNone ? "" : fcFmt(g->c, " adopt(%s, &%s);", s, owner);
+        E("if (FIRE_LIKELY(lamIs(%s, %s_t)%s)) { %s = %s;%s } else { %s%s%s = callLamU(%s, %d, args, &%s); adopt(%s, &%s); }", s, literal->name, test, s, xCopyValue(x, copy, call), adopted, hold, decl, s, s, argc, owner, s, owner);
+        Check();
+        SetR(slot, true); SetT(slot, sure ? type : TypeUnknown); g->kindsKept = true;
+    }
+    d = slot + 1; *r = Next(); return true;
+}
+
+static bool xLamHeldLater(FgSC* x, int slot, int argc) {
+    FgFunc* literal;
+    const char* test;
+    FgFunc* copy = ArgMask() == 0 ? xLambdaCopy(x, slot, argc, &literal, &test) : NULL;
+    int i;
+    if (!copy) return false;
+    for (i = 0; i < argc; i++) if (CAbiOf(g, copy)->paramType[i] == 0) return false;   /* (an argument that is no number: its operators run code) */
+    return xLamOnlyComputes(x, literal);
+}
 static FgStep xCall(FgSC* x) {
     int argc = ins->a[0], slot, i;
     const char* owner;
@@ -264,6 +405,7 @@ static FgStep xCall(FgSC* x) {
     bool anyTake = false;
     Need(argc + 1);
     slot = d - argc - 1;
+    if (ArgMask() == 0) { FgStep r; if (xCallKnownLambda(x, slot, argc, &r)) return r; }
     owner = OwnerList();
     lamMask = ArgMask();
     for (i = 0; i < (argc < 16 ? argc : 16); i++) {
@@ -1281,7 +1423,7 @@ static FgStep StepCore4(FgSC* x) {
             return Next();
         }
         case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
-        case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
+        case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); if (BK(d - 1) == KindLam) g->kindsKept = true; return Next();
         case OP_CheckLambdaTypes: {   /* (TYPING phase 4: a declared class `c:X` also takes the classes X derives from - the VM asks its classes) */
             const char* fill;
             const char* text;
@@ -1290,7 +1432,7 @@ static FgStep StepCore4(FgSC* x) {
             text = xLamTypesText(x, fgConstStr(x->chunk, ins->a[0]), &fill, &n);
             if (n == 0) E("{ static const char* const* volatile ok_; if (FIRE_UNLIKELY(!lamTypesSeen(%s, FIRE_BUF_LD(&ok_)))) checkLambdaTypesAt(%s, %s, &ok_); }", S(d - 1), S(d - 1), CString(g, text));
             else E("{ const TArg* lt_[%d];%s checkLambdaTypesT(%s, %s, fireLamTRes, (void*)lt_, NULL, NULL); }", n, fill, S(d - 1), CString(g, text));
-            Check(); return Next();
+            Check(); if (BK(d - 1) == KindLam) g->kindsKept = true; return Next();
         }
         case OP_CheckWhere: return xCheckWhere(x);
         case OP_CheckUnit: return xCheckUnit(x);

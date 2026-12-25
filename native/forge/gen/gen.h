@@ -127,6 +127,7 @@ struct FgFlow {
     const char* alias[64];
     uint64_t tempsDirty;
     uint64_t borrowed;
+    unsigned short lam[64];     /* the number + 1 of the lambda literal the slot probably holds (0: none known); only a guess, the call tests it (xCallKnownLambda) */
     bool selfAlive;
     signed char topConst;       /* the bool on top of the stack is known: 1 true, 2 false; 0 not (IsOfType of a number whose kind is known) */
     bool topPlain;              /* what is on top of the stack passed the check of `int`, `float`, `bool`, `word`: whatever its unit, nothing owns it (GuardTop) */
@@ -257,8 +258,10 @@ struct FgGen {
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */
     FcList* funcs;              /* FgFunc* */
     int topConst; bool topPlain;   /* FgFlow.topConst, topPlain before the running step */
+    bool holdCallee;            /* the callee of the running OP_Call is to be held by the temporaries - only on the way that calls an unknown lambda (xCallKnownLambda) */
     FcDict* copyCallSeen;       /* "<copy>@<caller>:<address>": counted in FgFunc.copyCalls */
     int numberCopyCount;
+    FcDict* lamGuesses;         /* a variable (VarKey) or a field ("F.name") -> the number + 1 of the lambda literal stored there, -1: several */
     FcDict* numberCopies;       /* FcProto* -> how many copies for numbers it has (NumberCopy) */
     FcDict* specFuncs;          /* "proto-pointer\x01key" -> FgFunc* */
     FcDict* classes;            /* name -> FgClassInfo* */

@@ -257,6 +257,7 @@ static FgStep xCallStaticMethod(FgSC* x) {
     callee = staticNames ? target : Specialize(g, f, ins, target, d - argc, argc, xSlotS, xSlotTy, x, &specCondition);
     if (helper) ES(ReflectionCallerAssign(g, f));
     mask = ArgMask();
+    if (!staticNames) xNoteLamArgs(x, callee, d - argc, argc);
     if (SlotScalars() && !specCondition && (mask == 0 || CAbiStaticCallee(g, f, ins)) && CAbiStaticCallee(g, f, ins) == callee && (cabi = CAbiOf(g, callee)) != NULL) {
         FcList* cargs = xCAbiArgs(x, cabi, d - argc, argc);
         const char* ccall = fcFmt(g->c, "%s(%s)", CName(g, callee), fgJoin(g->c, cargs, ", "));
@@ -986,6 +987,7 @@ static FgStep xCallMethod(FgSC* x) {
             }
             else { const char* s = S(slot); E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", s, s, s); }
             Check();
+            xNoteLamArgs(x, callee, d - argc, argc);
             self = S(slot);
             margs = xCAbiArgs(x, mabi, d - argc, argc);
             all = fcListNew(g->c);
@@ -1019,6 +1021,7 @@ static FgStep xCallMethod(FgSC* x) {
             recv = SR(slot);
             notObjectRead = IsNullable(Ty(slot)) ? fcFmt(g->c, "FIRE_UNLIKELY(%s.kind != K_Class)", recv) : "";
             methodArgs = fcFmt(g->c, "%s%s%s", recv, CallArgs(d - argc, argc, mask, directProto->refMask), dargs);
+            xNoteLamArgs(x, callee, d - argc, argc);
             if (!specCondition && callee == target && !CAbiOf(g, target)) copy = xNumberCopy(x, target, d - argc, argc, mask, recv, &copyTest);
             if (copy) copyCall = xCopyCall(x, copy, recv, d - argc, argc);
             if (copy && !*copyTest && CAbiOf(g, copy)->retType != 0 && SlotScalars() && !*dpre) {   /* (a number out of a call with numbers) */

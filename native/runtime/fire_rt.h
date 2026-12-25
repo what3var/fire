@@ -4811,6 +4811,19 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
     }
     return callLamUSlow(callee, argc, args, list);
 }
+/* Is this value the lambda made from the literal whose code is `fn`, one that callLamU would call as it is (alive, bound to no object, at home here)? Then the
+ * generated code calls a copy of that code for numbers itself (gen/cppgenerator8.c xCallKnownLambda). */
+FIRE_FN bool lamIs(Value v, Value (*fn)(Value, const Value*)) {
+    const Lam* l;
+    bool plain;
+    if (FIRE_UNLIKELY(v.kind != K_Lambda)) return false;
+    l = lamOf(v);
+    plain = l->fn == fn && !(l->o.flags & 1) && l->on.kind != K_Class;
+#ifdef FIRE_THREADS
+    plain = plain && l->home == 0;
+#endif
+    return plain;
+}
 /* `f(x)` where a `ref` parameter may be: `at` are the arguments that are addresses (bit i: the argument i). A lambda that declares the parameter without
  * `ref` gets the value. */
 FIRE_FN Value ptrRead(Value p);
