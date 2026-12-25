@@ -994,7 +994,8 @@ a run-time error (`ArgumentException`), and so is a lambda parameter that does n
 (`int lambda<int> d = raw!lambda` checks the lambda as `int lambda<int>`), `x!lambda<int>` names the parameters and takes the return type from there;
 where no lambda declaration takes the value (`var v = raw!lambda`, an `any` parameter, an operand) that is the error `TC055`. The whole type is
 written in parentheses: `x!(int lambda<string>)`, and `x is of (int lambda<string>) l` is its test (true when the lambda takes those parameters; the
-result is checked at each call). `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
+result is checked at each call). As a type argument it stands without them, and one without parameters is `lambda<>`: `new List<int lambda<>>()`,
+`x is of List<int lambda<>>`, `x!List<int lambda<>>`; `x is of lambda<>` tests that a lambda takes none. `x!lambda<int>` and `x is of lambda<int> l` in a test keep the parameter types and give `any` as the result.
 
 **`ref` parameters**: `undefined lambda<ref int> f = (ref int x) => { x++ }` - the lambda gets the variable of the caller, as a
 method with a `ref` parameter does (5.4.2), and `f(i)` is written without `ref`, as a call of such a method. `ref` stands in front of a parameter
@@ -1933,7 +1934,9 @@ type parameter or of lambdas, nor a literal the run time gives no element type (
 it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
 widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
 (`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). Where the type checker does not know the unit (`x!int` of an `any`), `T` is
-`int:any`.
+`int:any`. A class with such a type argument that goes where `int` or `int:m` is declared (`List<int> l = M.L(u!int)`) is no
+error but the warning `TC063`, in both modes: a `List<int:any>` is no `List<int>` at run time. The type argument written in the
+call (`M.L<int>(u!int)`) or a declared `List<int:any>` answers it.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 

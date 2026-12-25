@@ -7251,6 +7251,7 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
     FcList* args = L(p);
     bool lambda = streq(Previous(p)->lexeme, "lambda");   /* (`x!lambda<ref int>`: CastLambdaSignature) */
     Expect(p, TT_Lt, "Expected '<'");
+    if (lambda && Match(p, TT_Gt)) return args;   /* (`x is of lambda<>`) */
     do {
         FcTypeRef* arg;
         FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
@@ -7313,7 +7314,9 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_Gt:
-                if (expectName) return -1;
+                /* (`List<int lambda<>>`, `x is of lambda<>`: a lambda type without parameters) */
+                if (expectName && !(PeekAt(p, i - 1)->type == TT_Lt && PeekAt(p, i - 2)->type == TT_Identifier && streq(PeekAt(p, i - 2)->lexeme, "lambda"))) return -1;
+                expectName = false;
                 if (--depth == 0) return i + 1;
                 break;
             case TT_Comma:
@@ -16290,6 +16293,7 @@ struct FcST {
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
+    bool openUnit;   /* (a type argument the call inferred from a number whose unit is not known here: the run time gets `int : any` for it - fcPutMethodTypeArgs, CheckOpenUnit) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -16321,7 +16325,7 @@ static bool stIsValueKind(const FcST* t) { return t->kind == STK_Int || t->kind 
 static bool stIsNumber(const FcST* t) { return t->kind == STK_Int || t->kind == STK_Float; }
 static bool stIsDynamic(const FcST* t) { return t->kind == STK_Dynamic; }
 static const FcST* stWithNull(FcCtx* c, const FcST* t, FcNull n) { FcST* r; if (n == t->nul) return t; r = stCopy(c, t); r->nul = n; return r; }
-static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dimensionOnly) { FcST* r = stCopy(c, t); r->unit = unit; r->unitIsDimension = dimensionOnly; return r; }
+static const FcST* stWithUnit(FcCtx* c, const FcST* t, const FcU* unit, bool dimensionOnly) { FcST* r = stCopy(c, t); r->unit = unit; r->unitIsDimension = dimensionOnly; r->openUnit = false; return r; }
 static const FcST* stArrayOf(FcCtx* c, const FcST* element) { FcST* r = stCopy(c, ST_DYNAMIC); r->kind = STK_Array; r->element = element; return r; }
 /* The type of an array as a type of its own (a cast, a type argument, the parameter of a lambda type) says no more than its element type: it does not know the array is closed (closedArray) */
 static const FcST* stOpenArray(FcCtx* c, const FcST* t) {
@@ -16552,6 +16556,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
 #define TC_RefToActorCode "TC061"         /* a variable given by `ref` to an actor without `await`: the message runs when the variable may be gone (SPEC 5.4.2) */
+#define TC_OpenUnitCode "TC063"           /* a type argument inferred from a number whose unit is not known (`int : any`) goes where `int` or `int:m` is declared */
 #define TC_RefAwayCode "TC062"            /* the same where it is likely, not certain: a `ref` parameter of an actor's method, a reference to it, ... */
 #define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
@@ -16749,7 +16754,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode) || streq0(code, TC_OpenUnitCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -18109,7 +18114,38 @@ static bool NumberForNumberParam(FcTC* t, const FcST* value, const FcST* target)
     }
     return true;
 }
+/* TC063: a class whose type argument was inferred from a number with an unknown unit (openUnit: a `List<int : any>` at run time) goes where the type
+ * argument is a number without a unit or with one. A warning in both modes: the checker does not know the unit, so it cannot say the two differ - the run
+ * time refuses the object. In the elements of an array literal and the result of a lambda too. Not where the target takes a number of any unit (`int : any`), is `any`, a type parameter, or says no type arguments. */
+static const FcST* OpenUnitArg(FcTC* t, const FcST* value, const FcST* target, const FcST** wanted, int depth) {
+    const FcST* view;
+    int i;
+    if (value == NULL || target == NULL || depth > 8) return NULL;
+    if (value->kind == STK_Array && target->kind == STK_Array) return OpenUnitArg(t, value->element, target->element, wanted, depth + 1);
+    if (value->kind == STK_Lambda && target->kind == STK_Lambda) return OpenUnitArg(t, value->ret, target->ret, wanted, depth + 1);
+    if (value->kind != STK_Class || target->kind != STK_Class || value->cls == NULL || target->cls == NULL || target->args == NULL) return NULL;
+    view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
+    if (view == NULL || view->args == NULL) return NULL;
+    for (i = 0; i < view->args->count && i < target->args->count; i++) {
+        const FcST* a = (const FcST*)view->args->items[i];
+        const FcST* b = (const FcST*)target->args->items[i];
+        const FcST* inner;
+        if (a->openUnit && a->unit == NULL && !a->anyUnit && a->kind == b->kind && stIsNumber(b) && !b->anyUnit && !b->openUnit) { *wanted = b; return a; }
+        if ((inner = OpenUnitArg(t, a, b, wanted, depth + 1)) != NULL) return inner;
+    }
+    return NULL;
+}
+static void CheckOpenUnit(FcTC* t, const FcST* value, const FcST* target, int line, const char* what) {
+    const FcST* wanted = NULL;
+    const FcST* open = OpenUnitArg(t, value, target, &wanted, 0);
+    const char* kind;
+    if (open == NULL) return;
+    kind = NumberText(t, open);
+    Report(t, TC_OpenUnitCode, TF(t, "The unit of the inferred type argument '%s' is not known here: it is '%s : any' at run time, but %s is of type '%s', which takes only '%s' there: where it is checked at run time it is refused - write the type argument in the call ('F<%s>(...)'), or declare '%s : any'",
+        kind, kind, what, S_(t, target), NumberText(t, wanted), NumberText(t, wanted), kind), line);
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
+    const FcST* given = value;
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
         if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
@@ -18179,6 +18215,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
+    CheckOpenUnit(t, given, target, line, what);
     if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     if (CheckNumberAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -25400,6 +25437,34 @@ static FcList* fcTakeParams(FcTC* t, FcList* params, int n) {
     return l;
 }
 
+/* a type argument whose text for the run time says `int : any` though no declaration says so: marked (openUnit), in the class `List<T>` too */
+static const FcST* fcMarkOpenUnit(FcTC* t, const FcST* s, int depth) {
+    FcST* r;
+    FcList* args = NULL;
+    int i;
+    if (s == NULL || depth > 8) return s;
+    if (s->kind == STK_Int || s->kind == STK_Float) {
+        if (s->raw || s->unit != NULL || s->anyUnit || s->openUnit) return s;
+        r = stCopy(TC_, s);
+        r->openUnit = true;
+        return r;
+    }
+    if (s->kind != STK_Class || s->args == NULL) return s;
+    for (i = 0; i < s->args->count; i++) {
+        const FcST* a = (const FcST*)s->args->items[i];
+        const FcST* m = fcMarkOpenUnit(t, a, depth + 1);
+        if (m != a && args == NULL) {
+            int k;
+            args = fcListNew(TC_);
+            for (k = 0; k < i; k++) fcListAdd(TC_, args, s->args->items[k]);
+        }
+        if (args != NULL) fcListAdd(TC_, args, (void*)m);
+    }
+    if (args == NULL) return s;
+    r = stCopy(TC_, s);
+    r->args = args;
+    return r;
+}
 /* _methodTypeArgs[c]: the type arguments found, as the run time takes them */
 static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* map) {
     FcList* texts = fcListNew(TC_);
@@ -25409,6 +25474,11 @@ static void fcPutMethodTypeArgs(FcTC* t, FcExpr* c, FcList* typeParams, FcDict* 
         fcListAdd(TC_, texts, (void*)(fcDictTry(map, ((FcTypeParam*)typeParams->items[i])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
     }
     fcDictPut(t->rr->methodTypeArgs, c, texts);
+    for (i = 0; i < typeParams->count; i++) {
+        const char* name = ((FcTypeParam*)typeParams->items[i])->name;
+        void* found;
+        if (fcDictTry(map, name, &found)) fcDictPut(map, name, (void*)fcMarkOpenUnit(t, (const FcST*)found, 0));
+    }
 }
 
 /* OverloadLambdaTarget: the type a lambda written as argument `index` of an overloaded call (a method or a constructor) takes from its parameter
