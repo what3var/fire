@@ -916,7 +916,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
                         t->returnInLambda ? "lambda that goes into an 'undefined lambda<...>'" : "method declared 'undefined'"), r->h.line);
                 } else
                 if (t->returnType) {
+                    t->lambdaResult = t->returnInLambda ? t->returnType : NULL;
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
+                    t->lambdaResult = NULL;
                     NoteLambdaStore(t, r->value, type, t->returnType);
                     NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
                     if (t->returnTypeRef) GuardValue(t, r->value, type, t->returnType, t->returnTypeRef, t->returnWhat);

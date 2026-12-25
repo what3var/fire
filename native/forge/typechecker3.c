@@ -1412,7 +1412,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     FcTypeRef* previousReturnRef;
     FcList* previousCollected;
     const FcStmt* previousExprReturn;
-    bool previousInLambda, previousLambdaUndefined;
+    bool previousInLambda, previousLambdaUndefined, previousPlainReturn;
     FcList* previousNotes;
     FcDict* previousPlain;
     FcList* returns;
@@ -1490,6 +1490,8 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->narrows = t->lambdaNarrows; t->lambdaNarrows = NULL;
     t->exprReturn = lam->expressionBody && lam->body && lam->body->statements->count > 0 ? (const FcStmt*)lam->body->statements->items[0] : NULL;
     t->returnInLambda = true;
+    previousPlainReturn = t->returnPlain;
+    t->returnPlain = expectedReturn != NULL && expected->plainResult;
     previousLambdaUndefined = t->lambdaUndefined;
     t->lambdaUndefined = expected && expected->kind == STK_Lambda && expected->ret && expected->ret->kind == STK_Undefined;
     returns = fcListNew(TC_);
@@ -1526,6 +1528,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->returnType = previousReturn;
     t->exprReturn = previousExprReturn;
     t->returnInLambda = previousInLambda;
+    t->returnPlain = previousPlainReturn;
     t->lambdaUndefined = previousLambdaUndefined;
     t->returnTypeRef = previousReturnRef;
     t->collectedReturns = previousCollected;
@@ -1536,6 +1539,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     if (expectedReturn) returned = expectedReturn;
     else if (values->count == 0) returned = ST_UNDEFINED;
     else { const FcST* joined = Join(t, values, NULL); returned = stIsDynamic(joined) ? NULL : joined; }
+    if (expectedReturn == NULL && returned != NULL && stIsNumber(returned) && returned->unit) fcDictPut(&t->lambdaNumbers, lam, (void*)returned);   /* (LiteralLambdaUnits) */
     {   /* (what the lambda itself gives - not what its target says: the lambda carries it at run time, rr->lambdaResults) */
         FcTypeRef* own = NULL;
         if (values->count == 0) own = fcTcTypeRef(t, "undefined", FC_NULL_INT);

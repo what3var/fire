@@ -1102,6 +1102,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
+    fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);

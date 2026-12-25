@@ -16654,6 +16654,8 @@ typedef struct FcTC {
     const FcST* methodRefTarget;
     const FcStmt* exprReturn;     /* the `return` an expression lambda (`x => f(x)`) is written as: no return statement of the program (DECISIONS 21.12.2026 (7)) */
     bool returnInLambda;          /* the returns checked now are those of a lambda */
+    bool returnPlain;             /* ... whose target writes the result as `int` or `float`, without a unit (FcST.plainResult) */
+    const FcST* lambdaResult;     /* the result a lambda literal is checked against right now (CheckUnitAssignable: its unit is an error in lax mode too) */
     bool lambdaUndefined;         /* ... whose type is an `undefined lambda<...>`: it gives no value */
     bool methodRefTried;          /* InferMethodRef ran (the expression names a method), and the closeness of the method it chose (0: exactly the target's types) */
     int methodRefRank;
@@ -16701,6 +16703,7 @@ typedef struct FcTC {
     FcDict paramIds;              /* LambdaParam* -> "par:n" */
     FcDict unseenNames, unseenCtors, stringLiterals, baseClasses;
     FcDict exprTypes;             /* Expr* -> FcST* */
+    FcDict lambdaNumbers;         /* FcLambdaExpr* -> FcST* of a number with a known unit: what a lambda without a target gives (LiteralLambdaUnits) */
     FcDict numberTypes;           /* Expr* -> FcST* of a number, a char or a word (TYPING phase 3: the range a value certainly has, NumberRange) */
     FcList* pins;                 /* FcVarPin*: the `var`s whose scope is still open (PinFinish) */
     FcLambdaParam* argParam;      /* CheckArguments: the parameter the argument being checked goes into (the warning for a defined array, TC059) */
@@ -18129,6 +18132,24 @@ static bool LiteralObjectsFit(FcTC* t, FcExpr* e, const FcST* w, int line, const
     }
     return true;
 }
+/* `int lambda<int> fs[] = [(int x) => 1, (int x) => 2m]`: lambdas of different types have no type in common, the literal is made for its target - what an
+ * element gives in a known unit that the lambda type does not take is the error of the same lambda alone (a literal whose lambdas are all of one type is
+ * compared as an array: TC001). */
+static void LiteralLambdaUnits(FcTC* t, FcExpr* e, const FcST* w, int line, const char* what) {
+    FcList* els = ((FcArrayLiteralExpr*)e)->elements;
+    int i;
+    for (i = 0; i < els->count; i++) {
+        FcExpr* x = (FcExpr*)els->items[i];
+        const FcST* xt;
+        if (x->kind == EK_ArrayLiteralExpr && w->element->kind == STK_Array) { LiteralLambdaUnits(t, x, w->element, line, what); continue; }
+        if (x->kind != EK_LambdaExpr || w->element->kind != STK_Lambda || w->element->ret == NULL) continue;
+        xt = (const FcST*)fcDictGet(&t->lambdaNumbers, x);
+        if (xt == NULL) continue;
+        t->lambdaResult = w->element->ret; t->returnPlain = w->element->plainResult;
+        CheckUnitAssignable(t, xt, w->element->ret, x->line > 0 ? x->line : line, TF(t, "the result of element %d of %s", i + 1, what), NULL);
+        t->lambdaResult = NULL;
+    }
+}
 /* parameter: the value is an argument, and this names the parameter (TC037 in place of TC034); NULL: it is not */
 /* A number for a type parameter whose conditions name only numbers (`where T is of int, is of float`): every `T` takes it (`T sum = 0`). */
 static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg);
@@ -18246,7 +18267,12 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             int rank = 0, wanted = 0;
             while (own->kind == STK_Array && own->element) { own = own->element; rank++; }
             { const FcST* w = target; while (w->kind == STK_Array && w->element) { w = w->element; wanted++; } }
-            if (RelDeclaredAny(own) && rank <= wanted) value = target;
+            if (RelDeclaredAny(own) && rank <= wanted) {
+                bool plain = t->returnPlain;
+                LiteralLambdaUnits(t, valueExpr, target, line, what);
+                t->returnPlain = plain;
+                value = target;
+            }
         }
     }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
@@ -18335,11 +18361,15 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
         const char* demand = DemandTextOf(t, target->unit);
         if (demand) fcDictPut(t->rr->unitChecks, valueExpr, (void*)(target->kind == STK_Float ? TF(t, "#%s", demand) : demand));
     }
-    if (!stIsNumber(value) || !stIsNumber(target) || !value->unit || !target->unit) return;
-    from = value->unit; to = target->unit;
+    if (!stIsNumber(value) || !stIsNumber(target) || !value->unit) return;
+    /* (`int lambda<int> k = x => 3m`: the lambda type promises a number without a unit - what it gives where its unit is not known here, the call checks) */
+    from = value->unit; to = target->unit ? target->unit : target == t->lambdaResult && t->returnPlain ? FC_UNITLESS : NULL;
+    if (to == NULL) return;
     if ((fcUIsUnitless(from) && to->u.unitlessConverter != NULL) || (fcUIsUnitless(to) && from->u.unitlessConverter != NULL)) return;
     if (!fcUCompatible(from, to)) {
-        Report(t, TC_UnitCode, TF(t, "A value in '%s' does not fit %s in '%s%s'", UnitText(t, from), what, target->unitIsDimension ? "any " : "", UnitText(t, to)), line);
+        const char* text = TF(t, "A value in '%s' does not fit %s in '%s%s'", UnitText(t, from), what, target->unitIsDimension ? "any " : "", UnitText(t, to));
+        /* (the result of a lambda literal: an error in both modes, DECISIONS Nachtrag 25.12.2026 (4)) */
+        if (target == t->lambdaResult) ReportError(t, TC_UnitCode, text, line); else Report(t, TC_UnitCode, text, line);
         return;
     }
     if (!target->unitIsDimension && target->kind == STK_Int && UnitLoss(t, value, to, valueExpr)) ReportUnitLoss(t, from, to, 0, line);
@@ -20947,7 +20977,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
                         t->returnInLambda ? "lambda that goes into an 'undefined lambda<...>'" : "method declared 'undefined'"), r->h.line);
                 } else
                 if (t->returnType) {
+                    t->lambdaResult = t->returnInLambda ? t->returnType : NULL;
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
+                    t->lambdaResult = NULL;
                     NoteLambdaStore(t, r->value, type, t->returnType);
                     NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
                     if (t->returnTypeRef) GuardValue(t, r->value, type, t->returnType, t->returnTypeRef, t->returnWhat);
@@ -24649,7 +24681,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     FcTypeRef* previousReturnRef;
     FcList* previousCollected;
     const FcStmt* previousExprReturn;
-    bool previousInLambda, previousLambdaUndefined;
+    bool previousInLambda, previousLambdaUndefined, previousPlainReturn;
     FcList* previousNotes;
     FcDict* previousPlain;
     FcList* returns;
@@ -24727,6 +24759,8 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->narrows = t->lambdaNarrows; t->lambdaNarrows = NULL;
     t->exprReturn = lam->expressionBody && lam->body && lam->body->statements->count > 0 ? (const FcStmt*)lam->body->statements->items[0] : NULL;
     t->returnInLambda = true;
+    previousPlainReturn = t->returnPlain;
+    t->returnPlain = expectedReturn != NULL && expected->plainResult;
     previousLambdaUndefined = t->lambdaUndefined;
     t->lambdaUndefined = expected && expected->kind == STK_Lambda && expected->ret && expected->ret->kind == STK_Undefined;
     returns = fcListNew(TC_);
@@ -24763,6 +24797,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     t->returnType = previousReturn;
     t->exprReturn = previousExprReturn;
     t->returnInLambda = previousInLambda;
+    t->returnPlain = previousPlainReturn;
     t->lambdaUndefined = previousLambdaUndefined;
     t->returnTypeRef = previousReturnRef;
     t->collectedReturns = previousCollected;
@@ -24773,6 +24808,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     if (expectedReturn) returned = expectedReturn;
     else if (values->count == 0) returned = ST_UNDEFINED;
     else { const FcST* joined = Join(t, values, NULL); returned = stIsDynamic(joined) ? NULL : joined; }
+    if (expectedReturn == NULL && returned != NULL && stIsNumber(returned) && returned->unit) fcDictPut(&t->lambdaNumbers, lam, (void*)returned);   /* (LiteralLambdaUnits) */
     {   /* (what the lambda itself gives - not what its target says: the lambda carries it at run time, rr->lambdaResults) */
         FcTypeRef* own = NULL;
         if (values->count == 0) own = fcTcTypeRef(t, "undefined", FC_NULL_INT);
@@ -28064,6 +28100,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
+    fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     t->pins = fcListNew(c);
     t->unitLits = fcListNew(c);
     fcDictInit(c, &t->fieldOwner, FC_KEY_PTR);
@@ -55459,7 +55496,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 SetT(d, xLoadType(x, v)); g->kindsKept = true;
                 d++; return Next();
             }
-            if (g->usesThreads && f->kind == FK_FireBody && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
+            /* (a function, a method or a lambda too: a thread may call it - the main program pays one test of a byte) */
+            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
         case OP_StoreGlobal:
@@ -60066,7 +60104,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* s;
             UseThreads(g); Need(1);
             s = S(d - 1);
-            E("%s = syncValue(%s, %s);", s, s, (ins->a[0] & 2) != 0 ? "true" : "false");
+            E("%s = syncValue(%s, %s, %s);", s, s, (ins->a[0] & 2) != 0 ? "true" : "false", (ins->a[0] & 1) != 0 ? "true" : "false");
             Check();
             SetR(d - 1, false);
             return Next();

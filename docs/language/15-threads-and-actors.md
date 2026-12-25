@@ -50,8 +50,8 @@ print("main: " + counter.Value)             // main: 15
 
 | Form | Meaning |
 |---|---|
-| `sync x` | writes the whole copy back; waits for the lock. `True`, or `undefined` if the original is gone |
-| `try sync x` | does not wait: `False` if the original is busy |
+| `sync x` | writes the whole copy back; waits until it may. `True`, or `undefined` if the original is gone |
+| `try sync x` | the same, but `False` - and nothing is written - when another thread is writing there or waits for it already |
 | `sync flat x` / `try sync flat x` | writes back only the direct fields (array: the elements) |
 
 - `taking` can be repeated: `fire taking a taking b { ... }`. Numbers and strings can be taken too (`taking i`). An array is copied as well (`taking arr`).
@@ -63,6 +63,10 @@ print("main: " + counter.Value)             // main: 15
   `fire global` would copy for its job (it is not queued) and for `sync`, when it would copy one back into the original (nothing is written back);
   `sync flat` keeping an object that is on both sides is fine. The table in [Ownership](13-ownership.md#copying-flat-and-copy) lists every form.
 - `sync` returning `undefined` is a good moment for the thread to `leave`.
+- "There" is the thread that owns the original, usually the main program: only one other thread at a time writes into it - with `sync`, with
+  `sync global { }` or by writing a global. `try sync` does not queue behind such a thread. When nobody is ahead of it, it waits like `sync` for the next
+  safe point of the owner (the jump back of a loop, a `Sleep`, a wait) and writes; an owner that computes is no reason for `False`. Of two threads that
+  try at the same moment at least one writes.
 
 ## Taking where it is used: `taking x`, `handover x` in the block
 

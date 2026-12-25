@@ -131,7 +131,7 @@ fire taking player { player.health -= 10 }
 
 ### 4.1 Varianten
 
-|                    | blockierend | nicht-blockierend |
+|                    | stellt sich an | stellt sich nicht an |
 |--------------------|-------------|--------------------|
 | Voller Baum        | `sync X`    | `try sync X`       |
 | Nur direkte Kinder | `sync flat X` | `try sync flat X` |
@@ -139,13 +139,15 @@ fire taking player { player.health -= 10 }
 Rückgabewerte (einheitlich für alle vier Varianten):
 
 - **`true`** - erfolgreich synchronisiert.
-- **`false`** - in der Sprache für die `try`-Varianten vorgesehen ("gerade belegt, nichts passiert"); die Laufzeit
-  gibt es heute nie zurück (4.5).
+- **`false`** - nur die `try`-Varianten: ein anderer Thread schreibt gerade beim Besitzer des Originals oder wartet
+  schon darauf; nichts ist passiert (4.5).
 - **`undefined`** - das Sync-Ziel (das Original, siehe Abschnitt 3)
   existiert nicht mehr. Ein
   guter natürlicher Zeitpunkt für ein `leave` im aufrufenden Thread.
 
-Alle vier warten, bis das Original geschrieben werden darf (4.5); `try sync` ist heute dasselbe wie `sync`.
+`sync` wartet, bis das Original geschrieben werden darf (4.5), auch hinter anderen Threads. `try sync` stellt sich nicht an: ist niemand vor ihm, wartet es
+wie `sync` auf den nächsten sicheren Punkt des Besitzers und schreibt. Ein Besitzer, der rechnet, ist kein Grund für `false`. Ein Original, das es nicht mehr
+gibt, ist immer `undefined`, auch wenn gerade ein anderer Thread schreibt.
 
 ### 4.2 Semantik
 
@@ -193,6 +195,9 @@ Kein Objekt hat eine eigene Sperre, und ein gewöhnlicher Zugriff auf eigene Obj
 - **Keine Verklemmung durch Reihenfolge**: wer auf einen anderen Thread wartet, gibt eine gehaltene Sektion des Hauptprogramms vorher zurück (`sectionYieldBegin`/`sectionYieldEnd`) und bedient beim
   Warten selbst Anfragen anderer (`blockUntil`). Ein `sync` hält nie zwei Sektionen. Eine Reihenfolge haben nur die Sperren darunter: die der Globals vor der eines Packages (`DomLock` in fire_rt.h).
 - Endet der Besitzer vorher, gibt es das Original nicht mehr, und `sync` liefert `undefined`.
+- **`try sync`** fragt und nimmt in einem Schritt, damit von zwei Threads nie beide "frei" sehen. Beim Hauptprogramm zählt `g_sectBusy` die Threads, die eine Sektion halten oder auf eine warten
+  (auch `sync global { }` und das Schreiben eines Globals); `sectionTryAcquire` setzt ihn mit einem Compare-and-Swap von 0 auf 1. Bei einem Fire-Thread ist es `ThreadRec.asked` unter dessen Sperre. Mit
+  GIL genügt ein Blick, weil der Thread das GIL bis zum Schreiben behält; ein Destruktor, den das Schreiben ausführt, kann es mittendrin abgeben, darum steht das laufende `sync` in `g_syncWrites`.
 
 ## 5. Exceptions über Thread-Grenzen
 

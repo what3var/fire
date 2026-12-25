@@ -50,6 +50,16 @@ Und: `int lambda<int> k = (int x) => { return 3m }` übersetzt ohne Meldung und 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Die ersten beiden kannst du gerne so bauen. Würde try sync immer false liefern, wenn der zielthread nicht an einem sicheren punkt ist, wäre es ja fast
 unmöglich, überhaupt so einen Punkt zu erwischen."**
 
+**Umgesetzt:** `try sync x` und `try sync flat x` liefern `false` nur, wenn ein anderer Thread beim Besitzer des Originals gerade schreibt (`sync`, `sync global { }`, ein Global) oder schon darauf wartet;
+sonst warten sie wie `sync` auf den nächsten sicheren Punkt und schreiben. Prüfen und Nehmen ist ein Schritt; ist das Original weg, bleibt es bei `undefined`. Das gilt in der VM und nativ, mit und ohne
+GIL (THREADING_DESIGN 4.5). Ein Lambda, das dort steht, wo sein Typ steht, und eine bekannte Einheit liefert, die der Typ nicht nimmt, ist der Fehler `TC006`, auch im laxen Modus: in einer Deklaration,
+einem Argument, einem Feld, einem `return` und einem Array-Literal. Eine unbekannte Einheit prüft weiter der Aufruf. In den Projekten des Repositorys gab es keinen Fund.
+
+**Zwei Lücken dazu** (25.12.2026): Mit GIL (VM) schreibt `sync` auch dann sofort, wenn ein anderer Thread in einem `sync global { }` steckt; nativ wartet es. Vorschlag: überall warten. Und ein Lambda, das
+über `any` in ein `T lambda<int>` einer `Box<int:s>` kam, liefert unbemerkt `3m`. Vorschlag: der Aufruf wirft, wie bei `int lambda<int>`.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, schließe die lücken bitte."**
+
 Stand: in Arbeit.
 
 ### Nachtrag 25.12.2026 (3): `[RawList]` - `foreach` liest das Array einer Kollektion direkt

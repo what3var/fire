@@ -1,0 +1,46 @@
+class Box {
+    public int V
+    construct(int v) { this.V = v }
+}
+var wrote = 0
+var busy = 0
+var gone = 0
+var ended = 0
+// Many threads try at once: every answer is True or False, and nobody waits for ever
+class Runs {
+    public static undefined Try(int threads) {
+        var box = new Box(0)
+        foreach (var i in 1..threads) {
+            fire taking box taking i {
+                var t = 0
+                var f = 0
+                var u = 0
+                foreach (var k in 1..100) {
+                    box.V = i
+                    var r = k % 2 == 0 ? (try sync box) : (try sync flat box)
+                    if (r == undefined) { u = u + 1 } else if (r) { t = t + 1 } else { f = f + 1 }
+                }
+                sync global {
+                    wrote = wrote + t
+                    busy = busy + f
+                    gone = gone + u
+                    ended = ended + 1
+                }
+            }
+        }
+        while (ended < threads) { }
+        print((wrote + busy) + " " + (wrote > 0) + " " + gone + " " + (box.V >= 1 && box.V <= threads))
+    }
+}
+Runs.Try(6)
+wrote = 0
+busy = 0
+ended = 0
+var c = new Completion()
+var c2 = c.Share()
+fire handover c2 {
+    Runs.Try(6)
+    c2.Set(1)
+}
+c.Wait()
+//# name: Threads: many threads try sync at once into the main program and into a fire thread

@@ -15671,6 +15671,7 @@ typedef struct Req { SectionReq* sec; JobReq* job; } Req;
 /* The requests of the threads (a ring queue). */
 typedef struct ReqQueue { Req* items; uint32_t head, count, cap; } ReqQueue;
 extern FIRE_RT_DATA ReqQueue g_reqs;
+extern FIRE_RT_DATA fire_atomic32 g_sectBusy;   /* how many threads hold a section of the globals or wait for one: from before the request until the end of the section (`try sync`) */
 FIRE_FN void reqPush(Req r) {
     fire_mutex_lock(&g_reqM);
     if (g_reqs.count == g_reqs.cap) {
@@ -15772,7 +15773,7 @@ FIRE_FN bool fire_sectionGrantedAway(void* ctx) {
 FIRE_FN bool fire_sectionDone(void* ctx) { return fire_atomic_loadAcquire(&((SectionReq*)ctx)->done) != 0; }
 /* One side lets go of the request (the last one frees it). */
 FIRE_FN void sectionReqDrop(SectionReq* r) { if (fire_atomic_addAcqRel(&r->refs, (uint32_t)-1) == 1) free(r); }
-FIRE_FN void sectionAcquire(void) {
+FIRE_FN void sectionTake(void) {
     SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;
     if (!r) allocFailed();
@@ -15791,6 +15792,16 @@ FIRE_FN void sectionAcquire(void) {
 #endif
     g_curSection = r;
 }
+FIRE_FN void sectionAcquire(void) { fire_atomic_add(&g_sectBusy, 1); sectionTake(); }
+#ifdef FIRE_NO_GIL
+/* (`try sync`: false when another thread holds a section or waits for one; else this thread is the one that waits for the next safe point of the main
+ * program. The look and the taking are one step: of two threads that try at once one gets it) */
+FIRE_FN bool sectionTryAcquire(void) {
+    if (!fire_domCas(&g_sectBusy, 0, 1)) return false;
+    sectionTake();
+    return true;
+}
+#endif
 FIRE_FN void sectionRelease(void) {
     SectionReq* r = g_curSection;
     g_curSection = NULL;
@@ -15798,9 +15809,11 @@ FIRE_FN void sectionRelease(void) {
 #ifdef FIRE_NO_GIL
     domWriterLeave();
     fire_atomic_storeRelease(&r->done, 1);
+    fire_atomic_add(&g_sectBusy, (uint32_t)-1);
     sectFree();   /* (before the notification: the main program that waits for the end grants the next one at once) */
 #else
     fire_atomic_storeRelease(&r->done, 1);
+    fire_atomic_add(&g_sectBusy, (uint32_t)-1);
 #endif
     notifyKey(r);
     sectionReqDrop(r);
@@ -15822,6 +15835,7 @@ FIRE_FN void sectionYieldEnd(int32_t held) { if (held > 0) { sectionAcquire(); g
 struct JobReq;
 typedef struct ThreadRec {
     fire_mutex m; SectionReq** reqs; uint32_t n, cap; fire_atomic32 pending, refs; bool dead;
+    uint32_t asked;   /* (under m) how many threads write into its originals or wait for that: threadRecAsk .. threadRecDone (`try sync`: 0, or false) */
     struct JobReq** calls; uint32_t ncalls, capcalls; fire_atomic32 callsPending;   /* calls of lambdas bound to its objects (docs/ROADMAP_TASKS.md step 8 (e)) */
 #ifdef FIRE_TASKS
     FireTask* task;   /* (a task: woken when something is asked of it - it may wait for something else) */
@@ -15920,13 +15934,16 @@ FIRE_FN void threadRecEnd(void) {
     g_self = NULL;
     threadRecDrop(r);
 }
-/* Asks the owner of an original for its section (false: the owner has ended - nothing to wait for). */
-FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner) {
+/* Asks the owner of an original for its section: threadRecAsk puts the request in (NULL: the owner has ended - nothing to wait for; or with `tryOnly`, when
+ * another thread has the section or waits for it - *busy), threadRecWait waits until it is granted. The look and the request are one step (under m). */
+FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner, bool tryOnly, bool* busy) {
     SectionReq* q = (SectionReq*)fire_malloc(sizeof(SectionReq));
     if (!q) allocFailed();
     fire_atomic_store(&q->granted, 0); fire_atomic_store(&q->done, 0); fire_atomic_store(&q->refs, 2);
     fire_mutex_lock(&owner->m);
-    if (owner->dead) { fire_mutex_unlock(&owner->m); free(q); return NULL; }
+    *busy = tryOnly && !owner->dead && owner->asked > 0;
+    if (owner->dead || *busy) { fire_mutex_unlock(&owner->m); free(q); return NULL; }
+    owner->asked++;
     owner->reqs = (SectionReq**)fire_growPush(owner->reqs, &owner->n, &owner->cap, sizeof(SectionReq*));
     owner->reqs[owner->n++] = q;
     fire_atomic_store(&owner->pending, 1);
@@ -15937,9 +15954,9 @@ FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner) {
     fire_atomic_add(&g_peerPending, 1);
     fire_atomic_or(&g_attn, ATTN_PEER);
     notifyEvent();
-    blockUntil(fire_sectionGranted, q, false, 0);
     return q;
 }
+FIRE_FN void threadRecWait(SectionReq* q) { if (q) blockUntil(fire_sectionGranted, q, false, 0); }
 #ifdef FIRE_TASKS
 FIRE_FN bool blockUntilServing(bool (*pred)(void*), void* ctx, bool stopOnTerminate, int64_t deadlineMs);
 /* ---- `await [ ... ]` side by side: every call but the last is a task of its own; the caller runs the last and then waits for the others. The calls get
@@ -16103,8 +16120,11 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
     return true;
 }
 #endif
-FIRE_FN void threadRecDone(SectionReq* q) {
+FIRE_FN void threadRecDone(ThreadRec* owner, SectionReq* q) {
     if (!q) return;
+    fire_mutex_lock(&owner->m);
+    owner->asked--;
+    fire_mutex_unlock(&owner->m);
     fire_atomic_storeRelease(&q->done, 1);
     notifyKey(q);
     sectionReqDrop(q);
@@ -16465,6 +16485,10 @@ extern FIRE_RT_DATA PtrMap g_copiesOf;   /* original -> PtrVec* of its copies */
 extern FIRE_RT_DATA fire_mutex g_originM;  /* (both maps: a thread makes copies for its own threads, another syncs or destroys at the same time) */
 #ifdef FIRE_NO_GIL
 extern FIRE_RT_DATA PtrMap g_originOwner;   /* copy -> ThreadRec* of the fire thread that owns its original (none: the main program's) */
+#else
+extern FIRE_RT_DATA PtrMap g_originOwner;   /* copy -> the fire thread that owns its original (threadKey; none: the main program's) */
+extern FIRE_RT_DATA PtrVec g_syncWrites;    /* the `sync`s that write right now: owner of the original, writing thread - in pairs (both as threadKey) */
+FIRE_FN void* threadKey(void) { return (void*)&g_secDepth; }   /* (an address of the thread's own while it lives) */
 #endif
 FIRE_FN void originAdd(Obj* copy, Obj* original) {
     void** slot;
@@ -16475,6 +16499,8 @@ FIRE_FN void originAdd(Obj* copy, Obj* original) {
     ptrMapPut(&g_originOf, copy, original);
 #ifdef FIRE_NO_GIL
     if (g_isThread && g_self) { fire_atomic_add(&g_self->refs, 1); ptrMapPut(&g_originOwner, copy, g_self); }
+#else
+    if (g_isThread) ptrMapPut(&g_originOwner, copy, threadKey());
 #endif
     slot = ptrMapFind(&g_copiesOf, original);
     if (slot) copies = (PtrVec*)*slot;
@@ -16510,6 +16536,8 @@ FIRE_FN void originFree(Obj* o) {
             void** ow = ptrMapFind(&g_originOwner, o);
             if (ow) { threadRecDrop((ThreadRec*)*ow); ptrMapRemove(&g_originOwner, o); }
         }
+#else
+        ptrMapRemove(&g_originOwner, o);
 #endif
     }
     if (o->h.flags & 4) {
@@ -17313,15 +17341,40 @@ FIRE_FN bool syncNoCopyFields(Obj* src, Obj* tgt, bool flat, CopyMap* seen) {
     return true;
 }
 
-/* `sync x` / `sync flat x` (also the `try` forms: there is only one thread at a time, so nothing is ever busy): true, or `undefined` when the original does
- * not exist any more. */
-FIRE_FN Value syncValue(Value v, bool flat) {
-    Obj* copy;
-    Obj* original;
+/* The original of a `taking` copy (NULL: it does not exist any more). */
+FIRE_FN Obj* syncOriginal(Obj* copy, bool* known) {
     void** slot;
-    bool known, ss;
+    Obj* original;
+    fire_mutex_lock(&g_originM);
+    slot = ptrMapFind(&g_originOf, copy);
+    *known = slot != NULL;
+    original = slot ? (Obj*)*slot : NULL;
+    fire_mutex_unlock(&g_originM);
+    return original;
+}
+/* (undefined: the original is gone, or the ArgumentException of `[NoCopy]` - nothing was written back) */
+FIRE_FN Value syncWrite(Obj* copy, bool flat, bool* known) {
+    Obj* original = syncOriginal(copy, known);
+    CopyMap seen = {0};
+    bool ok;
+    if (!original) return Undef();
+    ok = syncNoCopyFields(copy, original, flat, &seen);
+    copyMapFree(&seen);
+    if (!ok) return Undef();
+    syncFields(copy, original, flat);
+    return Bool(true);
+}
+
+/* `sync x` / `sync flat x`: true, or `undefined` when the original does not exist any more. `try sync` (tryOnly): false when another thread is writing into
+ * the owner of the original (holds its section) or waits for that already; otherwise it waits like `sync` for the next safe point of the owner - an owner
+ * that computes is not "busy". */
+FIRE_FN Value syncValue(Value v, bool flat, bool tryOnly) {
+    Obj* copy;
+    Value r;
+    bool known;
     if (v.kind != K_Class) return kindError("sync on a value of type %s which is not an object.", v.kind);
     copy = asObj(v);
+    if (tryOnly && !syncOriginal(copy, &known) && known) return Undef();   /* (gone: never "busy") */
     /* (the original is written while the main program is held: a section - also when it is not in the shared domain, which costs only a short wait;
      * an original of another fire thread: a section of that thread, below) */
 #ifdef FIRE_NO_GIL
@@ -17329,55 +17382,65 @@ FIRE_FN Value syncValue(Value v, bool flat) {
         /* (an original of another fire thread: that thread's section; else - the main program's - a section of the main program) */
         void** ow;
         ThreadRec* owner;
+        bool ss = false;
         fire_mutex_lock(&g_originM);
         ow = ptrMapFind(&g_originOwner, copy);
         owner = ow ? (ThreadRec*)*ow : NULL;
         if (owner) fire_atomic_add(&owner->refs, 1);
         fire_mutex_unlock(&g_originM);
         if (owner && owner != g_self) {
-            int32_t held = sectionYieldBegin();   /* (no section of the main program is held while waiting for another thread) */
-            SectionReq* q = threadRecAsk(owner);
-            Value r;
+            bool busy;
+            SectionReq* q = threadRecAsk(owner, tryOnly, &busy);
+            int32_t held;
+            if (busy) { threadRecDrop(owner); return Bool(false); }
+            held = sectionYieldBegin();   /* (no section of the main program is held while waiting for another thread) */
+            threadRecWait(q);
+            r = syncWrite(copy, flat, &known);
+            threadRecDone(owner, q);
             threadRecDrop(owner);
-            fire_mutex_lock(&g_originM);
-            slot = ptrMapFind(&g_originOf, copy);
-            known = slot != NULL;
-            original = slot ? (Obj*)*slot : NULL;
-            fire_mutex_unlock(&g_originM);
-            if (!known) { threadRecDone(q); sectionYieldEnd(held); fatal("sync: this object is not a 'taking' copy (no SyncOrigin set)."); }
-            r = Undef();
-            if (original) {
-                CopyMap seen = {0};
-                bool ok = syncNoCopyFields(copy, original, flat, &seen);
-                copyMapFree(&seen);
-                if (ok) { syncFields(copy, original, flat); r = Bool(true); }
-            }
-            threadRecDone(q);
             sectionYieldEnd(held);
-            return r;
+        } else {
+            if (tryOnly && !owner && g_domainOn && g_isThread && g_secDepth == 0) {
+                if (!sectionTryAcquire()) return Bool(false);
+                g_secDepth = 1;
+                ss = true;
+            } else if (!tryOnly || !owner) ss = sectionScopeEnter(g_domainOn);   /* (`try sync` into an original of this thread: nobody to wait for) */
+            if (owner) threadRecDrop(owner);
+            r = syncWrite(copy, flat, &known);
+            sectionScopeExit(ss);
         }
-        if (owner) threadRecDrop(owner);
     }
-    ss = sectionScopeEnter(g_domainOn);
 #else
-    ss = false;   /* (the GIL holds the others) */
-#endif
-    fire_mutex_lock(&g_originM);
-    slot = ptrMapFind(&g_originOf, copy);
-    known = slot != NULL;
-    original = slot ? (Obj*)*slot : NULL;
-    fire_mutex_unlock(&g_originM);
-    if (!known) { sectionScopeExit(ss); fatal("sync: this object is not a 'taking' copy (no SyncOrigin set)."); }
-    if (!original) { sectionScopeExit(ss); return Undef(); }
     {
-        CopyMap seen = {0};
-        bool ok = syncNoCopyFields(copy, original, flat, &seen);
-        copyMapFree(&seen);
-        if (!ok) { sectionScopeExit(ss); return Undef(); }   /* (the ArgumentException: nothing was written back) */
+        /* (the GIL holds the others, and this thread keeps it from the look to the write: the owner is at a safe point. A destructor that the write runs may
+         * let go of it in the middle - g_syncWrites tells the others) */
+        void** ow;
+        void* owner;
+        void* self = threadKey();
+        uint32_t i;
+        fire_mutex_lock(&g_originM);
+        ow = ptrMapFind(&g_originOwner, copy);
+        owner = ow ? *ow : NULL;
+        fire_mutex_unlock(&g_originM);
+        if (tryOnly) {
+            if (!owner && g_isThread && g_secDepth == 0 && fire_atomic_load(&g_sectBusy)) return Bool(false);
+            for (i = 0; i < g_syncWrites.count; i += 2)
+                if (g_syncWrites.items[i] == owner && g_syncWrites.items[i + 1] != self) return Bool(false);
+        }
+        ptrVecPush(&g_syncWrites, owner);
+        ptrVecPush(&g_syncWrites, self);
+        r = syncWrite(copy, flat, &known);
+        for (i = g_syncWrites.count; i >= 2; i -= 2)
+            if (g_syncWrites.items[i - 2] == owner && g_syncWrites.items[i - 1] == self) {
+                g_syncWrites.items[i - 1] = g_syncWrites.items[g_syncWrites.count - 1];
+                g_syncWrites.items[i - 2] = g_syncWrites.items[g_syncWrites.count - 2];
+                g_syncWrites.count -= 2;
+                break;
+            }
     }
-    syncFields(copy, original, flat);
-    sectionScopeExit(ss);
-    return Bool(true);
+#endif
+    if (!known) fatal("sync: this object is not a 'taking' copy (no SyncOrigin set).");
+    return r;
 }
 
 /* The start of a thread: what the spawner copied for it now belongs to its global scope. */
@@ -18038,12 +18101,15 @@ ValueQueue g_pendingExc;
 PtrMap g_mailboxes;
 OwnList* g_domainRoot = NULL;
 ReqQueue g_reqs;
+fire_atomic32 g_sectBusy;
 PtrMap g_originOf;
 PtrMap g_copiesOf;
 fire_mutex g_originM;
-#ifdef FIRE_NO_GIL
 PtrMap g_originOwner;
+#ifdef FIRE_NO_GIL
 fire_atomic32 g_peerPending;
+#else
+PtrVec g_syncWrites;
 #endif
 ThreadsCatch* g_threadsCatches = NULL;
 uint32_t g_threadsCatchCount = 0, g_threadsCatchCap = 0;
