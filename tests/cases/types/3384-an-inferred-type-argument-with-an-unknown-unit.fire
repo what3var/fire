@@ -11,9 +11,10 @@ class M {
 	public static string C(List<int:m> l) { return "c" }
 	public static string F2(IEnumerable<float> l) { return "f" }
 	public static List<int> R(any u) { return L(u!int) }
+	public static undefined Go(any v) { try { print(M.I(M.L(v!int))) } catch (e) { print(e.Message) } }
 	public undefined NeverCalled(any u, int n) {
 		int ints[] = [1, 2]
-		// a warning each: the run time has a List<int : any>
+		// the run time knows the unit: a List<int> for 3, a List<int : cm> for 5cm - which is checked where it goes
 		M.I(M.L(u!int))
 		M.F2(M.L(u!float))
 		List<int> a = M.L(u!int)
@@ -22,7 +23,7 @@ class M {
 		List<List<int>> c = M.L(M.L(u!int))
 		List<int> d[] = [M.L(u!int)]
 		List<int> lambda<any> e = (any p) => M.L(p!int)
-		// none: the unit is known, written, or any is declared
+		// the unit is known, written, or any is declared
 		M.I(M.L(3))
 		M.I(M.L(n))
 		M.I(M.A(ints))
@@ -31,7 +32,7 @@ class M {
 		M.C(M.L(3m))
 		M.C(M.L(u!int:m))
 		List<List<int>> f = M.L(a)
-		List<int:any> g = M.L(u!int)
+		List<int:any> g = M.L<int:any>(u!int)
 		generic List h = M.L(u!int)
 		int i = M.L(u!int)[0]
 		var j = M.L(u!int)
@@ -40,4 +41,6 @@ class M {
 any u = 3
 print(M.I(M.L<int>(u!int)))
 try { print(M.I(M.L(u!int))) } catch (e) { print(e.Message) }
-//# name: An inferred type argument with an unknown unit goes into List<int>: a warning
+M.Go(3)
+M.Go(5cm)
+//# name: An inferred type argument with an unknown unit goes into List<int>: checked at run time

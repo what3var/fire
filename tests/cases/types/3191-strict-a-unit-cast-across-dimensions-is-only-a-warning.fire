@@ -1,6 +1,6 @@
 // DECISIONS Nachtrag 21.12.2026 (4), SPEC 3.1/3.2: ':' into a unit of another dimension is allowed (a cast: the number in the base unit gets the
 // target unit), but a warning TC053 - for 'x:unit', 'x!int:unit', 'x!float:unit', the anchor 'x:' and the context of a declaration.
-// No warning for '::' (relabel), a value without a unit, the target 'unitless', the same dimension, or a value from 'any' (no static unit).
+// No warning for '::' (relabel), a value without a unit, the target 'unitless', the same dimension; an 'any' variable has the unit of its last value.
 int a = 5kg
 float f = 2.5kg
 print(a:cm)

@@ -39,7 +39,18 @@ Vorgeschlagen wurde darauf:
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, so bauen"**
 
-Stand: in Arbeit.
+**Umgesetzt** (25.12.2026), VM und nativ, auch über die Grenzen von Libraries (`static`, `shared`) und Plugins ([SPEC](spec/SPEC.md) 3.5, 5.8):
+
+* Beim Übersetzen: der Typprüfer merkt sich bei `var`, bei `any` und bei der Variable eines Musters (`u is of int i`) die Einheit des letzten Werts, bei `any` auch die Art der Zahl. Eine Zuweisung in einem
+  Zweig, einer Schleife, einem `try` oder einem Lambda und ein `ref`-Parameter beenden das Wissen; dann prüft die Laufzeit. Eine falsche Einheit meldet wie sonst `TC006`, ein falsches Typargument `TC001` bis
+  `TC003`. Wo die Einheit bewiesen ist, fällt die Prüfung zur Laufzeit weg.
+* Zur Laufzeit: `SetTypeArgs` sagt, an welchem Argument die Einheit steht (`$=int=1`, Stufe 13 `ValueUnits`, [BYTECODE](spec/BYTECODE.md)): an der Zahl selbst, am Typargument eines Objekts oder am Element eines
+  Arrays. Bei mehreren Argumenten entscheidet das erste mit einem Wert. Ohne Wert (`undefined`, ein leeres Array, das Ergebnis eines Lambdas, das noch nicht gelaufen ist) hat `T` keine Einheit.
+* Das Ergebnis wird geprüft, wo ein bestimmter Typ steht und die Einheit nicht bewiesen ist: Variable, Feld, Parameter, `return`, Ergebnis eines Lambdas.
+* `List<int>` und `List<int:any>` sind verschiedene Typen: `List<int:any> l = ListOf(u!int)` ist `TC001`, richtig ist `ListOf<int:any>(...)`.
+* JSON liest ein Typargument mit Einheit (`Box<int:cm>`); vorher war das ein Fehler. `TC063` gibt es nicht mehr, die Nummer bleibt frei.
+
+Fälle: `native/6140` bis `6148`, `types/6140`, `linkage/inferred-units`.
 
 ### Nachtrag 25.12.2026 (4): `try sync`, die Einheit eines Lambda-Ergebnisses
 
@@ -59,6 +70,9 @@ einem Argument, einem Feld, einem `return` und einem Array-Literal. Eine unbekan
 über `any` in ein `T lambda<int>` einer `Box<int:s>` kam, liefert unbemerkt `3m`. Vorschlag: der Aufruf wirft, wie bei `int lambda<int>`.
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, schließe die lücken bitte."**
+
+**Umgesetzt (Lambdas):** der Aufruf eines Lambdas, dessen Ergebnis `T` ist, prüft das Ergebnis gegen das, wofür `T` steht: bei `Box<int:s>` wird `1min` zu `60s`, `3m` wirft die `UnitMismatchException`, auch in
+der generischen Klasse selbst und bei einem Parameter `T lambda<int>` ([SPEC](spec/SPEC.md) 4.3). VM und nativ gleich. Fall: `native/6146`.
 
 Stand: in Arbeit.
 

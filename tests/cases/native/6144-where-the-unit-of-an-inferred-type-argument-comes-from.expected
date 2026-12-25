@@ -1,0 +1,34 @@
+apples: Cannot convert a value of type 'List<int : in>' to 'List<int>'.
+float: Cannot convert a value of type 'List<float : cm>' to 'List<int>'.
+box: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+box q: Cannot convert a value of type 'List<int : in>' to 'List<int>'.
+sub: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+list box: Cannot convert a value of type 'List<Box<int : cm>>' to 'List<int>'.
+en box: Cannot convert a value of type 'List<List<int : cm>>' to 'List<int>'.
+defined: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+two: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+two2: Cannot convert a value of type 'List<int : m>' to 'List<int>'.
+undef: int
+num: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+ref any: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
+empty: Cannot convert a value of type 'List<any>' to 'List<int>'.
+typed any: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+typed any2: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
+typed en: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
+tolist: Cannot convert a value of type 'List<any>' to 'List<int>'.
+where: Cannot convert a value of type 'List<int : any>' to 'List<int>'.
+dist: Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
+narrow: Cannot convert a value of type 'List<int[16] : cm>' to 'List<int>'.
+is: yes
+cst: 300cm
+cst bad: Expected unit 'cm', got: (no unit).
+100cm
+add: Expected unit 'cm', got: (no unit).
+sum: 105cm
+24in
+add: undefined
+field: Expected unit 'cm', got: (no unit).
+200cm
+200cm
+{"$type":"Box<int:cm>","v":{"$value":200,"$unit":"cm"}}
+<object Box>

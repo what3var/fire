@@ -253,7 +253,7 @@ static const char* S_(FcTC* t, const FcST* s) {
 }
 
 /* a type argument: a number with its width (`int[16]`) */
-static const char* ArgS_(FcTC* t, const FcST* s) { return stArgWidth(s) || s->da ? stArgTextOf(TC_, s) : S_(t, s); }
+static const char* ArgS_(FcTC* t, const FcST* s) { return stArgWidth(s) || s->da || (stIsNumber(s) && s->anyUnit) ? stArgTextOf(TC_, s) : S_(t, s); }
 
 /* ---- reporting ---- */
 static bool Strict(FcTC* t) {
@@ -515,7 +515,7 @@ static bool SameValueType(const FcST* v, const FcST* w) {
 /* a type argument `int : any` is one of its own: a `List<int : any>` takes 5cm, a `List<int>` does not. (A unit that is not known here is something else: the
  * run time looks, fcTypeArgsUnproven) */
 static bool AnyUnitDiffers(const FcST* a, const FcST* b) {
-    return stIsNumber(a) && stIsNumber(b) && a->anyUnit != b->anyUnit && (a->anyUnit || a->unit != NULL) && (b->anyUnit || b->unit != NULL);
+    return stIsNumber(a) && stIsNumber(b) && a->anyUnit != b->anyUnit;
 }
 /* a type argument inferred from a number whose unit is not known here: it may be any unit - checked where the object goes (fcTypeArgsUnproven; a parameter and
  * a field always are) */

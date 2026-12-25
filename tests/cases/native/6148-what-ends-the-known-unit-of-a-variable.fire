@@ -1,0 +1,175 @@
+#lax
+// SPEC 3.5: the checker keeps the unit of the last value - a loop, a branch, a try, a switch that assigns the variable ends what it knows
+class U {
+	public static undefined P(int n) { print(n) }
+	public static undefined Try(string n, undefined lambda<> f) {
+		try {
+			f()
+			print(n + " NOT CAUGHT")
+		} catch (UnitMismatchException e) { print(n + " ok") }
+	}
+	public static undefined DoW() {
+		var v = 3
+		var i = 0
+		do {
+			U.P(v)
+			v = 5cm
+			i++
+		} while (i < 2)
+	}
+	public static undefined Wh() {
+		var v = 3
+		var i = 0
+		while (i < 2) {
+			U.P(v)
+			v = 5cm
+			i++
+		}
+	}
+	public static undefined WhC() {
+		var v = 3
+		var i = 0
+		while (i < 2 && (v = v) != undefined) {
+			U.P(v)
+			v = 5cm
+			i++
+		}
+	}
+	public static undefined Fe() {
+		var v = 3
+		foreach (x in [1, 2]) {
+			U.P(v)
+			v = 5cm
+		}
+	}
+	public static undefined Fo() {
+		var v = 3
+		for (var i = 0; i < 2; i++) {
+			U.P(v)
+			v = 5cm
+		}
+	}
+	public static undefined FoStep() {
+		var v = 3
+		for (var i = 0; i < 2; v = 5cm) {
+			U.P(v)
+			i++
+		}
+	}
+	public static undefined Sw(int k) {
+		var v = 3
+		switch (k) {
+			case 1: v = 5cm
+			case 2: v = 4
+		}
+		U.P(v)
+	}
+	public static undefined Ca() {
+		var v = 3
+		try {
+			v = 5cm
+			throw new Exception("x")
+		} catch (Exception e) {
+			U.P(v)
+		}
+	}
+	public static undefined Fi() {
+		var v = 3
+		try {
+			v = 5cm
+		} finally {
+			U.P(v)
+		}
+	}
+	public static undefined Fi2() {
+		var v = 3
+		try {
+			v = 4
+		} finally {
+			v = 5cm
+		}
+		U.P(v)
+	}
+	public static undefined Te(bool b) {
+		var v = 3
+		var w = b ? (v = 5cm) : 1
+		U.P(v)
+	}
+	public static undefined An(bool b) {
+		var v = 3
+		if (b && (v = 5cm) != undefined) print("x")
+		U.P(v)
+	}
+	public static undefined Swap() {
+		var v = 3
+		var w = 5cm
+		var t = v
+		v = w
+		w = t
+		U.P(w)
+		U.P(v)
+	}
+	public static undefined Op() {
+		var v = 3
+		v *= 1cm
+		U.P(v)
+	}
+	public static undefined Br(bool b) {
+		var v = 3
+		if (b) {
+			v = 5cm
+		} else {
+			v = 1
+		}
+		U.P(v)
+	}
+	public static undefined Cont() {
+		var v = 3
+		for (var i = 0; i < 2; i++) {
+			if (i == 0) {
+				v = 5cm
+				continue
+			}
+			v = v
+			U.P(v)
+		}
+	}
+	public static undefined Brk() {
+		var v = 3
+		while (true) {
+			v = 5cm
+			if (v > 1cm) break
+			v = 3
+		}
+		U.P(v)
+	}
+	public static undefined Mul() {
+		var v = 3
+		var i = 0
+		while (i < 2) {
+			var q = v
+			U.P(q)
+			v = 5cm
+			i++
+		}
+	}
+}
+U.Try("do", () => U.DoW())
+U.Try("while", () => U.Wh())
+U.Try("while cond", () => U.WhC())
+U.Try("foreach", () => U.Fe())
+U.Try("for", () => U.Fo())
+U.Try("for step", () => U.FoStep())
+U.Try("switch", () => U.Sw(1))
+U.Try("catch", () => U.Ca())
+U.Try("finally", () => U.Fi())
+U.Try("finally2", () => U.Fi2())
+U.Try("ternary", () => U.Te(true))
+U.Try("and", () => U.An(true))
+U.Try("swap", () => U.Swap())
+U.Try("op", () => U.Op())
+U.Try("branch", () => U.Br(true))
+U.Try("continue", () => U.Cont())
+U.Try("break", () => U.Brk())
+U.Try("copy", () => U.Mul())
+//# name: What ends the known unit of a variable

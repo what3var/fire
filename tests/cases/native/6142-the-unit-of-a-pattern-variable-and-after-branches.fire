@@ -1,0 +1,68 @@
+#lax
+// a pattern variable has the unit of the tested value; where branches differ the run time knows it
+class U {
+	public static List<T> ListOf<T>(T x) { return new List<T>() }
+	public static undefined Try(undefined lambda<> f) {
+		try {
+			f()
+			print("ok")
+		} catch (e) { print(e.Message) }
+	}
+	public static undefined Show(any l) {
+		try {
+			print((l!List<string>).Count)
+			print("cast ok")
+		} catch (e) { print(e.Message) }
+	}
+	public static undefined P(int n) { print(n) }
+	public static undefined A(any u) {
+		if (u is of int j) {
+			U.Show(U.ListOf(j))
+			U.P(j)
+		}
+	}
+	public static undefined B(any u) {
+		int n = u
+		U.Show(U.ListOf(n))
+		any k = n
+		U.Show(U.ListOf(k!int))
+	}
+	public static undefined C() {
+		int n = 5cm
+		U.Show(U.ListOf(n))
+		n = 3
+		print(n)
+	}
+	public static undefined D(any u) {
+		int n = u!int
+		U.Show(U.ListOf(n))
+	}
+	public static undefined E() {
+		any u = 5cm
+		if (u is of int j) {
+			List<int:cm> d = U.ListOf(j)
+			U.Show(d)
+			j = 3
+			U.Show(U.ListOf(j))
+			U.P(u)
+		}
+		var v = 3
+		if (v == 4) v = 5cm
+		U.Show(U.ListOf(v))
+		try {
+			v = 5cm
+			U.Show(U.ListOf(v))
+		} catch (e) { v = 3 }
+		var f = 1.5km
+		U.Show(U.ListOf(f))
+		f = 2
+		U.Show(U.ListOf(f))
+		U.Show(U.ListOf(f * 2m))
+	}
+}
+U.Try(() => U.A(5cm))
+U.Try(() => U.B(5cm))
+U.Try(() => U.C())
+U.Try(() => U.D(5cm))
+U.Try(() => U.E())
+//# name: The unit of a pattern variable, of a variable after a branch and a try

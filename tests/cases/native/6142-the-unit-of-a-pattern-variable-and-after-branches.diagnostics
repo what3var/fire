@@ -1,0 +1,3 @@
+warning TC001: Cannot assign a value of type 'any' to 'n' of type 'int' without a cast - 'u!int' converts it (2.6!int is 3, it throws if the value does not fit), or test that it is one: 'if (u is of int i)' (line 25)
+warning TC006: A value in 'unitless' does not fit 'n' in 'cm' (line 33)
+warning TC006: A value in 'cm' does not fit parameter 'n' of 'P' in 'unitless' (line 47)

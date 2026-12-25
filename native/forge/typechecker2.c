@@ -1110,7 +1110,11 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             target = stWithNull(TC_, target, fcInitNull(v->initializer == NULL, init->nul));
         else if (HoldsUndefinedAsObject(target) && target->nul != NUL_Defined && v->arrayRanks->count == 0)
             target = stWithNull(TC_, target, fcInitNull(v->initializer == NULL, init->nul));
-        if (v->isPattern && stIsNumber(target) && !target->raw && v->type != NULL && v->type->unit == NULL) target = stWithUnit(TC_, target, NULL, false);   /* (`5cm is of int i`: i is 5cm - PatternFlow) */
+        if (v->isPattern && stIsNumber(target) && !target->raw && v->type != NULL && (v->type->unit == NULL || streq0(v->type->unit, "any"))) {   /* (`5cm is of int i`: i is 5cm - PatternFlow) */
+            FcST* open = stCopy(TC_, target);
+            open->unit = NULL; open->unitIsDimension = false; open->anyUnit = false;
+            target = open;
+        }
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
         if (v->arrayRanks->count == 0 && v->initializer && !v->isPattern && !v->isGenerated) FlowAssigned(t, v->name, FlowOperand(t, v->initializer, init));

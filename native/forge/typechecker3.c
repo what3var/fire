@@ -1323,6 +1323,16 @@ static const char* ContextTypeParam(FcTC* t, const FcST* type) {
 }
 /* ContextTypeArg: a type argument of the class a parameter takes from its target (`lambda<List<int>>`), as it would be written; NULL when it cannot be */
 static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type);
+/* a class with a type argument whose unit is not known here, at any depth */
+static bool UnitOpenInside(const FcST* type, int depth) {
+    int i;
+    if (type->kind != STK_Class || type->args == NULL || depth > 8) return false;
+    for (i = 0; i < type->args->count; i++) {
+        const FcST* arg = (const FcST*)type->args->items[i];
+        if (UnitOpen(arg) || UnitOpenInside(arg, depth + 1)) return true;
+    }
+    return false;
+}
 /* ContextParamType: the declaration an untyped parameter of a lambda gets from the lambda type of its target (`int lambda<string> g = s => ...`),
  * written as the type `(string s)` would be - the compiler gives it the same entry: the conversion of a number or a string (with its width: `int[16]`,
  * `int[8]`, `byte`, `float[32]`), the check of a class (with its type arguments: `List<int>`), an enum, an array (`int[]`: arrayRank, which the
@@ -1369,7 +1379,8 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
         r->lambdaSignature = signature;
         return r;
     }
-    if (type->kind == STK_Class && type->args != NULL) {
+    if (type->kind == STK_Class && UnitOpenInside(type, 0)) r->anyArgs = true;   /* (`List<int>` or `List<int : cm>`: only the run time knows - `generic List`) */
+    else if (type->kind == STK_Class && type->args != NULL) {
         int i;
         r->typeArgs = fcListNew(TC_);
         for (i = 0; i < type->args->count; i++) {
@@ -1394,7 +1405,6 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
 static FcTypeRef* ContextTypeArg(FcTC* t, const FcST* type) {
     /* 'any' (or a type the checker does not know) is the type argument that names no type; an array, a lambda: what the run time does not check either */
     if (type->kind == STK_Dynamic && type->typeParam == NULL) return fcTcTypeRef(t, "any", FC_NULL_INT);
-    if (stIsNumber(type) && UnitOpen(type)) return fcTcTypeRef(t, "any", FC_NULL_INT);   /* (a unit only the run time knows: `List<int>` or `List<int : cm>`) */
     if (type->kind == STK_Array || type->kind == STK_Lambda || type->kind == STK_Undefined || type->kind == STK_Object) return NULL;
     {
         FcTypeRef* r = ContextParamType(t, stNoDa(TC_, type));
