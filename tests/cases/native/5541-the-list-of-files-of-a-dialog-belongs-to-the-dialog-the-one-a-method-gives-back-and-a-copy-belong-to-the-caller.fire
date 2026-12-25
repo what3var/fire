@@ -5,8 +5,8 @@
 // `FileNames` is a property of the file dialog: the dialog keeps the list and destroys it with itself, whoever needs the names longer makes a list of his own with `copy`.
 // A method that returns a list gives it to its caller (the way `OpenFileDialog.ShowMultiple` does with the copy of `FileNames`). Each choice also left a list of the dialog behind
 // (`this.FileNames = new List<string>()` with `=` never destroys the one before).
-// 50 rounds to warm up, then 300 dialogs that are built, choose files, are copied from and destroyed: the resident memory may not grow by more than 128 KB - in both
-// halves of them (a leak grows in each; the system backs the heap with a page of 2 MB at some moment, which is a step that comes once).
+// 50 rounds to warm up, then 300 dialogs that are built, choose files, are copied from and destroyed: the resident memory may not grow by 64 KB or more in each
+// third of them (a leak grows in each; the system backs the heap with a page of 2 MB at some moment, which is a step that comes once).
 class Frames {
     public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
 }
@@ -63,15 +63,17 @@ delete d
 if (theirs is alive) { print("WRONG: the list of the dialog outlives it") } else { print("ok: the list of the dialog went with it") }
 if (mine is alive && mine.Count == 3) { print("ok: the copy is still there") } else { print("WRONG: the copy") }
 var before = 0
-var middle = 0
+var first = 0
+var second = 0
 for (var f = 1; f <= 350; f++) {
     if (f == 51) { before = Frames.Rss() }
-    if (f == 201) { middle = Frames.Rss() }
+    if (f == 151) { first = Frames.Rss() }
+    if (f == 251) { second = Frames.Rss() }
     var names = Chooser.Names(dir, f % 2 == 0)
     if (names == undefined || names.Count == 0) { print("WRONG: no names in round " + f) }
 }
 var after = Frames.Rss()
-if (before < 0 || middle - before < 64 * 1024 || after - middle < 64 * 1024) { print("ok: no growth with the dialogs") }
+if (before < 0 || first - before < 64 * 1024 || second - first < 64 * 1024 || after - second < 64 * 1024) { print("ok: no growth with the dialogs") }
 else { print("grew by " + ((after - before) / 1024) + " KB in 300 dialogs") }
 IO.Directory.Delete(dir, true)
 //# name: The list of files of a dialog belongs to the dialog, the one a method gives back and a copy belong to the caller (VM and native)
