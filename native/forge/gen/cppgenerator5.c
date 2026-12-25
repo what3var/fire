@@ -198,7 +198,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 SetT(d, xLoadType(x, v)); g->kindsKept = true;
                 d++; return Next();
             }
-            if (g->usesThreads && f->kind == FK_FireBody && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
+            /* (a function, a method or a lambda too: a thread may call it - the main program pays one test of a byte) */
+            if (g->usesThreads && f->kind != FK_Main && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
         case OP_StoreGlobal:

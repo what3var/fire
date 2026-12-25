@@ -1,0 +1,90 @@
+class Box {
+    public int V
+    public int A[]
+    construct(int v) { this.V = v
+        this.A = [v] }
+}
+// the main program computes the whole time: its loop is the safe point `try sync` waits for
+var data = new Box(1)
+var c = new Completion()
+var c2 = c.Share()
+fire taking data handover c2 {
+    data.V = 5
+    var all = true
+    foreach (var i in 1..200) { if ((try sync data) != true) { all = false } }
+    print("main program: " + all)
+    c2.Set(1)
+}
+var n = 0
+while (!c.IsDone) { n = n + 1 }
+print(data.V)
+
+// the same with a fire thread as the owner
+var e = new Completion()
+var e2 = e.Share()
+fire handover e2 {
+    var mine = new Box(1)
+    var d = new Completion()
+    var d2 = d.Share()
+    fire taking mine handover d2 {
+        mine.V = 7
+        var all = true
+        foreach (var i in 1..200) { if ((try sync mine) != true) { all = false } }
+        print("fire thread: " + all)
+        d2.Set(1)
+    }
+    var m = 0
+    while (!d.IsDone) { m = m + 1 }
+    print(mine.V)
+    e2.Set(1)
+}
+e.Wait()
+
+// the original is gone - also while another thread is in a section
+var g = new Completion()
+var k = new Completion()
+var h = new Completion()
+class Short {
+    public static undefined Start() {
+        var gone = new Box(1)
+        var g2 = g.Share()
+        var k2 = k.Share()
+        fire taking gone handover g2 handover k2 {
+            g2.Wait()
+            print("gone: " + (try sync gone) + " " + (try sync flat gone))
+            k2.Set(1)
+        }
+    }
+}
+Short.Start()
+var g3 = g.Share()
+var k3 = k.Share()
+var h3 = h.Share()
+var section = 0
+fire handover g3 handover k3 handover h3 {
+    sync global {
+        section = 1
+        g3.Set(1)
+        while (!k3.IsDone) { }
+    }
+    h3.Set(1)
+}
+h.Wait()
+
+// the owner has ended
+var o = new Completion()
+var o2 = o.Share()
+var p = new Completion()
+var p2 = p.Share()
+fire handover o handover p2 {
+    var mine = new Box(1)
+    fire taking mine handover o handover p2 {
+        o.Wait()
+        while ((try sync mine) == true) { }
+        print("owner ended: " + (try sync mine))
+        p2.Set(1)
+    }
+}
+o2.Set(1)
+p.Wait()
+//# name: Threads: try sync waits for an owner that computes and gives undefined when the original is gone

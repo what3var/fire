@@ -1714,7 +1714,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* s;
             UseThreads(g); Need(1);
             s = S(d - 1);
-            E("%s = syncValue(%s, %s);", s, s, (ins->a[0] & 2) != 0 ? "true" : "false");
+            E("%s = syncValue(%s, %s, %s);", s, s, (ins->a[0] & 2) != 0 ? "true" : "false", (ins->a[0] & 1) != 0 ? "true" : "false");
             Check();
             SetR(d - 1, false);
             return Next();
