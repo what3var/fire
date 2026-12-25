@@ -1493,7 +1493,7 @@ static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f) {
             int i;
             fcBufFmt(&b, "%s|%s|", f->specTArgs ? f->specTArgs : "", f->specClassOwner ? f->specClassOwner : "");
             if (f->specClassArgs) for (i = 0; i < f->specClassArgs->count; i++) fcBufFmt(&b, "%s,", (const char*)f->specClassArgs->items[i]);
-            if (f->specParams) for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* sp = (const FgSpecParam*)f->specParams->items[i]; fcBufFmt(&b, "%d:%d:%d;", sp->slot, sp->kind, sp->unit); }
+            if (f->specParams) for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* sp = (const FgSpecParam*)f->specParams->items[i]; fcBufFmt(&b, "%d:%d:%d;", sp->slot, sp->kind, sp->unit); if (f->numberCopy) fcBufChar(&b, 'n'); }
             fcBufChar(&b, 0);
             name = fcFmt(g->c, "%s.s%08llx", name, (unsigned long long)(psFnv(b.p, b.len - 1, 1469598103934665603ULL) & 0xFFFFFFFFULL));
             fcBufFree(&b);

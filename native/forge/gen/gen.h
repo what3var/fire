@@ -51,7 +51,7 @@ typedef enum FgFuncKind { FK_Main, FK_Static, FK_Method, FK_Ctor, FK_Init, FK_Dt
 /* a set of ints in the order of insertion (dict.c with the int as its key text) */
 typedef struct FgIntSet { FcDict* d; } FgIntSet;
 
-typedef struct FgSpecParam { int slot; int kind; int unit; } FgSpecParam;
+typedef struct FgSpecParam { int slot; int kind; int unit; int bits; } FgSpecParam;   /* (bits: NarrowBit - a copy for numbers, NumberCopy) */
 typedef struct FgHoist { int target; int* sources; int sourceCount; } FgHoist;
 
 typedef struct FgFlow FgFlow;
@@ -109,6 +109,8 @@ typedef struct FgFunc {
     const char* csigKept;       /* (the last csig, in the context's arena) */
     FgFuncStat* stat;
     bool usesTryTake;
+    bool numberCopy;            /* (a copy for arguments that are plain numbers: NumberCopy) */
+    int copyCalls;              /* the places that call this copy; -1: another copy calls it (never part of its caller: two of them could call each other) */
 } FgFunc;
 
 typedef struct FgClassInfo { FcRtClass* rc; int id; const char* idText; } FgClassInfo;
@@ -125,7 +127,10 @@ struct FgFlow {
     const char* alias[64];
     uint64_t tempsDirty;
     uint64_t borrowed;
+    unsigned short lam[64];     /* the number + 1 of the lambda literal the slot probably holds (0: none known); only a guess, the call tests it (xCallKnownLambda) */
     bool selfAlive;
+    signed char topConst;       /* the bool on top of the stack is known: 1 true, 2 false; 0 not (IsOfType of a number whose kind is known) */
+    bool topPlain;              /* what is on top of the stack passed the check of `int`, `float`, `bool`, `word`: whatever its unit, nothing owns it (GuardTop) */
     const char** arrays; int arrayCount;   /* immutable: replaced on change */
     FgHEntry* handlers; int handlerCount, handlerCap;
     FgRegion* region;
@@ -252,6 +257,12 @@ struct FgGen {
     FcDict* sharedGlobals;      /* HashSet<int>: the slots of the program's globals that some function other than the main program reads or writes (the others live in C variables of fire_main) */
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */
     FcList* funcs;              /* FgFunc* */
+    int topConst; bool topPlain;   /* FgFlow.topConst, topPlain before the running step */
+    bool holdCallee;            /* the callee of the running OP_Call is to be held by the temporaries - only on the way that calls an unknown lambda (xCallKnownLambda) */
+    FcDict* copyCallSeen;       /* "<copy>@<caller>:<address>": counted in FgFunc.copyCalls */
+    int numberCopyCount;
+    FcDict* lamGuesses;         /* a variable (VarKey) or a field ("F.name") -> the number + 1 of the lambda literal stored there, -1: several */
+    FcDict* numberCopies;       /* FcProto* -> how many copies for numbers it has (NumberCopy) */
     FcDict* specFuncs;          /* "proto-pointer\x01key" -> FgFunc* */
     FcDict* classes;            /* name -> FgClassInfo* */
     FcList* classList;          /* FgClassInfo* */

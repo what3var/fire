@@ -22,6 +22,7 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
     return fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) { %s(%s, %s%s);%s } else ", o, FieldFn(g, "sf", name), o, ScalarValueOf(g, KindOfType(ct), UnitOfType(ct), number), FieldTail(g, name, f, "NULL"), leave);
 }
 static FgStep StepCoreNative(FgSC* x);
+static bool xLamHeldLater(FgSC* x, int slot, int argc);
 
 static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, FgFlow* fst, FcBuf* fsb, FcDict* flocals) {
     /* (positional: the names of the fields are the macros of the step) */
@@ -38,6 +39,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         int k;
         for (k = 0; k < 64; k++) if (k != keepAlias) MaterializeAlias(g, st, k, &e);
     }
+    g->holdCallee = false;
     if (st->borrowed != 0) {
         int consumed = RunsFireCode(ins);
         if (consumed >= 0 && d - consumed > 0) {
@@ -47,6 +49,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 if (((hold >> k) & 1ULL) == 0) continue;
                 hold &= ~(1ULL << k);
                 st->borrowed &= ~(1ULL << k);
+                if (ins->op == OP_Call && k == d - consumed - 1 && xLamHeldLater(x, k, consumed)) { g->holdCallee = true; continue; }   /* (held where another lambda is called) */
                 if (st->alias[k] || ((st->scalar >> k) & 1ULL) != 0 || ((st->refs >> k) & 1ULL) == 0 || BaseKindOfType(st->types[k]) == KindObj || BaseKindOfType(st->types[k]) == KindArr || BaseKindOfType(st->types[k]) == KindBuf) continue;
                 E("holdTemp(%s, &%s);", SlotName(g, st->region, k), OwnerList());
             }
@@ -68,25 +71,31 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         fcSetAdd(g->fieldNames, fieldName);
 #define CF_NUMBER(k) (KindOfType(ct) == KindFloat ? SF(k) : KindOfType(ct) == KindBool ? SB(k) : KindOfType(ct) == KindWord ? SW(k) : SN(k))
         if (ins->op == OP_GetField) {
-            const char* o = S(d - 1);
-            E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
+            const char* o = SR(d - 1);
+            bool ofThis = streq0(o, "self");   /* (`this` that was just seen to live needs no second look: as the other fields, xGetField) */
+            if (!(ofThis && st->selfAlive)) E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
+            if (ofThis) g->selfAliveAfter = 1;
+            g->neutralAfter = true;
             SetScalar(d - 1, ct, CFieldRead(g, cfield, fcFmt(g->c, "objAt(%s)", o)));
             return Next();
         }
         {
             bool onThis = ins->op == OP_SetFieldOnThis;
-            const char* o = onThis ? "self" : S(d - 2);
+            const char* o = onThis ? "self" : SR(d - 2);
+            bool ofThis = streq0(o, "self");
             const char* probed;
             {
                 const char* thrower = xThrower(x, fcFmt(g->c, "destroyedError(%s);", o));
                 const char* write;
                 probed = fgProbedCField(x, cfield, fieldName, o);
                 write = CFieldWrite(g, cfield, fcFmt(g->c, "objAt(%s)", o), CF_NUMBER(d - 1));
-                E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s%s", o, thrower, probed, write);
+                if (ofThis && st->selfAlive) E("%s%s", probed, write);
+                else E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s%s", o, thrower, probed, write);
+                if (ofThis && !*probed) g->selfAliveAfter = 1;
             }
             if (!onThis) {
                 if (IsScalar(d - 1)) SetScalar(d - 2, Ty(d - 1), CF_NUMBER(d - 1));
-                else { E("%s = %s;", S(d - 2), S(d - 1)); SetR(d - 2, false); SetT(d - 2, Ty(d - 1)); g->kindsKept = true; }
+                else { const char* from = S(d - 1); E("%s = %s;", T(d - 2), from); SetR(d - 2, false); SetT(d - 2, Ty(d - 1)); g->kindsKept = true; }
             }
             d--; return Next();
         }
@@ -148,6 +157,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             else if (R(d - 1)) { MarkVarRef(g, key); E("%s = %s; retain(%s);", v, SR(d - 1), v); }
             else E("%s = %s;", v, SR(d - 1));
             JoinVarType(g, key, Ty(d - 1));
+            xNoteLam(x, key, d - 1);
             if ((id != GlobalScope || v[0] == 'B') && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
             st->scopes[st->scopeCount - 1].declared = declared + 1;
             g->kindsKept = true;
@@ -173,6 +183,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             v = Var(g, st, ins->a[0], ins->a[1], locals);
             StoreVar(v, d - 1);
             if (!xRawParam(x, v)) JoinVarType(g, VarKey(g, f, v), Ty(d - 1));
+            xNoteLam(x, VarKey(g, f, v), d - 1);
             if (!xRawParam(x, v) && !ScalarVar(v)) xKnowArray(x, v, d - 1);
             g->kindsKept = true;
             if (ins->op == OP_StoreLocalPop) d--;
@@ -210,6 +221,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             NoteGlobalWrite(g, ins->a[0]);
             StoreVar(gv, d - 1);
             JoinVarType(g, VarKey(g, f, gv), Ty(d - 1)); g->kindsKept = true;
+            xNoteLam(x, VarKey(g, f, gv), d - 1);
             if (gv[0] == 'B') { g->neutralAfter = true; if (!ScalarVar(gv)) xKnowArray(x, gv, d - 1); }   /* (as OpCode.StoreLocal: the other typed arrays stay known) */
             if (ins->op == OP_StoreGlobalPop) d--;
             return Next();
@@ -458,14 +470,15 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             int scopeBit = st->scopeCount - 1, k;
             bool dirty = scopeBit >= 64 || ((st->tempsDirty >> scopeBit) & 1) != 0;
             if (fgISetHas(g->c, f->needsList, temp) && dirty) {
-                E("leave(&%s);", ListName(g, temp));
+                E("leaveT(&%s);", ListName(g, temp));
                 for (k = 0; k < st->arrayCount; k++) ES(ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
                 g->neutralAfter = st->arrayCount > 0;
             }
             else { g->selfAliveAfter = st->selfAlive ? 1 : 0; g->neutralAfter = true; }
             if (scopeBit < 64) st->tempsDirty &= ~(1ULL << scopeBit);
             /* (the slots keep their values: an exact object type on top - the enumerator of a `foreach` over a List<int> - stays; ExactObjType) */
-            if (d >= 1 && d <= 64 && ExactTArgsOf(g, Ty(d - 1))) g->kindsKept = true;
+            if (d >= 1 && d <= 64 && (ExactTArgsOf(g, Ty(d - 1)) || (Ty(d - 1) != TypeUnknown && IsPlainType(Ty(d - 1))))) g->kindsKept = true;
+            st->topConst = g->topConst;
             return Next();
         }
         case OP_ClaimToScope: {
@@ -473,6 +486,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* target;
             Need(1);
             g->kindsKept = true;
+            if (g->topPlain && !DebugBuild) { st->topPlain = true; return Next(); }   /* (a number in a unit the generator does not know: no list has it) */
             if (IsPlainType(Ty(d - 1))) return Next();
             depth = ins->a[0]; flags = ins->a[1];
             targetIndex = depth == 0xFFFF ? (fgIsTop(f) ? 0 : -1) : (st->scopeCount - 1 - depth > 0 ? st->scopeCount - 1 - depth : 0);

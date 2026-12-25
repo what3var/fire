@@ -224,7 +224,7 @@ static FgEmit fgEmitTo(FcBuf* buf, const char* indent) { FgEmit e; e.fn = fgEmit
 #define EMITS(e, text) (e)->fn((e), (text))
 /* Leaving a scope: its temporaries first (they are the youngest), then the scope's own list. */
 static void EmitLeave(FgGen* g, FgFunc* f, int scopeId, FgEmit* emit) {
-    if (fgISetHas(g->c, f->needsList, TempOf(scopeId))) EMIT(emit, "leave(&%s);", ListName(g, TempOf(scopeId)));
+    if (fgISetHas(g->c, f->needsList, TempOf(scopeId))) EMIT(emit, "leaveT(&%s);", ListName(g, TempOf(scopeId)));
     if (fgISetHas(g->c, f->needsList, scopeId)) EMIT(emit, "leave(&%s);", ListName(g, scopeId));
 }
 
@@ -325,6 +325,9 @@ static void Propagate(FgPropagate* p, int addr, FgFlow* state, int from, bool ow
         int joined = JoinTypes(existing->types[k], state->types[k]);
         if (joined != existing->types[k]) { existing->types[k] = joined; typesChanged = true; }
     }
+    if (existing->topConst != state->topConst && existing->topConst != 0) { existing->topConst = 0; typesChanged = true; }
+    for (k = 0; k < 64; k++) if (existing->lam[k] != 0 && existing->lam[k] != state->lam[k]) { existing->lam[k] = 0; typesChanged = true; }
+    if (existing->topPlain && !state->topPlain) { existing->topPlain = false; typesChanged = true; }
     if (typesChanged) fgWorkPush(g, p->work, target);
 }
 
@@ -701,6 +704,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < code.n; i++) if (code.p[i].op == OP_GuardLocal && code.p[i].a[0] < fgParamLike(f) && (code.p[i].a[1] & 0x1F) != TAG_String) fgISetAdd(g->c, scalarParams, code.p[i].a[0]);
     for (i = 0; i < fgParamLike(f); i++) {
         const char* p = fcFmt(g->c, "P%d", i);
+        const FgSpecParam* number = f->numberCopy ? SpecParamOf(f, i) : NULL;
+        if (number) { JoinVarType(g, VarKey(g, f, p), TypeOf(number->kind, number->unit) | number->bits); continue; }
         if (!fgISetHas(g->c, scalarParams, i)) MarkVarRef(g, VarKey(g, f, p));
         if (!fgIMapTry(f->guardAddr, i, NULL)) JoinVarType(g, VarKey(g, f, p), TypeUnknown);
         else if (f->cabi && i < f->cabi->paramCount && f->cabi->paramType[i] != 0) JoinVarType(g, VarKey(g, f, p), f->cabi->paramType[i]);
@@ -843,7 +848,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (f->cabi)
         for (i = 0; i < fgParamCount(f); i++)
             if (f->cabi->paramType[i] != 0 && !ScalarVarOf(g, f, fcFmt(g->c, "P%d", i)))
-                fcBufFmt(&pre, "    Value P%d = %s;\n", i, ScalarValueOf(g, KindOfType(f->cabi->paramType[i]), 0, fcFmt(g->c, "P%d_c", i)));
+                fcBufFmt(&pre, "    Value P%d = %s;\n", i, ScalarValueOf(g, KindOfType(f->cabi->paramType[i]), f->numberCopy ? UnitOfType(f->cabi->paramType[i]) : 0, fcFmt(g->c, "P%d_c", i)));
     for (i = 0; i < fgParamCount(f); i++) fcBufFmt(&pre, "    (void)P%d;\n", i);
     if (dbg && !framed) fcBufStr(&pre, "    DbgFrame* const DF = g_dbgTop;\n");
     if (g->usesTryDepth) {
@@ -1107,7 +1112,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (framed) for (i = 0; i < members->count; i++) fcBufFmt(&sb, "#undef %s\n", ((FgMember*)members->items[i])->name);
     for (i = 0; i < listMacros->count; i++) fcBufFmt(&sb, "#undef %s\n", (const char*)listMacros->items[i]);
     if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "%s\n", DebugCatchWrapper(g, f, CatchName(g, f, (FgRegion*)catchRegions->items[i])));
-    if (f->cabi) fcBufStr(&sb, CAbiWrapper(g, f, f->cabi));
+    if (f->cabi && !f->numberCopy) fcBufStr(&sb, CAbiWrapper(g, f, f->cabi));   /* (a copy for numbers is only called with them) */
     if (!streq0(defName, f->name)) {
         FcList* args = fcListNew(g->c);
         FcList* pn = fgParamNames(g, f);
@@ -1137,7 +1142,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < regionsSorted->count; i++) { FgRegion* r = (FgRegion*)regionsSorted->items[i]; fcBufFree(&r->out->code); fcBufFree(&r->out->tail); }
     if (PointerCallsOn && !framed && !dbg && streq0(defName, f->name) && !f->exportName && !f->external && !(f->kind == FK_Main || f->kind == FK_FireBody)) {
         f->code = PointerFunction(g, f->cabi ? CName(g, f) : f->name, f->code, defSignature);
-        if (f->cabi) f->code = PointerFunction(g, f->name, f->code, fgSignature(g, f));
+        if (f->cabi && !f->numberCopy) f->code = PointerFunction(g, f->name, f->code, fgSignature(g, f));
         if (f->code != f->codeArgs) f->code = FG_PERM(const char*, fcStr(g->c, f->code));
     }
     NoteCReturn(g, f);
@@ -1483,7 +1488,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     int n, i, *items;
     if (f->kind == FK_FireBody) {
         EMITS(emit, "g_leaving = 1;");
-        if (fgISetHas(g->c, f->needsList, TempOf(GlobalScope))) EMIT(emit, "leave(&%s);", ListName(g, TempOf(GlobalScope)));
+        if (fgISetHas(g->c, f->needsList, TempOf(GlobalScope))) EMIT(emit, "leaveT(&%s);", ListName(g, TempOf(GlobalScope)));
         EMITS(emit, "leave(&OG);");
         items = fgISetItems(g->c, f->threadVars, true, &n);
         for (i = 0; i < n; i++) if (VarRef(g, VarKey(g, f, fcFmt(g->c, "T%d", items[i])))) EMIT(emit, "release(T%d);", items[i]);
@@ -1851,6 +1856,9 @@ static int RunsFireCode(const FgInstr* ins) {
 }
 
 static FgStep StepCore(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
+/* The lambda literals the slots probably hold (FgFlow.lam): what a field or a variable was given, so that a call can test for that one and go there directly */
+static void LamBefore(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st);
+static void LamAfter(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st, int before, FcDict* locals);
 /* Applies the effect of one instruction to `st`; with a builder it also emits the C. */
 static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals) {
     int before = st->depth, k;
@@ -1869,7 +1877,10 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
             && st->types[before - 2] != TypeUnknown && IsPlainType(st->types[before - 2]) && st->types[before - 1] != TypeUnknown && IsPlainType(st->types[before - 1]))
         || (st->arrayCount > 0 && ins->op == OP_ClaimToArray && before >= 1 && before <= 64 && st->types[before - 1] != TypeUnknown && IsPlainType(st->types[before - 1]))
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
+    g->topConst = st->topConst; g->topPlain = st->topPlain; st->topConst = 0; st->topPlain = false;   /* (known for the next instruction only) */
+    LamBefore(g, f, chunk, ins, st);
     result = StepCore(g, f, chunk, ins, st, sb, locals);
+    LamAfter(g, f, chunk, ins, st, before, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
         st->borrowed |= 1ULL << (st->depth - 1);

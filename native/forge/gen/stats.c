@@ -30,6 +30,7 @@ static const char* NoCAbiReason(FgGen* g, FgFunc* f) {
             case FK_Lambda: return "lambda";
             default: return "fire thread";
         }
+    if (f->numberCopy) return "copy for numbers";
     if (f->specParams || f->specTArgs || f->specClassOwner) return "copy of a generic method";
     if (f->chunk->handlers->count > 0) return "try/catch";
     if (f->proto && MethodKey(g, f->proto, &mname, &margc) && fcStartsWith(mname, "set_")) return "property setter";

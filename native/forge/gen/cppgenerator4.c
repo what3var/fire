@@ -385,6 +385,26 @@ static void xStoreVar(FgSC* x, const char* variable, int slot) {
     else E("%s = %s;", variable, stored);
 }
 #define StoreVar(v, k) xStoreVar(x, (v), (k))
+/* The lambda literal (its function, as number + 1) that slot k holds: certain by its type, else a guess; 0: none known */
+static int xLamOf(FgSC* x, int k) {
+    if (k < 0 || k >= 64) return 0;
+    if (BK(k) == KindLam && (Ty(k) & TypeNone) == 0) return U(k);
+    return st->lam[k];
+}
+static void xNoteLam(FgSC* x, const char* key, int k) {
+    int lam = xLamOf(x, k);
+    void* old;
+    if (lam == 0 || Modular || LibraryRole || Wrapped) return;
+    if (!fcDictTry(g->lamGuesses, key, &old)) fcDictPut(g->lamGuesses, fcStr(g->c, key), FC_IVAL(lam));
+    else if (FC_VALI(old) != lam && FC_VALI(old) != -1) *fcDictRef(g->lamGuesses, key) = FC_IVAL(-1);
+    else return;
+    g->version++;
+}
+static int xLamGuess(FgSC* x, const char* key) { void* v; return fcDictTry(g->lamGuesses, key, &v) && FC_VALI(v) > 0 && FC_VALI(v) <= 0xFFFF ? FC_VALI(v) : 0; }
+static void xNoteLamArgs(FgSC* x, FgFunc* target, int first, int argc) {
+    int i;
+    for (i = 0; i < argc; i++) if (xLamOf(x, first + i)) xNoteLam(x, VarKey(g, target, fcFmt(FG_TMP, "P%d", i)), first + i);
+}
 /* The variables of a scope let go of their values when the scope is left. */
 static void xReleaseScopeVariables(FgSC* x, int scopeId, bool reset) {
     FcList* vars = ScopeVariables(g, f, scopeId, locals);
@@ -581,6 +601,7 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
         switch (kind) {
             case KindInt: proven = NarrowInt(k) && U(k) == unit; break;
             case KindFloat: proven = (K(k) == KindFloat || NarrowInt(k)) && U(k) == unit; break;
+            case KindBool: proven = K(k) == KindBool; break;
             default: proven = K(k) == KindWord; break;
         }
         if (!proven) {
@@ -591,7 +612,7 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
             Check();
         }
-        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : SN(k)));
+        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }
     return result;
 }

@@ -10,7 +10,8 @@
 #define FG_NOTSUP(...) fcThrow(g->c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(g->c, __VA_ARGS__))
 
 /* the kinds of the static types (see "Static types of values" below) */
-enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7 };
+enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7,
+    KindLam = 8 };   /* (KindLam: a lambda made from one literal of the program - its unit is the number of the function + 1) */
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
 enum { FunctionScope = -1, GlobalScope = -2 };
@@ -446,6 +447,8 @@ static int JoinTypes(int a, int b) {
     if (a == TypeNone) return b;
     if (b == TypeNone) return a;
     narrow = a & b & (NarrowBit | CutBit);
+    /* (an int of the program and one that may be undefined besides - CutBit: together an int of the program or undefined) */
+    if (narrow == 0 && (a & (NarrowBit | CutBit)) != 0 && (b & (NarrowBit | CutBit)) != 0 && ((a | b) & NullableBit) != 0) narrow = CutBit;
     a &= ~(NarrowBit | CutBit); b &= ~(NarrowBit | CutBit);
     /* (two objects of the same class whose exact type arguments differ, or one of them is not exact: an object of the class - ExactObjType) */
     if (BaseKindOfType(a) == KindObj && BaseKindOfType(b) == KindObj && ((a | b) & TypeNone) == 0 && ((a ^ b) & ~(ExactMask | NullableBit)) == 0) { a &= ~ExactMask; b &= ~ExactMask; }
@@ -526,7 +529,7 @@ static FgFunc* SpecFunc(FgGen* g, FgFunc* generic, const char* key, const char* 
     if (spec) return spec;
     fgPermIn(g);
     spec = fgFuncNew(g, generic->proto, generic->chunk, generic->kind, g->funcs->count);
-    spec->specTArgs = fcStr(g->c, methodTArgs);
+    spec->specTArgs = methodTArgs ? fcStr(g->c, methodTArgs) : NULL;
     if (specParams) {
         int i;
         spec->specParams = fcListNew(g->c);
@@ -577,6 +580,105 @@ static FgFunc* Specialize(FgGen* g, FgFunc* f, const FgInstr* ins, FgFunc* gener
     return spec;
 }
 
+/* ---- copies for numbers (docs/spec/NATIVE_BACKEND.md, "Kopien für Zahlen") ----
+ * A parameter without a type (`func (a, b)`, `f(x)`) or of a type parameter of the class (`Add(T value)` of a List<any>) is a Value of any kind: the body
+ * retains it, asks for its kind, keeps scope lists for what may become of it. A call whose argument is certainly a plain number (or a bool) goes to a copy of the
+ * function in which that parameter has this type: `value is of int` is a constant there, the branch for the other kinds is not generated (FgFlow.topConst).
+ * The copy is the same bytecode, so it behaves the same; it is only made for small functions, and only a few per function. */
+#define NumberCopyMaxCode 700
+#define NumberCopiesPerFunction 3
+#define NumberCopiesPerProgram 200
+/* The type a parameter has in a copy when the argument has the type `type`; 0: it stays a Value */
+static int NumberCopyType(int type) {
+    if ((type & (TypeNone | NullableBit)) != 0) return 0;
+    switch (BaseKindOfType(type)) {
+        case KindInt: return (type & NarrowBit) != 0 ? TypeOf(KindInt, type >> 8) | NarrowBit : 0;
+        case KindFloat: return TypeOf(KindFloat, type >> 8);
+        case KindBool: return TypeOf(KindBool, 0);
+        default: return 0;
+    }
+}
+/* Does a number of this type pass the check of a declared parameter (`int a`) as it is? */
+static bool NumberFitsGuard(const FgFunc* f, const FgInstr* guard, int type) {
+    int declared = ((((guard->a[1] & 0x7F) + 1) | (guard->a[1] & DK_UnitlessBit)) & 0xFF), tag = fgDkTagOf(declared);
+    const char* demand = guard->a[3] == 0xFFFF ? "" : fgTrimStart(fgConstStr(f->chunk, guard->a[3]), '#');
+    if (BaseKindOfType(type) == KindBool) return tag == TAG_Bool;
+    if (tag != (BaseKindOfType(type) == KindInt ? TAG_Int : TAG_Float)) return false;
+    return (type >> 8) == 0 ? !*demand || streq0(demand, "unitless") || streq0(demand, "any") : !fgDkIsUnitless(declared) && streq0(demand, "any");
+}
+static bool NumberCopyable(FgGen* g, const FgFunc* f) {
+    FgCode code;
+    int i;
+    if (!ScalarsOn || Wrapped || Modular || LibraryRole || g->program->optimize != 0 || !f->proto || f->external || f->exportName || f->specParams || f->specTArgs
+        || !(f->kind == FK_Method || f->kind == FK_Static || f->kind == FK_Lambda) || f->chunk->handlers->count > 0 || f->chunk->len > NumberCopyMaxCode) return false;
+    code = fgDecodedOf(g, f->chunk);
+    for (i = 0; i < code.n; i++) if (code.p[i].op == OP_TakeCallTypeArgs) return false;
+    return true;
+}
+/* The copy of `f` for arguments of these static types; NULL: none. `*owner`, `*place`: the type parameter of the class that must be `any` (no type argument) in the
+ * object the method is called on - the copy does not check the argument against it; *owner NULL: none. */
+static FgFunc* NumberCopy(FgGen* g, FgFunc* f, const int* argTypes, int argc, const char** owner, int* place) {
+    FcList* params;
+    FcBuf key = {0};
+    const char* k;
+    FgFunc* copy;
+    FgCode code;
+    void* v;
+    int i, n;
+    *owner = NULL; *place = 0;
+    if (argc == 0 || argc > 16 || !NumberCopyable(g, f) || argc != f->proto->paramCount) return NULL;
+    code = fgDecodedOf(g, f->chunk);
+    params = fcListNew(g->c);
+    for (i = 0; i < argc; i++) {
+        int type = NumberCopyType(argTypes[i]);
+        bool takes = type != 0 && ((f->proto->refMask >> i) & 1) == 0;
+        FgSpecParam* p;
+        for (n = 0; takes && n < code.n; n++) {
+            const FgInstr* c = &code.p[n];
+            if (c->op == OP_GuardLocal && c->a[0] == i && f->kind == FK_Lambda) takes = NumberFitsGuard(f, c, type);
+            else if ((c->op == OP_GuardLocal || c->op == OP_RequireRefParam) && c->a[0] == i) takes = false;
+            else if (c->op == OP_GuardLocalType && c->a[0] == i) {
+                FgSpec* spec = FG_SPEC(fgConstStr(f->chunk, c->a[1]));
+                takes = spec->typeParamIndex >= 0 && spec->altCount == 0 && !spec->typeArgs && spec->typeParamClass && spec->typeParamClass[0] && spec->typeParamClass[0] != '$'
+                    && fgHasSelf(f) && (!*owner || (streq0(*owner, spec->typeParamClass) && *place == spec->typeParamIndex));
+                if (takes) { *owner = spec->typeParamClass; *place = spec->typeParamIndex; }
+            }
+        }
+        if (!takes) continue;
+        p = (FgSpecParam*)fcAlloc(g->c, sizeof *p);
+        p->slot = i; p->kind = BaseKindOfType(type); p->unit = type >> 8; p->bits = type & NarrowBit;
+        fcListAdd(g->c, params, p);
+        fcBufFmt(&key, "%s%d:%d:%d", key.len ? "," : "n:", i, p->kind, p->unit);
+    }
+    if (params->count == 0) { fcBufFree(&key); return NULL; }
+    k = fcBufDone(g->c, &key);
+    if ((copy = (FgFunc*)fcDictGet(g->specFuncs, fcFmt(g->c, "%p\x01%s", (void*)f->proto, k))) != NULL) return copy;
+    n = fcDictTry(g->numberCopies, f->proto, &v) ? FC_VALI(v) : 0;
+    if (n >= NumberCopiesPerFunction || g->numberCopyCount >= NumberCopiesPerProgram) return NULL;
+    fcDictPut(g->numberCopies, f->proto, FC_IVAL(n + 1));
+    g->numberCopyCount++;
+    copy = SpecFunc(g, f, k, NULL, params);
+    copy->numberCopy = true;
+    copy->captureCount = f->captureCount;
+    return copy;
+}
+/* A place that calls a copy. A small copy with one place or two becomes part of its caller (NumberCopyInline): the C compiler takes what runs once - the main
+ * program - as not worth it, though the loops of a program are often there. */
+static void NoteCopyCall(FgGen* g, FgFunc* copy, const FgFunc* caller, int addr) {
+    const char* key = fcFmt(&g->tmp, "%s@%s:%d", copy->name, caller->name, addr);
+    if (fcDictHas(g->copyCallSeen, key)) return;
+    fcSetAdd(g->copyCallSeen, fcStr(g->c, key));
+    if (caller->numberCopy) copy->copyCalls = -1; else if (copy->copyCalls >= 0) copy->copyCalls++;
+    g->version++;
+}
+static bool NumberCopyInline(const FgFunc* f) { return f->numberCopy && f->copyCalls > 0 && f->copyCalls <= (f->chunk->len <= 200 ? 2 : 1); }
+/* The parameter `slot` of a copy: its entry, NULL for one that is a Value */
+static const FgSpecParam* SpecParamOf(const FgFunc* f, int slot) {
+    int i;
+    for (i = 0; f->specParams && i < f->specParams->count; i++) if (((const FgSpecParam*)f->specParams->items[i])->slot == slot) return (const FgSpecParam*)f->specParams->items[i];
+    return NULL;
+}
+
 /* the class and the place of the type parameter of a field `T items[]` */
 static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, const char** cls, int* k);
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
@@ -604,6 +706,11 @@ static int SpecFieldType(FgGen* g, FgFunc* f, const FgInstr* ins, const char* fi
     FcRtClass* rc = f->chunk->ownerClass;
     if (i < 0 || f->decoded.p[i].op != OP_LoadThis) return -1;
     if (rc && (arrayType = SpecArrayOfParamType(g, f, rc, field)) >= 0) return arrayType;
+    {   /* (a field `T items[]` whose T is open: an array or undefined, its elements of any kind - KindArr without an element) */
+        const char* ofCls;
+        int ofK;
+        if (rc && ScalarsOn && !LibraryRole && !HasProperty(g, field) && !fgFieldAddressTaken(g, field) && ArrayOfParamParts(g, rc, field, &ofCls, &ofK) && !streq0(ofCls, "$array")) return TypeOf(KindArr, 0) | NullableBit;
+    }
     if (!f->specClassOwner || !f->specClassArgs || !rc) return -1;
     if (!(required = fgFieldRequiredType(rc, field))) return -1;
     spec = FG_SPEC(required);

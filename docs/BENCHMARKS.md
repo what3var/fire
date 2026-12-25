@@ -534,6 +534,82 @@ units and `sync` of the same day), minimum of 3 runs, VM and Python of 2 and 3; 
   interpreter, not more work (`fib(22)`: 76.0 -> 75.2 million instructions).
 * What is left native: `list` with `any` elements (35×), `lambda` (10×), `array` as a global of the main program (4×).
 
+### Teil 8 (25 Dec 2026): a `List<any>` of numbers, calls of lambdas
+
+Measured like Teil 7. `list`, `lambda` = the programs of the comparison with 100 000 elements x 8 and 100 000 calls; `mlist` = the list in a method, `plist` = as a parameter (`List<any> l`); `luntyped`, `ltyped`,
+`lparam`, `lfield`, `lcapt` = the lambda in a method without types, as an `int lambda<int, int>`, as a parameter, in a field, with a captured variable; `lambdafn` = `func (int a, int b)` in a method.
+
+**Where the 460 instructions per element of `list` went** (native, before): the body of `Add` 186 (stack trace frame, two scope lists, the type argument, the chain of `is of` with a `Value` per answer, the
+generic read of `length` and the generic store, three scopes left), the loops of the main program 173 (of which 36 to leave scopes and to hand over owners, 11 the `+`), copying the array when it grows 42, filling the
+new one 32, freeing the old one 28. **Of the 190 per call of `lambda`**: 120 in the lambda (stack guard, two scope lists, frame, the owner of the result, `+`), 65 at the call (the arguments as an array, four tests, the
+owner of the result three times).
+
+1. *The runtime fills, copies and frees arrays in blocks* (`undefFill`, `valuesMove`, `releaseAll`): 64 values without a string or a lambda among them are moved and freed without a look at each one. This is
+   shared with the VM. `list` 460 -> 413.
+2. *Copies for numbers* ([NATIVE_BACKEND](spec/NATIVE_BACKEND.md) "Kopien für Zahlen"): a method or lambda called with plain numbers gets a copy whose parameters are C numbers. In it `value is of int` is known, what
+   an object would need is not generated, and a number has no owner. A small copy with one or two callers becomes part of them (gcc does not do this in the main program, which runs only once). `foreach` over an array
+   and `v = v + w` where both are plain ints make no temporaries. `list` 413 -> 227.
+3. *A lambda whose literal is known is called directly*: the generator keeps which literal a variable, a parameter or a field was given. The call tests once that it is this lambda, that it is alive and that it is bound to no
+   object, and calls its copy for numbers. If the guess is wrong, the call goes the old way.
+4. *VM: the type argument of an object of the declaring class itself* is read at once, without the way through its base classes (`vmTypeArgOfAt`): `Add` asks twice per element. -3 to -4 %.
+
+**Instructions (callgrind, millions), Teil 8: before -> after.**
+
+| Program | item | native | VM |
+|---|---|---:|---:|
+| list | 1, 2, 4 | 367.8 -> **181.5** | 3804 -> 3657 |
+| mlist | 1, 2, 4 | 363.8 -> **175.9** | 3886 -> 3739 |
+| plist | 1, 2, 4 | 320.6 -> **181.5** | 3841 -> 3694 |
+| listint | | 153.4 -> 156.6 | 3280 -> 3221 |
+| listparam | | 208.6 -> 207.0 | 3274 -> 3215 |
+| lambda | 3 | 19.0 -> **3.1** | 159.3 -> 159.7 |
+| luntyped | 3 | 19.1 -> **2.9** | 159.8 -> 160.2 |
+| ltyped | 3 | 15.2 -> **2.9** | 183.2 -> 183.6 |
+| lparam | 3 | 15.0 -> **5.1** | 183.2 -> 183.6 |
+| lfield | 3 | 23.0 -> **6.8** | 193.1 -> 193.5 |
+| lcapt | 2, 3 | 17.8 -> **9.6** | 162.8 -> 163.3 |
+| lambdafn | 3 | 13.1 -> **2.9** | 176.4 -> 176.8 |
+
+(The 0.4 more of the VM in the lambda programs come once per program, from the larger prelude of the same day.)
+
+**CPU time in ms, native** (sizes of the comparison, minimum of 3 runs in turns, a loaded machine; tcc and `-O0` with a quarter of the work):
+
+| | gcc -O2 | gcc -O0 | tcc |
+|---|---:|---:|---:|
+| fib | 455 -> 607 (see below) | | |
+| loop | 177 -> 185 | 173 -> 170 | 184 -> 189 |
+| float | 221 -> 219 | | |
+| array | 434 -> 422 | 503 -> 511 | 2049 -> 2079 |
+| list | 2792 -> **1720** | 2766 -> **1864** | 6511 -> **4233** |
+| alloc | 839 -> 714 | | |
+| method | 200 -> 211 | 419 -> 382 | 886 -> 577 |
+| lambda | 1336 -> **170** | 1008 -> **308** | 2259 -> **859** |
+| string | 1080 -> 1126 | | |
+
+* `lambda` takes about 1.2 times the time of C (139 ms, table above), it was 10 times. `list` still takes about 20 times the time of C (84 ms).
+* `fib` runs the same C function and the same number of instructions before and after (6292.46 million). The time depends only on where the linker puts the function: with `-falign-functions=32` both programs take 555 ms, with
+  the default alignment 495 and 655.
+* A program that prints one line is as large as before (108 808 bytes) and takes as long to build (3.3 s); `list` has the same size too.
+
+* The VM runs the other programs with the same number of instructions (`method` +0.2 %). Built the usual way its times move by up to 17 % in both directions with the layout of the machine code; with functions and loops
+  aligned (`-falign-functions=64 -falign-loops=32`) they are, before -> after, `lambda` 947 -> 929 ms, `method` 1268 -> 1241, `loop` 893 -> 882, `string` 557 -> 518, `list` 2573 -> 2471 (a tenth of the work, minimum of 5).
+
+**What is left of `list`** (227 per element): 178 in the main program, where the C compiler puts everything together - the call (alive, which type argument), `Add` (frame, the array alive, bounds, store), `foreach` with
+the `+` -, and 49 for growing: filling, copying and freeing the arrays.
+About a quarter of the time is memory, not instructions: with 80 000 lists of 1000 elements instead of 80 of a million the same work takes 1300 instead of 1876 ms.
+
+**Tried and left out**
+
+* A growing array that is only filled behind what is copied into it: it needs a new native function of the runtime, which the prelude would call - a table entry and a feature level. It would save the filling (8
+  instructions per element) and one of the passes over the memory.
+* `Add` as an operation of its own in both engines (an attribute on the method, like `[RawList]`): the only way seen to make the VM much faster, which needs about 4600
+  instructions per element because it runs the whole body of `Add` as bytecode. The gain is an estimate, not measured: natively about 60 instructions per element, in the VM more than half of the time. It changes the
+  language, so it is not built.
+* The copy with `Value` parameters whose kind is known: gcc takes the head of a `Value` apart and puts it together again at every call, so the parameters
+  became C numbers.
+* Putting `Add<int>` of a `List<int>` into its callers in the same way: not done, every place that adds would carry it three times (`int`, `float`, `any`).
+* `v = v + w` in place for floats: not built, only ints are.
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are

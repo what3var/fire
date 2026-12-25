@@ -135,7 +135,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
 /* ---- the prototypes of the functions of a module ---- */
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
-    for (i = 0; i < g->funcs->count; i++) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
+    for (i = 0; i < g->funcs->count; i++) if (!((FgFunc*)g->funcs->items[i])->numberCopy) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
     for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->csig) fcBufFmt(sb, "%s;\n", f->csig); }
     {
         FcList* keys = fgSortedKeys(g->c, g->catchCallbacks, true);
@@ -145,7 +145,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
         for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->kind != FK_Main && !f->external) fcBufFmt(sb, "%s;\n", fgSignatureOf(g, f, fcFmt(g->c, "%s_b", f->name), "")); }
     for (i = 0; i < g->funcs->count; i++) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
-        if (f->kind != FK_Lambda) continue;
+        if (f->kind != FK_Lambda || f->numberCopy) continue;
         fcBufFmt(sb, "%s { %sreturn %s(lam", fgThunkSignature(g, f), fgParamCount(f) == 0 ? "(void)a; " : "", f->name);
         for (k = 0; k < fgParamCount(f); k++) fcBufFmt(sb, ", a[%d]", k);
         fcBufStr(sb, "); }\n");

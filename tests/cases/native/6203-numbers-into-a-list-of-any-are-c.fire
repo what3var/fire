@@ -1,0 +1,17 @@
+class M {
+    public static any Fill(int n) {
+        var l = new List<any>()
+        for (int i = 0; i < n; i = i + 1) { l.Add(i) }
+        var total = 0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static any Call(int n) {
+        var add = func (a, b) => { return a + b }
+        var acc = 0
+        for (var i = 0; i < n; i = i + 1) { acc = add(acc, i) }
+        return acc
+    }
+}
+print(M.Fill(1000) + " " + M.Call(1000))
+//# name: a number goes as a C number into the copy of List.Add and of a known lambda

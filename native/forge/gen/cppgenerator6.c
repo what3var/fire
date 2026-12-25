@@ -28,6 +28,79 @@ static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k) {
     for (i = 0; i < inst->count; i++) if (FG_FIND(((FgClassInfo*)inst->items[i])->rc, opMethod, 1).proto) return true;
     return false;
 }
+/* `v = v + w` (and `-`) where the static types say nothing but the values are mostly ints: v a variable of this function, w a variable or a constant,
+ * between the operation and the store nothing but the check of v's declared kind `int`. Two plain ints (no unit, no width of their own, no enum) are computed in
+ * place - only the number of v is written, its kind stays, no temporary was made - and the code goes on behind the store; everything else goes the way it always
+ * went. `*r`: the step with that jump. */
+static bool xIntInPlace(FgSC* x, const char* op, FgFlow** after, int* target) {
+    const FgCode* code = &f->decoded;
+    const FgInstr* p;
+    const char* v;
+    const char* a;
+    const char* b;
+    int at = f->indexOf[ins->addr] - 1, i, k;
+    if (!SlotScalars() || DebugBuild || d < 2 || d > 64 || at < 2 || at + 2 >= code->n || (st->scalar & ((1ULL << (d - 1)) - 1)) != 0) return false;
+    for (k = d - 2; k < d; k++) if ((Ty(k) & TypeNone) != 0 || !(BK(k) == KindUnknown || (BK(k) == KindInt && U(k) == 0)) || Ty(k) == TypeUndefined) return false;
+    p = &code->p[at - 2];
+    if (p[1].op != OP_LoadLocal && p[1].op != OP_LoadGlobal && p[1].op != OP_LoadConst) return false;
+    if (p[0].op == OP_LoadLocal) v = Var(g, st, p[0].a[0], p[0].a[1], locals); else if (p[0].op == OP_LoadGlobal) v = GlobalVar(g, p[0].a[0], locals); else return false;
+    if (!(v[0] == 'B' || v[0] == 'P') || ScalarVar(v) || xRawParam(x, v)) return false;
+    i = at + 1;
+    if (code->p[i].op == OP_GuardTop) { if (fgDkTagOf((code->p[i].a[0] + 1) & 0xFF) != TAG_Int) return false; i++; }
+    if (i < code->n && code->p[i].op == OP_ClaimToScope) i++;
+    if (i + 1 >= code->n) return false;
+    if (code->p[i].op == OP_StoreLocalPop && p[0].op == OP_LoadLocal) { if (code->p[i].a[0] != p[0].a[0] || code->p[i].a[1] != p[0].a[1]) return false; }
+    else if (code->p[i].op == OP_StoreGlobalPop && p[0].op == OP_LoadGlobal) { if (code->p[i].a[0] != p[0].a[0]) return false; }
+    else return false;
+    for (k = at - 1; k <= i; k++) if (fgISetHas(g->c, f->targets, code->p[k].addr)) return false;
+    /* (the temporaries of the statement: none on this way) */
+    if (code->p[i + 1].op == OP_ReleaseTemps && i + 2 < code->n && st->scopeCount <= 64 && ((st->tempsDirty >> (st->scopeCount - 1)) & 1) == 0) i++;
+    *target = code->p[i + 1].addr;
+    if (AnyAlias(st)) { FgEmit e = xEmitter(x); for (k = 0; k < d - 2; k++) MaterializeAlias(g, st, k, &e); }
+    a = SR(d - 2);
+    if (IsScalar(d - 1)) {
+        if (KindOfType(Ty(d - 1)) != KindInt) return false;
+        b = SN(d - 1);
+        E("if (FIRE_LIKELY(%s.kind == K_Int && (%s.unit | %s.wide | %s.reserved) == 0)) { %s.i = FIRE_INT_CUT((int64_t)((uint64_t)%s.i %s (uint64_t)%s)); goto L%d; }", a, a, a, a, v, a, op, b, *target);
+    }
+    else {
+        b = SR(d - 1);
+        E("if (FIRE_LIKELY(%s.kind == K_Int && %s.kind == K_Int && (%s.unit | %s.unit | %s.wide | %s.wide | %s.reserved | %s.reserved) == 0)) { %s.i = FIRE_INT_CUT((int64_t)((uint64_t)%s.i %s (uint64_t)%s.i)); goto L%d; }",
+            a, b, a, b, a, b, a, b, v, a, op, b, *target);
+    }
+    *after = fgFlowClone(g, st);
+    (*after)->depth = d - 2;
+    fgFlowClearTypes(*after, d - 2);
+    for (k = d - 2; k < d; k++) { (*after)->refs &= ~(1ULL << k); (*after)->borrowed &= ~(1ULL << k); (*after)->scalar &= ~(1ULL << k); (*after)->lam[k] = 0; (*after)->alias[k] = NULL; }
+    return true;
+}
+/* `+` where the types are not known: the operator of a class, texts, numbers */
+static FgStep xBinaryAdd(FgSC* x) {
+    if (xLeftMayOverload(x, "operator+", d - 2) && UseOperator(g, "operator+")) {
+        const char* a = S(d - 2);
+        const char* b = S(d - 1);
+        E("%s = %s(%s, %s, &%s);", a, OperatorWrapper(g, "operator+"), a, b, OwnerList());
+        Check();
+        d--; SetR(d - 1, true);
+    }
+    else if (R(d - 2) || R(d - 1)) {
+        const char* a = S(d - 2);
+        const char* b = S(d - 1);
+        E("%s = addR(%s, %s, &%s);", a, a, b, OwnerList());
+        Check();
+        d--; SetR(d - 1, true);
+    }
+    else {
+        const char* a = S(d - 2);
+        const char* b = S(d - 1);
+        E("%s = add(%s, %s);", a, a, b); xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", S(d - 2))); d--; SetR(d - 1, false);
+    }
+    return Next();
+}
+static FgStep xInPlaceStep(FgStep step, FgFlow* after, int target) {
+    step.hasJump = true; step.jumpTarget = target; step.jumpState = after;
+    return step;
+}
 static FgStep xBinary(FgSC* x, const char* fnName, const char* opMethod) {
     const char* ba;
     const char* bb;
@@ -406,7 +479,7 @@ static const char* xTypedCondition(FgSC* x, const char* op, int ia, int ib, bool
     *mayThrow = false;
     if (eq && (Ty(ia) == TypeUndefined) != (Ty(ib) == TypeUndefined)) {
         int other = Ty(ia) == TypeUndefined ? Ty(ib) : Ty(ia);
-        if ((other & TypeNone) == 0 && BaseKindOfType(other) != KindUnknown && BaseKindOfType(other) != KindArr) {
+        if ((other & TypeNone) == 0 && BaseKindOfType(other) != KindUnknown && BaseKindOfType(other) != KindArr && BaseKindOfType(other) != KindLam) {
             bool overloaded = false;
             const char* om = fcFmt(g->c, "operator%s", op);
             for (i = 0; i < g->classList->count && !overloaded; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, om, 1).proto) overloaded = true;
@@ -497,6 +570,8 @@ static FgStep xArith(FgSC* x, bool typedWordFirst, const char* op, bool (*typed)
 static FgStep StepCore3(FgSC* x);
 
 static FgStep StepCore2(FgSC* x) {
+    FgFlow* inPlace = NULL;
+    int inPlaceTarget = 0;
     FgEmit e = xEmitter(x);
     switch (ins->op) {
         case OP_StepAdd:
@@ -505,27 +580,9 @@ static FgStep StepCore2(FgSC* x) {
             if (ins->op == OP_StepAdd && SlotScalars() && IsScalar(d - 1) && U(d - 1) == 0 && U(d - 2) != 0 && IsNum(K(d - 1)) && IsNum(K(d - 2)))
                 SetT(d - 1, (Ty(d - 1) & 0xFF) | U(d - 2) << 8);
             if (xTypedWord(x, "+") || xTypedArith(x, "+")) return Next();
+            if (ins->op == OP_Add && xIntInPlace(x, "+", &inPlace, &inPlaceTarget)) { FgStep r = xBinaryAdd(x); return xInPlaceStep(r, inPlace, inPlaceTarget); }
             if (ins->op == OP_StepAdd) { const char* b = S(d - 1); const char* a = S(d - 2); E("%s = stepOf(%s, %s);", b, a, b); }
-            if (xLeftMayOverload(x, "operator+", d - 2) && UseOperator(g, "operator+")) {
-                const char* a = S(d - 2);
-                const char* b = S(d - 1);
-                E("%s = %s(%s, %s, &%s);", a, OperatorWrapper(g, "operator+"), a, b, OwnerList());
-                Check();
-                d--; SetR(d - 1, true);
-            }
-            else if (R(d - 2) || R(d - 1)) {
-                const char* a = S(d - 2);
-                const char* b = S(d - 1);
-                E("%s = addR(%s, %s, &%s);", a, a, b, OwnerList());
-                Check();
-                d--; SetR(d - 1, true);
-            }
-            else {
-                const char* a = S(d - 2);
-                const char* b = S(d - 1);
-                E("%s = add(%s, %s);", a, a, b); xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", S(d - 2))); d--; SetR(d - 1, false);
-            }
-            return Next();
+            return xBinaryAdd(x);
         case OP_Power: Need(2); return xScalarPower(x, false) ? Next() : xBinary(x, "power", "operator^");
         case OP_PowerFloat: Need(2); return xScalarPower(x, true) ? Next() : xBinary(x, "powerF", "operator^");
         case OP_StepSub:
@@ -534,6 +591,7 @@ static FgStep StepCore2(FgSC* x) {
             if (ins->op == OP_StepSub && SlotScalars() && IsScalar(d - 1) && U(d - 1) == 0 && U(d - 2) != 0 && IsNum(K(d - 1)) && IsNum(K(d - 2)))
                 SetT(d - 1, (Ty(d - 1) & 0xFF) | U(d - 2) << 8);
             if (xTypedWord(x, "-") || xTypedArith(x, "-")) return Next();
+            if (ins->op == OP_Sub && xIntInPlace(x, "-", &inPlace, &inPlaceTarget)) { FgStep r = xBinary(x, "sub", "operator-"); return xInPlaceStep(r, inPlace, inPlaceTarget); }
             if (ins->op == OP_StepSub) { const char* b; const char* a; Need(2); b = S(d - 1); a = S(d - 2); E("%s = stepOf(%s, %s);", b, a, b); }
             return xBinary(x, "sub", "operator-");
         case OP_Mul: return xArith(x, true, "*", xTypedArith, "mul", "operator*");
@@ -842,6 +900,14 @@ static FgStep StepCore2(FgSC* x) {
                 Check();
                 return Next();
             }
+            /* (a number whose kind is known: a constant - the branches on it are not generated, FgFlow.topConst) */
+            if (*test && ScalarsOn && !DebugBuild && (Ty(d - 1) & TypeNone) == 0 && (K(d - 1) == KindFloat || K(d - 1) == KindBool || K(d - 1) == KindWord || NarrowInt(d - 1))) {
+                bool is = streq0(test, K(d - 1) == KindInt ? "K_Int" : K(d - 1) == KindFloat ? "K_Float" : K(d - 1) == KindBool ? "K_Bool" : "K_Word");
+                if (SlotScalars()) SetScalar(d - 1, TypeOf(KindBool, 0), is ? "true" : "false");
+                else { E("%s = Bool(%s);", s, is ? "true" : "false"); SetR(d - 1, false); SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true; }
+                st->topConst = is ? 1 : 2;
+                return Next();
+            }
             if (streq0(test, "K_Int")) E("%s = Bool(%s.kind == K_Int && %s.reserved == 0);", s, s, s);
             /* (`is of class`: an object, an array, a buffer - as a declaration `class`, DECISIONS Nachtrag 21.12.2026; vmIsOfName the same) */
             else if (streq0(test, "K_Class")) E("%s = Bool(%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer);", s, s, s, s);
@@ -922,6 +988,7 @@ static FgStep StepCore2(FgSC* x) {
             return xUnary(x, "negate");
         case OP_LogicalNot:
             Need(1);
+            st->topConst = g->topConst ? 3 - g->topConst : 0;
             if (SlotScalars() && IsScalar(d - 1) && K(d - 1) == KindBool) { const char* bx = SB(d - 1); SetScalar(d - 1, TypeOf(KindBool, 0), fcFmt(g->c, "!%s", bx)); return Next(); }
             if (K(d - 1) == KindBool) { const char* s = S(d - 1); E("%s = Bool(%s.i == 0);", s, s); g->kindsKept = true; return Next(); }
             return xUnary(x, "lnot");
@@ -941,6 +1008,7 @@ static FgStep StepCore2(FgSC* x) {
             bool aBool, bBool;
             uint64_t bBorrowed;
             Need(2);
+            if (K(d - 2) == KindBool) st->topConst = g->topConst;
             aBool = K(d - 2) == KindBool; bBool = K(d - 1) == KindBool;
             ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
             if (aBool) E("%s = %s;", t, cb);
@@ -980,6 +1048,12 @@ static FgStep StepCore2(FgSC* x) {
         case OP_JumpIfFalse:
             Need(1);
             if (st->scalar != 0) MaterializeAll(g, f, st, &e, d - 1, -1);
+            if (g->topConst != 0) {   /* (a condition that is known: one way only) */
+                if (g->topConst == 2) E("goto L%d;", ins->a[0]);
+                d--; st->depth = d; g->kindsKept = true;
+                if (g->topConst == 2) return fgStepJump(ins->a[0], false);
+                return Next();
+            }
             if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), ins->a[0]);
             else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
             else xJumpOnCondition(x, S(d - 1), false, false, ins->a[0]);
@@ -987,12 +1061,26 @@ static FgStep StepCore2(FgSC* x) {
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfFalsePeek:
             Need(1);
+            if (g->topConst != 0) {
+                (void)S(d - 1);
+                st->topConst = g->topConst; g->kindsKept = true;
+                if (g->topConst != 2) return Next();
+                E("goto L%d;", ins->a[0]);
+                return fgStepJump(ins->a[0], false);
+            }
             if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
             else xJumpOnCondition(x, S(d - 1), false, true, ins->a[0]);
             g->kindsKept = true;
             return fgStepJump(ins->a[0], true);
         case OP_JumpIfTruePeek:
             Need(1);
+            if (g->topConst != 0) {
+                (void)S(d - 1);
+                st->topConst = g->topConst; g->kindsKept = true;
+                if (g->topConst != 1) return Next();
+                E("goto L%d;", ins->a[0]);
+                return fgStepJump(ins->a[0], false);
+            }
             if (K(d - 1) == KindBool) E("if (%s.i) goto L%d;", S(d - 1), ins->a[0]);
             else xJumpOnCondition(x, S(d - 1), true, true, ins->a[0]);
             g->kindsKept = true;
@@ -1029,7 +1117,9 @@ static FgStep StepCore2(FgSC* x) {
                 bool any = false;
                 FcList* vars;
                 int k;
-                EmitLeave(g, f, id, &e);
+                /* (the list of its temporaries was left with its last statement, and nothing came since: ReleaseTemps) */
+                if (st->scopeCount - 1 < 64 && ((st->tempsDirty >> (st->scopeCount - 1)) & 1) == 0 && !DebugBuild) { if (fgISetHas(g->c, f->needsList, id)) E("leave(&%s);", ListName(g, id)); }
+                else EmitLeave(g, f, id, &e);
                 xReleaseScopeVariables(x, id, true);
                 vars = ScopeVariables(g, f, id, locals);
                 for (k = 0; k < vars->count; k++) if (VarRef(g, VarKey(g, f, (const char*)vars->items[k]))) any = true;
