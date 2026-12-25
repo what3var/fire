@@ -10,6 +10,30 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (3): `[RawList]` - `foreach` liest das Array einer Kollektion direkt
+
+**Wunsch des Besitzers, 25.12.2026** (wörtlich): **"Starte nach Runde 1 direkt mit Runde 2. Eine Idee zu R2: Wir führen ein [RawList]-Attribut ein, dass wir in kollektionen an das rohe
+array legen können, wenn sie beim foreach genauso optimiert werden sollen"**
+
+Stand: in Arbeit (Optimierungsrunde 2). So wird es gebaut:
+
+```fire
+class List<T> : IEnumerable<T> {
+    [RawList "count"] private T items[]      // die ersten `count` Elemente
+    private defined int count
+}
+class Buffer : IEnumerable<int> {
+    [RawList] private defined int data[]     // ohne Namen: alle Elemente (`length`)
+}
+```
+
+* `foreach` über ein Array und über eine Klasse mit `[RawList]` ist eine Schleife über den Index, ohne Enumerator und ohne Aufruf je Element.
+* Die Anzahl wird wie bisher einmal am Anfang gelesen. Das Array wird je Element über das Feld gelesen: eine Kollektion, die in der Schleife wächst und ihr Array ersetzt, bleibt gültig.
+* Das Attribut ist ein Versprechen der Klasse: `GetEnumerator` liefert dieselben Elemente in derselben Reihenfolge. Es bleibt nötig, für `any`, linq und Interfaces.
+* Eine Unterklasse, die `GetEnumerator` oder `operator[]` überschreibt, geht zur Laufzeit den alten Weg.
+* Das Attribut steht an einem Array-Feld, höchstens einem je Klasse, der Elementtyp ist der von `IEnumerable<T>`; der Name ist ein Feld `defined int` derselben Klasse. Alles andere ist ein Fehler
+  beim Übersetzen.
+
 ### Nachtrag 25.12.2026 (2): ein Kind füllt seinen Container, Schalter im Markup
 
 **Wunsch des Besitzers, 25.12.2026** (wörtlich): **"Ich habe noch etwas zu fxml: Und zwar wäre es schön, wenn man in dem Fall, dass ein Container nur ein Child enthält, dieses einfach
