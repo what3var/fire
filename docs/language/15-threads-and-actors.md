@@ -212,7 +212,7 @@ fire {
     store.Put(copy mine)                        // a copy goes, `mine` stays the thread's
     store.Put(take mine)                        // `mine` moves - every other reference to it is dead, as after `handover`
     var other = new Box(3)
-    try { store.Put(other) } catch (ArgumentException e) { print(e.Message) }   // no word: refused
+    try { store.Put(other) } catch (ArgumentException e) { print(e.Message) }   // (no word: refused)
     done = true
 }
 while (!done) { Sleep(1ms) }
@@ -541,7 +541,7 @@ print(i)                             // 2
 - `terminate()` or `terminate(value)` ends **all** threads and the program, from anywhere. `value` becomes the exit code.
 - `catch terminate(v) { ... }` in the main program is a last hook that sees the value; it cannot stop the end.
 
-```fire
+```fire norun
 fire {
     print("before leave")
     leave

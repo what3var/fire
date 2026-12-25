@@ -1,0 +1,11 @@
+<Window Class="Win" Title="{Binding Title}" Width="300" Height="200">
+  <StackPanel>
+    <Label Text="{Binding Title}" Visible="{Binding Flag}" Width="{Binding Num}" HorizontalAlign="{Binding Align}" Background="{Binding Back}" Margin="{Binding Marg}"/>
+    <ListBox ItemsSource="{Binding People}" ItemTemplate="{Binding Tpl}"/>
+    <TextBox Text="{Binding Title, Mode=TwoWay}"/>
+    <CheckBox IsChecked="{Binding Flag, Mode=TwoWay}"/>
+    <ProgressBar Value="{Binding Part}"/>
+    <Image Source="{Binding Img}"/>
+    <Path Data="{Binding Geo}" Stroke="{Binding Pn}"/>
+  </StackPanel>
+</Window>

@@ -373,7 +373,7 @@ all running threads:
 fire {
     print("hello from a fire thread")
 }
-print("main goes on")           // which line comes first is up to the scheduler
+print("main goes on")           // (which line comes first is up to the scheduler)
 ```
 
 **`taking`** gives the thread a private **deep copy** of an object (and everything that object owns). Changes made in the thread are invisible to the rest

@@ -1,4 +1,4 @@
-title: the fire examples of docs/ and README.MD compile without an error and without a warning, or say what they are (docs/README.md "About these pages") - tools/docs/examples.py; and it does find the wrong ones (a small page with six)
+title: the fire examples of docs/ and README.MD compile without an error and without a warning, or say what they are (docs/README.md "About these pages") - tools/docs/examples.py; and it does find the wrong ones (a small page with six, and one that is run)
 needs: python3
 env ROOT=$CASE/../../..
 # the checker itself, on a page of its own; the packages of the repository are installed into $OUT/store for both runs
@@ -11,7 +11,13 @@ contains "a.md:49: a program without an error"
 contains "a.md:55: E4027 does not occur"
 contains "a.md:59: unknown word 'fragmnet' after 'fire'"
 contains "examples, 6 wrong"
-# the documentation of the repository
+# --run: what the programs print is what the comments say
+sh=1 python3 -I $ROOT/tools/docs/examples.py --forge $FORGE --store $OUT/store --run $OUT/broken/docs/run.md
+contains "run.md:17: it prints 'a // b', the comment says 'a // c'"
+contains "run.md:24: it ends with the exception IndexOutOfBoundsException"
+contains "3 examples run, 4 comments compared"
+contains "4 examples, 2 wrong"
+# the documentation of the repository (not run here: `--run` takes two minutes)
 sh python3 -I $ROOT/tools/docs/examples.py --root $ROOT --forge $FORGE --store $OUT/store
 contains "examples, 0 wrong"
 lacks "error"

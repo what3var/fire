@@ -200,7 +200,7 @@ namespace Geo {
 }
 Shape s = new Shape()               // Geo.Shape
 print(s is of Shape)
-print(Geo.Shape.Describe())         // static members and enum values keep the full name
+print(Geo.Shape.Describe())         // shape - static members and enum values keep the full name
 ```
 
 - `#using` applies to type names of every kind (classes, interfaces, enums): declarations, `new`, `is of`, casts, `catch`, `where` conditions, base classes.

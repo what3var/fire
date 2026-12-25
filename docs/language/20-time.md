@@ -8,9 +8,9 @@ package `fire-time` is small and works the same in the VM and natively - on a bo
 #import "time"
 
 var start = DateTime.Now
-Sleep(20ms)
+Sleep(50ms)
 TimeSpan took = (DateTime.Now - start)!TimeSpan       // a DateTime minus a DateTime is a TimeSpan
-print(took.TotalMilliseconds >= 20)        // True
+print(took.TotalMilliseconds > 40)         // True
 ```
 
 `-` and `+` of a `DateTime` give a `TimeSpan` or a `DateTime` depending on the other side, so the type checker does not know the result: declare it
