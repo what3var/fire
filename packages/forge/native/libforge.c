@@ -22038,7 +22038,8 @@ static const FcST* ExplicitUnitResult(FcTC* t, const FcST* operand, const char* 
     return UnitResult(t, operand, target, relabel);
 }
 static const FcST* ExplicitTypeResult(FcTC* t, const FcST* operand, int keyword, bool isUnsigned) {
-    const FcU* operandUnit = stIsNumber(operand) ? operand->unit : NULL;
+    /* (the number of a char, a bool or an enum has no unit) */
+    const FcU* operandUnit = stIsNumber(operand) ? operand->unit : operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum ? FC_UNITLESS : NULL;
     switch (keyword) {
         case TT_KwWord: return ST_WORD;
         case TT_KwInt: return isUnsigned ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : stWithUnit(TC_, ST_INT, operandUnit, false);
@@ -22774,12 +22775,14 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
-        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
+        case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? stWithUnit(TC_, ST_INT, FC_UNITLESS, false) : ST_DYNAMIC;
         /* (`!undefined` is undefined: the result is as defined as the operand - DECISIONS Nachtrag 14.12.2026 (5)) */
         case UOP_LogicalNot: return LogicNull(t, operand, operand);
         case UOP_BitNot:
             /* ~ of a flag enum is a value of that enum (as at run time); of a plain enum an int */
             if (operand->kind == STK_Enum && FC_VALI(fcDictGet(&t->enumNames, operand->cls))) return stWithNull(TC_, operand, NUL_Defined);
+            if (operand->kind == STK_Int) return stWithUnit(TC_, ST_INT, operand->unit, operand->unitIsDimension);   /* (`~` keeps the unit) */
+            if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Take: case UOP_TryTake: case UOP_Trust: return operand;
@@ -23951,7 +23954,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
-    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return ST_INT;
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length") || streq0(m->name, "Count"))) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);   /* (a count has no unit: `T` inferred from it is `int`, as at run time) */
     return ST_DYNAMIC;
 }
 
@@ -29585,7 +29588,7 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
 
@@ -29871,7 +29874,7 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
 
@@ -29973,7 +29976,7 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
 
@@ -30069,7 +30072,7 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
 
@@ -30170,7 +30173,7 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 /* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
-FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes")
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
 
 FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
 
@@ -30587,6 +30590,8 @@ static const char* fcTArgArray(FcCtx* c, const char* t) {
     if (of) t = of;
     return strchr(t, '$') ? fcFmt(c, "[%s", t) : fcFmt(c, "%s[]", t);
 }
+/* the head in the text of an array of rank > 1 of a type parameter, `T a[][]`: its one type argument is the type of its elements, `T[]` (ClassArrayCode) */
+#define FC_ArraysOfParam "."
 static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
 static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
@@ -30646,6 +30651,16 @@ static const char* fcLambdaTArgText(FcCtx* c, int paramCount, const char* types)
     }
     return fcBufDone(c, &b);
 }
+/* A lambda type with type parameters in it, `undefined lambda<T>` (feature level 12): "lambda/1/<its text with a place for each>" and behind it the type arguments
+ * for them, `<$0@Box>` - the run time puts in what they stand for and has the text of `undefined lambda<Dog>` (lamTemplateFill) */
+static const char* fcLambdaTArgTemplate(FcCtx* c, int paramCount, const char* types, FcList* places) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, fcLambdaTArgText(c, paramCount, types));
+    for (i = 0; i < places->count; i++) fcBufFmt(&b, "%c%s", i ? ',' : '<', (const char*)places->items[i]);
+    fcBufChar(&b, '>');
+    return fcBufDone(c, &b);
+}
 /* (and back; NULL: the text carries no types) */
 static const char* fcLambdaTArgTypes(FcCtx* c, const char* targ) {
     FcBuf b = {0};
@@ -30679,7 +30694,13 @@ static const char* fcLambdaTypesDisplay(FcCtx* c, const char* types, int paramCo
         d = *end == ';' ? end + 1 : end;
     }
     fcBufStr(&b, ">)");
-    return fcBufDone(c, &b);
+    {   /* (a generic class that shares its name with others, "Box`2": without the number) */
+        const char* t = fcBufDone(c, &b);
+        FcBuf plain = {0};
+        if (!strchr(t, '`')) return t;
+        while (*t) if (*t == '`') { for (t++; *t >= '0' && *t <= '9'; t++) {} } else fcBufChar(&plain, *t++);
+        return fcBufDone(c, &plain);
+    }
 }
 /* the DeclaredType of a lambda type from its type argument text ("lambda/2", "lambda/1/<types>"): what an array of lambdas checks its elements with */
 static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
@@ -31302,7 +31323,7 @@ static int fcTypeParamIndex(FcList* tps, const char* name) {
 
 static const char* MapTypeRef(FcComp* cm, const char* text);
 static const char* MapSpec(FcComp* cm, const char* spec);
-static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
+static const char* LambdaTArgTextOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner);
 static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner, FcClassDecl* target, int index);
 static const char* DeclaredTypeOfCore(FcComp* cm, const FcTypeRef* type, FcRtClass* owner);
 
@@ -31396,18 +31417,39 @@ static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
     if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(type, rank) != 0) return 0;
+    if (rank > 1 && TypeNamesParam(cm, type, owner)) {
+        /* (`T a[][]`, `List<T> l[][]`: an array of the type argument `T[]` - the head FC_ArraysOfParam and that type argument, vmArrTextResolved) */
+        FcTypeRef* inner = fcTrCopy(CC_, type);
+        const char* t;
+        FcList* args = fcListNew(CC_);
+        inner->nonNull = inner->mayUndef = false;
+        inner->arrayRank = rank - 1;
+        t = MapTypeRef(cm, TypeArgText(cm, inner, owner, NULL, 0));
+        if (t[0] != '[') return 0;
+        fcListAdd(CC_, args, (void*)t);
+        *text = fcDtWithTypeArgs(CC_, fcDtOfName(CC_, FC_ArraysOfParam), args);
+        return 0x10000 | (1 << 8) | AE_Class;
+    }
     if (type->lambdaSignature) {
         const FcLambdaSignature* sig = type->lambdaSignature;
         if (sig->isSelector) return 0;
         if (sig->isExpression) *text = DeclaredTypeOf(cm, fcTrNew(CC_, "LambdaExpression"), owner);
-        else if (rank > 1 && TypeNamesParam(cm, type, owner)) return 0;   /* (as `List<T> l[][]`: not looked at) */
-        else {   /* (with its types where they are known here: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
-            FcRtClass* at = cm->enclosingClass;
-            const char* types;
-            cm->enclosingClass = owner;
-            types = LambdaTypesTextOf(cm, type, true);
-            cm->enclosingClass = at;
-            *text = fcDtOfLambdaTArg(CC_, fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types));
+        else {   /* (with its types: an array of `int lambda<int>` is no array of `string lambda<string>` - the text of the type argument) */
+            const char* t = MapTypeRef(cm, LambdaTArgTextOf(cm, type, owner));
+            const char* lt = strchr(t, '<');
+            if (lt == NULL) *text = fcDtOfLambdaTArg(CC_, t);
+            else {   /* (`undefined lambda<T> l[]`: the type arguments for its places as those of `List<T> l[]`, vmArrTextResolved) */
+                FcList* args = fcListNew(CC_);
+                const char* s = lt + 1;
+                const char* p;
+                int depth = 0;
+                for (p = s; *p; p++) {
+                    if (*p == '<') depth++;
+                    else if ((*p == ',' || *p == '>') && depth == 0) { fcListAdd(CC_, args, (void*)fcStrN(CC_, s, (size_t)(p - s))); s = p + 1; }
+                    else if (*p == '>') depth--;
+                }
+                *text = fcDtWithTypeArgs(CC_, fcDtOfName(CC_, fcStrN(CC_, t, (size_t)(lt - t))), args);
+            }
         }
     } else if (streq0(type->baseName, "string")) *text = fcDtOfName(CC_, "string");
     /* (`class cs[]`: an array of objects, arrays and buffers - it carries that, so the run time tells it from an array of `any`) */
@@ -31423,11 +31465,11 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
             plain->mayUndef = false;
             declared = DeclaredTypeOf(cm, plain, owner);
             /* (an array of a generic class carries the type arguments of its elements, `List<int> ls[]` - DECISIONS Nachtrag 22.12.2026 (2); with a type
-             * parameter in them, `List<T> ls[]`, what `T` stands for where the code runs: ParamArrayText. An array of arrays of them is not looked at, as `T a[][]`) */
+             * parameter in them, `List<T> ls[]`, what `T` stands for where the code runs: ParamArrayText) */
             if (declared && fcDtTypeParamIndex(CC_, declared, NULL) < 0) {
                 const char* args = strchr(declared, DT_TypeArgsMark);
                 const char* ofParam = ParamArrayText(cm, plain, owner, fcDtWithoutTypeArgs(CC_, declared));
-                if (ofParam != NULL) *text = rank == 1 ? ofParam : NULL;
+                if (ofParam != NULL) *text = ofParam;
                 else *text = args ? declared : fcDtWithoutTypeArgs(CC_, declared);
             }
         }
@@ -31555,17 +31597,9 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         return fcBufDone(CC_, &b);
     }
     if (tr->lambdaSignature != NULL) {
-        const FcLambdaSignature* sig = tr->lambdaSignature;
-        if (sig->isSelector || sig->isExpression) return "";
+        if (tr->lambdaSignature->isSelector || tr->lambdaSignature->isExpression) return "";
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);
-        {   /* (with its types where they are known here: a `List<int lambda<int>>` holds lambdas of that signature - DECISIONS Nachtrag 22.12.2026 (3)) */
-            FcRtClass* at = cm->enclosingClass;
-            const char* types;
-            cm->enclosingClass = owner;
-            types = LambdaTypesTextOf(cm, tr, true);
-            cm->enclosingClass = at;
-            return fcLambdaTArgText(CC_, sig->paramTypeNames ? sig->paramTypeNames->count : 0, types);
-        }
+        return LambdaTArgTextOf(cm, tr, owner);   /* (with its types: a `List<int lambda<int>>` holds lambdas of that signature - DECISIONS Nachtrag 22.12.2026 (3)) */
     }
     if ((m = fcTypeParamIndex(cm->methodTypeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@", m);
     if (owner && owner->decl && (k = fcTypeParamIndex(owner->decl->typeParams, tr->baseName)) >= 0) return fcFmt(CC_, "$%d@%s", k, owner->name);
@@ -33414,7 +33448,7 @@ static bool fcSigTypeParamC(void* self, const FcTypeRef* t) {
     known = fcKnownOf(cm, fcKnownClassOrInterface);
     return !fcKnows(known, fcTrResolveBaseName(CC_, t, known));
 }
-static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always);
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always, FcList* places);
 static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner) {
     FcSigSelfC self;
     FcSigCtx x;
@@ -33453,7 +33487,7 @@ static const char* OverloadSigOf(FcComp* cm, FcLambdaParam* p, FcRtClass* owner)
             FcRtClass* at = cm->enclosingClass;
             const char* text;
             cm->enclosingClass = owner;
-            text = LambdaTypesTextOf(cm, t, true);
+            text = LambdaTypesTextOf(cm, t, true, NULL);
             cm->enclosingClass = at;
             op = fcFmt(CC_, "L%d%s%s", t->lambdaSignature->paramTypeNames ? t->lambdaSignature->paramTypeNames->count : 0, text && *text ? "|" : "", text ? text : "");
         }
@@ -33767,8 +33801,14 @@ static const char* MapTypeRef(FcComp* cm, const char* text);
  * argument (DECISIONS Nachtrag 21.12.2026 (5)). Behind the descriptors `\x07<the full type>`, and after the parameters `\x08<what the lambda may
  * give>\x07<the full type of the result>` (lambdaSigFits; DECISIONS Nachtrag 22.12.2026 (3), typing point 1): nothing for `any`, `undefined` (the
  * result is discarded), `string` (it holds the text of what goes in, D14), `class`, a type parameter; a number with what widens into it.
- * `always`: the text also where nothing is checked (the choice of an overload ranks by the full types). */
-static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always) {
+ * `always`: the text also where nothing is checked (the choice of an overload ranks by the full types). `places`: a parameter or a result that names a type
+ * parameter is a place in the text (`\x01p`, `\x01&` a `ref` one, `\x01r` the result), its type argument text goes into the list - "": not known here. */
+static const char* LambdaPlace(FcComp* cm, FcList* places, const FcTypeRef* type, const char* kind) {
+    const char* t = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
+    fcListAdd(CC_, places, (void*)(strchr(t, '$') ? t : ""));
+    return kind;
+}
+static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool always, FcList* places) {
     FcBuf b = {0};
     bool any = false;
     const FcLambdaSignature* ls;
@@ -33786,6 +33826,11 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
         p.arrayRanks = fcListNew(CC_);
         d = p.type ? OverloadTypeOf(cm, &p, cm->enclosingClass) : "";
         if (i) fcBufChar(&b, ';');
+        if (places && p.type && strchr(LambdaSigOfParam(cm, &p, cm->enclosingClass), '$')) {
+            if (p.type->byRef) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+            fcBufStr(&b, LambdaPlace(cm, places, p.type, p.type->byRef ? "\x01&" : "\x01p"));
+            continue;
+        }
         if (p.type && p.type->byRef) {   /* (`ref`: the type itself, nothing that widens into it - the lambda reads and writes the variable) */
             any = true;
             fcBufChar(&b, '&');
@@ -33829,6 +33874,7 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
             if (!(d[0] == 'k' || d[0] == 'c' || d[0] == 'i' || d[0] == 'e') || streq0(d, "k:string") || streq0(d, "k:class") || streq0(d, "k:lambda") || streq0(d, "c:LambdaExpression")) d = "";
             sig = LambdaSigOfParam(cm, &p, cm->enclosingClass);
         } else if (p.type && streq0(p.type->baseName, "undefined")) sig = "undefined";
+        if (places && strchr(sig, '$')) { d = ""; sig = LambdaPlace(cm, places, p.type, "\x01r"); }
         if (*d || *sig) {
             fcBufChar(&b, '\x08');
             if (*d) {
@@ -33838,14 +33884,30 @@ static const char* LambdaTypesTextOf(FcComp* cm, const FcTypeRef* type, bool alw
                 else if (streq0(d, "k:float")) fcBufStr(&b, ",k:int,k:word");
                 else if (streq0(d, "k:word")) fcBufStr(&b, ",k:int");
             }
-            if (*sig) fcBufFmt(&b, "\x07%s", sig);
+            if (*sig) fcBufFmt(&b, *sig == '\x01' ? "%s" : "\x07%s", sig);
             fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM reads the text as parameters only) */
         }
     }
     if (!any && !always) { fcBufDone(CC_, &b); return NULL; }
     return fcBufDone(CC_, &b);
 }
-static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) { return LambdaTypesTextOf(cm, type, false); }
+static const char* LambdaTypesText(FcComp* cm, const FcTypeRef* type) { return LambdaTypesTextOf(cm, type, false, NULL); }
+/* The text of a lambda type as a type argument and as the element of an array (fcLambdaTArgText); with type parameters in it fcLambdaTArgTemplate - one whose type
+ * argument is not known here: the number of its parameters. */
+static const char* LambdaTArgTextOf(FcComp* cm, const FcTypeRef* type, FcRtClass* owner) {
+    FcRtClass* at = cm->enclosingClass;
+    FcList* places = fcListNew(CC_);
+    int i, n = type->lambdaSignature->paramTypeNames ? type->lambdaSignature->paramTypeNames->count : 0;
+    const char* types;
+    cm->enclosingClass = owner;
+    types = LambdaTypesTextOf(cm, type, true, places);
+    cm->enclosingClass = at;
+    if (places->count == 0) return fcLambdaTArgText(CC_, n, types);
+    for (i = 0; i < places->count; i++) if (!*(const char*)places->items[i]) return fcLambdaTArgText(CC_, n, NULL);
+    if (places->count > 16) return fcLambdaTArgText(CC_, n, NULL);
+    fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);   /* (an older VM does not know the places) */
+    return fcLambdaTArgTemplate(CC_, n, types, places);
+}
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type) {
     const char* text;
     if (!type || type->lambdaSignature == NULL) return;
@@ -42607,6 +42669,11 @@ static const char* ViewToken(FgGen* g, const FcRtClass* rc, const char* cls, int
 /* The C of a type argument's text (`const TArg*`): "" and "any" NULL, a constant one its TArg, `$...` through `dollar` (the type parameters of the code around,
  * of an object, of a TArg), a nested one with them `fireTArgCompose(&ta_List, 1, ...)`. */
 typedef const char* (*FgDollarFn)(FgGen* g, const char* token, void* ctx);
+/* Is a lambda type with places for type arguments in the text ("lambda/1/...<Dog>": fcLambdaTArgTemplate)? The run time fills it in, also with constant ones */
+static bool HasLambdaTemplate(const char* t) {
+    while ((t = strstr(t, "lambda/")) != NULL) { t += strcspn(t, "<>,["); if (*t == '<') return true; }
+    return false;
+}
 /* `$k@` (of the call: callTArgs) and `$k@Class` (of the object ownerObj) of the code around (ClassGuard, TArgsExpr) */
 typedef struct FgDollarAround { const char* callTArgs; const char* ownerObj; bool open; /* (what the call does not know is not checked: fireTArgOr) */ } FgDollarAround;
 static const char* DollarAround(FgGen* g, const char* a, void* ctx);
@@ -42618,7 +42685,7 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
     size_t start;
     if (!token || !*token || streq0(token, "any")) return "NULL";
     if (token[0] == '$') return dollar(g, token, ctx);
-    if (!strchr(token, '$')) return TArgRef(g, token[0] == '?' ? token + 1 : token);
+    if (!strchr(token, '$') && !HasLambdaTemplate(token)) return TArgRef(g, token[0] == '?' ? token + 1 : token);
     if (token[0] == '!' || token[0] == '?') {   /* (`defined T`, `undefined T`: of what T stands for) */
         NoteDefinedTArgs(g);
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
@@ -42636,7 +42703,11 @@ static const char* TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, vo
         else if (token[i] == '>') { if (depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); break; } depth--; }
         else if (token[i] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, token + start, (size_t)i - start)); start = (size_t)i + 1; }
     }
-    {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
+    if (fcStartsWith(token, "lambda/")) {
+        bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
+        const char* head = fcStrN(g->c, token, (size_t)(lt - token));
+        fcBufFmt(&b, "fireTArgLambda(%s, %d, %s, %s, %d", TArgRef(g, fcFmt(g->c, "lambda/%d", atoi(token + 7))), atoi(token + 7), CString(g, fcLambdaTArgTypes(g->c, head)), open ? "true" : "false", parts->count);
+    } else {   /* (the template: a TArg "List<any>" of the same number - its objArg reaches them, its asArg, its head and its test are those of the composed one) */
         FcBuf anyText = {0};
         fcBufPut(&anyText, token, (size_t)(lt - token) + 1);
         for (i = 0; i < parts->count; i++) fcBufStr(&anyText, i ? ",any" : "any");
@@ -42656,7 +42727,7 @@ static const char* DollarAround(FgGen* g, const char* a, void* ctx) {
     size_t al = strlen(a);
     if (a[al - 1] == '@') return !d->callTArgs ? (d->open ? "&g_targOpen" : "NULL") : fcFmt(g->c, d->open ? "fireTArgOr(%s ? %s[%d] : NULL)" : "(%s ? %s[%d] : NULL)", d->callTArgs, d->callTArgs, atoi(a + 1));
     if (d->ownerObj && !streq0(d->ownerObj, "NULL") && strchr(a, '@')) { int at = fgIndexOf(a, '@'); return TArgOfExpr(g, a + at + 1, atoi(a + 1), d->ownerObj); }
-    return "NULL";
+    return d->open ? "&g_targOpen" : "NULL";   /* (static code: no object that knows it) */
 }
 /* The class (or interface) name at the head of a type argument's text ("List<int>": "List"); NULL: no class or interface of the program */
 static bool fgIsInterfaceName(FgGen* g, const char* name) {
@@ -44058,9 +44129,18 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
     int i;
     fcBufStr(&args, "");
     around.callTArgs = callTArgs; around.ownerObj = ownerObj;
+    if (streq0(head, FC_ArraysOfParam)) {   /* (`T a[][]`: an array of the type argument `T[]`) */
+        around.open = true;
+        return fcFmt(g->c, "typeArrayOfArraysAt(%s, %s, %s)", v, TokenCExpr(g, (const char*)spec->typeArgs->items[0], DollarAround, &around), rest);
+    }
+    if (fcStartsWith(head, "lambda/")) {   /* (`undefined lambda<T> l[]`; not known: an array of lambdas with so many parameters) */
+        around.open = false;
+        for (i = 0; i < spec->typeArgs->count; i++) fcBufFmt(&args, "%c%s", i ? ',' : '<', (const char*)spec->typeArgs->items[i]);
+        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+    }
     for (i = 0; i < spec->typeArgs->count; i++) {
         const char* t = (const char*)spec->typeArgs->items[i];
-        around.open = *t != '$' || t[strlen(t) - 1] == '@';
+        around.open = *t != '$' || t[strlen(t) - 1] == '@' || !ownerObj || streq0(ownerObj, "NULL");
         if (!*t || (strchr(t, '$') && around.open)) open = true;
         fcBufFmt(&anyText, "%s", i ? ",any" : "any");
         fcBufFmt(&args, ", %s", !*t ? "&g_targOpen" : streq0(t, "any") ? "NULL" : TokenCExpr(g, t, DollarAround, &around));
@@ -55506,6 +55586,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), NULL))) {
                 if (strstr(staticArray, "FIELD_LIST_")) {   /* (the copy of a defined array for a plain static field belongs to the program) */
                     if (!g->usesGlobalOwn) { g->usesGlobalOwn = true; g->version++; }
+                    if (ArrTextOfParam(fgFieldArrayUnit(owner, Str(ins->a[1]))))   /* (`static List<T> ls[]`, `static T a[][]`) */
+                        staticArray = fcFmt(g->c, "%s = %s;", S(d - 1), TypeArrayOfParamText(g, S(d - 1), fgFieldArrayUnit(owner, Str(ins->a[1])), fgFieldRequiredArray(owner, Str(ins->a[1])), NULL, "NULL", "0, FIELD_LIST_, NULL"));
                     staticArray = fgReplace(g->c, fgReplace(g->c, staticArray, "FIELD_LIST_", "g_globalOwn"), "x = typeArrayAt(x,", fcFmt(g->c, "%s = typeArrayAt(%s,", S(d - 1), S(d - 1)));
                 }
                 ES(fgReplace(g->c, staticArray, "typeArray(x,", fcFmt(g->c, "typeArray(%s,", S(d - 1))));

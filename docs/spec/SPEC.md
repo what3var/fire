@@ -1451,14 +1451,20 @@ numbers with a unit is no array of plain numbers.
 
 **A type parameter in the type arguments of the elements.** `Rows<T>(List<T> l[])` and a field `List<T> Rows[]` of a class `Box<T>` take an array of
 what `T` stands for there: a `List<Dog>[]` for `T` = `Dog`, no `List<Cat>[]` and no `List<Animal>[]` (arrays are invariant). A call that does not give
-`T` binds it to what the array has. Of an array of such arrays (`List<T> l[][]`) the run time does not check the element type, as for `T a[][]`. Of an
-array of lambdas with a type parameter in their types (`undefined lambda<T> l[]`) it compares the number of the parameters, and the array keeps the
-types it has.
+`T` binds it to what the array has. An array of lambdas with a type parameter in their types is checked the same way since 25 December 2026:
+`undefined lambda<T> l[]` takes an `undefined lambda<Dog>` array and no array of `undefined lambda<Cat>`; where `T` is `any` or not known, only the number of the parameters
+counts. So are arrays of arrays, `T a[][]` and `List<T> l[][]` - except where `T` is `any`, `byte` or `word` or not known. Static
+code of a generic class does not know its `T`: nothing is checked there.
 
 **An array of a type parameter as a type argument.** `new List<T[]>()` in a class `Box<T>` or a method makes a list of what `T` stands for: a
 `List<Dog[]>` for `T` = `Dog`, a `List<float:m[]>` for `float:m`, a `List<int[][]>` for `int[]` - and so for `Dictionary<string, T[]>`, `x is of
 List<T[]>`, a base class `List<T[]>` and `defined T[]`. Where `T` is `any` or not known, it is a `List<any>`. The width counts here too: a
 `List<int[8][]>` is no `List<T[]>` of a `Box<int>`.
+
+**A lambda type with a type parameter as a type argument.** `new List<undefined lambda<T>>()` in a class `Box<T>` or a method makes a list of the lambda type `T`
+stands for: a `List<undefined lambda<Dog>>` for `T` = `Dog`. The same holds for a result (`T lambda<int>`), for types with `T` in them (`undefined lambda<List<T>, T[]>`), `ref T`,
+base classes, `is of` and casts. Where `T` is `any` or not known, the list takes lambdas with that number of parameters. A parameter `List<undefined lambda<T>> l` of a call
+that does not know `T` takes every list.
 
 **Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
 a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
@@ -1920,7 +1926,9 @@ written at the call: `M.Pick<Dog>(x)`. An inferred one is known at run time as a
 of its own (`List<int>`), an array and a lambda type (`int[8][]`, `int lambda<int>`) - not an array of `any`, of a
 type parameter or of lambdas, nor a literal the run time gives no element type (`[w]` of a `word`, a mixed one). Taken from the result of a lambda that gives back a cast to a width,
 it has that width: `a.Select((int x) => x!int[16]).ToList()` is a `List<int[16]>`, no `List<int>`. Two `return`s of different
-widths have `int` in common.
+widths have `int` in common. A number has its unit there: `T` is `int:cm` for `3cm` and `int` for a number without a unit - also for the count of a string or an array
+(`"a".length`) and the code of a char, a bool or an enum (`c!int`, `~c`). Where the type checker does not know the unit (`x!int` of an `any`), `T` is
+`int:any`.
 
 ### 5.8.1 Typed specializations (`Add<int>(int item)`)
 
