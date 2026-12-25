@@ -1276,12 +1276,15 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* notObject;
     const char* dead;
     const char* ofParamCheck;
+    bool onlyAlive;
     for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
     kind = fgFieldRequiredKind(rc, name);
     requiredType = fgFieldRequiredType(rc, name);
-    if (requiredType && FitsClassType(g, valueType, requiredType)) requiredType = NULL;
+    /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
+    onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
+    if (onlyAlive) requiredType = NULL;
     if (kind != 0 && !IsNullable(valueType) && KindOfType(valueType) == KindOfDeclared(kind) && valueType != TypeNone
         && (KindOfDeclared(kind) != KindInt || (valueType & (NarrowBit | CutBit)) != 0)) {
         int demanded = unit ? DemandedUnitId(g, unit) : fgDkIsUnitless(kind) ? 0 : -1;
@@ -1298,7 +1301,8 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         /* (the order matters: each part may register strings, units and type arguments, and their numbers are in the C) */
         const char* c1 = unit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", unit)) : "";
         const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : cutWide ? "x = intProgram(x); " : "";
-        const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, "")) : "";
+        const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), fcFmt(g->c, "objAt(%s)", obj), NULL, ""))
+            : onlyAlive ? "if (x.kind == K_Class && FIRE_UNLIKELY(!leafAlive(x))) destroyedError(x); " : "";
         const char* c4 = requiredArray != 0 && !arrayKnown ? fcFmt(g->c, "%s ", FieldArrayCheck(g, rc, name, fcFmt(g->c, "objAt(%s)", obj))) : "";
         ofParamCheck = "";
         if (requiredArray == 0 && !(streq0(obj, "self") && (specArr = SpecArrayOfParamType(g, from, rc, name)) >= 0 && (valueType & ~NullableBit) == (specArr & ~NullableBit))) {
@@ -1312,7 +1316,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     put = rawPut ? fcFmt(g->c, "%s = %s;", rawPut, RawFromValue(g, RawTypeAt(g, LayoutClass(g, rc, index), index), "x"))
         : fieldHalf >= 0 ? fcFmt(g->c, "nvSet(&objFields(objAt(%s))[%d], %d, x);", obj, fieldSlot, fieldHalf)
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
-    checksThrow = unit != NULL || kind != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
+    checksThrow = onlyAlive || unit != NULL || kind != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
     mayBeProbed = MayBeProbed(g, rc, name);
@@ -1320,7 +1324,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s); else ", obj, obj);
     g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed;
-    return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s } }", value, notObject, dead, probed, checks, store);
+    return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s%s } }", value, notObject, dead, probed, checks, g->setGives && *checks ? fcFmt(g->c, "%s = x; ", value) : "", store);
 }
 
 static int OwnMethodIdKind(const char* name, int argc);

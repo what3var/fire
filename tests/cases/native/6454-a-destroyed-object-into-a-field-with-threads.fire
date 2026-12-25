@@ -1,0 +1,28 @@
+class Dog { public string name = "rex" }
+class Hold { public Dog d
+  public Dog e
+  public static Dog sd
+  construct() { Dog x = new Dog()
+    this.d = x
+    delete x }
+  public undefined Move() { this.e = this.d }
+  public undefined Static() { Hold.sd = this.d }
+}
+class Work { public static undefined Run() {
+  Hold h = new Hold()
+  try { h.Move()
+    print("field ok") } catch (DestroyedException e) { print("field: " + e.Message) }
+  try { h.Static()
+    print("static ok") } catch (DestroyedException e) { print("static: " + e.Message) }
+  try { h.e = h.d
+    print("other ok") } catch (DestroyedException e) { print("other: " + e.Message) }
+  try { h.e = new Dog()
+    print("new ok") } catch (DestroyedException e) { print("new: " + e.Message) } } }
+Work.Run()
+var done = new Completion()
+var done1 = done.Share()
+fire handover done1 { Work.Run()
+  done1.Set(1) }
+done.Wait()
+print("end")
+//# name: a destroyed object into a field and a static field, also with threads

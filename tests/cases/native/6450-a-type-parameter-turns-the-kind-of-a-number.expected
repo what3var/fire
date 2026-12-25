@@ -1,0 +1,43 @@
+cast 3 False True False
+ret 3 False True False
+local 3 False True False
+localany 3 False True False
+param 3 False True False
+paramany 3 False True False
+field 3 False True False
+chain 3 False True False
+elem 3 False True False
+list 3 False True False
+lam 3 False True False
+lamp 3 False True False
+cond 3 False True False
+condf 3 False True False
+copy 3 False True False
+plus 6 False True False
+3
+after 3 True False False
+loop 12 False True False
+two 3 False True False
+global 3 False True False
+coal 3 False True False
+True
+1.5
+1.5
+of 3 False True False
+ofret 3 False True False
+ofloc 3 False True False
+ofpar 3 False True False
+fbase 3 False True False
+sbase 3 False False True
+s cast 3 False False True
+s ret 3 False False True
+s local 3 False False True
+s localany 3 False False True
+s field 3 False False True
+s chain 3 False False True
+s elem 3 False False True
+s list 3 False False True
+s bool True False False True
+s float 2.5 False False True
+s of 3 False False True
+s ofloc 3 False False True

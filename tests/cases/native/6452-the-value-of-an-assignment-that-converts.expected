@@ -1,0 +1,21 @@
+f 3False True False
+s 3False False True
+sf 3False True False
+ss 3False False True
+lf 3False True False
+af 3False True False
+as 3False False True
+P 3False True False
+f 4False True False
+s 4False False True
+sf 4False True False
+ss 4False False True
+lf 4False True False
+af 4False True False
+as 4False False True
+P 4False True False
+lit 5False True False
+3
+3
+4
+4

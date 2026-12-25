@@ -179,11 +179,14 @@ static const char* xVR(FgSC* x, int k) { return k >= 0 && k < 64 && st->alias[k]
 #define SR(k) xSR(x, (k))
 #define T(k) xT(x, (k))
 #define VR(k) xVR(x, (k))
-/* The value of an assignment (`obj.f = v` leaves v): nothing when a Pop comes right after it (a statement), an alias stays one, else a copy */
-static void xAssignValue(FgSC* x, int target, int source) {
+/* The value of an assignment (`obj.f = v` leaves what the field holds then): nothing when a Pop comes right after it (a statement), an alias stays one, else a copy */
+static bool xValueDropped(FgSC* x) {
     int at = f->indexOf[ins->addr];
+    return at > 0 && at < f->decoded.n && f->decoded.p[at].op == OP_Pop && !fgISetHas(g->c, f->targets, f->decoded.p[at].addr);
+}
+static void xAssignValue(FgSC* x, int target, int source) {
     const char* from;
-    if (at > 0 && at < f->decoded.n && f->decoded.p[at].op == OP_Pop && !fgISetHas(g->c, f->targets, f->decoded.p[at].addr)) { if (target < 64) st->alias[target] = NULL; return; }
+    if (xValueDropped(x)) { if (target < 64) st->alias[target] = NULL; return; }
     if (source < 64 && target < 64 && st->alias[source]) { st->alias[target] = st->alias[source]; return; }
     from = SR(source);
     E("%s = %s;", T(target), from);
@@ -351,6 +354,27 @@ static void xSetScalar(FgSC* x, int k, int type, const char* expr) {
     st->scalar |= 1ULL << k;
 }
 #define SetScalar(k, t, e) xSetScalar(x, (k), (t), (e))
+/* the top value went through a check against a type parameter (ClassGuard, fireCastToTArg): `T` may have made another kind of it - an int is a float for `T` = float, any
+ * value its text for `T` = string -, so what was known of it before says nothing now */
+static void xAfterTypeParam(FgSC* x) {
+    SetR(d - 1, true);
+    if (Ty(d - 1) != TypeNone) SetT(d - 1, TypeUnknown);
+}
+/* The store into a field of a known class, also where its value is used (`r = (o.s = 3)` is the text "3" for a `string s`, as in the VM): the slot takes the value the
+ * field took, so it must be the slot itself, no other variable */
+static const char* xDirectSetField(FgSC* x, const char* field, const char* obj, bool objAlive) {
+    const char* direct;
+    const char* required;
+    const FcRtClass* rc;
+    if (!ObjSlot(d - 2)) return NULL;
+    rc = ObjClass(g, Ty(d - 2));
+    required = fgFieldRequiredType(rc, field);
+    g->setGives = !xValueDropped(x) && (fgDkIsString(fgFieldRequiredKind(rc, field)) || (required && FG_SPEC(required)->typeParamIndex >= 0));
+    direct = DirectSetField(g, rc, field, obj, g->setGives ? S(d - 1) : SR(d - 1), Ty(d - 1), f, IsNullable(Ty(d - 2)), objAlive);
+    if (g->setGives && direct) xAfterTypeParam(x);
+    g->setGives = false;
+    return direct;
+}
 /* a constant into the slot d */
 static void xPushConstant(FgSC* x, const FcConst* c) {
     if (SlotScalars() && c->kind == CK_Float) { SetScalar(d, TypeOfConstant(g, c), fcFmt(g->c, "(Real)%s", DoubleLiteral(g, fgConstF(c), g->program->floatWidth == 32))); return; }

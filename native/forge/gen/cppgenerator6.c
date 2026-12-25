@@ -696,7 +696,7 @@ static FgStep StepCore2(FgSC* x) {
                 s = S(d - 1);
                 E("%s = fireCastToTArg(%s, %s, %d);", s, s, ta, rank);
                 Check();
-                SetR(d - 1, true);
+                xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
             }
