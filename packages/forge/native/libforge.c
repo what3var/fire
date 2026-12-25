@@ -24818,9 +24818,11 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
     FcTypeRef* r;
     const char* name;
     int ranks = 0;
+    bool inferred = true;   /* (its unit may be one that is not known here) */
     if (type == NULL) return NULL;
     while (type->kind == STK_Array) {
         if (type->element == NULL) return NULL;
+        inferred = !type->closedArray && !type->argBits;
         type = type->element;
         ranks++;
     }
@@ -24872,7 +24874,7 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
         const char* text = DemandTextOf(t, type->unit);
         if (text == NULL) return NULL;
         r->unit = type->unitIsDimension ? TF(t, "any %s", text) : text;
-    } else if ((type->kind == STK_Int || type->kind == STK_Float) && !type->raw && type->unit == NULL) r->unit = "any";
+    } else if ((type->kind == STK_Int || type->kind == STK_Float) && !type->raw && type->unit == NULL && (type->anyUnit || inferred)) r->unit = "any";   /* (an array written `float ys[]`: numbers without a unit) */
     r->nonNull = type->nul == NUL_Defined && !type->da && (type->kind == STK_Int || type->kind == STK_Float || type->kind == STK_Bool || type->kind == STK_Word || type->kind == STK_Char);
     return r;
 }
