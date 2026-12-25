@@ -1,11 +1,11 @@
 class Holder { public string name; construct(string n) { this.name = n } }
 class U {
-    public static Swap(ref a, ref b) { var t = a; a = b; b = t }
+    public static Swap<T>(ref T a, ref T b) { var t = a; a = b; b = t }
     public static Grow(ref string s, int n) {
         for (var i = 0; i < n; i = i + 1) { s = s + i }
     }
     public static Pick(ref string s, string alt) { if (s == "") { s = alt } return s }
-    public static Fill(ref arr) { var made = [1, 2, 3]; made.TakeGlobal(); arr = made }
+    public static Fill(ref any arr) { var made = [1, 2, 3]; made.TakeGlobal(); arr = made }
     public static int Step(ref int n) { n = n - 1; return n }
 }
 var words = ["x", "y", "z"]
@@ -19,7 +19,7 @@ U.Grow(h.name, 5)
 print(h.name)
 var e = ""
 print(U.Pick(e, "alt") + e)
-var arr = 0
+any arr = 0
 U.Fill(arr)
 print(arr[1])
 var n = 5

@@ -1,0 +1,37 @@
+// SPEC 5.4.2: the variable given to a `ref` parameter has exactly the type of the parameter - the method reads and writes it. TC002, in lax too
+class Animal { }
+class Dog : Animal { }
+class U {
+    public static undefined Any(ref any x) { x = "text" }
+    public static undefined Zoo(ref Animal a) { a = new Animal() }
+    public static undefined Many(ref List<Animal> l) { l = new List<Animal>() }
+    public static undefined Plain(ref int n) { n = undefined }
+    public static undefined Def(ref defined int n) { n = n + 1 }
+    public static undefined Fl(ref float f) { f = 1.5 }
+    public static undefined Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
+    construct(ref any x) { }
+}
+class P { public int n = 1; public int Twice { get { return this.n * 2 } set { this.n = value } } }
+int i = 1; int j = 2; string s = "a"; any a = 1; Dog d = new Dog(); defined int di = 1; P p = new P(); int ar[] = [1, 2]; List<Dog> ld = new List<Dog>()
+// errors
+U.Any(i)
+U.Zoo(d)
+U.Many(ld)
+U.Plain(di)
+U.Def(i)
+U.Fl(i)
+U.Swap(i, s)
+U.Any(p.n)
+U.Any(ar[0])
+new U(i)
+U.Plain(p.Twice)
+// right
+U.Any(a)
+U.Plain(i)
+U.Plain(a)
+U.Plain(p.n)
+U.Plain(ar[1])
+U.Def(di)
+U.Swap(i, j)
+U.Swap(p.n, ar[0])
+//# name: types: ref is invariant

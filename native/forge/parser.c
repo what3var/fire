@@ -3268,7 +3268,7 @@ static FcExpr* ApplyAwaitModes(FcParser* p, FcCallExpr* call, FcList* modeNames,
     FcCallExpr* result;
     FcList* args;
     int i;
-    if (call->callee->kind == EK_MemberExpr) {
+    if (call->callee->kind == EK_MemberExpr || call->callee->kind == EK_IdentifierExpr) {   /* (`await Load(x)` in an actor: a message to itself, as `await this.Load(x)`) */
         call = (FcCallExpr*)fcNodeDup(p->ctx, call, sizeof *call);
         call->awaited = true;
     }

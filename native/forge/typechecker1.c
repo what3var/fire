@@ -50,6 +50,8 @@
 #define TC_LambdaReturnCode "TC054"
 #define TC_LambdaCastTargetCode "TC055"
 #define TC_OverloadLiteralCode "TC056"
+#define TC_RefToActorCode "TC061"         /* a variable given by `ref` to an actor without `await`: the message runs when the variable may be gone (SPEC 5.4.2) */
+#define TC_RefAwayCode "TC062"            /* the same where it is likely, not certain: a `ref` parameter of an actor's method, a reference to it, ... */
 #define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
 #define TC_GenericFormCode "TC046"        /* `generic X` where it cannot stand: X is not generic, `new generic X()`, a base class */
@@ -102,6 +104,7 @@ typedef struct FcTC {
     bool inLambda, inBoundLambda;
     int interpolationLine;   /* > 0: inside the expressions of an interpolated string of that line */
     FcDict* unusedCalls;     /* Expr* (set): the calls whose result nothing uses - a statement, `return f()` of a method that gives nothing (ReportNothingUsed) */
+    int inUntil;             /* inside `await ... until ...`: the wait may end before the awaited call does (TC062) */
     FcDict* nothingReported; /* Expr* (set): the calls ReportNothingUsed has reported (an expression is typed more than once) */
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
@@ -244,7 +247,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059");
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -2881,10 +2884,17 @@ static int WithUnit(FcTC* t, int score, const FcST* arg, const FcST* declared, F
     penalty = UnitPenalty(t, arg, declared, p);
     return penalty < 0 ? TC_NoMatch : score - penalty;
 }
+static bool IsRefVariable(const FcExpr* e);
+static const FcST* RefVariableType(FcTC* t, const FcST* given, const FcExpr* ae);
+static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcExpr* ae, const char** why);
 static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl* m, FcDict* map) {
     const char* key;
     const FcST* declared;
-    if (p->byRef) return OV_AnyScore;
+    if (p->byRef) {   /* (a variable of another type is no argument of this one: no candidate) */
+        const char* why;
+        if (!IsRefVariable(t->ovExpr) || (p->type != NULL && fcHasTypeParamNamed(m->typeParams, p->type->baseName) && p->type->typeArgs == NULL)) return OV_AnyScore;
+        return RefFits(t, RefVariableType(t, arg, t->ovExpr), Declared(t, p->type, p->arrayRanks->count, map), t->ovExpr, &why) ? OV_AnyScore : TC_NoMatch;
+    }
     key = OverloadKey(t, p, m);
     if (!key[0]) {
         bool generic = (p->type != NULL && fcHasTypeParamNamed(m->typeParams, p->type->baseName)) || (p->type != NULL && map && fcDictHas(map, p->type->baseName));
@@ -3269,13 +3279,203 @@ static bool TypeMentions(const FcTypeRef* type, FcDict* map, int depth) {
         for (i = 0; i < type->lambdaSignature->paramTypes->count; i++) if (TypeMentions((const FcTypeRef*)type->lambdaSignature->paramTypes->items[i], map, depth + 1)) return true;
     return false;
 }
-/* An argument of a `ref` parameter: the called code reads and writes the variable itself, nothing is converted - a value of type `any` is checked when the call starts */
+/* ---- `ref` is invariant (SPEC 5.4.2, DECISIONS Nachtrag 25.12.2026 (5)): the called code reads and writes the variable itself, so the variable has exactly the
+ * type of the parameter - `any`, `defined` and the type arguments included. A variable of type `any` at a typed parameter is checked when the call starts. ---- */
+static FcTcNarrow* NarrowOf(FcTC* t, const char* name);
+static bool IsRefVariable(const FcExpr* e) { return e != NULL && (e->kind == EK_IdentifierExpr || e->kind == EK_MemberExpr || e->kind == EK_IndexExpr); }
+/* the type of the variable itself: not what a test in front of the call says of its value (`if (x is of int)`) */
+static const FcST* RefVariableType(FcTC* t, const FcST* given, const FcExpr* ae) {
+    const char* name = ae != NULL && ae->kind == EK_IdentifierExpr ? ((const FcIdentifierExpr*)ae)->name : NULL;
+    FcTcNarrow* n = name != NULL ? NarrowOf(t, name) : NULL;
+    return n != NULL && !n->unbound ? Lookup(t, name) : given;
+}
+/* declared `defined` (a `var` is as defined as what is assigned to it: its pin) */
+static bool RefIsDefined(const FcST* x) { return x->nul == NUL_Defined && x->pin == NULL; }
+static bool RefSaysDefined(const FcST* x) { return stIsValueKind(x) || HoldsUndefinedAsObject(x) || x->typeParam != NULL; }
+static const char* RefTypeText(FcTC* t, const FcST* x) {
+    const FcTypeParam* own = x->typeParam != NULL ? WhereParamOf(t, x) : NULL;
+    bool defined = x->kind == STK_Array ? ArrayDefinedState(x) == 1 : RefSaysDefined(x) && RefIsDefined(x);
+    return TF(t, "%s%s", defined ? "defined " : "", own != NULL ? own->name : S_(t, x));
+}
+static bool IsBareLambda(const FcST* x) { return x->kind == STK_Lambda && x->paramCount < 0 && x->params == NULL && x->ret == NULL; }
+/* Does a variable of type `given` fit a `ref` parameter of type `declared` (NULL: it has none, it is `any`)? why: what could go wrong (NULL: said by the types) */
+static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcExpr* ae, const char** why) {
+    const char* inner = NULL;
+    *why = NULL;
+    if (given == NULL || given->silent || given->kind == STK_Undefined || (declared != NULL && declared->silent)) return true;
+    if (stIsDynamic(given) && given->typeParam == NULL) return true;   /* (`any`: what it holds is checked when the call starts) */
+    if (declared == NULL || (declared->declaredAny && declared->typeParam == NULL)) { *why = ", and may store any value in it"; return false; }
+    if (given->typeParam != NULL || declared->typeParam != NULL) {
+        const FcTypeParam* a = given->typeParam != NULL ? WhereParamOf(t, given) : NULL;
+        const FcTypeParam* b = declared->typeParam != NULL ? WhereParamOf(t, declared) : NULL;
+        if (t->bodySpecialized || (a == NULL && b == NULL) || (stIsDynamic(declared) && declared->typeParam == NULL) || (given->typeParam != NULL && declared->typeParam != NULL && (a == NULL || b == NULL))) return true;
+        if (a == NULL || b == NULL || !streq0(a->name, b->name)) return false;
+    } else if (stIsDynamic(declared)) return true;   /* (a type that is not known here) */
+    else {
+        if (given->kind != declared->kind) return false;
+        switch (declared->kind) {
+            case STK_Enum: if (!streq0(given->cls, declared->cls)) return false; break;
+            case STK_Class:
+                if (RelSameName(t, given->cls, declared->cls)) { if (!SameTypeArg(t, given, declared, 0, &inner)) { *why = inner ? TF(t, " (%s)", inner) : NULL; return false; } }
+                else {
+                    if (DerivesFrom(t, given->cls, declared->cls)) *why = TF(t, ", and may store an object in it that is no '%s'", S_(t, given));
+                    return false;
+                }
+                break;
+            case STK_Lambda:
+                if (IsBareLambda(given) != IsBareLambda(declared) || !SameTypeArg(t, given, declared, 0, &inner)) { *why = inner ? TF(t, " (%s)", inner) : NULL; return false; }
+                break;
+            case STK_Array: {
+                int have = ArrayDefinedState(given), want = ArrayDefinedState(declared);
+                if (declared->element == NULL || given->element == NULL || RelOpen(given->element) != RelOpen(declared->element) || RelOpen(declared->element)) break;   /* (the checks of an array) */
+                if (!ArrayElementFits(t, given->element, declared->element, 0, &inner)) { *why = inner ? TF(t, " (%s)", inner) : NULL; return false; }
+                if (declared->element->kind == STK_Array || declared->element->raw || declared->element->kind == STK_Word) break;
+                if (have == 1 && want != 1) { *why = ", and may store undefined in an element or an array that is not 'defined'"; return false; }
+                if (want == 1 && have == 0) { *why = ", whose elements may be undefined"; return false; }
+                break;
+            }
+            default: break;
+        }
+    }
+    if (RefSaysDefined(declared) && !(ae != NULL && ae->kind == EK_IndexExpr && (given->raw || given->kind == STK_Word))   /* (an element of a buffer is always a number) */
+        && !(ae != NULL && ae->kind == EK_IdentifierExpr && fcStartsWith(((const FcIdentifierExpr*)ae)->name, "__fire_arg"))) {   /* (`fire M(5)`: a copy that is nobody's variable) */
+        if (RefIsDefined(given) && declared->nul != NUL_Defined) { *why = ", and may store undefined in it"; return false; }
+        if (declared->nul == NUL_Defined && !RefIsDefined(given) && (given->pin == NULL || given->pin->flipped)) { *why = ", which may be undefined"; return false; }
+    }
+    return true;
+}
+static const char* ReceiverClass(FcTC* t, FcExpr* access);
+static bool IsLocal(FcTC* t, const char* name);
 static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, FcExpr* ae, const char* parameter, const char* what, const char* who) {
-    if (given->pin != NULL) PinFlip(t, given->pin);   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
+    const char* why;
+    bool wantsDefined = declared != NULL && (declared->nul == NUL_Defined || ArrayDefinedState(declared) == 1);
+    if (IsRefVariable(ae)) {
+        const char* owner = ae->kind == EK_IndexExpr ? NULL : ReceiverClass(t, ae);
+        const char* name = ae->kind == EK_MemberExpr ? ((FcMemberExpr*)ae)->name : ae->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)ae)->name : NULL;
+        if (owner != NULL && !(ae->kind == EK_IdentifierExpr && IsLocal(t, name)) && IsPropertyMember(t, stClassOf(TC_, owner, NULL), name)) {
+            ReportError(t, TC_ArgumentCode, TF(t, "'%s' is a property, so it cannot be passed to %s: the %s reads and writes a variable itself - copy the value to a variable, and back after the call", name, parameter, who), ae->line);
+            return;
+        }
+        given = RefVariableType(t, given, ae);
+        if (!RefFits(t, given, declared, ae, &why)) {
+            ReportError(t, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to %s: it must have the type '%s' - the %s reads and writes the variable itself%s", RefTypeText(t, given), parameter,
+                declared ? RefTypeText(t, declared) : "any", who, why ? why : ""), ae->line);
+            return;
+        }
+        if (wantsDefined && given->kind != STK_Array && PinLive(given) != NULL) {   /* (a `var` that counts as defined so far) */
+            PinSite(t, given->pin, true, true, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to %s: it must have the type '%s' - the %s reads and writes the variable itself, which may be undefined",
+                S_(t, given), parameter, RefTypeText(t, declared), who), ae->line);
+            return;
+        }
+    }
+    if (given->pin != NULL && !wantsDefined) PinFlip(t, given->pin);   /* (what is written through a `ref` is not seen here: a pinned `var` is typed "may be undefined") */
     if (declared == NULL || stIsDynamic(declared) || stIsDynamic(given) || given->kind == STK_Undefined) return;
     if (declared->kind != given->kind && declared->kind != STK_Class && declared->kind != STK_Object && declared->kind != STK_Lambda)
         ReportError(t, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to %s: it must have the type '%s' - the %s reads and writes the variable itself", stStr(TC_, given), parameter, stStr(TC_, declared), who), ae->line);
     else CheckAssignable(t, stIsNumber(declared) && declared->unit == NULL && given->unit != NULL ? stWithUnit(TC_, given, NULL, false) : given, declared, ae->line, what, TC_ArgumentCode, ae);
+}
+/* `Swap<T>(ref T a, ref T b)`: T is the type of the variable - `defined` included -, whatever the values of other arguments are; of several variables one with a
+ * declared type before a `var` and before an `any` */
+static void BindRefArguments(FcTC* t, FcList* parameters, FcList* args, FcList* argExprs, FcDict* map, FcDict* open) {
+    FcDict* rank = NULL;
+    int i;
+    for (i = 0; i < args->count && i < parameters->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)parameters->items[i];
+        FcExpr* ae = (FcExpr*)argExprs->items[i];
+        const FcST* given;
+        FcST* own;
+        int r;
+        if (p == NULL || !p->byRef || p->type == NULL || p->type->typeArgs != NULL || p->type->arrayRank + p->arrayRanks->count > 0 || !fcDictHas(open, p->type->baseName) || !IsRefVariable(ae)) continue;
+        given = RefVariableType(t, (const FcST*)args->items[i], ae);
+        if (given->kind == STK_Undefined) continue;
+        r = stIsDynamic(given) && given->typeParam == NULL ? 1 : given->pin != NULL ? 2 : 3;
+        if (rank == NULL) rank = fcDictNew(TC_, FC_KEY_STR);
+        if (FC_VALI(fcDictGet(rank, p->type->baseName)) >= r) continue;
+        fcDictPut(rank, p->type->baseName, FC_IVAL(r));
+        own = stCopy(TC_, given);
+        if (p->type->nonNull || p->type->mayUndef) own->nul = NUL_Unknown;   /* (`ref defined T`, `ref undefined T`: the parameter says it) */
+        else if (RefIsDefined(given)) own->da = true;
+        else own->nul = NUL_Unknown;
+        own->pin = NULL;
+        fcDictPut(map, p->type->baseName, own);
+    }
+}
+/* ---- `ref` and threads (SPEC 5.4.2, DECISIONS Nachtrag 25.12.2026 (6)): a call of an actor's method is a message that the actor's home runs later. The
+ * method would write into the variable of the caller when it may be gone, and beside the caller's thread. Reported here, not checked at run time. ---- */
+static bool IsActorClass(FcTC* t, const char* name) {
+    int d;
+    for (d = 0; d < 64 && name != NULL; d++) {
+        FcClassDecl* decl = (FcClassDecl*)fcDictGet(t->classes, name);
+        FcTypeRef* b;
+        if (decl == NULL) return false;
+        if (decl->isActor) return true;
+        b = fcFirstClassBase(t, decl);
+        name = b ? NameOf(t, b) : NULL;
+    }
+    return false;
+}
+/* (an expression may be typed more than once: one report) */
+static void ReportOnce(FcTC* t, const char* code, const char* message, int line, bool error) {
+    int i;
+    for (i = t->diagnostics->count - 1; i >= 0; i--) {
+        const FcDiagnostic* d = (const FcDiagnostic*)t->diagnostics->items[i];
+        if (d->line == line && d->origin == t->source + 1 && streq0(d->code, code) && streq0(d->message, message)) return;
+    }
+    if (error) ReportError(t, code, message, line); else Report(t, code, message, line);
+}
+static const FcLambdaParam* FirstRefParam(const FcList* parameters) {
+    int i;
+    for (i = 0; parameters != NULL && i < parameters->count; i++) if (((const FcLambdaParam*)parameters->items[i])->byRef) return (const FcLambdaParam*)parameters->items[i];
+    return NULL;
+}
+static bool IsLocal(FcTC* t, const char* name);
+/* a local variable or a parameter (`x`, `x.f`, `x[i]`): gone when the method that has it ends */
+static const char* RefLocalOf(FcTC* t, const FcExpr* e) {
+    while (e->kind == EK_MemberExpr || e->kind == EK_IndexExpr) e = e->kind == EK_MemberExpr ? ((const FcMemberExpr*)e)->target : ((const FcIndexExpr*)e)->target;
+    return e->kind == EK_IdentifierExpr && IsLocal(t, ((const FcIdentifierExpr*)e)->name) ? ((const FcIdentifierExpr*)e)->name : NULL;
+}
+/* A call of `method` (parameters by argument: argParams) on `receiver` */
+static void CheckRefAcross(FcTC* t, FcCallExpr* c, const FcMethodDecl* method, const FcST* receiver, FcList* argParams) {
+    const FcExpr* target = c->callee->kind == EK_MemberExpr ? ((const FcMemberExpr*)c->callee)->target : NULL;
+    const FcLambdaParam* p = NULL;
+    FcExpr* arg = NULL;
+    const char* local = NULL;
+    bool self = target == NULL || target->kind == EK_ThisExpr, fired;
+    int i;
+    if (method == NULL || method->isStatic || argParams == NULL || (target != NULL && target->kind == EK_BaseExpr)) return;   /* (`base.M(x)`: an ordinary call) */
+    for (i = 0; i < argParams->count && i < c->args->count; i++) {
+        const FcLambdaParam* a = (const FcLambdaParam*)argParams->items[i];
+        const char* name;
+        if (a == NULL || !a->byRef || !IsRefVariable((FcExpr*)c->args->items[i])) continue;
+        name = RefLocalOf(t, (FcExpr*)c->args->items[i]);
+        if (p == NULL || (local == NULL && name != NULL)) { p = a; arg = (FcExpr*)c->args->items[i]; local = name; }
+    }
+    if (p == NULL) return;
+    fired = target != NULL && target->kind == EK_IdentifierExpr && streq0(((const FcIdentifierExpr*)target)->name, "__fire_this__");
+    if (receiver == NULL || receiver->kind != STK_Class || !IsActorClass(t, receiver->cls)) {
+        if (fired) ReportOnce(t, TC_RefAwayCode, TF(t, "'fire %s(...)' gives the thread copies of its arguments, but '%s' of '%s' is a 'ref' parameter: what the thread writes does not reach the variable here - wait for the call "
+            "('await %s(...)'), or let the thread send the result", method->name, p->name, method->name, method->name), arg->line, false);
+        return;
+    }
+    if (c->awaited) {
+        if (t->inUntil > 0) ReportOnce(t, TC_RefAwayCode, TF(t, "The actor writes into the variable given to the 'ref' parameter '%s' of '%s', but the 'await' may end by its 'until' before the method does: it would write into a variable that "
+            "may be gone, beside this thread - let the method return the value", p->name, method->name), arg->line, false);
+        return;
+    }
+    if (self) {
+        if (local != NULL) ReportOnce(t, TC_RefAwayCode, TF(t, "'%s(...)' is a message to the actor itself: it runs later, when the local variable '%s' given to the 'ref' parameter '%s' may be gone - write 'await this.%s(...)', which runs it at once",
+            method->name, local, p->name, method->name), arg->line, false);
+        return;
+    }
+    ReportOnce(t, TC_RefToActorCode, TF(t, "'%s(...)' is a message to the actor '%s': its thread runs it later and would write into the variable given to the 'ref' parameter '%s', which may be gone by then - write 'await' in front of the call "
+        "(the variable lives until the method is done), or let the method return the value", method->name, S_(t, receiver), p->name), arg->line, true);
+}
+/* The declaration in an actor: the caller of a public method may be another thread (a private or protected one is called by the actor alone) */
+static void CheckRefInActor(FcTC* t, const FcMethodDecl* m) {
+    const FcLambdaParam* p = FirstRefParam(m->params);
+    if (p == NULL || m->isStatic || m->access != ACC_Public || t->cls == NULL || !IsActorClass(t, t->cls->name)) return;
+    Report(t, TC_RefAwayCode, TF(t, "'%s' of the actor '%s' has the 'ref' parameter '%s': a call is a message that the actor's thread runs later - it would write into a variable of the caller that may be gone, beside the caller's thread. "
+        "Every caller must write 'await' (its variable lives until the method is done); a result is safer", m->name, PlainName(t, t->cls->name), p->name), m->h.line);
 }
 /* CheckArguments: parameters may hold NULL (an argument without a parameter) */
 static void CheckArguments(FcTC* t, FcList* parameters, FcList* args, FcList* argExprs, const char* callee, FcDict* map) {

@@ -1377,6 +1377,7 @@ static void CheckMembers(FcTC* t, FcList* members, const char* ownerName) {
                 FcList* previousTypeParams = t->bodyTypeParams;
                 FcList* previousReceiverWhere = t->bodyReceiverWhere;
                 CheckParametersTyped(t, m->params, m->name, m->h.line);
+                CheckRefInActor(t, m);
                 if (untyped && !isOperator) ReportNoReturnType(t, m->name, m->h.line);
                 t->collectedReturns = NULL;
                 t->bodyTypeParams = m->typeParams;
@@ -1722,7 +1723,7 @@ static void ReportNothingUsed(FcTC* t, FcExpr* expr, const FcST* result) {
     FcCallExpr* c = (FcCallExpr*)expr;
     const char* name;
     bool lambda;
-    if (expr->kind != EK_CallExpr || t->treeTypes != NULL || c->awaited) return;
+    if (expr->kind != EK_CallExpr || t->treeTypes != NULL || (c->awaited && c->callee->kind == EK_MemberExpr)) return;
     lambda = t->rr->discardedResults != NULL && fcDictHas(t->rr->discardedResults, expr);
     if (!lambda && result->kind != STK_Undefined) return;
     if (t->unusedCalls != NULL && fcDictHas(t->unusedCalls, expr)) return;
@@ -2007,8 +2008,12 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_LambdaExpr: return InferLambda(t, (FcLambdaExpr*)expr, NULL);
         case EK_UntilExpr: {
             FcUntilExpr* u = (FcUntilExpr*)expr;
+            const FcST* awaited;
             for (i = 0; i < u->limits->count; i++) Infer(t, (FcExpr*)u->limits->items[i]);
-            return Infer(t, u->inner);
+            t->inUntil++;
+            awaited = Infer(t, u->inner);
+            t->inUntil--;
+            return awaited;
         }
         case EK_AwaitOnExpr: {
             FcAwaitOnExpr* a = (FcAwaitOnExpr*)expr;
