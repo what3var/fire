@@ -37,8 +37,8 @@ forge-c declindex [--lines] [--counts] [--files] [--scan] [--stats] [-D NAME] <d
                                                      Mitglieder, Konstruktoren mit Vorgaben, Lambda-Signaturen, Enum-Werte mit Aliasen; ROADMAP_FXML.md Phase 2)
 forge-c markup --parse <dateien.txt> [--tree]       (der tolerante Parser der .fxml, native/forge/markupparse.c: je Datei Elemente und Probleme, mit --tree der Baum; Exit 1 bei verletzter Baumregel)
 Umgebung `FIRE_MARKUP_SOURCES`                       (`.fxml` wird mit Bind (native/forge/markupbind.c) gegen das aus dem Code abgeleitete Schema (markupderive.c) gelesen und jedes Problem mit Code, Zeile und
-                                                     Spalte gemeldet: `Datei.fxml(3,4) E8032 ...`, docs/tools/errors.md E8xxx. Den alten Weg (Tabelle `markupschema.c`, Leser `markupparser.c`, `FIRE_FXML`) gibt es seit
-                                                     Phase 8 nicht mehr. Die Quellen der Pakete: FIRE_MARKUP_SOURCES (gesetzt: der einzige Ort), <native>/../packages, <forge>/Source, ./packages; wo sie fehlen, ist jede
+                                                     Spalte gemeldet: `Datei.fxml(3,4) E8032 ...`, docs/tools/errors.md E8xxx.
+                                                     Die Quellen der Pakete: FIRE_MARKUP_SOURCES (gesetzt: der einzige Ort), <native>/../packages, <forge>/Source, ./packages; wo sie fehlen, ist jede
                                                      `.fxml` der Fehler E8090 und `forge-c markup-schema` endet mit 2)
                                                      Phase 6 (ROADMAP_FXML.md): Property-Elemente `<Owner.Member>` (E8070/E8071; Zuweisen, `List<T>.Add`, Methode; die Objekte mit `take`), Konverter `static T Parse(string)`
                                                      (wirft) / `TryParse` (gibt `undefined`; bei beiden gilt `Parse`) im Index strukturell gefunden, Text im `[Content]`-Textmitglied; `Target="local:Klasse"` bei Style und

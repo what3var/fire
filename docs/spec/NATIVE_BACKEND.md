@@ -1039,7 +1039,7 @@ werfen jetzt bei der rohen Liste mit String. Messung: docs/BENCHMARKS.md „Teil
   `OverloadHint` (`fgExactFind`, der Switch des Hinweises in `xCallMethod`) - außer wo der Aufruf diesen Switch nicht nimmt: auf einem fire-Thread mit einem
   Objekt, das das Hauptprogramm teilt (der Aufruf geht über den Dispatcher und `globalsCall`), in einem Programm, das eine Methode des Namens auch über Reflection
   ruft, und bei einem Aufruf, der Adressen übergibt (`ref`-Argumente). Dort wählen die Werte die Überladung wie bei einem gewöhnlichen Aufruf; die VM ruft immer
-  die gewählte (language/roadmap.md 4.2).
+  die gewählte.
 
 * **`copy` und `flat`** (SPEC 2.4): `flatCopy`/`deepCopy` arbeiten allgemein auf den Köpfen (Klassen-Id, Felderzahl, Felder): kein Konstruktor, die Kopie gehört dem
   Besitzer wie jedes neue Objekt; `copy` kopiert alles Erreichbare einmal (Identitätstabelle `CopyMap`, Zyklen eingeschlossen) und hält die Besitzverhältnisse
@@ -1787,11 +1787,11 @@ startet das Board neu (RTS, wie `idf.py monitor`):
 * **In spark einstellen**: *Project Properties > Native & Toolchain > Board (ESP32)* (`settings.port`/`settings.baud`) und *Tools > Toolchain Settings > Target > Board*
   (`port`/`baud` des Ziels in `fire.native.json`): der Port aus einer Liste der seriellen Schnittstellen des Rechners (`Esp32Launch.SerialPorts`: die USB-Seriellen von
   `CandidatePorts` zuerst, dann die übrigen von System.IO.Ports; *Refresh* sucht neu) oder getippt, *auto*/leer schreibt keinen Schlüssel; die Baudrate aus den üblichen
-  (`Esp32Launch.CommonBauds`, 115200 zuerst) oder getippt (keine Zahl: markiert, nicht übernommen). Der Ordner von ESP-IDF unter *Tools > Toolchain Settings > ESP32 Board*
+  (`Esp32Launch.CommonBauds`, 115200 zuerst) oder getippt (keine Zahl: markiert, nicht übernommen). Der Ordner von ESP-IDF unter *Tools > Options > Boards*
   (`idfPath` in `spark-settings.json`, leer: `IDF_PATH`) mit Ordnerauswahl und der Prüfung `Esp32Launch.CheckIdf` (*idf.py found* - `export.sh`/`export.bat` und
   `tools/idf.py` sind da - oder warum nicht); die Projekteigenschaften zeigen diese Prüfung mit an.
 * **spark in fire** (`tools/spark`, Remote in der Build-Leiste): flasht mit `idf.py -p PORT flash` und findet ESP-IDF selbst (`Spark.Services.EspIdfLookup`,
-  `tools/spark/services/56_espidf.fire`): `spark.idfPath` (*Tools > Options > General*), ein exportiertes ESP-IDF (`IDF_PATH` und `idf.py` im `PATH`: so
+  `tools/spark/services/56_espidf.fire`): `spark.idfPath` (*Tools > Options > Boards*), ein exportiertes ESP-IDF (`IDF_PATH` und `idf.py` im `PATH`: so
   aufgerufen), `IDF_PATH`, die Installationen von EIM in `eim_idf.json` (die ausgewählte, sonst die höchste Version), dann die üblichen Ordner
   (`C:\esp\*\esp-idf`, `~/esp/esp-idf`, `~/.espressif/*/esp-idf`, `Toolchains/esp-idf` neben spark/forge, ...; die höchste Version) - gültig ist ein Ordner
   mit `tools/idf.py`, auch der Ordner `tools` selbst. idf.py läuft dann in der Umgebung von ESP-IDF, ohne `PATH`: Windows

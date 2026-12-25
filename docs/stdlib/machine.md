@@ -30,7 +30,7 @@ fire {
 | `Machine.Port.In8/In16/In32(port)`, `Out8/Out16/Out32(port, value)` | I/O ports 0..65535; 32 bits need a 386 or later |
 | `Machine.Port.In(port, bits)`, `Out(port, bits, value)` | the same with the width as an argument (8, 16, 32) |
 | `Machine.Memory.Peek8/16/32(address)`, `Poke8/16/32(address, value)`, `Peek/Poke(address, bits, ...)` | physical memory, little endian; in real mode the first megabyte and the 64 KB after it (the HMA, when the A20 line is on) |
-| `Machine.Memory.Read(address, count)`, `Write(address, bytes)` | a range as a byte buffer |
+| `Machine.Memory.Read(address, count)`, `Write(address, data)` | a range as a byte buffer |
 | `Machine.Cpu.Level()` | 86 (8086/8088), 286, 386, 486, or 586 for a processor with CPUID |
 | `Machine.Cpu.HasCpuid()`, `Machine.Cpu.Id(leaf, subleaf = 0)`, `Machine.Cpu.Vendor()` | CPUID: `[EAX, EBX, ECX, EDX]`; the vendor string ("GenuineIntel", "AuthenticAMD"; undefined without CPUID) |
 | `Machine.Cpu.DisableInterrupts()`, `EnableInterrupts()` | CLI / STI - off only briefly: the clock and the keyboard stop meanwhile |
@@ -39,7 +39,7 @@ fire {
 | `irq.Close()` | the handler and the mask as they were (also when the object ends, and for every line at the end of the program) |
 | `Machine.Cmos.Read(register)`, `Write(register, value)`, `Machine.Cmos.Clock()` | the CMOS memory (0..127); the battery clock as `[year, month, day, hour, minute, second]` (BCD or binary, as the clock keeps it) |
 | `Machine.Speaker.Tone(hz)`, `Machine.Speaker.Off()` | the PC speaker through channel 2 of the timer chip |
-| `Machine.Pci.Read32/Write32(bus, device, function, offset)`, `Present(bus, device, function)`, `Address(...)` | the configuration space of PCI devices (mechanism 1: ports CF8h/CFCh) |
+| `Machine.Pci.Read32(bus, device, function, offset)`, `Write32(bus, device, function, offset, value)`, `Present(bus, device, function)`, `Address(...)` | the configuration space of PCI devices (mechanism 1: ports CF8h/CFCh) |
 | `Machine.MachineException` | no access to the hardware here, an address out of reach, an IRQ that is open already, 32 bits on a 286 |
 
 **Interrupts.** fire code never runs inside an interrupt: the handler of the package only counts and acknowledges, and the program serves the device when

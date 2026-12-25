@@ -478,7 +478,7 @@ Messung. So kleine Programme teilt `auto` nicht; für große ist der Preis zu me
 ### Schnellbuild
 
 Der Kompromiss für Testbuilds: `forge build|publish --quick` (`--quick=1`), in spark der **Hase** links von *Build* und *Publish* (auch *Run > Quick Build*,
-die Stufe in *Tools > Options > Compilers*). Ein Schnellbuild ändert nur den C-Compiler, nicht das Programm: **-O0** (`--quick=1`: -O1; msvc `/Od`, `/O1`)
+die Stufe in *Tools > Toolchain Settings*). Ein Schnellbuild ändert nur den C-Compiler, nicht das Programm: **-O0** (`--quick=1`: -O1; msvc `/Od`, `/O1`)
 statt der Optimierung der Toolchain (auch statt `--optimize size`), und **geteilt**, wo die Toolchain teilen kann und `auto` es täte (gcc, clang, MinGW,
 Emscripten: `"split": "on"` erzwungen, auch bei Publish und bei `"split": "off"`); der Modus (Debug, Release, Performance: Asserts, Prüfungen) und das erzeugte
 C bleiben, FIRE_SPLIT geht weiter vor. Die **Natives der Packages** in ihren eigenen Einheiten (`fire_natives_*.c`, auch der Graphics-Rasterizer und die

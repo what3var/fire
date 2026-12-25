@@ -22,13 +22,13 @@ print("|".Join(new Regex(",\\s*").Split("a, b,c")))           // a|b|c
 | | |
 |---|---|
 | `new Regex(pattern)`, `new Regex(pattern, options)` | compiles the pattern (a `RegexException` when it cannot be read); options: `Regex.IgnoreCase`, `Regex.Multiline`, `Regex.Singleline`, joined with `\|` |
-| `IsMatch(text)` | does it match somewhere? |
-| `Match(text, start = 0)` | the first match at or after `start`: a `RegexMatch` (`Success` is `false` when there is none) |
+| `IsMatch(input)` | does it match somewhere? |
+| `Match(input, start = 0)` | the first match at or after `start`: a `RegexMatch` (`Success` is `false` when there is none) |
 | `Matches(text)` | all matches from left to right that do not overlap (after an empty match the search goes on one character further) |
-| `Replace(text, replacement)`, `Replace(text, replacement, count)` | every match (or the first `count`) replaced; in the replacement `$0` or `$&` is the match, `$1` ... `$99` a group, `${name}` a named group (or `${1}`), `$$` a `$` |
-| `Split(text)` | the parts between the matches; the texts of the capturing groups of each match go in between (as in .NET) |
+| `Replace(input, replacement)`, `Replace(input, replacement, count)` | every match (or the first `count`) replaced; in the replacement `$0` or `$&` is the match, `$1` ... `$99` a group, `${name}` a named group (or `${1}`), `$$` a `$` |
+| `Split(input)` | the parts between the matches; the texts of the capturing groups of each match go in between (as in .NET) |
 | `Regex.Escape(text)` | the text with every character that means something in a pattern escaped |
-| `Regex.Test(text, pattern[, options])`, `Regex.Find(text, pattern[, options])`, `Regex.ReplaceAll(text, pattern, replacement)` | one-off uses without keeping the `Regex` (the names differ from the methods: fire does not allow a static and an instance method of one name) |
+| `Regex.Test(input, pattern[, options])`, `Regex.Find(input, pattern[, options])`, `Regex.ReplaceAll(input, pattern, replacement)` | one-off uses without keeping the `Regex` (the names differ from the methods: fire does not allow a static and an instance method of one name) |
 | `GroupCount`, `Pattern` | the number of capturing groups with group 0; the pattern |
 | `RegexMatch` | `Success`, `Index`, `Length`, `Value`, `GroupCount`, `Group(n)`, `Group(name)` (`""` for a group that did not take part), `GroupIndex(n)` (-1), `Has(n)` |
 | `Regex.MaxSteps` | how many steps one call may take (default 1 000 000): more is a `RegexException` instead of a program that seems to hang on a pattern that backtracks too much |

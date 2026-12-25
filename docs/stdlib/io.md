@@ -41,7 +41,7 @@ stream by deriving from `IO.Stream` and overriding `Read`/`Write` (and `CanRead`
 | Class | Meaning |
 | --- | --- |
 | `IO.TextReader(source, leaveOpen = false)` | reads UTF-8 text from a stream: `ReadLine()` (`undefined` at the end), `ReadLines()`, `ReadAll()`, `EndOfStream`, `foreach (line in reader)` |
-| `IO.TextWriter(target, leaveOpen = false)` | writes text as UTF-8: `Write(value)`, `WriteLine(value)`, `Flush()` |
+| `IO.TextWriter(dest, flag = false)` | writes text as UTF-8: `Write(value)`, `WriteLine(value)`, `Flush()` |
 | `IO.Utf8` | `GetBytes(text)`, `GetString(buffer, offset, count)` - text and bytes (`"text".ToBytes()` is ASCII only) |
 | `IO.Stdio` | the standard streams: `In()`, `Out()`, `Err()` (as streams), `Write`, `WriteLine`, `ErrorWrite`, `ErrorLine`, `Flush` |
 
