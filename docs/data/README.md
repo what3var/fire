@@ -2,7 +2,7 @@
 
 `#import "data"` gives the namespace `Data`: connections to databases, SQL with bound parameters, rows as objects, transactions. The drivers are
 packages of their own; today there are **SQLite** (`#import "data.sqlite"`), **MySQL/MariaDB** (`#import "data.mysql"`), **SQL Server**
-(`#import "data.sqlserver"`), **PostgreSQL** (`#import "data.postgres"`) and the **in-memory database** (`#import "data.memory"`); all import `data`. What comes next - migrations and the designer - is planned in [ROADMAP_DATA.md](../ROADMAP_DATA.md).
+(`#import "data.sqlserver"`), **PostgreSQL** (`#import "data.postgres"`) and the **in-memory database** (`#import "data.memory"`); all import `data`. What is still open is in [ROADMAP_DATA.md](../ROADMAP_DATA.md).
 
 ```fire
 #import "data.sqlite"

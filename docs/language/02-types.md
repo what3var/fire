@@ -191,7 +191,7 @@ before `x++` or any other read), the program never asks (`if (cache == undefined
 and field initializers of the base classes run first, so they must not use a member that the class (or a class derived from it) declares, nor hand out
 `this`. It starts at 0 then (in a debug build as well). A field nothing writes, or one that `with`, a pointer, a `ref` argument or `Json.Deserialize` may set, is left alone. `FIRE_INFER_UNINITIALIZED_DEFINED=0` keeps the fields without an initializer out of it.
 Natively such a field is a C number in the object.
-`FIRE_DERIVE_LOG=1` shows what was decided, `FIRE_NO_DERIVE=1` switches it off.
+`FIRE_NO_DERIVE=1` switches the derivation off.
 
 **`[InferDefined]`** before a class (also a class of a package) derives its fields and parameters as above although the program uses reflection or
 JSON. What comes from outside is checked then: `Reflect.Set` and `Reflect.Call` refuse `undefined` with a message that names the derivation, and

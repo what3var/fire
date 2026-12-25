@@ -20,7 +20,7 @@ debugs it on the board over its serial port.
    programs it needs (git, Python - `-a true`, so ESP-IDF needs no Python step of fire); on Linux and macOS git, cmake, ninja, flex, gperf, ccache, dfu-util and Python 3 must be installed already (the
    step says so when EIM stops for it; Linux users manage their packages themselves). Or with EIM yourself (Windows: `C:\esp\v6.1.1\esp-idf`). spark finds it by
    itself ([below](#how-spark-finds-esp-idf)); it does not have to be exported and need not be on the `PATH`.
-2. Only when it is somewhere else: in spark *Tools > Options > General > ESP-IDF folder* (`spark.idfPath` in spark's `settings.json`) - the folder with
+2. Only when it is somewhere else: in spark *Tools > Options > Boards > ESP-IDF folder* (`spark.idfPath` in spark's `settings.json`) - the folder with
    `tools/idf.py` (its `tools` folder itself is taken as well). The line below the field says which ESP-IDF spark takes.
    ESP-IDF is the SDK of the **ESP32 family only**. An **ESP8266** board is the target `esp8266` and needs
    [ESP8266_RTOS_SDK](esp8266.md#setup) - its own field below that one ([below](#esp-idf-or-esp8266_rtos_sdk)).

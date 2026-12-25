@@ -173,7 +173,7 @@ The identity is the content (the C and the runtime), not the version number: the
 A library is built against the runtime (`fire_rt.h`, the ABI, the platform package) and a generated wrapper: a hash of both is kept next to it (`<library>.runtime`). Only when that
 changes is the library built again - not with every new build of fire whose runtime stayed the same.
 
-**Changing a standard library**: *Tools > Open the Standard Libraries (Source)* opens the solution in spark. Change a file, run its tests (`forge test`, or the tests of the project), then
+**Changing a standard library**: *Tools > Open the Package Sources Folder* shows the sources in the file manager; open the project of the library in spark. Change a file, run its tests (`forge test`, or the tests of the project), then
 *Install* the project (context menu of the project, or *Project > Install Library*): it is packed and installed at once; an installed package of the same version is replaced after a question.
 The next start of spark or forge would install it, too.
 

@@ -529,7 +529,7 @@ The translator also **warns** in both modes (`E8053`, a warning: the build goes 
 Where the warnings are shown: [binding sources](#binding-sources-the-data-context-elementname-relativesource) (output of `forge ui` and of a project build, Error List, squiggle in the editor).
 
 How it is built: the generated code of an element reads and watches a path step by step; in lax mode it asks `Reflect.Has` before it registers the probe of a step and reads with `UI.M.Step` (`undefined` for a missing member), in strict mode it uses the probe and the member access directly (the probe says `'App.Item' has no member 'Titel' - no probe can be registered there.`, a `MissingMemberException`). Rows are `UI.Binding`s: `Element.Bind(..., strict)` / `Binding.Strict` make `UI.M.PathHas(item, path, strict)` throw `MissingMemberException` instead of answering `false`; the generator passes `true` in strict documents. The cost in lax mode is one `Reflect.Has` per step when a binding is connected and when it is read; strict mode adds nothing.
-Behaviour that changed (13.12.2026): before, a typo in the path of an element of the markup was a `MissingMemberException` in **both** modes when the context was set (rows were silent); now the lax mode is silent there too. A project that relied on that exception sets `Binding="strict"`.
+A project that wants the exception for a typo in a path sets `Binding="strict"`.
 
 ### A declared data type
 
