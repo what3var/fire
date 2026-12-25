@@ -1,0 +1,38 @@
+class Box<T> {
+    public T lambda<int> f
+    construct(T lambda<int> g) { this.f = g }
+}
+class C {
+    int lambda<int> field = x => 3m
+    public int lambda<int> Prop { get; set; }
+    public static undefined Take(int lambda<int> f) { print(f(1)) }
+    public static undefined Named(string s, float lambda<int> f) { print(f(1)) }
+    public static int lambda<int> Give() { return x => 3m }
+    public static int lambda<int> Two(bool b) { return (int x) => { if (x > 1) { return 1 } return 2s } }
+    public undefined Set() { this.field = x => 4m; this.Prop = x => 5m }
+}
+int lambda<int> a = (int x) => { return 3m }
+int lambda<int> b = (int x) => 3m
+float lambda<int> c = x => 1.5s
+int lambda<int> list[] = [(int x) => 1, (int x) => 2m]
+C.Take(x => 3m)
+C.Named("n", f: x => 2.5m)
+a = x => x * 1m
+var b1 = new Box<int:s>(x => 3m)
+var b2 = new Box<int:s>(x => 3)
+var l = new List<int lambda<int>>()
+l.Add(x => 2m)
+int:m width = 3m
+int lambda<int> d = x => (taking width)
+int lambda<int> e = x => x > 1 ? 1m : 2m
+
+// right: the unit fits, is taken off or is not known here
+int lambda<int> ok1 = x => 3m::unitless
+int lambda<int> ok2 = x => 3
+any unknown = 3m
+any lambda<int> ok4 = x => 3m
+undefined lambda<int> ok5 = x => { print(x) }
+var ok6 = (int x) => 3m
+var ok7 = new Box<int:cm>(x => 3m)
+int lambda<int> okOpen = x => (taking unknown)
+//# name: a lambda literal whose result has a unit that the lambda type does not take is an error
