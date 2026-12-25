@@ -186,6 +186,3 @@ Comments in the code name these parts "phase 1" to "phase 4".
    `any` or a type parameter takes it (owner: "Das sollten wir streng handhaben"). What a lambda without a known result gives is checked at the call. JSON read into a type is checked by the
    relation, a `$type` against the declared type of its place. A number stored through an array of unknown type is checked like `!` (`CheckElementWidth`). Only a call through a receiver of type
    `any` does not check a lambda against the type arguments of that call. Widths and units in type arguments (`List<byte>` is no `List<int>`) and in arrays inside them are compared too (feature levels 7 and 9).
-
-`FIRE_TYPES_NEXT=1` (`native/forge/typechecker_next.c`) was the switch that counted, before each part, what it would reject; it is still there and reports nothing any more that the type checker or the
-parser does not report itself.

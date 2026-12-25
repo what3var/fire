@@ -140,7 +140,7 @@ fire_rt.h; marked by `InferAssign`, typechecker2.c); JSON checks the declared ty
 
 ## 11. Phase 0: what the new rules would reject (measured 20 December 2026)
 
-Measured with `FIRE_TYPES_NEXT=all` ([TYPING](TYPING.md) section 8, phase 0) on branch `clippy` (7e8ff900): every package project (`forge test
+Measured with a report of the type checker made for it (not in forge any more; [TYPING](TYPING.md) section 8, phase 0) on branch `clippy` (7e8ff900): every package project (`forge test
 <project> --filter <none>` where it has a `testing/` folder, so its tests are checked with it; else `forge build <project> --check`), the spark projects
 (`tools/spark`: app, services, api and the 12 extensions, with the `testing/` folders of app, services and api), the 24 sample projects, every
 `tests/cases/*/*.fire` alone (`forge bytecode`; 1230 of 1507 compile, the others fail by design or need what a case alone lacks - their places before
