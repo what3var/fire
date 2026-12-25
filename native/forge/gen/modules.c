@@ -205,11 +205,6 @@ static void ApplyForcedFlags(FgGen* g) {
 static bool fgModulesFromEnvironment(void) { const char* v = getenv("FIRE_MODULES"); return v && streq0(v, "1"); }
 
 /* ---- the modules of a program ---- */
-static FgModuleSpec* fgSpecNamed(FcList* specs, const char* name) {
-    int i;
-    for (i = 0; i < specs->count; i++) if (streq0(((FgModuleSpec*)specs->items[i])->name, name)) return (FgModuleSpec*)specs->items[i];
-    return NULL;
-}
 static FcList* fgDepsOf(const FcLinked* program, const char* name) { return program->moduleDeps ? (FcList*)fcDictGet(program->moduleDeps, name) : NULL; }
 static void fgModulesVisit(FcCtx* c, const FcLinked* program, const char* name, FcList* names, FcList* ordered, FcDict* visiting) {
     FcList* deps;

@@ -307,7 +307,6 @@ struct VmHandlerRec {
 };
 
 /* A finally block that runs (EnterFinallyNormal, or an exit through it): what happens at its EndFinally. */
-enum { FIN_NORMAL, FIN_JUMP, FIN_RETURN, FIN_RETHROW };
 typedef struct VmFinally { uint8_t kind; uint32_t label; Value value; int32_t frame; VmScope* scope; uint32_t sp; } VmFinally;
 
 /* A pointer of the VM in a Value (the hidden proto of a lambda, the arguments of a thread's start): an int of 64 bits - `#intwidth 32` would cut a plain Int. */

@@ -15,7 +15,6 @@
 #define CHECK() do { if (FIRE_UNLIKELY(g_unwind.active)) goto unwind; } while (0)
 #define PUSH(v) (*sp++ = (v))
 #define POP() (*--sp)
-#define TOP() (sp[-1])
 #define KNAME(i) (fr->chunk->kname[(i)])
 #define PERF (prog->mode == 2)
 

@@ -64,18 +64,6 @@ static const FdxAttr* fmdAttr(const FcList* attrs, const char* name) {
     for (i = 0; i < attrs->count; i++) if (strcmp(((const FdxAttr*)attrs->items[i])->name, name) == 0) return (const FdxAttr*)attrs->items[i];
     return NULL;
 }
-/* the next attribute of that name after `after` (NULL: the first) */
-static const FdxAttr* fmdAttrNext(const FcList* attrs, const char* name, const FdxAttr* after) {
-    int i;
-    bool seen = after == NULL;
-    if (!attrs) return NULL;
-    for (i = 0; i < attrs->count; i++) {
-        const FdxAttr* a = (const FdxAttr*)attrs->items[i];
-        if (!seen) { if (a == after) seen = true; continue; }
-        if (strcmp(a->name, name) == 0) return a;
-    }
-    return NULL;
-}
 /* the text of argument i of an attribute: a string literal without its quotes (else the text as it is) */
 static const char* fmdArg(FcCtx* c, const FdxAttr* a, int i) {
     const char* t;
@@ -95,12 +83,6 @@ static bool fmdUpper(const char* n) { return n && n[0] >= 'A' && n[0] <= 'Z'; }
 static bool fmdIsPlainNumber(const char* t) { return t && (isdigit((unsigned char)t[0]) || ((t[0] == '-' || t[0] == '+') && isdigit((unsigned char)t[1]))); }
 
 /* ---- types ---- */
-static const FdxClass* fmdClassOf(FmdState* st, const FdxClass* from, const char* typeText) {
-    const char* q;
-    if (!typeText) return NULL;
-    q = fdxQualified(st->index, from, typeText);
-    return fdxClassGet(st->index, q);
-}
 /* is class `k` the class named `base` or derived from it (`any`: everything) */
 static bool fmdIsA(FmdState* st, const FdxClass* k, const char* base) {
     FcList* chain;
@@ -125,7 +107,6 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
-static const char* fmdSimpleType(const char* q) { const char* dot = strrchr(q, '.'); return dot && !strchr(q, '<') ? dot + 1 : q; }
 
 /* the value kind of a member of that type (docs/ROADMAP_FXML.md 2.7). `enumClass` is set for an enum. */
 static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember* m, const FdxClass** enumClass) {

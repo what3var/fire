@@ -1419,17 +1419,6 @@ static void PinFlip(FcTC* t, FcVarPin* pin) {
     for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->whenFlipped) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
     for (i = 0; i < pin->dependents->count; i++) PinFlip(t, (FcVarPin*)pin->dependents->items[i]);
 }
-/* the variable is given a value of which nothing is known: it counts as defined no longer (the literals that took it as defined are plain arrays) */
-static void PinOpen(FcTC* t, FcVarPin* pin) {
-    void* cur;
-    int i;
-    if (pin == NULL || pin->flipped || pin->open) return;
-    if (pin->array) { PinFlip(t, pin); return; }
-    pin->open = true;
-    if (fcDictTry(pin->scope, pin->name, &cur) && cur != NULL && ((const FcST*)cur)->pin == pin) fcDictPut(pin->scope, pin->name, (void*)stWithNull(TC_, (const FcST*)cur, NUL_Unknown));
-    for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->kind == PIN_Lit) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
-    for (i = 0; i < pin->dependents->count; i++) PinOpen(t, (FcVarPin*)pin->dependents->items[i]);
-}
 static void PinSite(FcTC* t, FcVarPin* pin, bool whenFlipped, bool error, const char* code, const char* message, int line) {
     FcPinSite* site = (FcPinSite*)fcAlloc(TC_, sizeof *site);
     memset(site, 0, sizeof *site);
@@ -2056,7 +2045,6 @@ static bool kTcKnownMangled(void* self, const char* n) {
     FcTcKnown* k = (FcTcKnown*)self;
     return tcKnown(k->t, n) || (k->count > 0 && tcKnown(k->t, fcMangle(k->t->c, n, k->count)));
 }
-static bool kTcKnown(void* self, const char* n) { return tcKnown((FcTC*)self, n); }
 
 /* NameOf(TypeRef) */
 static const char* NameOf(FcTC* t, const FcTypeRef* baseRef) {

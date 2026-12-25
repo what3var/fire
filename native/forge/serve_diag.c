@@ -199,14 +199,6 @@ static FcList* svLibraryOrder(SvAnalyzer* A) {
     return out;
 }
 
-static int svCmpDiag(const void* a, const void* b) {
-    const FcDiagnostic* p = *(const FcDiagnostic* const*)a;
-    const FcDiagnostic* q = *(const FcDiagnostic* const*)b;
-    int c = strcmp(p->file ? p->file : "", q->file ? q->file : "");
-    if (c) return c;
-    if (p->line != q->line) return p->line < q->line ? -1 : 1;
-    return p->column - q->column;   /* (replaced below by the original order: a stable sort) */
-}
 typedef struct SvDiagAt { FcDiagnostic* d; int order; } SvDiagAt;
 static int svCmpDiagAt(const void* a, const void* b) {
     const SvDiagAt* p = (const SvDiagAt*)a;
@@ -226,7 +218,6 @@ static void svSortDiags(FcList* l) {
     qsort(a, (size_t)l->count, sizeof *a, svCmpDiagAt);
     for (i = 0; i < l->count; i++) l->items[i] = a[i].d;
     free(a);
-    (void)svCmpDiag;
 }
 
 #define SV_OTHER_FILE_BROKEN 0x5EB0

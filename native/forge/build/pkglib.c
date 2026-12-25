@@ -116,7 +116,6 @@ static long long nlNewestSource(FcCtx* c, const FgInstImport* imp) {
 }
 
 /* ---- the keys: nlFingerprint, RuntimeKey, NativeHashOf ---- */
-static void nlUpperHex(const uint8_t* d, int n, char* out) { int i; for (i = 0; i < n; i++) { out[i * 2] = "0123456789ABCDEF"[d[i] >> 4]; out[i * 2 + 1] = "0123456789ABCDEF"[d[i] & 15]; } out[n * 2] = 0; }
 static const char* nlShaUpper(FcCtx* c, FcSha256* h) {
     const char* lower = fcShaHex(c, h);
     char* r = (char*)fcStr(c, lower);

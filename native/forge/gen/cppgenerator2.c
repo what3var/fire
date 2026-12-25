@@ -68,8 +68,6 @@ static const FcU* fgUnitOfCustom(FgGen* g, const FcCustomUnit* own) { return fcU
 static const char* MainParams(FgGen* g) { return streq0(g->target->platform, "wasm") ? "void" : "int argc, char** argv"; }
 static const char* MainSetArgs(FgGen* g) { return streq0(g->target->platform, "wasm") ? "fire_setArgs(0, NULL);" : "fire_setArgs(argc, argv);"; }
 
-static int fgCmpDims(const void* a, const void* b) { return fgCultureCmp(*(const char* const*)a, *(const char* const*)b); }
-
 /* The part of a round of the fixpoint after the chunks: the targets the code reached, the helpers (only for what they register), the units of texts -
  * each part on the scratch (Run: fgOnScratch), the helpers of each field on their own */
 static void RoundTargets(FgGen* g, void* arg) {

@@ -21,7 +21,6 @@ static const char* fcNumberClassShown(const char* name) { return name && name[0]
 
 static bool fcTrIsInferred(const FcTypeRef* t) { return streq0(t->baseName, FC_INFERRED_MARKER); }
 static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL || streq0(t->unit, "any") ? NULL : t->unit; }
-FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
 
 /* TypeRef.ResolveBaseName */
 /* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as

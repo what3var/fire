@@ -216,7 +216,6 @@ static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* the fo
 static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* the folders of its compilers (Linux) */
 #define NB_EXE ""
 #endif
-static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
 static void nbSearchRoot(FcCtx* c, FcList* r, const char* root) {
     const char* w64 = nbCombine(c, root, "w64devkit");
     const char* w = nbCombine(c, w64, "bin");
@@ -271,7 +270,6 @@ static FcList* nbSearchDirectories(FcCtx* c) {
         for (i = 0; i < n; i++) if (nbDirExists(known[i])) fcListAdd(c, r, (void*)known[i]);
     }
 #endif
-    (void)nbCmpOrdinalIgnoreCase;
     return r;
 }
 /* The full path of the program name in the toolchain folders or on the PATH, or NULL. */

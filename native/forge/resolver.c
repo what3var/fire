@@ -524,9 +524,6 @@ FC_LATER static FcDict* fcAstNamesReadOnly(FcCtx* c, FcLambdaExpr* lambda, FcLis
     return result;
 }
 
-/* AstNames.ProveMember / ProvenMember: a table on the context */
-FC_LATER static void fcProveMember(FcCtx* c, FcDict** table, FcExpr* e) { if (!*table) *table = fcDictNew(c, FC_KEY_PTR); fcDictPut(*table, e, (void*)1); }
-
 /* ---- the resolver ---- */
 typedef struct FcResolverScope {
     struct FcResolverScope* parent;
@@ -2204,11 +2201,6 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
     RERR(line, "Unknown identifier '%s'", name);
 }
 
-FC_LATER static bool IsCapturedVariable(FcResolver* r, const char* name) {
-    FcResolverScope* scope;
-    for (scope = r->current; scope != NULL; scope = scope->parent) if (fcDictHas(&scope->slots, name)) return fcDictHas(&scope->captureNames, name);
-    return false;
-}
 static bool IsReadonlyVariable(FcResolver* r, const char* name) {
     FcResolverScope* scope;
     for (scope = r->current; scope != NULL; scope = scope->parent) if (fcDictHas(&scope->slots, name)) return fcDictHas(&scope->readonlySlots, name);

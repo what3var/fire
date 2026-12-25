@@ -2649,13 +2649,6 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
     fcSigText(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1);
     return fcBufDone(CC_, &b);
 }
-static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner) {
-    FcLambdaParam p;
-    memset(&p, 0, sizeof p);
-    p.type = type;
-    p.arrayRanks = fcListNew(CC_);
-    return LambdaSigOfParam(cm, &p, owner);
-}
 /* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */
 static FcList* LambdaTypesOf(FcComp* cm, FcProto* proto, FcList* parms, FcRtClass* owner) {
     FcList* types = OverloadTypesOf(cm, parms, owner);

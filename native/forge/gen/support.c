@@ -38,9 +38,7 @@ static const char* fgJoin(FcCtx* c, const FcList* l, const char* sep) {
     for (i = 0; l && i < l->count; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, (const char*)l->items[i]); }
     return fcBufDone(c, &b);
 }
-static const char* fgSub(FcCtx* c, const char* s, int start, int len) { return fcStrN(c, s + start, (size_t)len); }
 static int fgIndexOf(const char* s, char ch) { const char* p = strchr(s, ch); return p ? (int)(p - s) : -1; }
-static bool fgContains(const char* s, const char* part) { return strstr(s, part) != NULL; }
 static const char* fgTrimStart(const char* s, char ch) { while (*s == ch) s++; return s; }
 /* string.Trim() of ASCII white space */
 static const char* fgTrim(FcCtx* c, const char* s) {
@@ -111,10 +109,8 @@ static FcList* fgKeys(FcCtx* c, const FcDict* d) {
 }
 
 /* ---- sets and maps of ints: the int as the key text ---- */
-static const char* fgIntKey(FcCtx* c, int v) { return fcFmt(c, "%d", v); }
 static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; snprintf(k, sizeof k, "%d", v); return fcDictHas(d, k); }
 static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
-static bool fgISetRemove(FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); return fcDictRemove(d, k); }
 static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; snprintf(k, sizeof k, "%d", key); return fcDictTry(d, k, value); }
 static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char k[16]; void** at; snprintf(k, sizeof k, "%d", key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
 static int fgCmpInt(const void* a, const void* b) { int x = *(const int*)a, y = *(const int*)b; return x < y ? -1 : x > y; }
@@ -376,7 +372,6 @@ static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcField
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
 static int fgFieldRequiredKind(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredKind : 0; }
 static const char* fgDerivedFieldWhat(FcCtx* c, const char* name) { return fcFmt(c, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name); }
-static const char* fgDerivedParameterWhat(FcCtx* c, const char* name) { return fcFmt(c, "Parameter '%s' (derived as never undefined: every call in the program gives a value)", name); }
 static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) {
     FcFieldInfo* f = fgFindField(rc, name);
     return f && f->derivedDefined ? fgDerivedFieldWhat(c, name) : fcFmt(c, "Field '%s'", name);
@@ -388,7 +383,6 @@ static const FcRtClass* fgFieldAccess(const FcRtClass* rc, const char* name, int
 }
 static bool fgIsNoCopy(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->noCopy) return true; return false; }
 static bool fgIsNotSerializable(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->notSerializable) return true; return false; }
-static bool fgHasDestructorInChain(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->destructor) return true; return false; }
 static bool fgHasMethodNamed(const FcRtClass* rc, const char* name) { for (; rc; rc = rc->base) if (fcDictHas(rc->methods, name)) return true; return false; }
 
 /* the caches of the queries of the classes (FlattenedFieldNames, FieldIndex, Candidates): per context */
@@ -592,11 +586,3 @@ static bool fgArrKeyIsArray(const char* text) { return text && text[0] == '['; }
 static int fgArrKeyCode(const char* text) { return atoi(text + 1); }
 static const char* fgArrKeyRest(const char* text) { const char* close = strchr(text, ']'); return close && close[1] ? close + 1 : NULL; }
 static const char* fgAeClassText(FcCtx* c, const char* unit) { const char* at = strchr(unit, '\x02'); return at ? fcStrN(c, unit, (size_t)(at - unit)) : unit; }
-static const char* fgAeName0(int type) {
-    switch (type) {
-        case AE_I8: return "int[8]"; case AE_I16: return "int[16]"; case AE_I32: return "int[32]"; case AE_I64: return "int";
-        case AE_F8: return "float[8]"; case AE_F16: return "float[16]"; case AE_F32: return "float[32]"; case AE_F64: return "float";
-        case AE_Bool: return "bool"; case AE_Char: return "char"; case AE_U8: return "byte"; case AE_Word: return "word"; default: return "any";
-    }
-}
-static bool fgAeIsFloat(int type) { return type == AE_F8 || type == AE_F16 || type == AE_F32 || type == AE_F64; }

@@ -80,7 +80,6 @@ void fbArenaFree(FbArena* a);
 typedef struct FbInterns { FbArena* arena; const char** tab; uint32_t cap, count; } FbInterns;
 uint32_t fbHash(const char* s, size_t n);
 const char* fbIntern(FbInterns* t, const char* s, size_t n);   /* the one copy of the text (made when it is new) */
-const char* fbInternFind(const FbInterns* t, const char* s, size_t n);   /* NULL when it is not there */
 
 /* ---- ordered map: interned (or any stable) key text -> value; the order of insertion is kept ---- */
 typedef struct FbMapEntry { const char* key; void* value; uint32_t hash; } FbMapEntry;
@@ -142,13 +141,6 @@ uint32_t fbHash(const char* s, size_t n) {
     return h;
 }
 static bool fbSame(const char* e, const char* s, size_t n) { return strncmp(e, s, n) == 0 && e[n] == 0; }
-const char* fbInternFind(const FbInterns* t, const char* s, size_t n) {
-    uint32_t i;
-    if (!t->cap) return NULL;
-    for (i = fbHash(s, n) & (t->cap - 1); t->tab[i]; i = (i + 1) & (t->cap - 1))
-        if (fbSame(t->tab[i], s, n)) return t->tab[i];
-    return NULL;
-}
 const char* fbIntern(FbInterns* t, const char* s, size_t n) {
     uint32_t i;
     if (t->count * 2 + 2 > t->cap) {
@@ -297,7 +289,6 @@ struct FcCtx {
     /* the namespaces the program declares */
     FbMap declaredNamespaces;
     FbMap unitWords;       /* DefineUnits: the symbols and names of the declared units */
-    bool hasDeclaredNamespaces;
     /* by the index of a source, its import namespaces (NULL: none) */
     FcList* sourceImportNamespaces;
     /* the qualifier of each source (what its names in messages begin with), set by the linker before ParseMultiple; NULL: none */
@@ -415,13 +406,11 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out);   /* the same for byt
 _Noreturn void fcRethrow(FcCtx* c);
 extern void (*fcFatal)(const char* what, const char* detail);   /* (util.c; forge serve) */
 _Noreturn void fcThrow(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* message);
-_Noreturn void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* fmt, ...);
 
 /* diagnostics */
 const char* fcCodeOf(FcCtx* c, FcArea area, const char* rawMessage);
 void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d);           /* the diagnostic as a line of the log, with '\n' */
 FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file);   /* the diagnostics of an error */
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file);   /* fcWarn */
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w);
 /* a function that not every build calls (no warning about it) */
 #if defined(__GNUC__) || defined(__clang__)
@@ -1363,21 +1352,6 @@ void fcThrow(FcCtx* c, FcErrKind kind, int line, int column, const char* file, c
     c->err.list = NULL;
     fcRethrow(c);
 }
-void fcThrowF(FcCtx* c, FcErrKind kind, int line, int column, const char* file, const char* fmt, ...) {
-    FcBuf b = {0};
-    va_list ap;
-    char* big;
-    int n;
-    va_start(ap, fmt);
-    n = vsnprintf(NULL, 0, fmt, ap);
-    va_end(ap);
-    big = (char*)fcAlloc(c, (size_t)(n > 0 ? n : 0) + 1);
-    va_start(ap, fmt);
-    vsnprintf(big, (size_t)(n > 0 ? n : 0) + 1, fmt, ap);
-    va_end(ap);
-    (void)b;
-    fcThrow(c, kind, line, column, file, big);
-}
 /* ---- (native/forge/util.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/diag.c ---- */
 /* native/forge/diag.c - the diagnostics: the line a diagnostic is printed as, the collector of warnings, the code of a message (from the catalogue
@@ -1967,11 +1941,6 @@ static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     }
     fcListAdd(c, c->diags, d);
     if (fcOnReport) fcOnReport(d);
-}
-
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file) {
-    if (!c->collecting) return;
-    fcCollect(c, fcDiagNew(c, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
 }
 
 /* a diagnostic at line `line` of source `source` (the text after the preprocessor): the line of its file, an included file's path (preprocessor.c) */
@@ -12145,7 +12114,6 @@ static const char* fcNumberClassShown(const char* name) { return name && name[0]
 
 static bool fcTrIsInferred(const FcTypeRef* t) { return streq0(t->baseName, FC_INFERRED_MARKER); }
 static const char* fcTrRequiredUnit(const FcTypeRef* t) { return t->unit == NULL || streq0(t->unit, "any") ? NULL : t->unit; }
-FC_LATER static int fcTrTypeArgsCount(const FcTypeRef* t) { return t->typeArgs ? t->typeArgs->count : 0; }
 
 /* TypeRef.ResolveBaseName */
 /* (from the inside out: the own namespace and the namespaces around it - `Side` in `Geo.Deep` is `Geo.Deep.Side`, then `Geo.Side` -, the name as
@@ -12951,9 +12919,6 @@ FC_LATER static FcDict* fcAstNamesReadOnly(FcCtx* c, FcLambdaExpr* lambda, FcLis
         }
     return result;
 }
-
-/* AstNames.ProveMember / ProvenMember: a table on the context */
-FC_LATER static void fcProveMember(FcCtx* c, FcDict** table, FcExpr* e) { if (!*table) *table = fcDictNew(c, FC_KEY_PTR); fcDictPut(*table, e, (void*)1); }
 
 /* ---- the resolver ---- */
 typedef struct FcResolverScope {
@@ -14632,11 +14597,6 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
     RERR(line, "Unknown identifier '%s'", name);
 }
 
-FC_LATER static bool IsCapturedVariable(FcResolver* r, const char* name) {
-    FcResolverScope* scope;
-    for (scope = r->current; scope != NULL; scope = scope->parent) if (fcDictHas(&scope->slots, name)) return fcDictHas(&scope->captureNames, name);
-    return false;
-}
 static bool IsReadonlyVariable(FcResolver* r, const char* name) {
     FcResolverScope* scope;
     for (scope = r->current; scope != NULL; scope = scope->parent) if (fcDictHas(&scope->slots, name)) return fcDictHas(&scope->readonlySlots, name);
@@ -17939,17 +17899,6 @@ static void PinFlip(FcTC* t, FcVarPin* pin) {
     for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->whenFlipped) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
     for (i = 0; i < pin->dependents->count; i++) PinFlip(t, (FcVarPin*)pin->dependents->items[i]);
 }
-/* the variable is given a value of which nothing is known: it counts as defined no longer (the literals that took it as defined are plain arrays) */
-static void PinOpen(FcTC* t, FcVarPin* pin) {
-    void* cur;
-    int i;
-    if (pin == NULL || pin->flipped || pin->open) return;
-    if (pin->array) { PinFlip(t, pin); return; }
-    pin->open = true;
-    if (fcDictTry(pin->scope, pin->name, &cur) && cur != NULL && ((const FcST*)cur)->pin == pin) fcDictPut(pin->scope, pin->name, (void*)stWithNull(TC_, (const FcST*)cur, NUL_Unknown));
-    for (i = 0; i < pin->sites->count; i++) if (((FcPinSite*)pin->sites->items[i])->kind == PIN_Lit) PinSiteRun(t, (FcPinSite*)pin->sites->items[i]);
-    for (i = 0; i < pin->dependents->count; i++) PinOpen(t, (FcVarPin*)pin->dependents->items[i]);
-}
 static void PinSite(FcTC* t, FcVarPin* pin, bool whenFlipped, bool error, const char* code, const char* message, int line) {
     FcPinSite* site = (FcPinSite*)fcAlloc(TC_, sizeof *site);
     memset(site, 0, sizeof *site);
@@ -18576,7 +18525,6 @@ static bool kTcKnownMangled(void* self, const char* n) {
     FcTcKnown* k = (FcTcKnown*)self;
     return tcKnown(k->t, n) || (k->count > 0 && tcKnown(k->t, fcMangle(k->t->c, n, k->count)));
 }
-static bool kTcKnown(void* self, const char* n) { return tcKnown((FcTC*)self, n); }
 
 /* NameOf(TypeRef) */
 static const char* NameOf(FcTC* t, const FcTypeRef* baseRef) {
@@ -30988,7 +30936,6 @@ static const char* fcDtOfLambdaTArg(FcCtx* c, const char* targ) {
     if (!types) return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", n, n);
     return fcFmt(c, "%s" DT_DisplayEnd "%s", fcLambdaTypesDisplay(c, types, n), targ);
 }
-static const char* fcDtOfLambda(FcCtx* c, int paramCount) { return fcFmt(c, "lambda with %d parameter(s)" DT_DisplayEnd "lambda/%d", paramCount, paramCount); }
 /* What the run time can ask a value (`T (is of Animal)`): the outer name of a type - not an array, a lambda type or another type parameter (resolveName
  * gives NULL), which the type checker alone compares (CheckWhere). A group of which nothing is left would refuse or let through every value: then the
  * parameter has no conditions at run time. */
@@ -33820,13 +33767,6 @@ static const char* LambdaSigOfParam(FcComp* cm, const FcLambdaParam* p, FcRtClas
     /* (as a type inside a lambda type is written: `(int lambda<int[]>)` - no width, no unit; a type parameter is `$`) */
     fcSigText(&x, &b, p->type, p->arrayRanks ? p->arrayRanks->count : 0, true, 1);
     return fcBufDone(CC_, &b);
-}
-static const char* LambdaSigOfType(FcComp* cm, FcTypeRef* type, FcRtClass* owner) {
-    FcLambdaParam p;
-    memset(&p, 0, sizeof p);
-    p.type = type;
-    p.arrayRanks = fcListNew(CC_);
-    return LambdaSigOfParam(cm, &p, owner);
 }
 /* the descriptors of a lambda's parameters: those of an overload, a `ref` one with `&` in front ("&k:int"; "&": no type - lamRefPart of the run time) */
 static FcList* LambdaTypesOf(FcComp* cm, FcProto* proto, FcList* parms, FcRtClass* owner) {
@@ -39569,7 +39509,6 @@ static bool fcStrictTag(const char* path);
 /* (one translation unit with the frontend: its macros that would meet names of the generator) */
 #undef Check
 #define MethodKey fgMethodKey
-#define FieldType fgFieldType
 
 /* ---- the target (TargetProfile, NativeTarget, EntryPoint) ---- */
 typedef struct FgTarget {
@@ -39593,7 +39532,6 @@ typedef struct FgTarget {
     const char* toolchain;
     bool lineDirectives, supportsThreads;
     bool pointerCalls;            /* NativeTarget.PointerCalls (the PC targets of Open Watcom) */
-    const char* memoryModel;
     /* (the builder) */
     const char* const* linkLibs; int linkLibCount;
     const char* const* toolchains; int toolchainCount;   /* the kinds of toolchain that can build for it; NULL: any */
@@ -39713,7 +39651,7 @@ struct FgRegion {
     int catchScopeId;
     bool hasFinally;
     int finallyAddr; bool hasFinallyAddr;
-    FgCatch* catches; int catchCount, catchCap;
+    FgCatch* catches; int catchCount;
     int start, end;
     FcDict* exitLabels;         /* SortedSet<int> */
     bool deferCatchRelease, returnExit;
@@ -39998,7 +39936,6 @@ struct FgGen {
     FcDict* specCache;          /* text -> FgSpec* */
     FcDict* condCache;          /* text -> FgCond* */
     FcDict* nativeImportOf;     /* native -> import key */
-    FcDict* typeIsOfNamesCache;
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
     /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */
     FbArena flowArena;
@@ -40066,9 +40003,7 @@ static const char* fgJoin(FcCtx* c, const FcList* l, const char* sep) {
     for (i = 0; l && i < l->count; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, (const char*)l->items[i]); }
     return fcBufDone(c, &b);
 }
-static const char* fgSub(FcCtx* c, const char* s, int start, int len) { return fcStrN(c, s + start, (size_t)len); }
 static int fgIndexOf(const char* s, char ch) { const char* p = strchr(s, ch); return p ? (int)(p - s) : -1; }
-static bool fgContains(const char* s, const char* part) { return strstr(s, part) != NULL; }
 static const char* fgTrimStart(const char* s, char ch) { while (*s == ch) s++; return s; }
 /* string.Trim() of ASCII white space */
 static const char* fgTrim(FcCtx* c, const char* s) {
@@ -40139,10 +40074,8 @@ static FcList* fgKeys(FcCtx* c, const FcDict* d) {
 }
 
 /* ---- sets and maps of ints: the int as the key text ---- */
-static const char* fgIntKey(FcCtx* c, int v) { return fcFmt(c, "%d", v); }
 static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; snprintf(k, sizeof k, "%d", v); return fcDictHas(d, k); }
 static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
-static bool fgISetRemove(FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); return fcDictRemove(d, k); }
 static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; snprintf(k, sizeof k, "%d", key); return fcDictTry(d, k, value); }
 static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char k[16]; void** at; snprintf(k, sizeof k, "%d", key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
 static int fgCmpInt(const void* a, const void* b) { int x = *(const int*)a, y = *(const int*)b; return x < y ? -1 : x > y; }
@@ -40780,7 +40713,6 @@ static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcField
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
 static int fgFieldRequiredKind(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredKind : 0; }
 static const char* fgDerivedFieldWhat(FcCtx* c, const char* name) { return fcFmt(c, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name); }
-static const char* fgDerivedParameterWhat(FcCtx* c, const char* name) { return fcFmt(c, "Parameter '%s' (derived as never undefined: every call in the program gives a value)", name); }
 static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) {
     FcFieldInfo* f = fgFindField(rc, name);
     return f && f->derivedDefined ? fgDerivedFieldWhat(c, name) : fcFmt(c, "Field '%s'", name);
@@ -40792,7 +40724,6 @@ static const FcRtClass* fgFieldAccess(const FcRtClass* rc, const char* name, int
 }
 static bool fgIsNoCopy(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->noCopy) return true; return false; }
 static bool fgIsNotSerializable(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->notSerializable) return true; return false; }
-static bool fgHasDestructorInChain(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->destructor) return true; return false; }
 static bool fgHasMethodNamed(const FcRtClass* rc, const char* name) { for (; rc; rc = rc->base) if (fcDictHas(rc->methods, name)) return true; return false; }
 
 /* the caches of the queries of the classes (FlattenedFieldNames, FieldIndex, Candidates): per context */
@@ -40996,14 +40927,6 @@ static bool fgArrKeyIsArray(const char* text) { return text && text[0] == '['; }
 static int fgArrKeyCode(const char* text) { return atoi(text + 1); }
 static const char* fgArrKeyRest(const char* text) { const char* close = strchr(text, ']'); return close && close[1] ? close + 1 : NULL; }
 static const char* fgAeClassText(FcCtx* c, const char* unit) { const char* at = strchr(unit, '\x02'); return at ? fcStrN(c, unit, (size_t)(at - unit)) : unit; }
-static const char* fgAeName0(int type) {
-    switch (type) {
-        case AE_I8: return "int[8]"; case AE_I16: return "int[16]"; case AE_I32: return "int[32]"; case AE_I64: return "int";
-        case AE_F8: return "float[8]"; case AE_F16: return "float[16]"; case AE_F32: return "float[32]"; case AE_F64: return "float";
-        case AE_Bool: return "bool"; case AE_Char: return "char"; case AE_U8: return "byte"; case AE_Word: return "word"; default: return "any";
-    }
-}
-static bool fgAeIsFloat(int type) { return type == AE_F8 || type == AE_F16 || type == AE_F32 || type == AE_F64; }
 /* ---- (native/forge/gen/support.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/packages.c ---- */
 /* native/forge/gen/packages.c - what the generator reads of the natives of an installed package: from its package.json which sources, headers,
@@ -41667,7 +41590,6 @@ static bool IsOwnClass(FgGen* g, const FcRtClass* rc);
 static bool ProtoKey(FgGen* g, const FcProto* proto, FgModuleSpec** module, const char** key);
 static const char* ExportName(FgGen* g, const FgModuleSpec* module, const char* key);
 static const char* ModuleBase(FgGen* g, const FgModuleSpec* m);
-typedef struct FgClassInfo FgClassInfoT;
 static FgClassInfo* ForeignClass(FgGen* g, const char* name, FcRtClass* rc);
 static const char* DbgSrcOf(FgGen* g, int src);
 static void NoteMadeBy(FgGen* g, const char* cls);
@@ -41725,8 +41647,6 @@ typedef struct FgRawLayout { int* off; int count; } FgRawLayout;
 static FgRawLayout* RawLayoutOf(FgGen* g, const FcRtClass* rc);
 static bool DefinedEverywhere(FgGen* g, const char* name);
 static FcList* MethodsFor(FgGen* g, const FcRtClass* rc, const char* name, int argc);
-static bool UseOperatorIn(FgGen* g, const char* method);
-static const char* ArrClassIdText(FgGen* g, const char* text);
 static int ArrClassId(FgGen* g, const char* text);
 static bool ArrTextOfParam(const char* text);
 static const char* IsANames(FgGen* g, const char* cls, const char* name, FcBuf* sb);
@@ -42104,7 +42024,6 @@ static int DemandedUnitId(FgGen* g, const char* demand) {
 }
 
 /* ---- specialisations of generic methods ---- */
-static int CutAll(int t) { return t & ~(NarrowBit | CutBit); }
 /* SpecKind: the kind and unit a value of a type argument certainly has; false when its unit is open or it is no number */
 static bool SpecKind(FgGen* g, const char* typeArg, int* kind, int* unit) {
     const char* nk;
@@ -43009,11 +42928,6 @@ static bool MayBeProbed(FgGen* g, const FcRtClass* rc, const char* name) {
     return false;
 }
 
-/* With probes: an object that has some takes the field helper instead of the direct store or setter call that follows; empty without probes. */
-static const char* ProbedSetter(FgGen* g, const FcRtClass* rc, const char* obj, const char* field, const char* value, FgFunc* f, const char* list) {
-    return MayBeProbed(g, rc, field) ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, %s%s); else ", obj, FieldFn(g, "sf", field), obj, value, FieldTail(g, field, f, list)) : "";
-}
-
 /* The one accessor of the property `name` that every object an `rc` can be runs, when the code of `from` may use it on each of them; NULL otherwise. */
 static FcProto* DirectAccessor(FgGen* g, const FcRtClass* rc, const char* name, bool setter, FgFunc* from) {
     const char* method;
@@ -43115,7 +43029,6 @@ static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     }
     return result == INT32_MIN ? TypeUnknown : result;
 }
-static int FieldType(FgGen* g, const char* name) { return FieldTypeIn(g, NULL, name); }
 
 /* ---- the guards of declarations ---- */
 static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c);
@@ -45017,8 +44930,6 @@ static const FcU* fgUnitOfCustom(FgGen* g, const FcCustomUnit* own) { return fcU
 
 static const char* MainParams(FgGen* g) { return streq0(g->target->platform, "wasm") ? "void" : "int argc, char** argv"; }
 static const char* MainSetArgs(FgGen* g) { return streq0(g->target->platform, "wasm") ? "fire_setArgs(0, NULL);" : "fire_setArgs(argc, argv);"; }
-
-static int fgCmpDims(const void* a, const void* b) { return fgCultureCmp(*(const char* const*)a, *(const char* const*)b); }
 
 /* The part of a round of the fixpoint after the chunks: the targets the code reached, the helpers (only for what they register), the units of texts -
  * each part on the scratch (Run: fgOnScratch), the helpers of each field on their own */
@@ -47458,7 +47369,6 @@ static void GenerateChunk(FgGen* g, FgFunc* f) {
 static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
 static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals);
 static const char* CatchName(FgGen* g, FgFunc* f, FgRegion* region) { return fcFmt(g->c, "C_%s_%d", f->name, region->template_); }
-static const char* fgMaxStr(const char* a) { return a; }
 
 /* ---- the two passes over a chunk ---- */
 typedef struct FgWork { int* items; int count, cap; } FgWork;
@@ -49745,7 +49655,6 @@ static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(voi
 }
 
 /* The statements that pick a candidate by the scores of the arguments `a0` ... and run `call(index)` (a statement that returns). */
-static const char* fgArgA(void* ctx, int i) { return fcFmt((FcCtx*)ctx, "a%d", i); }
 static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i, int j) {
     return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, j), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, j)
         && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, j));
@@ -61322,11 +61231,6 @@ static void ApplyForcedFlags(FgGen* g) {
 static bool fgModulesFromEnvironment(void) { const char* v = getenv("FIRE_MODULES"); return v && streq0(v, "1"); }
 
 /* ---- the modules of a program ---- */
-static FgModuleSpec* fgSpecNamed(FcList* specs, const char* name) {
-    int i;
-    for (i = 0; i < specs->count; i++) if (streq0(((FgModuleSpec*)specs->items[i])->name, name)) return (FgModuleSpec*)specs->items[i];
-    return NULL;
-}
 static FcList* fgDepsOf(const FcLinked* program, const char* name) { return program->moduleDeps ? (FcList*)fcDictGet(program->moduleDeps, name) : NULL; }
 static void fgModulesVisit(FcCtx* c, const FcLinked* program, const char* name, FcList* names, FcList* ordered, FcDict* visiting) {
     FcList* deps;
@@ -63591,12 +63495,6 @@ static void fgJsonStrList(FcBuf* b, const FcList* l) {
     for (i = 0; l && i < l->count; i++) { if (i) fcBufChar(b, ','); fgJsonStr(b, (const char*)l->items[i]); }
     fcBufChar(b, ']');
 }
-static void fgJsonStrArr(FcBuf* b, int n, const char* const* items) {
-    int i;
-    fcBufChar(b, '[');
-    for (i = 0; i < n; i++) { if (i) fcBufChar(b, ','); fgJsonStr(b, items[i]); }
-    fcBufChar(b, ']');
-}
 
 /* the target as JsonSerializer.Serialize(target.Native) writes it */
 static void fgJsonCArr(FcBuf* b, const char* const* items, int n) { int i; fcBufChar(b, '['); for (i = 0; i < n; i++) { if (i) fcBufChar(b, ','); fgJsonStr(b, items[i]); } fcBufChar(b, ']'); }
@@ -65335,20 +65233,20 @@ static const char* const fgToolchainsWatcom[] = { "watcom" };
 static const char* const fgToolchainsEsp32[] = { "esp-idf" };
 static const char* const fgToolchainsWasm[] = { "emscripten" };
 /* name, symbols, floatWidth, intWidth, wordWidth, optimize, stack, imports, hal, embedded, extension, display, platform, includes, platformPath, defines, entry, entryKind,
- * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, memoryModel, linkLibs, toolchains */
+ * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, linkLibs, toolchains */
 static const FgTarget fgTargets[] = {
-    { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
-    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
-    { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
-    { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "dos32", { "dos32", "dos" }, 2, 64, 64, 32, 1, 65536, fgImportsDos, FG_N(fgImportsDos), "dos32", false, ".exe", "DOS (32 bit, DOS/32A)", "dos32", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos32, FG_N(fgArgsDos32), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "win16", { "win16", "windows3" }, 2, 32, 32, 16, 1, 16384, fgImportsWin16, FG_N(fgImportsWin16), "win16", false, ".exe", "Windows 3.x", "win16", NULL, 0, NULL, NULL, 0, "fire_win16_main", 0, false, fgArgsWin16, FG_N(fgArgsWin16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "bios16", { "bios16", "bios" }, 2, 32, 32, 16, 1, 16384, fgImportsBios16, FG_N(fgImportsBios16), "bios16", false, "", "BIOS16", "bios16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "bios16-dos", { "bios16", "bios", "bios16dos" }, 3, 32, 32, 16, 1, 16384, fgImportsBios16Dos, FG_N(fgImportsBios16Dos), "bios16", false, "", "BIOS16 (+IO)", "bios16", NULL, 0, NULL, fgDefinesBios16Dos, FG_N(fgDefinesBios16Dos), "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, 0, NULL, 0 },
+    { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, 0, NULL, 0 },
+    { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, 0, NULL, 0 },
+    { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
+    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
+    { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, 0, NULL, 0 },
+    { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
+    { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "dos32", { "dos32", "dos" }, 2, 64, 64, 32, 1, 65536, fgImportsDos, FG_N(fgImportsDos), "dos32", false, ".exe", "DOS (32 bit, DOS/32A)", "dos32", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos32, FG_N(fgArgsDos32), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "win16", { "win16", "windows3" }, 2, 32, 32, 16, 1, 16384, fgImportsWin16, FG_N(fgImportsWin16), "win16", false, ".exe", "Windows 3.x", "win16", NULL, 0, NULL, NULL, 0, "fire_win16_main", 0, false, fgArgsWin16, FG_N(fgArgsWin16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "bios16", { "bios16", "bios" }, 2, 32, 32, 16, 1, 16384, fgImportsBios16, FG_N(fgImportsBios16), "bios16", false, "", "BIOS16", "bios16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "bios16-dos", { "bios16", "bios", "bios16dos" }, 3, 32, 32, 16, 1, 16384, fgImportsBios16Dos, FG_N(fgImportsBios16Dos), "bios16", false, "", "BIOS16 (+IO)", "bios16", NULL, 0, NULL, fgDefinesBios16Dos, FG_N(fgDefinesBios16Dos), "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
 };
 static const FgTarget* fgHostTarget(void) {
 #if defined(_WIN32)
@@ -66090,7 +65988,6 @@ static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* the fo
 static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* the folders of its compilers (Linux) */
 #define NB_EXE ""
 #endif
-static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
 static void nbSearchRoot(FcCtx* c, FcList* r, const char* root) {
     const char* w64 = nbCombine(c, root, "w64devkit");
     const char* w = nbCombine(c, w64, "bin");
@@ -66145,7 +66042,6 @@ static FcList* nbSearchDirectories(FcCtx* c) {
         for (i = 0; i < n; i++) if (nbDirExists(known[i])) fcListAdd(c, r, (void*)known[i]);
     }
 #endif
-    (void)nbCmpOrdinalIgnoreCase;
     return r;
 }
 /* The full path of the program name in the toolchain folders or on the PATH, or NULL. */
@@ -71529,7 +71425,6 @@ static long long nlNewestSource(FcCtx* c, const FgInstImport* imp) {
 }
 
 /* ---- the keys: nlFingerprint, RuntimeKey, NativeHashOf ---- */
-static void nlUpperHex(const uint8_t* d, int n, char* out) { int i; for (i = 0; i < n; i++) { out[i * 2] = "0123456789ABCDEF"[d[i] >> 4]; out[i * 2 + 1] = "0123456789ABCDEF"[d[i] & 15]; } out[n * 2] = 0; }
 static const char* nlShaUpper(FcCtx* c, FcSha256* h) {
     const char* lower = fcShaHex(c, h);
     char* r = (char*)fcStr(c, lower);
@@ -74677,13 +74572,6 @@ static bool fmIsBlank(const char* s) {
     while (*p) if (!fcIsWhiteSpace(fc8Next(&p))) return false;
     return true;
 }
-/* string.Concat of a unit's fc8 */
-static FC_LATER const char* fmUnitText(FcCtx* c, uint16_t u) {
-    FcBuf b = {0};
-    fcBufStr(&b, "");
-    fcBufUnit(&b, u);
-    return fcBufDone(c, &b);
-}
 /* the units of an fc8 text (in the arena) */
 static uint16_t* fmUnits(FcCtx* c, const char* s, int* n) {
     FcU16 u = {0};
@@ -75172,18 +75060,6 @@ static const FdxAttr* fmdAttr(const FcList* attrs, const char* name) {
     for (i = 0; i < attrs->count; i++) if (strcmp(((const FdxAttr*)attrs->items[i])->name, name) == 0) return (const FdxAttr*)attrs->items[i];
     return NULL;
 }
-/* the next attribute of that name after `after` (NULL: the first) */
-static const FdxAttr* fmdAttrNext(const FcList* attrs, const char* name, const FdxAttr* after) {
-    int i;
-    bool seen = after == NULL;
-    if (!attrs) return NULL;
-    for (i = 0; i < attrs->count; i++) {
-        const FdxAttr* a = (const FdxAttr*)attrs->items[i];
-        if (!seen) { if (a == after) seen = true; continue; }
-        if (strcmp(a->name, name) == 0) return a;
-    }
-    return NULL;
-}
 /* the text of argument i of an attribute: a string literal without its quotes (else the text as it is) */
 static const char* fmdArg(FcCtx* c, const FdxAttr* a, int i) {
     const char* t;
@@ -75203,12 +75079,6 @@ static bool fmdUpper(const char* n) { return n && n[0] >= 'A' && n[0] <= 'Z'; }
 static bool fmdIsPlainNumber(const char* t) { return t && (isdigit((unsigned char)t[0]) || ((t[0] == '-' || t[0] == '+') && isdigit((unsigned char)t[1]))); }
 
 /* ---- types ---- */
-static const FdxClass* fmdClassOf(FmdState* st, const FdxClass* from, const char* typeText) {
-    const char* q;
-    if (!typeText) return NULL;
-    q = fdxQualified(st->index, from, typeText);
-    return fdxClassGet(st->index, q);
-}
 /* is class `k` the class named `base` or derived from it (`any`: everything) */
 static bool fmdIsA(FmdState* st, const FdxClass* k, const char* base) {
     FcList* chain;
@@ -75233,7 +75103,6 @@ static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
 
 /* `generic List` (a List with whatever type arguments - the list a control shows, `ItemsSource`): for the markup a list of `any`, as `List<any>` */
 static const char* fmdListType(const char* q) { return q && (!strcmp(q, "generic List") || !strcmp(q, "genericList")) ? "List<any>" : q; }
-static const char* fmdSimpleType(const char* q) { const char* dot = strrchr(q, '.'); return dot && !strchr(q, '<') ? dot + 1 : q; }
 
 /* the value kind of a member of that type (docs/ROADMAP_FXML.md 2.7). `enumClass` is set for an enum. */
 static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember* m, const FdxClass** enumClass) {
@@ -76639,12 +76508,6 @@ static FcXNode* fcXmlParse(FcCtx* c, const uint16_t* s, int n, FcXmlError* error
     return root;
 }
 
-/* XContainer.Elements(): the child elements */
-static FC_LATER int fcxElementCount(const FcXNode* e) {
-    int k, n = 0;
-    for (k = 0; k < e->nodes->count; k++) if (((FcXNode*)e->nodes->items[k])->kind == FCX_ELEMENT) n++;
-    return n;
-}
 /* XElement.Attribute(name) of an attribute in no namespace; NULL without one */
 static const char* fcxAttr(const FcXNode* e, const char* name) {
     int k;
@@ -86401,12 +86264,6 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->defaultNamespace = pjStr(j, v, "defaultNamespace", path);
     return s;
 }
-static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
-    return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
-        && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && (!s->noWarn || s->noWarn->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass && !s->markupBinding
-        && !s->versionAutoIncrement && !s->defaultNamespace;
-}
 
 /* the settings of two levels as one: what `high` does not set is `low`'s */
 #define PJ_PICK(f) r->f = high && high->f ? high->f : low ? low->f : NULL
@@ -88240,7 +88097,6 @@ static FcList* pjBuildContentFiles(FcCtx* c, const PjLoaded* l) {
         if (pjFolderStateOfFile(c, l->folderMap, pjRelative(c, l->project->directory, (const char*)l->contentFiles->items[i])) != PJ_FS_UNDECIDED) fcListAdd(c, r, l->contentFiles->items[i]);
     return r;
 }
-static FC_LATER bool pjLoadedContains(FcCtx* c, const PjLoaded* l, const char* path) { return fcDictHas(l->fileSet, pjFull(c, path, ".")); }
 
 /* the generators of the libraries a project references (over other libraries): their project files are read, not loaded into the workspace */
 static void pjRegisterReferencedGenerators(PjWorkspace* w, const PjProject* p, int depth) {
@@ -109318,14 +109174,6 @@ static FcList* svLibraryOrder(SvAnalyzer* A) {
     return out;
 }
 
-static int svCmpDiag(const void* a, const void* b) {
-    const FcDiagnostic* p = *(const FcDiagnostic* const*)a;
-    const FcDiagnostic* q = *(const FcDiagnostic* const*)b;
-    int c = strcmp(p->file ? p->file : "", q->file ? q->file : "");
-    if (c) return c;
-    if (p->line != q->line) return p->line < q->line ? -1 : 1;
-    return p->column - q->column;   /* (replaced below by the original order: a stable sort) */
-}
 typedef struct SvDiagAt { FcDiagnostic* d; int order; } SvDiagAt;
 static int svCmpDiagAt(const void* a, const void* b) {
     const SvDiagAt* p = (const SvDiagAt*)a;
@@ -109345,7 +109193,6 @@ static void svSortDiags(FcList* l) {
     qsort(a, (size_t)l->count, sizeof *a, svCmpDiagAt);
     for (i = 0; i < l->count; i++) l->items[i] = a[i].d;
     free(a);
-    (void)svCmpDiag;
 }
 
 #define SV_OTHER_FILE_BROKEN 0x5EB0

@@ -560,12 +560,6 @@ static FcXNode* fcXmlParse(FcCtx* c, const uint16_t* s, int n, FcXmlError* error
     return root;
 }
 
-/* XContainer.Elements(): the child elements */
-static FC_LATER int fcxElementCount(const FcXNode* e) {
-    int k, n = 0;
-    for (k = 0; k < e->nodes->count; k++) if (((FcXNode*)e->nodes->items[k])->kind == FCX_ELEMENT) n++;
-    return n;
-}
 /* XElement.Attribute(name) of an attribute in no namespace; NULL without one */
 static const char* fcxAttr(const FcXNode* e, const char* name) {
     int k;

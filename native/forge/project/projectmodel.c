@@ -364,12 +364,6 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->defaultNamespace = pjStr(j, v, "defaultNamespace", path);
     return s;
 }
-static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
-    return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
-        && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && (!s->noWarn || s->noWarn->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass && !s->markupBinding
-        && !s->versionAutoIncrement && !s->defaultNamespace;
-}
 
 /* the settings of two levels as one: what `high` does not set is `low`'s */
 #define PJ_PICK(f) r->f = high && high->f ? high->f : low ? low->f : NULL
