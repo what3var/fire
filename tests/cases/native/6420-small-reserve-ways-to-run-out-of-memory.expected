@@ -1,0 +1,28 @@
+0
+round 1
+objects: Out of memory.
+True
+strings: Out of memory.
+True
+dictionary: Out of memory. True
+True
+chain: Out of memory. True
+True
+arrays: Out of memory.
+True
+concat: Out of memory.
+True
+round 2
+objects: Out of memory.
+True
+strings: Out of memory.
+True
+dictionary: Out of memory. True
+True
+chain: Out of memory. True
+True
+arrays: Out of memory.
+True
+concat: Out of memory.
+True
+end

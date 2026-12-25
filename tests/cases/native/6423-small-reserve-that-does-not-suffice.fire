@@ -1,0 +1,27 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 40 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("40000000", "%ld", lim)
+print(setrlimit(9, lim))
+class Node { public int id
+    public Node next
+    construct(int i, Node n) { this.id = i
+        this.next = n }
+}
+Node head = undefined
+try {
+    while (true) { head = new Node(1, head) }
+} catch (OutOfMemoryException e) {
+    print("caught: " + e.Message)
+    while (true) { head = new Node(2, head) }
+}
+//# note: the target linux built like a small one (small-target.native.json); the limit of the address space comes from setrlimit of the C library of Linux
+//# engine: native
+//# needs: linux nosanitize
+//# build: -t linux --config small-target.native.json
+//# name: Abbruch: small targets - memory that runs out again while the OutOfMemoryException is handled ends the program with the message as without a reserve

@@ -1,0 +1,50 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 40 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("40000000", "%ld", lim)
+print(setrlimit(9, lim))
+class Node { public int id
+    public Node next
+    construct(int i, Node n) { this.id = i
+        this.next = n }
+}
+class A { public static float data[]
+    public static int seen
+}
+class Q {
+    public static int Run() {
+        float local[] = [1.5, 2.5, 3.5]
+        Node head = undefined
+        int i = 0
+        float sum = 0
+        bool stop = false
+        try {
+            while (!stop) {
+                sum = local[i % 3]
+                head = new Node(i, head)
+                i++
+                if (A.seen > 0) { stop = true }
+            }
+            print("goes on after resume: " + (i > 1000) + " " + local[0])
+        } catch (OutOfMemoryException e) {
+            A.seen = A.seen + 1
+            head = undefined
+            local = [7.5]
+            print("resumed")
+            e.resume(undefined)
+        }
+        return i
+    }
+}
+A.seen = 0
+print(Q.Run() > 1000)
+//# note: the target linux built like a small one (small-target.native.json); the limit of the address space comes from setrlimit of the C library of Linux
+//# engine: native
+//# needs: linux nosanitize
+//# build: -t linux --config small-target.native.json
+//# name: small targets: resume of the OutOfMemoryException goes on behind the jump back of the loop, with the array the catch block set
