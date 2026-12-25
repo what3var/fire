@@ -54,7 +54,7 @@ typedef struct FcCompShared {
     bool anchorAtRunTime;
 } FcCompShared;
 
-typedef struct FcLoopCtx { int scopeDepthAtLoopBodyStart; bool isForeach; FcList* breakPatches; FcList* continuePatches; } FcLoopCtx;
+typedef struct FcLoopCtx { int scopeDepthAtLoopBodyStart; int residents; /* what a `foreach` keeps on the stack during its body: the enumerator, or the collection, the count and the index */ FcList* breakPatches; FcList* continuePatches; } FcLoopCtx;
 typedef enum { TRY_Try, TRY_Catch } FcTryPhase;
 typedef struct FcTryCtx {
     FcTryStmt* stmt;
@@ -167,10 +167,10 @@ static int CurrentSourceIndex(FcComp* cm) {
 static void EmitEnterScope(FcComp* cm) { E_op(cm, OP_EnterScope); cm->currentScopeDepth++; }
 static void EmitExitScope(FcComp* cm) { E_op(cm, OP_ExitScope); cm->currentScopeDepth--; }
 
-static FcLoopCtx* fcLoopNew(FcComp* cm, bool isForeach) {
+static FcLoopCtx* fcLoopNew(FcComp* cm, int residents) {
     FcLoopCtx* l = (FcLoopCtx*)fcAlloc(CC_, sizeof *l);
     l->scopeDepthAtLoopBodyStart = cm->currentScopeDepth;
-    l->isForeach = isForeach;
+    l->residents = residents;
     l->breakPatches = fcListNew(CC_);
     l->continuePatches = fcListNew(CC_);
     return l;
@@ -209,7 +209,7 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
         if (t->stmt->finallyBlock) {
             int inside = cm->loopStack->count - t->loopCount;
             FcList* patches;
-            for (i = 0; i < inside && i < levels; i++) if (LOOP_AT(cm, i)->isForeach) E_op(cm, OP_Pop);
+            for (i = 0; i < inside && i < levels; i++) for (k = 0; k < LOOP_AT(cm, i)->residents; k++) E_op(cm, OP_Pop);
             E_op(cm, OP_PushJump);
             patches = fcStubPatches(cm, t, isBreak, levels - inside);
             fcListAdd(CC_, patches, FC_IVAL(E_here(cm)));
@@ -221,7 +221,7 @@ static void CompileBreakOrContinue(FcComp* cm, bool isBreak, int levels) {
         }
     }
     for (; depth > target->scopeDepthAtLoopBodyStart; depth--) E_op(cm, OP_ExitScope);
-    for (i = 0; i < levels - 1; i++) if (LOOP_AT(cm, i)->isForeach) E_op(cm, OP_Pop);
+    for (i = 0; i < levels - 1; i++) for (k = 0; k < LOOP_AT(cm, i)->residents; k++) E_op(cm, OP_Pop);
     E_op(cm, OP_Jump);
     fcListAdd(CC_, isBreak ? target->breakPatches : target->continuePatches, FC_IVAL(E_here(cm)));
     E_u16(cm, 0);
@@ -872,7 +872,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed, bool unitless);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -3181,7 +3181,7 @@ static void CompileIf(FcComp* cm, FcIfStmt* s) {
 static void fcPatchAll(FcComp* cm, FcList* addrs, int target) { int i; for (i = 0; i < addrs->count; i++) E_patch(cm, FC_VALI(addrs->items[i]), target); }
 
 static void CompileWhile(FcComp* cm, FcWhileStmt* s) {
-    FcLoopCtx* ctx = fcLoopNew(cm, false);
+    FcLoopCtx* ctx = fcLoopNew(cm, 0);
     int loopStart, endJumpAt, continueTarget, loopEnd;
     fcListAdd(CC_, cm->loopStack, ctx);
     loopStart = E_here(cm);
@@ -3201,7 +3201,7 @@ static void CompileWhile(FcComp* cm, FcWhileStmt* s) {
 }
 
 static void CompileDoWhile(FcComp* cm, FcDoWhileStmt* s) {
-    FcLoopCtx* ctx = fcLoopNew(cm, false);
+    FcLoopCtx* ctx = fcLoopNew(cm, 0);
     int loopStart, endJumpAt, continueTarget, loopEnd;
     fcListAdd(CC_, cm->loopStack, ctx);
     loopStart = E_here(cm);
@@ -3225,7 +3225,7 @@ static void CompileFor(FcComp* cm, FcForStmt* s) {
     int loopStart, endJumpAt = -1, continueTarget, loopEnd;
     EmitEnterScope(cm);
     if (s->init) CompileStmt(cm, s->init);
-    ctx = fcLoopNew(cm, false);
+    ctx = fcLoopNew(cm, 0);
     fcListAdd(CC_, cm->loopStack, ctx);
     loopStart = E_here(cm);
     if (s->condition) {
@@ -3272,7 +3272,7 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
         E_u16(cm, E_str(cm, guard->what));
         return;
     }
-    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false); return; }
+    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false, false); return; }
     unit = fcUnitDemandOf(CC_, guard->type);
     E_op(cm, OP_GuardTop);
     E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);
@@ -3280,23 +3280,61 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
     EmitCheckUnitIfNeeded(cm, unit);
 }
 
+/* `foreach`. Over an array or a class with `[RawList]` (rr->foreachRaw, SPEC 8.5) the loop counts an index: three values stay on the stack - the collection, the
+ * number of elements and the next index. ForeachBegin decides at run time: an array, or an object that keeps the promise of the attribute, goes that way; everything
+ * else (undefined, something destroyed, a subclass with an enumerator of its own) falls through to the enumerator, whose number is -1:
+ *         <iterable>
+ *         ForeachBegin class, items, count, loop      ; pushes the number and 0, jumps
+ *         CallMethod GetEnumerator; -1; 0
+ *   loop: ForeachNext enter, end                      ; the next index, or else the enumerator once more for its MoveNext
+ *         CallMethod MoveNext; JumpIfFalse end
+ *   enter: EnterScope
+ *         ForeachItem have                            ; pushes the element, or else the enumerator once more for its GetCurrent
+ *         CallMethod GetCurrent
+ *   have: <the guard, the variable, the body>; ExitScope; Jump loop
+ *   end:  Pop, Pop, Pop */
 static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     FcLoopCtx* ctx;
-    int loopStart, endJumpAt, continueTarget, loopEnd;
+    FcForeachRaw* raw = cm->sh->rr->foreachRaw ? (FcForeachRaw*)fcDictGet(cm->sh->rr->foreachRaw, fs) : NULL;
+    int loopStart, endJumpAt, endAt = -1, haveAt = -1, enterAt = -1, continueTarget, loopEnd, beginAt = -1, residents = raw ? 3 : 1, k;
     CompileExpr(cm, fs->iterable);
+    if (raw) {
+        E_op(cm, OP_ForeachBegin);
+        E_u16(cm, raw->cls ? E_str(cm, raw->cls) : 0xFFFF);
+        E_u16(cm, raw->cls ? E_str(cm, raw->items) : 0xFFFF);
+        E_u16(cm, raw->count ? E_str(cm, raw->count) : 0xFFFF);
+        beginAt = E_here(cm);
+        E_u16(cm, 0);
+    }
     EmitCallMethodByName(cm, "GetEnumerator", 0);
-    ctx = fcLoopNew(cm, true);
+    if (raw) { EmitLoadConst(cm, fcMakeInt(CC_, -1)); EmitLoadConst(cm, fcMakeInt(CC_, 0)); }
+    ctx = fcLoopNew(cm, residents);
     fcListAdd(CC_, cm->loopStack, ctx);
-    fcListAdd(CC_, cm->residents, FC_IVAL(1));
+    fcListAdd(CC_, cm->residents, FC_IVAL(residents));
     loopStart = E_here(cm);
-    E_op(cm, OP_Dup);
+    if (raw) {
+        E_patch(cm, beginAt, loopStart);
+        E_op(cm, OP_ForeachNext);
+        enterAt = E_here(cm);
+        E_u16(cm, 0);
+        endAt = E_here(cm);
+        E_u16(cm, 0);
+    }
+    else E_op(cm, OP_Dup);
     EmitCallMethodByName(cm, "MoveNext", 0);
     E_op(cm, OP_JumpIfFalse);
     endJumpAt = E_here(cm);
     E_u16(cm, 0);
+    if (raw) E_patch(cm, enterAt, E_here(cm));
     EmitEnterScope(cm);
-    E_op(cm, OP_Dup);
+    if (raw) {
+        E_op(cm, OP_ForeachItem);
+        haveAt = E_here(cm);
+        E_u16(cm, 0);
+    }
+    else E_op(cm, OP_Dup);
     EmitCallMethodByName(cm, "GetCurrent", 0);
+    if (raw) E_patch(cm, haveAt, E_here(cm));
     {   /* (the loop variable over a List<T>/IEnumerable<T>: checked like `T v = element` - the type checker's guard, keyed by the statement) */
         void* guard;
         if (cm->sh->rr->localGuards && fcDictTry(cm->sh->rr->localGuards, fs, &guard)) EmitForeachGuard(cm, (FcLocalGuard*)guard);
@@ -3313,8 +3351,9 @@ static void CompileForeach(FcComp* cm, FcForeachStmt* fs) {
     fcChunkMarkLine(CC_, CH_, CurrentSourceIndex(cm), fs->h.line);
     loopEnd = E_here(cm);
     E_patch(cm, endJumpAt, loopEnd);
+    if (raw) E_patch(cm, endAt, loopEnd);
     fcPatchAll(cm, ctx->breakPatches, loopEnd);
-    E_op(cm, OP_Pop);
+    for (k = 0; k < residents; k++) E_op(cm, OP_Pop);
     EmitReleaseTemps(cm, fs->iterable);
     cm->residents->count--;
     cm->loopStack->count--;

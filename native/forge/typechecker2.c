@@ -478,6 +478,102 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
     DeclareLocalType(t, fe->varName, type, -1);
 }
 
+/* ---- `[RawList "count"]`: `foreach` reads the array of a collection itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (3)) ---- */
+#define TC_RawListTwiceCode "TC064"
+#define TC_RawListElementCode "TC065"
+#define TC_RawListCountCode "TC066"
+static FcAttributeDecl* fcRawListOf(const FcStmt* member) {
+    FcList* attributes = member->kind == SK_FieldDecl ? ((const FcFieldDecl*)member)->attributes : NULL;
+    int i;
+    if (attributes) for (i = 0; i < attributes->count; i++) if (streq0(((FcAttributeDecl*)attributes->items[i])->name, "RawList")) return (FcAttributeDecl*)attributes->items[i];
+    return NULL;
+}
+static const char* fcRawListCount(const FcAttributeDecl* raw) { return raw->args->count == 1 ? ((FcLiteralExpr*)raw->args->items[0])->value.s : NULL; }
+/* The array `foreach` over a value of this static type reads: of the nearest class with `[RawList]` - unless a class before it has a `GetEnumerator` or an
+ * `operator[]` of its own (what the object really is, the run time asks once more). Arrays: always. */
+static void NoteForeachRaw(FcTC* t, FcForeachStmt* fe, const FcST* iterable) {
+    FcForeachRaw found;
+    FcForeachRaw* raw;
+    memset(&found, 0, sizeof found);
+    if (iterable->kind == STK_Class) {
+        FcList* chain = iterable->cls != NULL && !fcDictHas(&t->interfaces, iterable->cls) ? Chain(t, iterable) : NULL;
+        int i, k;
+        for (i = 0; chain && i < chain->count && !found.cls; i++) {
+            FcClassDecl* decl = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
+            for (k = 0; k < decl->members->count && !found.cls; k++) {
+                FcStmt* m = (FcStmt*)decl->members->items[k];
+                FcAttributeDecl* a = fcRawListOf(m);
+                if (a) { found.cls = decl->name; found.items = ((FcFieldDecl*)m)->name; found.count = fcRawListCount(a); }
+            }
+            if (found.cls) break;
+            for (k = 0; k < decl->members->count; k++) {
+                FcMethodDecl* m = (FcMethodDecl*)decl->members->items[k];
+                if (m->h.kind == SK_MethodDecl && !m->isStatic && ((streq0(m->name, "GetEnumerator") && m->params->count == 0) || (streq0(m->name, "GetIndex") && m->params->count == 1))) return;
+            }
+        }
+        if (!found.cls) return;
+    }
+    else if (iterable->kind != STK_Array) return;
+    raw = (FcForeachRaw*)fcAlloc(TC_, sizeof *raw);
+    *raw = found;
+    fcDictPut(t->rr->foreachRaw, fe, raw);
+}
+static const char* RawListType(FcTC* t, const FcST* type) {   /* (a type parameter of the class by its name, not as what it could be) */
+    int k = type->typeParam && type->typeParam[0] == '$' ? atoi(type->typeParam + 1) : -1;
+    if (k < 0 || !t->cls->typeParams || k >= t->cls->typeParams->count) return ArgS_(t, type);
+    return TF(t, type->da ? "defined %s" : "%s", ((FcTypeParam*)t->cls->typeParams->items[k])->name);
+}
+/* What the types say of the attribute: one array per class, whose elements are those of the `IEnumerable<T>` of the class, and a count that is a `defined int` */
+static void CheckRawList(FcTC* t, FcClassDecl* decl) {
+    const FcFieldDecl* first = NULL;
+    int i, k;
+    for (i = 0; i < decl->members->count; i++) {
+        FcFieldDecl* field = (FcFieldDecl*)decl->members->items[i];
+        FcAttributeDecl* raw = fcRawListOf((FcStmt*)field);
+        const char* count;
+        const FcST* own;
+        const FcST* base;
+        const FcST* wanted;
+        if (!raw) continue;
+        if (first) {
+            ReportError(t, TC_RawListTwiceCode, TF(t, "[RawList] stands before '%s' and '%s' of '%s' - a class has one array 'foreach' reads", first->name, field->name, PlainName(t, decl->name)), raw->line);
+            continue;
+        }
+        first = field;
+        base = AsBase(t, ThisClass(t), "IEnumerable");
+        if (!base) {
+            ReportError(t, TC_RawListElementCode, TF(t, "[RawList] before '%s': '%s' is no IEnumerable<T> - 'foreach' reads the array in place of the enumerator, which 'any', linq and interfaces still need",
+                field->name, PlainName(t, decl->name)), raw->line);
+            continue;
+        }
+        /* (the element as a type argument: a `defined int data[]` gives the elements of an IEnumerable<int>, an `int data[]` not those of an IEnumerable<defined int>) */
+        own = TypeArgOf(t, field->type, NULL);
+        wanted = base->args && base->args->count == 1 ? (const FcST*)base->args->items[0] : NULL;
+        if (wanted && own->da && !wanted->da) { FcST* n = stCopy(TC_, own); n->da = false; own = n; }
+        if (wanted == NULL ? !(own->kind == STK_Dynamic && own->typeParam == NULL)
+            : own->typeParam != NULL || wanted->typeParam != NULL ? !(own->typeParam && wanted->typeParam && streq0(own->typeParam, wanted->typeParam) && own->da == wanted->da)
+            : !SameTypeArg(t, own, wanted, 0, NULL))
+            ReportError(t, TC_RawListElementCode, TF(t, "[RawList] before '%s': its elements are '%s', those of the IEnumerable of '%s' are '%s' - both have to be the same type", field->name, RawListType(t, own),
+                PlainName(t, decl->name), wanted ? RawListType(t, wanted) : "any"), raw->line);
+        if ((count = fcRawListCount(raw)) != NULL) {
+            const FcFieldDecl* number = NULL;
+            for (k = 0; k < decl->members->count; k++) {
+                const FcFieldDecl* m = (const FcFieldDecl*)decl->members->items[k];
+                if (m->h.kind == SK_FieldDecl && streq0(m->name, count)) number = m;
+            }
+            if (!number)
+                ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' has no field '%s' - the number of elements is a field 'defined int' of the same class",
+                    count, field->name, PlainName(t, decl->name), count), raw->line);
+            else {
+                const FcST* type = Declared(t, number->type, number->arrayRanks ? number->arrayRanks->count : 0, NULL);
+                if (number->isStatic || type == NULL || type->kind != STK_Int || type->nul != NUL_Defined || (type->unit != NULL && type->unit != FC_UNITLESS) || stArgWidth(type) != stArgWidth(ST_INT))
+                    ReportError(t, TC_RawListCountCode, TF(t, "[RawList \"%s\"] before '%s': '%s' is no 'defined int' of the object - the number of elements is a whole number without a unit that is never undefined",
+                        count, field->name, count), raw->line);
+            }
+        }
+    }
+}
+
 /* ---- declaration-site variance (TYPING 3.2): `interface I<out T>` - T only where a value comes out, `interface I<in T>` - only where one goes in ---- */
 #define TC_VarianceCode "TC052"
 #define TC_NoOwnerCode "TC060"
@@ -648,6 +744,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             Push(t);
             Declare(t, fe->varName, element);
             GuardForeachVariable(t, fe, iterable, element);
+            NoteForeachRaw(t, fe, iterable);
             CheckScoped(t, fe->body);
             Pop(t);
             break;
@@ -936,6 +1033,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     CheckBaseWhere(t, decl->baseRefs, decl->h.line);
     CheckImplementations(t, decl);
     CheckExceptionInterfaceImplementation(t, decl);
+    CheckRawList(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;

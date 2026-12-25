@@ -1,0 +1,8 @@
+class A { public defined int Area() { return 3 } }
+class B { public any lambda Area = () => 2.5 }
+class C { public any lambda Area = () => new A() }
+any xs = [new A(), new B(), new C()]
+class W { public static undefined Go(any x) { print(1 + x.Area()) } public static undefined Hold(any x) { any q = x.Area(); print(q) } }
+for (var i = 0; i < 2; i++) { W.Go(xs[i]) }
+for (var i = 0; i < 3; i++) { W.Hold(xs[i]) }
+//# name: a lambda field named like a method of another class

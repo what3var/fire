@@ -96,13 +96,13 @@ static Value vmHostSleep(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
     /* (a fire thread pumps no windows: it sleeps like without such a library - it must not keep the GIL while it does) */
     if (!idle || g_isThread) { sleepTicks(ticks); if (!g_unwind.active) (void)pollSignals(); return Undef(); }   /* (terminate ends the wait: the leaving starts here) */
     {
-        int64_t deadline = fire_plat_nowMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS, now;
+        int64_t from = sleepClock(), left;
         for (;;) {
             vmPkgIdle();
             if (g_unwind.active || pollSignals()) return Undef();
-            now = fire_plat_nowMs();
-            if (now >= deadline) return Undef();
-            sleepTicks((deadline - now < 5 ? deadline - now : 5) * TICKS_PER_MS);   /* (without the GIL: the fire threads run meanwhile) */
+            left = sleepRemains(from, ticks);
+            if (left <= 0) return Undef();
+            sleepTicks(left < 5 * TICKS_PER_MS ? left : 5 * TICKS_PER_MS);   /* (without the GIL: the fire threads run meanwhile) */
         }
     }
 }

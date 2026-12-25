@@ -43,6 +43,7 @@ typedef struct FcResolveResult {
     FcDict* treeTypes;             /* ExpressionTrees.Types */
     FcDict* treeToCompiled;        /* ExpressionTrees.ToCompiled */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
+    FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
     FcDict* overloadArrayArgs;     /* Expr* (an argument of an overloaded call) -> FcLambdaParam*: the typed array parameter of the chosen overload - the argument is
@@ -103,7 +104,9 @@ typedef struct FcMethodRef {
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 /* computed: what a method marked [__Sum] returns (typechecker3.c, ResultOf) - GuardTopType with the mark FC_COMPUTED_MARK in front of the spec: an int computed
  * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
+/* `foreach` over a class with `[RawList]` (SPEC 8.5): the class that has the field, the field of the array, the field of the count (NULL: all elements); over an array: cls NULL */
+typedef struct FcForeachRaw { const char* cls; const char* items; const char* count; } FcForeachRaw;
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; bool unitless; /* (a number: it has no unit either) */ } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */

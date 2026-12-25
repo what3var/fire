@@ -1882,6 +1882,8 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
             memset(tr, 0, sizeof *tr);
             tr->baseName = base; tr->bitWidth = FC_NULL_INT;
             fcPutGuard(t, (FcExpr*)c, tr, name && !streq0(name, "the lambda") ? TF(t, "The result of the lambda '%s'", name) : "The result of the lambda");
+            /* (`int lambda<...>`: a number without a unit, as an `int` a method returns - a lambda that came through `any` may give another) */
+            if (lambda->plainResult) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, c))->unitless = true;
         }
     }
     /* (`undefined lambda<...>`: a lambda that gives a value fits the declaration, as a method's result may be left unused - the call gives nothing, the

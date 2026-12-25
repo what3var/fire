@@ -1,0 +1,69 @@
+bag
+1
+2
+3
+1
+2
+3
+a subclass
+1
+2
+3
+1
+2
+3
+an enumerator of its own
+own enumerator
+enumerator
+1
+2
+3
+inherited
+own enumerator
+enumerator
+1
+2
+3
+own enumerator
+enumerator
+1
+2
+3
+an index of its own
+enumerator
+1
+2
+3
+any
+enumerator
+1
+2
+3
+enumerator
+1
+2
+3
+all elements
+3
+1
+2
+the count
+1
+2
+1
+undefined
+more than there are: Array index 2 out of range (length 2).
+enumerator
+no array: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+1
+the array goes in the loop: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+enumerator
+a destroyed array: Access to a destroyed array.
+3
+destroyed in the loop: Access to a destroyed array.
+3
+the collection goes: Access to a destroyed object.
+x
+undefined
+z
+1

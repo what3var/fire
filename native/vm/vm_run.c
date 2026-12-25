@@ -36,6 +36,26 @@ static void* vmIc(VmChunk* c, const uint8_t* at, uint32_t cls, VmProgram* p, boo
 }
 static void vmIcSet(VmChunk* c, const uint8_t* at, uint32_t cls, void* v) { uint32_t off = (uint32_t)(at - c->code); c->icCls[off] = cls; c->icPtr[off] = v; }
 
+/* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ----
+ * Where the array and the count of an object of the class `c` are, when `foreach` may read them itself: the slot of the array << 16 | the slot of the count
+ * (0xFFFF: all elements); -1: a class that is not `raw` or one of its subclasses, or a subclass with a GetEnumerator or an operator[] of its own. */
+static intptr_t vmRawPlace(VmProgram* p, VmClass* c, const char* raw, const char* items, const char* count) {
+    VmClass* k;
+    uint32_t i, o;
+    int32_t at, n;
+    const char* enumerate = vmName(p, "GetEnumerator");
+    const char* index = vmName(p, "GetIndex");
+    for (k = c; k && k->name != raw; k = k->base)
+        for (i = 0; i < k->nmethods; i++)
+            if (k->methods[i].name == enumerate || k->methods[i].name == index)
+                for (o = 0; o < k->methods[i].nov; o++)
+                    if (!k->methods[i].ov[o]->isStatic && k->methods[i].ov[o]->nparams == (k->methods[i].name == index ? 1u : 0u)) return -1;
+    if (!k) return -1;
+    at = vmFieldIndex(k, items);
+    n = count ? vmFieldIndex(k, count) : 0xFFFF;
+    return at < 0 || n < 0 || at >= 0xFFFF ? -1 : ((intptr_t)at << 16) | (intptr_t)n;
+}
+
 static FIRE_COLD void vmMethodNotFound(VmClass* c, const char* name, int argc) {
     char text[400];
     char ar[200];
@@ -3430,6 +3450,61 @@ static void vmRun(Vm* vm, int32_t base) {
             sp--;
             CHECK();
             if (isRef(sp[-1])) holdTemp(sp[-1], &fr->scope->temp);
+            break;
+        }
+        /* ---- `foreach` by an index: [collection, number, index] - the number is -1 with an enumerator (forge: CompileForeach). Of an object
+         * the `unit` of the number is the slot of its array + 1 (both numbers are never seen by the program) ---- */
+        case OP_ForeachBegin: {
+            const uint8_t* at = ip - 1;
+            Value v = sp[-1];
+            uint32_t to = U16(ip + 6);
+            bool ok = false;
+            if (v.kind == K_Array || v.kind == K_Buffer) {
+                if (FIRE_LIKELY(leafAlive(v))) { Value n = lengthOf(v, &ok); if (ok) PUSH(n); }
+            }
+            else if (v.kind == K_Class && U16(ip) != 0xFFFF && leafAlive(v) && !(asObj(v)->h.flags & 8) && !(g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v))) {
+                /* (a shared object of a thread outside a section, and an actor: the call of GetEnumerator goes where it has to) */
+                bool hit;
+                intptr_t place = (intptr_t)vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
+                if (!hit) {
+                    VmClass* c = vmClassOf(vm, asObj(v)->cls);
+                    uint32_t count = U16(ip + 4);
+                    place = c ? vmRawPlace(prog, c, KNAME(U16(ip)), KNAME(U16(ip + 2)), count == 0xFFFF ? NULL : KNAME(count)) : -1;
+                    vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)place);
+                }
+                if (place >= 0) {
+                    Value a = objFields(asObj(v))[place >> 16];
+                    if ((a.kind == K_Array || a.kind == K_Buffer) && leafAlive(a)) {
+                        Value n = (place & 0xFFFF) == 0xFFFF ? lengthOf(a, &ok) : objFields(asObj(v))[place & 0xFFFF];
+                        if (n.kind == K_Int) { ok = true; n = Int(n.i > 0 ? n.i : 0); n.unit = (uint32_t)(place >> 16) + 1; PUSH(n); }
+                    }
+                }
+            }
+            if (!ok) { ip += 8; break; }
+            PUSH(Int(0));
+            ip = fr->chunk->code + to;
+            break;
+        }
+        case OP_ForeachNext:
+            if (FIRE_LIKELY(sp[-2].i >= 0)) { ip = fr->chunk->code + (sp[-1].i < sp[-2].i ? U16(ip) : U16(ip + 2)); break; }
+            ip += 4;
+            sp[0] = sp[-3];
+            sp++;
+            break;
+        case OP_ForeachItem: {
+            Value a = sp[-3];
+            if (FIRE_UNLIKELY(sp[-2].i < 0)) { ip += 2; PUSH(a); break; }
+            SYNC();
+            if (a.kind == K_Class) {   /* (the array through the field every time: a collection that grows replaces it) */
+                if (FIRE_UNLIKELY(!leafAlive(a))) { destroyedError(a); goto unwind; }
+                a = objFields(asObj(a))[sp[-2].unit - 1];
+            }
+            a = arrayGet(a, sp[-1]);
+            CHECK();
+            sp[-1].i++;
+            PUSH(a);
+            if (isRef(a)) holdTemp(a, &fr->scope->temp);
+            ip = fr->chunk->code + U16(ip);
             break;
         }
         case OP_ArraySet: {

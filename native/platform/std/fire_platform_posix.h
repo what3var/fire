@@ -54,6 +54,14 @@ static inline int64_t fire_plat_nowMs(void) {
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+/* the same clock in microseconds */
+#define FIRE_PLAT_FINE_CLOCK 1
+static inline int64_t fire_plat_nowMicros(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
 static inline int64_t fire_plat_unixMicros(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
@@ -66,6 +74,14 @@ static inline void fire_plat_sleepMs(int64_t ms) {
     if (ms < 0) ms = 0;
     t.tv_sec = (time_t)(ms / 1000);
     t.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&t, &t) != 0) {}
+}
+/* (the end of a sleep: less than a millisecond) */
+#define FIRE_PLAT_FINE_SLEEP 1
+static inline void fire_plat_sleepMicros(int64_t us) {
+    struct timespec t;
+    t.tv_sec = 0;
+    t.tv_nsec = us > 0 && us < 1000000 ? (long)us * 1000L : 0;
     while (nanosleep(&t, &t) != 0) {}
 }
 #endif

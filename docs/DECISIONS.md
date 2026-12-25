@@ -15,7 +15,7 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 **Wunsch des Besitzers, 25.12.2026** (wörtlich): **"Starte nach Runde 1 direkt mit Runde 2. Eine Idee zu R2: Wir führen ein [RawList]-Attribut ein, dass wir in kollektionen an das rohe
 array legen können, wenn sie beim foreach genauso optimiert werden sollen"**
 
-Stand: in Arbeit (Optimierungsrunde 2). Vorgeschlagen wurden die Regeln unten.
+Vorgeschlagen wurden die Regeln unten.
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, so bauen."**
 
@@ -35,6 +35,12 @@ class Buffer : IEnumerable<int> {
 * Eine Unterklasse, die `GetEnumerator` oder `operator[]` überschreibt, geht zur Laufzeit den alten Weg.
 * Das Attribut steht an einem Array-Feld, höchstens einem je Klasse, der Elementtyp ist der von `IEnumerable<T>`; der Name ist ein Feld `defined int` derselben Klasse. Alles andere ist ein Fehler
   beim Übersetzen.
+
+**Umgesetzt** (25.12.2026), VM und nativ ([SPEC](spec/SPEC.md) 8.5): drei Opcodes der Stufe 13 (`ForeachBegin`, `ForeachNext`, `ForeachItem`, [BYTECODE](spec/BYTECODE.md)). Fehler: `E3199` bis `E3202` (Platz,
+Argument), `TC064` (zwei je Klasse), `TC065` (Elementtyp, kein `IEnumerable<T>`), `TC066` (Feld der Anzahl). `List<T>` trägt das Attribut; keine andere Klasse des Prelude und der Packages erfüllt
+das Versprechen (`Dictionary` und `HashSet` haben Lücken, `Query`, `Reader`, `Channel` und `LineReader` haben kein Array). Den alten Weg gehen auch: ein Objekt ohne lebendes Array, ein Actor, ein
+Objekt des Hauptprogramms in einem Thread außerhalb einer Sektion (dort läuft jede Methode im Hauptprogramm) und Klassen in Programmen mit `linkage` `static`/`shared` und in Plugins. Eine
+Kollektion, die in der Schleife kürzer wird, verhält sich wie vorher. Messwerte: [BENCHMARKS](BENCHMARKS.md) Teil 7.
 
 ### Nachtrag 25.12.2026 (2): ein Kind füllt seinen Container, Schalter im Markup
 

@@ -1,0 +1,68 @@
+// [RawList]: what `foreach` over a class of the program does with it - the attribute is a promise, so a GetEnumerator that breaks it shows which way it goes
+class Bag<T> : IEnumerable<T> {
+    [RawList "count"] private T items[]
+    private defined int count
+    construct() { this.items = new T[2]; this.count = 0 }
+    public undefined Add(T v) {
+        if (this.count == this.items.length) {
+            T more[] = new T[this.count * 2]
+            for (var i = 0; i < this.count; i++) more[i] = this.items[i]
+            this.items = take more
+        }
+        this.items[this.count] = v
+        this.count = this.count + 1
+    }
+    public undefined Forget() { this.count = 0 }
+    public undefined SetCount(defined int n) { this.count = n }
+    public undefined Drop() { this.items = undefined }
+    public undefined Kill() { delete this.items }
+    public T operator[](int i) { print("index"); return this.items[i] }
+    public IEnumerator<T> GetEnumerator() { print("enumerator"); var l = new List<T>(); for (var i = 0; i < this.count; i++) l.Add(this.items[i]); return new ListIter<T>(l, l.Count, undefined) }
+}
+class Plain : Bag<int> { public int more }
+class Loud : Bag<int> { public override IEnumerator<int> GetEnumerator() { print("own enumerator"); return base.GetEnumerator() } }
+class Shifted : Bag<int> { public override int operator[](int i) { return 100 + i } }
+class Louder : Loud { }
+class Bytes : IEnumerable<int> {
+    [RawList] private defined int data[]
+    construct() { this.data = [3, 1, 2] }
+    public undefined Kill() { delete this.data }
+    public IEnumerator<int> GetEnumerator() { print("bytes enumerator"); return (new List<int>(this.data)).GetEnumerator() }
+}
+class T { public static undefined Try(string what, undefined lambda f) { try { f() } catch (Exception e) { print(what + ": " + e.Message) } } 
+    public static undefined Fill(Bag<int> b) { b.Add(1); b.Add(2); b.Add(3) } 
+    public static undefined Show(string what, Bag<int> b) { print(what); foreach (v in b) print(v) }
+}
+var b = new Bag<int>()
+T.Fill(b)
+T.Show("bag", b)
+foreach (v in b) { if (v < 3) b.Add(v * 10); print(v) }
+var p = new Plain(); T.Fill(p); T.Show("a subclass", p)
+foreach (v in p) print(v)
+var l = new Loud(); T.Fill(l); T.Show("an enumerator of its own", l)
+var l2 = new Louder(); T.Fill(l2); T.Show("inherited", l2)
+foreach (v in l2) print(v)
+var s = new Shifted(); T.Fill(s); T.Show("an index of its own", s)
+print("any")
+any a = p
+foreach (v in a) print(v)
+IEnumerable<int> e = p
+foreach (v in e) print(v)
+print("all elements")
+foreach (v in new Bytes()) print(v)
+print("the count")
+b.SetCount(-3); foreach (v in b) print(v)
+b.SetCount(2); foreach (v in b) { print(v); b.SetCount(1) }
+T.Try("more than there are", () => { var x = new Bag<int>(); x.Add(1); x.SetCount(4); foreach (v in x) print(v) })
+T.Try("no array", () => { var x = new Bag<int>(); x.Add(1); x.Drop(); foreach (v in x) print(v) })
+T.Try("the array goes in the loop", () => { var x = new Bag<int>(); x.Add(1); x.Add(2); foreach (v in x) { print(v); x.Drop() } })
+T.Try("a destroyed array", () => { var x = new Bag<int>(); x.Add(1); x.Kill(); foreach (v in x) print(v) })
+T.Try("destroyed in the loop", () => { var x = new Bytes(); foreach (v in x) { print(v); x.Kill() } })
+T.Try("the collection goes", () => { var x = new Bytes(); foreach (v in x) { print(v); delete x } })
+var texts = new Bag<string>()
+texts.Add("x"); texts.Add(undefined); texts.Add("z")
+foreach (t in texts) print(t)
+var bags = new Bag<Bag<int>>()
+bags.Add(b)
+foreach (x in bags) foreach (v in x) print(v)
+//# name: foreach over a class with [RawList]

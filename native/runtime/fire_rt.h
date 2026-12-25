@@ -4412,7 +4412,7 @@ FIRE_FN void adopt(Value v, OwnList* list) {
     if (o && !o->owner) ownLink(list, o);
     if (isRef(v)) {   /* (a string, a lambda) */
         Ref* r = refOf(v);
-        if (r->rc != IMMORTAL) poolPush(r);   /* the count that came with the value now belongs to the pool */
+        if (FIRE_REF_SHARED(r) || r->rc != IMMORTAL) poolPush(r);   /* (a shared count is read only atomically: retain) the count that came with the value now belongs to the pool */
     }
 }
 
@@ -8658,6 +8658,30 @@ FIRE_FN void fire_setIdleHooks(void (*pump)(void), void (*wait)(int64_t ms), voi
 }
 /* (from any thread, after the change: a main program in the system's wait looks again) */
 FIRE_FN void fire_idleWake(void) { if (fire_atomic_load(&g_idleOn) && fire_atomic_load(&g_idleWaiting) && g_idleWake != NULL) g_idleWake(); }
+/* What is left of a sleep. The clock of the waits counts whole milliseconds: `Sleep(20ms)` that starts at 5.6 is over for it at 25.0, after 19.4 ms. So a sleep asks the
+ * finer clock at its end, where the platform has one (else its last millisecond may be shorter, as the clock steps). `from`: sleepClock() at the start; in ticks, 0: over. */
+FIRE_FN int64_t sleepClock(void) {
+#ifdef FIRE_PLAT_FINE_CLOCK
+    return fire_plat_nowMicros();
+#else
+    return fire_plat_nowMs();
+#endif
+}
+FIRE_FN int64_t sleepRemains(int64_t from, int64_t ticks) {
+#ifdef FIRE_PLAT_FINE_CLOCK
+    int64_t left = (ticks + TICKS_PER_MS / 1000 - 1) / (TICKS_PER_MS / 1000) - (fire_plat_nowMicros() - from);
+    return left > 0 ? left * (TICKS_PER_MS / 1000) : 0;
+#else
+    int64_t left = (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS - (fire_plat_nowMs() - from);
+    return left > 0 ? left * TICKS_PER_MS : 0;
+#endif
+}
+/* (the part of a sleep the waits in milliseconds do: with the finer sleep the rest is exact) */
+#ifdef FIRE_PLAT_FINE_SLEEP
+#define FIRE_SLEEP_MS(ticks) ((ticks) / TICKS_PER_MS)
+#else
+#define FIRE_SLEEP_MS(ticks) (((ticks) + TICKS_PER_MS - 1) / TICKS_PER_MS)
+#endif
 /* (the main program: is this thread the one whose windows the hooks serve) */
 #ifdef FIRE_THREADS
 FIRE_FN bool fire_isMainProgram(void);
@@ -8665,18 +8689,22 @@ FIRE_FN void sleepTicks(int64_t ticks);
 #else
 FIRE_FN bool fire_isMainProgram(void) { return true; }
 FIRE_FN void sleepTicks(int64_t ticks) {
-    int64_t ms, deadline, now;
+    int64_t from, left, ms;
     if (ticks <= 0) return;
-    ms = (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
-    if (!fire_atomic_load(&g_idleOn)) { fire_plat_sleepMs(ms); return; }
+    from = sleepClock();
+    if (!fire_atomic_load(&g_idleOn)) {
+        fire_plat_sleepMs((ticks + TICKS_PER_MS - 1) / TICKS_PER_MS);
+        while (sleepRemains(from, ticks) > 0) fire_plat_sleepMs(1);   /* (a system whose sleep ends early: Windows) */
+        return;
+    }
     /* (windows on this thread: they are served while it sleeps) */
-    deadline = fire_plat_nowMs() + ms;
     for (;;) {
         g_idlePump();
-        now = fire_plat_nowMs();
-        if (now >= deadline) return;
-        if (g_idleWait != NULL) g_idleWait(deadline - now < 50 ? deadline - now : 50);
-        else fire_plat_sleepMs(deadline - now < 5 ? deadline - now : 5);
+        left = sleepRemains(from, ticks);
+        if (left <= 0) return;
+        ms = (left + TICKS_PER_MS - 1) / TICKS_PER_MS;
+        if (g_idleWait != NULL) g_idleWait(ms < 50 ? ms : 50);
+        else fire_plat_sleepMs(ms < 5 ? ms : 5);
     }
 }
 #endif
@@ -10535,6 +10563,28 @@ FIRE_FN Value arrayGet(Value a, Value i) {
     return Undef();
 }
 
+/* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ---- */
+/* Is `v` a living array (a buffer)? `n`: the number of its elements */
+FIRE_FN bool foreachArray(Value v, int64_t* n) {
+    if (FIRE_LIKELY(v.kind == K_Array)) { if (FIRE_UNLIKELY(!leafAlive(v))) return false; *n = (int64_t)arrOf(v)->length; return true; }
+    if (v.kind == K_Buffer && leafAlive(v)) { *n = (int64_t)bufOf(v)->length; return true; }
+    return false;
+}
+/* the element `i` of the array a `foreach` reads (arrayGet, its fast way at the place) */
+FIRE_FN Value foreachGet(Value a, int64_t i) {
+    if (FIRE_LIKELY(a.kind == K_Array && leafAlive(a) && (uint64_t)i < arrOf(a)->length)) {
+        Value e = arrElemGet(arrOf(a), (uint32_t)i);
+        FIRE_DOM_TAKE(&arrOf(a)->h, e);
+        return e;
+    }
+    return arrayGet(a, Int(i));
+}
+/* a `foreach` over something destroyed or `undefined` where the program knows an array: what the call of GetEnumerator says */
+FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Class) && !leafAlive(v)) return destroyedError(v);
+    return missingMethod(v, "GetEnumerator", 0);
+}
+
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
 /* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
@@ -11567,6 +11617,7 @@ FIRE_FN OwnList* accTakeHandOff(void) { OwnList* l = g_acc.handOff; g_acc.handOf
  * --------------------------------------------------------------------------------------------------------------------- */
 enum { TK_THIS = 0, TK_CHILDREN = 1, TK_LOCALS = 2, TK_ALL = 3 };   /* the values of the enum `Takes` */
 #define F_VISIT ((uint8_t)128)   /* (while walking the graph of references) */
+#define F_SHARED ((uint8_t)64)   /* (threads: belongs to the main program - sharedValue) */
 
 /* The scopes of the running call (their lists): what belongs to one of them - also through objects that belong to them - is "local". */
 typedef struct LocalScopes { OwnList* const* lists; int n; } LocalScopes;
@@ -11664,6 +11715,10 @@ FIRE_FN void fire_moveChild(Value v, fire_Carrier* carrier, int mode, const Loca
     Owned* child = ownedOf(v);
     bool move, descend;
     if (!child) return;
+#ifdef FIRE_THREADS
+    /* (a thread: what belongs to the main program is not of a scope of this call, and its flags are not the thread's to write - the array an enumerator reads) */
+    if (mode == TK_LOCALS && g_isThread && (FIRE_FLAGS_READ(child) & F_SHARED)) return;
+#endif
     if (child->flags & (1 | F_VISIT)) return;
     child->flags |= F_VISIT;
     ownedStackPush(seen, child);
@@ -14950,7 +15005,8 @@ FIRE_FN Value replyResult(Value r, OwnList* msgOwn, OwnList* travel, OwnList* li
     if (r.kind == K_Lambda && !lamOf(r)->home && lamOf(r)->on.kind == K_Class) lamSetHome(lamOf(r), lamOf(r));   /* (a bound lambda in the result: its calls come back here) */
     if (r.kind == K_Class && leafAlive(r) && (asObj(r)->h.flags & 8)) return r;   /* (an actor - a field of the actor, a registry of actors: its reference, like `fire with`) */
     if (o) {
-        if (o->owner && o->owner != msgOwn) { r = copyValue(r, true, list); o = ownedOf(r); }
+        /* (`list`: what the call made for its caller goes over as well - the enumerator of an array: a copy of it held a copy of the array that died with the list) */
+        if (o->owner && o->owner != msgOwn && o->owner != list) { r = copyValue(r, true, list); o = ownedOf(r); }
         if (!o) return r;
         if (o->owner) ownUnlink(o);
         ownLink(travel, o);
@@ -15428,7 +15484,6 @@ FIRE_FN int processMsg(Value v, bool blocking, OwnList* list) {
  * is a fire thread. A thread reads it directly, but changes it only inside a *section*: it queues a request and waits until the main program grants it (at a
  * safe point, or at `sync globals` with `#nosync`); the main program then waits until the section ends, so there is one writer at a time. A method call on an
  * object of the domain is one section as a whole. */
-#define F_SHARED ((uint8_t)64)
 extern FIRE_RT_DATA OwnList* g_domainRoot;   /* the global scope of the main program */
 FIRE_FN void markOwnedShared(Owned* c);
 /* A buffer of the domain carries the flag too (docs/language/15-threads-and-actors.md "Global buffers: shared memory"): not for its elements - a thread
@@ -15949,6 +16004,12 @@ FIRE_FN void sectionScopeExit(bool entered) { if (entered) { g_secDepth = 0; sec
 /* `sync global { ... }`: in a thread the section starts here and ends at the matching exit (in the `finally` of the block); in the main program nothing. */
 FIRE_FN void sectionEnterOp(void) { if (g_isThread && g_secDepth++ == 0) sectionAcquire(); }
 FIRE_FN void sectionExitOp(void) { if (g_isThread && g_secDepth > 0 && --g_secDepth == 0) sectionRelease(); }
+
+/* `foreach` over an object of a class with `[RawList]` whose GetEnumerator has to run elsewhere: an actor, and for a thread outside a section an object of the
+ * main program - there the call goes the way of every method */
+FIRE_FN bool foreachElsewhere(Value v) {
+    return (FIRE_FLAGS_READ(&asObj(v)->h) & 8) || (g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v));
+}
 
 /* `fire global { ... } taking x`: the job (a lambda with the copies as parameters) is queued, the caller goes on. An argument that reaches an instance of a
  * `[NoCopy]` class is the ArgumentException before anything is copied or queued (no job runs). `fire on x` / `await on x` (onTarget): the first argument is the
@@ -17017,7 +17078,7 @@ FIRE_FN Value fire_chan_receive(Value h, Value limit, Value wait, OwnList* list)
     if (o && o->owner == &n->hold) { ownUnlink(o); ownLink(list, o); }
     fire_mutex_unlock(&n->m);
     notifyEventAll();
-    if (isRef(v) && refOf(v)->rc != IMMORTAL) poolPush(refOf(v));   /* (its count goes to the statement) */
+    if (isRef(v) && (FIRE_REF_SHARED(refOf(v)) || refOf(v)->rc != IMMORTAL)) poolPush(refOf(v));   /* (its count goes to the statement) */
     return v;
 }
 
@@ -17510,14 +17571,28 @@ FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) {
 #endif
 }
 FIRE_FN bool fire_frameWait(double seconds) { return fire_waitHelping(NULL, NULL, (int64_t)(seconds * 1000.0 + 0.5)); }
+/* The end of a sleep that its wait in whole milliseconds left over (sleepRemains). `w`: the wait for the task's token. */
+FIRE_FN void sleepRest(int64_t left, TokWait* w) {
+#ifdef FIRE_PLAT_FINE_SLEEP
+    if (left < TICKS_PER_MS) {
+        gilRelease();
+        fire_plat_sleepMicros((left + TICKS_PER_MS / 1000 - 1) / (TICKS_PER_MS / 1000));
+        gilAcquire();
+        return;
+    }
+#endif
+    if (w) blockUntil(fire_tokWaitPred, w, true, steadyMs() + 1);
+    else { (void)left; blockUntil(fire_sleepWake, NULL, true, steadyMs() + 1); }
+}
 FIRE_FN void sleepTicks(int64_t ticks) {
     int32_t held;
-    int64_t deadline;
+    int64_t deadline, from, left;
     /* (`Sleep(0)` is a safe point too: the main program serves its queue once, as in the VM) */
     if (ticks <= 0) { if (!g_isThread) fire_sleepWake(NULL); gilYield(); return; }
     /* a thread sleeping inside a method of a shared object gives its section back for the sleep */
     held = sectionYieldBegin();
-    deadline = steadyMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
+    from = sleepClock();
+    deadline = steadyMs() + FIRE_SLEEP_MS(ticks);
     {
         CancelNode* token = fire_curToken();
         if (token) {
@@ -17528,6 +17603,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
             w.pred = NULL; w.ctx = NULL; w.token = token;
             if (limit && limit < deadline) deadline = limit;
             if (!cancelState(token)) blockUntil(fire_tokWaitPred, &w, true, deadline);
+            while (!cancelState(token) && !g_unwind.active && !terminateRequested() && (left = sleepRemains(from, ticks)) > 0) sleepRest(left, &w);
             sectionYieldEnd(held);
             state = cancelState(token);
             if (state) fire_throwCancelled(state);
@@ -17535,6 +17611,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
         }
     }
     blockUntil(fire_sleepWake, NULL, true, deadline);
+    while (!g_unwind.active && !terminateRequested() && (left = sleepRemains(from, ticks)) > 0) sleepRest(left, NULL);
     sectionYieldEnd(held);
 }
 

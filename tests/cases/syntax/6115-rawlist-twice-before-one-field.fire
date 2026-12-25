@@ -1,0 +1,2 @@
+class H { [RawList] [RawList] private int x[] }
+//# name: syntax: RawList twice before one field

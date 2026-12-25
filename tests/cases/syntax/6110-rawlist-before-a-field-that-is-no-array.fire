@@ -1,0 +1,2 @@
+class A { [RawList] private int x }
+//# name: syntax: RawList before a field that is no array

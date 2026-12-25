@@ -73,6 +73,15 @@ Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer,
 | `JumpIfNotLt`, `JumpIfNotLtEq`, `JumpIfNotGt`, `JumpIfNotGtEq`, `JumpIfNotEq`, `JumpIfNotNotEq` | u16 Adresse | `a, b ->` springt, wenn `a OP b` nicht gilt: Vergleich und `JumpIfFalse` in einem |
 | `Halt` | – | Ende |
 
+`foreach` über ein Array oder eine Klasse mit `[RawList]` (SPEC 8.5, Stufe 13) zählt einen Index. Auf dem Stack liegen während der Schleife drei Werte: die Kollektion, die Anzahl und der
+nächste Index. Die Anzahl ist `-1`, wenn doch ein Enumerator läuft; dann liegt er an der Stelle der Kollektion.
+
+| Opcode | Operanden | Wirkung |
+|---|---|---|
+| `ForeachBegin` (181) | u16 Klasse, u16 Feld des Arrays, u16 Feld der Anzahl, u16 Adresse | `Kollektion ->` bei einem lebenden Array oder Buffer und bei einem Objekt der Klasse (oder einer Unterklasse ohne eigenes `GetEnumerator` und `operator[]`) mit lebendem Array: `Kollektion, Anzahl, 0`, und es springt. Alles andere fällt durch: dahinter stehen `CallMethod GetEnumerator` und die Konstanten `-1` und `0`. Klasse `0xFFFF`: ein Array; Anzahl `0xFFFF`: alle Elemente. Ein Actor und ein Objekt des Hauptprogramms in einem Thread außerhalb einer Sektion fallen ebenfalls durch |
+| `ForeachNext` (182) | u16 Adresse des Rumpfs, u16 Adresse des Endes | bei Anzahl `>= 0`: springt zum Rumpf, solange der Index kleiner ist, sonst zum Ende. Bei `-1` legt es den Enumerator noch einmal oben auf und fällt durch zu `CallMethod MoveNext`, `JumpIfFalse` |
+| `ForeachItem` (183) | u16 Adresse | bei Anzahl `>= 0`: liest das Array (bei einem Objekt jedes Mal aus dem Feld), legt das Element oben auf, zählt den Index weiter und springt. Bei `-1` legt es den Enumerator oben auf und fällt durch zu `CallMethod GetCurrent` |
+
 ### Aufrufe
 
 | Opcode | Operanden | Wirkung |
@@ -521,6 +530,7 @@ Die Datei trägt zwei Nummern:
 | 11 | `TryDeletes`, `NumberTexts` | `TryDelete`; `__StringCall` 25 bis 27 (`int.Parse`, `float.TryParse`, ..., SPEC 8.12) |
 | 12 | `ParamArrays` | Arrays, deren Elemente einen Typparameter in ihren Typargumenten haben (`List<T> l[]`, `T a[][]`, `undefined lambda<T> l[]`), `T[]` und Lambda-Typen mit Typparametern im Text eines Typarguments |
 | 12 | `RefOverloads` | der Typ einer Adresse (`OverloadHint` mit `\x03`): Überladungen, die sich in `ref`-Parametern unterscheiden; Aufrufe unbekannter Methoden, die eine Variable an einen `ref`-Parameter geben können |
+| 13 | `RawLists` | `ForeachBegin`, `ForeachNext`, `ForeachItem`: `foreach` über Arrays und Klassen mit `[RawList]` zählt einen Index (SPEC 8.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

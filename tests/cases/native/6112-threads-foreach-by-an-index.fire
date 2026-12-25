@@ -1,0 +1,31 @@
+// Threads read a list and an array of the main program by an index while the main program changes the list; a list of the thread's own; a list inside a section
+List<int> shared = new List<int>()
+for (var i = 0; i < 50; i++) shared.Add(1)
+int fixed[] = new int[50]
+for (var i = 0; i < 50; i++) fixed[i] = 2
+List<string> names = new List<string>()
+for (var i = 0; i < 20; i++) names.Add("n" + i)
+int total = 0
+int done = 0
+class W {
+    public static int Work() {
+        int r = 0
+        var own = new List<int>()
+        for (int i = 0; i < 20; i++) own.Add(3)
+        for (int i = 0; i < 40; i++) {
+            foreach (v in own) r += v
+            foreach (v in fixed) r += v
+            foreach (n in names) r += n.Length > 1 ? 1 : 0
+            int s = 0
+            foreach (v in shared) { if (v != undefined && v != 1) s = -1 }
+            r += s
+            sync global { foreach (v in shared) { if (v != 1) r = -100000 } }
+        }
+        return r
+    }
+}
+for (int t = 0; t < 4; t++) { fire { int s = W.Work(); sync global { total += s; done += 1 } } }
+int turn = 0
+while (done < 4) { turn += 1; if (shared.Count < 500) shared.Add(1); else shared.RemoveAt(shared.Count - 1) }
+print(total)
+//# name: Threads: foreach by an index over lists and arrays of the main program

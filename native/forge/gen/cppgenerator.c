@@ -2383,26 +2383,38 @@ static int ReturnType(FgGen* g, const FgFunc* f) {
 
 static FcList* ExtensionMethods(FgGen* g, const char* name, int argc);
 static int BuiltinMethodsCount(const char* name, int argc);
-/* The static type of what a dispatcher call `x.name(...)` gives */
-static int DispatchResultType(FgGen* g, const char* name, int argc) {
+static bool AnyLambdaFieldClass(FgGen* g, const char* name);
+/* The static type of what a dispatcher call `x.name(...)` gives. `known`: the class or interface the static type of `x` names - only the classes that are of it can
+ * be asked, an unrelated class with a method of the name does not count; NULL: any class. */
+static int DispatchResultType(FgGen* g, const char* name, int argc, const char* known) {
     int result = INT32_MIN, i, k;
-    if (LibraryRole || g->usesActors || ExtensionMethods(g, name, argc)->count > 0 || BuiltinMethodsCount(name, argc) > 0 || OwnMethodIdKind(name, argc) != 0
-        || (streq0(name, "GetEnumerator") && argc == 0)) return TypeUnknown;
+    bool open = false;
+    if (LibraryRole || g->usesActors || OwnMethodIdKind(name, argc) != 0) return TypeUnknown;
+    if (Modular && !known) return TypeUnknown;   /* (a class of a library or a plugin, or a lambda in a field of one) */
+    if (!known && (ExtensionMethods(g, name, argc)->count > 0 || BuiltinMethodsCount(name, argc) > 0 || (streq0(name, "GetEnumerator") && argc == 0))) return TypeUnknown;
+    if (AnyLambdaFieldClass(g, name)) return TypeUnknown;   /* (`x.name()` calls the lambda in that field: whatever it gives) */
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
-        FcList* methods = MethodsFor(g, cls->rc, name, argc);
+        FcList* methods;
+        if (known && !ClassIs(cls->rc, known)) continue;
+        methods = MethodsFor(g, cls->rc, name, argc);
+        if (known && methods->count == 0) return TypeUnknown;   /* (ToString() of a class without one) */
         for (k = 0; k < methods->count; k++) {
             FcProto* method = (FcProto*)methods->items[k];
             FgFunc* target;
             int type;
-            if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) return TypeUnknown;
+            if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) {
+                if (Modular) return TypeUnknown;   /* (a method of a library: it has no function here) */
+                open = true;   /* (RegisterTargets makes it: the next round knows) */
+                continue;
+            }
             type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
             result = result != INT32_MIN ? JoinTypes(result, type) : type;
             if (result == TypeUnknown) return TypeUnknown;
         }
     }
-    return result == INT32_MIN ? TypeUnknown : result;
+    return result != INT32_MIN ? result : open ? TypeNone : TypeUnknown;
 }
 
 /* A whole number the program's int holds as it is. */
