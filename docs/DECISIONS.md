@@ -10,6 +10,22 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (11): drei Stellen, an denen der Typ nicht stimmt; Speicher auf dem PC
+
+**Fragen** (aus [TYPED_CODEGEN](spec/TYPED_CODEGEN.md)):
+
+1. Ein Native, das `string` oder eine Klasse verspricht und etwas anderes liefert, wird nicht geprüft. Vorschlag: einmal am Rücksprung, sofort eine Ausnahme.
+2. `bool r = true && five` mit `any five = 5` (lax) speichert 5 in ein `bool`. Vorschlag: es wirft.
+3. `word ^ -1` ergibt 0,5, obwohl es laut SPEC ein `word` bleibt. Vorschlag: 0, wie bei `int`.
+4. Auf dem PC kann eine zweite `OutOfMemoryException` (bei manchen Grenzen schon die erste) das Programm trotz des Vorrats beenden. Vorschlag: große Tabellen der Laufzeit wachsen bei knappem Speicher in kleineren
+   Schritten.
+
+Dazu die Schritte 1 bis 4 des Vorschlags (die Typen der Prüfung an den Generator).
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Setze bitte erst die 3 Regeln um und behebe den Speicherfehler. Gibt es noch weitere stellen, an denen die typisierung bricht?"**
+
+**Stand:** 1 bis 4 in Arbeit; die Schritte des Vorschlags sind noch nicht entschieden. Weitere Stellen werden gezielt gesucht.
+
 ### Nachtrag 25.12.2026 (10): die Einheit im Ergebnis eines Lambda-Typs, Texte der Packages
 
 **Fragen:** 1. Das Ergebnis eines Lambda-Typs darf keine Einheit haben: `float:m lambda<int>` ist ein Syntaxfehler, obwohl eine Methode `float:m` zurückgeben darf. Vorschlag: erlauben. 2. In den Packages `graphics`
