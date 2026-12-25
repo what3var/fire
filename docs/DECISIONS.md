@@ -30,6 +30,14 @@ auf den Standard zurück, wenn beide auf `Fill` stehen.
 Grenzen schon ([Filling a Panel or Canvas](ui/containers.md#filling-a-panel-or-canvas)). `Docked` setzt beide Achsen. [Schalter](ui/markup.md#switches) gehen für jede
 `bool`-Property; `forge format`, `forge serve` und der Designer von spark verstehen sie.
 
+**Frage:** Soll `Docked` auch in `Border`, `Grid` und den übrigen Containern immer ganz füllen, auch wenn das Element eine eigene Größe hat (ein Button 90 x 26)?
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Docked und Fill sollen auch im Border funktionieren (füllen dann den border. Der border selbst ändert sich natürlich nicht). Im
+Grid auch, da ist das zielrechteck allerdings die tabellenzelle (oder der verbund)"**, und dazu: **"In den übrigen containern soll das natürlich analog dazu funktionieren"**
+
+**Umgesetzt** (25.12.2026): ein gesetztes `Fill` gewinnt in jedem Container gegen die eigene Größe. In der Laufrichtung eines `StackPanel` teilen sich die Elemente mit `Fill` den freien Platz,
+zusätzlich zur eigenen Größe. Wo ein Container das Element nur so groß macht, wie es selbst sein will (`WrapPanel` in Laufrichtung, die Tiefe einer Seite im `DockPanel`), bleibt es dabei.
+
 ### Nachtrag 25.12.2026: `.fxml` in `wwwroot`, `ToFloat`, `try delete this`, `ref` invariant, `ref` über eine Threadgrenze
 
 **(1) Frage:** Soll eine `.fxml`-Datei in `wwwroot` ohne eigene Klasse eine Seite sein? (Empfehlung: nein, `[Page]` ohne Pfad reicht.)

@@ -6,7 +6,7 @@ namespace UI {
     //   Arrange(root, px, py, pw, ph)   gives it the space (px, py, pw, ph) in the container (with margin); afterwards rx/ry (position in the container) and
     //                           actualWidth/actualHeight (size) are fixed.
     // width/height are the REQUESTED size (-1: by the content or the space), minWidth/maxWidth/minHeight/maxHeight limit it, margin is the distance
-    // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, unless it has a fixed size - then it sits at the start).
+    // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, also with a Width/Height of its own; never set: it fills it unless it has one - then it sits at the start).
     // AutoSize: the element is as big as its content (see below) instead of what Width/Height say or of the space its container gives it.
     // x/y (Left/Top) and Anchor only apply in a Canvas (and in the Panel, which arranges like a Canvas); ZIndex in every panel. ax/ay is the position on the screen at the last drawing
     // (so that hit testing and drawing always mean the same).
@@ -68,7 +68,7 @@ namespace UI {
         defined int anchorRefW = -1
         defined int anchorRefH = -1
         bool placedAbsolutely = false
-        // (while a Panel measures the element: the axes it stretches it along, where Width/Height do not count - MeasureInPanel)
+        // (while the element is measured for a space it is stretched over: the axes where Width/Height do not count - MeasureInPanel, Arrange)
         bool freeWidth = false
         bool freeHeight = false
         // The designed size of the element (Place, at its first layout with a size): its Width/Height as they are then (keptW/H: as the root's panel had them
@@ -688,12 +688,13 @@ namespace UI {
         // Arranges the children (their space is w x h). An element without children does nothing.
         public undefined ArrangeCore(Root root, defined int w, defined int h) { }
 
-        // Does the element fill the width (height) of its space? (Fill, and Auto: the default) A fixed Width (Height) wins: then it sits at the start. AutoSize wins
-        // over all of it: the content gives the size.
+        // Does the element fill the width (height) of its space? (Fill, and Auto: the default) With Auto a fixed Width (Height) wins: then it sits at the start.
+        // AutoSize wins over all of it: the content gives the size.
         public bool FillsWidth() { return !this.AutoSize && (this.HorizontalAlign == UI.HAlign.Fill || this.HorizontalAlign == UI.HAlign.Auto) }
         public bool FillsHeight() { return !this.AutoSize && (this.VerticalAlign == UI.VAlign.Fill || this.VerticalAlign == UI.VAlign.Auto) }
 
-        // Does a Panel or Canvas stretch the element over its whole width (height)? Only with an explicit Fill: Left and Width (Top and Height) do not count then.
+        // Is the element stretched over the whole width (height) of its space, whatever its Width (Height) says? Only with an explicit Fill. The space is the Panel or
+        // Canvas (Left and Top do not count either), the inside of a Border, the cells of a Grid, ...
         public bool StretchesWidth() { return !this.AutoSize && this.HorizontalAlign == UI.HAlign.Fill }
         public bool StretchesHeight() { return !this.AutoSize && this.VerticalAlign == UI.VAlign.Fill }
 
@@ -727,8 +728,22 @@ namespace UI {
             var eh = UI.M.Max(0, ph - this.Margin.Top - this.Margin.Bottom)
             var w = this.Dw - this.Margin.Left - this.Margin.Right
             var h = this.Dh - this.Margin.Top - this.Margin.Bottom
-            if (this.FillsWidth() && this.Width < 0) { w = ew }
-            if (this.FillsHeight() && this.Height < 0) { h = eh }
+            var freeW = this.Width >= 0 && this.StretchesWidth()
+            var freeH = this.Height >= 0 && this.StretchesHeight()
+            if ((freeW && w != ew) || (freeH && h != eh)) {
+                // (its content was measured for its own Width (Height): once more for the space it gets. What it asks its container for stays)
+                var dw = this.Dw
+                var dh = this.Dh
+                this.freeWidth = freeW
+                this.freeHeight = freeH
+                this.Measure(root, pw, ph)
+                this.freeWidth = false
+                this.freeHeight = false
+                this.Dw = dw
+                this.Dh = dh
+            }
+            if (freeW || (this.FillsWidth() && this.Width < 0)) { w = ew }
+            if (freeH || (this.FillsHeight() && this.Height < 0)) { h = eh }
             w = UI.M.Clamp(w, this.MinWidth, this.MaxWidth)
             h = UI.M.Clamp(h, this.MinHeight, this.MaxHeight)
             var ox = 0
@@ -1399,11 +1414,11 @@ namespace UI {
         }
 
         // Fill in the running direction (HorizontalAlign of a horizontal stack, VerticalAlign of a vertical one): the child takes a share of the space the
-        // others leave. Not with a fixed Width (Height), and not with Auto (the default).
+        // others leave, on top of the size it asks for (its Width or Height, when it has one). Not with Auto (the default).
         bool Flexible(Element child) {
             if (child.AutoSize) { return false }
-            if (this.Horizontal) { return child.HorizontalAlign == UI.HAlign.Fill && child.Width < 0 }
-            return child.VerticalAlign == UI.VAlign.Fill && child.Height < 0
+            if (this.Horizontal) { return child.HorizontalAlign == UI.HAlign.Fill }
+            return child.VerticalAlign == UI.VAlign.Fill
         }
 
         // The largest slot (with margin) the child may have in the running direction; -1: no limit.

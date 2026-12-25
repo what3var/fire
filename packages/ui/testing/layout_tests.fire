@@ -60,14 +60,15 @@ class LayoutAlignTests {
         var wantX = [0, 40, 80, 0, 0]
         var rows = [UI.VAlign.Start, UI.VAlign.Center, UI.VAlign.End, UI.VAlign.Fill, UI.VAlign.Auto]
         var wantY = [0, 25, 50, 0, 0]
+        // (Fill that was set wins over the size the box has, the default does not)
         for (var i = 0; i < 5; i = i + 1) {
             box.HorizontalAlign = cases[i]
             box.VerticalAlign = rows[i]
             LayoutAlignTests.Lay(root, border)
             Testing.Assert.AreEqual(wantX[i], box.Rx, "x " + i)
             Testing.Assert.AreEqual(wantY[i], box.Ry, "y " + i)
-            Testing.Assert.AreEqual(20, box.ActualWidth, "w " + i)
-            Testing.Assert.AreEqual(10, box.ActualHeight, "h " + i)
+            Testing.Assert.AreEqual(i == 3 ? 100 : 20, box.ActualWidth, "w " + i)
+            Testing.Assert.AreEqual(i == 3 ? 60 : 10, box.ActualHeight, "h " + i)
         }
         // an element without a fixed size and Fill takes all
         var flex = LayoutAlignTests.Flex()
@@ -114,9 +115,9 @@ class LayoutAlignTests {
         Testing.Assert.AreEqual(80, end.Rx)
         Testing.Assert.AreEqual(0, fill.Rx)
         Testing.Assert.AreEqual(100, fill.ActualWidth)
-        // (a fixed width wins: at the start)
+        // (Fill that was set wins over the fixed width)
         Testing.Assert.AreEqual(0, fixedFill.Rx)
-        Testing.Assert.AreEqual(20, fixedFill.ActualWidth)
+        Testing.Assert.AreEqual(100, fixedFill.ActualWidth)
         // the running direction is not touched by Start, Center and End of the other axis: below one another
         Testing.Assert.AreEqual(10, center.Ry)
         Testing.Assert.AreEqual(30, fill.Ry)
@@ -263,7 +264,7 @@ class LayoutAlignTests {
     }
 
     [Test]
-    undefined FillWithFixedSizeOrDefaultStaysNatural() {
+    undefined FillWithASizeTakesTheRestAndTheDefaultStaysNatural() {
         var root = Shots.Root(300, 300)
         var stack = new UI.StackPanel(0, 0, 200, 30, true)
         var fixedFill = LayoutAlignTests.Box(40, 10)
@@ -274,10 +275,10 @@ class LayoutAlignTests {
         stack.Add(plain)
         stack.Add(after)
         LayoutAlignTests.Lay(root, stack)
-        // a fixed width wins over Fill, and the default (Auto) keeps the size it asks for: the stack is as before
-        Testing.Assert.AreEqual(40, fixedFill.ActualWidth)
+        // Fill that was set takes the rest, also with a width of its own (40, and 200 - 40 - 20 more); the default (Auto) keeps the size it asks for
+        Testing.Assert.AreEqual(180, fixedFill.ActualWidth)
         Testing.Assert.AreEqual(0, plain.ActualWidth)
-        Testing.Assert.AreEqual(40, after.Rx)
+        Testing.Assert.AreEqual(180, after.Rx)
     }
 
     [Test]
@@ -394,6 +395,70 @@ class LayoutAlignTests {
             Testing.Assert.AreEqual(0, fill.Ry)
             Testing.Assert.AreEqual(100, fill.ActualHeight)
         }
+    }
+
+    // a docked child with a size of its own (every button has one) fills the inside of a Border, which keeps its size, and the cells of a Grid
+    [Test]
+    undefined DockedFillsABorderAndTheCells() {
+        var root = Shots.Root(400, 300)
+        var border = new UI.Border()
+        border.Width = 200
+        border.Height = 100
+        border.Thickness = 2
+        border.Padding = new UI.Thickness(3)
+        var inside = new UI.Button("In")
+        inside.Docked = true
+        border.SetChild(inside)
+        LayoutAlignTests.Lay(root, border)
+        Testing.Assert.AreEqual(200, border.ActualWidth)
+        Testing.Assert.AreEqual(100, border.ActualHeight)
+        Testing.Assert.AreEqual(190, inside.ActualWidth)
+        Testing.Assert.AreEqual(90, inside.ActualHeight)
+        // a border without a size is as big as the child asks for, docked or not
+        var free = new UI.Border()
+        free.Thickness = 2
+        free.HorizontalAlign = UI.HAlign.Start
+        free.VerticalAlign = UI.VAlign.Start
+        var own = new UI.Button("Own")
+        own.Docked = true
+        free.SetChild(own)
+        LayoutAlignTests.Lay(root, free)
+        Testing.Assert.AreEqual(94, free.ActualWidth)
+        Testing.Assert.AreEqual(90, own.ActualWidth)
+        Testing.Assert.AreEqual(26, own.ActualHeight)
+        // the cell, and the cells that a child spans; the margin stays free
+        var grid = new UI.Grid(0, 0, 250, 100)
+        grid.SetColumns("100,150")
+        grid.SetRows("40,60")
+        var cell = new UI.Button("Cell")
+        cell.Docked = true
+        cell.GridColumn = 1
+        cell.Margin = new UI.Thickness(5)
+        var span = new UI.Button("Span")
+        span.Docked = true
+        span.GridRow = 1
+        span.GridColumnSpan = 2
+        grid.Add(cell)
+        grid.Add(span)
+        LayoutAlignTests.Lay(root, grid)
+        Testing.Assert.AreEqual(105, cell.Rx)
+        Testing.Assert.AreEqual(140, cell.ActualWidth)
+        Testing.Assert.AreEqual(30, cell.ActualHeight)
+        Testing.Assert.AreEqual(0, span.Rx)
+        Testing.Assert.AreEqual(40, span.Ry)
+        Testing.Assert.AreEqual(250, span.ActualWidth)
+        Testing.Assert.AreEqual(60, span.ActualHeight)
+        // a text that wraps is measured for the width it gets, not for its own
+        var narrow = new UI.Border()
+        narrow.Width = 300
+        narrow.Height = 60
+        var text = new UI.Label("one two three four five six")
+        text.WordWrap = true
+        text.Width = 40
+        text.Docked = true
+        narrow.SetChild(text)
+        LayoutAlignTests.Lay(root, narrow)
+        Testing.Assert.IsTrue(text.Cw > 40, "" + text.Cw)
     }
 
     // the top element of a window sits in the root's panel: Fill takes the window
