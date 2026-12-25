@@ -1,7 +1,6 @@
 # spark, the editor
 
-spark is the IDE of fire, written in fire (`tools/spark`; Windows, Linux, macOS). The C# spark this page was first written for was removed on 22.12.2026
-([the list of equality](spark-parity.md)); where a passage still names its classes or `src/` files, it describes the behaviour spark in fire took over. **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
+spark is the IDE of fire, written in fire (`tools/spark`; Windows, Linux, macOS). **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
 through it; this page shows what is where. `Ctrl+F1` (*Help > Documentation*) opens the [documentation](../README.md).
 
 **spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
@@ -66,8 +65,6 @@ their reports, the debugger's client, the programs of the previews, and the mode
     closed) - unless it was clicked: a click switches the **current target** (the script, the project or the solution *Start* runs) the other way and
     is **remembered per target** in spark's settings (`spark.runConsole`: target path -> `"panel"` or `"window"`, like the program arguments in
     `spark.runArguments`), for this and later sessions, in the small and in the full window.
-  (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
-  [VM_C.md](../spec/VM_C.md#spark-auf-der-c-vm-schritt-9).)
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs
   on its own. The box next to the mode in the *Run* tool strip lists the programs of the solution and chooses the start project; so does *Set as Start
@@ -547,7 +544,7 @@ and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileMana
 one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
 `Code/Circuit`, `Code/Markdown`, `Code/FXML Window`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
 
-The **Project menu** does the same on the project of the command, as the C# spark chooses it: the project of the selected node of the Solution Explorer (a project or what it
+The **Project menu** does the same on the project of the command: the project of the selected node of the Solution Explorer (a project or what it
 holds), else the project of the active document, else the startup project. *Add New > Fire Class / FXML Window / FXML View / Markdown Document...* ask the name and make the
 file from the template in the folder of the selected node (when it is in that project), else in the project's folder; *Script...* and *Other File...* open the template dialog there.
 *Add Existing File...* copies a file into that folder (a project that lists its `files` gets the copy added to the list), *Add New > Raster Image...* asks name, size (1 to 4096 pixels
@@ -646,8 +643,8 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   button to "Remove x? Press again", the second removes - one dialog at a time, so no question window) and *From file...* (`.fpk`) run `ember install` / `ember remove`; the table fills again when ember is done and
   a failure shows ember's message under the table. Nothing waits for ember: `Spark.Services.EmberClient` is a job that the window pumps. The program is found as `Tools.Ember` finds it (`FIRE_EMBER`, next to
   forge, PATH); the store is the one of the settings (`FIRE_PACKAGES`). After a change the open scripts are checked again.
-- **Tools > MCP Server (for AI Tools)** switches spark's **MCP server** on and off ([spark-mcp.md](spark-mcp.md)): the tools, resources, events and connection file of the C#
-  spark (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), so AI tools and the assistant work with either. The row is kept
+- **Tools > MCP Server (for AI Tools)** switches spark's **MCP server** on and off ([spark-mcp.md](spark-mcp.md)): its tools, resources and events and the connection file
+  (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), which AI tools and the assistant use. The row is kept
   (`spark.mcpServer`: the server starts with spark); *Tools > Options > AI Tools* sets it and the port (`spark.mcpPort`, 0: a free one). The server never blocks the window: it is
   `Mcp.HttpHost`, a job the window pumps like the others, and `check` answers when the build has ended. The status bar says where it listens or why it could not start.
 - **Tools > Assistant** is a submenu: *Enabled* (checkable, below), the **character** - the row is named after the one chosen (*Sparky*), its submenu has Sparky,
@@ -659,7 +656,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   else when its answer is through), *With the next session* (`"apply": "session"`: when it begins a new or another session, or at its next start) or *Cancel*
   (nothing changes); the page of the assistant of the first start asks the same when it closes ([assistant](../ai/assistant.md)). One that does not run reads
   the file at its start. The submenus are filled when they open (`UI.MenuItem.OnOpen`), so a model that
-  came with a download or a character chosen in the assistant's own menu shows. **Tools > Assistant > Enabled** switches the **assistant** on and off ([assistant](../ai/assistant.md), the C# spark's *Tools > Assistant*): the program `Assistant/assistant.fire`
+  came with a download or a character chosen in the assistant's own menu shows. **Tools > Assistant > Enabled** switches the **assistant** on and off ([assistant](../ai/assistant.md)): the program `Assistant/assistant.fire`
   next to spark (the package `assistant`; a checkout: `tools/assistant/assistant.fire`) as a process of its own that talks to spark over the MCP server - which runs
   while the assistant is on, whatever *MCP Server* says. The row is kept (`spark.assistant`: it starts with spark; also *Tools > Options > AI Tools* and the page of the
   assistant of the first start, which writes the character and the model into `assistant.json` - the catalog of `ai.models` there, with what fits this machine; *Finish*
@@ -735,7 +732,7 @@ spark connected stays connected after a program ran, and the programs spark runs
   Default*, *Open Packet Trace* act on the device chosen in the panel (without one the status bar says *Choose a device in the Devices panel first.* and the panel comes to
   the front); *Show Simulated Loopback Device* adds or removes `loopback:echo`; *Reload Package Drivers* loads the drivers of the installed packages again. What happened is said in the status bar (*1 device(s) found.*, *Connected: loopback:echo*, *Default device: loopback:echo*, ...).
 - **The default device** is `Device.Default` of the programs spark runs. It is global: kept with spark's settings (`settings.json`: `devices.default`, and `devices.loopback`
-  for the loopback device), for the user - as the C# spark kept it (`editor-devices.txt`). A project or solution may **override** it: *Set as Default for this Project*
+  for the loopback device), for the user. A project or solution may **override** it: *Set as Default for this Project*
   makes the chosen device the default device while that project (solution) is open, *Clear Project Default* removes it again (*Open a project or a solution first.*
   without one). The default of a project is kept **in the project** - in the open `.fireproj` or `.firesln`, as
   `settings.defaultDevice` (like `settings.port` of a board; `""` means "no default device" for that project), written in place (comments, order and spaces stay) and only
@@ -764,14 +761,14 @@ spark connected stays connected after a program ran, and the programs spark runs
   program does not wait for the answer. spark puts it into the packet trace under the identifier the program names and into the second line of that device
   (`DeviceService.Report`); a device spark does not have stands in while the program runs (`ReportedDevice`: it shows, it cannot be connected). Only a program in the VM has
   the host: the simulated chip of a **native** program is not shown.
-- **The drivers of packages** (the C# *Reload Package Drivers*, `PackageDriverAgent`): a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
+- **The drivers of packages**: a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
   package `drivers` of the import in `package.json`). spark loads the drivers of the installed packages when it starts and with *Devices > Reload Package Drivers*: it
   writes a small program, the **driver agent** (`58_packagedrivers.fire`), that imports the packages and adds each driver to its `DeviceManager`, builds it with forge and
   runs it in the VM; spark talks to it over its standard input and output (list, refresh, connect, disconnect, check, write; what a connected device sends comes back
   by itself). Its drivers and devices then stand in the panel like the others - connect, terminal, packet trace, default device. A driver that cannot be made (a
   class that is not there, a constructor that throws, a package that does not compile) is left out: the agent is built again without it, the reason is a line in the
   Output panel, and the status bar says *Device drivers of the packages: gpio, i2c, ... - 1 driver(s) could not be made (see the Output panel)*. Only installed
-  packages are loaded (as in the C# spark), not the libraries of the open solution. The agent holds a device it opened: it is busy for a program at the same time.
+  packages are loaded, not the libraries of the open solution. The agent holds a device it opened: it is busy for a program at the same time.
 - **Not checked yet:** serial ports and real devices of packages on real hardware; Windows and macOS use the natives of `devices` (`_WIN32` and POSIX branches).
 
 ## The markup designer

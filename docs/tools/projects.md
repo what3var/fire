@@ -6,8 +6,7 @@ before, in the editor and on the command line - and next to a loaded solution (s
 
 Both files are JSON (like `package.json` and `fire.native.json`), read by forge (`native/forge/project`: the model in `projectmodel.c`, the files of a project in `projectfiles.c`, the plan in `plan.c`) and used by the
 compiler (`forge run|build x.fireproj`), by the editor (spark, which asks forge for the plan: `forge plan --json`, [PLAN_JSON](../spec/PLAN_JSON.md)) and by the tests.
-The class names in round brackets below (`FireSolution`, `ProjectFolderMap`, `FileBuildActions`, ...) are those of the C# library `fire.Project`, removed on
-22.12.2026; the C code of forge is its port and names them in its comments.
+The names in round brackets below (`FireSolution`, `ProjectFolderMap`, `FileBuildActions`, ...) are the parts of that code in forge; its comments name them.
 
 ## The files
 
@@ -275,7 +274,7 @@ Windows takes the `.ico` (all its images), else the `.png`, wrapped as the one i
 written as 0 in the directory, as Windows expects). Their images follow those of the program's icon (RT_ICON 32001 and up). An ID that the project's own
 resources give an `ICON` (by number or `#define`d name, as above) keeps theirs: the type's icon is left out, with a line in the log. Without a resource
 compiler the icons of the file types are not written (`UpdateResource` after the link writes only the icon and the version info). spark itself works this
-way: the `fileTypes` of `tools/spark/app/spark.fireproj` bring the icons of fire's file types (`spark.exe,-103` ... `-111`, the IDs of the C# spark),
+way: the `fileTypes` of `tools/spark/app/spark.fireproj` bring the icons of fire's file types (`spark.exe,-103` ... `-111`),
 `Assets/filetypes/fileicons.rc` only the two icons no type has (`101`, `102`), `Assets/spark.ico` (the setting `icon`) the icon of the program.
 
 Only when no resource compiler is there (msvc without `rc.exe`, MinGW without `windres`, clang without `llvm-rc`/`windres`, tcc, Open Watcom) the log says
@@ -388,7 +387,7 @@ publish All.firesln`) builds every project that has it on and copies the result 
 * The log says per project whether it was built or up to date and how many files went where, and ends with the summary (`2 projects published to /x/dist/App,
   /x/out/packages (1 up to date, not built again).`); errors and warnings go into spark's error list. Cancel stops it after the step that runs.
 
-forge does it (`native/forge/project`; spark runs `forge publish --report json`); the tests are `FIRE_TESTS_ONLY=publish`.
+forge does it (`native/forge/project`; spark runs `forge publish --report json`).
 
 ## References: libraries without an entry point
 
@@ -505,7 +504,7 @@ proposed as the solution folder; a folder of the solution (*New Folder* on the s
   Every file of a project has the category **Build**: *Build action* (Build, Ignore, Copy if newer, Copy always - see "Build actions"; for several selected
   files at once) and *Set by*. A build order that breaks an
   `#include` is shown in red with file and line. A change is written to the `.fireproj` at once (as the project dialog writes it); an order for a file that comes from a pattern gives it an
-  entry of its own just before the pattern. The rows come from *file property providers* (`IFilePropertiesProvider` in the C# spark, removed on 22.12.2026), so other kinds of files can
+  entry of its own just before the pattern. The rows come from *file property providers*, so other kinds of files can
   get properties of their own.
 * **Viewer for pictures**: any size and colour depth the platform decodes (PNG, BMP, GIF, JPEG), zoom with sharp pixels (Ctrl+wheel), a grid of pixels, a chequerboard that shows what is
   transparent; *Edit pixels* opens the picture in the pixel editor.

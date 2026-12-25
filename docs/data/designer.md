@@ -136,6 +136,6 @@ problems and the code from forge itself (`generate` of forge serve), the DDL fro
 (`import`, `diff`; the bar above the diagram asks for the URL, user and password - the password field shows `*`). *View: Text* shows and edits the
 JSON. A diagram other than `Main`: *Show box...* puts a box of the model into it, *Hide box* takes the selected one out, *Delete diagram* removes it
 (with undo); its name is a row of the model's properties (a name that is taken is refused). Below the problems the names of tables and columns that
-are words of SQL are listed, as in the C# designer. **The password never goes on forge's command line**: spark gives it to forge in the environment
+are words of SQL are listed. **The password never goes on forge's command line**: spark gives it to forge in the environment
 variable `FIRE_DATA_PASSWORD` (`IForge.RunWith`, spark.api 1.2), which `forge data` reads when `--password` is not given; the script that creates
 the database reads it with `Environment.Get("FIRE_DATA_PASSWORD")`. The same works on the command line: `FIRE_DATA_PASSWORD=... forge data diff ...`.

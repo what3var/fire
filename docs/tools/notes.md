@@ -10,8 +10,7 @@ live in the repository with the code:
 Both are Markdown that any other program shows sensibly: what spark needs on top of Markdown is written so that other renderers (GitHub, other editors) hide it. A canvas
 has the extension `.xmd`, so that spark knows it at once; its content is Markdown all the same.
 
-Status: this page was written for the C# spark (removed on 22.12.2026), which had the todo list, and canvases with their views, editing on the surface, the drawing tools and
-Fit to View (see the steps at the end). spark in fire - the only spark today - has the todo list and the canvas in part; where it differs from the text below, the last section says so: see [spark in fire](#spark-in-fire-what-is-there-and-what-is-not).
+Status: spark has the todo list and the canvas in part; where it differs from the text below, the last section says so: see [spark in fire](#spark-in-fire-what-is-there-and-what-is-not).
 
 ## The folder `notes/`
 
@@ -192,7 +191,7 @@ four views, chosen in the box of its tool bar:
 | **Text** | the text alone |
 | **Preview** | the surface or the page alone, only to look at (read only) |
 
-(The C# spark has a button beside the box, Ctrl+Shift+V, that toggles between the views; spark in fire does not have it yet.)
+(A key that toggles between the views is not built yet.)
 
 The tools of a canvas (in Surface and Split) make a Markdown document a canvas: the first time one is chosen, spark asks, and renames `name.md` to `name.xmd`
 (a document that was never saved stays as it is until it is saved).
@@ -226,7 +225,7 @@ The surface edits the overview; every change goes into the text of the document 
   the Markdown editor and the **format buttons and shortcuts** of the Markdown editor (Bold, Italic, headings, lists ... work on the field, Ctrl+Z takes back inside the field);
   the cursor stands at the start of the block (heading, paragraph, item) that was double clicked. A click outside or **Esc** ends editing and writes the text; the change is one undo
   step. A changed text replaces the own text of the container; the elements in it follow after the text (in their order), then the lines between containers that stood there.
-  (The containers and sketches inside are covered by the field while it is open - the half-opacity view of the C# spark is not built.)
+  (The containers and sketches inside are covered by the field while it is open; a half-opacity view of them is not built.)
 - A double click on the text of the overview edits that text the same way (the containers then come after it in the file); on a text of a sketch or the label of a line it opens a
   one-line field (Enter keeps it, Esc drops it).
 - A double click on a container that shows a document (`src=`) opens the document.
@@ -292,7 +291,7 @@ Every change goes into the line of the shape or line only, as one undo step.
 
 The notes are a feature of spark in fire since F5 ([ROADMAP_IDE](../ROADMAP_IDE.md) "Stand F5: Notizen, Todo, Beispiele"). The format, the parsing and the line-wise
 changes are in `Spark.Services` without a user interface (`44_notes.fire` the folder and the todo list, `46_overview.fire` the canvas, `47_overview_source.fire` its changes;
-tests `notes_tests.fire`, `overview_tests.fire`); the windows are on top of them. As in the C# spark the canvas is **not an editor of its own**: it is the Markdown editor
+tests `notes_tests.fire`, `overview_tests.fire`); the windows are on top of them. The canvas is **not an editor of its own**: it is the Markdown editor
 (`tools/spark/ext/markdown`) with the surface in `canvas.fire` and a few hooks in `markdown.fire`.
 
 | Part | Built | Not built yet |

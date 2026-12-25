@@ -171,8 +171,7 @@ the one of `Prebuilt/` when that one fits; the others are built again when a pro
 The identity is the content (the C and the runtime), not the version number: the standard packages all say `1.0.0`, and a version that nobody raised must not keep an old library.
 
 A library is built against the runtime (`fire_rt.h`, the ABI, the platform package) and a generated wrapper: a hash of both is kept next to it (`<library>.runtime`). Only when that
-changes is the library built again - not with every new build of fire whose runtime stayed the same (in the C# forge the time stamp of its generator's assembly decided, and every change of
-the generator needed a C compiler on the next start).
+changes is the library built again - not with every new build of fire whose runtime stayed the same.
 
 **Changing a standard library**: *Tools > Open the Standard Libraries (Source)* opens the solution in spark. Change a file, run its tests (`forge test`, or the tests of the project), then
 *Install* the project (context menu of the project, or *Project > Install Library*): it is packed and installed at once; an installed package of the same version is replaced after a question.
@@ -218,9 +217,8 @@ ember cache clean    empty it
 
 * `tools/ember/` (fire): the manifest, the package file, the installed packages, the sources, install/remove/update, packages straight from GitHub and the lock
   file ([ember on the command line](../tools/ember.md)). What forge needs of packages to build (the manifest, the store, `.fpk`) is C in `native/forge/project`;
-  spark reads the store itself (`tools/spark/services/68_packages.fire`) and runs ember for the rest (`69_ember.fire`). The C# ember (`src/fire.Ember`,
-  `src/fire.Package.Manager`) is gone with milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md), the C# library `fire.Project` with the C# spark (22.12.2026).
-  The class names in the points below (`ImportedPreludes`, `CppGenerator`, `PackageLibrary`, `CVm`) are those of the C# forge; the C files name them in their comments.
+  spark reads the store itself (`tools/spark/services/68_packages.fire`) and runs ember for the rest (`69_ember.fire`).
+  The names in the points below (`ImportedPreludes`, `CppGenerator`, `PackageLibrary`, `CVm`) are the parts of forge; the C files name them in their comments.
 * The compiler (`native/forge/linker.c`) keeps the imports of packages in its set of imports under the key `pkg:name` (`PackageStore.KeyPrefix`): `ImportedPreludes` resolves `#import`, inserts the prelude
   and registers the names of the natives; `LinkedProgram.PackageNatives` carries those names so that a run in the virtual machine (also of a packed program) keeps the
   indexes of the native calls right.

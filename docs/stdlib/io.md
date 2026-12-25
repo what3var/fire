@@ -68,4 +68,4 @@ Standard output and error whose reader is gone (a closed pipe: `program | head -
 ## The host decides
 
 In spark and `forge` a program may read and write everything. A host of the library can restrict it (`fire_host` asks it before every access,
-`native/abi/fire_pkg_abi.h`) - a denied access is a `PermissionException`. (`fire`, the VM in C, allows everything; the C# VM's `IoPolicy` went with it at M1.)
+`native/abi/fire_pkg_abi.h`) - a denied access is a `PermissionException`. (`fire`, the VM in C, allows everything.)

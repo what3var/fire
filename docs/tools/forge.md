@@ -56,8 +56,8 @@ Commands for fire itself (phase D steps 6 to 8 of [ROADMAP_C_PORT.md](../ROADMAP
 
 | Command | What it does |
 | --- | --- |
-| `forge-c conformance [<group>\|<group>/<case>...] [--filter t] [-j n] [--engine vm\|native\|all]` | runs the cases of `tests/cases` - in the VM in C, and the group native as native programs - and compares them with what they expect: the core of the former C# test program `fire.Testing`, without .NET ([testing](testing.md#the-cases-as-files-testscases)); exit code 0 when all are right |
-| `forge-c package-dist <folder> [--dry-run] [--no-embed]` | the forge/VM part of an installation without .NET: forge-c (as `forge`), the VM `fire` with its variants, `native/` (tables, runtime, the sources of the VM and of forge), `Source/` (the standard packages), `Prebuilt/` (their libraries for this machine) and libforge/libfirevm as shared libraries (`build-embed`) - what the build and the publish of spark put next to it (`src/ForgeDist.targets`, with ember) and `setup-sharp.iss` / `setup-fire.iss` install; `native/forge/package-dist.sh <folder>` builds forge-c with `cc` first |
+| `forge-c conformance [<group>\|<group>/<case>...] [--filter t] [-j n] [--engine vm\|native\|all]` | runs the cases of `tests/cases` - in the VM in C, and the group native as native programs - and compares them with what they expect ([testing](testing.md#the-cases-as-files-testscases)); exit code 0 when all are right |
+| `forge-c package-dist <folder> [--dry-run] [--no-embed]` | the forge/VM part of an installation: forge-c (as `forge`), the VM `fire` with its variants, `native/` (tables, runtime, the sources of the VM and of forge), `Source/` (the standard packages), `Prebuilt/` (their libraries for this machine) and libforge/libfirevm as shared libraries (`build-embed`) - what the build of spark puts next to it (`Makefile`, `build.bat`, with ember) and `setup-fire.iss` installs; `native/forge/package-dist.sh <folder>` builds forge-c with `cc` first |
 | `forge-c build-embed <folder>` | libforge and libfirevm as shared libraries ([EMBED.md](../spec/EMBED.md)): for a C host, and libfirevm for the package `script` |
 | `forge-c amalgamate <file.c> [--check]` | libforge as one C file - `native/forge/forge.c` with everything it includes. `packages/forge/native/libforge.c` is this file: the package [forge](../packages/forge.md) carries it and forge links it into a program that imports forge. `--check` says whether the file is current (exit 1 when not); run it after a change below `native/forge` |
 
@@ -121,7 +121,7 @@ The command line goes before the project's settings, which go before the directi
 
 `forge build x.fire` (the engine `vm`, the default) writes **one executable**: the VM in C (`fire`, `native/vm`, [VM_C.md](../spec/VM_C.md)) with the
 program behind it - the program file (`.fbc`, as `forge bytecode` writes it, without line tables) and the libraries of the natives of its packages
-(`libfire_pkg_*`, `libfire_gfx` for graphics and windows). Nothing else is needed on the machine that runs it: no .NET, no files next to it.
+(`libfire_pkg_*`, `libfire_gfx` for graphics and windows). Nothing else is needed on the machine that runs it: no runtime to install, no files next to it.
 
 ```bash
 forge build hello.fire -o hello && ./hello a b      # Environment.Args: a b - every argument is the program's
@@ -137,7 +137,7 @@ forge build hello.fire -o hello && ./hello a b      # Environment.Args: a b - ev
   C compiler of this machine (gcc, clang, tcc, cl - the one that builds the natives of packages) into `<LocalApplicationData>/fire/vm/<rid>/`, once per
   version of its sources. A `fire` next to forge counts when its stamp (`fire.key`) names the sources this forge carries.
 * **`#noconsole`**, icon and version (Windows): set in the copy of `fire.exe` before the program goes behind it.
-* The VM in C is the only engine of a packed program (the .NET runtime, `FIRE_VM_ENGINE=dotnet`, went with milestone M1; forge no longer reads the variable).
+* The VM in C is the only engine of a packed program.
 * A hello world: 748 KB (the VM 642 KB, the program file 107 KB; Linux x64, gcc -O2, stripped).
 
 ## The report for tools
