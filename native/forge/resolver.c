@@ -106,7 +106,7 @@ typedef struct FcMethodRef {
  * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
 /* `foreach` over a class with `[RawList]` (SPEC 8.5): the class that has the field, the field of the array, the field of the count (NULL: all elements); over an array: cls NULL */
 typedef struct FcForeachRaw { const char* cls; const char* items; const char* count; } FcForeachRaw;
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; bool unitless; /* (a number: it has no unit either) */ } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */

@@ -12531,7 +12531,7 @@ typedef struct FcMethodRef {
  * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
 /* `foreach` over a class with `[RawList]` (SPEC 8.5): the class that has the field, the field of the array, the field of the count (NULL: all elements); over an array: cls NULL */
 typedef struct FcForeachRaw { const char* cls; const char* items; const char* count; } FcForeachRaw;
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; } FcLocalGuard;
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; bool unitless; /* (a number: it has no unit either) */ } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
@@ -16312,6 +16312,7 @@ struct FcST {
     bool eitherNumber;
     bool anyUnit;       /* declared with ': any' (a type argument `int : any`): no unit is demanded - what a lambda's parameter typed by it gets (ContextParamType) */
     bool lambdaShape;   /* a lambda type of a declaration (DeclaredLambda), not a selector or a name alone: its number of parameters is the one `(lambda<int> g)` checks */
+    bool plainResult;   /* a lambda type whose result is written `int` or `float`, without a unit: what a call gives has none (CallLambda) */
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
     int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
     bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
@@ -18706,6 +18707,9 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
         /* (the result as a whole type - `List<int> lambda<int>`, `int[] lambda<string>`, a lambda type: as written, like a parameter type) */
         const FcST* ret = signature->returnType ? SignatureParam(t, signature->returnType, map) : signature->returnTypeName ? SignatureName(t, signature->returnTypeName, signature, map) : NULL;
         FcST* r = stCopy(TC_, stLambdaOf(TC_, signature->paramTypeNames->count, ret ? stNoDa(TC_, ret) : NULL, ps));
+        const FcTypeRef* back = signature->returnType;
+        const char* number = back ? (back->unit == NULL && back->arrayRank == 0 && back->pointerDepth == 0 ? back->baseName : NULL) : signature->returnTypeName;
+        r->plainResult = number && (streq0(number, "int") || streq0(number, "float")) && !(map && fcDictHas(map, number));
         r->lambdaShape = true;
         r->refs = refs;
         return r;
@@ -19041,7 +19045,7 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false;
+    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false; g->unitless = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
@@ -19051,7 +19055,7 @@ static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const
     FcLocalGuard* g;
     if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
     g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false;
+    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false; g->unitless = false;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* undefined - or a value that may be - into a `T`: with a `defined` type argument that is the exception (not into an `undefined T`) */
@@ -25117,6 +25121,8 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
             memset(tr, 0, sizeof *tr);
             tr->baseName = base; tr->bitWidth = FC_NULL_INT;
             fcPutGuard(t, (FcExpr*)c, tr, name && !streq0(name, "the lambda") ? TF(t, "The result of the lambda '%s'", name) : "The result of the lambda");
+            /* (`int lambda<...>`: a number without a unit, as an `int` a method returns - a lambda that came through `any` may give another) */
+            if (lambda->plainResult) ((FcLocalGuard*)fcDictGet(t->rr->localGuards, c))->unitless = true;
         }
     }
     /* (`undefined lambda<...>`: a lambda that gives a value fits the declaration, as a method's result may be left unused - the call gives nothing, the
@@ -31634,7 +31640,7 @@ static const char* ResolveNewClassName(FcComp* cm, FcNewExpr* ne) {
 /* ---- Compile ---- */
 static void CompileStmt(FcComp* cm, FcStmt* stmt);
 static void CompileExpr(FcComp* cm, FcExpr* expr);
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed);
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed, bool unitless);
 static void EmitLoadConst(FcComp* cm, FcConst* v);
 static FcDict* CompileClasses(FcComp* cm, FcList* program);
 static FcList* StaticInitOrder(FcComp* cm, FcDict* classes, FcDict* deps);
@@ -34034,7 +34040,7 @@ static void EmitForeachGuard(FcComp* cm, FcLocalGuard* guard) {
         E_u16(cm, E_str(cm, guard->what));
         return;
     }
-    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false); return; }
+    if (fcDkIsString(kind)) { EmitLocalGuard(cm, guard->type, guard->what, false, false, false); return; }
     unit = fcUnitDemandOf(CC_, guard->type);
     E_op(cm, OP_GuardTop);
     E_u8(cm, (((kind & 0x7F) - 1) | (unit == NULL ? (kind & DK_UnitlessBit) : 0)) & 0xFF);
@@ -34277,7 +34283,7 @@ static void EmitOverloadHint(FcComp* cm, FcExpr* call) {
     E_u16(cm, E_str(cm, (const char*)hint));
 }
 
-static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed) {
+static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool aliveOnly, bool computed, bool unitless) {
     int kind = fcDkOfStore(type, NULL);
     const char* spec;
     if (aliveOnly) {   /* (the class is proven: only a destroyed object is checked - SPEC 2.5) */
@@ -34288,7 +34294,7 @@ static void EmitLocalGuard(FcComp* cm, FcTypeRef* type, const char* what, bool a
     }
     if (kind != 0) {
         E_op(cm, OP_GuardTop);
-        E_u8(cm, ((kind & 0x7F) - 1) & 0xFF);
+        E_u8(cm, (((kind & 0x7F) - 1) | (unitless ? DK_UnitlessBit : 0)) & 0xFF);
         E_u16(cm, E_str(cm, what));
     }
     if (kind != 0 && !fcDkIsString(kind)) return;
@@ -34479,7 +34485,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             E_widthFlags(cm, (code >> 8) & 0xFF);
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
     } FC_CATCH(c) {

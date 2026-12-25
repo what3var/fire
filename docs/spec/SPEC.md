@@ -946,7 +946,8 @@ variable, a field, a property, a parameter, the return type of a method, a type 
 another lambda type (`int lambda<int lambda<int>> n`): a lambda that gives nothing is declared `undefined lambda<...>`, one that gives values of
 different kinds `any lambda<...>`. A lambda type without one there is the error `TC054` (in lax mode too). A selector (`lambda member<T>`, 8.13) and
 an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
-a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`);
+a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`; an `int` or a `float` has no unit, as the result of a method: `1m` is the
+`UnitMismatchException` at the call);
 `any` checks nothing. A lambda that gives a value fits an `undefined lambda<...>` declaration (DECISIONS Nachtrag (7): "Ja, wie bei
 aufrufen in methoden") - a call through that type gives `undefined`, the value is discarded like the unused result of a method call
 (`undefined lambda f = () => 5`, `any r = f()`: `r` is `undefined`). **Using the result of a call that gives nothing is `TC019`** wherever a
