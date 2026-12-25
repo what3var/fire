@@ -145,9 +145,6 @@ static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, it
 /* ---- low-level token handling ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
-/* (typechecker_next.c, TYPING phase 0: where `!` is written with whitespace - a report only, FIRE_TYPES_NEXT) */
-static void TnParserBang(FcCtx* c, int source, const FcToken* before, const FcToken* bang, const FcToken* after);
-static void TnParserCopyBang(FcCtx* c, int source, const FcToken* copyTok, const FcToken* bang, const FcToken* after);
 static bool Check(FcParser* p, FcTokenType type) { return Peek(p)->type == type; }
 static FcToken* PeekAt(FcParser* p, int offset) {
     int idx = p->pos + offset;
@@ -4873,7 +4870,6 @@ static FcExpr* ParseUnary(FcParser* p) {
         FcToken* copyTok = Advance(p);
         FcUnaryOp copyOp = copyTok->type == TT_Flat ? UOP_FlatCopy : UOP_DeepCopy;
         FcExpr* copied;
-        if (Check(p, TT_Bang)) TnParserCopyBang(p->ctx, p->sourceIndex, copyTok, Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
         if ((Check(p, TT_Bang) || Check(p, TT_Dollar)) && !Peek(p)->newlineBefore) {
             /* the typed copy (docs/spec/TYPING.md 4.9): `copy!List<byte> x`, `copy! x` (the type from the target), `copy$byte[] x` (cutting); `copy !x` is the
              * copy of the negation, `copy ! x` an error - `!` and `$` are a prefix or a suffix, never alone */
@@ -5071,7 +5067,6 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int typeKw = -1;
             /* (`!` is a suffix - the cast `x!int`, `x!` - or a prefix `!x`, never alone: `x ! int`, `x !int`, `x! int` are errors; TYPING 4.2.1) */
             if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) && PeekAt(p, 1)->line == op->line ? S(p, "x!%s", PeekAt(p, 1)->lexeme) : "x!");
-            TnParserBang(p->ctx, p->sourceIndex, Previous(p), Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
             line = Advance(p)->line;
             if (LineContinues(p) && !Peek(p)->newlineBefore && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0)) AloneError(p, op, S(p, "x!%s", Peek(p)->lexeme));
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {

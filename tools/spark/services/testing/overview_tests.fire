@@ -306,7 +306,7 @@ class OverviewTests {
         Testing.Assert.AreEqual("Text\n", gone)
     }
 
-    [Test "a file of the C# spark is read and written back unchanged: moving a container changes its line only"]
+    [Test "a file is read and written back unchanged: moving a container changes its line only"]
     undefined RoundTrip() {
         var dir = FakeServe.Folder()
         var path = IO.Path.Combine(dir, "overview.xmd")

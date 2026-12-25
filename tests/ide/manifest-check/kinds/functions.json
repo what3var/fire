@@ -1,0 +1,1 @@
+{ "name": "bad", "version": "1.0.0", "imports": [{ "name": "i", "native": { "functions": 3 } }] }

@@ -434,7 +434,7 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
             /* (a program the backend refuses, what forge cannot do, a compile error) */
             o.len = 0;
             if (ctx.err.kind == FC_ERR_NATIVE) { fcBufStr(&o, "unsupported: "); fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
-            else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "unported: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
+            else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "failed: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "native-config: ")) {
                 /* (an error of the configuration of the builder: no compile error) */
                 fcBufStr(&o, "internal: NativeConfigException: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);

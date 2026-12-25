@@ -256,8 +256,8 @@ it differs); `//# windows: not run - <why>`: it cannot end there (it waits for `
 native build of the case gets after its own options (`--stack-guard off`, `-m performance`); `//# engine: native` - a case of the native build only, the VM
 does not run it (a property of the generated code, such as the native stack guard); `//# sandbox: <spec>` - the VM runs the case under that [sandbox policy](../spec/SANDBOX.md)
 (`fire --sandbox=<spec>`; the native build has no sandbox, so the case is not built natively; the folder `tests/cases/sandbox` holds such cases).
-`//# env: NAME=VALUE` - the variable is set for the compiler of the case (`forge bytecode`, the native build), e.g. `FIRE_TYPES_NEXT=1` for the
-report of [TYPING](../spec/TYPING.md) phase 0.
+`//# env: NAME=VALUE` - the variable is set for the compiler of the case (`forge bytecode`, the native build), e.g. one of the hooks
+below.
 
 **Hooks of the program file (internal, for these cases only).** forge writes a program file with another
 [feature level](../spec/BYTECODE.md#formatversion-und-feature-stufe) or flag bits when `FIRE_TEST_PROGRAM_LEVEL=<n>` (also `max`: the highest this forge

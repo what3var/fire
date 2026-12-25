@@ -1159,7 +1159,6 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
-    TnFlushParserNotes(t);
     if (t->deriveDefined) Derive(t, resolved);
     return t->diagnostics;
 }

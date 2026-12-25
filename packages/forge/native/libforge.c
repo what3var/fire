@@ -1387,7 +1387,7 @@ static const FcCatalogSource fcCatalogSource[] = {
 #define FIRE_ERROR(code, area, text) { #code, FC_AREA_##area, text },
 /* ---- native/tables/errors.def ---- */
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */
+ * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")
@@ -1917,7 +1917,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TN05",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -5401,9 +5401,6 @@ static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, it
 /* ---- low-level token handling ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
-/* (typechecker_next.c, TYPING phase 0: where `!` is written with whitespace - a report only, FIRE_TYPES_NEXT) */
-static void TnParserBang(FcCtx* c, int source, const FcToken* before, const FcToken* bang, const FcToken* after);
-static void TnParserCopyBang(FcCtx* c, int source, const FcToken* copyTok, const FcToken* bang, const FcToken* after);
 static bool Check(FcParser* p, FcTokenType type) { return Peek(p)->type == type; }
 static FcToken* PeekAt(FcParser* p, int offset) {
     int idx = p->pos + offset;
@@ -10129,7 +10126,6 @@ static FcExpr* ParseUnary(FcParser* p) {
         FcToken* copyTok = Advance(p);
         FcUnaryOp copyOp = copyTok->type == TT_Flat ? UOP_FlatCopy : UOP_DeepCopy;
         FcExpr* copied;
-        if (Check(p, TT_Bang)) TnParserCopyBang(p->ctx, p->sourceIndex, copyTok, Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
         if ((Check(p, TT_Bang) || Check(p, TT_Dollar)) && !Peek(p)->newlineBefore) {
             /* the typed copy (docs/spec/TYPING.md 4.9): `copy!List<byte> x`, `copy! x` (the type from the target), `copy$byte[] x` (cutting); `copy !x` is the
              * copy of the negation, `copy ! x` an error - `!` and `$` are a prefix or a suffix, never alone */
@@ -10327,7 +10323,6 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int typeKw = -1;
             /* (`!` is a suffix - the cast `x!int`, `x!` - or a prefix `!x`, never alone: `x ! int`, `x !int`, `x! int` are errors; TYPING 4.2.1) */
             if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) && PeekAt(p, 1)->line == op->line ? S(p, "x!%s", PeekAt(p, 1)->lexeme) : "x!");
-            TnParserBang(p->ctx, p->sourceIndex, Previous(p), Peek(p), PeekAt(p, 1));   /* (TYPING phase 0) */
             line = Advance(p)->line;
             if (LineContinues(p) && !Peek(p)->newlineBefore && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0)) AloneError(p, op, S(p, "x!%s", Peek(p)->lexeme));
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {
@@ -16745,7 +16740,6 @@ static bool Strict(FcTC* t) {
     int v = FC_VALI(fcDictGet(&t->strictBySource, fcFmt(TC_, "%d", t->source)));
     return v ? v == 1 : t->defaultStrict;
 }
-static const char* TnFileOf(FcCtx* c, int source);   /* (typechecker_next.c: with FIRE_TYPES_NEXT=all every report names its file - a measurement over packages) */
 static void Report(FcTC* t, const char* code, const char* message, int line) {
     bool warningAlways;
     FcDiagnostic* d;
@@ -16755,12 +16749,12 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
         || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, TC_RefAwayCode) || streq0(code, TC_OpenUnitCode);
-    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0);
+    d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
 }
 static void ReportError(FcTC* t, const char* code, const char* message, int line) {
-    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, TnFileOf(TC_, t->source), 0));
+    if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
 /* ---- the link check: a member that a source of one module uses on a class of another module, which the class does not have ----
@@ -17995,7 +17989,6 @@ static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, in
         PinSite(t, value->element->pin, false, false, TC_DefinedCopyCode, TF(t, "'%s' is a defined array (its literal holds no undefined) and %s is a plain '%s': it is copied - give '%s' its type where it is declared ('%s %s[] = [...]') if one array is meant",
             value->element->pin->name, what, S_(t, target), value->element->pin->name, fcSKindLower[value->element->kind == STK_Class || value->element->kind == STK_Enum ? STK_Class : value->element->kind], value->element->pin->name), line);
 }
-static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr);   /* (typechecker_next.c: TYPING phase 0) */
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
 }
@@ -18232,7 +18225,6 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
         return;
     }
     if (value->kind == STK_Char && target->kind == STK_Int && valueExpr != NULL) fcDictPut(t->rr->widenChars, valueExpr, (void*)1);   /* (the code of the char: CompileExpr) */
-    TnAssign(t, value, target, line, what, valueExpr);
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
@@ -20133,382 +20125,6 @@ static FcList* ArgParams(FcTC* t, FcList* parameters, FcList* names, int argCoun
     return result;
 }
 
-/* ---- native/forge/typechecker_next.c ---- */
-/* native/forge/typechecker_next.c - the switch FIRE_TYPES_NEXT (docs/spec/TYPING.md section 8): a pure report of places that a planned rule of the type
- * checker would reject and today's checker accepts, as warnings TN01..TN07. It changes nothing that compiles or runs.
- *
- * Off by default. FIRE_TYPES_NEXT=1 reports the places in the sources the checker reports for (the program's own); FIRE_TYPES_NEXT=all also those of the
- * prelude, the packages and the libraries of the project (to measure them). The codes are not listed in docs/tools/errors.md. Today every rule of the
- * table is an error or a warning of the checker itself (TC001-TC003, TC038; TypeFits and NumberWhy in typechecker1.c) or deliberate (a compound
- * assignment cuts), so TnReport drops all codes but TN05 - and those forms the parser refuses first (E3178). The walk stays for the next rule.
- *
- *   TN01  covariance of a type argument of a class or of an interface without declared variance (List<Dog> -> List<Animal>; TYPING 3.1)
- *   TN02  covariance of an array (Dog[] -> Animal[]; TYPING 3.4)
- *   TN03  a narrowing store of a single number without a cast: int -> byte/int[N] where the value is not proven to fit, a wider width into a narrower
- *         one, word <-> int, word -> byte/float (TYPING 4.2, 4.3, 4.5)
- *   TN04  a conversion inside a container: byte b[] = intArray, int[] -> IEnumerable<float>, an array into IEnumerable<string> (TYPING 4.1, 4.10)
- *   TN05  '!' written alone, with whitespace on both or on the wrong side: 'x ! int', 'x !int', 'x! int', 'copy ! x', and 'copy! x' (TYPING 4.2.1, 4.9)
- *   TN06  a lambda type whose parameter is narrower or whose result is wider than the target's (lambda<Dog> -> lambda<Animal>; TYPING 3.3)
- *   TN07  anything else the new relation rejects: a downcast inside IEnumerable<..>, 'class' into 'string' silently, 'any' into a byte buffer without a
- *         cast (TYPING 2) */
-
-static int tnModeValue = -1;
-/* 0 off, 1 the program's sources, 2 every source */
-static int TnMode(void) {
-    if (tnModeValue < 0) {
-        const char* v = getenv("FIRE_TYPES_NEXT");
-        tnModeValue = !v || !*v || strcmp(v, "0") == 0 ? 0 : strcmp(v, "all") == 0 ? 2 : 1;
-    }
-    return tnModeValue;
-}
-static bool TnOn(void) { return TnMode() != 0; }
-
-/* ---- what the parser notes (TN05): kept until the type checker of the same context reports it ---- */
-typedef struct TnNote { FcCtx* c; int source, line; const char* message; } TnNote;
-static TnNote* tnParserNotes;
-static int tnParserNoteCount, tnParserNoteCap;
-static void TnParserNote(FcCtx* c, int source, int line, const char* message) {
-    if (tnParserNoteCount == tnParserNoteCap) {
-        int cap = tnParserNoteCap ? tnParserNoteCap * 2 : 32;
-        TnNote* n = (TnNote*)realloc(tnParserNotes, sizeof(TnNote) * (size_t)cap);
-        if (!n) return;
-        tnParserNotes = n; tnParserNoteCap = cap;
-    }
-    tnParserNotes[tnParserNoteCount].c = c;
-    tnParserNotes[tnParserNoteCount].source = source;
-    tnParserNotes[tnParserNoteCount].line = line;
-    tnParserNotes[tnParserNoteCount].message = message;
-    tnParserNoteCount++;
-}
-/* The postfix '!' of a cast at `bang` (the operand ends with `before`, `after` follows it): the new rule wants it a suffix, without whitespace before it,
- * and the type right after it (TYPING 4.2.1). Called by the parser before it reads the cast. */
-static void TnParserBang(FcCtx* c, int source, const FcToken* before, const FcToken* bang, const FcToken* after) {
-    bool spaceBefore, spaceAfter, typeAfter;
-    if (!TnOn() || before == NULL || bang == NULL || after == NULL) return;
-    spaceBefore = before->line == bang->line && bang->column > before->column + before->length;
-    typeAfter = after->line == bang->line && !after->newlineBefore && (after->type == TT_Identifier || IsTypeKeyword(after->type));
-    spaceAfter = typeAfter && after->column > bang->column + bang->length;
-    if (!spaceBefore && !spaceAfter) return;
-    TnParserNote(c, source, bang->line, spaceBefore && spaceAfter ? "'!' stands alone between whitespace ('x ! T'): '!' must be a prefix or a suffix - write 'x!T' (TYPING 4.2.1)"
-        : spaceBefore ? (typeAfter ? "a cast written 'x !T': '!' with whitespace before it is read as a prefix - write 'x!T' (TYPING 4.2.1)"
-                                   : "a cast written 'x !' (the type from the target): '!' alone after whitespace - write 'x!' (TYPING 4.2.1)")
-        : "a cast written 'x! T': whitespace between '!' and its type - write 'x!T' (TYPING 4.2.1)");
-}
-/* `copy`/`flat` followed by '!': 'copy ! x' is an error under the new rule, 'copy! x' becomes the typed copy (today the copy of the negated x) */
-static void TnParserCopyBang(FcCtx* c, int source, const FcToken* copyTok, const FcToken* bang, const FcToken* after) {
-    bool spaceBefore, spaceAfter;
-    if (!TnOn() || bang == NULL || after == NULL || bang->line != copyTok->line) return;
-    spaceBefore = bang->column > copyTok->column + copyTok->length;
-    spaceAfter = after->line == bang->line && after->column > bang->column + bang->length;
-    if (spaceBefore && spaceAfter)
-        TnParserNote(c, source, bang->line, fcFmt(c, "'%s ! x': '!' stands alone - write '%s !x' for the copy of the negated value, '%s! x' for the typed copy (TYPING 4.9)", copyTok->lexeme, copyTok->lexeme, copyTok->lexeme));
-    else if (!spaceBefore && spaceAfter)
-        TnParserNote(c, source, bang->line, fcFmt(c, "'%s! x' is today the copy of the negated value; under the new rule it is the typed copy - write '%s !x' (TYPING 4.9)", copyTok->lexeme, copyTok->lexeme));
-}
-
-/* ---- reporting ---- */
-/* the file of a source, named only in the mode `all` (a measurement over the prelude and the packages: the place needs its file): "[module] name",
- * "[-] name" for a source of the program itself, "prelude.fire" for the prelude */
-static const char* TnFileOf(FcCtx* c, int source) {
-    if (TnMode() < 2) return NULL;
-    if (source == 0) return "prelude.fire";
-    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || !c->lineSources[source])
-        return source == 0 ? "prelude.fire" : fcFmt(c, "(source %d)", source);   /* (source 0: the prelude, which has no file of its own here) */
-    return fcFmt(c, "[%s] %s", c->lineSources[source]->module ? c->lineSources[source]->module : "-", c->lineSources[source]->name ? c->lineSources[source]->name : "?");
-}
-static FcTC* tnLastChecker;
-static int tnLastSource = -1, tnLastLine = -1;
-static const char* tnLastCode;
-static void TnReport(FcTC* t, const char* code, const char* message, int line) {
-    if (TnMode() < 2 && t->source < t->reportFrom) return;
-    /* (TN01, TN02, TN06, TN07: errors of the relation - TypeFits, CheckDynamicAssignable; TN03, TN04: of NumberWhy, of ValueFits inside a container - or
-     * deliberate: a compound assignment cuts) */
-    if (!streq0(code, "TN05")) return;
-    /* (one finding per place: a lambda literal is seen as the lambda and again as the value of its target) */
-    if (tnLastChecker == t && tnLastSource == t->source && tnLastLine == line && streq0(tnLastCode, code)) return;
-    tnLastChecker = t; tnLastSource = t->source; tnLastLine = line; tnLastCode = code;
-    fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_WARNING, code, TnFileOf(TC_, t->source), 0));
-}
-/* the notes of the parser for this context, once its program is checked */
-static void TnFlushParserNotes(FcTC* t) {
-    int i, k = 0;
-    if (!TnOn()) return;
-    for (i = 0; i < tnParserNoteCount; i++) {
-        TnNote* n = &tnParserNotes[i];
-        if (n->c != TC_) { tnParserNotes[k++] = *n; continue; }
-        if (TnMode() >= 2 || n->source >= t->reportFrom)
-            fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, n->source, n->line, n->message, FC_SEV_WARNING, "TN05", TnFileOf(TC_, n->source), 0));
-    }
-    tnParserNoteCount = k;
-}
-
-/* ---- the relation ---- */
-static bool TnOpen(const FcST* x) { return x == NULL || stIsDynamic(x) || x->typeParam != NULL || x->kind == STK_Undefined; }
-static bool TnSameName(FcTC* t, const char* a, const char* b) { return streq0(a, b) || (a && b && streq0(PlainName(t, a), PlainName(t, b))); }
-static bool TnIsOutInterface(FcTC* t, const char* cls) {
-    const char* n = cls ? PlainName(t, cls) : NULL;
-    return streq0(n, "IEnumerable") || streq0(n, "IEnumerator") || streq0(n, "IReadOnlyList");
-}
-typedef struct TnFinding { const char* code; const char* why; } TnFinding;
-static TnFinding TnNone(void) { TnFinding f; f.code = NULL; f.why = NULL; return f; }
-static TnFinding TnFound(const char* code, const char* why) { TnFinding f; f.code = code; f.why = why; return f; }
-
-/* the range of int values a type holds: false when it is no integer */
-static bool TnIntRange(FcTC* t, const FcST* x, double* lo, double* hi) {
-    int bits;
-    if (x->kind == STK_Int) {
-        if (x->raw) { *lo = 0; *hi = 255; return true; }
-        bits = x->bits ? x->bits : x->wide ? x->wide : t->programIntWidth;
-        *lo = -ldexp(1.0, bits - 1); *hi = ldexp(1.0, bits - 1) - 1;
-        return true;
-    }
-    if (x->kind == STK_Word) { *lo = 0; *hi = ldexp(1.0, t->programWordWidth) - 1; return true; }
-    if (x->kind == STK_Char) { *lo = 0; *hi = 0x10FFFF; return true; }
-    return false;
-}
-/* the values an expression certainly has, where a literal (or a mask) says so */
-static bool TnConstRange(FcExpr* e, double* lo, double* hi) {
-    double a, b, c, d;
-    if (e == NULL) return false;
-    switch (e->kind) {
-        case EK_LiteralExpr: {
-            const FcValue* v = &((FcLiteralExpr*)e)->value;
-            if (v->kind == VK_Int || v->kind == VK_Char) { *lo = *hi = (double)v->i; return true; }
-            if (v->kind == VK_Float) { *lo = *hi = v->f; return true; }
-            return false;
-        }
-        case EK_UnaryExpr: {
-            FcUnaryExpr* u = (FcUnaryExpr*)e;
-            if (u->op == UOP_Negate && TnConstRange(u->operand, &a, &b)) { *lo = -b; *hi = -a; return true; }
-            return false;
-        }
-        case EK_BinaryExpr: {
-            FcBinaryExpr* bx = (FcBinaryExpr*)e;
-            if (bx->op == BOP_BitAnd) {
-                if (TnConstRange(bx->right, &a, &b) && a == b && a >= 0) { *lo = 0; *hi = a; return true; }
-                if (TnConstRange(bx->left, &a, &b) && a == b && a >= 0) { *lo = 0; *hi = a; return true; }
-                return false;
-            }
-            if ((bx->op == BOP_BitOr || bx->op == BOP_BitXor) && TnConstRange(bx->left, &a, &b) && TnConstRange(bx->right, &c, &d) && a >= 0 && c >= 0 && !(a == b && c == d)) {
-                double m = b > d ? b : d, p = 1;
-                while (p <= m) p *= 2;
-                *lo = 0; *hi = p - 1;
-                return true;
-            }
-            if (bx->op == BOP_Mod && TnConstRange(bx->right, &a, &b) && a == b && a != 0) { *hi = fabs(a) - 1; *lo = -*hi; return true; }
-            if ((bx->op == BOP_Add || bx->op == BOP_Sub || bx->op == BOP_Mul || bx->op == BOP_BitOr) && TnConstRange(bx->left, &a, &b) && TnConstRange(bx->right, &c, &d) && a == b && c == d) {
-                *lo = *hi = bx->op == BOP_Add ? a + c : bx->op == BOP_Sub ? a - c : bx->op == BOP_Mul ? a * c : (double)((int64_t)a | (int64_t)c);
-                return true;
-            }
-            return false;
-        }
-        case EK_TypeCoerceExpr: {   /* (a cast to a width: 'x!byte', 'x!int[8]' - the value fits it) */
-            FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)e;
-            if (tc->targetTypeKeyword != TT_KwInt || tc->width <= 0 || tc->width > 64) return false;
-            if (tc->isUnsigned) { *lo = 0; *hi = ldexp(1.0, tc->width) - 1; }
-            else { *lo = -ldexp(1.0, tc->width - 1); *hi = ldexp(1.0, tc->width - 1) - 1; }
-            return true;
-        }
-        case EK_ConditionalExpr: {
-            FcConditionalExpr* ce = (FcConditionalExpr*)e;
-            if (TnConstRange(ce->then, &a, &b) && TnConstRange(ce->otherwise, &c, &d)) { *lo = a < c ? a : c; *hi = b > d ? b : d; return true; }
-            return false;
-        }
-        default: return false;
-    }
-}
-static const char* TnNumText(FcTC* t, const FcST* x) {
-    if (x->kind == STK_Int && x->raw) return "byte";
-    if ((x->kind == STK_Int || x->kind == STK_Float) && x->bits) return TF(t, "%s[%d]", x->kind == STK_Int ? "int" : "float", x->bits);
-    if (x->kind == STK_Int && x->wide) return TF(t, "int[%d]", x->wide);
-    return fcSKindLower[x->kind];
-}
-/* a single number into a number (TYPING 4.2, 4.3, 4.5): NULL when the new rule takes it implicitly */
-static const char* TnNarrowing(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
-    double vlo, vhi, wlo, whi, clo, chi;
-    bool known = TnConstRange(e, &clo, &chi);
-    if (w->kind == STK_Word && v->kind == STK_Int) {
-        if (known && clo >= 0 && TnIntRange(t, w, &wlo, &whi) && chi <= whi) return NULL;
-        return TF(t, "'%s' into 'word' without a cast: word <-> int only by '!' or '$'", TnNumText(t, v));
-    }
-    if (v->kind == STK_Word && w->kind == STK_Int) return TF(t, "'word' into '%s' without a cast", TnNumText(t, w));
-    if (v->kind == STK_Word && w->kind == STK_Float) return TF(t, "'word' into '%s' without a cast", TnNumText(t, w));
-    if (v->kind == STK_Int && w->kind == STK_Char) {
-        if (known && clo >= 0 && chi <= 0x10FFFF) return NULL;
-        return TF(t, "'%s' into 'char' without a cast", TnNumText(t, v));
-    }
-    if ((v->kind == STK_Int || v->kind == STK_Char) && w->kind == STK_Int) {
-        if (!TnIntRange(t, v, &vlo, &vhi) || !TnIntRange(t, w, &wlo, &whi)) return NULL;
-        if (vlo >= wlo && vhi <= whi) return NULL;
-        if (known && clo >= wlo && chi <= whi) return NULL;
-        return TF(t, "'%s' into '%s' without a cast, the value is not proven to fit ('x!%s' checks, 'x$%s' cuts)", TnNumText(t, v), TnNumText(t, w), TnNumText(t, w), TnNumText(t, w));
-    }
-    if (v->kind == STK_Float && w->kind == STK_Float && w->bits) {
-        int vb = v->bits ? v->bits : t->programFloatWidth;
-        if (vb <= w->bits || known) return NULL;
-        return TF(t, "'%s' into '%s' without a cast", TnNumText(t, v), TnNumText(t, w));
-    }
-    return NULL;
-}
-/* the same type for an invariant place (a type argument, an element of an array); code: what a class that derives is (TN01, TN02) */
-static TnFinding TnRelation(FcTC* t, const FcST* v, const FcST* w, bool inside, FcExpr* e);
-static TnFinding TnInvariant(FcTC* t, const FcST* a, const FcST* b, const char* code) {
-    int i;
-    if (TnOpen(a) || TnOpen(b)) return TnNone();
-    if (a->kind == STK_Class && b->kind == STK_Class) {
-        if (TnSameName(t, a->cls, b->cls)) {
-            if (a->args && b->args)
-                for (i = 0; i < a->args->count && i < b->args->count; i++) {
-                    TnFinding f = TnInvariant(t, (const FcST*)a->args->items[i], (const FcST*)b->args->items[i], "TN01");
-                    if (f.code) return f;
-                }
-            return TnNone();
-        }
-        if (IsProgramClassOrInterface(t, a->cls) && IsProgramClassOrInterface(t, b->cls) && DerivesFrom(t, a->cls, b->cls))
-            return TnFound(code, TF(t, "'%s' is no '%s' here - type arguments and arrays are invariant", S_(t, a), S_(t, b)));
-        return TnNone();
-    }
-    if (a->kind == STK_Array && b->kind == STK_Array) return TnInvariant(t, a->element, b->element, "TN02");
-    if (a->kind == STK_Lambda && b->kind == STK_Lambda) {
-        TnFinding f = TnRelation(t, a, b, true, NULL);
-        if (f.code) return f;
-        return TnNone();
-    }
-    if (stIsValueKind(a) || stIsValueKind(b) || a->kind == STK_String || b->kind == STK_String) {
-        if (a->kind != b->kind || a->raw != b->raw || (a->bits && b->bits && a->bits != b->bits))
-            return TnFound("TN04", TF(t, "'%s' is no '%s' inside a container - no conversion there", S_(t, a), S_(t, b)));
-    }
-    return TnNone();
-}
-/* the elements of two arrays */
-static TnFinding TnArrays(FcTC* t, const FcST* v, const FcST* w, FcExpr* e) {
-    const FcST* ve = v->element;
-    const FcST* we = w->element;
-    if (TnOpen(ve) || TnOpen(we)) return TnNone();
-    if (e != NULL && e->kind == EK_ArrayLiteralExpr) return TnNone();   /* (a literal takes the type of its target) */
-    if (ve->kind == STK_Class && we->kind == STK_Class) return TnInvariant(t, ve, we, "TN02");
-    if (ve->kind == STK_Array && we->kind == STK_Array) return TnArrays(t, ve, we, NULL);
-    if (stIsValueKind(ve) || stIsValueKind(we) || ve->kind == STK_String || we->kind == STK_String) {
-        if (ve->kind != we->kind || ve->raw != we->raw)
-            return TnFound("TN04", TF(t, "an array of '%s' goes where an array of '%s' is declared: a conversion inside a container (write 'copy!%s')", S_(t, ve), S_(t, we), S_(t, w)));
-        if (v->closedArray && w->closedArray && v->elemBits != w->elemBits)
-            return TnFound("TN04", TF(t, "an array of '%s' goes where an array of another width is declared", S_(t, ve)));
-    }
-    if (ve->kind == STK_Lambda && we->kind == STK_Lambda) return TnRelation(t, ve, we, true, NULL);
-    return TnNone();
-}
-/* v <= w by TYPING section 2; inside: the place is inside a container or a lambda type (no conversion) */
-static TnFinding TnRelation(FcTC* t, const FcST* v, const FcST* w, bool inside, FcExpr* e) {
-    int i;
-    if (v == NULL || w == NULL) return TnNone();
-    if (w->kind == STK_String) {
-        if (v->kind == STK_Object && !inside) return TnFound("TN07", "a value of type 'class' goes into a 'string' silently (it is checked like 'any': a cast or a test)");
-        if (TnOpen(v) || v->kind == STK_String) return TnNone();
-        if (inside) return TnFound("TN04", TF(t, "'%s' is no 'string' inside a container or a lambda type - no conversion to text there", S_(t, v)));
-        return TnNone();
-    }
-    if (IsDynamicValue(v) && w->kind == STK_Array && w->element && w->element->kind == STK_Int && w->element->raw && !inside)
-        return TnFound("TN07", "a value whose type is not known ('any') goes into a byte buffer without a cast (write 'x!byte[]')");
-    if (TnOpen(v) || TnOpen(w)) return TnNone();
-    if (w->kind == STK_Object) {
-        if (v->kind == STK_String || v->kind == STK_Lambda) return TnFound("TN07", TF(t, "'%s' into 'class' - 'class' takes objects, arrays and buffers only", S_(t, v)));
-        return TnNone();
-    }
-    if (v->kind == STK_Array && w->kind == STK_Array) return TnArrays(t, v, w, e);
-    if (v->kind == STK_Array && w->kind == STK_Class && TnIsOutInterface(t, w->cls)) {
-        if (!w->args || w->args->count != 1) return TnNone();
-        if (e != NULL && e->kind == EK_ArrayLiteralExpr) return TnNone();
-        return TnRelation(t, v->element, (const FcST*)w->args->items[0], true, NULL);
-    }
-    if (v->kind == STK_Class && w->kind == STK_Class) {
-        const FcST* view;
-        bool out = TnIsOutInterface(t, w->cls);
-        if (!TnSameName(t, v->cls, w->cls)) {
-            if (!IsProgramClassOrInterface(t, v->cls) || !IsProgramClassOrInterface(t, w->cls)) return TnNone();
-            if (!DerivesFrom(t, v->cls, w->cls)) {
-                if (inside && DerivesFrom(t, w->cls, v->cls))
-                    return TnFound("TN07", TF(t, "'%s' is no '%s' - a downcast inside a container or a lambda type", S_(t, v), S_(t, w)));
-                return TnNone();
-            }
-        }
-        if (!w->args) return TnNone();
-        view = TnSameName(t, v->cls, w->cls) ? v : AsBase(t, v, w->cls);
-        if (view == NULL || view->args == NULL) return TnNone();
-        for (i = 0; i < view->args->count && i < w->args->count; i++) {
-            const FcST* a = (const FcST*)view->args->items[i];
-            const FcST* b = (const FcST*)w->args->items[i];
-            TnFinding f;
-            if (TnOpen(a) || TnOpen(b)) continue;
-            f = out ? TnRelation(t, a, b, true, NULL) : TnInvariant(t, a, b, "TN01");
-            if (f.code) {
-                if (streq0(f.code, "TN01") && !out)
-                    f.why = TF(t, "its type argument '%s' is no '%s' - the type arguments of '%s' are invariant (a reader takes an IEnumerable or IReadOnlyList)",
-                        S_(t, a), S_(t, b), PlainName(t, w->cls));
-                return f;
-            }
-        }
-        return TnNone();
-    }
-    if (v->kind == STK_Lambda && w->kind == STK_Lambda) {
-        if (v->params && w->params && v->params->count == w->params->count)
-            for (i = 0; i < v->params->count; i++) {
-                const FcST* vp = (const FcST*)v->params->items[i];
-                const FcST* wp = (const FcST*)w->params->items[i];
-                TnFinding f = i < 32 && ((v->refs >> i) & 1u) ? TnNone() : TnRelation(t, wp, vp, true, NULL);
-                if (f.code) return TnFound("TN06", TF(t, "parameter %d is '%s', the target's '%s' - a lambda takes at least what its target is called with", i + 1, S_(t, vp), S_(t, wp)));
-            }
-        if (v->ret && w->ret && w->ret->kind != STK_Undefined) {
-            TnFinding f = TnRelation(t, v->ret, w->ret, true, NULL);
-            if (f.code) return TnFound("TN06", TF(t, "the lambda gives '%s', the target '%s' - a lambda gives at most what its target gives", S_(t, v->ret), S_(t, w->ret)));
-        }
-        return TnNone();
-    }
-    if (inside) {
-        if ((stIsValueKind(v) || stIsValueKind(w)) && (v->kind != w->kind || v->raw != w->raw || (v->bits && w->bits && v->bits != w->bits)))
-            return TnFound("TN04", TF(t, "'%s' is no '%s' inside a container or a lambda type - no conversion there", S_(t, v), S_(t, w)));
-        return TnNone();
-    }
-    if (stIsValueKind(v) && stIsValueKind(w)) {
-        const char* why = TnNarrowing(t, v, w, e);
-        if (why) return TnFound("TN03", why);
-    }
-    return TnNone();
-}
-
-/* the hook of CheckAssignableAt (and of the argument check of an extension method): a value the checker of today took */
-static void TnAssign(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, FcExpr* valueExpr) {
-    TnFinding f;
-    if (!TnOn()) return;
-    f = TnRelation(t, value, target, false, valueExpr);
-    if (f.code) TnReport(t, f.code, TF(t, "a value of type '%s' into %s of type '%s': %s", S_(t, value), what, S_(t, target), f.why), line);
-}
-/* a lambda literal with a declared parameter, called with the type of its context (the parameter type of the target) */
-static void TnLambdaParameter(FcTC* t, const FcST* context, const FcST* declared, const char* what, int line) {
-    TnFinding f;
-    if (!TnOn() || context == NULL || declared == NULL) return;
-    f = TnRelation(t, context, declared, true, NULL);
-    if (f.code) TnReport(t, "TN06", TF(t, "%s is '%s', but it is called with '%s' - a lambda (a method used as one) takes at least what it is called with", what, S_(t, declared), S_(t, context)), line);
-}
-/* the result of a method used as a value (a method reference) against the result of its lambda type */
-static void TnMethodRefResult(FcTC* t, const FcST* result, const FcST* expected, const char* text, int line) {
-    TnFinding f;
-    if (!TnOn() || result == NULL || expected == NULL || expected->kind == STK_Undefined) return;
-    f = TnRelation(t, result, expected, true, NULL);
-    if (f.code) TnReport(t, "TN06", TF(t, "'%s' gives '%s', its lambda type '%s' - a method used as a lambda gives at most what the lambda type gives", text, S_(t, result), S_(t, expected)), line);
-}
-/* an element of an array of a width (`int[8] a[]`, `float[32] f[]`): the element type alone does not carry the width */
-static void TnElementStore(FcTC* t, const FcST* array, const FcST* value, FcExpr* valueExpr, int line) {
-    const char* why;
-    FcST* w;
-    if (!TnOn() || array == NULL || array->kind != STK_Array || !array->closedArray || array->elemBits == 0 || array->element == NULL) return;
-    if (!(array->element->kind == STK_Int || array->element->kind == STK_Float) || array->element->bits) return;
-    if (TnOpen(value) || !stIsValueKind(value)) return;
-    w = stCopy(TC_, array->element);
-    w->bits = array->elemBits;
-    if ((why = TnNarrowing(t, value, w, valueExpr)) != NULL)
-        TnReport(t, "TN03", TF(t, "a value of type '%s' into an element of '%s[%d][]': %s", S_(t, value), w->kind == STK_Int ? "int" : "float", array->elemBits, why), line);
-}
-/* ---- (native/forge/typechecker_next.c ends: native/forge/typechecker1.c) ---- */
 /* ---- native/forge/typechecker2.c ---- */
 /* native/forge/typechecker2.c - second part: statements, classes, `override`, members, expressions (included by typechecker1.c). */
 
@@ -23293,7 +22909,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const char* parameter = NULL;   /* TC037: the value goes into a parameter (a property's setter, an indexer's) */
     const FcST* overloadedIndex = NULL;   /* the index of a write through `operator[]` of several overloads: they are chosen with the value */
     const FcST* indexed = NULL;
-    const FcST* indexedArray = NULL;   /* (TYPING phase 0: an element of an array of a width) */
+    const FcST* indexedArray = NULL;   /* (the target is an element of this array: its width, CheckWidthElementStore) */
     const FcST* indexedTarget = NULL;   /* (the static type of `a` in `a[i] = x`) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
@@ -23796,12 +23412,10 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         FcLambdaParam* p = (FcLambdaParam*)best->method->params->items[k];
         const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, bestMap);
         const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
-        if (TnOn() && !p->byRef) TnLambdaParameter(t, want, have, TF(t, "parameter '%s' of '%s'", p->name, text), line);   /* (TYPING phase 0) */
         /* (the parameter of the reference is typed like the one of a lambda that goes to the target: its value is converted and checked as for `(int x)`) */
         if (p->byRef) { fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) ? NULL : ContextParamType(t, want)); continue; }
         fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) || stIsDynamic(have) ? NULL : ContextParamType(t, want));
     }
-    if (TnOn() && expected->ret) TnMethodRefResult(t, ResultOf(t, best->method, bestMap), expected->ret, text, line);   /* (TYPING phase 0) */
     if (best->method->typeParams && best->method->typeParams->count > 0) {
         ref->typeArgTexts = fcListNew(TC_);
         for (k = 0; k < best->method->typeParams->count; k++) {
@@ -24910,7 +24524,6 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
                     : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
-            else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
             FcTypeRef* contextType;
@@ -25839,7 +25452,6 @@ static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, c
     if (declared == NULL || stIsDynamic(declared) || arg->kind == STK_Undefined) return;
     if (CheckClassAssignable(t, arg, declared, ae->line, what, TC_ArgumentCode, ae) || CheckArrayKeepsType(t, arg, declared, ae->line, what)) return;
     if (!TypeFits(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
-    TnAssign(t, arg, declared, ae->line, what, ae);
     CheckNumberAsText(t, arg, declared, what, ae->line);
 }
 /* An argument whose type is not known (`any`) for the single extension method: what every single method says of it - a warning in lax mode, an error in
@@ -28341,7 +27953,6 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     LiteralUnitsFinish(t);
     ReportStoredTemporaries(t);
     CheckBlockTakeLocals(t, program);
-    TnFlushParserNotes(t);
     if (t->deriveDefined) Derive(t, resolved);
     return t->diagnostics;
 }
@@ -29421,7 +29032,7 @@ typedef enum FcOp {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -29711,7 +29322,7 @@ static const uint16_t fcOpLevel[OP__COUNT] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -37470,7 +37081,7 @@ static void prDims(FcPfReader* r, FcUnit* u) {
         int e = (int)prInt(r);
         for (k = 0; k < u->dimCount && strcmp(u->dimSym[k], sym) != 0; k++) {}
         if (k == u->dimCount) {
-            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a unit with more than 16 dimensions");
+            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a unit with more than 16 dimensions");
             u->dimSym[u->dimCount++] = sym;
         }
         u->dimExp[k] = e;
@@ -37890,7 +37501,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->program = p;
     p->featureLevel = level;
     linked->mode = prU8(r);
-    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a program file of an unknown mode");
+    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);
@@ -38723,7 +38334,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -39743,8 +39354,6 @@ static inline void* fgPermValue(FgGen* g, void* v) { fgPermOut(g); return v; }
 #define FG_PERM(T, expr) (fgPermIn(g), (T)fgPermValue(g, (void*)(expr)))
 #define FG_PERM_DO(stmt) do { fgPermIn(g); stmt; fgPermOut(g); } while (0)
 #define FG_HELPER_OUT g->c   /* (the fixpoint makes the helpers on the scratch: their text goes with it) */
-/* what the generator cannot do: the program is refused with `unported: ...` (FC_ERR_INTERNAL) */
-#define FG_UNPORTED_C(c, ...) fcThrow((c), FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((c), "unported: " __VA_ARGS__))
 
 #endif
 /* ---- (native/forge/gen/gen.h ends: native/forge/forge.c) ---- */
@@ -39886,7 +39495,7 @@ static const char* fgOperandSizes(int op) {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -40079,7 +39688,7 @@ static const char* fgOpName(int op) {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -41241,7 +40850,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
             if (!have) {
                 FgNamedText* t = (FgNamedText*)fcAlloc(c, sizeof *t);
                 const char* text = fgReadText(c, fgPkgFile(c, other->dir, (const char*)layer->items[k]));
-                if (!text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", name));
+                if (!text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the source %s cannot be read", name));
                 t->name = name; t->text = text;
                 fcListAdd(c, used, t);
             }
@@ -41252,7 +40861,7 @@ static FcList* fgReadNativeSources(FcCtx* c, FcDict* cache, FcStore* store, cons
         FgNamedText* t = (FgNamedText*)fcAlloc(c, sizeof *t);
         t->name = (const char*)sources->items[i];
         t->text = fgReadText(c, fgPkgFile(c, imp->dir, t->name));
-        if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the source %s cannot be read", t->name));
+        if (!t->text) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the source %s cannot be read", t->name));
         fcListAdd(c, texts, t);
     }
     /* pkCheckIncludes: a source that includes one built after it - a PackageException naming the file and the line of each `#include` */
@@ -43962,7 +43571,6 @@ static bool AnyClassHasMethod(FgGen* g, const char* name, int argc) {
 }
 
 /* ---- the natives of the packages ---- */
-#define FG_UNPORTED(...) fcThrow(g->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(g->c, "unported: " __VA_ARGS__))
 typedef struct FgNativeThunk { int index, argc; bool needsList; } FgNativeThunk;
 /* The name of the C function that calls the C++ native `cppFunction`. */
 static const char* NativeThunk(FgGen* g, const char* cppFunction, int argc, bool needsList) {
@@ -64266,7 +63874,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -69672,7 +69280,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         engine = pjChooseEngine(c, args.engine, config->engine, args.targetName, config, &err);
         if (!engine) result = 2;
         else if (streq0(engine, "vm")) {
-            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: -f with the engine vm");
+            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: -f is not supported with the engine vm");
             c->collecting = true;
             result = nvBuildFile(c, args.file, args.output, prelude, storeRoot, args.strict, args.mode, &out, &err);
             c->collecting = false;
@@ -69701,7 +69309,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]);
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "error E7003: %s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         /* (the engine vm: a library of a package that cannot be built - PackageException -, a VM that cannot be had) */
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }
@@ -88479,7 +88087,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -90836,8 +90444,8 @@ static int pjBuildAll(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjWorkspace* w,
                 }
             } FC_CATCH(c) {
                 if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) failure = c->err.message + 15;
-                /* (a part forge-c does not port yet: that project fails and says so, the others go on) */
-                else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) failure = fcFmt(c, "forge-c: %s", c->err.message);
+                /* (a file that cannot be read or written: that project fails and says so, the others go on) */
+                else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) failure = fcFmt(c, "forge-c: %s", c->err.message + 8);
                 else if (c->err.kind == FC_ERR_PACKAGE || c->err.kind == FC_ERR_PROJECT) failure = c->err.message;
                 else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) failure = c->err.message + 4;
                 else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE) {
@@ -90941,7 +90549,7 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
             } FC_END_TRY;
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         else { fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?"); result = 2; }
     } FC_END_TRY;
     pjMonitorOut = NULL;
@@ -91958,7 +91566,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
             result = ok ? 0 : 1;
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8);
         else fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -93221,7 +92829,7 @@ static int niInstallMain(int argc, char** argv, const char* prelude, const char*
             }
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8);
         else fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -94292,7 +93900,7 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
  * has no project (PjPlan.files); `-D`, `-f`, `-i` and `--types` go into its settings and overrides.
  *
  * `run` compiles like `bytecode` and runs the program file in the VM in C (`fire run <program.fbc> -- <arguments>`): a process of its own.
- * What cannot be done says `unported: ...`. */
+ * A file that cannot be read or written is an error `failed: ...` (FC_ERR_INTERNAL): said without `internal:`, exit code 2. */
 
 /* ---- native/forge/tools/dump.c ---- */
 /* native/forge/tools/dump.c - `forge-c dump`: a linked program as text, everything a program
@@ -94456,7 +94064,7 @@ static const char* const tdOpNames[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -94646,7 +94254,7 @@ static const char* const tdOpSizes[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -95385,7 +94993,7 @@ static const char* tcTextOf(FcCtx* c, const TcOptions* o, const char* path) {
         if (streq0((const char*)o->overlays->items[i], full)) {
             FcU16 t = {0};
             const char* text;
-            if (!fcReadText((const char*)o->overlays->items[i + 1], &t)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: an overlay that cannot be read ('%s')", (const char*)o->overlays->items[i + 1]));
+            if (!fcReadText((const char*)o->overlays->items[i + 1], &t)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the overlay cannot be read ('%s')", (const char*)o->overlays->items[i + 1]));
             text = fc8FromU16(c, t.p, t.len);
             fcU16Free(&t);
             return text;
@@ -95409,7 +95017,7 @@ static void tcApplyOverlays(FcCtx* c, const TcOptions* o, PjPlan* plan) {
     for (i = 0; i < plan->sources->count; i++) {
         PjSource* s = (PjSource*)plan->sources->items[i];
         const char* text = tcTextOf(c, o, s->path);
-        if (text && pjIsMarkupFile(s->path)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: an overlay of a markup file");
+        if (text && pjIsMarkupFile(s->path)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: %s is markup - an overlay replaces the text of a .fire file only", s->path));
         if (text) s->text = text;
     }
     for (k = 0; k < plan->libraries->count; k++) {
@@ -95663,7 +95271,7 @@ static int tcCompileFailed(FcCtx* step) {
     FcBuf b = {0};
     fcBufStr(&b, "");
     tcWarnings(step);
-    if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "unported: ")) { fprintf(stderr, "forge-c: %s\n", step->err.message); return 2; }
+    if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "failed: ")) { fprintf(stderr, "forge-c: %s\n", step->err.message + 8); return 2; }
     if (step->err.kind == FC_ERR_INTERNAL && step->err.message && fcStartsWith(step->err.message, "vm: ")) { fprintf(stderr, "%s\n", step->err.message + 4); return 1; }
     if (step->err.kind == FC_ERR_PACKAGE) { fprintf(stderr, "%s\n", step->err.message); return 1; }
     if (!pjIsCompileErrorKind(step->err.kind) && step->err.kind != FC_ERR_PROJECT) { fprintf(stderr, "forge-c: internal: %s\n", step->err.message ? step->err.message : "?"); return 2; }
@@ -95761,7 +95369,7 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
                 fcOut8(&utf8, text.p);
                 fcBufFree(&text);
                 if (o->output) {
-                    if (!nbWriteBytes(&step, o->outputFile, utf8.p, utf8.len)) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the file cannot be written ('%s')", o->outputFile));
+                    if (!nbWriteBytes(&step, o->outputFile, utf8.p, utf8.len)) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 } else fwrite(utf8.p, 1, utf8.len, stdout);
                 fcBufFree(&utf8);
             } FC_CATCH(&step) {
@@ -95803,14 +95411,14 @@ static int tcBytecode(FcCtx* c, const TcOptions* o, const char* prelude, const c
             fcBufFree(&text);
             if (o->output) {
                 f = fopen(o->outputFile, "wb");
-                if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the file cannot be written ('%s')", o->outputFile));
+                if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the file cannot be written ('%s')", o->outputFile));
                 fwrite(bytes.p, 1, bytes.len, f);
                 fclose(f);
             } else fwrite(bytes.p, 1, bytes.len, stdout);
         } else {
             fcProgramFileWrite(&step, linked, true, &bytes);
             f = fopen(o->outputFile, "wb");
-            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "unported: the program file cannot be written ('%s')", o->outputFile));
+            if (!f) fcThrow(&step, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(&step, "failed: the program file cannot be written ('%s')", o->outputFile));
             fwrite(bytes.p, 1, bytes.len, f);
             fclose(f);
             printf("%s (%zu bytes)\n", fcFullPath(&step, ".", o->outputFile), bytes.len);
@@ -95925,7 +95533,7 @@ static int tcBuildFiles(FcCtx* c, const TcOptions* o, const char* prelude, const
         if (c->collecting) { c->collecting = false; for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]); }
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "%s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }
         else if (pjIsCompileErrorKind(c->err.kind)) { pjDescribeErrors(c, &err); result = 1; }
@@ -96241,7 +95849,7 @@ static int tcData(FcCtx* c, int argc, char** argv, const char* prelude, const ch
     }
     if (output && (streq0(command, "diff") || streq0(command, "import"))) {
         FILE* f = fopen(output, "wb");
-        if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the file cannot be written ('%s')", output));
+        if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the file cannot be written ('%s')", output));
         fputs(printed, f);
         fclose(f);
         printf("written: %s\n", output);
@@ -96257,7 +95865,7 @@ static int tcUnknownCommand(int argc, char** argv) {
     fcCtxInit(&ctx);
     o = tcParse(&ctx, argc, argv);
     r = o->error ? tcUsageError(o) : 2;
-    if (!o->error) fprintf(stderr, "forge-c: unported: %s\n", argv[1]);
+    if (!o->error) fprintf(stderr, "forge-c: '%s' did not run\n", argv[1]);
     fcCtxFree(&ctx);
     return r;
 }
@@ -96504,7 +96112,7 @@ static const TcErrorRow tcErrorRows[] = {
 #define FIRE_ERROR(code, area, text) { #code, #area, text },
 /* ---- native/tables/errors.def ---- */
 /* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.
- * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */
+ * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_ERROR(E1000, LEXER, "Another error in the text of the program (characters, literals, comments)")
 FIRE_ERROR(E2000, PREPROCESSOR, "Another error in a directive (#include, #if, #import, ...)")
 FIRE_ERROR(E3000, PARSER, "Another syntax error")
@@ -96871,7 +96479,7 @@ static const TcNativeRow tcNativeRows[] = {
 #define FIRE_NATIVE(index, name, tryable) { index, name, tryable },
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -96919,7 +96527,7 @@ static const TcOpRow tcOpRows[] = {
 /* ---- native/tables/opcodes.def ---- */
 /* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,
  * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.
- * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_OP(LoadConst, 0, "2", Base)
 FIRE_OP(Pop, 1, "", Base)
 FIRE_OP(Dup, 2, "", Base)
@@ -97118,17 +96726,17 @@ static int tcTables(const char* folder, const char* prelude) {
     for (i = 0; i < 4; i++) fcBufStr(&texts[i], "");
     fcBufStr(&texts[0], "/* The opcodes of the bytecode (docs/spec/BYTECODE.md): FIRE_OP(name, number, operands, feature) - a character per operand, its size in bytes (2: u16 little endian,\n");
     fcBufStr(&texts[0], " * 1: u8), and the feature of features.def it belongs to (its level: what a VM must know to run it). A new opcode goes at the end with a new feature.\n");
-    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with (OpCode.cs and OperandSizes.cs before). */\n");
+    fcBufStr(&texts[0], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcOpRows / sizeof tcOpRows[0]; i++) fcBufFmt(&texts[0], "FIRE_OP(%s, %d, \"%s\", %s)\n", tcOpRows[i].name, tcOpRows[i].number, tcOpRows[i].sizes, tcOpRows[i].feature);
     fcBufStr(&texts[1], "/* The messages of the compiler with a code (docs/tools/errors.md): FIRE_ERROR(code, area, template) - {*} in a template is a part that varies.\n");
-    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from ErrorCatalog; do not edit. */\n");
+    fcBufStr(&texts[1], " * First the general code of each area, then the messages in the order of the catalogue. Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcErrorRows / sizeof tcErrorRows[0]; i++) {
         fcBufFmt(&texts[1], "FIRE_ERROR(%s, %s, ", tcErrorRows[i].code, tcErrorRows[i].area);
         tcCString(&texts[1], tcErrorRows[i].text);
         fcBufStr(&texts[1], ")\n");
     }
     fcBufStr(&texts[2], "/* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.\n");
-    fcBufStr(&texts[2], " * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */\n");
+    fcBufStr(&texts[2], " * Written by `forge tables` from the table forge-c was compiled with. */\n");
     for (i = 0; i < sizeof tcNativeRows / sizeof tcNativeRows[0]; i++) {
         fcBufFmt(&texts[2], "FIRE_NATIVE(%d, ", tcNativeRows[i].index);
         tcCString(&texts[2], tcNativeRows[i].name);
@@ -97283,7 +96891,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             nsEnsureInstalled(prelude, storeRoot, stderr);
             result = tcData(c, argc, argv, prelude, storeRoot);
         } FC_CATCH(c) {
-            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
             else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) fprintf(stderr, "%s\n", c->err.message + 4);
             else fprintf(stderr, "%s\n", c->err.message ? c->err.message : "?");
             result = c->err.kind == FC_ERR_PACKAGE ? 1 : 2;
@@ -97313,7 +96921,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             nsEnsureInstalled(prelude, storeRoot, stderr);
             result = tcBuild(c, o, prelude, storeRoot);
         } FC_CATCH(c) {
-            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+            if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
             else fprintf(stderr, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
             result = 2;
         } FC_END_TRY;
@@ -97344,7 +96952,7 @@ static int tcMain(int argc, char** argv, const char* prelude, const char* storeR
             else if (o->command == TC_NATIVE) result = tcNative(c, o, prelude, storeRoot);
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fprintf(stderr, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fprintf(stderr, "forge-c: %s\n", c->err.message + 8);
         else fprintf(stderr, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -97959,7 +97567,7 @@ static FrOutcome frBuildAll(FcCtx* c, const TcOptions* o, PjWorkspace* w, const 
                 }
             } FC_CATCH(c) {
                 if (frIsKind(c, "native-config: ")) failure = c->err.message + 15;
-                else if (frIsKind(c, "unported: ")) failure = fcFmt(c, "forge-c: %s", c->err.message);
+                else if (frIsKind(c, "failed: ")) failure = fcFmt(c, "forge-c: %s", c->err.message + 8);
                 else if (c->err.kind == FC_ERR_PACKAGE) failure = c->err.message;
                 else if (frIsKind(c, "vm: ")) failure = c->err.message + 4;
                 else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE || c->err.kind == FC_ERR_PROJECT) {
@@ -98076,7 +97684,7 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             fcProgramFileWrite(c, linked, true, &bytes);
             nbMkdirs(c, fcDirectoryName(c, full));
             f = fopen(full, "wb");
-            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unported: the program file cannot be written ('%s')", full));
+            if (!f) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "failed: the program file cannot be written ('%s')", full));
             fwrite(bytes.p, 1, bytes.len, f);
             fclose(f);
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
@@ -98206,9 +97814,9 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
             FC_TRY(c) {
                 outcome = o->command == TC_PUBLISH ? frPublish(c, o, prelude, storeRoot, &po) : o->command == TC_BYTECODE ? frBytecode(c, o, prelude, storeRoot) : frBuild(c, o, prelude, storeRoot, &po);
             } FC_CATCH(c) {
-                /* (a part forge-c does not port: the report ends with it as its error) */
+                /* (the report ends with it as its error) */
                 const char* m = c->err.message ? c->err.message : "?";
-                const char* message = frIsKind(c, "unported: ") ? fcFmt(c, "forge-c: %s", m) : fcFmt(c, "forge-c: internal: %s", m);
+                const char* message = frIsKind(c, "failed: ") ? fcFmt(c, "forge-c: %s", m + 8) : fcFmt(c, "forge-c: internal: %s", m);
                 outcome = frFailure(c, 2, message);
             } FC_END_TRY;
             frCancelArmed = false;
@@ -98963,7 +98571,7 @@ typedef struct CfCase {
     char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
     int buildCount;
     const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
-    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TYPES_NEXT=1, TYPING phase 0); env[0] NULL: none */
+    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TEST_PROGRAM_LEVEL=max); env[0] NULL: none */
     bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
@@ -101278,7 +100886,7 @@ static int pdRunForge(const char* forge, char* const* argv) {
 
 static const char* const pdUsage =
     "usage: forge-c package-dist <folder> [--dry-run] [--name <program>] [--packages <folder>] [--no-vm] [--no-prebuilt] [--no-embed]\n"
-    "Puts the forge/VM part of fire into <folder> without .NET: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
+    "Puts the forge/VM part of fire into <folder>: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
     "sources), Source/ (the standard packages) and Prebuilt/ (the libraries of their natives for this machine) - the files setup.iss installs next to\n"
     "spark, and libforge/libfirevm (build-embed; --no-embed: not). --dry-run lists the layout and builds nothing. --packages: the standard packages (default: packages/ of the repository of native/, else\n"
     "Source/ next to forge-c).\n";
@@ -104903,7 +104511,7 @@ static int fcDump(const char* command, const char* path, FILE* out, const char* 
             /* (a program the backend refuses, what forge cannot do, a compile error) */
             o.len = 0;
             if (ctx.err.kind == FC_ERR_NATIVE) { fcBufStr(&o, "unsupported: "); fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
-            else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "unported: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
+            else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "failed: ")) { fcOut8(&o, ctx.err.message); fcBufChar(&o, '\n'); diags = fcListNew(&ctx); }
             else if (ctx.err.kind == FC_ERR_INTERNAL && ctx.err.message && fcStartsWith(ctx.err.message, "native-config: ")) {
                 /* (an error of the configuration of the builder: no compile error) */
                 fcBufStr(&o, "internal: NativeConfigException: "); fcOut8(&o, ctx.err.message + 15); fcBufChar(&o, '\n'); diags = fcListNew(&ctx);
@@ -108097,7 +107705,7 @@ static FcLinker* svAnalyzerNew(FcCtx* c, SvAnalyzer* A, const SvAnalysisIn* in, 
 #define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
 /* ---- native/tables/natives.def ---- */
 /* The native functions every program has: FIRE_NATIVE(index, name, tryable) - the index is the one `CallNative` uses; what a program imports follows.
- * Written by `forge tables` from NativeRegistry.CreateDefault; do not edit. */
+ * Written by `forge tables` from the table forge-c was compiled with. */
 FIRE_NATIVE(0, "print", 0)
 FIRE_NATIVE(1, "__StringCall", 0)
 FIRE_NATIVE(2, "__CharCall", 0)
@@ -115825,7 +115433,7 @@ FIRE_EMBED_API FireCompilation* fire_forge_compile(FireForge* f, const char* pat
             const char* m = step.err.message ? step.err.message : "the translation failed";
             memset(&d, 0, sizeof d);
             d.severity = FC_SEV_ERROR; d.code = "";
-            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "unported: ")) m += 10;
+            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "failed: ")) m += 8;
             else if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "vm: ")) m += 4;
             else if (step.err.kind == FC_ERR_INTERNAL) m = fcFmt(&step, "internal: %s", m);
             d.message = m;

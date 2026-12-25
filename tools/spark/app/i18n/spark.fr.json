@@ -1037,8 +1037,7 @@
     "clear": "Vider le journal",
     "window": "Fenêtre de génération",
     "window.tip": "Le journal de génération dans sa propre fenêtre (à nouveau : retour à son bord)",
-    "noStats": "La génération n’a pas écrit de statistiques (forge build --stats).",
-    "statsRefused": "Ce forge ne sait pas encore écrire les statistiques d’une génération pour spark (forge build --report json --stats : non porté) - généré sans elles."
+    "noStats": "La génération n’a pas écrit de statistiques (forge build --stats)."
   },
   "test": {
     "running": "Test de {file} ...",

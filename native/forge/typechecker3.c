@@ -339,12 +339,10 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         FcLambdaParam* p = (FcLambdaParam*)best->method->params->items[k];
         const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, bestMap);
         const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
-        if (TnOn() && !p->byRef) TnLambdaParameter(t, want, have, TF(t, "parameter '%s' of '%s'", p->name, text), line);   /* (TYPING phase 0) */
         /* (the parameter of the reference is typed like the one of a lambda that goes to the target: its value is converted and checked as for `(int x)`) */
         if (p->byRef) { fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) ? NULL : ContextParamType(t, want)); continue; }
         fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) || stIsDynamic(have) ? NULL : ContextParamType(t, want));
     }
-    if (TnOn() && expected->ret) TnMethodRefResult(t, ResultOf(t, best->method, bestMap), expected->ret, text, line);   /* (TYPING phase 0) */
     if (best->method->typeParams && best->method->typeParams->count > 0) {
         ref->typeArgTexts = fcListNew(TC_);
         for (k = 0; k < best->method->typeParams->count; k++) {
@@ -1453,7 +1451,6 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
                     : TypeFitsAt(t, (const FcST*)context->items[i], declared, REL_VALUE, 0, &why)))   /* (the values of 'await on', 'fire on': an argument, checked when it is called) */
                 ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'%s", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i]),
                     why ? TF(t, ": %s - a lambda takes at least what it is called with (lambda types are '<in P..., out R>')", why) : ""), lam->h.line);
-            else if (context && TnOn()) TnLambdaParameter(t, (const FcST*)context->items[i], declared, TF(t, "parameter '%s' of the lambda", p->name), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
             FcTypeRef* contextType;
@@ -2382,7 +2379,6 @@ static void CheckExtensionArgument(FcTC* t, FcMethodDecl* m, FcLambdaParam* p, c
     if (declared == NULL || stIsDynamic(declared) || arg->kind == STK_Undefined) return;
     if (CheckClassAssignable(t, arg, declared, ae->line, what, TC_ArgumentCode, ae) || CheckArrayKeepsType(t, arg, declared, ae->line, what)) return;
     if (!TypeFits(t, arg, declared)) { ReportError(t, TC_ArgumentCode, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, arg), what, S_(t, declared)), ae->line); return; }
-    TnAssign(t, arg, declared, ae->line, what, ae);
     CheckNumberAsText(t, arg, declared, what, ae->line);
 }
 /* An argument whose type is not known (`any`) for the single extension method: what every single method says of it - a warning in lax mode, an error in

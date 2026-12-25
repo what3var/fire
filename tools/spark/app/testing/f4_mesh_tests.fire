@@ -7,7 +7,7 @@ class F4MeshTests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
-    [Test "the mesh model: the sample read and written byte for byte as the C# editor writes it; the primitives, extrude, mirror, flip, delete, the ray - and the text of a changed model read back the same"]
+    [Test "the mesh model: the sample read and written byte for byte; the primitives, extrude, mirror, flip, delete, the ray - and the text of a changed model read back the same"]
     undefined Model() {
         var text = IO.File.ReadAllText(F4Blocks.Sample("house.fmesh"))
         var m = SparkMesh.MeshModel.Parse(text)

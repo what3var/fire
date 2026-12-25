@@ -1,5 +1,5 @@
-// TYPING phase 0 reported a single number stored without a cast where the rules (TYPING 4.2, 4.3) want '!' or '$' as TN03 under FIRE_TYPES_NEXT;
-// since phase 3 each is the error TC001, with FIRE_TYPES_NEXT as without it, and no TN03 is left. A literal that fits and a mask are no error.
+// TYPING 4.2, 4.3: a number stored where it may not fit wants '!' (checks) or '$' (cuts): a wider int into a narrower one, word <-> int, float into
+// float[32] - each without a cast is the error TC001. A literal that fits and a mask need none.
 int n = 300
 byte b1 = 200
 byte b2 = n
@@ -21,6 +21,5 @@ byte buf[] = new byte[2]
 buf[0] = n
 buf[1] = 255
 print(b1 + " " + b2 + " " + b3 + " " + s1 + " " + s2 + " " + s4 + " " + buf[0] + " " + small[0])
-//# env: FIRE_TYPES_NEXT=1
 //# modes: Release
-//# name: types: a narrowing store of a number without a cast is an error (TN03 of phase 0 is gone), not a literal that fits
+//# name: types: a narrowing store of a number without a cast is an error, not a literal that fits

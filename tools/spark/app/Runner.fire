@@ -653,22 +653,6 @@ namespace SparkApp {
             this.Log(I18n.Text("spark", "build.noStats"))
         }
 
-        // Whether forge refused --stats (and nothing else went wrong).
-        bool StatsRefused(Spark.Services.BuildResult r) {
-            var why = (r.Error == undefined ? "" : r.Error) + " " + (r.Summary == undefined ? "" : r.Summary)
-            return why.Contains("unported: --stats")
-        }
-
-        // The last build again, without --stats (the hare and the overlays as before); the Build Log says why.
-        undefined RebuildWithoutStatistics() {
-            var args = new List<string>()
-            foreach (a in this.LastArguments) { if (a != "--stats" && a != "--quick") { args.Add(a) } }
-            if (args.Count == 0) { return }
-            this.StartForge(this.LastCommand, args[0], args, new List<string>(), I18n.Text("spark", "build.kind.native"))
-            this.Log(I18n.Text("spark", "build.statsRefused"))
-            this.bench.Status(I18n.Text("spark", "build.statsRefused"))
-        }
-
         // the statistics the last build opened ("": none)
         public string StatsFile = ""
 
@@ -951,12 +935,6 @@ namespace SparkApp {
 
         public undefined BuildEnded(Spark.Services.BuildResult r) {
             this.Progress(0, 0)
-            // (a forge that cannot write the statistics of a build with --report - forge-c says "unported: --stats" -: the same build again without them)
-            if (this.statsWanted && !r.Succeeded && !r.WasCancelled && this.StatsRefused(r)) {
-                this.statsWanted = false
-                this.RebuildWithoutStatistics()
-                return
-            }
             if (this.bench.Mcp != undefined) { this.bench.Mcp.BuildEnded(r) }
             this.BuildTools.SetEnabled("build.cancel", false)
             this.BuildTools.Changed()

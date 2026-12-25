@@ -37,7 +37,7 @@ class HelpMenuTests {
         I18n.Culture = "en"
     }
 
-    [Test "View > Toggle Design Preview in the markup editor (as the button Design view of the C# spark): text and design to the text alone and back; the design alone to the text and back to the design; Ctrl+Shift+V does the same; the selector of the tool bar follows"]
+    [Test "View > Toggle Design Preview in the markup editor: text and design to the text alone and back; the design alone to the text and back to the design; Ctrl+Shift+V does the same; the selector of the tool bar follows"]
     undefined ToggleDesign() {
         var w = Ext.Window("helpmenu-design")
         var m = F4.Open(w, "toggle-design.fxml", F4.Demo())

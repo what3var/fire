@@ -890,8 +890,7 @@
     "clear": "Wyczyść dziennik",
     "window": "Okno kompilacji",
     "window.tip": "Dziennik kompilacji we własnym oknie (ponownie: z powrotem przy krawędzi)",
-    "noStats": "Kompilacja nie zapisała statystyk (forge build --stats).",
-    "statsRefused": "Ten forge nie potrafi jeszcze zapisać statystyk kompilacji dla spark (--report json --stats) - skompilowano bez nich."
+    "noStats": "Kompilacja nie zapisała statystyk (forge build --stats)."
   },
   "test": {
     "running": "Testowanie {file} ...",

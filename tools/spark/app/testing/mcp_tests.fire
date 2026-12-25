@@ -44,7 +44,7 @@ class McpTests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
-    [Test "Tools > MCP Server: the connection file (url on 127.0.0.1, token, pid); a client of the package lists the tools of the C# spark and calls them end to end against an open solution - open, read, change, errors, check, run and its output, the documentation and the samples, the state as a resource and the build as a notification; off again: the files are gone"]
+    [Test "Tools > MCP Server: the connection file (url on 127.0.0.1, token, pid); a client of the package lists the tools of spark and calls them end to end against an open solution - open, read, change, errors, check, run and its output, the documentation and the samples, the state as a resource and the build as a notification; off again: the files are gone"]
     undefined EndToEnd() {
         var folder = McpFixture.Folder("e2e")
         McpFixture.Docs()

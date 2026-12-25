@@ -1,5 +1,5 @@
-// TYPING phase 0 reported the covariance of a class's type argument (TN01) and of an array (TN02) under FIRE_TYPES_NEXT; since phase 2 (TYPING 3.1,
-// 3.2, 4.8) both are errors, with FIRE_TYPES_NEXT as without it, and no TN01/TN02 is left. Going to IEnumerable<Animal> stays legal (out T).
+// TYPING 3.1, 3.2, 4.8: the type arguments of a class are invariant (a List<Dog> is no List<Animal>), and so are arrays (a Dog[] is no Animal[]);
+// going to IEnumerable<Animal> is legal (out T).
 interface IAnimal {}
 class Animal : IAnimal { public string Name = "animal" }
 class Dog : Animal {}
@@ -23,6 +23,5 @@ Animal herd[] = pack
 IEnumerable<Animal> seen = pack
 print(H.Read(pack))
 print(animals.Count + " " + byName2.Count + " " + herd.Length)
-//# env: FIRE_TYPES_NEXT=1
 //# modes: Release
-//# name: types: the covariance of class type arguments and of arrays is an error (TN01/TN02 of phase 0 are gone), not IEnumerable<out T>
+//# name: types: the covariance of class type arguments and of arrays is an error, not that of IEnumerable<out T>

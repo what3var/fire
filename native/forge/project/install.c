@@ -195,7 +195,7 @@ static int niInstallMain(int argc, char** argv, const char* prelude, const char*
             }
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8);
         else fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
