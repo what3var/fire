@@ -19,7 +19,7 @@
 #define FIRE_CC_RUNTIME_BEGIN
 #define FIRE_CC_RUNTIME_END
 
-/* The C library of Open Watcom rounds a half away from zero in nearbyint(); C (and the VM, .NET) round it to the even number in the default rounding mode. */
+/* The C library of Open Watcom rounds a half away from zero in nearbyint(); C (and the VM) round it to the even number in the default rounding mode. */
 #include <math.h>
 /* (C99's HUGE_VALF - the code of a float literal beyond the range of a 32-bit float - is missing in its math.h) */
 #ifndef HUGE_VALF

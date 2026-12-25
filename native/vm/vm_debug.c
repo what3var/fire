@@ -1,14 +1,14 @@
-/* fire VM in C: the debugger (docs/ROADMAP_C_PORT.md phase B step 6, docs/spec/VM_C.md "Debugger"). The VM speaks the debug protocol of native programs
+/* fire VM in C: the debugger (docs/spec/VM_C.md "Debugger"). The VM speaks the debug protocol of native programs
  * (docs/spec/NATIVE_DEBUG_PROTOCOL.md) with the agent of the runtime (native/runtime/fire_debug.h, FIRE_DEBUG_AGENT): its transports (tcp, stdio framed),
  * its thread, its commands, its values, `set`, the profiler - spark's NativeDebugTarget drives a program of the VM like a native one.
  *
  * What the agent reads is the shadow stack of a native debug build (DbgFrame: function, variables by level, `this`, position). The generated code keeps it
- * all the time; the VM makes it only when a thread stops (vmDbgPark): the logical frames of the C# VM from the VM's frames, each with its scope chain (one
- * DbgLevel per scope, the names of the slots from the DeclareLocal that made them - Scope.DebugNameOf), `this`, the position. While a thread runs, its
+ * all the time; the VM makes it only when a thread stops (vmDbgPark): the logical frames (one per call of the program) from the VM's frames, each with its scope chain (one
+ * DbgLevel per scope, the names of the slots from the DeclareLocal that made them), `this`, the position. While a thread runs, its
  * g_dbgTop is one frame with the position only (what an `unhandled` stop of the runtime's own - a fire thread - shows).
  *
- * The decisions are those of the C# VM's stepping loops (VM.StepLine/StepInto/StepOut/RunUntilBreakpoint), taken before every instruction while a debugger
- * is attached (the hook in vmRun): the position is that of the instruction (Chunk.GetLocation), the depth that of the C# VM's frames. What the C# VM runs
+ * The decisions (a step into, over, out; a breakpoint) are taken before every instruction while a debugger
+ * is attached (the hook in vmRun): the position is that of the instruction, the depth that of the logical frames. What the VM runs
  * nested (getters, setters, operators, GetIndex/SetIndex, destructors, ToString, default values, lambdas a native calls, the constructor of an exception the
  * runtime makes) is hidden: a frame that an instruction other than a call made (or one run nested - FR_NESTED). A catch block (FR_CATCH, run on top of the
  * throw site) is the frame of its function; the frames of the throw site under it are gone for the debugger. */
@@ -66,7 +66,7 @@ static Value g_vmDbgUndef;      /* (undefined: what a slot the scope does not ha
 static DbgGlobal* g_vmDbgStatics;      /* the static fields of the classes for `evaluate` (made for g_vmDbgStaticClasses classes) */
 static uint32_t g_vmDbgStaticClasses;
 
-/* The location of an offset (Chunk.GetLocationRange): source and line, and the range of offsets where it holds. */
+/* The location of an offset: source and line, and the range of offsets where it holds. */
 static void vmDbgLocation(const VmChunk* c, uint32_t off, int32_t* src, int32_t* line, uint32_t* start, uint32_t* end) {
     int32_t lo = 0, hi = (int32_t)c->nlines - 1, found = -1;
     while (lo <= hi) {
@@ -107,14 +107,14 @@ static void vmDbgFree(Vm* vm) {
     vm->dbg = NULL;
 }
 
-/* Is a frame that is new since the last instruction run nested? Only the calls of the bytecode make frames the C# VM steps into (`lastOp`: the instruction
+/* Is a frame that is new since the last instruction run nested? Only the calls of the bytecode make frames a step goes into (`lastOp`: the instruction
  * the frame under it runs). */
 static uint8_t vmDbgHiddenFrame(const VmFrame* f, uint32_t lastOp) {
     if (f->kind == FR_TOP || f->kind == FR_CATCH) return 0;
     if (f->kind == FR_NESTED) return VM_DBG_HIDDEN;
     switch (lastOp) {
         case OP_CallMethod:
-            return f->kind == FR_CTOR ? VM_DBG_HIDDEN : 0;   /* (GetEnumerator of an array, a buffer, a string: the ListEnumerator the C# VM makes itself) */
+            return f->kind == FR_CTOR ? VM_DBG_HIDDEN : 0;   /* (GetEnumerator of an array, a buffer, a string: the ListEnumerator the VM makes itself) */
         case OP_Call: case OP_CallProtoWithThis: case OP_CallBaseMethod: case OP_CallStaticMethod:
         case OP_NewObject: case OP_NewObjectOwned: case OP_ConstructBase:
             return 0;
@@ -122,7 +122,7 @@ static uint8_t vmDbgHiddenFrame(const VmFrame* f, uint32_t lastOp) {
     }
 }
 
-/* The visible frames: false when the code runs nested; the depth of the C# VM (its frames without the top level). */
+/* The visible frames: false when the code runs nested; the depth of the logical frames (without the top level). */
 static bool vmDbgChain(Vm* vm, VmDbg* d) {
     int32_t n = vm->nframes, i;
     const void* key = n > 0 ? (const void*)vm->frames[n - 1].base : NULL;
@@ -146,7 +146,7 @@ static bool vmDbgChain(Vm* vm, VmDbg* d) {
     return true;
 }
 
-/* The name of a slot (VM.DebugScopeChain): the DeclareLocal that made it, a parameter of the function's top level, else "(local N)". */
+/* The name of a slot: the DeclareLocal that made it, a parameter of the function's top level, else "(local N)". */
 static const char* vmDbgSlotName(Vm* vm, VmScope* s, uint32_t slot, bool top, const VmChunk* chunk, bool global) {
     char text[40];
     if (slot < s->nnames && s->names[slot]) return s->names[slot];
@@ -156,7 +156,7 @@ static const char* vmDbgSlotName(Vm* vm, VmScope* s, uint32_t slot, bool top, co
     return vmName(vm->prog, text);
 }
 
-/* The name of a function for the call stack (CppGenerator.DebugFunctionName). */
+/* The name of a function for the call stack. */
 static const char* vmDbgFuncName(Vm* vm, const VmFrame* own) {
     const VmProto* p = own->proto;
     const VmClass* c;
@@ -309,7 +309,7 @@ static void vmDbgReady(DbgFrame* f) {
     if (f && f->hidden == VM_DBG_LAZY) vmDbgReadyFrame((VmDbgFrame*)f);
 }
 
-/* The globals of the program for the agent (VM.DebugGlobals: the slots declared so far, with the names of their declarations). Under the GIL. */
+/* The globals of the program for the agent (the slots declared so far, with the names of their declarations). Under the GIL. */
 static void vmDbgGlobals(void) {
     VmScope* g;
     uint32_t i;
@@ -383,7 +383,7 @@ static void vmDbgSnapshot(Vm* vm) {
     if (top) g_dbgTop = top;
 }
 
-/* Would a catch block take the exception (VM.WouldBeCaught) - the bottom of the script does not count? */
+/* Would a catch block take the exception - the bottom of the script does not count? */
 static void vmUnhandledFn(void* ctx, uint32_t ci, Value e);
 static bool vmDbgWouldBeCaught(Value exception) {
     Handler* h;
@@ -486,7 +486,7 @@ static FIRE_COLD void vmDbgStep(Vm* vm) {
         }
         if (reason) vmDbgPark(vm, d, t, reason);
         if (op == OP_Throw && g_dbgArmed && vm->sp > 0) {
-            /* `throw` of an exception that nothing will catch: the thread stops before anything is unwound (also past a finally, VM.PauseOnUnhandled);
+            /* `throw` of an exception that nothing will catch: the thread stops before anything is unwound (also past a finally);
              * `resume` ignores it - the throw gives undefined */
             Value x = vm->stack[vm->sp - 1];
             if (x.kind == K_Class && leafAlive(x) && !vmDbgWouldBeCaught(x)) {
@@ -577,7 +577,7 @@ static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, co
     if (!g_vmDbgStarted || !g_vmDbgMain || (g_vmCur && g_vmCur->top && g_vmCur->top != g_vmDbgMain)) return;
     fire_dbgVmSources(plugin, first, n, (const char* const*)files, (const char* const*)hashes);
 }
-/* `set` of a field: like `obj.name = value` in the program (its unit, kind, type, a record, the probes - VM.DebugAssignMember). */
+/* `set` of a field: like `obj.name = value` in the program (its unit, kind, type, a record, the probes). */
 void fire_dbgSetField(Value o, uint32_t index, Value x) {
     Vm* vm = g_vmCur;
     VmClass* c = vm ? vmClassOfValue(vm, o) : NULL;

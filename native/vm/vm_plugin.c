@@ -1,10 +1,10 @@
-/* fire VM in C: fire plugins (docs/spec/NATIVE_BACKEND.md "Plugins", docs/spec/VM_C.md "Plugins") - VM.Plugins.cs of the C# VM. `Library.Load` of a
- * `.fireplugin` file (or of a native library with one next to it: `kit.so`, `kit.dll`, `kit.dylib`) reads the plugin's bytecode (PluginBytecode: "FIREPLG2", the
+/* fire VM in C: fire plugins (docs/spec/NATIVE_BACKEND.md "Plugins", docs/spec/VM_C.md "Plugins"). `Library.Load` of a
+ * `.fireplugin` file (or of a native library with one next to it: `kit.so`, `kit.dll`, `kit.dylib`) reads the plugin's bytecode ("FIREPLG2", the
  * length of a JSON header, the header - its module, the interfaces of the modules it needs, its classes, its natives by number, its natives in C++ and their
  * libraries, what its `class extends` adds, its own sources -, then a program file); `__LibCall(5, handle)` links its classes into the running program:
  *
  *   - the interfaces of the modules it was built against must be the program's (ROADMAP 9.6, the hashes only: the program file carries the interfaces of its
- *     modules - ProgramFile flag 8; a program file without them is not checked, like a packed program of the C# VM);
+ *     modules - flag 8; a program file without them is not checked);
  *   - its classes must be new to the program, its base classes are the program's (the copies it was compiled with have the same interface);
  *   - its natives in C++ the program does not have come from the libraries next to its bytecode (C ABI, like those of a package), the native calls of its
  *     code get the program's numbers (by name); code that uses variables of the top level or tryable/extern natives does not load;
@@ -18,12 +18,12 @@
  *
  * What the static fields hold joins the globals' domain with its scope (markOwnedShared; the strings need nothing: FIRE_STR_CROSS is off).
  *
- * The errors are the texts of the C# VM ("The plugin 'Kit' cannot be loaded: ..."), which `Library.Load` throws as a LibraryException. Its code is not
- * unloaded while its program runs (neither in the C# VM); everything it brought goes when the program ends (vmPluginsEnd). */
+ * The errors ("The plugin 'Kit' cannot be loaded: ..."), which `Library.Load` throws as a LibraryException. Its code is not
+ * unloaded while its program runs; everything it brought goes when the program ends (vmPluginsEnd). */
 
-#define VM_PLUGIN_FORMAT 1          /* ModuleInterface.Format */
+#define VM_PLUGIN_FORMAT 1          /* the format of the interface of a module */
 
-/* ---- the header (a small reader of the JSON that PluginBytecode.Write writes) ---- */
+/* ---- the header (a small reader of the JSON that forge/build/plugin.c writes) ---- */
 typedef struct VmStrs { const char** s; uint32_t n, cap; } VmStrs;
 typedef struct VmPluginFile {
     char* path;                 /* as Library.Load got it */
@@ -44,7 +44,7 @@ typedef struct VmPluginFile {
     struct VmPluginFile* next;
 } VmPluginFile;
 
-/* (`initing`: its static initialisers run - on the strand `initBy`; another `Library.Load` of it waits for them, as the lock of the C# VM makes it.
+/* (`initing`: its static initialisers run - on the strand `initBy`; another `Library.Load` of it waits for them.
  * `scope`: the plugin's own global scope - what its static fields hold (docs/spec/PLUGINS.md); `unloaded`: lib.Unload() destroyed it, a Load fills it again) */
 typedef struct VmLinked { VmPluginFile* file; VmProgram* prog; VmClass** own; uint32_t nown; fire_atomic32 initing; Vm* initBy; OwnList scope; bool unloaded;
     struct VmLinked* next; } VmLinked;
@@ -368,7 +368,7 @@ static void vmPlVisitClass(VmPlVisit* v, VmClass* c) {
     vmPlVisit(v, c->dtor);
 }
 
-/* An extension method of a plugin belongs to the class it extends: its access checks are that class's (Chunk.OwnerClass). */
+/* An extension method of a plugin belongs to the class it extends: its access checks are that class's. */
 static void vmPlOwnTo(VmProto* p, VmClass* c, int depth) {
     uint32_t i;
     if (!p || depth > 64) return;
@@ -596,7 +596,7 @@ static const char* vmPlStatics(Vm* vm, VmProgram* pp, VmClass** own, uint32_t no
             free(inits);
             return why;
         }
-        /* (also when a fire thread loads it: the plugin's scope, not the thread's global scope - its end does not take it along; VM.Plugins.cs the same) */
+        /* (also when a fire thread loads it: the plugin's scope, not the thread's global scope - its end does not take it along) */
         vmPlClaim(vm, r, scope);
         adopt(r, scope);   /* (a string: the count it came with goes to the pool) */
         {
@@ -639,7 +639,7 @@ static void vmPlShort(char* out, const char* abi) { snprintf(out, 15, "%s", abi 
 /* the debugger (vm_debug.c): a plugin's sources got these indexes */
 static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, const char** files, const char** hashes);
 
-/* Forgets what was found for every class (RuntimeClass.ForgetFoundMethods): the candidates of methods and the inline caches of the code. */
+/* Forgets what was found for every class: the candidates of methods and the inline caches of the code. */
 static void vmPlForget(VmProgram* hp) {
     VmLinked* l;
     uint32_t i;

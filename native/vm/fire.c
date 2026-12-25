@@ -1,4 +1,4 @@
-/* fire - the VM in C (docs/ROADMAP_C_PORT.md phase B; its structure and its command line: docs/spec/VM_C.md).
+/* fire - the VM in C (its structure and its command line: docs/spec/VM_C.md).
  *
  *   cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl   (gcc, clang, tcc; Windows: -lws2_32; one file that includes everything - no build system)
  *   fire run [--stats] [--debug <spec>] <program.fbc> [--] [<arguments>]   runs a program (written by `forge bytecode`); what follows it is the program's
@@ -9,15 +9,15 @@
  *   (with FIRE_VM_LIBRARY: libfirevm, no main - native/abi/fire_embed.h, implemented in vm_embed.c, docs/spec/EMBED.md)
  *
  * Every program is loaded, its classes are registered with the runtime, it runs, and then everything it had is gone again - its objects, strings, scopes,
- * classes - before the next one starts; one that ends with an exception nothing catches (or with an error of the runtime) ends only itself (L6). --stats
+ * classes - before the next one starts; one that ends with an exception nothing catches (or with an error of the runtime) ends only itself. --stats
  * prints after each one what is still alive in the runtime (handles of objects/arrays, the temporary pool, strings). Exit code: that of the last program
  * that failed (1 for an exception nothing caught, the code of `terminate(code)`), 2 when a program cannot be read or loaded or the command line is wrong,
  * else 0.
  *
- * A packed program (`forge build --engine vm`, phase B step 8) is this executable with a payload behind it: the program file and the libraries of its
+ * A packed program (`forge build --engine vm`) is this executable with a payload behind it: the program file and the libraries of its
  * packages (see "The payload" below). Every argument is then the program's; the libraries are written once into a cache folder of the user. */
 #define FIRE_VM 1
-#define FIRE_THREADS 1             /* fire threads, tasks, actors (phase B step 3): the thread model of the runtime with the GIL - one system thread per */
+#define FIRE_THREADS 1             /* fire threads, tasks, actors: the thread model of the runtime with the GIL - one system thread per */
 #define FIRE_GIL 1                 /* fire thread, the safe points of the interpreter are those of the generated code (vm_threads.c) */
 #define FIRE_EXCEPTIONS 1
 #define FIRE_DEBUG 1               /* the debugger (vm_debug.c): the agent of the runtime, armed only with FIRE_DEBUG / --debug */
@@ -241,7 +241,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         return 2;
     }
 
-    fireSetWordBits(p->wordWidth);   /* (`word` of its target, SPEC 8.10 - as the C# VM's RuntimeSession: Value.WordBits = WordWidth) */
+    fireSetWordBits(p->wordWidth);   /* (`word` of its target, SPEC 8.10) */
     t1 = fire_plat_unixMicros();
     vm = (Vm*)calloc(1, sizeof(Vm));
     vm->prog = p;
@@ -381,7 +381,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
 #include "vm_embed.c"
 
 #ifndef FIRE_VM_LIBRARY
-/* ---- the payload of a packed program (`forge build --engine vm`, written by src/fire.Compiler/CVmPacker.cs) ----
+/* ---- the payload of a packed program (`forge build --engine vm`, written by forge/build/cvm.c) ----
  *
  *   [this executable] [entry 0] [entry 1] ... [index] [footer]
  *   footer (24 bytes): uint64 offset of the index, uint32 its length, uint32 the version of the format (1), "FIREVMP1"
@@ -673,10 +673,10 @@ static int vmOption(int argc, char** argv, int* i, bool* stats) {
 #if defined(__linux__)
 #include <signal.h>
 #include <sys/prctl.h>
-/* FIRE_END_WITH_PARENT=<pid> (spark: fire.Debugging.ChildProcesses): fire ends with that process, also when it is killed - the kernel sends a signal when the
+/* FIRE_END_WITH_PARENT=<pid> (set by spark for its children): fire ends with that process, also when it is killed - the kernel sends a signal when the
  * parent ends (PR_SET_PDEATHSIG). Only when that process is the parent of fire: a grandchild that inherits the variable (fire started by a program, by forge)
  * leaves it; so does fire after a crash of the parent before this point (it can no longer tell). The kernel sends the signal when the THREAD that started fire
- * ends, not only the process (spark starts children from threads of the .NET pool, which end): the handler ends fire only when the parent has really gone
+ * ends, not only the process (a parent that starts children from threads which end): the handler ends fire only when the parent has really gone
  * (another pid as parent), else fire goes on - the signal comes again when the next thread of the parent that stands as parent ends. Not SIGTERM/SIGKILL for it:
  * a real-time signal nobody else sends, whose handler can look. (Survives the execv of a variant of other widths: pid and parent stay, the variant sets it up
  * again.) */

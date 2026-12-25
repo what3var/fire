@@ -1,7 +1,7 @@
-/* fire native runtime - the core that the code `fire.Native` generates from the bytecode is built on.
+/* fire native runtime - the core that the C that forge generates from the bytecode is built on.
  *
  * Design rules (see docs/spec/NATIVE_BACKEND.md):
- *  * Same semantics as the C# VM; the test suite runs programs on both and compares the output.
+ *  * Same semantics as the VM (native/vm, which runs on this file too); the test suite runs programs on both and compares the output.
  *  * Plain C11 (no exceptions, no RTTI, no C++): the generated program is C and builds with any C compiler - gcc, clang, MSVC, TinyCC, the compilers of
  *    microcontrollers. The file compiles as C++ as well: the natives of packages that are written in C++ include it (their functions are then in namespace
  *    `fire`, with C linkage, so that the C program and the C++ packages share one runtime).
@@ -161,8 +161,8 @@ typedef char16_t fire_char16;
 typedef uint16_t fire_char16;
 #endif
 
-/* Precision of `float`: double by default, `float` when the program is generated with `#floatwidth 32` (the generator then defines FIRE_FLOAT32). The C# VM
- * rounds every float result to 32 bits in that mode, so both give the same numbers. */
+/* Precision of `float`: double by default, `float` when the program is generated with `#floatwidth 32` (the generator then defines FIRE_FLOAT32). The VM
+ * of that width (fire-f32) is built with it too, so both give the same numbers. */
 #ifdef FIRE_FLOAT32
 typedef float Real;
 #else
@@ -187,7 +187,7 @@ static inline size_t fire_conWrite(const void* p, size_t size, size_t n, FILE* f
 #endif
 #ifdef FIRE_VM
 /* The VM in C (native/vm, docs/spec/VM_SPIKE.md): what would end the process ends the running script only - the VM goes back to the code that started it
- * (ROADMAP_C_PORT L6: no exit, no fatal for the host). */
+ * (no exit, no fatal for the host). */
 FIRE_NORETURN void fire_vmExit(int code);
 void fire_vmNoteError(const char* message);   /* (an error of the runtime as data for the host of libfirevm, fire_embed.h; before it is printed) */
 #endif
@@ -245,7 +245,7 @@ typedef uint64_t FireUInt;
  * FIRE_WORD_BITS from the target (`wordWidth`); without it (a package library for the VM) the width of a pointer. An operation on words wraps at the
  * width (wordOp). */
 #if defined(FIRE_WORD_DYNAMIC)
-/* (the VM in C: the width of the program it runs - `wordWidth` of the program file, set by fireSetWordBits before it starts, as the C# VM's Value.WordBits;
+/* (the VM in C: the width of the program it runs - `wordWidth` of the program file, set by fireSetWordBits before it starts;
  * a word is kept in 64 bits, its bits above the width zero) */
 typedef uint64_t FireWord;
 static int g_fireWordBits = 64;
@@ -933,7 +933,7 @@ FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
 #pragma GCC diagnostic pop
 #endif
 
-/* Real -> text like .NET Core 3.0+ `double.ToString()` / `float.ToString()`: shortest round-trip digits, positional notation for 1E-4 <= |x| < 1E17 (double)
+/* Real -> text: shortest round-trip digits, positional notation for 1E-4 <= |x| < 1E17 (double)
  * or 1E9 (float), otherwise `d.dddE+XX`. */
 FIRE_FN int formatFloating(double v, bool single, char* out) {
     char sci[40];
@@ -1639,7 +1639,7 @@ typedef struct Str {
  * (generated once per text, see DeclaredType of the VM). A number type argument also has its kind and the conversion into its unit (`int`: into no unit,
  * `int : cm`: into cm; null for `int : any`). */
 /* `arrElem`: the element type + 1 of a typed array for this type argument (`int`, `float`, `bool`, `char` without a unit: `new T[n]` of `List<int>` is
- * raw, OpCode.TypeArrayOfParam); 0 for any other. */
+ * raw); 0 for any other. */
 /* `arrClass`: for a class, an interface or `string` (arrElem is E_CLASS + 1 then) the 1-based index of the entry in g_arrClasses (ROADMAP 19). */
 /* `isA`: for a class the names of the types it is (itself, its bases, their interfaces; NULL-terminated) - a `List<Dog>` goes where a `List<Animal>` is
  * declared (typeNameIn); NULL for anything else. */
@@ -1656,7 +1656,7 @@ struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t k
     const char* head; const TArg* const* args; uint32_t nargs; const TArg* (*objArg)(struct Obj* o, int k); const TArg* (*asArg)(const TArg* self, const char* cls, int k);
     const char* variance;
     const TArg* plain; /* `defined int` as a type argument (`List<defined int>`): the TArg of `int` - a value of it is never undefined, the rest is that of the plain one; NULL: a plain one */
-    Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with (OpCode.FirstValue) for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */
+    Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */
     bool elems; /* `defined int[]` (`plain`: the TArg of `int[]`): the elements are never undefined, the array itself may be */ };
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
 typedef const TArg* const* TArgs;
@@ -2259,8 +2259,8 @@ FIRE_FN Arr* arrOf(Value v) { return (Arr*)leafOf(v); }
 #define FIRE_BUF_ST(p, x) ((void)(*(p) = (x)))
 #endif
 /* The bytes of an element of a buffer of machine words: the width of `word` - sizeof(FireWord) in a native build; in the VM (FIRE_WORD_DYNAMIC, a word kept
- * in 64 bits) the width of the program it runs, 2, 4 or 8 bytes, so a word buffer has the size and the bytes of the native build of that target (and of the
- * C# VM: width/8) - `ToLittleEndian`, `ToString`, JSON see the same bytes. */
+ * in 64 bits) the width of the program it runs, 2, 4 or 8 bytes, so a word buffer has the size and the bytes of the native build of that target
+ * (width/8) - `ToLittleEndian`, `ToString`, JSON see the same bytes. */
 #if defined(FIRE_WORD_DYNAMIC)
 #define FIRE_WORD_ELEM ((uint8_t)(FIRE_WORD_BITS / 8))
 FIRE_FN uint64_t bufWordGet(Buf* b, uint32_t i) {
@@ -2835,7 +2835,7 @@ FIRE_FN Value power(Value a, Value b) {
     }
     return Float((Real)pow((double)toR(a), (double)toR(b)), a.unit);
 }
-/* `a ^ b` whose target is a float (OpCode.PowerFloat): always the float power, also of two ints (`float f = 2 ^ -1` is 0.5). */
+/* `a ^ b` whose target is a float: always the float power, also of two ints (`float f = 2 ^ -1` is 0.5). */
 FIRE_FN Value powerF(Value a, Value b) {
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_POW, a, b);
     if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return charOperands(&a, &b) ? powerF(a, b) : opFailed(a, b);
@@ -3017,7 +3017,7 @@ FIRE_FN Value wordOf(Value v, bool implicit) {
     snprintf(text, sizeof text, "Cannot coerce type %s to Word.", coerceKindName(v.kind));
     return fireError("ArgumentException", text);
 }
-/* `x! + anchor` (OpCode.CoerceTypeDynamic): the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
+/* `x! + anchor`: the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
 FIRE_FN Value coerceTypeTo(Value v, uint8_t target) { return target == K_Word ? wordOf(v, false) : coerceType(v, target); }
 
 /* ---- `!` checks, `$` cuts (docs/spec/TYPING.md 4.2.1, phase 3): the checked conversions of `x!T` and of a store into a width ----
@@ -3475,7 +3475,7 @@ FIRE_FN Value* objFields(Obj* o) { return (Value*)((char*)o + FIRE_HDR(Obj)); }
 #ifdef FIRE_UNOPT_MACROS
 #define objFields(o) ((Value*)((char*)(o) + FIRE_HDR(Obj)))
 #endif
-/* The packed fields of an object (`defined int n`: a C number, laid out by the generator - CppGenerator.Packed.cs): right behind its Value slots. */
+/* The packed fields of an object (`defined int n`: a C number, laid out by the generator - forge/gen/packed.c): right behind its Value slots. */
 FIRE_FN char* objRaw(Obj* o) { return (char*)objFields(o) + (size_t)o->nfields * sizeof(Value); }
 #if defined(FIRE_HEAP_STATS) && defined(FIRE_SLOT_HDR)
 /* `--stats` (ROADMAP 17), `FIRE_STATS=1` when the program starts: what lives on the heap when the main program ends (before its globals go) - the objects with
@@ -3562,7 +3562,7 @@ FIRE_FN void fire_heapReport(void) {
 #endif
 /* ---- Narrow fields (docs/spec/NATIVE_BACKEND.md "Schmale Felder"): a field declared `int` (with `#intwidth 32`/`16`), `float` (with `#floatwidth 32`) or
  * `bool` holds nothing but a number or a bool of that kind, or `undefined` - 8 bytes are enough (kind, a unit of 16 bits, 32 bits of payload), and two such
- * fields share the slot of one Value (the generator lays them out per class: CppGenerator.LayoutOf). Half 0 lies over the head of the slot's Value, so the
+ * fields share the slot of one Value (the generator lays them out per class). Half 0 lies over the head of the slot's Value, so the
  * slot reads as a number there - every generic walk over the fields of an object (release, ownership, copy, handover) sees a value that holds no reference
  * and leaves it alone. Half 1 lies over the payload; its kind is stored XOR K_Undefined, so that the zeros of a fresh slot (Undef()) read as undefined. */
 typedef struct NValue { uint8_t kind; uint8_t pad; uint16_t unit; union { int32_t i; float f; } u; } NValue;
@@ -4665,7 +4665,7 @@ FIRE_COLD FIRE_FN Value callLamDefaults(Value callee, int argc, const Value* arg
     for (k = (uint32_t)argc; k < l->nparams; k++) full[k] = adoptV(l->dflt(callee, k), list);
     return l->fn(callee, full);
 }
-/* `a on obj` (OpCode.RebindLambda): a new lambda with the same body, captures and default values, and `on` as its `this`. */
+/* `a on obj`: a new lambda with the same body, captures and default values, and `on` as its `this`. */
 FIRE_FN Value rebindLam(Value lam, Value on, OwnList* list) {
     Lam* a;
     Lam* l;
@@ -4800,7 +4800,7 @@ FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
 }
 
 
-/* `T is of X` (OpCode.TypeParamIsOf): is the type `name` (a type argument's display text, `List<int>` too) among `names` (NULL-terminated)? */
+/* `T is of X`: is the type `name` (a type argument's display text, `List<int>` too) among `names` (NULL-terminated)? */
 FIRE_FN bool typeNameIn(const char* name, const char* const* names) {
     size_t n = 0;
     TNum num;
@@ -5219,7 +5219,7 @@ FIRE_COLD FIRE_FN Value guardKindSlow(Value v, uint8_t kind, bool unitless, cons
         if (!unitEq(v.unit, 0)) return Undef();   /* (thrown) */
         v.unit = 0;
     }
-    if (v.kind == K_Int) v.reserved = 0;   /* (an `int` takes the number of a value of an enum: DeclaredKind.Accept of the VM) */
+    if (v.kind == K_Int) v.reserved = 0;   /* (an `int` takes the number of a value of an enum) */
     if (v.kind == kind) return v;
     if (kind == K_Int && v.kind == K_Char) return Int((int64_t)v.i, 0);   /* (a char widens into an int as its code - TYPING 4.2, as the compiler does it) */
     if (kind == K_Float && v.kind == K_Int) return Float((Real)v.i, v.unit);
@@ -5259,7 +5259,7 @@ FIRE_FN Value guardKindNN(Value v, uint8_t kind, bool unitless, const char* what
 }
 
 /* A declaration `int` (not `int[32]`/`int[64]`): it holds the program's int - with `#intwidth 32`/`16` an int that keeps a wider width is cut when it goes in
- * (DeclaredKind.CutsWide of the VM; a narrow field stores 32 bits anyway). */
+ * (as in the VM; a narrow field stores 32 bits anyway). */
 #ifdef FIRE_INT32
 FIRE_FN Value intProgram(Value v) { if (v.kind == K_Int && v.wide) { v.i = FIRE_INT_CUT(v.i); v.wide = 0; } return v; }
 #else
@@ -5568,7 +5568,7 @@ FIRE_FN Value toStringValue(Value v, OwnList* list) {
     return StrV(r);
 }
 
-/* A declaration `string` (DECISIONS D14, DeclaredKind.StringKind): what goes in becomes its text - `x.ToString()`: an object's own ToString() (fire code, its
+/* A declaration `string` (DECISIONS D14): what goes in becomes its text - `x.ToString()`: an object's own ToString() (fire code, its
  * exception propagates: the unwinding flag), `"" + x` for the other values, the bytes of a buffer; undefined stays. The new string is a temporary of the pool
  * (the store that follows counts it). The test of what needs nothing (a string, undefined) is inline in the generated code. */
 FIRE_FN Value bufToString(Value v, OwnList* list);
@@ -5648,7 +5648,7 @@ FIRE_FN bool isLetterC(uint32_t c) {
     return (c >= 0x400 && c <= 0x481) || (c >= 0x48A && c <= 0x52F);
 }
 
-/* ---- The string methods of the prelude (`class extends string`), see StringMethods.cs --------------------------------- */
+/* ---- The string methods of the prelude (`class extends string`) --------------------------------- */
 typedef struct Chars {
     const fire_char16* sp;
     uint32_t n;
@@ -5682,7 +5682,7 @@ FIRE_FN Value newStrFrom(const fire_char16* p, uint32_t n, OwnList* list) {
     return StrV(r);
 }
 
-/* ---- `StringBuilder` of the prelude (StringMethods.cs: StringBuilderSource, the VM: StringBuilderMethods) ------------------------------------------------
+/* ---- `StringBuilder` of the prelude (its class in native/tables/prelude.fire) ------------------------------------------------
  * `__SbCall(op, data, value)`: the text of a StringBuilder lives in ONE byte buffer `data` of the object - FIRE_SB_HEAD bytes (the number of characters as a
  * uint32, the rest reserved), then the characters (UTF-16, the byte order of the machine). The buffer is an ordinary one (copies, handover, the debugger
  * see bytes); it never grows in place: when a text does not fit, FIRE_SB_APPEND says how big the next one must be and the prelude replaces it.
@@ -5762,7 +5762,7 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
     }
 }
 
-/* Numbers from text (StringMethods.ParseInt/ParseFloat - the same rules): spaces at both ends, a sign, then for an int digits (also `0x`/`0b`) with `_` only
+/* Numbers from text : spaces at both ends, a sign, then for an int digits (also `0x`/`0b`) with `_` only
  * between two digits; for a float digits, an optional fraction and exponent. */
 FIRE_FN bool numSpace(fire_char16 c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 FIRE_FN void numBody(const fire_char16* s, uint32_t len, uint32_t* start, uint32_t* end, bool* negative) {
@@ -5841,7 +5841,7 @@ FIRE_FN bool parseFloatText(const fire_char16* s, uint32_t len, double* out) {
     *out = negative ? -v : v;
     return true;
 }
-/* StringMethods.SplitUnit: a number followed by a unit (`"5mm"`, `"-2.5 km/h"`): the first place where a letter starts a unit text (unitOfText) and the
+/* A number followed by a unit (`"5mm"`, `"-2.5 km/h"`): the first place where a letter starts a unit text (unitOfText) and the
  * text in front of it is a number (spaces between them are allowed). */
 FIRE_FN bool splitNumberUnit(const fire_char16* s, uint32_t len, bool isFloat, int64_t* whole, double* number, uint32_t* unit) {
     uint32_t start = 0, end = len, k;
@@ -6765,7 +6765,7 @@ FIRE_FN Value bitsCall(int64_t method, Value x, Value y, Value z) {
     if (w == dflt && w < 64 && ((r >> (w - 1)) & 1)) return IntNative((int64_t)(r | ~mask));
     return IntNative((int64_t)r);
 }
-/* `x!Dog` that does not hold (OpCode.CastTo): the ArgumentException of the VM's text. */
+/* `x!Dog` that does not hold: the ArgumentException of the VM's text. */
 FIRE_FN void castFailed(Value v, const char* typeName) {
     char text[200];
     snprintf(text, sizeof text, "Cannot convert a value of type '%s' to '%s'.", v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName);
@@ -6786,7 +6786,7 @@ FIRE_FN void castNotDefined(const char* name) {
     snprintf(want, sizeof want, "defined %s", name);
     castViewFailed(name, want);
 }
-/* `x!Color` (OpCode.ToEnum): a whole number or a value of the same enum becomes a value of the enum `index`; `undefined` stays; anything else is an
+/* `x!Color`: a whole number or a value of the same enum becomes a value of the enum `index`; `undefined` stays; anything else is an
  * ArgumentException (the text of the VM). */
 FIRE_FN Value toEnum(Value v, uint16_t index) {
     if (v.kind == K_Int && (v.reserved == 0 || v.reserved == index)) return EnumV(v.i, index);
@@ -6808,7 +6808,7 @@ FIRE_FN const char* fire_typeArticle(const char* name) {
     if (!(name[0] >= 'a' && name[0] <= 'z')) return "of type";
     return strchr("aeiou", name[0]) ? "an" : "a";
 }
-/* A parameter or field declared with a class was given something else (DeclaredType.Mismatch of the VM): an ArgumentException. */
+/* A parameter or field declared with a class was given something else: an ArgumentException. */
 FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* what) {
     char text[300];
     const char* is = fire_typeArticle(cls);
@@ -6909,7 +6909,7 @@ FIRE_FN char targVarianceOf(const TArg* t, uint32_t k) {
     for (i = 0; i < k && t->variance[i]; i++) {}
     return t->variance[i] == '+' || t->variance[i] == '-' ? t->variance[i] : '=';
 }
-/* Is the type argument `h` one where `w` is declared (DeclaredType.TypeArgsFit of the VM, vmTextFits - the same rule, TYPING 2/3): `any` wanted takes
+/* Is the type argument `h` one where `w` is declared (vmTextFits of the VM - the same rule, TYPING 2/3): `any` wanted takes
  * everything, `any` had (the raw form) fits only `any`; the same, or a class or an interface that is of it (`isA`: its bases, the interfaces it implements or
  * extends) - its type arguments as that one (`asArg`) compared by the variance `w` declares: invariant (a `List<Dog>` is no `List<Animal>`), `out T` up,
  * `in T` down, nested. What cannot be followed does not fit (P3). `modular`: the texts count (a TArg per module). */
@@ -7338,7 +7338,7 @@ FIRE_RT_FN int32_t excMessageIndex(uint32_t cls);
 /* ---- Stack traces (docs/spec/STACKTRACE.md): the frames of the first throw of an exception, innermost first, as (function, line) pairs - the function a
  * static descriptor (its name, its file as the trace shows it: relative to the folder of the program's first source, NULL for the prelude). Taken where the
  * exception is thrown (throwValueR: the VM in C walks its frames, fire_vmTraceThrow), kept on the object (ObjExt.trace) and formatted only when someone reads
- * it - the same text as the VM in C# (ExceptionTrace.Format): `   at Store.Find (main.fire:16)`, `(main.fire)` without lines (`calls`) or with line 0,
+ * it - the same text in the VM: `   at Store.Find (main.fire:16)`, `(main.fire)` without lines (`calls`) or with line 0,
  * `(prelude)`; at most 64 frames (48 innermost, `   ... N more frames ...`, 16 outermost); a section of a thread ends with its line (`in thread 'Fire #1',
  * started at main.fire:40`), the section of a wait follows `   --- awaited at ---`. */
 struct FireFnInfo { const char* name; const char* file; };
@@ -7678,7 +7678,7 @@ FIRE_FN Value jobUnhandled(Value exception);
 FIRE_RT_FN int fire_dbgUnhandled(Value exception);
 FIRE_RT_FN void fire_dbgThrown(Value exception);
 FIRE_RT_FN void fire_dbgRet(DbgFrame* caller);
-/* Would a catch block of this thread take the exception (VM.WouldBeCaught)? */
+/* Would a catch block of this thread take the exception? */
 FIRE_FN bool wouldBeCaught(Value exception) {
     Handler* h;
     uint32_t i;
@@ -8569,7 +8569,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool fire_realIsHint(Real x) {
 #endif
 }
 
-/* The value as an element of the typed array `t` (VM: ArrayElem.TryConvert): an int cut to the width, a float rounded, an int becomes a float in a float
+/* The value as an element of the typed array `t`: an int cut to the width, a float rounded, an int becomes a float in a float
  * array, a number converted into the unit of the elements; `undefined` fits every type. Anything else is the exception (ArgumentException,
  * UnitMismatchException, OverflowException) - then *ok is false. */
 FIRE_COLD FIRE_FN Value arrElemWrong(const ArrTyped* t, Value v, bool* ok) {
@@ -8580,7 +8580,7 @@ FIRE_COLD FIRE_FN Value arrElemWrong(const ArrTyped* t, Value v, bool* ok) {
     *ok = false;
     return Undef();
 }
-/* An element of an array of a class that is something else (VM: ArrayElem.TryConvert). */
+/* An element of an array of a class that is something else. */
 FIRE_COLD FIRE_FN Value arrClassWrong(const ArrTyped* t, Value v, bool* ok) {
     char text[300];
     const char* display = arrTypeName(t->elem, t->unit, t->flags);
@@ -8913,7 +8913,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint3
                     && (!(flags & (TU_UNIT | TU_CLASS)) || arrOf(v)->typed->unit == unit))) return true;
     return typeArraySlow(v, elem, rank, unit, flags, unitText, depth);
 }
-/* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam): the array typed by a type argument that types arrays (TArg.arrElem; a class by TArg.arrClass). */
+/* `T items[]`, `new T[n]`: the array typed by a type argument that types arrays (TArg.arrElem; a class by TArg.arrClass). */
 FIRE_FN bool typeArrayOfArg(Value v, const TArg* ta) {
     uint32_t ac = ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass;
     if (v.kind != K_Array) return true;   /* (a buffer: `T items[]` of a `Box<byte>` - vmTypeArrayOfParam of the VM) */
@@ -11529,7 +11529,7 @@ FIRE_FN bool ownMethodTry(int method, Value self, Value arg, Value mode, OwnList
  * --------------------------------------------------------------------------------------------------------------------- */
 /* `[NoCopy]` on the class or a base class (FireClassDesc.flags 1): flat/copy never duplicate an instance of it. */
 FIRE_FN bool classNoCopy(uint32_t cls) { return cls < g_classDescCount && (g_classDescs[cls].flags & 1u) != 0; }
-/* ... an ArgumentException instead (the text of RuntimeClass.NoCopyMessage in the VM). `op`: NULL for flat/copy, else the copy of a thread
+/* ... an ArgumentException instead (the VM's text). `op`: NULL for flat/copy, else the copy of a thread
  * ("taking", "fire global", "sync" - sync always reaches it through a field or an element). */
 FIRE_COLD FIRE_FN Value noCopyErrorOp(uint32_t cls, bool nested, const char* op) {
     char text[400];
@@ -11930,7 +11930,7 @@ FIRE_FN bool tryDeleteValue(Value v, OwnList* const* lists, int n, Value thisVal
 /* ---------------------------------------------------------------------------------------------------------------------
  * Output
  * --------------------------------------------------------------------------------------------------------------------- */
-/* Writes UTF-16 text as UTF-8 (an unpaired surrogate becomes U+FFFD, like the .NET console encoding). */
+/* Writes UTF-16 text as UTF-8 (an unpaired surrogate becomes U+FFFD). */
 FIRE_FN void writeUtf16(const fire_char16* s, uint32_t n, FILE* f) {
     char buf[256];
     size_t k = 0;
@@ -13767,7 +13767,7 @@ FIRE_FN void fire_throwCancelled(int state) {
     if (state == 2) fireError("TimeoutException", "The time limit ran out.");
     else fireError("CancelledException", "The task was cancelled.");
 }
-/* `await ... until x` (OpCode.CancelPush): a node that follows the given ones (handles of __Cancel.Limit, their counts go to it) and - for `await` - the
+/* `await ... until x`: a node that follows the given ones (handles of __Cancel.Limit, their counts go to it) and - for `await` - the
  * caller's token; `forFire`: the node of the next `fire` (a thread does not follow its caller). */
 FIRE_FN void fire_untilPush(const Value* limits, uint32_t n, bool forFire) {
     CancelNode* node = cancelNew();
@@ -16164,7 +16164,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
  * element of one of their objects or arrays) and the arguments of a method of one of their objects (which runs as a job of the main program) go there: a
  * value as it is; an object (array, buffer, lambda) of the thread only when it is fresh (`new`, a call's result, `copy x`) or taken (`take x`) - it moves
  * like `handover` (every reference from before is dead) and joins the globals' domain. Another one of the thread is the ArgumentException; one of the main
- * program, an actor and a destroyed one stay the references they are (as in the VM: VM.ToMainGlobals, CallGlobalsMethodAtHome). */
+ * program, an actor and a destroyed one stay the references they are (as in the VM). */
 FIRE_FN void noteGlobalTake(Value v) { if (g_isThread) g_pendingTake = ownedOf(v); }
 FIRE_FN void noteGlobalClaim(Value v, OwnList* temps) {
     Owned* o;
@@ -16328,7 +16328,7 @@ FIRE_FN Value globalsCall(Value self, MsgFn fn, const Value* args, uint32_t n, c
     return awaitReplyOf(reply);
 }
 
-/* ---- Channel (docs/ROADMAP_TASKS.md step 9, the VM: fire.Runtime.Channels): a bounded queue between threads. A node is an int handle, counted (every end -
+/* ---- Channel (docs/ROADMAP_TASKS.md step 9): a bounded queue between threads. A node is an int handle, counted (every end -
  * every Channel object - holds one count); what travels belongs to `hold` until it is received, the last end destroys what is left. Send waits while it is
  * full, Receive while it is empty (the task parks, the scheduler serves). */
 typedef struct ChanNode {
@@ -16847,7 +16847,7 @@ FIRE_FN void hostServe(void) {
     g_noSyncDepth--;
 }
 
-/* When the main program serves its queue by itself (docs/spec/THREADING_DESIGN.md section 7; `SetAutoSync`, the same values as fire.Runtime.GlobalJobsMode):
+/* When the main program serves its queue by itself (docs/spec/THREADING_DESIGN.md section 7; `SetAutoSync`):
  * GJ_SAFEPOINTS (the default) at a loop's jump back and while waiting (`Sleep`, the wait functions), GJ_SLEEP only while waiting, GJ_SYNC never (`#nosync`);
  * `sync globals` and the end of the program always. A call (function entry) and a native call (`print`) are no safe points for it - as in the VM. */
 enum { GJ_SYNC = 0, GJ_SAFEPOINTS = 1, GJ_SLEEP = 2 };

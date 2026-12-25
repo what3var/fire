@@ -1,5 +1,5 @@
-/* fire VM in C: the natives of packages (phase B step 4) - shared libraries over the C ABI v1 (native/abi/fire_pkg_abi.h), as the C# VM loads them
- * (PackageNativeBinding.cs of the C# VM, gone since M1), and the host the libraries ask (`fire_host`, its PackageHost.cs).
+/* fire VM in C: the natives of packages - shared libraries over the C ABI v1 (native/abi/fire_pkg_abi.h) -
+ * and the host the libraries ask (`fire_host`).
  *
  * A library is found by its file name (the program file names it per native: `packageNativeLibraries`) in the folders of FIRE_PKG_PATH (`:`-separated, `;` on
  * Windows), then next to the program file: in a folder itself, in `Packages/<package>/lib/<rid>/` (the package store of a forge, where `forge run` builds
@@ -7,7 +7,7 @@
  * programs after (fire_pkg_reset at the end of each). Values cross as plain data (copied; byte buffers by reference); a lambda crosses as a handle the library
  * calls back (call_lambda): on the VM's thread at once - an exception it throws during a native the program waits for is kept and thrown at that native's call
  * once it has returned (SPEC 8.1.4, fire_cbCall) -, from another thread at the VM's next safe point (a call of a native, a wait, the end of the program).
- * The host decides: every path and every host is allowed, the console is the process's (the packed runtime of the C# VM does the same); the devices of the host
+ * The host decides: every path and every host is allowed, the console is the process's; the devices of the host
  * are none (the devices package uses its own drivers). The end of a program waits while a library holds it (`hold`: open windows), serving what is posted. */
 #if defined(_WIN32)
 #include <windows.h>
@@ -107,7 +107,7 @@ static int64_t vmPkgLambdaHandle(Value v) {
     return (int64_t)g_vmPkgLamCount;   /* (1, 2, ...: 0 is no lambda) */
 }
 
-/* The kind of a value in the text of the C# VM (ValueKind). */
+/* The kind of a value as an error names it. */
 static const char* vmPkgKindText(Value v) {
     switch (v.kind) {
         case K_Class: return "Class";
@@ -435,7 +435,7 @@ static bool vmPkgFind(const char* file, char* out, size_t cap) {
 }
 
 /* The name of a library in the way of this system: a program file names the libraries of its packages as the machine that compiled it calls them
- * (PackageLibrary.FileNameFor: libfire_pkg_x.so, libfire_pkg_x.dylib, fire_pkg_x.dll) - the same program file runs on another system with its library
+ * (libfire_pkg_x.so, libfire_pkg_x.dylib, fire_pkg_x.dll) - the same program file runs on another system with its library
  * there. False when `file` is no such name or already this system's. */
 static bool vmPkgLocalName(const char* file, char* out, size_t cap) {
     size_t n = strlen(file), stem;
@@ -530,7 +530,7 @@ static VmPkgLib* vmPkgLoad(const char* file) {
 #else
 #define VM_GFX_FILE "libfire_gfx.so"
 #endif
-/* The library of graphics and windows (PackageLibrary.GraphicsFileName), when a program uses it. */
+/* The library of graphics and windows, when a program uses it. */
 static bool g_vmPkgUsesGraphics = false;
 static VmPkgLib* vmPkgGraphics(void) {
     VmPkgLib* lib;
@@ -632,7 +632,7 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
     g_vmPkgDepth++;
     g_vmPkgNat = nat;
     if (vmPkgAway(lib, argc, args)) {
-        /* (a native that gets nothing of the shared domain and cannot call back runs beside the other strands - the C# VM's threads call natives at the
+        /* (a native that gets nothing of the shared domain and cannot call back runs beside the other strands, as the threads of a native program do at the
          * same time; fire_rt.h fire_natBegin: the main program goes away for it) */
         bool main = !g_isThread;
         if (main) vmAwayBegin();

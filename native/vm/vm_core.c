@@ -1,5 +1,5 @@
 /* fire VM in C: what the interpreter (vm_run.c) stands on - scopes, the classes as the runtime sees them (registration, layout, fields, statics), the
- * choice of a method or constructor (RuntimeClass.Candidates, Overloads.Select), access checks, calls (frames, arguments, default values, nested runs) and
+ * choice of a method or constructor, access checks, calls (frames, arguments, default values, nested runs) and
  * the callbacks of the runtime (destructors, ToString, lambdas a native calls, the exceptions the runtime makes). */
 
 enum {
@@ -174,7 +174,7 @@ static int vmClassDistance(VmClass* c, const char* name) {
     return -1;
 }
 
-/* ---- the choice of a method (RuntimeClass.Candidates, Overloads.Select) ---- */
+/* ---- the choice of a method ---- */
 static bool vmAllTrailingDefaults(VmProto* p, int supplied) {
     int i;
     for (i = supplied; i < p->nparams; i++) if ((uint32_t)i >= p->ndefaults || !p->defaults[i]) return false;
@@ -435,7 +435,7 @@ static VmProto* vmFindMethodEx(Vm* vm, VmClass* cls, const char* name, int argc,
     if ((c->runtimeChoice || explicitCount > 0) && args) {
         i = vmSelect(vm, c->protos, c->n, args, argc, self, vm->pendingTArgs, explicitCount, name);
         if (i < 0) {
-            /* (nothing fits: the first candidate - of the named generic ones - whose checks report what does not fit; RuntimeClass.FindMethodWithAccess) */
+            /* (nothing fits: the first candidate - of the named generic ones - whose checks report what does not fit) */
             uint32_t k;
             i = 0;
             if (explicitCount > 0) for (k = 0; k < c->n; k++) if (c->protos[k]->typeParamCount == explicitCount) { i = (int)k; break; }
@@ -500,7 +500,7 @@ static VmProto* vmFindCtorEx(Vm* vm, VmClass* c, int argc, const Value* args, co
     }
 }
 
-/* DeclaredKind.Fits: a value fits a declaration int/float/bool/... without converting it */
+/* a value fits a declaration int/float/bool/... without converting it */
 static bool vmKindFits(Value v, uint8_t required) {
     static const uint8_t kinds[] = { K_Bool, K_Int, K_Float, K_Char, K_String, K_Word };
     uint32_t tag = required & 0x1F;
@@ -511,7 +511,7 @@ static bool vmKindFits(Value v, uint8_t required) {
     return !(v.kind == K_Int && v.reserved != 0);
 }
 /* A typed specialization written in the class (`Add<int>`, SPEC 5.8.1) runs instead of the generic method when the object's type arguments are its
- * own and the arguments fit (VM.SpecializationFor). */
+ * own and the arguments fit. */
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k);
 static const char* vmPlainTArg(const char* t);
 static const char* vmBareTArg(Vm* vm, const char* t);
@@ -539,7 +539,7 @@ static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value*
     return p;
 }
 
-/* ---- access (VM.IsMemberAccessAllowed): private only from the declaring class, protected from it and the classes derived from it ---- */
+/* ---- access: private only from the declaring class, protected from it and the classes derived from it ---- */
 static bool vmAccessAllowed(VmChunk* caller, VmClass* declaring, uint8_t access) {
     VmClass* rc = caller ? caller->owner : NULL;
     if (access == 0) return true;
@@ -556,7 +556,7 @@ static uint8_t vmProtoAccess(VmProto* p) { return p->access <= 1 ? 0 : (uint8_t)
 /* ---- calls ---- */
 static Value vmCallNested(Vm* vm, VmProto* p, int argc, const Value* args, Value self, uint8_t kind);
 
-/* The way each argument goes in (CopyArgs, 4 bits each: VM.ApplyCopyMask): 1 flat copy, 2 deep copy, 3 an address (a `ref` parameter keeps it), 4/7 the
+/* The way each argument goes in (CopyArgs, 4 bits each): 1 flat copy, 2 deep copy, 3 an address (a `ref` parameter keeps it), 4/7 the
  * result of a call - it belongs to the call when it lies freshly with the caller, 5 `take x`, 6 a claim of a setter, 8 `try take x`. */
 static void vmApplyCopyMask(Vm* vm, VmScope* s, uint64_t mask, VmProto* p, int argc, VmScope* from, Value* held, uint8_t* nheld) {
     int i;
@@ -592,7 +592,7 @@ static void vmApplyCopyMask(Vm* vm, VmScope* s, uint64_t mask, VmProto* p, int a
                 if ((a->kind == K_Class || a->kind == K_Array || a->kind == K_Buffer) && ownedOf(*a) && ownedOf(*a)->owner == &s->own && *nheld < 6) held[(*nheld)++] = *a;
                 break;
             case 8:
-                /* `f(try take x)`: only when the caller owns x (VM.CallerOwns) - a scope of its call (the global scope only for the top level), or its `this` */
+                /* `f(try take x)`: only when the caller owns x - a scope of its call (the global scope only for the top level), or its `this` */
                 if (from && ownedOf(*a) && ownedOf(*a)->owner && vm->nframes > 0) {
                     Owned* o = ownedOf(*a);
                     VmFrame* cf = &vm->frames[vm->nframes - 1];
@@ -613,7 +613,7 @@ static void vmApplyCopyMask(Vm* vm, VmScope* s, uint64_t mask, VmProto* p, int a
 
 /* Pushes the frame of a call of `p`: its arguments are the top `argc` values of the stack (they become slots 0.. of its scope; the callee holds its own -
  * retain, like the generated code), `drop` values below them go as well (the callee or the receiver). */
-/* A call with named arguments (`f(1, size: 2)`, VM.FillNamedArgs): the positional arguments first, each named one at the parameter of its name; the
+/* A call with named arguments (`f(1, size: 2)`): the positional arguments first, each named one at the parameter of its name; the
  * parameters that got none are `missing` (their default values follow). False: the ArgumentException is set. */
 static bool vmNamedArgs(VmProto* p, VmScope* s, int argc, const char* names, uint64_t* missing) {
     Value tmp[64];
@@ -940,7 +940,7 @@ static Value vmToString(Value self) {
     if (!m) return Undef();
     return vmCallNested(vm, m, 0, NULL, self, FR_NESTED);   /* (counted for the trip: userToString adopts it) */
 }
-/* `Takes.Children` of an object that implements IEnumerable takes its items (SPEC 2.2, the generated fire_enumerateItems, VM.EnumerateItems): its enumerator
+/* `Takes.Children` of an object that implements IEnumerable takes its items (SPEC 2.2, the generated fire_enumerateItems): its enumerator
  * (GetEnumerator, MoveNext, GetCurrent) runs, each item goes to `sink`. False: not enumerable, or an exception ended the enumeration. */
 static Value vmCallMethod0(Vm* vm, Value self, const char* name, OwnList* list, bool* ok) {
     VmClass* c = vmClassOfValue(vm, self);
@@ -1013,8 +1013,8 @@ Value makeSandboxError(Value message, Value capability, Value native) { Value a[
 Value makeIndexError(Value message, int64_t index, int64_t length) { Value a[3]; a[0] = message; a[1] = Int(index); a[2] = Int(length); return vmMakeException("IndexOutOfBoundsException", 3, a); }
 /* `fireError("Class", "text")` (a native of a package - over the C ABI only the class and the text come - or of the runtime): the exception of that class
  * with the message. A class without a constructor of one argument (IndexOutOfBoundsException: message, index, length; UnitMismatchException) gets the
- * message first and undefined for the rest, with its constructor of the fewest parameters - as the VM in C# did (NativeFail); made with one argument it
- * had no constructor at all, and its message stayed undefined (`caught: undefined`). The index and the length of an IndexOutOfBoundsException that the
+ * message first and undefined for the rest, with its constructor of the fewest parameters; made with one argument it
+ * would have no constructor at all, and its message would stay undefined (`caught: undefined`). The index and the length of an IndexOutOfBoundsException that the
  * runtime's indexError wrote into the text ("Array index 7 out of range (length 3).") are read back from it: the native build has them (makeIndexError). */
 Value makeClassError(const char* cls, Value message) {
     Vm* vm = g_vmCur;
@@ -1595,7 +1595,7 @@ static const TArg* vmTArgOfToken(Vm* vm, VmFrame* fr, const char* s, size_t len)
     }
     return ta;
 }
-/* Is the type `name` (a type argument's text) `target` or one that derives from it or implements it (VM.TypeNameIsOf)? */
+/* Is the type `name` (a type argument's text) `target` or one that derives from it or implements it? */
 static bool vmTypeTextIsOf(Vm* vm, const char* name, const char* target) {
     char a[160], b[160];
     const char* lt;

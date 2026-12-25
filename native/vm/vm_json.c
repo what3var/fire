@@ -1,6 +1,6 @@
-/* fire VM in C: JSON (`#import "json"`, docs/stdlib/json.md; phase B step 5) - the engine of a native build (native/runtime/fire_json.h, the same as
- * fire.Standard.JsonMethods of the C# VM) on tables the VM builds from the program when JSON is first used, the way CppGenerator.Json.cs writes them:
- * per class its fields as JSON sees them (JsonMethods.JsonFieldsOf: base class first, `[NonSerialized]` left out, `[JsonName]`), the `defined` fields behind
+/* fire VM in C: JSON (`#import "json"`, docs/stdlib/json.md) - the engine of a native build (native/runtime/fire_json.h)
+ * on tables the VM builds from the program when JSON is first used, the way the generator writes them (forge/gen/json.c):
+ * per class its fields as JSON sees them (base class first, `[NonSerialized]` left out, `[JsonName]`), the `defined` fields behind
  * them, the flags (actor, OnDeserialized, List, JsonObject, not serializable), the slots of List and JsonObject, and the texts of the type arguments (those of
  * the VM are texts: VmTArg). Every class of the program is in the table (`"$type"` can name any). */
 #define FIRE_JSON_IMPLEMENTATION 1
@@ -56,7 +56,7 @@ static bool vmJsonEnumNamed(const char* name) {
     }
     return false;
 }
-/* DeclaredType.Parse(text).SingleName of a `defined` declaration (\x04 in front): the one class or base type it names, NULL for another. */
+/* the type of a `defined` declaration (\x04 in front): the one class or base type it names, NULL for another. */
 static const char* vmJsonSingleName(Vm* vm, const char* text) {
     VmSpec* sp = vmSpec(vm, text);
     if (sp->typeParam >= 0 || !sp->alts[0] || strpbrk(sp->alts, "|&") || !strncmp(sp->alts, "in:", 3)) return NULL;
