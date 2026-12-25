@@ -1,0 +1,10 @@
+title: forge serve - hover on a variable with a lambda type, also in a call; a lambda with an expression body ends with its line
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"undefined lambda<int> f = (int i) => { print(i) }\nint lambda<int, string> g = (int i, string s) => i\nint i = 3\nf(i)\ng(i, \"a\")\nundefined Run() { f(4); List<int> lambda<> h = undefined; h() }"}}' '{"id":2,"method":"hover","params":{"path":"$OUT/a.fire","offset":111}}' '{"id":3,"method":"hover","params":{"path":"$OUT/a.fire","offset":113}}' '{"id":4,"method":"hover","params":{"path":"$OUT/a.fire","offset":116}}' '{"id":5,"method":"hover","params":{"path":"$OUT/a.fire","offset":99}}' '{"id":6,"method":"hover","params":{"path":"$OUT/a.fire","offset":144}}' '{"id":7,"method":"hover","params":{"path":"$OUT/a.fire","offset":184}}' '{"id":20,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"header\":\"(global variable) f : undefined lambda<int>\""
+contains "{\"id\":3,\"result\":{\"header\":\"(global variable) i : int\""
+contains "{\"id\":4,\"result\":{\"header\":\"(global variable) g : int lambda<int, string>\""
+contains "{\"id\":5,\"result\":{\"header\":\"(lambda parameter) i : int\""
+contains "{\"id\":6,\"result\":{\"header\":\"(global variable) f : undefined lambda<int>\""
+contains "{\"id\":7,\"result\":{\"header\":\"(local variable) h : List<int> lambda<>\""
