@@ -251,7 +251,8 @@ static FgStep xMakeLambda(FgSC* x) {
         if (proto->refMask != 0) dI = fcFmt(g->c, " l->refs = %uu;%s", (unsigned)proto->refMask, dI);
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
-    d = first + 1; SetR(first, true); return Next();
+    d = first + 1; SetR(first, true);
+    return Next();
 }
 
 static FgStep xCall(FgSC* x) {
@@ -304,6 +305,7 @@ static FgStep xGuardLocal(FgSC* x) {
     int declared = ((((ins->a[1] & 0x7F) + 1) | (ins->a[1] & DK_UnitlessBit)) & 0xFF);
     bool cParam = f->cabi && ins->a[0] < f->cabi->paramCount && f->cabi->paramType[ins->a[0]] != 0;
     int kind;
+    if (cParam && f->numberCopy) { g->kindsKept = true; return Next(); }   /* (NumberFitsGuard) */
     if (!cParam && fgDkIsString(declared)) {
         const char* guardExit = xCheckExit(x);
         const char* exitText = guardExit ? fcFmt(g->c, " FIRE_UW(%s);", guardExit) : "";
@@ -819,8 +821,12 @@ static FgStep xForeachItem(FgSC* x) {
     g->kindsKept = true;
     st->depth = d;
     if (st->scalar != 0) { FgEmit e = xEmitter(x); MaterializeAll(g, f, st, &e, -1, -1); }
-    E("goto L%d;", ins->a[0]);
-    step = fgStepJump(ins->a[0], !counts);
+    {   /* (an element of the array is in no list of temporaries: the claim of the loop variable is only for what an enumerator made) */
+        int at = f->indexOf[ins->a[0]] - 1, to = ins->a[0];
+        if (!DebugBuild && at >= 0 && at + 1 < f->decoded.n && f->decoded.p[at].op == OP_ClaimToScope && f->decoded.p[at].a[0] == 0 && f->decoded.p[at].a[1] == 1) to = f->decoded.p[at + 1].addr;
+        E("goto L%d;", to);
+        step = fgStepJump(to, !counts);
+    }
     if (counts) return step;
     E("}");
     step.jumpState = fgFlowClone(g, st);
@@ -1196,8 +1202,9 @@ static FgStep StepCore4(FgSC* x) {
                 ES(GuardStmt(g, s, declared, Str(ins->a[1]), xCheckExit(x)));
             }
             kind = KindOfDeclared(declared);
-            if (kind == KindInt || kind == KindFloat || kind == KindBool || kind == KindWord) SetR(d - 1, false);
+            if (kind == KindInt || kind == KindFloat || kind == KindBool || kind == KindWord) { SetR(d - 1, false); st->topPlain = true; }
             if (fgDkIsString(declared)) { SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true; return Next(); }
+            if (Ty(d - 1) == TypeNone) { g->kindsKept = true; return Next(); }   /* (a round that does not know the result of a call yet: a variable it is stored in keeps its type) */
             if (fgDkIsNonNull(declared) && (kind == KindInt || kind == KindFloat) && KindOfType(Ty(d - 1)) == kind)
                 SetT(d - 1, (Ty(d - 1) & ~(NullableBit | TypeNone | CutBit)) | (kind == KindInt && !fgDkKeepsWidth(declared) ? NarrowBit : 0));
             else if (fgDkIsNonNull(declared) && (kind == KindBool || kind == KindWord)) SetT(d - 1, TypeOf(kind, 0));
@@ -1251,7 +1258,7 @@ static FgStep StepCore4(FgSC* x) {
                 for (i = 0; i < f->specParams->count; i++) {
                     FgSpecParam* p = (FgSpecParam*)f->specParams->items[i];
                     if (p->slot != ins->a[0]) continue;
-                    if (p->kind != 0) { JoinVarType(g, VarKey(g, f, v), TypeOf(p->kind, p->unit)); g->kindsKept = true; return Next(); }
+                    if (p->kind != 0) { JoinVarType(g, VarKey(g, f, v), TypeOf(p->kind, p->unit) | p->bits); g->kindsKept = true; return Next(); }
                     break;
                 }
             }
@@ -1530,7 +1537,10 @@ static FgStep StepCore4(FgSC* x) {
                 const char* v = S(d - 1);
                 const char* a = S(d - 3);
                 const char* i = S(d - 2);
-                E("%s = %saset_g(%s, %s, %s, &%s);", v, Px, a, i, v, OwnerList());
+                /* (an array - no object with an `operator[]=` that could make something - and a number: nothing to own) */
+                bool plain = BK(d - 3) == KindArr && (Ty(d - 3) & TypeNone) == 0 && Ty(d - 1) != TypeUnknown && Ty(d - 1) != TypeNone && IsPlainType(Ty(d - 1));
+                if (plain) E("%s = %saset_g(%s, %s, %s, NULL);", v, Px, a, i, v);
+                else E("%s = %saset_g(%s, %s, %s, &%s);", v, Px, a, i, v, OwnerList());
             }
             Check(); E("%s = %s;", S(d - 3), S(d - 1)); SetR(d - 3, R(d - 1)); d -= 2; return Next();
         case OP_IncDecIndex: {

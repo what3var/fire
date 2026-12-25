@@ -68,25 +68,31 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         fcSetAdd(g->fieldNames, fieldName);
 #define CF_NUMBER(k) (KindOfType(ct) == KindFloat ? SF(k) : KindOfType(ct) == KindBool ? SB(k) : KindOfType(ct) == KindWord ? SW(k) : SN(k))
         if (ins->op == OP_GetField) {
-            const char* o = S(d - 1);
-            E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
+            const char* o = SR(d - 1);
+            bool ofThis = streq0(o, "self");   /* (`this` that was just seen to live needs no second look: as the other fields, xGetField) */
+            if (!(ofThis && st->selfAlive)) E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
+            if (ofThis) g->selfAliveAfter = 1;
+            g->neutralAfter = true;
             SetScalar(d - 1, ct, CFieldRead(g, cfield, fcFmt(g->c, "objAt(%s)", o)));
             return Next();
         }
         {
             bool onThis = ins->op == OP_SetFieldOnThis;
-            const char* o = onThis ? "self" : S(d - 2);
+            const char* o = onThis ? "self" : SR(d - 2);
+            bool ofThis = streq0(o, "self");
             const char* probed;
             {
                 const char* thrower = xThrower(x, fcFmt(g->c, "destroyedError(%s);", o));
                 const char* write;
                 probed = fgProbedCField(x, cfield, fieldName, o);
                 write = CFieldWrite(g, cfield, fcFmt(g->c, "objAt(%s)", o), CF_NUMBER(d - 1));
-                E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s%s", o, thrower, probed, write);
+                if (ofThis && st->selfAlive) E("%s%s", probed, write);
+                else E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s%s", o, thrower, probed, write);
+                if (ofThis && !*probed) g->selfAliveAfter = 1;
             }
             if (!onThis) {
                 if (IsScalar(d - 1)) SetScalar(d - 2, Ty(d - 1), CF_NUMBER(d - 1));
-                else { E("%s = %s;", S(d - 2), S(d - 1)); SetR(d - 2, false); SetT(d - 2, Ty(d - 1)); g->kindsKept = true; }
+                else { const char* from = S(d - 1); E("%s = %s;", T(d - 2), from); SetR(d - 2, false); SetT(d - 2, Ty(d - 1)); g->kindsKept = true; }
             }
             d--; return Next();
         }
@@ -458,14 +464,15 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             int scopeBit = st->scopeCount - 1, k;
             bool dirty = scopeBit >= 64 || ((st->tempsDirty >> scopeBit) & 1) != 0;
             if (fgISetHas(g->c, f->needsList, temp) && dirty) {
-                E("leave(&%s);", ListName(g, temp));
+                E("leaveT(&%s);", ListName(g, temp));
                 for (k = 0; k < st->arrayCount; k++) ES(ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
                 g->neutralAfter = st->arrayCount > 0;
             }
             else { g->selfAliveAfter = st->selfAlive ? 1 : 0; g->neutralAfter = true; }
             if (scopeBit < 64) st->tempsDirty &= ~(1ULL << scopeBit);
             /* (the slots keep their values: an exact object type on top - the enumerator of a `foreach` over a List<int> - stays; ExactObjType) */
-            if (d >= 1 && d <= 64 && ExactTArgsOf(g, Ty(d - 1))) g->kindsKept = true;
+            if (d >= 1 && d <= 64 && (ExactTArgsOf(g, Ty(d - 1)) || (Ty(d - 1) != TypeUnknown && IsPlainType(Ty(d - 1))))) g->kindsKept = true;
+            st->topConst = g->topConst;
             return Next();
         }
         case OP_ClaimToScope: {
@@ -473,6 +480,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* target;
             Need(1);
             g->kindsKept = true;
+            if (g->topPlain && !DebugBuild) { st->topPlain = true; return Next(); }   /* (a number in a unit the generator does not know: no list has it) */
             if (IsPlainType(Ty(d - 1))) return Next();
             depth = ins->a[0]; flags = ins->a[1];
             targetIndex = depth == 0xFFFF ? (fgIsTop(f) ? 0 : -1) : (st->scopeCount - 1 - depth > 0 ? st->scopeCount - 1 - depth : 0);

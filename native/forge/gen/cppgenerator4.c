@@ -561,6 +561,7 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
         switch (kind) {
             case KindInt: proven = NarrowInt(k) && U(k) == unit; break;
             case KindFloat: proven = (K(k) == KindFloat || NarrowInt(k)) && U(k) == unit; break;
+            case KindBool: proven = K(k) == KindBool; break;
             default: proven = K(k) == KindWord; break;
         }
         if (!proven) {
@@ -571,7 +572,7 @@ static FcList* xCAbiArgs(FgSC* x, const FgCAbi* abi, int first, int argc) {
             SetScalar(k, type, CNumberOf(g, type, fcFmt(g->c, "(%s)", GuardKindCall(g, S(k), CDeclared(type), abi->paramWhat[i]))));
             Check();
         }
-        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : SN(k)));
+        fcListAdd(g->c, result, (void*)(kind == KindFloat ? SF(k) : kind == KindWord ? SW(k) : kind == KindBool ? SB(k) : SN(k)));
     }
     return result;
 }

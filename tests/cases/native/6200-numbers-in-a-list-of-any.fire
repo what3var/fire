@@ -1,0 +1,108 @@
+class Item { public int id
+    construct(int id) { this.id = id }
+    destruct() { print("destroyed " + this.id) } }
+enum Color { Red, Green }
+
+class M {
+    public static any Sum(List<any> l) {
+        var total = 0.0
+        foreach (v in l) { if (v is of int || v is of float) { total = total + v } }
+        return total
+    }
+    // numbers, then other values between them: the order, the owners and what the elements are
+    public static undefined Mixed() {
+        var l = new List<any>()
+        for (int i = 0; i < 20; i = i + 1) { l.Add(i) }
+        l.Add(1.5); l.Add(true); l.Add(undefined); l.Add("text"); l.Add(2m); l.Add(2.5cm); l.Add(Color.Green); l.Add(new Item(1)); l.Add([1, 2]); l.Add(func () => 7); l.Add(-3)
+        string s = ""
+        foreach (v in l) { s = s + v + "," }
+        print(s)
+        print(l.Count + " " + (l[22] == undefined) + " " + l[24] + " " + l[29]())
+        print("end of Mixed")
+    }
+    // a list that owns what is in it: a number has no owner, an object goes with the list
+    public static undefined Owns_() {
+        List<any> l = new List<any>(Owns.Values)
+        for (int i = 0; i < 9; i = i + 1) { l.Add(i) }
+        var item = new Item(2)
+        l.Add(item)
+        l.Add(10)
+        l.Add(new Item(3))
+        l.RemoveAt(9)
+        print("removed, " + l.Count)
+        l.Clear()
+        print("cleared, " + l.Count)
+        l.Add(new Item(4))
+        l.Add(4)
+        print("end of Owns_")
+    }
+    // the list grows while it is enumerated and while its array is known
+    public static undefined Grows() {
+        var l = new List<any>()
+        for (int i = 0; i < 8; i = i + 1) { l.Add(i) }
+        int seen = 0
+        foreach (v in l) { seen = seen + 1; if (l.Count < 40) { l.Add(v + 100); l.Add(v * 0.5) } }
+        print(seen + " " + l.Count + " " + l[l.Count - 1] + " " + M.Sum(l))
+        l.Clear()
+        for (int i = 0; i < 3; i = i + 1) { l.Add(i); l.Add(l.Count) }
+        print(l.Count + " " + l[5])
+    }
+    // an exception in the middle: what was added stays, what the scope made goes
+    public static undefined Throws() {
+        var l = new List<any>()
+        try {
+            var item = new Item(5)
+            for (int i = 0; i < 10; i = i + 1) { l.Add(i); if (i == 6) { l.Add(l[100]) } }
+            print("never")
+        } catch (Exception e) { print("caught " + e.Message + " at " + l.Count) }
+        try { foreach (v in l) { if (v == 4) { throw new Exception("four") } } } catch (Exception e) { print(e.Message) }
+        delete l
+        try { l.Add(1) } catch (DestroyedException e) { print(e.Message) }
+        try { foreach (v in l) { print("never") } } catch (DestroyedException e) { print(e.Message) }
+        List<any> none = undefined
+        try { none.Add(1) } catch (Exception e) { print(e.Message) }
+    }
+    // the same `Add` through the list of another type argument: its check stays
+    public static undefined Other(List<any> any_, List<string> strings, List<float> floats) {
+        any_.Add(1); floats.Add(1); floats.Add(2.5)
+        try { any x = 5; strings.Add(x) } catch (Exception e) { print(e.Message) }
+        print(any_[0] + " " + strings.Count + " " + floats[0] + " " + floats[1])
+    }
+}
+class Sub<T> : List<T> { public int added = 0
+    public override undefined Add(T value) { this.added = this.added + 1; base.Add(value) } }
+class Bag<T> { public T last; public int n = 0
+    public undefined Put(T value) { if (value is of int) { this.n = this.n + 1 } else if (value is of string) { this.n = this.n + 100 } this.last = value }
+    public T Twice(T value) { return value } }
+
+M.Mixed()
+M.Owns_()
+M.Grows()
+M.Throws()
+M.Other(new List<any>(), new List<string>(), new List<float>())
+var s = new Sub<any>()
+s.Add(1); s.Add(2.5)
+List<any> asList = s
+asList.Add(3)
+print(s.added + " " + s.Count + " " + s[1] + " " + M.Sum(s))
+var bag = new Bag<any>()
+bag.Put(1); bag.Put(2.5); bag.Put("x"); bag.Put(true)
+print(bag.n + " " + bag.last + " " + bag.Twice(4) + " " + (bag.Twice(4) + 1) + " " + bag.Twice(false) + " " + bag.Twice(1.5))
+var strings = new Bag<string>()
+try { any five = 5; strings.Put(five) } catch (Exception e) { print(e.Message) }
+var ints = new Bag<int>()
+ints.Put(5); print(ints.last + ints.Twice(7))
+// in the main program: globals
+var g = new List<any>()
+var total = 0
+for (var i = 0; i < 1000; i = i + 1) { g.Add(i) }
+foreach (v in g) { total = total + v }
+print(total)
+g[500] = "five hundred"
+g[501] = 2147483647
+var big = 0
+foreach (v in g) { if (v is of int) { big = big + v } }
+print(big + " " + g[500])
+var again = new List<any>([1, 2.5, "x"])
+print(again.Count + " " + again[1] + " " + again[2])
+//# name: List<any>: numbers through the copy of `Add` for numbers, objects and undefined between them, a list that owns, growth inside foreach, exceptions, a subclass, another type argument

@@ -22,6 +22,15 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     int margc, i;
     FgCode code;
     FgCAbi* abi;
+    if (f->numberCopy) {   /* (a copy for numbers: the parameters it is for, NumberCopy) */
+        abi = (FgCAbi*)fcAlloc(g->c, sizeof *abi);
+        abi->paramCount = fgParamCount(f);
+        abi->paramType = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(abi->paramCount + 1));
+        abi->paramWhat = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+        abi->paramDemand = (const char**)fcAlloc(g->c, sizeof(void*) * (size_t)(abi->paramCount + 1));
+        for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
+        return abi;
+    }
     if (!ScalarsOn || Wrapped || Modular || LibraryRole || f->external || f->exportName || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
     if (f->specParams || f->specTArgs || f->specClassOwner || !proto || f->chunk->handlers->count > 0) return NULL;
     if (proto->specializations) return NULL;
@@ -78,7 +87,11 @@ static void NoteCReturn(FgGen* g, FgFunc* f) {
     int ret = 0, old;
     FgCode code = f->decoded;
     if (!fcDictTry(g->cAbiParams, f, &v) || !(abi = (FgCAbi*)v)) return;
-    if (code.n >= 3 && code.p[code.n - 1].op == OP_Return && code.p[code.n - 2].op == OP_GuardTop && fgDkIsNonNull((code.p[code.n - 2].a[0] + 1) & 0xFF)
+    if (f->numberCopy) {   /* (every `return` that is reached gives a number of one kind) */
+        int rt = ReturnType(g, f), kind = KindOfType(rt);
+        if ((rt & TypeNone) == 0 && (IsNarrowIntType(rt) || kind == KindFloat || kind == KindBool)) ret = kind == KindBool ? TypeOf(kind, 0) : rt & ~CutBit;
+    }
+    else if (code.n >= 3 && code.p[code.n - 1].op == OP_Return && code.p[code.n - 2].op == OP_GuardTop && fgDkIsNonNull((code.p[code.n - 2].a[0] + 1) & 0xFF)
         && code.p[code.n - 3].op == OP_LoadConst && fgConst(f->chunk, code.p[code.n - 3].a[0])->kind == CK_Undefined) {
         int rt = ReturnType(g, f);
         int kind = KindOfType(rt);
@@ -97,9 +110,10 @@ static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi) {
     const char* inl;
     int i;
     if (fgHasSelf(f)) fcListAdd(g->c, ps, (void*)"Value self");
+    else if (f->kind == FK_Lambda) fcListAdd(g->c, ps, (void*)"Value lam");
     for (i = 0; i < fgParamCount(f); i++)
         fcListAdd(g->c, ps, (void*)(abi->paramType[i] != 0 ? fcFmt(g->c, "%s %s", CTypeOf(abi->paramType[i]), CParamName(g, f, i)) : fcFmt(g->c, "Value P%d", i)));
-    inl = f->proto && f->proto->specOwner && f->chunk->len <= 40 && !DebugBuild && g->program->optimize == 0 ? "FIRE_ALWAYS_INLINE static inline" : "static";
+    inl = NumberCopyInline(f) ? "FIRE_ALWAYS_INLINE static inline" : f->proto && f->proto->specOwner && f->chunk->len <= 40 && !DebugBuild && g->program->optimize == 0 ? "FIRE_ALWAYS_INLINE static inline" : "static";
     return fcFmt(g->c, "%s %s %s(%s)", inl, abi->retType != 0 ? CTypeOf(abi->retType) : "Value", CName(g, f), ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
 }
 /* What a function returns when it is left by an exception (the caller looks at the unwinding flag). */
