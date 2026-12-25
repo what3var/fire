@@ -163,6 +163,9 @@ static void fireLifelineAppend(const char* path, void* ctx) {
 }
 
 /* This process into the reports of FIRE_PROCESS_REPORT (the VM when it starts: also the one forge started, which no process library saw). */
+#if defined(__GNUC__)
+__attribute__((unused))   /* (forge, which includes this too, starts the VM and does not report itself) */
+#endif
 static void fireReportSelf(void) {
     char line[64];
     long self = fireLifelineSelf();

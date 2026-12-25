@@ -12235,7 +12235,7 @@ static int fcArrayElemOf(const FcTypeRef* t) {
 /* the text of an array type whose elements `defined` can say something of: one rank ("int[]", "List<int>[]"), no buffer, no elements of `any`, no lambdas */
 static bool fcIsDefinableArrayText(const char* t) {
     size_t n = strlen(t);
-    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || t[n - 3] == ']' && t[n - 4] == '[' || t[n - 3] == '!') return false;
+    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || (t[n - 3] == ']' && t[n - 4] == '[') || t[n - 3] == '!') return false;
     return !(n == 6 && (!strncmp(t, "byte", 4) || !strncmp(t, "word", 4))) && !(n == 5 && !strncmp(t, "any", 3)) && !(n == 7 && !strncmp(t, "class", 5)) && strncmp(t, "lambda/", 7);
 }
 #define FC_WORD_WIDTH_CODE 0x400
@@ -87456,7 +87456,7 @@ static FcList* pjExpand(FcCtx* c, const char* directory, const FcList* patterns,
             pjExpandRank = NULL;
             for (k = 0; k < matches->count; k++) {
                 const char* full;
-                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/")) continue;   /* (generated: `native/**` does not take it) */
+                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/")) continue;   /* (generated: `native` with everything below it does not take it) */
                 full = pjFull(c, (const char*)matches->items[k], directory);
                 if (fcSetAdd(seen, full)) { fcListAdd(c, result, (void*)full); if (entryOf) fcListAdd(c, entryOf, FC_IVAL(i)); }
             }
@@ -116236,6 +116236,9 @@ static void fireLifelineAppend(const char* path, void* ctx) {
 }
 
 /* This process into the reports of FIRE_PROCESS_REPORT (the VM when it starts: also the one forge started, which no process library saw). */
+#if defined(__GNUC__)
+__attribute__((unused))   /* (forge, which includes this too, starts the VM and does not report itself) */
+#endif
 static void fireReportSelf(void) {
     char line[64];
     long self = fireLifelineSelf();

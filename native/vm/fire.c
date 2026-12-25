@@ -482,7 +482,7 @@ static uint8_t* vmPayloadRead(const char* self, const VmPayEntry* e) {
 static bool vmMakeDirs(const char* path) {
     char part[1024];
     size_t i, n = strlen(path);
-    if (n >= sizeof part) return false;
+    if (n + 32 > sizeof part) return false;   /* (32: the name of the probe below) */
     for (i = 1; i <= n; i++) {
         if (path[i] == '/' || path[i] == '\\' || path[i] == 0) {
             memcpy(part, path, i); part[i] = 0;
@@ -491,7 +491,8 @@ static bool vmMakeDirs(const char* path) {
     }
     {
         FILE* probe;
-        snprintf(part, sizeof part, "%s%c.probe-%d", path, VM_SEP, (int)vmGetPid());
+        memcpy(part, path, n);
+        snprintf(part + n, sizeof part - n, "%c.probe-%d", VM_SEP, (int)vmGetPid());
         probe = vmFopen(part, "wb");
         if (!probe) return false;
         fclose(probe);

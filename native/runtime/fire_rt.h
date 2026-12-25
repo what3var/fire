@@ -7070,19 +7070,30 @@ FIRE_FN Value bitsCall(int64_t method, Value x, Value y, Value z) {
     if (w == dflt && w < 64 && ((r >> (w - 1)) & 1)) return IntNative((int64_t)(r | ~mask));
     return IntNative((int64_t)r);
 }
-/* `x!Dog` that does not hold: the ArgumentException of the VM's text. */
-FIRE_FN void castFailed(Value v, const char* typeName) {
-    char text[200];
-    snprintf(text, sizeof text, "Cannot convert a value of type '%s' to '%s'.", v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName);
-    fireError("ArgumentException", text);
+/* These texts one behind the other, as long as they are (a message with the names of types, which have no greatest length): fire_malloc, the caller frees it. */
+FIRE_COLD FIRE_FN char* fireJoin(const char* const* parts, int count) {
+    size_t n = 0;
+    int i;
+    char* text;
+    for (i = 0; i < count; i++) n += strlen(parts[i]);
+    text = (char*)fire_malloc(n + 1);
+    for (n = 0, i = 0; i < count; i++) { size_t k = strlen(parts[i]); memcpy(text + n, parts[i], k); n += k; }
+    text[n] = 0;
+    return text;
 }
+/* `x!Dog` that does not hold: the ArgumentException of the VM's text. */
+FIRE_FN void castViewFailed(const char* has, const char* want);
+FIRE_FN void castFailed(Value v, const char* typeName) { castViewFailed(v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName); }
 
 /* `x!List<int>` of an object of the class with other type arguments (DECISIONS Nachtrag 19.12.2026 (3)): "Cannot convert a value of type 'List<any>' to
  * 'List<int>'." - `has` the object as that class with its type arguments (targObjDisplay; vmObjViewDisplay of the VM). */
 FIRE_FN void castViewFailed(const char* has, const char* want) {
-    char text[700];
-    snprintf(text, sizeof text, "Cannot convert a value of type '%s' to '%s'.", has, want);
+    const char* parts[5];
+    char* text;
+    parts[0] = "Cannot convert a value of type '"; parts[1] = has; parts[2] = "' to '"; parts[3] = want; parts[4] = "'.";
+    text = fireJoin(parts, 5);
     fireError("ArgumentException", text);
+    free(text);
 }
 
 /* `x!T` with `T` = `defined int[]` given an `int[]` ("int[]") */
@@ -9642,11 +9653,15 @@ FIRE_FN void typeArrayOpen(Value v, bool fits, const char* display, uint32_t hea
     if (!leafAlive(v)) return;
     a = arrOf(v);
     if (a->typed) {
-        char other[120], text[300];
+        char other[400];
+        const char* parts[5];
+        char* text;
         if (fits) return;
         arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
-        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", other, display);
+        parts[0] = "An array of "; parts[1] = other; parts[2] = " cannot be stored where an array of "; parts[3] = display; parts[4] = " is declared.";
+        text = fireJoin(parts, 5);
         fireError("ArgumentException", text);
+        free(text);
         return;
     }
     memset(&probe, 0, sizeof probe);
@@ -10502,16 +10517,24 @@ FIRE_FN void fireEnumViewText(Value v, const char* as, char* out, size_t cap) {
 FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what);
 /* `IEnumerable<int> xs` given a `string[]`: "Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<string> (an array)." (the VM: the same text) */
 FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what) {
-    char text[600], has[200];
+    char has[400];
+    const char* parts[8];
+    char* text;
     fireEnumViewText(v, declared, has, sizeof has);
-    snprintf(text, sizeof text, "%s is of type %s, not %s (%s).", what, declared, has, v.kind == K_String ? "a string" : v.kind == K_Buffer ? "a buffer" : "an array");
+    parts[0] = what; parts[1] = " is of type "; parts[2] = declared; parts[3] = ", not "; parts[4] = has; parts[5] = " (";
+    parts[6] = v.kind == K_String ? "a string" : v.kind == K_Buffer ? "a buffer" : "an array"; parts[7] = ").";
+    text = fireJoin(parts, 8);
     fireError("ArgumentException", text);
+    free(text);
 }
 
 FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what) {
-    char declared[300];
-    snprintf(declared, sizeof declared, "%s<%s>", head, want ? want->display : "any");
+    const char* parts[4];
+    char* declared;
+    parts[0] = head; parts[1] = "<"; parts[2] = want ? want->display : "any"; parts[3] = ">";
+    declared = fireJoin(parts, 4);
     guardEnumFailed(v, declared, what);
+    free(declared);
 }
 /* A `byte` declaration holds a byte buffer (SPEC 8.4.2; the VM: BufferFromArrayValue): the array `v` stored there is replaced by a buffer with its elements -
  * THE conversion of an array into a buffer (an int is cut to 8 bits like `buffer[i] = 300`, `undefined` is 0, anything else an ArgumentException: then false

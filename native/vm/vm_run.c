@@ -48,7 +48,7 @@ static intptr_t vmRawPlace(VmProgram* p, VmClass* c, const char* raw, const char
         for (i = 0; i < k->nmethods; i++)
             if (k->methods[i].name == enumerate || k->methods[i].name == index)
                 for (o = 0; o < k->methods[i].nov; o++)
-                    if (!k->methods[i].ov[o]->isStatic && k->methods[i].ov[o]->nparams == (k->methods[i].name == index ? 1u : 0u)) return -1;
+                    if (!k->methods[i].ov[o]->isStatic && k->methods[i].ov[o]->nparams == (k->methods[i].name == index ? 1 : 0)) return -1;
     if (!k) return -1;
     at = vmFieldIndex(k, items);
     n = count ? vmFieldIndex(k, count) : 0xFFFF;
@@ -1394,15 +1394,18 @@ static bool vmGuardMisfit(Vm* vm, Value* v, const char* text, Value self, TArgs 
     if ((v->kind == K_Array || v->kind == K_Buffer || v->kind == K_String) && (targ ? vmIsEnumerableHead(targ) && strchr(targ, '<') : sp->typeParam < 0 && sp->targs && vmIsEnumerableHead(sp->alts))) {
         /* (an array, a buffer, a string where an IEnumerable<T> is declared: "... is of type IEnumerable<int>, not IEnumerable<string> (an array)." - guardEnumFailed
          * of native, the same text) */
-        char decl[300], buf[160];
-        if (targ) snprintf(decl, sizeof decl, "%s", vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db));
+        if (targ) guardEnumFailed(*v, vmDeclaredDisplayFor(vm, text, self, ctargs, db, sizeof db), what ? what : "A value");
         else {
+            char buf[400], wd[400];
             const char* w = vmSpecTArg(vm, sp, 0, self, ctargs, buf, sizeof buf);
-            char wd[200];
+            const char* parts[4];
+            char* decl;
             if (w) vmTArgDisplay(w, wd, sizeof wd); else snprintf(wd, sizeof wd, "any");
-            snprintf(decl, sizeof decl, "%s<%s>", sp->display, wd);
+            parts[0] = sp->display; parts[1] = "<"; parts[2] = wd; parts[3] = ">";
+            decl = fireJoin(parts, 4);
+            guardEnumFailed(*v, decl, what ? what : "A value");
+            free(decl);
         }
-        guardEnumFailed(*v, decl, what ? what : "A value");
         return true;
     }
     if (vmTypeArgsFailed(vm, *v, text, self, ctargs, what ? what : "A value")) return true;
@@ -1824,17 +1827,24 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
     else *pv = typeArrayAt(*pv, elem, (int)rank, unit, fl, unitText, mode, temp, callOwn);
     if (rank > 1 && rank < 16 && !g_unwind.active) {
         /* (the arrays above the innermost ones carry their element type too: from the inside out, each an array of the arrays below it) */
-        char key[400];
+        char code8[8];
+        const char* parts[3];
+        char* key;
         uint32_t level;
-        snprintf(key, sizeof key, "[%u]%s", (unsigned)(code & 0x3F), t ? t : "");
+        snprintf(code8, sizeof code8, "%u", (unsigned)(code & 0x3F));
+        parts[0] = "["; parts[1] = code8; parts[2] = "]";
+        key = fireJoin(parts, 3);
+        if (t) { char* inner = key; parts[0] = inner; parts[1] = t; key = fireJoin(parts, 2); free(inner); }
         for (level = rank - 1; level >= 1; level--) {
             uint32_t ac = vmArrClassOf(vm, vmName(vm->prog, key));
-            char next[400];
-            if (!ac) return;
-            if (!typeArray(*pv, 13, (int)level, ac, 16, vmConstStrUtf8(vm->prog, g_vmArrClasses[ac - 1].display), 1) || g_unwind.active) return;
-            snprintf(next, sizeof next, "[13]%s", key);
-            memcpy(key, next, sizeof key);
+            char* inner = key;
+            if (!ac) break;
+            if (!typeArray(*pv, 13, (int)level, ac, 16, vmConstStrUtf8(vm->prog, g_vmArrClasses[ac - 1].display), 1) || g_unwind.active) break;
+            parts[0] = "[13]"; parts[1] = inner;
+            key = fireJoin(parts, 2);
+            free(inner);
         }
+        free(key);
     }
 }
 
