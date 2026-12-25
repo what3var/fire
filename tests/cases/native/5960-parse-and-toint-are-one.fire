@@ -1,0 +1,22 @@
+// SPEC 8.12: ToInt/ToFloat/TryToInt/TryToFloat are int.Parse/float.Parse/TryParse of the text - the same numbers, units, range and exceptions
+class T {
+    public static string Of(any lambda<string> f, string t) { try { return "" + f(t) } catch (ArgumentException e) { return e.Message } }
+}
+foreach (t in ["5", " -7 ", "1_000", "0xFF", "5mm", "5 mm", "2.5 km/h", "5apples", "12a", "", "1,5", "9223372036854775808", "1e3", "1e999", "1e999mm", "nan", "inf"]) {
+    string i = T.Of((string x) => int.Parse(x), t)
+    string f = T.Of((string x) => float.Parse(x), t)
+    print("'" + t + "' " + i + " | " + f + " | " + int.TryParse(t) + " " + float.TryParse(t))
+    if (i != T.Of((string x) => x.ToInt(), t) || f != T.Of((string x) => x.ToFloat(), t)) { print("not the same") }
+    if (int.TryParse(t) != t.TryToInt() || float.TryParse(t) != t.TryToFloat()) { print("not the same") }
+}
+int:cm wide = int.Parse("50mm")
+print(wide)
+print(float.Parse("5mm") + 1cm)
+int plain = 1
+try { plain = int.Parse("5mm") } catch (UnitMismatchException e) { print(e.Message) }
+class Box { public int v; construct(int v) { this.v = v } }
+try { print(new Box(int.Parse("5mm")).v) } catch (UnitMismatchException e) { print(e.Message) }
+print(word.TryParse("5mm"))
+int lambda<string> read = int.Parse
+print(read("8") + 1)
+//# name: int.Parse und ToInt sind eins, mit Einheiten

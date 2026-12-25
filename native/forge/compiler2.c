@@ -1230,6 +1230,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
                 E_op(cm, OP_LoadThis);
                 callCopyMask = CompileArgs(cm, call->args, true, LambdaRefs(cm, call, calleeId->name));
                 EmitCallTypeArgs(cm, call);
+                if (call->awaited) E_op(cm, OP_AwaitReply);
                 EmitCopyArgsPrefix(cm, callCopyMask);
                 EmitArgNames(cm, call->argNames);
                 E_op(cm, OP_CallMethod);

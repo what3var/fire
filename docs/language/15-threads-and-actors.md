@@ -510,6 +510,30 @@ print(try process logger)                   // False - the mailbox is empty
 - The arguments of a message: a direct `new` (`logger.Log(new Entry())`) is handed over to the actor's home thread; another new value (`copy x`, a call
   result) belongs to the message and then to the method that runs it; a variable or a field is passed as a reference and stays with its owner.
 
+### `ref` parameters of actors
+
+A `ref` parameter writes into the variable of the caller. An actor runs the message later and in its own thread: by then the method that has the variable may have ended.
+fire does not check this while the program runs; forge reports it:
+
+```fire
+actor Counter {
+    #nowarn TC062
+    public undefined Add(ref int n) { n = n + 1 }       // TC062 without the #nowarn
+}
+var counter = new Counter()
+int i = 1
+// counter.Add(i)                    // error TC061: nobody waits for the message
+await counter.Add(i)                 // right: 'i' lives until the method is done
+print(i)                             // 2
+```
+
+- **`TC061`, an error:** a call without `await` on another actor.
+- **`TC062`, a warning:** the places where it can go wrong - a `ref` parameter of a **public** method of an actor; a reference to such a method (`counter.Add` as a value) and a lambda with `ref` that is bound to an
+  actor with `on`; a call of the actor's own method without `await` (`Add(k)` or `this.Add(k)` - also a message to itself, `k` a local variable); `await counter.Add(i) until 1s`, which may stop waiting before the
+  method is done; `fire Add(i)`, whose thread works on a copy of `i`. `#nowarn TC062` in the file switches it off.
+- Private and protected methods get no warning at the declaration: only the actor itself calls them.
+- A method that returns the new value is almost always the better way: `i = await counter.Next(i)`.
+
 ## Ending: `leave` and `terminate`
 
 - `leave` ends the current thread at once; its `finally` blocks and destructors still run. In the main program, `leave` ends the main program (it still

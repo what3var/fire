@@ -1,7 +1,8 @@
 class P { public defined int n; public defined float : m len; public int plain = 0; string s = "x" }
 class K {
-    public static Add(ref int x, defined int by) { x = x + by }
-    public static Scale(ref float y) { y = y * 2 }
+    public static Add(ref defined int x, defined int by) { x = x + by }
+    public static Plus(ref int x, defined int by) { x = x + by }
+    public static Scale(ref defined float : m y) { y = y * 2 }
 }
 var p = new P()
 K.Add(p.n, 5)
@@ -9,7 +10,7 @@ K.Add(p.n, 2)
 K.Scale(p.len)
 p.len = p.len + 1m
 K.Scale(p.len)
-K.Add(p.plain, 3)
+K.Plus(p.plain, 3)
 print(p.n + " " + p.len + " " + p.plain)
 unsafe {
     int* q = &p.n

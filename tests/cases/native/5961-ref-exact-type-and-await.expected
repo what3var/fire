@@ -1,0 +1,11 @@
+2 1 b a
+6
+Parameter 'n' is an int, not String.
+Parameter 'b' is of type T (int), not String.
+2 text
+text 6
+int 5 string b!
+6
+own 2
+own 3
+False

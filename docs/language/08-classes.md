@@ -112,7 +112,7 @@ print(c.Greet("World", "Hi"))   // Hi, World
 
 ```fire
 class Util {
-    public static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
+    public static undefined Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
 }
 int x = 1
 int y = 2
@@ -120,7 +120,15 @@ Util.Swap(x, y)
 print(x + " " + y)      // 2 1
 ```
 
-A `ref` argument must be a variable, a field or an array element; `ref` parameters cannot have a default value.
+A `ref` argument must be a variable, a field or an array element (a property is none of them); `ref` parameters cannot have a default value.
+
+The variable must have **exactly** the type of the parameter, because the method reads it and writes it (`TC002`):
+
+- `ref any x` takes only variables of type `any`: the method could store a text in an `int`. A method for every type is generic, like `Swap<T>` above.
+- `ref Animal a` takes no variable of the class `Dog`: the method could store a `Cat` in it. The same for `ref List<Animal>` and a `List<Dog>`.
+- `ref int n` takes no `defined int` variable (the method could store `undefined`), `ref defined int n` no `int` (it may be `undefined`).
+
+An `any` variable goes to every `ref` parameter; what it holds is checked at the call. For `ref` in an actor see [Threads and actors](15-threads-and-actors.md#ref-parameters-of-actors).
 Lambdas have them too: [`undefined lambda<ref int>`](12-lambdas.md#ref-parameters).
 
 ### Named arguments

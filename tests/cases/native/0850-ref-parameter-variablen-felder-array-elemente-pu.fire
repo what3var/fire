@@ -1,6 +1,6 @@
-class Box { public int n; public string s; construct() { this.n = 1; this.s = "a" } }
+class Box { public any n; public any s; construct() { this.n = 1; this.s = "a" } }
 class U {
-    public static Swap(ref a, ref b) { var t = a; a = b; b = t }
+    public static Swap<T>(ref T a, ref T b) { var t = a; a = b; b = t }
     public static Inc(ref int x) { x++; x = x + 10 }
     public static Twice(ref int x) { U.Inc(x); U.Inc(x) }
     public static Append(ref string s, string t) { s = s + t }

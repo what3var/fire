@@ -112,7 +112,7 @@ foreach (c in "abc") { print(c) }
 | `PadLeft(width)`, `PadLeft(width, fill)`, `PadRight(...)` | fill up to a minimum width |
 | `ToBytes()` | a byte buffer, one byte per character |
 | `ToUnicode(n)` | a byte buffer, `n` bytes per character |
-| `ToInt()`, `ToFloat()` | the number in the text, with its unit if one follows (`"5mm"`); an `ArgumentException` if it is none. The result type is `int : any` / `float : any`: `float x : mm = "5cm".ToFloat()` converts, a parameter declared without a unit checks for a unitless value |
+| `ToInt()`, `ToFloat()` | the number in the text, with its unit if one follows (`"5mm"`): the same as `int.Parse(text)`, `float.Parse(text)`; an `ArgumentException` if it is none. The result type is `int : any` / `float : any`: `float x : mm = "5cm".ToFloat()` converts, a parameter declared without a unit checks for a unitless value |
 | `TryToInt()`, `TryToFloat()` | the number (with its unit), or `undefined` if the text is none |
 | `CompareTo(other)` | `-1`, `0` or `1`: the order of the two texts (ordinal) |
 | `EqualsIgnoreCase(other)`, `CompareIgnoreCase(other)` | the same without regard to case: `bool`, and `-1`, `0` or `1` (ordinal ignore-case, see below) |
@@ -148,17 +148,15 @@ print(word.Parse("0xFF"))               // 255
 try { int.Parse("12a") } catch (ArgumentException e) { print(e.Message) }   // '12a' is not a whole number.
 ```
 
-- `Parse` returns a `defined int` (`float`, `word`) and throws an `ArgumentException` for a text that is no number and for `undefined`; `TryParse` returns `undefined` for both.
+- `Parse` returns a `defined int` (`float`, `word`), of an `int` or a `float` with the unit the text names, and throws an `ArgumentException` for a text that is no number and for `undefined`; `TryParse` returns `undefined` for both.
 - The whole text is the number. Allowed are spaces, tabs and line breaks at its ends, a sign, `_` between two digits, for `int` and `word` also `0x` and `0b`, for `float` a fraction and an exponent (`.5`, `5.`, `1e3`).
-- No number: anything behind it - also a unit (`"5mm"`: use `ToInt()`, below) -, a comma (`"1,5"`), a number that does not fit the type (`"9223372036854775808"`, `"-1"` as a `word`, `"1e999"`). The language of the machine plays no part.
+- No number: anything behind it but a unit (below), a comma (`"1,5"`), a number that does not fit the type (`"9223372036854775808"`, `"-1"` as a `word`, `"1e999"`). The language of the machine plays no part.
 - They are functions like others and go where a lambda is wanted: `int lambda<string> read = int.Parse`.
 
-The methods `ToInt()` and `ToFloat()` of a text read a number **with a unit**:
+The methods of a text do the same: `text.ToInt()` is `int.Parse(text)`, `text.ToFloat()` is `float.Parse(text)`, `text.TryToInt()` and `text.TryToFloat()`
+are the two `TryParse`.
 
-`ToInt()` reads a whole number: spaces around it are ignored, a sign is allowed, also `0x`/`0b` and `_` between digits. `ToFloat()` also reads a
-fraction and an exponent (`2.5`, `.5`, `1e3`).
-
-A **unit** may follow the number; the result carries it (see [Units](05-units.md)):
+A **unit** may follow the number of an `int` or a `float` (a `word` has none); the result carries it (see [Units](05-units.md)):
 
 - a unit of fire, also with a prefix (`"5mm"`, `"2 l"`, `"3hl"`), or a unit the program declares, by its symbol or its name, a `prefixed` one also
   with a prefix (`"5in"`, `"2 Inch"`, `"3mV"`, `"1013 hPa"`);
@@ -176,6 +174,10 @@ print("2.5".ToFloat() * 2)          // 5
 print("abc".TryToInt())             // undefined
 try { "12a".ToInt() } catch (ArgumentException e) { print(e.Message) }   // '12a' is not a whole number.
 print("5mm".ToFloat() + 1cm)        // 15mm
+int:cm width = int.Parse("50 mm")   // converted: 5cm
+print(width)
+int count = 1
+try { count = int.Parse("5mm") } catch (UnitMismatchException e) { print(e.Message) }   // Expected unit 'unitless', got: mm.
 print("2.5 km/h".ToFloat())         // 2.5km/h
 print("3 l".ToInt():ml)             // 3000ml
 print("5apples".TryToFloat())       // undefined

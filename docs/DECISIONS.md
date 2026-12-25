@@ -36,7 +36,12 @@ auf den Standard zurück, wenn beide auf `Fill` stehen.
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das sollte identisch funktionieren. Vielleicht rufen wir darin einfach "return float.Parse(this)" auf?"**
 
-Stand: in Arbeit. Offen: `ToFloat` liest auch eine Einheit (`"5mm"`), `float.Parse` nicht - welche der beiden sich anpasst.
+**Rückfrage:** `ToFloat` und `ToInt` lesen auch eine Einheit (`"5mm"`), `float.Parse` und `int.Parse` bisher nicht. Sollen die beiden sie auch lesen?
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Zum Parse: Ja, beide sollen unbedingt Einheiten lesen."**
+
+**Umgesetzt** (25.12.2026): `ToInt()`, `ToFloat()`, `TryToInt()` und `TryToFloat()` rufen `int.Parse(this)`, `float.Parse(this)` und die beiden `TryParse` auf; diese lesen die Einheit hinter der Zahl und
+geben sie mit zurück (`defined int : any`, `defined float : any`). `"1e999".ToFloat()` ist ein Fehler. `word` hat keine Einheit und liest keine ([SPEC](spec/SPEC.md) 8.12).
 
 **(3) Frage:** `try delete this` löscht auch ein frisches Objekt, das noch in einer Kette gebraucht wird (`a().B().C()`). (Empfehlung: bei der einen Regel bleiben.)
 
@@ -54,7 +59,9 @@ Stand: bleibt, wie es gebaut ist.
 können. Das ist bei den Objekten natürlich dasselbe. Da das bei ref in beide Richtungen gilt, ist invarianz unerlässlich, soweit ich das sehe. Und call-site variance machen wir
 (noch) nicht"**
 
-Stand: in Arbeit. `ref` ist invariant, auch bei Klassen: an `ref Animal` passt keine `Dog`-Variable.
+**Umgesetzt** (25.12.2026): `ref` ist überall invariant, auch bei Klassen (an `ref Animal` passt keine `Dog`-Variable), bei Typargumenten und bei `defined` in beiden Richtungen; `TC002`, auch in `lax`. Ein `ref T`
+nimmt genau den Typ der Variable: `Swap<T>(ref T a, ref T b)`. Eine `any`-Variable an `ref int` wird wie bisher beim Aufruf geprüft. Eine Property an `ref` meldet jetzt der Typprüfer statt der Laufzeit
+([SPEC](spec/SPEC.md) 5.4.2).
 
 **(6) Frage:** `actor.Add(i)` mit einem `ref`-Parameter ohne `await`: der Actor kann schreiben, wenn es die Variable nicht mehr gibt. (Empfehlung: ein Compilerfehler, wo es erkennbar
 ist, sonst eine Exception.)
@@ -63,7 +70,9 @@ ist, sonst eine Exception.)
 zur Compilezeit, soweit wir das absehen können. An jeder Stelle, an der ein Wert vermutlich (aber nicht sicher) über eine Threadgrenze geht, erzeugen wir eine Warnung. Bspw
 ref-Parameter, die in actors definiert werden, sollten verwarnt werden."**
 
-Stand: in Arbeit, ohne Laufzeitprüfung.
+**Umgesetzt** (25.12.2026), ohne Laufzeitprüfung: `TC061` (Fehler) für den Aufruf einer Actor-Methode mit `ref`-Parameter ohne `await`; `TC062` (Warnung, mit `#nowarn` abschaltbar) an der Deklaration in einer
+öffentlichen Methode eines Actors, an einer Methodenreferenz darauf, an einem Lambda mit `ref` und `on actor`, am eigenen Aufruf ohne `await` mit einer lokalen Variable (`this.Add(i)` ist auch eine Nachricht), an
+`await ... until ...` und an `fire Add(i)` (der Thread schreibt nur in seine Kopie). Dabei behoben: `await Add(i)` ohne `this.` wartete im Actor nicht ([SPEC](spec/SPEC.md) 5.4.2).
 
 ### Nachtrag 24.12.2026: Reihenfolge der offenen Punkte, `try delete x`
 

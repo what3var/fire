@@ -1,0 +1,27 @@
+// SPEC 5.4.2: a call of an actor's method is a message - a `ref` parameter would write into a variable that may be gone. TC061 an error, TC062 a warning in lax and strict
+actor Counter {
+    public int total = 0
+    public undefined Add(ref int n) { n = n + 1 }              // TC062: the declaration
+    private undefined Own(ref int n) { n = n + 1 }
+    public static undefined Free(ref int n) { n = n + 1 }
+    public undefined Work() {
+        int k = 1
+        Own(k)                                                  // TC062: a message to itself
+        this.Own(k)                                             // TC062
+        await Own(k)
+        await this.Own(k)
+        Own(this.total)
+        Free(k)
+        fire Own(k)                                             // TC061
+    }
+}
+class Plain { public undefined Set(ref int n) { n = 1 }  public undefined Go() { int k = 0; fire Set(k) } }   // TC062: a copy
+var c = new Counter(); int i = 1
+c.Add(i)                                                        // TC061
+await c.Add(i)
+await c.Add(i) until 1s                                         // TC062
+Counter.Free(i)
+undefined lambda<ref int> f = c.Add                             // TC062
+undefined lambda<ref int> g = (ref int x) => { x = 1 } on c     // TC062
+fire with c { int q = 1; c.Add(q); await c.Add(q) }             // TC061
+//# name: types: a ref parameter and the thread of an actor

@@ -409,6 +409,9 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         : how == MR_Base ? TF(t, "base %s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap)) : MethodRefKey(t, root, rootMap);
     if (n < best->method->params->count) ref->origin = TF(t, "%s/%d", ref->origin, n);   /* (with defaults filled in: another function than the whole method) */
     fcDictPut(t->rr->methodRefs, site, ref);
+    if (!isStatic && how != MR_Base && target->kind == STK_Class && FirstRefParam(best->method->params) != NULL && IsActorClass(t, target->cls))
+        ReportOnce(t, TC_RefAwayCode, TF(t, "'%s' is a method of an actor with the 'ref' parameter '%s': the lambda type does not say that a call runs in the actor's thread, and a variable of another thread cannot go there "
+            "(an ArgumentException) - call the method itself with 'await'", text, FirstRefParam(best->method->params)->name), line, false);
     return expected;
 }
 /* A bare method name in its class (`OnClick`, `Twice` - a call `OnClick(...)` written without the parentheses): a reference to `this.OnClick` or to
@@ -1285,6 +1288,9 @@ static const FcST* InferLambda(FcTC* t, FcLambdaExpr* lam, const FcST* expected)
     const FcST* previousThis = t->thisType;
     const FcST* r;
     if (lam->onTarget != NULL) t->thisType = Infer(t, lam->onTarget);
+    if (lam->onTarget != NULL && t->thisType->kind == STK_Class && FirstRefParam(lam->params) != NULL && IsActorClass(t, t->thisType->cls))
+        ReportOnce(t, TC_RefAwayCode, TF(t, "The lambda has the 'ref' parameter '%s' and is bound to the actor '%s': called in another thread it runs in the actor's, and a variable of that thread cannot go there "
+            "(an ArgumentException) - let it return the value", FirstRefParam(lam->params)->name, S_(t, t->thisType)), lam->h.line, false);
     t->inLambda = true;
     t->inBoundLambda |= lam->onTarget != NULL;
     {
@@ -1854,7 +1860,8 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
         {   /* (as an argument of a method - TC002, TC037) */
             FcExpr* ae = (FcExpr*)c->args->items[i];
             if (i < 32 && ((lambda->refs >> i) & 1u)) {
-                CheckRefArgument(t, (const FcST*)args->items[i], (const FcST*)lambda->params->items[i], ae, TF(t, "the 'ref' parameter %d of %s", i + 1, name && !streq0(name, "the lambda") ? TF(t, "the lambda '%s'", name) : "the lambda"),
+                const FcST* wants = (const FcST*)lambda->params->items[i];
+                CheckRefArgument(t, (const FcST*)args->items[i], stIsDynamic(wants) && wants->typeParam == NULL && !wants->silent ? NULL : wants, ae, TF(t, "the 'ref' parameter %d of %s", i + 1, name && !streq0(name, "the lambda") ? TF(t, "the lambda '%s'", name) : "the lambda"),
                     TF(t, "parameter %d of the lambda", i + 1), "lambda");
                 continue;
             }
@@ -2914,6 +2921,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
             FC_DICT_EACH(open, e) fcDictRemove(map, e->key);
             for (i = 0; i < args->count && i < method->params->count; i++)
                 Bind(t, ((FcLambdaParam*)method->params->items[i])->type, ((FcLambdaParam*)method->params->items[i])->arrayRanks->count, (const FcST*)args->items[i], map, open);
+            BindRefArguments(t, method->params, args, c->args, map, open);
             fcPutMethodTypeArgs(t, (FcExpr*)c, method->typeParams, map);
             CheckWhereOfCall(t, c, method, map);
             map = WithOpen(t, map, open);
@@ -2921,6 +2929,7 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
         if (c->typeArgs && c->typeArgs->count > 0) CheckWhereOfCall(t, c, method, map);
     } else CheckWhereOfCall(t, c, method, map);
     CheckArguments(t, method->params, CheckWhereAnyArguments(t, c, method, map, method->params, args), c->args, method->name, map);
+    CheckRefAcross(t, c, method, receiver, method->params);
     NoteCallFull(t, (FcExpr*)c, MethodKey(t, method->name, method->params->count), method->params, fcTakeParams(t, method->params, args->count), args, c->args, method);
     CheckStoredArguments(t, method, fcTakeParams(t, method->params, args->count), c->args);
     return ResultOf(t, method, map);
@@ -3118,6 +3127,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         }
     }
     if (open) {
+        BindRefArguments(t, argParams, args, c->args, map, open);
         fcPutMethodTypeArgs(t, (FcExpr*)c, method->typeParams, map);
         for (i = 0; i < c->args->count; i++) {
             FcLambdaParam* p = (FcLambdaParam*)argParams->items[i];
@@ -3139,6 +3149,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         return ST_DYNAMIC;
     }
     CheckArguments(t, argParams, CheckWhereAnyArguments(t, c, method, map, argParams, args), c->args, method->name, map);
+    CheckRefAcross(t, c, method, c->callee->kind == EK_MemberExpr ? calleeTarget : t->inBoundLambda ? t->thisType : t->cls != NULL ? ThisClass(t) : NULL, argParams);
     NoteCallFull(t, (FcExpr*)c, MethodKey(t, method->name, method->params->count), method->params, argParams, args, c->args, method);
     CheckStoredArguments(t, method, argParams, c->args);
     return ResultOf(t, method, map);

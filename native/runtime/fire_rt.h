@@ -5984,35 +5984,26 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             else { memcpy(d, s, len * sizeof(fire_char16)); for (i = 0; i < pad; i++) d[len + i] = fill; }
             return StrV(r);
         }
-        case 17: case 19: {  /* ToInt / TryToInt */
+        /* The number a text is, with the unit behind it (`"5mm"`): `int.TryParse`, `float.TryParse` (25, 26 - the prelude's __int and __float; `Parse`, `ToInt`,
+         * `ToFloat` and their Try... are made of them), undefined if it is none - also out of the range of the type. 17 to 20 are ToInt, ToFloat, TryToInt and
+         * TryToFloat of programs compiled before: 17 and 18 throw. */
+        case 17: case 19: case 25: {
             int64_t whole;
             double ignored;
             uint32_t unit;
             if (parseIntText(s, len, &whole)) return Int(whole);
             if (splitNumberUnit(s, len, false, &whole, &ignored, &unit)) return Int(whole, unit);
-            if (method == 19) return Undef();
-            return numberTextError(text, "' is not a whole number.");
+            return method == 17 ? numberTextError(text, "' is not a whole number.") : Undef();
         }
-        case 18: case 20: {  /* ToFloat / TryToFloat */
+        case 18: case 20: case 26: {
             double number;
             int64_t ignored;
-            uint32_t unit;
-            if (parseFloatText(s, len, &number)) return Float((Real)number);
-            if (splitNumberUnit(s, len, true, &ignored, &number, &unit)) return Float((Real)number, unit);
-            if (method == 20) return Undef();
-            return numberTextError(text, "' is not a number.");
+            uint32_t unit = 0;
+            bool plain = parseFloatText(s, len, &number);
+            if ((plain || splitNumberUnit(s, len, true, &ignored, &number, &unit)) && !isinf((double)(Real)number)) return plain ? Float((Real)number) : Float((Real)number, unit);
+            return method == 18 ? numberTextError(text, "' is not a number.") : Undef();
         }
-        /* `int.TryParse`, `float.TryParse`, `word.TryParse` (the prelude's __int, __float, __word): the number the whole text is - no unit, nothing out of
-         * range - or undefined */
-        case 25: {
-            int64_t whole;
-            return parseIntText(s, len, &whole) ? Int(whole) : Undef();
-        }
-        case 26: {
-            double number;
-            if (!parseFloatText(s, len, &number) || isinf((double)(Real)number)) return Undef();
-            return Float((Real)number);
-        }
+        /* (`word.TryParse`: a word has no unit) */
         case 27: {
             uint64_t bits;
             return parseWordText(s, len, &bits) ? WordV(bits) : Undef();
