@@ -511,6 +511,29 @@ three elements of a class derived from `List<int>` from 76.1 to 6.4.
 | itf2 | 2 | 15.0 -> **9.1** | |
 | lamc | 3 | 15.5 -> 14.5 | 90.9 -> 90.9 |
 
+### Run times before and after Teil 6 and 7 (25 Dec 2026)
+
+The programs and sizes of the comparison at the top (`tests/bench/compare/run.sh`), CPU time in ms incl. start-up; the factor is relative to C. *before* = `99150bb3`, *after* = `7bde8249` (Teil 6 and 7, and the
+units and `sync` of the same day), minimum of 3 runs, VM and Python of 2 and 3; the same processor type as on 12 Dec, load about 2.7 on 4 vCPUs. The column *12 Dec* is the table at the top. All checksums are right.
+
+| Benchmark | C | native 12 Dec | native before | native after | VM 12 Dec | VM before | VM after | Python |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib | 178 | 725 | 541 | 493 (2.8×) | 29120 | 26381 | 28641 (160.9×) | 11482 (64.5×) |
+| loop | 181 | 197 | 186 | 189 (1.0×) | 13144 | 10790 | 11308 (62.5×) | 7394 (40.9×) |
+| float | 232 | 316 | 235 | 234 (1.0×) | 2654 | 2863 | 3174 (13.7×) | 1830 (7.9×) |
+| array | 113 | 4859 | 467 | 452 (4.0×) | 25833 | 23744 | 25422 (225.0×) | 14913 (132.0×) |
+| list | 84 | 9901 | 4605 | 3094 (36.8×) | 80044 | 53454 | 29989 (357.0×) | 4074 (48.5×) |
+| alloc | 285 | 902 | 845 | 832 (2.9×) | 13310 | 11277 | 8584 (30.1×) | 4874 (17.1×) |
+| method | 207 | 272 | 215 | 213 (1.0×) | 24012 | 18671 | 14368 (69.4×) | 5082 (24.6×) |
+| lambda | 139 | 2630 | 1396 | 1415 (10.2×) | 13010 | 10279 | 10880 (78.3×) | 4838 (34.8×) |
+| string | 369 | 1361 | 1101 | 1122 (3.0×) | 6315 | 5340 | 5634 (15.3×) | 2175 (5.9×) |
+
+* `list` (a `List<any>`, `Add` and `foreach`) gains most: native -33 %, VM -44 %. `alloc` and `method` gain about 23 % in the VM.
+* `loop`, `float` and `method` are native as fast as C, within the noise.
+* The simple programs of the VM (`fib`, `float`, `string`) look 5 to 11 % slower. Run in turns, 7 times each, 0 to 6 % are left, and the same bytecode is as slow on the new VM: it is the layout of the machine code of the
+  interpreter, not more work (`fib(22)`: 76.0 -> 75.2 million instructions).
+* What is left native: `list` with `any` elements (35×), `lambda` (10×), `array` as a global of the main program (4×).
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are
