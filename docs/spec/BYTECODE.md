@@ -213,7 +213,7 @@ typisierten Array.
 | Opcode | Operanden | Wirkung |
 |---|---|---|
 | `Fire` | u16 Funktion, u16 Globals, u8 `taking`, u8 Flags, u8 `handover` | startet einen Thread mit den Werten vom Stack. Flags: 1 mit `with`, 2 `dedicated`, darüber die Zahl der `with`-Werte |
-| `Sync` | u8 | `sync x`; 2: `sync flat x` |
+| `Sync` | u8 | bits: 1 `try`, 2 `flat` (`sync x` is 0) |
 | `SyncGlobals` | – | `sync globals`; legt die Zahl der erledigten Aufträge hin |
 | `SectionEnter`, `SectionExit` | – | `sync global { }` |
 | `PostGlobal` | u8 Flags, u8 `with` | `fire global`: Argumente und Lambda vom Stack. Die unteren 6 Bits sind die Zahl der Argumente; `0x80` mit `on`, `0x40` `await on` |

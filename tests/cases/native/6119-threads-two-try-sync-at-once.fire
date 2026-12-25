@@ -1,0 +1,28 @@
+#globaljobs sync
+class Box { public int V
+    construct(int v) { this.V = v } }
+var data = new Box(1)
+var first = new Completion()
+var first1 = first.Share()
+var first2 = first.Share()
+var r1 = new Completion()
+var r2 = new Completion()
+var s1 = r1.Share()
+var s2 = r2.Share()
+// The main program lets a thread write only at `sync globals`: of two threads that try, at most one waits for it - the other must come back at once.
+fire taking data handover first1 handover s1 {
+    var r = try sync data
+    first1.Set(1)
+    s1.Set(r == undefined ? "undefined" : "" + r)
+}
+fire taking data handover first2 handover s2 {
+    var r = try sync data
+    first2.Set(1)
+    s2.Set(r == undefined ? "undefined" : "" + r)
+}
+first.Wait()
+print("one is back")
+while (!r1.IsDone || !r2.IsDone) { sync globals }
+var a = "" + r1.Wait() + " " + r2.Wait()
+print(a == "True False" || a == "False True" || a == "True True")
+//# name: Threads: of two try sync at once one waits for the safe point of the owner and the other does not wait

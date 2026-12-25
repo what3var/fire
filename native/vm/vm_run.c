@@ -3744,7 +3744,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!ok) { SYNC(); goto unwind; }
             break;
         }
-        case OP_Sync: { uint32_t f = *ip++; SYNC(); sp[-1] = syncValue(sp[-1], (f & 2) != 0); CHECK(); break; }
+        case OP_Sync: { uint32_t f = *ip++; SYNC(); sp[-1] = syncValue(sp[-1], (f & 2) != 0, (f & 1) != 0); CHECK(); break; }
         case OP_Process: { Value v = POP(); SYNC(); processMsg(v, true, &fr->scope->temp); RELOAD(); CHECK(); break; }
         case OP_TryProcess: { Value v = sp[-1]; int n; SYNC(); n = processMsg(v, false, &fr->scope->temp); RELOAD(); CHECK(); sp[-1] = Bool(n > 0); break; }
         case OP_Leave: SYNC(); leaveNow(); goto unwind;

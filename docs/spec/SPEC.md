@@ -2495,7 +2495,8 @@ a native that may fail throws, or returns a value that says so.
 
 `try Name(...)` is an expression like `try sync` and `try process`, not a try/catch block; the parser
 tells them apart by whether a `{` follows directly after `try`. `try sync`/`try process` return a `bool`,
-`try Name(...)` the result of the native.
+`try Name(...)` the result of the native. `try sync x` is `false` only when another thread writes into the owner of the original or waits for that already; otherwise it waits, like `sync x`,
+for the next safe point of the owner and writes (`undefined`: the original is gone; DECISIONS Nachtrag 25.12.2026 (4), THREADING_DESIGN 4.5).
 
 ### 8.1.4 Native callbacks
 

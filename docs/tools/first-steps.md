@@ -399,7 +399,7 @@ print("main: " + counter.value)             // main: 15 (without the sync it wou
 ```
 
 `sync` is an expression: `true` when it worked, `undefined` if the original no longer exists (a good moment for the thread to `leave`). `try sync counter`
-does not wait for a busy lock and gives `false` instead, and `sync flat counter` writes back only the direct fields instead of the whole tree. A copy must
+gives `false` instead of queueing behind another thread that is writing there, and `sync flat counter` writes back only the direct fields instead of the whole tree. A copy must
 not point to objects outside its own ownership tree - `taking` refuses with an error rather than silently sharing memory.
 
 **Actors** are the other way to communicate. An `actor` is declared like a class, but a method call on it is not run directly: it becomes a **message** in
