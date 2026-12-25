@@ -10,6 +10,14 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (6): auch das Lesen eines Globals wartet auf `sync global`
+
+**Frage:** Mit GIL (VM) kann ein Thread beim Lesen von Globals den halbfertigen Stand eines laufenden `sync global { }` eines anderen Threads sehen, nativ ohne GIL nicht. Vorschlag: auch das Lesen wartet.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, genau."**
+
+Stand: in Arbeit.
+
 ### Nachtrag 25.12.2026 (5): die Einheit eines abgeleiteten Typs kommt vom Wert
 
 **Frage:** `ListOf(u!int)` mit `any u = 3` ergibt eine `List<int:any>`, auch `ListOf(v)` nach `var v = 3`. Ein Parameter `List<int>` lehnt sie ab; eine lokale Variable `List<int>` nimmt sie, auch wenn `5cm`
@@ -51,6 +59,18 @@ Vorgeschlagen wurde darauf:
 * JSON liest ein Typargument mit Einheit (`Box<int:cm>`); vorher war das ein Fehler. `TC063` gibt es nicht mehr, die Nummer bleibt frei.
 
 Fälle: `native/6140` bis `6148`, `types/6140`, `linkage/inferred-units`.
+
+**Frage dazu** (25.12.2026): Bei `texte.Select(s => s.ToInt())` gibt es beim Aufruf von `Select` noch keinen Wert, `T` war danach ohne Einheit und `"3cm"` warf beim Durchlaufen. Vorschlag: beliebige Einheit,
+jeder Wert behält seine.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Das soll schon durch die Definition gelöst sein. "str.ToInt()" kann die Einheit nie kennen, daher gibt es "irgendeine" Einheit zurück. Der Methodekopf
+müsste also "public int:any ToInt()" sein. Select sollte grob "Treturn Select(Treturn lambda<T> selector)" sein, also ist Treturn bewiesen int:any. Irre ich mich? Da ist kein Sonderfall nötig, nur eine
+ordentliche Deklaration und geradliniges Verhalten."**
+
+Die Köpfe sind schon so. Der Typprüfer unterscheidet aber ein geschriebenes `int:any` nicht von "Einheit unbekannt" und fragt den Wert. Es gilt: ein geschriebenes `int:any` (Ergebnis, Variable, Feld,
+Parameter) ist ein bewiesener Typ, `T` ist dann `int:any`. Nur wo der Typ die Einheit offen lässt (`u!int` mit einem unbekannten `any`), entscheidet der Wert.
+
+Stand: in Arbeit.
 
 ### Nachtrag 25.12.2026 (4): `try sync`, die Einheit eines Lambda-Ergebnisses
 
