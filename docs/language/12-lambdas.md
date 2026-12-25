@@ -49,6 +49,7 @@ gives nothing is `undefined lambda<...>`, one that gives values of different kin
 | `undefined lambda<float:m>`, `List<undefined lambda<float:m>>` | a number with a unit: a length in another unit is converted, a time is an error |
 | `List<int lambda<int>[]>`, `int lambda<int>[] Steps()` | an array of lambdas as a type argument or as the result of a method (a variable: `int lambda<int> fs[]`) |
 | `List<int> lambda<int>`, `Dictionary<string, int> lambda`, `int[] lambda<string>` | the result is a whole type: with type arguments, an array |
+| `float:m lambda<int>`, `float:any lambda<string>`, `int:cm[] lambda` | the result has a unit, as the result of a method |
 | `int lambda<int> lambda<string>` | the result is a lambda type: takes a string, gives an `int lambda<int>` |
 
 A lambda that gives a value also fits an `undefined lambda<...>`: the value is discarded, a call through that type gives `undefined` - like a
@@ -79,6 +80,20 @@ print(adder(2)(5))                              // 7
 any f = upTo
 var back = f!(List<int> lambda<int>)            // the cast, and 'f is of (List<int> lambda<int>) g' as a test
 ```
+
+A number as the result can have a unit. The call gives the value in that unit; a result in a unit of another dimension, or without one, is the error `TC006`:
+
+```fire
+float:m lambda<int> width = (int n) => n * 30cm
+print(width(4))                                 // 1.2m
+float:any lambda<string> parse = s => s.ToFloat()
+print(parse("5kg"))                             // 5kg - ':any' takes every unit
+// float:m lambda<int> wrong = n => 3s          // error TC006: a value in 's' does not fit the return value in 'm'
+// float:km lambda<int> far = width             // error TC001: the unit belongs to the type - write a lambda: n => width(n)
+```
+
+For a lambda that came through `any`, `is of (float:km lambda<int>)` and the cast accept every unit of the same dimension: the call converts. A width (`int[32]`) has no place in a
+result - it says how a number is stored, so it is written at the variable or the field (`E3208`).
 
 ```fire
 int lambda<int, int> mul = (a, b) => a * b      // a and b are ints, from the declaration

@@ -1,0 +1,43 @@
+#strict
+// everywhere a type is written: variables, fields, properties, parameters, results, arrays, type arguments, nested lambda types
+class H {
+    public float:m lambda<int> f
+    public float:m lambda<int> P { get; set; }
+    public readonly float:m lambda<int> R = x => 3m
+    public static float:m/s^2 lambda S = () => 4.0m / 1s / 1s
+    public static float:m lambda<int> Make() { return x => 300cm }
+    public static float:m lambda<int>[] Two() { return [(int x) => 3.0m, (int x) => 40cm] }
+    public static undefined Take(float:m lambda<int> g, float:any lambda h) { print(g(1)); print(h()) }
+    public static undefined Use(float:m lambda<int> f = undefined, int n = 0) { print(f is alive) }
+    public undefined float:m lambda<int> U() { return undefined }
+    public float:m lambda<int> D() { return x => 9m }
+    public float:m lambda operator[](int i) { return () => 5m }
+}
+float:m lambda<int> f = x => 300cm
+print(f(1))
+var h = new H()
+h.f = f
+print(h.f(1))
+h.P = x => 2km
+print(h.P(1)); print(h.R(1)); print(H.S()); print(H.Make()(1)); print(h.D()(1)); print(h[1]())
+print(h.U() is alive)
+H.Take(x => 5m, () => 7kg)
+H.Use()
+foreach (q in H.Two()) { print(q(1)) }
+var l = new List<float:m lambda<int>>()
+l.Add(x => 20cm)
+print(l[0](1))
+float:m lambda<int> arr[] = [(int x) => 1cm, (int x) => 2m]
+print(arr[0](1)); print(arr[1](1))
+float:m lambda<int> lambda<string> n = s => (x => 50cm)
+print(n("a")(1))
+undefined lambda<float:m lambda<int>> par = func (float:m lambda<int> z) => { print(z(1)) }
+par(x => 12cm)
+float:any m lambda<ref int> r = (ref int x) => { x++; return 2km }
+int i = 1
+print(r(i) + " " + i)
+undefined float:m lambda<int> u = undefined
+print(u)
+int:m[] lambda<int> many = (int x) => { int v[]:m = [300cm]; return v }
+print(many(1)[0])
+//# name: the result of a lambda type has a unit: variables, fields, parameters, results, arrays, type arguments, nested lambda types

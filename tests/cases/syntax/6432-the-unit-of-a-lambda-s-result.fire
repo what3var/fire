@@ -1,0 +1,12 @@
+float:m lambda<int> f = x => 3m
+float:any lambda<int> g = f
+float:any m lambda<int> g2 = f
+undefined float:m/s^2 lambda<> a = undefined
+bool c = true
+var t = c ? 1 : 2
+var u = c ? 1:2
+print(t + u)
+float:qq lambda<int> bad = x => 3qq
+string lambda<int> s = x => "a"
+print(g(1)); print(g2(1)); print(a is alive); print(s(1)); print(bad(1))
+//# name: the unit of a lambda result is a unit like any other, a ternary stays one

@@ -1,0 +1,15 @@
+#strict
+any u = (any x) => x
+float:s lambda<any> w = u!lambda
+print(w(3min))
+try { print(w(3m)) } catch (Exception e) { print(e.Message) }
+try { print(w(3)) } catch (Exception e) { print(e.Message) }
+any five = (any x) => 5m
+try { float lambda<int> p = five!lambda; print(p(3)) } catch (Exception e) { print(e.Message) }
+float:any lambda<string> g = s => s.ToFloat()
+print(g("5kg")); print(g("7"))
+float lambda<string> none = g
+try { print(none("5kg")) } catch (Exception e) { print(e.Message) }
+float:km/h lambda<int> speed = (int x) => x * 10.0m / 1s
+print(speed(3))
+//# name: a lambda's result whose unit only the run time knows is checked and converted by the call

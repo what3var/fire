@@ -17,7 +17,17 @@ und `io` stehen noch Meldungen im .NET-Stil ("(Parameter 'width')", "Access to t
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, beides so umsetzen"**
 
-**Stand:** entschieden, in Arbeit.
+**Umgesetzt** (25.12.2026, Punkt 2 folgt):
+
+1. *Einheit im Ergebnis* (SPEC 4.3, "Units and arrays inside a lambda type"): `float:m lambda<int>`, `int:cm lambda<string>`, `float:any lambda`, `float:any m lambda<int>`, `float:m[] lambda` stehen überall, wo ein
+   Lambda-Typ steht, auch als Typargument, im Cast, in `is of` und vor `lambda operator[]`. Ein Literal mit falscher bekannter Einheit ist `TC006`, der Aufruf rechnet um wie bei einer Methode (`x => 300cm` gibt `3m`).
+   * Die Einheit gehört zum Typ: Zwischen zwei Lambda-Typen wird nichts umgerechnet, ein `int:m lambda` ist kein `int:cm lambda` (`TC001`), wie ein `int lambda` kein `float lambda` ist. `:any` nimmt jede Einheit.
+     `List<float:m lambda<int>>` und `List<float:s lambda<int>>` sind verschiedene Typen.
+   * Zur Laufzeit trägt das Lambda die Einheit seines Ergebnisses, soweit der Typprüfer sie kennt. `is of` und Cast nehmen dieselbe Dimension (der Aufruf rechnet um) und lehnen eine andere ab. Was das Lambda
+     nicht weiß (`x => x * 2s` ohne Typ bei `x`), prüft der Aufruf.
+   * Eine Breite gehört nicht dazu: `int[32] lambda<int>` ist jetzt der eigene Fehler `E3208`. Eine Variable darf weiter `lambda` heißen (`float:m lambda = 3m`).
+   * Keine neue Stufe des Bytecodes: Die Einheit steht im Typtext des Ergebnisses. Eine ältere VM prüft dort die Einheit nicht.
+   * Mitbehoben: Hover und Deklarationsindex kannten `int[] lambda<...>`, `int lambda<int> lambda<string>` und `float:any m Name` an Mitgliedern nicht.
 
 ### Nachtrag 25.12.2026 (9): ein kleiner Speichervorrat für kleine Ziele
 

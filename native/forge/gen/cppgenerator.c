@@ -1750,6 +1750,7 @@ static bool ArrayOperandsOfTypeArg(FgGen* g, const char* typeArg, int* elem, con
     }
     return ArrayOfTypeArg(g, typeArg, elem, text);
 }
+static void fgLamUnit(FgGen* g, const char* sig);
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx);
 static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
     int lambdaParams;
@@ -2027,6 +2028,7 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
+        if (types && strchr(types, '\x08')) fgLamUnit(g, strchr(strchr(types, '\x08'), '\x07'));
         return types ? fcLambdaTypesDisplay(g->c, types, fgLambdaParamsOf(text)) : fcFmt(g->c, "lambda with %d parameter(s)", fgLambdaParamsOf(text));
     }
     if (!parts) return streq0(text, "any") ? "any" : fgDisplayOf(g->c, text);

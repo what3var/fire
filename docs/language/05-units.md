@@ -238,7 +238,8 @@ A unit after the name (`int length : mm`) or at the type (`float:m width`) fixes
 - A declaration **without** a unit takes the unit of its initializer: after `int e = 5mm`, `e = 2cm` holds `20mm`. Without an initializer (or with a
   number without unit) it is unitless. `var` is free: `var x = 5mm` and later `x = 3s` is allowed.
 - The compiler remembers the unit of the last value of a `var` and of an `any` variable. It reports a wrong unit where it knows it (`TC006`).
-- The return type of a method and a property can have a unit too: `float:m Length()` converts its result into metres.
+- The return type of a method, a property and a [lambda type](12-lambdas.md#lambda-types) can have a unit too: `float:m Length()` and `float:m lambda<int>`
+  convert their result into metres.
 
 An **array** with a unit (`float:km/h speeds[]`, `float speeds[] : km/h`, `int sizes[3] : mm`, a parameter `float v[] : m`, a field, a return
 type `float:cm[] Sizes()`) fixes the unit of its elements: the elements of an initializer or of an array stored there are converted (where they

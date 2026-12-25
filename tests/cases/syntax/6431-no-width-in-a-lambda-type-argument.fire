@@ -1,0 +1,2 @@
+var l = new List<int[16] lambda<int>>()
+//# name: the result of a lambda type has no width, as a type argument

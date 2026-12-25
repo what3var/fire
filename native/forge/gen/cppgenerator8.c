@@ -244,6 +244,7 @@ static FgStep xMakeLambda(FgSC* x) {
                 const char* sg = proto->paramSigs && i < proto->paramSigs->count ? (const char*)proto->paramSigs->items[i] : "";
                 fcListAdd(g->c, items, (void*)CString(g, i == proto->paramCount || (t && t[0] == '&') ? fgLamResultDesc(g, t) : t ? t : ""));
                 fcListAdd(g->c, sigs, (void*)CString(g, sg ? sg : ""));
+                if (i == proto->paramCount) fgLamUnit(g, sg);
             }
             /* (one array: its address stands for the types and the signature - lamTypesSeen) */
             pt = fcFmt(g->c, " static const char* const pt[] = {%s, %s}; l->ptypes = pt; l->psigs = pt + %d;", fgJoin(g->c, items, ", "), fgJoin(g->c, sigs, ", "), proto->paramTypes->count);

@@ -479,7 +479,7 @@ static bool CheckRawFormAssignable(FcTC* t, const FcST* value, const FcST* targe
  *  - `class` takes an object, an array and a buffer - not a number, a char, a bool, a string, a lambda (2);
  *  - classes and interfaces go up, not down (SPEC 5.1): a downcast needs a cast.
  * Whether a single number fits without a cast NumberWhy says (4.2); the elements of containers of value types do not convert (ValueFits). */
-enum { REL_VALUE, REL_ELEMENT, REL_ARG };
+enum { REL_VALUE, REL_ELEMENT, REL_ARG, REL_SAME /* (a lambda type that is a type argument: the same type) */ };
 static const char* NumberText(FcTC* t, const FcST* x);
 static int InterfaceVariance(FcTC* t, const char* name, int k);   /* (typechecker2.c) */
 static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth, const char** why);
@@ -608,6 +608,7 @@ static bool TypeArgsFit(FcTC* t, const FcST* view, const FcST* w, int depth, con
 static bool DefinedArgDiffers(const FcST* a, const FcST* b) {
     return a->da != b->da && (!RelOpen(a) || a->typeParam != NULL) && (!RelOpen(b) || b->typeParam != NULL) && ((a->typeParam == NULL && b->typeParam == NULL) || streq0(a->typeParam, b->typeParam));
 }
+static bool LambdaResultUnitDiffers(const FcST* a, const FcST* b);
 /* an invariant place (a type argument without a declared variance, the element of an array as an array's): the same type */
 static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const char** why) {
     if (depth <= 32 && a != NULL && b != NULL && DefinedArgDiffers(a, b)) return RelNo(why, NULL);
@@ -640,13 +641,33 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
         return RelNo(why, TF(t, "'%s' is no '%s' - arrays are invariant%s", S_(t, a), S_(t, b), inner ? TF(t, " (%s)", inner) : ""));
     }
     if (a->kind == STK_Lambda && b->kind == STK_Lambda) {
-        if (stEq(a, b) || (TypeFitsAt(t, a, b, REL_ELEMENT, depth + 1, NULL) && TypeFitsAt(t, b, a, REL_ELEMENT, depth + 1, NULL))) return true;
+        if (LambdaResultUnitDiffers(a, b)) return RelNo(why, TF(t, "'%s' is no '%s'", S_(t, a), S_(t, b)));
+        if (stEq(a, b) || (TypeFitsAt(t, a, b, REL_SAME, depth + 1, NULL) && TypeFitsAt(t, b, a, REL_SAME, depth + 1, NULL))) return true;
         return RelNo(why, TF(t, "'%s' is no '%s'", S_(t, a), S_(t, b)));
     }
     /* (a number: no unit and `unitless` are the same type argument - the element type of an `int[]` bound to a type parameter, `Linq.From(ints)` into
      * a `Query<int>`, carries none) */
     if (IsValueOrText(a) && IsValueOrText(b)) return (SameValueType(a, b) || OpenUnitFits(a, b)) && SameWidth(a, b) && !AnyUnitDiffers(a, b) ? true : RelNo(why, NULL);
     return stEq(a, b) ? true : RelNo(why, NULL);
+}
+/* The unit in the result of a lambda type (DECISIONS Nachtrag 25.12.2026 (10)): `int:any` and `int:any length` take every result of theirs; one whose unit is
+ * not known here - `int:any`, a dimension, `x => u!int` - goes where a unit is declared, the call checks it. Nothing converts between two units that are
+ * known (`int:cm` is no `int:m`), as an `int` result is no `float` one. */
+static bool LambdaResultUnitFits(const FcST* v, const FcST* w) {
+    const FcST* have = v->ret;
+    const FcST* want = w->ret;
+    if (have == NULL || want == NULL || !stIsNumber(have) || !stIsNumber(want) || have->kind != want->kind || have->raw != want->raw) return false;
+    if (have->anyUnit || want->anyUnit) return true;
+    if (want->unit == NULL || fcUIsUnitless(want->unit)) return false;
+    if (have->unit == NULL) return !v->plainResult;
+    return (have->unitIsDimension || want->unitIsDimension) && fcUCompatible(have->unit, want->unit);
+}
+/* ... inside a container the same unit, or none on both sides; one that is not known here fits */
+static bool LambdaResultUnitDiffers(const FcST* a, const FcST* b) {
+    const FcST* x = a->ret;
+    const FcST* y = b->ret;
+    if (x == NULL || y == NULL || !stIsNumber(x) || !stIsNumber(y)) return false;
+    return x->anyUnit != y->anyUnit && !(UnitOpen(x) && !a->plainResult) && !(UnitOpen(y) && !b->plainResult);
 }
 /* the element of an array where an array is declared: invariant - nothing converts inside, value types neither (ValueFits) */
 static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
@@ -763,7 +784,7 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
             if (v->ret == NULL || w->ret == NULL || w->ret->kind == STK_Undefined) return true;
             {
                 const char* inner = NULL;
-                if (TypeFitsAt(t, v->ret, w->ret, REL_ELEMENT, depth + 1, &inner)) return true;
+                if (TypeFitsAt(t, v->ret, w->ret, REL_ELEMENT, depth + 1, &inner) || (pos != REL_SAME && LambdaResultUnitFits(v, w))) return true;
                 return RelNo(why, TF(t, "the lambda gives '%s', the target '%s' - a lambda gives at most what its target gives (lambda types are '<in P..., out R>')%s",
                     S_(t, v->ret), S_(t, w->ret), inner && !(v->ret->kind == STK_Class && w->ret->kind == STK_Class) ? TF(t, " (%s)", inner) : ""));
             }
@@ -1646,6 +1667,18 @@ static void LiteralLambdaUnits(FcTC* t, FcExpr* e, const FcST* w, int line, cons
         t->lambdaResult = NULL;
     }
 }
+/* `float:m lambda<int> fs[] = [(int x) => 1.5cm]`: the lambdas of the literal differ from its target only in the unit they give - each is one that is
+ * written where its type stands (LiteralLambdaUnits, the call converts) */
+static bool LiteralLambdaConverts(FcTC* t, const FcST* own, const FcST* target) {
+    const FcST* leaf = target;
+    FcST* same;
+    while (leaf->kind == STK_Array && leaf->element) leaf = leaf->element;
+    if (own->kind != STK_Lambda || leaf->kind != STK_Lambda || own->ret == NULL || leaf->ret == NULL || !stIsNumber(own->ret) || !stIsNumber(leaf->ret)
+        || own->ret->kind != leaf->ret->kind || own->ret->raw != leaf->ret->raw || own->plainResult || !(leaf->ret->anyUnit || (leaf->ret->unit && !fcUIsUnitless(leaf->ret->unit)))) return false;
+    same = stCopy(TC_, own);
+    same->ret = leaf->ret;
+    return SameTypeArg(t, same, leaf, 0, NULL);
+}
 /* parameter: the value is an argument, and this names the parameter (TC037 in place of TC034); NULL: it is not */
 /* A number for a type parameter whose conditions name only numbers (`where T is of int, is of float`): every `T` takes it (`T sum = 0`). */
 static FcTypeParam* WhereParamOf(FcTC* t, const FcST* arg);
@@ -1732,7 +1765,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
             int rank = 0, wanted = 0;
             while (own->kind == STK_Array && own->element) { own = own->element; rank++; }
             { const FcST* w = target; while (w->kind == STK_Array && w->element) { w = w->element; wanted++; } }
-            if (RelDeclaredAny(own) && rank <= wanted) {
+            if ((RelDeclaredAny(own) || (rank == wanted && LiteralLambdaConverts(t, own, target))) && rank <= wanted) {
                 bool plain = t->returnPlain;
                 LiteralLambdaUnits(t, valueExpr, target, line, what);
                 t->returnPlain = plain;

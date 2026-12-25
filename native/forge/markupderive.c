@@ -221,9 +221,14 @@ static FcList* fmdSlots(FmdState* st, const FdxClass* k) {
 }
 
 /* ---- the definition of a class ---- */
-static const char* fmdDefaultOf(const char* type) {
+static const char* fmdDefaultOf(FcCtx* c, const char* type) {
     if (!type) return "undefined";
     if (!strcmp(type, "string")) return "\"\"";
+    if (!strncmp(type, "int:", 4) || !strncmp(type, "float:", 6)) {   /* (`float:m lambda<...>`: a zero in its unit; `:any` takes one without) */
+        const char* unit = strchr(type, ':') + 1;
+        if (!strncmp(unit, "any", 3) && (unit[3] == 0 || unit[3] == ' ')) unit += unit[3] ? 4 : 3;
+        return fcFmt(c, "%s%s", type[0] == 'i' ? "0" : "0.0", unit);
+    }
     if (!strcmp(type, "bool")) return "false";
     if (!strcmp(type, "int") || !strcmp(type, "long") || !strcmp(type, "byte") || !strcmp(type, "word") || !strcmp(type, "char")) return "0";
     if (!strcmp(type, "float") || !strcmp(type, "double")) return "0.0";
@@ -252,7 +257,7 @@ static const char* fmdCreateText(FmdState* st, const FdxClass* k) {
                 const FdxParam* p = (const FdxParam*)best->params->items[i];
                 if (p->def) continue;
                 if (n++) fcBufStr(&b, ", ");
-                fcBufStr(&b, fmdDefaultOf(p->type ? fdxQualified(st->index, k, p->type) : NULL));
+                fcBufStr(&b, fmdDefaultOf(c, p->type ? fdxQualified(st->index, k, p->type) : NULL));
             }
     }
     fcBufStr(&b, ")");
@@ -398,7 +403,7 @@ static FmEventDef* fmdMakeEvent(FmdState* st, const FdxClass* owner, const FdxMe
     if (m->lambda->ret && strcmp(m->lambda->ret, "undefined") != 0) {
         const char* ret = fdxQualified(st->index, owner, m->lambda->ret);
         e->ret = ret;
-        e->retDefault = def ? fmdArg(c, def, 0) : !strcmp(ret, "bool") ? "true" : fmdDefaultOf(ret);
+        e->retDefault = def ? fmdArg(c, def, 0) : !strcmp(ret, "bool") ? "true" : fmdDefaultOf(c, ret);
     }
     return e;
 }

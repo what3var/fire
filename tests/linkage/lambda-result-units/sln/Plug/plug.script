@@ -1,0 +1,10 @@
+#import "Api"
+namespace Plug {
+    class Maker : Api.IMaker {
+        construct() { }
+        public float:m lambda<int> Make() { return (int x) => x * 25cm }
+        public any Loose() { float:s lambda<int> f = (int x) => x * 1s; return f }
+        public float:s lambda<int> Seconds { get { return x => x * 1min } }
+        public string Take(any f) { return Api.Box.Kind(f) + " " + (f is of (float:m lambda<int>)) }
+    }
+}

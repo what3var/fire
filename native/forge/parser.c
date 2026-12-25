@@ -1694,6 +1694,7 @@ static const char* ParseCombinedUnitTail(FcParser* p) {
 
 static int CombinedUnitLengthAt(FcParser* p, int offset);
 
+static bool WordAt(FcParser* p, int offset, const char* word);
 static bool UnitNameAt(FcParser* p, int offset) {
     return PeekAt(p, offset)->type == TT_Identifier || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
 }
@@ -1701,7 +1702,8 @@ static bool UnitNameAt(FcParser* p, int offset) {
 static const char* ParseUnitAtType(FcParser* p) {
     if (!Check(p, TT_Colon) || (PeekAt(p, 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, 1))) return NULL;
     if (streq(PeekAt(p, 1)->lexeme, "is") && (PeekAt(p, 2)->type == TT_In || streq(PeekAt(p, 2)->lexeme, "of"))) return NULL;   /* (`where T is of float : is of Dog`) */
-    if (streq(PeekAt(p, 1)->lexeme, "any") && (PeekAt(p, 2)->type == TT_Identifier || IsCustomUnitWordAt(p, 2))) {
+    /* (`float:any lambda f`: the result of a lambda type - no dimension has that name) */
+    if (streq(PeekAt(p, 1)->lexeme, "any") && (PeekAt(p, 2)->type == TT_Identifier || IsCustomUnitWordAt(p, 2)) && !WordAt(p, 2, "lambda")) {
         int anyLength = CombinedUnitLengthAt(p, 2);
         if (UnitNameAt(p, 2 + anyLength)) {
             const char* first;
@@ -1883,8 +1885,25 @@ static bool BracketsThenLambda(FcParser* p) {
 /* A lambda type whose result is a whole type (DECISIONS Nachtrag 22.12.2026 (5): "Ja, bitte."): `List<int> lambda<int>`, `Dictionary<string, int>
  * lambda`, `int[] lambda<string>` - the type read so far (with type arguments or an array) and then `lambda` on its line. The result of a lambda type
  * can be a lambda type again (`int lambda<int> lambda<string>`: a lambda that takes a string and gives an `int lambda<int>`): there the word `lambda`
- * is the type only before its parameter types, another `lambda` or a name - `int lambda<int> lambda = f` declares the variable `lambda` as before. */
-static FcTypeRef* LambdaOfResult(FcParser* p, FcTypeRef* result, FcList* namespaces, bool allowArray) {
+ * is the type only before its parameter types, another `lambda` or a name - `int lambda<int> lambda = f` declares the variable `lambda` as before.
+ * A number as the result can have a unit (DECISIONS Nachtrag 25.12.2026 (10)): `float:m lambda<int>`, `int:any lambda f`. `float:m lambda = 3m`,
+ * `float:m lambda[] = [1m]`, `(float:m lambda, int x)` and the method `float:m lambda<T>(T x)` keep the name `lambda`: LambdaAfterUnit. */
+static bool LambdaAfterUnit(FcParser* p) {
+    int i = 1, end;
+    if (PeekAt(p, 1)->newlineBefore) return false;
+    if (PeekAt(p, 1)->type == TT_Lt) return !((end = TypeArgListEnd(p, 1)) > 0 && PeekAt(p, end)->type == TT_LParen);
+    while (PeekAt(p, i)->type == TT_LBracket && PeekAt(p, i + 1)->type == TT_RBracket) i += 2;
+    return !PeekAt(p, i)->newlineBefore && ((PeekAt(p, i)->type == TT_Identifier && !IsOperatorAt(p, i)) || PeekAt(p, i)->type == TT_Operator);
+}
+/* (`int[32] lambda<int>`: a variable `lambda` of that type stays one) */
+static void RefuseLambdaOfWidth(FcParser* p, const FcTypeRef* t, bool isType) {
+    FcToken* k = Peek(p);
+    if (isType && k->type == TT_Identifier && streq(k->lexeme, "lambda") && !k->newlineBefore)
+        Error(p, S(p, "The result of a lambda type has no width: write '%s%s%s%s lambda' without '[%d]' and give the width where the result is stored ('%s[%d] x = f()')", t->baseName, t->unit ? ":" : "", t->unit ? t->unit : "",
+            t->arrayRank > 0 ? "[]" : "", t->bitWidth, t->baseName, t->bitWidth), k);
+}
+/* `noName`: no name can follow the type (a type argument, a parameter of a lambda type, a cast) - a `lambda` there is always the type */
+static FcTypeRef* LambdaOfResultAt(FcParser* p, FcTypeRef* result, FcList* namespaces, bool allowArray, bool noName) {
     for (;;) {
         FcToken* k = Peek(p);
         FcToken* after = PeekAt(p, 1);
@@ -1892,7 +1911,8 @@ static FcTypeRef* LambdaOfResult(FcParser* p, FcTypeRef* result, FcList* namespa
         const char* name;
         if (!(k->type == TT_Identifier && streq(k->lexeme, "lambda") && !k->newlineBefore)) return result;
         if (result->lambdaSignature != NULL && result->arrayRank == 0 && !(!after->newlineBefore && (after->type == TT_Lt || after->type == TT_Identifier))) return result;
-        if (result->lambdaSignature == NULL && result->typeArgs == NULL && result->arrayRank == 0) return result;
+        if (result->unit != NULL && result->arrayRank == 0 && !noName && !LambdaAfterUnit(p)) return result;
+        if (result->lambdaSignature == NULL && result->typeArgs == NULL && result->arrayRank == 0 && result->unit == NULL) return result;
         Advance(p);
         name = result->lambdaSignature ? "lambda" : streq(result->baseName, "int") && result->bitWidth == 8 && result->isUnsigned ? "byte" : result->baseName;
         t = newTypeRef(p, "lambda", FC_NULL_INT, 0);
@@ -1903,6 +1923,7 @@ static FcTypeRef* LambdaOfResult(FcParser* p, FcTypeRef* result, FcList* namespa
         result = t;
     }
 }
+static FcTypeRef* LambdaOfResult(FcParser* p, FcTypeRef* result, FcList* namespaces, bool allowArray) { return LambdaOfResultAt(p, result, namespaces, allowArray, false); }
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
     FcToken* genericTok = GenericAhead(p, 0) ? Advance(p) : NULL;
     const char* baseName = ParseTypeAnnotationName(p);
@@ -1990,14 +2011,17 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
     t->arrayRank = ParseArrayTypeSuffix(p, allowArray || BracketsThenLambda(p));
     t->typeArgCount = typeArgs ? typeArgs->count : 0;
     t->typeArgs = typeArgs;
-    return pointerDepth == 0 && unit == NULL && width == FC_NULL_INT ? LambdaOfResult(p, t, namespaces, allowArray) : t;
+    if (width != FC_NULL_INT && pointerDepth == 0) RefuseLambdaOfWidth(p, t, LambdaAfterUnit(p));
+    return pointerDepth == 0 && width == FC_NULL_INT ? LambdaOfResult(p, t, namespaces, allowArray) : t;
 }
 
 /* The unit behind a number inside `<...>`: a type argument (`List<float:km/h>`) or a parameter of a lambda type (`undefined lambda<float:m>`) - no name
  * follows it there, so ParseUnitAtType leaves it alone; then the brackets of an array of such numbers (`List<float:m[]>`) */
 static FcTypeRef* UnitOfInnerType(FcParser* p, FcTypeRef* type) {
     const char* unit;
-    if (!(streq(type->baseName, "int") || streq(type->baseName, "float")) || type->lambdaSignature != NULL || type->arrayRank > 0) return type;
+    if (!(streq(type->baseName, "int") || streq(type->baseName, "float")) || type->lambdaSignature != NULL) return type;
+    if (type->bitWidth != FC_NULL_INT && type->pointerDepth == 0 && !type->isUnsigned) RefuseLambdaOfWidth(p, type, true);
+    if (type->arrayRank > 0) return type;
     if (!type->unit && Check(p, TT_Colon) && (PeekAt(p, 1)->type == TT_Identifier || IsCustomUnitWordAt(p, 1))) {
         Advance(p);
         unit = ParseUnitName(p);   /* (a combined one too) */
@@ -2007,7 +2031,8 @@ static FcTypeRef* UnitOfInnerType(FcParser* p, FcTypeRef* type) {
     type = copyTypeRef(p, type);
     type->unit = unit;
     type->arrayRank = ParseArrayTypeSuffix(p, true);
-    return type;
+    if (type->bitWidth != FC_NULL_INT && type->pointerDepth == 0) RefuseLambdaOfWidth(p, type, true);
+    return type->bitWidth == FC_NULL_INT && type->pointerDepth == 0 ? LambdaOfResultAt(p, type, type->namespaces, true, true) : type;   /* (`List<float:m lambda<int>>`) */
 }
 static FcList* ParseTypeArgRefs(FcParser* p) {
     FcList* args = L(p);
@@ -2179,7 +2204,7 @@ static bool ParenLambdaTypeAhead(FcParser* p) {
 static FcTypeRef* ParseParenLambdaType(FcParser* p) {
     FcTypeRef* t;
     Advance(p);
-    t = ParseTypeRefCore(p, true);
+    t = UnitOfInnerType(p, ParseTypeRefCore(p, true));
     if (t->lambdaSignature != NULL && t->arrayRank > 0)
         Error(p, "A cast or a test names no array of lambdas: declare a variable for it, with the brackets after the name ('int lambda<string> fs[] = x')", Previous(p));
     Expect(p, TT_RParen, "Expected ')' after the lambda type of the cast ('x!(int lambda<string>)')");
@@ -2261,7 +2286,13 @@ static bool TypeThenOperatorAhead(FcParser* p) {
             if (offset < 0) return false;
         }
     } else return false;
+    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, offset)->type == TT_Colon) offset += 1 + CombinedUnitLengthAt(p, offset + 1);
     while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    while (WordAt(p, offset, "lambda")) {   /* (`float:m lambda<int> operator[](int i)`) */
+        offset++;
+        if (PeekAt(p, offset)->type == TT_Lt && (offset = TypeArgListEnd(p, offset)) < 0) return false;
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
     return PeekAt(p, offset)->type == TT_Operator;
 }
 

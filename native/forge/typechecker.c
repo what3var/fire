@@ -194,7 +194,7 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
             else stText(c, b, t->element);
             fcBufStr(b, "[]"); return;
         case STK_Lambda:
-            if (t->ret) { stText(c, b, t->ret); fcBufChar(b, ' '); }
+            if (t->ret) { stText(c, b, t->ret); if (t->ret->anyUnit && stIsNumber(t->ret)) fcBufStr(b, " : any"); fcBufChar(b, ' '); }
             fcBufStr(b, "lambda");
             if (t->paramCount > 0 || (t->required > 0 && t->params && t->params->count > 0)) {
                 int n = t->paramCount > 0 ? t->paramCount : t->params->count;   /* (a lambda with default values: all of its parameters, those with one marked `= ...`) */

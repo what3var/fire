@@ -1571,7 +1571,11 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
             if (!stIsDynamic(joined) && joined->typeParam == NULL) {
                 if (joined->kind == STK_Char || joined->kind == STK_String || joined->kind == STK_Word)
                     own = fcTcTypeRef(t, joined->kind == STK_Char ? "char" : joined->kind == STK_String ? "string" : "word", FC_NULL_INT);
-                else if (joined->kind == STK_Int || joined->kind == STK_Float) own = fcTcTypeRef(t, joined->kind == STK_Int ? "int" : "float", FC_NULL_INT);
+                else if (joined->kind == STK_Int || joined->kind == STK_Float) {   /* (its unit, where it is known; `:any`: only the call says it) */
+                    own = fcTcTypeRef(t, joined->kind == STK_Int ? "int" : "float", FC_NULL_INT);
+                    if (joined->unit == NULL || joined->anyUnit) own->unit = "any";
+                    else if (!fcUIsUnitless(joined->unit)) own->unit = joined->unitIsDimension ? TF(t, "any %s", fcUText(TC_, joined->unit)) : fcUText(TC_, joined->unit);
+                }
                 else own = GuardTypeOf(t, joined);
             }
         }

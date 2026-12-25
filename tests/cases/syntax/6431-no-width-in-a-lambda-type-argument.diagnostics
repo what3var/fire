@@ -1,0 +1,1 @@
+6431-no-width-in-a-lambda-type-argument.fire(1): error E3208: The result of a lambda type has no width: write 'int lambda' without '[16]' and give the width where the result is stored ('int[16] x = f()')

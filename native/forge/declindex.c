@@ -196,6 +196,8 @@ static FcList* fdxJoinAttrs(FdxScan* s, FcList* a, FcList* b) {
 /* The first token after the unit of a type (`:V`, `:m/s^2`, `:1/s`), from its colon; the colon itself when no name of a member can follow there. */
 static int fdxSkipUnit(const FdxScan* s, int colon, int end) {
     int j = colon + 1;
+    if (j + 2 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "any") && FDXTY(s, j + 1) == TT_Identifier && FDXTY(s, j + 2) == TT_Identifier
+        && !FDXT(s, j + 2)->newlineBefore) j++;   /* (`float:any m Width`) */
     for (;;) {
         if (j >= end || FDXT(s, j)->newlineBefore) return colon;
         if (FDXTY(s, j) == TT_LParen) { int close = fdxMatchForward(s, j, TT_LParen, TT_RParen); if (close < 0) return colon; j = close + 1; }
@@ -245,8 +247,14 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
         if (after == j + 1) return -1;
         j = after;
     }
-    {   /* (`int[] lambda<string> f`: the array that is the result of a lambda type) */
+    {   /* (`int[] lambda<string> f`, `float:m lambda<int> f`: the array, the number with its unit that is the result of a lambda type) */
         int b = j;
+        if (j + 1 < end && FDXTY(s, j) == TT_Colon && fdxTypeKeyword(FDXTY(s, *tFrom))) {
+            for (b = j + 1; b < end && b < j + 16 && !FDXT(s, b)->newlineBefore && strcmp(FDXT(s, b)->lexeme ? FDXT(s, b)->lexeme : "", "lambda"); b++) {
+                FcTokenType u = FDXTY(s, b);
+                if (!(fdxWord(FDXT(s, b)) || u == TT_Star || u == TT_Slash || u == TT_Caret || u == TT_Minus)) break;
+            }
+        }
         while (b + 1 < end && FDXTY(s, b) == TT_LBracket && FDXTY(s, b + 1) == TT_RBracket) b += 2;
         if (b > j && b < end && FDXTY(s, b) == TT_Identifier && !strcmp(FDXT(s, b)->lexeme, "lambda") && !FDXT(s, b)->newlineBefore) j = b;
     }

@@ -952,7 +952,7 @@ variable, a field, a property, a parameter, the return type of a method, a type 
 another lambda type (`int lambda<int lambda<int>> n`): a lambda that gives nothing is declared `undefined lambda<...>`, one that gives values of
 different kinds `any lambda<...>`. A lambda type without one there is the error `TC054` (in lax mode too). A selector (`lambda member<T>`, 8.13) and
 an expression tree (`lambda expression<T>`) name none. The return type is a promise of the declaration: every call of a lambda value whose type names
-a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`; an `int` or a `float` has no unit, as the result of a method: `1m` is the
+a result (`int`, `float`, `bool`, `char`, `string`, a class, an enum) checks what it gives (`The result of the lambda 'g' is an int, not String.`; an `int` or a `float` written without a unit has none, as the result of a method: `1m` is the
 `UnitMismatchException` at the call - and where the lambda is written there and the unit of its result is known, the error `TC006` in both modes: `int lambda<int> k = x => 3m`, also as an
 argument, in a field, a `return` or an array literal; a result `T` is what `T` stands for: a call of the field `T lambda<int>` of a `Box<int:s>` gives seconds,
 `1min` as `60s`, and `3m` is the `UnitMismatchException` at the call);
@@ -998,7 +998,23 @@ type checker has proven the result of the lambda the variable holds.
 **Units and arrays inside a lambda type.** A number among the parameter types can have a unit, as a parameter has: `undefined lambda<float:m> f`,
 `undefined lambda<ref int:cm, List<float:km/h>> g`. A value of another dimension at a call is `TC006`, a value of the same dimension is converted, as at the call
 of a method. The unit belongs to the declaration: the signature a lambda value carries at run time does not hold it (`is of List<undefined lambda<float:m>>` is
-true for a `List<undefined lambda<float:s>>`), the lambda itself converts or refuses the value. The result of a lambda type names neither a unit nor a width. `defined`
+true for a `List<undefined lambda<float:s>>`), the lambda itself converts or refuses the value. **The result can have a unit as well** (DECISIONS Nachtrag
+25.12.2026 (10)), as the result of a method has: `float:m lambda<int>`, `int:cm lambda<string>`, `float:any lambda<int>`, `float:any m lambda<int>`, `float:m/s^2 lambda[]`.
+
+- The literal: a result with another known unit, or with none, is `TC006` (`float:m lambda<int> f = x => 3s`); the call gives the value in the unit of the
+  declaration (`x => 300cm` gives `3m`). Where only the run time knows the unit, the call checks and converts it (`UnitMismatchException`).
+- A lambda value into another lambda type: the unit belongs to the type, nothing is converted between two of them, as an `int lambda` is no `float lambda`:
+  an `int:m lambda<int>` is no `int:cm lambda<int>`, no `int:s lambda<int>` and no `int lambda<int>` (`TC001`). `int:any lambda<int>` takes every unit and
+  `int:any m lambda<int>` every length; the other way round (from `int:any` into `int:m`) the call checks. As a type argument `List<float:m lambda<int>>`,
+  `List<float:s lambda<int>>` and `List<float lambda<int>>` are three types.
+- At run time the lambda carries the unit of its result where the checker knows it: `is of`, a cast and a lambda declaration that takes an `any` accept a unit of
+  the same dimension (the call converts) and refuse another dimension, or a unit where the declaration has none and the other way round (the
+  `UnitMismatchException` of the call, already where the lambda is stored or cast). A unit the
+  lambda does not know passes, and the call checks. A parameter without a written type leaves the unit of an expression with it unknown
+  (`x => x * 2s`; `(int x) => x * 2s` gives seconds).
+- `lambda` after a number with a unit is the type only before `<...>`, `[]` with a name, or a name on the same line: `float:m lambda = 3m` declares the variable `lambda`.
+
+A **width** stands nowhere in the result (`int[32] lambda<int>` is `E3208`): it says how a variable, a field or an array stores a number, so it is written there. `defined`
 stands neither before a lambda type nor before its parameter types. **An array of lambdas** is written with the
 brackets after the name in a variable, a field or a parameter (`int lambda<int> fs[]`), and behind the lambda type where no name follows: as a type
 argument (`List<undefined lambda<T>[]>`, `Dictionary<string, int lambda<int>[]>`), as a parameter type of another lambda type and as the return type of a method

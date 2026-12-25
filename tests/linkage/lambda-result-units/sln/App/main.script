@@ -1,0 +1,19 @@
+#import "Api"
+#import "reflection"
+float:m lambda<int> f = (int x) => x * 50cm
+var b = new Api.Box()
+b.f = f
+b.many.Add(x => x * 1km)
+print(b.f(1)); print(b.many[0](1)); print(Api.Box.Km()(1)); print(Api.Box.Run(x => x * 1cm))
+float:s lambda<int> s = (int x) => x * 2s
+float lambda<int> none = (int x) => x * 0.5
+print(Api.Box.Kind(f) + " " + Api.Box.Kind(s) + " " + Api.Box.Kind(none) + " " + Api.Box.Kind(Api.Box.Km()))
+print(Api.Box.KindOfList(b.many) + " " + Api.Box.KindOfList(new List<float:s lambda<int>>()) + " " + Api.Box.KindOfList(new List<float lambda<int>>()))
+print(Api.Box.Seconds(s)); print(Api.Box.Seconds(f)); print(Api.Box.Seconds(none))
+any path = Environment.Get("FIRE_TEST_PLUGIN")
+if (path != undefined) {
+    Library.Load(path!string)
+    Api.IMaker m = Reflect.New("Plug.Maker", [])!Api.IMaker
+    print(m.Make()(2)); float:s lambda<int> sec = m.Seconds; print(sec(2)); print(m.Take(f)); print(m.Take(s))
+    print(Api.Box.Kind(m.Loose()) + " " + Api.Box.Kind(m.Make()) + " " + Api.Box.Seconds(m.Loose()) + " " + Api.Box.Seconds(m.Make()))
+}
