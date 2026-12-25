@@ -10,6 +10,18 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Entschieden
 
+### Nachtrag 25.12.2026 (2): ein Kind füllt seinen Container, Schalter im Markup
+
+**Wunsch des Besitzers, 25.12.2026** (wörtlich): **"Ich habe noch etwas zu fxml: Und zwar wäre es schön, wenn man in dem Fall, dass ein Container nur ein Child enthält, dieses einfach
+füllend docken kann. Mein gedanke: Wenn der Container im absoluten Modus arbeitet (left, top, width, height des elements respektieren), respektiert es trotzdem, wenn HorizontalAlign
+oder VerticalAlign auf "Stretch" oder "Fill" gesetzt sind. Je nach dem wie das wording aktuell ist. Es geht nur drum, dass du verstehst was ich meine. Ist eine der beiden Properties so
+gesetzt, wird das Element auf der Achse gestreckt, Left bzw Top werden in dem Fall ignoriert, 0 wird genommen. Als abkürzung gibt es eine Property, die wir zb "Dock" nennen können. Sie
+ist bool und hat nur einen Zweck: Erhält der Setter "true" als value, setzt er halign und valign auf stretch. Außerdem wäre schön, wenn wir anbieten, bei bool-Properties im fxml den
+Wert zu sparen, um genau solche "Schalter" zu ermöglichen. Nenne ich nur den Namen der Property (zb "<Button Dock>"), oder mit vorangestelltem "!" (zb "<Button !Dock>"), wird die
+Property auf true bzw false gesetzt."**
+
+Stand: in Arbeit. Die Property heißt `Docked`: `Element.Dock` ist schon die Seite in einem `DockPanel` (`DockPanel.Dock="Top"`).
+
 ### Nachtrag 25.12.2026: `.fxml` in `wwwroot`, `ToFloat`, `try delete this`, `ref` invariant, `ref` über eine Threadgrenze
 
 **(1) Frage:** Soll eine `.fxml`-Datei in `wwwroot` ohne eigene Klasse eine Seite sein? (Empfehlung: nein, `[Page]` ohne Pfad reicht.)
