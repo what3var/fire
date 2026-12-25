@@ -250,20 +250,68 @@ static JsStrs jsTypeArgs(JsCtx* J, Obj* o, const JsonClassInfo* c) {
     for (k = 0; k < c->ntparams; k++) jsPushStr(J, &result, jsTArgName(J, objTArgs(o)[k]));
     return result;
 }
-/* The type of a slot with a type parameter of the class (`$0`) replaced by the object's type argument. */
+/* The text of a slot's type with the type parameters of the class (`$0`, `List<$0>[]`) replaced by `args`, from *s on; not known (NULL, ""): `any` inside of
+ * another type, else nothing. Written at out + pos, the new end is returned. (The generator has the same: fgJsonSubst.) */
+static size_t jsSubstPut(char* out, size_t pos, size_t cap, const char* t, size_t n) {
+    if (pos + n >= cap) n = cap > pos + 1 ? cap - pos - 1 : 0;
+    memcpy(out + pos, t, n);
+    return pos + n;
+}
+static size_t jsSubstAt(const char** s, const char* const* args, uint32_t nargs, bool nested, char* out, size_t pos, size_t cap) {
+    const char* p = *s;
+    char mark = *p == '!' || *p == '?' ? *p++ : 0;
+    size_t start = pos;
+    if (*p == '$') {
+        uint32_t k = (uint32_t)atoi(p + 1);
+        const char* arg = k < nargs && args[k] && args[k][0] ? args[k] : nested ? "any" : "";
+        for (p++; *p >= '0' && *p <= '9'; p++) {}
+        pos = jsSubstPut(out, pos, cap, arg, strlen(arg));
+    } else {
+        const char* e = p;
+        while (*e && *e != '<' && *e != ',' && *e != '>') e++;
+        pos = jsSubstPut(out, pos, cap, p, (size_t)(e - p));
+        p = e;
+        if (*p == '<') {
+            for (;;) {
+                pos = jsSubstPut(out, pos, cap, p, 1);   /* (`<`, `,`) */
+                for (p++; *p == ' '; p++) {}
+                pos = jsSubstAt(&p, args, nargs, true, out, pos, cap);
+                if (*p != ',') break;
+            }
+            if (*p == '>') p++;
+            pos = jsSubstPut(out, pos, cap, ">", 1);
+        }
+    }
+    while (*p == '[' || (*p == '!' && p[1] == '[')) {   /* (`T items[]`: the elements of a plain array; an array of what is not known is not known) */
+        bool defined = *p == '!', known = pos > start && !(pos - start == 3 && !memcmp(out + start, "any", 3));
+        p += defined ? 3 : 2;
+        if (!known) continue;
+        if (out[start] == '!') { memmove(out + start, out + start + 1, pos - start - 1); pos--; }
+        if (fireIsDefinedArrText(out + start, pos - start)) { memcpy(out + pos - 3, "[]", 2); pos--; }
+        pos = jsSubstPut(out, pos, cap, "[]", 2);
+        if (defined && fireCanDefineArrText(out + start, pos - start)) pos = jsSubstPut(out, pos - 2, cap, "![]", 3);
+    }
+    if (mark == '!' && pos > start && out[start] != '!' && !fireIsDefinedArrText(out + start, pos - start) && !(pos - start == 3 && !memcmp(out + start, "any", 3)) && pos + 2 < cap) {
+        if (fireCanDefineArrText(out + start, pos - start)) pos = jsSubstPut(out, pos - 2, cap, "![]", 3);
+        else if (!fireIsArrText(out + start, pos - start)) { memmove(out + start + 1, out + start, pos - start); out[start] = '!'; pos++; }
+    } else if (mark == '?' && pos > start && pos + 2 < cap) {   /* (`undefined T v`: null is a value of it) */
+        if (out[start] == '!') { memmove(out + start, out + start + 1, pos - start - 1); pos--; }
+        else if (out[start] == '$') { memmove(out + start + 1, out + start, pos - start); out[start] = '?'; pos++; }
+    }
+    *s = p;
+    return pos;
+}
+/* The type of a slot with the type parameters of the class replaced by the object's type arguments. */
 static const char* jsSubstitute(JsCtx* J, const char* type, Obj* o, const JsonClassInfo* c) {
-    size_t len = strlen(type), end = 1;
-    uint32_t k;
-    const char* arg;
-    bool may = len > 2 && type[0] == '?';   /* (`undefined T v`: null is a value of it) */
-    if (may) { type++; len--; }
-    if (len < 2 || type[0] != '$') return type;
-    while (end < len && type[end] >= '0' && type[end] <= '9') end++;
-    k = (uint32_t)atoi(jsDup(J, type + 1, end - 1));
-    arg = o && objTArgs(o) && c && k < c->ntparams ? jsTArgName(J, objTArgs(o)[k]) : "";
-    if (arg[0] == '!' && (may || type[end])) arg++;   /* (`T items[]`: the elements of a plain array) */
-    if (type[end] && fireIsDefinedArrText(arg, strlen(arg))) arg = jsCat(J, jsDup(J, arg, strlen(arg) - 3), "[]");
-    return arg[0] == 0 ? "" : jsCat(J, arg, type + end);
+    const char* args[FIRE_TARGS_MAX];
+    char out[1024];
+    uint32_t k, n = o && objTArgs(o) && c ? c->ntparams : 0;
+    size_t len;
+    if (!strchr(type, '$')) return type[0] == '?' ? type + 1 : type;
+    if (n > FIRE_TARGS_MAX) n = FIRE_TARGS_MAX;
+    for (k = 0; k < n; k++) args[k] = jsTArgName(J, objTArgs(o)[k]);
+    len = jsSubstAt(&type, args, n, false, out, 0, sizeof out);
+    return len ? jsDup(J, out, len) : "";
 }
 
 static const char* const kJsB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1073,6 +1121,30 @@ static const char* jsIndexPath(JsCtx* J, const char* path, size_t i) {
     return jsCat(J, path, index);
 }
 
+/* The type argument of a text: one the program names, or - `List<Dog>` of a field `List<List<T>>` of a `Rows<Dog>` - made of its parts (native; the VM knows every
+ * text). NULL: not known. */
+static const TArg* jsTArgOf(JsCtx* J, const char* text) {
+    size_t n = strlen(text);
+    const TArg* t = n ? jsonTArgFor(text) : NULL;
+    if (t || !n || jsEq(text, "any")) return t;
+    if (text[0] == '!') return fireTArgDefined(jsTArgOf(J, text + 1));
+    if (fireIsArrText(text, n)) {
+        bool defined = fireIsDefinedArrText(text, n);
+        t = fireTArgArray(jsTArgOf(J, jsDup(J, text, n - (defined ? 3 : 2))), false);
+        return t && defined ? fireTArgDefined(t) : t;
+    }
+    if (text[n - 1] == '>') {
+        JsStrs args = {NULL, 0, 0};
+        const TArg* items[FIRE_TARGS_MAX];
+        const char* tmpl = jsCat(J, jsSplitGeneric(J, text, &args), "<any");
+        size_t i;
+        if (args.n == 0 || args.n > FIRE_TARGS_MAX) return NULL;
+        for (i = 0; i < args.n; i++) { items[i] = jsTArgOf(J, args.p[i]); if (i) tmpl = jsCat(J, tmpl, ",any"); }
+        return fireTArgComposeN(jsonTArgFor(jsCat(J, tmpl, ">")), items, (uint32_t)args.n);
+    }
+    return NULL;
+}
+
 /* The TArgs for these type argument texts (null when none is known). */
 static TArgs jsTypeArgsFor(JsCtx* J, const char* const* args, size_t n) {
     const TArg** found;
@@ -1080,7 +1152,7 @@ static TArgs jsTypeArgsFor(JsCtx* J, const char* const* args, size_t n) {
     size_t i;
     if (n == 0) return NULL;
     found = (const TArg**)jsAlloc(J, n * sizeof(const TArg*));
-    for (i = 0; i < n; i++) { found[i] = jsonTArgFor(args[i]); any = any || found[i]; }
+    for (i = 0; i < n; i++) { found[i] = jsTArgOf(J, args[i]); any = any || found[i]; }
     return any ? internTArgsN(found, (uint32_t)n) : NULL;
 }
 
@@ -1313,7 +1385,7 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
         const JsonFieldInfo* tf = &c->fields[m];
         const char* text;
         Value first;
-        if (tf->type[0] != '$' || tf->raw || jsFieldGet(o2, tf->slot, tf->half).kind != K_Undefined) continue;
+        if ((tf->type[0] != '$' && tf->type[0] != '!') || tf->raw || jsFieldGet(o2, tf->slot, tf->half).kind != K_Undefined) continue;
         text = jsSubstitute(J, tf->type, o2, c);
         if (text[0] != '!') continue;
         if (!jsFirstValue(J, text + 1, objOwned(o2), &first)) {

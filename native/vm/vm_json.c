@@ -89,8 +89,29 @@ static uint32_t vmJsonUnit(Vm* vm, const VmFieldInfo* fi) {
 static int vmJsonParamCount(VmClass* c, const JsonFieldInfo* rows, uint32_t n) {
     int count = c->typeParams;
     uint32_t i;
-    for (i = 0; i < n; i++) if (rows[i].type && rows[i].type[0] == '$' && rows[i].type[1] >= '0' && rows[i].type[1] <= '9') { int k = atoi(rows[i].type + 1) + 1; if (k > count) count = k; }
+    const char* t;
+    for (i = 0; i < n; i++) for (t = rows[i].type; t && (t = strchr(t, '$')) != NULL; t++) { int k = atoi(t + 1) + 1; if (k > count) count = k; }
     return count > 255 ? 255 : count;
+}
+
+/* The type of a field that the base class `of` of `c` declares, in the type parameters of `c` (`class Ints : Rows<int>`: "List<$0>" is "List<int>"). */
+static const char* vmJsonInherited(Vm* vm, VmClass* c, VmClass* of, const char* type) {
+    static const char* const own[] = {"$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15"};
+    const char* args[16];
+    char out[1024];
+    uint32_t n = 16, i;
+    if (c == of || !strchr(type, '$')) return type;
+    memcpy(args, own, sizeof args);
+    for (; c && c != of; c = c->base) {
+        const char* next[16];
+        uint32_t m = c->baseTypeArgs ? c->nbaseTypeArgs : 0;
+        if (m > 16) m = 16;
+        for (i = 0; i < m; i++) next[i] = vmTTextSubst(vm, c->baseTypeArgs[i], strlen(c->baseTypeArgs[i]), args, n);
+        memcpy(args, next, m * sizeof args[0]);
+        n = m;
+    }
+    n = (uint32_t)jsSubstAt(&type, args, n, false, out, 0, sizeof out);
+    return n ? vmIntern(vm->prog, out, n) : "";
 }
 
 static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
@@ -125,7 +146,7 @@ static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
             memset(&rows[n], 0, sizeof rows[n]);
             rows[n].name = renamed && vmJsonAttrString(vm, renamed->json) ? vmJsonAttrString(vm, renamed->json) : name;
             rows[n].slot = (uint32_t)slot;
-            rows[n].type = fi && fi->typeText ? fi->typeText : "";
+            rows[n].type = fi && fi->typeText ? vmJsonInherited(vm, c, r, fi->typeText) : "";
             rows[n].unit = vmJsonUnit(vm, fi);
             rows[n].half = -1;
             names[n++] = name;
