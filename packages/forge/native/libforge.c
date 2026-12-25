@@ -43558,26 +43558,33 @@ static int ReturnType(FgGen* g, const FgFunc* f) {
 
 static FcList* ExtensionMethods(FgGen* g, const char* name, int argc);
 static int BuiltinMethodsCount(const char* name, int argc);
-/* The static type of what a dispatcher call `x.name(...)` gives */
-static int DispatchResultType(FgGen* g, const char* name, int argc) {
+static bool AnyLambdaFieldClass(FgGen* g, const char* name);
+/* The static type of what a dispatcher call `x.name(...)` gives. `known`: the class or interface the static type of `x` names - only the classes that are of it can
+ * be asked, an unrelated class with a method of the name does not count; NULL: any class. */
+static int DispatchResultType(FgGen* g, const char* name, int argc, const char* known) {
     int result = INT32_MIN, i, k;
-    if (LibraryRole || g->usesActors || ExtensionMethods(g, name, argc)->count > 0 || BuiltinMethodsCount(name, argc) > 0 || OwnMethodIdKind(name, argc) != 0
-        || (streq0(name, "GetEnumerator") && argc == 0)) return TypeUnknown;
+    bool open = false;
+    if (LibraryRole || g->usesActors || OwnMethodIdKind(name, argc) != 0) return TypeUnknown;
+    if (!known && (ExtensionMethods(g, name, argc)->count > 0 || BuiltinMethodsCount(name, argc) > 0 || (streq0(name, "GetEnumerator") && argc == 0))) return TypeUnknown;
+    if (AnyLambdaFieldClass(g, name)) return TypeUnknown;   /* (`x.name()` calls the lambda in that field: whatever it gives) */
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
-        FcList* methods = MethodsFor(g, cls->rc, name, argc);
+        FcList* methods;
+        if (known && !ClassIs(cls->rc, known)) continue;
+        methods = MethodsFor(g, cls->rc, name, argc);
+        if (known && methods->count == 0) return TypeUnknown;   /* (ToString() of a class without one) */
         for (k = 0; k < methods->count; k++) {
             FcProto* method = (FcProto*)methods->items[k];
             FgFunc* target;
             int type;
-            if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) return TypeUnknown;
+            if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) { open = true; continue; }   /* (RegisterTargets makes it: the next round knows) */
             type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
             result = result != INT32_MIN ? JoinTypes(result, type) : type;
             if (result == TypeUnknown) return TypeUnknown;
         }
     }
-    return result == INT32_MIN ? TypeUnknown : result;
+    return result != INT32_MIN ? result : open ? TypeNone : TypeUnknown;
 }
 
 /* A whole number the program's int holds as it is. */
@@ -57879,7 +57886,9 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         if (hinted >= 0 && (hintedReturn = DeclaredReturn(g, ((FgHandSpec*)specCalls->items[hinted])->callee->proto)) != -1) {
             FgHandSpec* hc = (FgHandSpec*)specCalls->items[hinted];
             FgCAbi* hintedAbi = NULL;
-            bool takes = DeclaredResultType(hintedReturn) != TypeUnknown || (cSpecArgs[hinted] && (hintedAbi = CAbiOf(g, hc->callee)) != NULL && hintedAbi->retType != 0);
+            /* (an argument that may not fit the specialisation, `b.Twice(undefined)`: then the general method runs, and what it gives is no `defined int` - as in the VM) */
+            bool typed = !*definedTests[hinted] && DeclaredResultType(hintedReturn) != TypeUnknown;
+            bool takes = typed || (cSpecArgs[hinted] && (hintedAbi = CAbiOf(g, hc->callee)) != NULL && hintedAbi->retType != 0);
             if (takes) {
                 int hintedType = DeclaredResultType(hintedReturn);
                 const char* what = fcFmt(g->c, "The result of '%s' of a %s<%s>", method, fcPlainName(g->c, directProto->chunk->ownerClass ? directProto->chunk->ownerClass->name : ""), fgReplace(g->c, callReceiverArgs, "|", ", "));
@@ -57892,7 +57901,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
                     Check();
                     d = slot + 1; return Next();
                 }
-                if (hintedType != TypeUnknown) {
+                if (typed) {
                     const char* call = xSpecCall(&sctx, hinted);
                     E("{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }", hnotObject, hrecv, hslot, hrecv, hslot, hc->condition, definedTests[hinted], call, checkedGeneric);
                     ArgsAfter(argc, mask, S(slot));
@@ -57976,10 +57985,14 @@ static FgStep xCallMethod(FgSC* x) {
     bool passesAddresses = false, reflected;
     FcProto* directProto;
     const char* extra;
+    const char* receiver;
     int64_t dmask;
     Need(argc + 1);
     method = Str(ins->a[0]);
     slot = d - argc - 1;
+    receiver = ObjSlot(slot) ? ObjClass(g, Ty(slot))->name : InterfaceOfType(g, Ty(slot));   /* (what the value is, or undefined: then the call throws) */
+    /* (a round of the inference that does not know the receiver yet does not know the result either - "anything" would stay) */
+    resultType = Ty(slot) == TypeNone ? TypeNone : DispatchResultType(g, method, argc, receiver);
     reflected = g->usesReflection && fcDictHas(ReflectionMethodNames(g), method);
     if (reflected && ObjSlot(slot) && fgIsReflectionHelperClass(ObjClass(g, Ty(slot)))) NoteReflectionLiterals(g, f);
     if ((methodNames = xNamesBefore(x)) != NULL) return xCallMethodNamed(x, method, argc, slot, methodNames);
@@ -58064,7 +58077,7 @@ static FgStep xCallMethod(FgSC* x) {
             }
             ArgsAfter(argc, imask, S(slot));
             Check();
-            AdoptResult(slot, DispatchResultType(g, method, argc));
+            AdoptResult(slot, resultType);
             d = slot + 1; return Next();
         }
     }
@@ -58167,14 +58180,13 @@ static FgStep xCallMethod(FgSC* x) {
                 ES(fcBufDone(g->c, &line));
                 ArgsAfter(argc, hmask, S(slot));
                 Check();
-                AdoptResult(slot, DispatchResultType(g, method, argc));
+                AdoptResult(slot, resultType);
                 d = slot + 1; return Next();
             }
         }
     }
     xAddDispatcher(x, method, argc);
     if (passesAddresses) fgAddNameArgc(g, g->refCallSites, method, argc);
-    resultType = DispatchResultType(g, method, argc);
     extra = DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f));
     dmask = ArgMask();
     if (reflected) ES(ReflectionCallerAssign(g, f));

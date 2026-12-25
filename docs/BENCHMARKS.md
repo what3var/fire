@@ -488,6 +488,10 @@ Measured like Teil 6 (callgrind, `-m RELEASE`, gcc 13 `-O2`; the VM `-O2`). `lar
 
 1. *`foreach` over an array, a buffer and a class with `[RawList]` - `List<T>` first of all - is a loop over an index* ([SPEC](spec/SPEC.md) 8.5): no enumerator, no `MoveNext`, no `GetCurrent`.
    What is left per element is the array of the collection read from its field and the bounds check.
+2. *Native: a call through an interface, or on a class with derived ones, keeps its result type* (cppgenerator.c `DispatchResultType`). It was "anything" as soon as any class of the program had a method of
+   the name with another result (`Area`, `Get`, `F`), and also when the calling method was translated before the called one; the variable the result went into stayed a `Value` for good. Now only the
+   classes the receiver can be of count. `itf2` = `t = t + s[i].Area()` through an interface and `t = t + b.F(k)` on a base class, 100 000 each, in methods, with unrelated classes that have an `Area` and an `F`. A dispatcher that
+   returns a C number instead of a `Value` was measured too and left out: nothing where gcc puts it into the loop, 2 of 84 instructions per call where it does not.
 
 **Instructions (callgrind, millions), Teil 7: before -> after.**
 
@@ -498,6 +502,7 @@ Measured like Teil 6 (callgrind, `-m RELEASE`, gcc 13 `-O2`; the VM `-O2`). `lar
 | lldef | 1 | 21.8 -> **10.8** | 364.6 -> **95.7** |
 | lparam | 1 | 51.9 -> **18.9** | 479.6 -> **192.9** |
 | ldict | 1 | 46.8 -> 46.8 | 381.0 -> 379.9 |
+| itf2 | 2 | 15.0 -> **9.1** | |
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
