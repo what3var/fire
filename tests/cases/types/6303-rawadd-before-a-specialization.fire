@@ -1,0 +1,3 @@
+class A<T> { public undefined Add(T v) { }
+    [RawAdd] undefined Add<int>(defined int v) { } }
+//# name: RawAdd before a specialization

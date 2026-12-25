@@ -1,0 +1,2 @@
+class A { [RawAdd] private int x[] }
+//# name: RawAdd before a field

@@ -1,0 +1,414 @@
+int 0: 1 [1] int gives True
+int 1: 2 [-5] int gives True
+int 2: 3 [255] int gives True
+int 3: 4 [40000] int gives True
+int 4: 5 [3000000000] int gives True
+int 5: Parameter 'value' is of type T (int), not Float.
+int 6: Parameter 'value' is of type T (int), not Float.
+int 7: Parameter 'value' is of type T (int), not Bool.
+int 8: Parameter 'value' is of type T (int), not String.
+int 9: 6 [undefined] undefined gives True
+int 10: 7 [1] int gives True
+int 11: 8 [1] int gives True
+int 12: Expected unit 'unitless', got: cm.
+int 13: Expected unit 'unitless', got: m.
+int 14: Parameter 'value' is of type T (int), not Float.
+int 15: Parameter 'value' is of type T (int), not Float.
+int 16: Parameter 'value' is of type T (int), not Char.
+int 17: Parameter 'value' is of type T (int), not Word.
+bool 0: Parameter 'value' is of type T (bool), not Int.
+bool 1: Parameter 'value' is of type T (bool), not Int.
+bool 2: Parameter 'value' is of type T (bool), not Int.
+bool 3: Parameter 'value' is of type T (bool), not Int.
+bool 4: Parameter 'value' is of type T (bool), not Int.
+bool 5: Parameter 'value' is of type T (bool), not Float.
+bool 6: Parameter 'value' is of type T (bool), not Float.
+bool 7: 1 [True] bool gives True
+bool 8: Parameter 'value' is of type T (bool), not String.
+bool 9: 2 [undefined] undefined gives True
+bool 10: Parameter 'value' is of type T (bool), not Colour.
+bool 11: Parameter 'value' is of type T (bool), not Side.
+bool 12: Parameter 'value' is of type T (bool), not Int.
+bool 13: Parameter 'value' is of type T (bool), not Int.
+bool 14: Parameter 'value' is of type T (bool), not Float.
+bool 15: Parameter 'value' is of type T (bool), not Float.
+bool 16: Parameter 'value' is of type T (bool), not Char.
+bool 17: Parameter 'value' is of type T (bool), not Word.
+string 0: 1 [1] string gives True
+string 1: 2 [-5] string gives True
+string 2: 3 [255] string gives True
+string 3: 4 [40000] string gives True
+string 4: 5 [3000000000] string gives True
+string 5: 6 [1.5] string gives True
+string 6: 7 [0.1] string gives True
+string 7: 8 [True] string gives True
+string 8: 9 [text] string gives True
+string 9: 10 [undefined] undefined gives True
+string 10: 11 [Green] string gives True
+string 11: 12 [Right] string gives True
+string 12: 13 [3cm] string gives True
+string 13: 14 [2m] string gives True
+string 14: 15 [1.5m] string gives True
+string 15: 16 [2.5cm] string gives True
+string 16: 17 [c] string gives True
+string 17: 18 [5] string gives True
+any 0: 1 [1] int gives True
+any 1: 2 [-5] int gives True
+any 2: 3 [255] int gives True
+any 3: 4 [40000] int gives True
+any 4: 5 [3000000000] int gives True
+any 5: 6 [1.5] float gives True
+any 6: 7 [0.1] float gives True
+any 7: 8 [True] bool gives True
+any 8: 9 [text] string gives True
+any 9: 10 [undefined] undefined gives True
+any 10: 11 [Green] other gives True
+any 11: 12 [Right] other gives True
+any 12: 13 [3cm] int gives True
+any 13: 14 [2m] int gives True
+any 14: 15 [1.5m] float gives True
+any 15: 16 [2.5cm] float gives True
+any 16: 17 [c] other gives True
+any 17: 18 [5] other gives True
+int:cm 0: Expected unit 'cm', got: (no unit).
+int:cm 1: Expected unit 'cm', got: (no unit).
+int:cm 2: Expected unit 'cm', got: (no unit).
+int:cm 3: Expected unit 'cm', got: (no unit).
+int:cm 4: Expected unit 'cm', got: (no unit).
+int:cm 5: Parameter 'value' is of type T (int : cm), not Float.
+int:cm 6: Parameter 'value' is of type T (int : cm), not Float.
+int:cm 7: Parameter 'value' is of type T (int : cm), not Bool.
+int:cm 8: Parameter 'value' is of type T (int : cm), not String.
+int:cm 9: 1 [undefined] undefined gives True
+int:cm 10: Expected unit 'cm', got: (no unit).
+int:cm 11: Expected unit 'cm', got: (no unit).
+int:cm 12: 2 [3cm] int gives True
+int:cm 13: 3 [200cm] int gives True
+int:cm 14: Parameter 'value' is of type T (int : cm), not Float.
+int:cm 15: Parameter 'value' is of type T (int : cm), not Float.
+int:cm 16: Parameter 'value' is of type T (int : cm), not Char.
+int:cm 17: Parameter 'value' is of type T (int : cm), not Word.
+float:m 0: Expected unit 'm', got: (no unit).
+float:m 1: Expected unit 'm', got: (no unit).
+float:m 2: Expected unit 'm', got: (no unit).
+float:m 3: Expected unit 'm', got: (no unit).
+float:m 4: Expected unit 'm', got: (no unit).
+float:m 5: Expected unit 'm', got: (no unit).
+float:m 6: Expected unit 'm', got: (no unit).
+float:m 7: Parameter 'value' is of type T (float : m), not Bool.
+float:m 8: Parameter 'value' is of type T (float : m), not String.
+float:m 9: 1 [undefined] undefined gives True
+float:m 10: Expected unit 'm', got: (no unit).
+float:m 11: Expected unit 'm', got: (no unit).
+float:m 12: 2 [0.03m] float gives True
+float:m 13: 3 [2m] float gives True
+float:m 14: 4 [1.5m] float gives True
+float:m 15: 5 [0.025m] float gives True
+float:m 16: Parameter 'value' is of type T (float : m), not Char.
+float:m 17: Parameter 'value' is of type T (float : m), not Word.
+defined int 0: 1 [1] int gives True
+defined int 1: 2 [-5] int gives True
+defined int 2: 3 [255] int gives True
+defined int 3: 4 [40000] int gives True
+defined int 4: 5 [3000000000] int gives True
+defined int 5: Parameter 'value' is of type T (defined int), not Float.
+defined int 6: Parameter 'value' is of type T (defined int), not Float.
+defined int 7: Parameter 'value' is of type T (defined int), not Bool.
+defined int 8: Parameter 'value' is of type T (defined int), not String.
+defined int 9: Parameter 'value' is of type T (defined int) and never undefined.
+defined int 10: 6 [1] int gives True
+defined int 11: 7 [1] int gives True
+defined int 12: Expected unit 'unitless', got: cm.
+defined int 13: Expected unit 'unitless', got: m.
+defined int 14: Parameter 'value' is of type T (defined int), not Float.
+defined int 15: Parameter 'value' is of type T (defined int), not Float.
+defined int 16: Parameter 'value' is of type T (defined int), not Char.
+defined int 17: Parameter 'value' is of type T (defined int), not Word.
+defined bool 0: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 1: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 2: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 3: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 4: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 5: Parameter 'value' is of type T (defined bool), not Float.
+defined bool 6: Parameter 'value' is of type T (defined bool), not Float.
+defined bool 7: 1 [True] bool gives True
+defined bool 8: Parameter 'value' is of type T (defined bool), not String.
+defined bool 9: Parameter 'value' is of type T (defined bool) and never undefined.
+defined bool 10: Parameter 'value' is of type T (defined bool), not Colour.
+defined bool 11: Parameter 'value' is of type T (defined bool), not Side.
+defined bool 12: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 13: Parameter 'value' is of type T (defined bool), not Int.
+defined bool 14: Parameter 'value' is of type T (defined bool), not Float.
+defined bool 15: Parameter 'value' is of type T (defined bool), not Float.
+defined bool 16: Parameter 'value' is of type T (defined bool), not Char.
+defined bool 17: Parameter 'value' is of type T (defined bool), not Word.
+int[8] 0: 1 [1] int gives True
+int[8] 1: 2 [-5] int gives True
+int[8] 2: 255 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+int[8] 3: 40000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+int[8] 4: 3000000000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+int[8] 5: Parameter 'value' is of type T (int[8]), not Float.
+int[8] 6: Parameter 'value' is of type T (int[8]), not Float.
+int[8] 7: Parameter 'value' is of type T (int[8]), not Bool.
+int[8] 8: Parameter 'value' is of type T (int[8]), not String.
+int[8] 9: 3 [undefined] undefined gives True
+int[8] 10: 4 [1] int gives True
+int[8] 11: 5 [1] int gives True
+int[8] 12: Expected unit 'unitless', got: cm.
+int[8] 13: Expected unit 'unitless', got: m.
+int[8] 14: Parameter 'value' is of type T (int[8]), not Float.
+int[8] 15: Parameter 'value' is of type T (int[8]), not Float.
+int[8] 16: Parameter 'value' is of type T (int[8]), not Char.
+int[8] 17: Parameter 'value' is of type T (int[8]), not Word.
+byte 0: 1 [1] int gives True
+byte 1: -5 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+byte 2: 2 [255] int gives True
+byte 3: 40000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+byte 4: 3000000000 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+byte 5: Parameter 'value' is of type T (byte), not Float.
+byte 6: Parameter 'value' is of type T (byte), not Float.
+byte 7: Parameter 'value' is of type T (byte), not Bool.
+byte 8: Parameter 'value' is of type T (byte), not String.
+byte 9: 3 [undefined] undefined gives True
+byte 10: 4 [1] int gives True
+byte 11: 5 [1] int gives True
+byte 12: 6 [3] int gives True
+byte 13: 7 [2] int gives True
+byte 14: Parameter 'value' is of type T (byte), not Float.
+byte 15: Parameter 'value' is of type T (byte), not Float.
+byte 16: Parameter 'value' is of type T (byte), not Char.
+byte 17: Parameter 'value' is of type T (byte), not Word.
+int[16] 0: 1 [1] int gives True
+int[16] 1: 2 [-5] int gives True
+int[16] 2: 3 [255] int gives True
+int[16] 3: 40000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+int[16] 4: 3000000000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+int[16] 5: Parameter 'value' is of type T (int[16]), not Float.
+int[16] 6: Parameter 'value' is of type T (int[16]), not Float.
+int[16] 7: Parameter 'value' is of type T (int[16]), not Bool.
+int[16] 8: Parameter 'value' is of type T (int[16]), not String.
+int[16] 9: 4 [undefined] undefined gives True
+int[16] 10: 5 [1] int gives True
+int[16] 11: 6 [1] int gives True
+int[16] 12: Expected unit 'unitless', got: cm.
+int[16] 13: Expected unit 'unitless', got: m.
+int[16] 14: Parameter 'value' is of type T (int[16]), not Float.
+int[16] 15: Parameter 'value' is of type T (int[16]), not Float.
+int[16] 16: Parameter 'value' is of type T (int[16]), not Char.
+int[16] 17: Parameter 'value' is of type T (int[16]), not Word.
+float[32] 0: 1 [1] float gives True
+float[32] 1: 2 [-5] float gives True
+float[32] 2: 3 [255] float gives True
+float[32] 3: 4 [40000] float gives True
+float[32] 4: 5 [3000000000] float gives True
+float[32] 5: 6 [1.5] float gives True
+float[32] 6: 7 [0.10000000149011612] float gives True
+float[32] 7: Parameter 'value' is of type T (float[32]), not Bool.
+float[32] 8: Parameter 'value' is of type T (float[32]), not String.
+float[32] 9: 8 [undefined] undefined gives True
+float[32] 10: 9 [1] float gives True
+float[32] 11: 10 [1] float gives True
+float[32] 12: Expected unit 'unitless', got: cm.
+float[32] 13: Expected unit 'unitless', got: m.
+float[32] 14: Expected unit 'unitless', got: m.
+float[32] 15: Expected unit 'unitless', got: cm.
+float[32] 16: Parameter 'value' is of type T (float[32]), not Char.
+float[32] 17: Parameter 'value' is of type T (float[32]), not Word.
+word 0: Parameter 'value' is of type T (word), not Int.
+word 1: Parameter 'value' is of type T (word), not Int.
+word 2: Parameter 'value' is of type T (word), not Int.
+word 3: Parameter 'value' is of type T (word), not Int.
+word 4: Parameter 'value' is of type T (word), not Int.
+word 5: Parameter 'value' is of type T (word), not Float.
+word 6: Parameter 'value' is of type T (word), not Float.
+word 7: Parameter 'value' is of type T (word), not Bool.
+word 8: Parameter 'value' is of type T (word), not String.
+word 9: 1 [undefined] undefined gives True
+word 10: Parameter 'value' is of type T (word), not Colour.
+word 11: Parameter 'value' is of type T (word), not Side.
+word 12: Parameter 'value' is of type T (word), not Int.
+word 13: Parameter 'value' is of type T (word), not Int.
+word 14: Parameter 'value' is of type T (word), not Float.
+word 15: Parameter 'value' is of type T (word), not Float.
+word 16: Parameter 'value' is of type T (word), not Char.
+word 17: 2 [5] other gives True
+Colour 0: Parameter 'value' is of type T (Colour), not Int.
+Colour 1: Parameter 'value' is of type T (Colour), not Int.
+Colour 2: Parameter 'value' is of type T (Colour), not Int.
+Colour 3: Parameter 'value' is of type T (Colour), not Int.
+Colour 4: Parameter 'value' is of type T (Colour), not Int.
+Colour 5: Parameter 'value' is of type T (Colour), not Float.
+Colour 6: Parameter 'value' is of type T (Colour), not Float.
+Colour 7: Parameter 'value' is of type T (Colour), not Bool.
+Colour 8: Parameter 'value' is of type T (Colour), not String.
+Colour 9: 1 [undefined] undefined gives True
+Colour 10: 2 [Green] other gives True
+Colour 11: Parameter 'value' is of type T (Colour), not Side.
+Colour 12: Parameter 'value' is of type T (Colour), not Int.
+Colour 13: Parameter 'value' is of type T (Colour), not Int.
+Colour 14: Parameter 'value' is of type T (Colour), not Float.
+Colour 15: Parameter 'value' is of type T (Colour), not Float.
+Colour 16: Parameter 'value' is of type T (Colour), not Char.
+Colour 17: Parameter 'value' is of type T (Colour), not Word.
+char 0: Parameter 'value' is of type T (char), not Int.
+char 1: Parameter 'value' is of type T (char), not Int.
+char 2: Parameter 'value' is of type T (char), not Int.
+char 3: Parameter 'value' is of type T (char), not Int.
+char 4: Parameter 'value' is of type T (char), not Int.
+char 5: Parameter 'value' is of type T (char), not Float.
+char 6: Parameter 'value' is of type T (char), not Float.
+char 7: Parameter 'value' is of type T (char), not Bool.
+char 8: Parameter 'value' is of type T (char), not String.
+char 9: 1 [undefined] undefined gives True
+char 10: Parameter 'value' is of type T (char), not Colour.
+char 11: Parameter 'value' is of type T (char), not Side.
+char 12: Parameter 'value' is of type T (char), not Int.
+char 13: Parameter 'value' is of type T (char), not Int.
+char 14: Parameter 'value' is of type T (char), not Float.
+char 15: Parameter 'value' is of type T (char), not Float.
+char 16: 2 [c] other gives True
+char 17: Parameter 'value' is of type T (char), not Word.
+int:any 0: 1 [1] int gives True
+int:any 1: 2 [-5] int gives True
+int:any 2: 3 [255] int gives True
+int:any 3: 4 [40000] int gives True
+int:any 4: 5 [3000000000] int gives True
+int:any 5: Parameter 'value' is of type T (int : any), not Float.
+int:any 6: Parameter 'value' is of type T (int : any), not Float.
+int:any 7: Parameter 'value' is of type T (int : any), not Bool.
+int:any 8: Parameter 'value' is of type T (int : any), not String.
+int:any 9: 6 [undefined] undefined gives True
+int:any 10: 7 [Green] other gives True
+int:any 11: 8 [Right] other gives True
+int:any 12: 9 [3cm] int gives True
+int:any 13: 10 [2m] int gives True
+int:any 14: Parameter 'value' is of type T (int : any), not Float.
+int:any 15: Parameter 'value' is of type T (int : any), not Float.
+int:any 16: Parameter 'value' is of type T (int : any), not Char.
+int:any 17: Parameter 'value' is of type T (int : any), not Word.
+float:any 0: 1 [1] float gives True
+float:any 1: 2 [-5] float gives True
+float:any 2: 3 [255] float gives True
+float:any 3: 4 [40000] float gives True
+float:any 4: 5 [3000000000] float gives True
+float:any 5: 6 [1.5] float gives True
+float:any 6: 7 [0.1] float gives True
+float:any 7: Parameter 'value' is of type T (float : any), not Bool.
+float:any 8: Parameter 'value' is of type T (float : any), not String.
+float:any 9: 8 [undefined] undefined gives True
+float:any 10: 9 [1] float gives True
+float:any 11: 10 [1] float gives True
+float:any 12: 11 [3cm] float gives True
+float:any 13: 12 [2m] float gives True
+float:any 14: 13 [1.5m] float gives True
+float:any 15: 14 [2.5cm] float gives True
+float:any 16: Parameter 'value' is of type T (float : any), not Char.
+float:any 17: Parameter 'value' is of type T (float : any), not Word.
+Item 0: Parameter 'value' is of type T (Item), not Int.
+Item 1: Parameter 'value' is of type T (Item), not Int.
+Item 2: Parameter 'value' is of type T (Item), not Int.
+Item 3: Parameter 'value' is of type T (Item), not Int.
+Item 4: Parameter 'value' is of type T (Item), not Int.
+Item 5: Parameter 'value' is of type T (Item), not Float.
+Item 6: Parameter 'value' is of type T (Item), not Float.
+Item 7: Parameter 'value' is of type T (Item), not Bool.
+Item 8: Parameter 'value' is of type T (Item), not String.
+Item 9: 1 [undefined] undefined gives True
+Item 10: Parameter 'value' is of type T (Item), not Colour.
+Item 11: Parameter 'value' is of type T (Item), not Side.
+Item 12: Parameter 'value' is of type T (Item), not Int.
+Item 13: Parameter 'value' is of type T (Item), not Int.
+Item 14: Parameter 'value' is of type T (Item), not Float.
+Item 15: Parameter 'value' is of type T (Item), not Float.
+Item 16: Parameter 'value' is of type T (Item), not Char.
+Item 17: Parameter 'value' is of type T (Item), not Word.
+defined int:cm 0: Expected unit 'cm', got: (no unit).
+defined int:cm 1: Expected unit 'cm', got: (no unit).
+defined int:cm 2: Expected unit 'cm', got: (no unit).
+defined int:cm 3: Expected unit 'cm', got: (no unit).
+defined int:cm 4: Expected unit 'cm', got: (no unit).
+defined int:cm 5: Parameter 'value' is of type T (defined int : cm), not Float.
+defined int:cm 6: Parameter 'value' is of type T (defined int : cm), not Float.
+defined int:cm 7: Parameter 'value' is of type T (defined int : cm), not Bool.
+defined int:cm 8: Parameter 'value' is of type T (defined int : cm), not String.
+defined int:cm 9: Parameter 'value' is of type T (defined int : cm) and never undefined.
+defined int:cm 10: Expected unit 'cm', got: (no unit).
+defined int:cm 11: Expected unit 'cm', got: (no unit).
+defined int:cm 12: 1 [3cm] int gives True
+defined int:cm 13: 2 [200cm] int gives True
+defined int:cm 14: Parameter 'value' is of type T (defined int : cm), not Float.
+defined int:cm 15: Parameter 'value' is of type T (defined int : cm), not Float.
+defined int:cm 16: Parameter 'value' is of type T (defined int : cm), not Char.
+defined int:cm 17: Parameter 'value' is of type T (defined int : cm), not Word.
+FixD 0: 1 [1] int gives True
+FixD 1: 2 [-5] int gives True
+FixD 2: 3 [255] int gives True
+FixD 3: 4 [40000] int gives True
+FixD 4: 5 [3000000000] int gives True
+FixD 5: Parameter 'v' is an int, not Float.
+FixD 6: Parameter 'v' is an int, not Float.
+FixD 7: Parameter 'v' is an int, not Bool.
+FixD 8: Parameter 'v' is an int, not String.
+FixD 9: Parameter 'v' is an int and never undefined.
+FixD 10: 6 [1] int gives True
+FixD 11: 7 [1] int gives True
+FixD 12: Expected unit 'unitless', got: cm.
+FixD 13: Expected unit 'unitless', got: m.
+FixD 14: Expected unit 'unitless', got: m.
+FixD 15: Expected unit 'unitless', got: cm.
+FixD 16: 8 [99] int gives True
+FixD 17: Parameter 'v' is an int, not Word.
+FixB 0: Expected unit 'cm', got: (no unit).
+FixB 1: Expected unit 'cm', got: (no unit).
+FixB 2: Expected unit 'cm', got: (no unit).
+FixB 3: Expected unit 'cm', got: (no unit).
+FixB 4: Expected unit 'cm', got: (no unit).
+FixB 5: Expected unit 'cm', got: (no unit).
+FixB 6: Expected unit 'cm', got: (no unit).
+FixB 7: Parameter 'v' is a float, not Bool.
+FixB 8: Parameter 'v' is a float, not String.
+FixB 9: 1 [undefined:cm] undefined gives True
+FixB 10: Expected unit 'cm', got: (no unit).
+FixB 11: Expected unit 'cm', got: (no unit).
+FixB 12: 2 [3cm] float gives True
+FixB 13: 3 [200cm] float gives True
+FixB 14: 4 [150cm] float gives True
+FixB 15: 5 [2.5cm] float gives True
+FixB 16: Parameter 'v' is a float, not Char.
+FixB 17: Expected unit 'cm', got: (no unit).
+FixS 0: 1 [1] int gives True
+FixS 1: 2 [-5] int gives True
+FixS 2: 3 [255] int gives True
+FixS 3: 4 [40000] int gives True
+FixS 4: 5 [3000000000] int gives True
+FixS 5: 6 [1.5] float gives True
+FixS 6: 7 [0.1] float gives True
+FixS 7: 8 [True] bool gives True
+FixS 8: 9 [text] string gives True
+FixS 9: 10 [undefined] undefined gives True
+FixS 10: 11 [Green] other gives True
+FixS 11: 12 [Right] other gives True
+FixS 12: 13 [3cm] int gives True
+FixS 13: 14 [2m] int gives True
+FixS 14: 15 [1.5m] float gives True
+FixS 15: 16 [2.5cm] float gives True
+FixS 16: 17 [c] other gives True
+FixS 17: 18 [5] other gives True
+FixC 0: Parameter 'v' is of type Colour, not Int.
+FixC 1: Parameter 'v' is of type Colour, not Int.
+FixC 2: Parameter 'v' is of type Colour, not Int.
+FixC 3: Parameter 'v' is of type Colour, not Int.
+FixC 4: Parameter 'v' is of type Colour, not Int.
+FixC 5: Parameter 'v' is of type Colour, not Float.
+FixC 6: Parameter 'v' is of type Colour, not Float.
+FixC 7: Parameter 'v' is of type Colour, not Bool.
+FixC 8: Parameter 'v' is of type Colour, not String.
+FixC 9: 1 [undefined] undefined gives True
+FixC 10: 2 [Green] other gives True
+FixC 11: Parameter 'v' is of type Colour, not Side.
+FixC 12: Parameter 'v' is of type Colour, not Int.
+FixC 13: Parameter 'v' is of type Colour, not Int.
+FixC 14: Parameter 'v' is of type Colour, not Float.
+FixC 15: Parameter 'v' is of type Colour, not Float.
+FixC 16: Parameter 'v' is of type Colour, not Char.
+FixC 17: Parameter 'v' is of type Colour, not Word.

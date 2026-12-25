@@ -1,0 +1,74 @@
+// [RawAdd]: what the runtime stores itself and where the method of the class still runs
+class Item { public int n; construct(int n) { this.n = n } destruct() { print("item gone " + this.n) } }
+// the promise broken on purpose: the body says when it runs
+class Loud<T> : IEnumerable<T> {
+    [RawList "count"] private T items[]
+    private defined int count
+    public defined int Count { get { return this.count } }
+    construct(int room) { this.items = new T[room]; this.count = 0 }
+    [RawAdd] public undefined Add(T v) {
+        print("body")
+        if (this.count == this.items.length) {
+            T more[] = new T[this.count * 2 + 1]
+            for (var i = 0; i < this.count; i++) more[i] = this.items[i]
+            this.items = take more
+        }
+        try v??.TakeTo(this)
+        this.items[this.count] = v
+        this.count = this.count + 1
+    }
+    public undefined Twice(T v) { this.Add(v); this.Add(v) }
+    public IEnumerator<T> GetEnumerator() { return (new List<T>()).GetEnumerator() }
+    public T At(int i) { return this.items[i] }
+
+}
+interface IAdds { undefined Add(int v) }
+class Sub : Loud<int>, IAdds { construct(int room) : base(room) { this.Add(7) } }
+class Own : Loud<int> { construct(int room) : base(room) { } public override undefined Add(int v) { print("own " + v); base.Add(v * 2) } }
+class Grown : List<int> { construct() { this.Add(1); this.Add(2) } }
+class Doubled : List<int> { public override undefined Add(int v) { base.Add(v); base.Add(v) } }
+
+print("room for two")
+var a = new Loud<int>(2)
+print(a.Add(1) == undefined); a.Add(undefined); a.Add(3); a.Add(4); print(a.Count); print(a.At(0) + " " + a.At(1) + " " + a.At(2) + " " + a.At(3))
+print("strings, bools, floats")
+var s = new Loud<string>(3)
+s.Add("x" + a.Count); s.Add(undefined); s.Add("y"); print(s.At(0) + s.At(2) + s.Count)
+var b = new Loud<bool>(2); b.Add(true); b.Add(false); print(b.At(0) + " " + b.At(1))
+var f = new Loud<float>(3); f.Add(1.5); f.Add(2); print(f.At(0) + f.At(1))
+print("units")
+var cm = new Loud<int:cm>(4); cm.Add(3cm); cm.Add(2m); print(cm.At(0) + cm.At(1))
+print("objects")
+var o = new Loud<Item>(2); o.Add(new Item(1)); var kept = new Item(2); o.Add(kept); print(o.Count)
+var x = new Loud<any>(4); x.Add(1); x.Add("text"); x.Add(new Item(3)); x.Add([1, 2]); print(x.Count)
+print("derived")
+var sub = new Sub(3); sub.Add(8); print(sub.Count)
+IAdds i = sub; i.Add(9); print(sub.Count + " " + sub.At(2))
+i.Add(10); print(sub.Count)
+var own = new Own(4); own.Add(1); own.Twice(2); print(own.Count + " " + own.At(0) + " " + own.At(2))
+Loud<int> base1 = own; base1.Add(5); any dyn = own; dyn.Add(6); print(own.Count)
+print("any and references")
+any d = new Loud<int>(3); d.Add(1); try { d.Add("no") } catch (Exception e) { print(e.Message) }
+print(d.Count)
+try { d.Add(1.5) } catch (Exception e) { print(e.Message) }
+print(d.Count)
+var typed = new Loud<int>(1); undefined lambda<int> r = typed.Add; r(1); r(2); print(typed.Count); d.Add(4); print(d.Count)
+print("destroyed")
+var gone = new Loud<int>(3); any again = gone; delete gone
+try { again.Add(1) } catch (Exception e) { print(e.Message) }
+var hollow = new List<int>(); any hollow2 = hollow; delete hollow
+try { hollow2.Add(1) } catch (Exception e) { print(e.Message) }
+print("lists")
+var g = new Grown(); g.Add(3); print(g.Count)
+var dbl = new Doubled(); dbl.Add(3); any dany = dbl; dany.Add("4".length); print(dbl.Count)
+var fe = new List<int>([1, 2, 3]); var seen = 0; foreach (v in fe) { seen = seen + v; if (v < 4) fe.Add(v + 10) }
+print(seen + " " + fe.Count)
+var os = new List<any>(Owns.Values); for (var k = 0; k < 10; k++) { os.Add(k); os.Add("s" + k) }
+var mine = new Item(5); os.Add(mine); print(mine is from os); os.Clear(); print(os.Count)
+var ls = new List<string>(); for (var k = 0; k < 20; k++) ls.Add("s" + k)
+ls.RemoveAt(3); ls.Add("z"); print(ls.Count + ls[18] + ls[19])
+var full = new List<int>(); for (var k = 0; k < 100; k++) { if (k % 3 == 0) full.Add(k); else full.Add(undefined) }
+print(full.Count + " " + full[99])
+var lam = new List<any>(); lam.Add(func () => 5); lam.Add(1); print(lam.Count)
+print("end")
+//# name: [RawAdd]: which elements the runtime stores itself, where the body of Add runs

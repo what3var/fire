@@ -1,0 +1,2 @@
+class A { [RawAdd] [RawAdd] public undefined Add(int v) { } }
+//# name: RawAdd twice before one method

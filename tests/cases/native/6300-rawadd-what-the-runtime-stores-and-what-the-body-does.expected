@@ -1,0 +1,57 @@
+room for two
+True
+body
+4
+1 undefined 3 4
+strings, bools, floats
+body
+x4y3
+True False
+3.5
+units
+203cm
+objects
+body
+body
+2
+body
+body
+4
+derived
+2
+3 9
+body
+4
+own 1
+own 2
+own 2
+3 2 4
+own 5
+own 6
+body
+5
+any and references
+Parameter 'v' is of type T (int), not String.
+1
+Parameter 'v' is of type T (int), not Float.
+1
+body
+2
+2
+destroyed
+Access to a destroyed object.
+Access to a destroyed object.
+lists
+3
+4
+6 6
+True
+item gone 5
+0
+20s19z
+100 99
+2
+end
+item gone 1
+item gone 2
+item gone 3

@@ -1,0 +1,20 @@
+#import "FApi"
+namespace Kit {
+    class PlugBag : FApi.Bag<int> { public string more = "p" }
+    class PlugOwn : FApi.Bag<int> { public override undefined Add(int v) { print("own of the plugin " + v); base.Add(v) } }
+    class Room : IEnumerable<string> {
+        [RawList "n"] private string x[]
+        private defined int n
+        construct() { this.x = new string[2]; this.n = 0 }
+        [RawAdd] public undefined Add(string v) { print("room is full") }
+        public IEnumerator<string> GetEnumerator() { return (new List<string>()).GetEnumerator() }
+    }
+    class Maker : FApi.IMaker {
+        public FApi.Bag<int> Make() { var b = new PlugBag(); FApi.Loops.Fill(b); var o = new PlugOwn(); FApi.Loops.Fill(o); FApi.Loops.Show("its own", o)
+            var r = new Room(); r.Add("a"); r.Add("b"); r.Add("c"); foreach (s in r) print(s)
+            return b }
+        public undefined Fill(List<int> l) { for (var i = 0; i < 9; i++) l.Add(i) }
+        public undefined FillBag(FApi.Bag<int> b) { b.Add(5); b.Add(6) }
+        public undefined FillAny(any l) { l.Add(7); l.Add(8) }
+    }
+}
