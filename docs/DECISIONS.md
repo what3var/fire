@@ -6,12 +6,40 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Offen
 
-* **Eine Liste mit unbekannter Einheit** (25.12.2026): `ListOf(u!int)` mit `any u` ergibt eine `List<int:any>` (Warnung `TC063`). Ein Parameter `List<int>` lehnt sie zur Laufzeit ab, auch wenn der Wert
-  `3` war; eine lokale Variable, ein `return` und ein Lambda-Ergebnis nehmen sie, auch wenn der Wert `5cm` war. Was soll gelten?
-
-(Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
+(Zurzeit nichts; unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 
 ## Entschieden
+
+### Nachtrag 25.12.2026 (5): die Einheit eines abgeleiteten Typs kommt vom Wert
+
+**Frage:** `ListOf(u!int)` mit `any u = 3` ergibt eine `List<int:any>`, auch `ListOf(v)` nach `var v = 3`. Ein Parameter `List<int>` lehnt sie ab; eine lokale Variable `List<int>` nimmt sie, auch wenn `5cm`
+darin liegt. Erster Vorschlag: überall ablehnen. Zweiter: die deklarierte `List<int>` bestimmt `T`.
+
+**Antworten des Besitzers, 25.12.2026** (wörtlich): **"Zu der Liste mit unbekannter Einheit bin ich mir unsicher. Kannst du mir noch ein beispiel liefern? Zu deinem ersten Beispiel habe ich folgende Gedanken"**
+
+```fire
+any u = 3 //"3" hat keine Einheit. Offensichtlich und damit bewiesen.
+var l = new List<int>()
+l.Add(u) //Sollte funktionieren
+u = 5cm
+l.Add(u) //*Jetzt* sollte es knallen. Die Liste hat keine Einheit, u aber nicht.
+```
+
+und zum zweiten Vorschlag: **"Das fühlt sich gerade wie ein riesen workaround an. Können wir die einheiten nicht herleiten? es ist doch schon alles zur compilezeit bekannt. und dass 3 keine einheit hat, heißt
+doch, dass es unitless und nicht any ist.."**
+
+Vorgeschlagen wurde darauf:
+
+* Die Einheit eines abgeleiteten Typarguments kommt immer vom Wert. `int:any` entsteht nur, wo es geschrieben steht.
+* Beim Übersetzen merkt sich der Typprüfer bei `var` und `any` die Einheit der letzten Zuweisung: nach `u = 3` ist `u!int` ein `int` ohne Einheit, nach `u = 5cm` ein `int:cm`. Eine falsche Einheit ist dort
+  ein Fehler beim Übersetzen.
+* Wo der Typprüfer es nicht wissen kann (ein Parameter `any`, ein Wert aus JSON), nimmt `T` zur Laufzeit die Einheit des Werts beim Aufruf.
+* Eine so abgeleitete Liste hat eine feste Einheit: nach `var l = ListOf(u!int)` mit `u = 3` wirft `l.Add(5cm)`. Gemischte Einheiten: `ListOf<int:any>(...)`.
+* `TC063` fällt weg.
+
+**Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, so bauen"**
+
+Stand: in Arbeit.
 
 ### Nachtrag 25.12.2026 (4): `try sync`, die Einheit eines Lambda-Ergebnisses
 
