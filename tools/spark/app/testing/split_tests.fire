@@ -343,7 +343,7 @@ class SplitAppTests {
         Testing.Assert.IsFalse(v.Explorer.Opening)
         Testing.Assert.IsFalse(v.IsBusy(SparkApp.Explorer.BusyKey))
         Testing.Assert.AreEqual(0, v.UIRoot.BusyCount)
-        Testing.Assert.IsTrue(v.Explorer.Plan == undefined || v.Explorer.Plans == 0)
+        Testing.Assert.IsTrue(v.Explorer.Plan == undefined || v.Explorer.Plans == 0, "plans " + v.Explorer.Plans + " workspace " + v.Explorer.Workspace + " current " + (v.Explorer.Plan == undefined ? "-" : v.Explorer.Plan.SolutionPath) + " " + v.Explorer.Problem)
         Testing.Assert.IsTrue(Fixture.Has(v.statusText.Text, I18n.Text("spark", "status.openCancelled")), v.statusText.Text)
         // opening another project while one is read: the first is done with, one busy work remains
         var u = Prep.Window("open-busy-twice", "dark", false)

@@ -171,7 +171,7 @@ class RefactorUiTests {
         Testing.Assert.IsFalse(Fixture.Has(rows, "Rename Class..."), rows)
         UI.TreeNode models = ExplorerMenuTests.Find(top.Children, "Models")
         var folder = ExplorerMenuTests.Rows(w, models)
-        Testing.Assert.IsTrue(Fixture.Has(folder, "Rename|Rename Namespace...|Delete"), folder)
+        Testing.Assert.IsTrue(Fixture.Has(folder, "Rename...|Rename Namespace...|Delete"), folder)
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, models, "Rename Namespace...").Enabled)
         // the project folder itself has none
         UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
