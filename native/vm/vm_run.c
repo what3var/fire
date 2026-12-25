@@ -191,7 +191,9 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
 
 /* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): arrCastFits of the runtime with the VM's `is of` for an element of a class,
  * an interface or an enum. False: the ArgumentException is set. */
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS const char* g_vmCastElem;
+#endif
 /* (CheckLambdaTypes: the class `a` is `b` or derives from it / implements it) */
 static bool vmLamTypeIsOf(void* ctx, const char* a, const char* b) { return vmTypeTextIsOf((Vm*)ctx, a, b); }
 /* (a `lambda<T>` parameter, `t:$k@Class` / `t:$k@`: the type argument of the running code - DECISIONS Nachtrag 21.12.2026 (5)) */
@@ -1256,7 +1258,9 @@ static const char* vmParamType(Vm* vm, VmFrame* fr, const char* t, int* rank) {
     d = ta && ta->display ? vmPlainTArg(ta->display) : NULL;
     return d && d[0] && strcmp(d, "any") ? d : NULL;
 }
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 static FIRE_TLS const char* g_vmParamElem;
+#endif
 static bool vmParamElemIsOf(Value v) { return vmHolds(g_vmCur, v, g_vmParamElem, strlen(g_vmParamElem)) && (!strchr(g_vmParamElem, '<') || vmObjFitsTText(g_vmCur, v, g_vmParamElem)); }
 static bool vmParamArray(Value v, const char* targ, int rank, bool cast) {
     char elem[240], shown[240], name[300];

@@ -196,9 +196,12 @@ Kein Objekt hat eine eigene Sperre, und ein gewöhnlicher Zugriff auf eigene Obj
 - **Lesen wartet auch** (DECISIONS, Nachtrag 25.12.2026 (6)): liest ein Fire-Thread den geteilten Bereich - ein Global, ein statisches Feld, ein Objekt oder Array der Globals -, während ein anderer in
   einem `sync global { }` ist, wartet er, bis es zu Ende ist. Er sieht nie einen halben Stand, egal ob der Code des Threads selbst, eine Methode oder ein Lambda liest. Die eigene Sektion liest sofort.
   Ohne GIL leistet das die Leseseite der Sperre (Abschnitt 7). Mit GIL gibt es sie nicht; dort sagt `g_sectRun`, dass eine Sektion läuft. Die VM fragt es vor jedem Befehl zusammen mit "ein Debugger
-  hängt dran" (`g_vmLook`, ein Laden für beides, also ohne zusätzliche Kosten), und nur wenn eine läuft, sieht `vmSectReads` nach, ob der Befehl liest. Native Builds mit GIL fragen in `FIRE_DOM_LOAD`
-  und `leafAlive`. Der Wartende bedient Anfragen an seine Originale; `terminate`, Token und Zeitlimit beenden das Warten wie bei `sync` (`sectReadWait`). Zwei Ausnahmen: nativ ohne GIL (`domReadTake`)
-  und in `leafAlive` (Objekte und Arrays in nativen Builds mit GIL) wartet der Leser in jedem Fall bis zum Ende der Sektion und bedient dabei niemanden.
+  hängt dran" (`g_vmLook`, ein Laden für beides, also ohne zusätzliche Kosten), und nur wenn eine läuft, sieht `vmSectReads` nach, ob der Befehl liest. Native Builds fragen vor dem Lesen eines
+  Globals oder statischen Felds (`xLoadShared` im Generator, `FIRE_DOM_WAITS`) und in `leafAlive`. Der Wartende bedient Anfragen an seine Originale; `terminate`, Token und Zeitlimit beenden das
+  Warten wie bei `sync` (`sectReadWait`) - in der VM und nativ, mit und ohne GIL. Weil dabei andere in seine Originale schreiben können, hält der generierte Code vorher fest, was er aus ihnen nur
+  geliehen hat, und prüft danach seine Annahmen über Arrays und `this` neu; das kostet nur, wenn wirklich gewartet wird.
+  Eine Ausnahme bleibt nativ: hat der Thread die Referenz schon und liest nur noch das Objekt oder Array der Globals (`leafAliveDom`, `leafAliveSect`), wartet er mitten in einer Operation. Er
+  bedient dann niemanden, und ohne GIL gibt er auch seinen Worker nicht her. `terminate`, Token und Zeitlimit beenden auch dieses Warten.
 - **Kein Warten auf sich selbst**: in einem eigenen `sync global { }` schreibt `sync` sofort in ein Original des Hauptprogramms; ebenso ein `sync` in einem Destruktor, den das eigene `sync` ausführt.
 - **`terminate` und Abbruch** (`until`: Token, Zeitlimit) beenden das Warten. Die Anfrage wird zurückgenommen (`sectionGiveUp`), nichts ist geschrieben. Ein Thread, der schon beim Verlassen ist (`finally`,
   Destruktoren), wartet dagegen bis zum Ende.

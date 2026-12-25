@@ -474,7 +474,21 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
 #else
 #define FIRE_SLOT_THREAD_VARS(X)
 #endif
+#if defined(FIRE_VM) && defined(FIRE_TLS_STRUCT)
+/* The VM's own state of a thread where the compiler has no thread-local storage (TinyCC): a member like the others (native/vm/vm.h names its parts). */
+typedef struct VmTraceNat { const struct Vm* vm; int32_t frame; const FireFnInfo* fn; } VmTraceNat;
+typedef struct VmTls {
+    struct Vm* cur; const char* castElem; const char* paramElem; const FireFnInfo* pkgNat;
+    int pkgDepth, pkgBarrier, sbHitCap, traceNnats;
+    char sbHitWhat[300];
+    VmTraceNat traceNats[16];
+} VmTls;
+#define FIRE_VM_THREAD_VARS(X) X(VmTls, g_vmTls, FIRE_ZERO_INIT)
+#else
+#define FIRE_VM_THREAD_VARS(X)
+#endif
 #define FIRE_THREAD_VARS(X) \
+    FIRE_VM_THREAD_VARS(X) \
     FIRE_DEBUG_THREAD_VARS(X) \
     FIRE_SLOT_THREAD_VARS(X) \
     X(uintptr_t, g_stackLimit, 0)       /* the guards (FIRE_STACK_LOW): a call whose stack pointer is below this address trips them - the reserve of the stack \
@@ -2125,8 +2139,10 @@ FIRE_FN void domReadEnter(void);
 /* ... the same from the slot of a Value (see slotDomGet): the memory of the value is not touched before the thread holds the read side */
 #define FIRE_SLOT_TOUCH(slot) do { if (FIRE_UNLIKELY(slotDomGet(slot)) && g_domReader == 1) domReadEnter(); } while (0)
 #endif
-/* A read of a global variable or a static field of the main program (the generator puts it before the read in code that may run on a fire thread). */
-#define FIRE_DOM_READ() do { if (FIRE_UNLIKELY(g_domReader == 1)) domReadEnter(); } while (0)
+/* A read of a global variable or a static field in code that may run on a fire thread (see FIRE_DOM_LOAD): does this thread have to ask for the read side? */
+#define FIRE_DOM_WAITS FIRE_UNLIKELY(g_domReader == 1)
+FIRE_FN void sectReadWait(void);
+FIRE_FN bool domReadObject(void);
 #define FIRE_DOM_THREAD FIRE_UNLIKELY(g_domReader)   /* (is this a fire thread: the byte the reads look at anyway) */
 #else
 #define FIRE_DOM_TOUCH(h) ((void)0)
@@ -2139,15 +2155,13 @@ FIRE_FN void domReadEnter(void);
 #define FIRE_SECT_READS 1
 extern FIRE_RT_DATA volatile int g_sectRun;
 FIRE_FN void sectReadWait(void);
-#define FIRE_DOM_READ() do { if (FIRE_UNLIKELY(g_sectRun)) sectReadWait(); } while (0)
-#define FIRE_DOM_ENDED FIRE_DOM_THREAD
+#define FIRE_DOM_WAITS FIRE_UNLIKELY(g_sectRun)
 #else
-#define FIRE_DOM_READ() ((void)0)
+#define FIRE_DOM_WAITS 0
+#ifndef FIRE_THREADS
+#define sectReadWait() ((void)0)
 #endif
 #endif
-/* `if (FIRE_DOM_ENDED) FIRE_UW(...)` after a read of a global: may the wait of the read have ended with an exception (terminate, a cancelled token)? */
-#ifndef FIRE_DOM_ENDED
-#define FIRE_DOM_ENDED 0
 #endif
 /* What a fire thread reads out of the shared domain it *takes* (the rule of the loads, see "Strings without the GIL" at struct Ref): a string or a lambda
  * gets a count of the thread's own while the thread holds the read side (or the GIL) - on its temporary pool, let go of when the scope ends, like any
@@ -2157,13 +2171,13 @@ FIRE_FN void sectReadWait(void);
 #ifdef FIRE_THREADS
 FIRE_FN void domTake(Value v);
 #define FIRE_DOM_TAKE(h, v) do { if (FIRE_DOM_THREAD && ((0x50u >> (v).kind) & 1u) != 0 && (FIRE_FLAGS_READ(h) & 64)) domTake(v); } while (0)
-/* ... the read of a global or a static field itself, `dst = src` (of a number: FIRE_DOM_READ and the plain move). */
+/* ... the read of a global or a static field itself, `dst = src`. The generator (xLoadShared) puts it into the branch of a fire thread, after the wait:
+ *     if (FIRE_DOM_THREAD) { if (FIRE_DOM_WAITS) { ...; sectReadWait(); ...; FIRE_UW(exit); } FIRE_DOM_LOAD(dst, src); } else dst = src;
+ * The wait may let another thread write into the originals of this one and run a call on them, and it may end with an exception (terminate, the token of the
+ * thread): the generated code holds what it borrowed from them before it, looks at the arrays it knows after it and leaves. */
 #define FIRE_DOM_LOAD(dst, src) do { \
-    if (FIRE_DOM_THREAD) { \
-        FIRE_DOM_READ(); \
-        (dst) = (src); \
-        if (((0x50u >> (dst).kind) & 1u) != 0) domTake(dst);   /* (isRef: a string, a lambda) */ \
-    } else (dst) = (src); \
+    (dst) = (src); \
+    if (((0x50u >> (dst).kind) & 1u) != 0) domTake(dst);   /* (isRef: a string, a lambda) */ \
 } while (0)
 #else
 #define FIRE_DOM_LOAD(dst, src) ((dst) = (src))
@@ -2234,7 +2248,7 @@ FIRE_FN uintptr_t leafKey(Value v) {
 #ifdef FIRE_SLOT_DOM
 /* (a value of the domain: out of line - leafAlive stays a leaf of a few instructions) */
 FIRE_COLD FIRE_FN bool leafAliveDom(Value v) {
-    if (g_domReader == 1) domReadEnter();
+    if (g_domReader == 1 && !domReadObject()) return false;   /* (the wait has ended with an exception: nothing of the value is touched) */
     return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
 }
 #endif
@@ -9078,7 +9092,11 @@ FIRE_COLD FIRE_FN const char* handedOverText(Value leaf, const char* text) {
          : "Access to an array that was handed over to a thread ('fire handover').";
 }
 FIRE_FN Value destroyedError(Value leaf) {
-    const char* text = leaf.kind == K_Buffer ? "Access to a destroyed buffer." : leaf.kind == K_Class ? "Access to a destroyed object." : leaf.kind == K_Lambda ? "Access to a destroyed lambda." : "Access to a destroyed array.";
+    const char* text;
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_unwind.active) && g_isThread) return Undef();   /* (the wait to read it has ended with an exception: leafAliveDom) */
+#endif
+    text = leaf.kind == K_Buffer ? "Access to a destroyed buffer." : leaf.kind == K_Class ? "Access to a destroyed object." : leaf.kind == K_Lambda ? "Access to a destroyed lambda." : "Access to a destroyed array.";
 #ifdef FIRE_THREADS
     text = handedOverText(leaf, text);   /* (only a program with threads can hand over: without them destroyedError needs nothing but the kind) */
 #endif
@@ -11633,6 +11651,9 @@ FIRE_COLD FIRE_FN void ownError(const char* text) { fireError("ArgumentException
 FIRE_FN const char* ownKindName(int okind) { return okind == O_Object ? "object" : okind == O_Array ? "array" : okind == O_Buffer ? "buffer" : "lambda"; }
 FIRE_COLD FIRE_FN void ownDestroyedError(const char* kind) {
     char text[80];
+#ifdef FIRE_THREADS
+    if (g_unwind.active && g_isThread) return;   /* (as in destroyedError) */
+#endif
     snprintf(text, sizeof text, "A destroyed %s cannot change its owner.", kind);
 #ifdef FIRE_EXCEPTIONS
     throwValue(makeDestroyedError(fire_asciiMessage(text)));   /* (like destroyedError: the class is there whenever there are exceptions) */
@@ -13395,7 +13416,7 @@ extern FIRE_RT_DATA fire_atomic32 g_gilWaiting;
  * program's global scope, which fire threads read directly. It has a write side and a read side:
  *   - the main program holds the write side while it runs: from its start (gilAcquire) to every wait (gilRelease ... gilAcquire around blockUntil and the
  *     blocking natives); at its safe points (gilYield) it lets the threads that wait to read in, and goes on when they have let go;
- *   - a fire thread takes the read side when it first touches the shared domain (FIRE_DOM_TOUCH, FIRE_DOM_READ) and lets go of it at its next safe point or
+ *   - a fire thread takes the read side when it first touches the shared domain (FIRE_DOM_TOUCH, FIRE_DOM_WAITS) and lets go of it at its next safe point or
  *     wait - threads read side by side, and a thread that never touches the domain never waits for it. A safe point lets go of it now and then (g_tick) -
  *     the next one at once when someone waits for the readers to leave (ATTN_DOM: the main program at a safe point or back from a wait or a
  *     native, a section);
@@ -13408,7 +13429,7 @@ extern FIRE_RT_DATA fire_atomic32 g_gilWaiting;
  * (a native that got nothing of the shared domain) - then it gives the package's lock back before it waits for the globals' (domReadEnter in a callback of
  * the native, domWriterEnter, gilYield, strandAcquire, the main program in gilYield/fire_awayEnd): nobody waits for the globals with a package's lock in
  * the hand, so whoever waits for a package's lock with the globals' in the hand waits for a native that ends (or lets go) without them. */
-typedef struct DomLock { fire_mutex m; fire_cond cv; int32_t readers, writersWaiting; fire_atomic32 readersWaiting, away; bool mainIn, mainWaiting, writer; } DomLock;
+typedef struct DomLock { fire_mutex m; fire_cond cv; int32_t readers, writersWaiting, parked; fire_atomic32 readersWaiting, away; bool mainIn, mainWaiting, writer; } DomLock;
 extern FIRE_RT_DATA DomLock g_dom;
 /* (a compare-and-swap of a word - only here, without the GIL, where the compiler has atomics) */
 static inline bool fire_domCas(fire_atomic32* a, uint32_t expected, uint32_t desired) {
@@ -13436,24 +13457,34 @@ extern FIRE_RT_DATA fire_atomic32 g_attn;
 static inline void domReadersAsk(void) { if (g_dom.readers > 0) fire_atomic_or(&g_attn, FIRE_ATTN_DOM); }
 static inline void domReadersAsked(void) { if (fire_atomic_load(&g_attn) & FIRE_ATTN_DOM) fire_atomic_and(&g_attn, ~FIRE_ATTN_DOM); }
 /* Takes the read side. `held`: the lock of a package this thread holds (not null: it runs a callback of a native that got nothing of the shared domain) -
- * given back before the thread waits here and taken again with the read side in the hand (the order of the locks, see DomLock). */
-FIRE_FN void domReadTake(fire_mutex* held) {
-    bool dropped = false;
+ * given back before the thread waits here and taken again with the read side in the hand (the order of the locks, see DomLock).
+ * `how`: FIRE_READ_ALWAYS waits until it has it. The two others give up (false: without it) - a read must not hold up the end of the thread, and a section
+ * may wait for something that this thread has to do first: FIRE_READ_OBJECT when terminate or the token of the thread asks it to end, FIRE_READ_GLOBAL
+ * when a section lasts longer than a few ms (most are over at once: sectReadWait then parks the task and serves the other threads). */
+enum { FIRE_READ_ALWAYS, FIRE_READ_OBJECT, FIRE_READ_GLOBAL };
+FIRE_FN bool fire_readEnds(void);
+FIRE_FN bool domReadTry(fire_mutex* held, int how) {
+    bool dropped = false, ok = true;
+    int32_t rounds = 0;
     fire_mutex_lock(&g_dom.m);
     fire_atomic_add(&g_dom.readersWaiting, 1);
     while (g_dom.mainIn || g_dom.mainWaiting || g_dom.writer) {
         if (domLendMain()) continue;
+        if (g_dom.writer && how == FIRE_READ_GLOBAL && rounds >= 2) { ok = false; break; }
+        if (rounds >= 2 && how == FIRE_READ_OBJECT && fire_readEnds()) { ok = false; break; }
         if (held && !dropped) { fire_mutex_unlock(held); dropped = true; }
-        fire_cond_wait(&g_dom.cv, &g_dom.m);
+        if (how == FIRE_READ_ALWAYS) fire_cond_wait(&g_dom.cv, &g_dom.m);
+        else if (!fire_cond_waitFor(&g_dom.cv, &g_dom.m, g_dom.writer && rounds < 2 ? 1 : 10)) rounds++;
     }
     fire_atomic_add(&g_dom.readersWaiting, (uint32_t)-1);
-    g_dom.readers++;
+    if (ok) g_dom.readers++;
     fire_cond_notifyAll(&g_dom.cv);
     fire_mutex_unlock(&g_dom.m);
-    g_domReader = 2;
-    g_domHeld = 1;
+    if (ok) { g_domReader = 2; g_domHeld = 1; }
     if (dropped) fire_mutex_lock(held);
+    return ok;
 }
+FIRE_FN void domReadTake(fire_mutex* held) { (void)domReadTry(held, FIRE_READ_ALWAYS); }
 FIRE_COLD FIRE_FN void domReadEnter(void) { if (g_domHeld) g_domReader = 2; else domReadTake(g_pkgHeld); }
 FIRE_FN void domReadLeave(void) {
     if (!g_domHeld) return;
@@ -13515,12 +13546,16 @@ FIRE_FN void domWriterEnter(void) {
     if (dropped) fire_mutex_lock(held);
 }
 extern FIRE_RT_DATA fire_atomic32 g_domChanges;   /* (see FIRE_DOM_STALE) */
+FIRE_FN void notifyKey(const void* key);
 FIRE_FN void domWriterLeave(void) {
+    int32_t parked;
     fire_atomic_add(&g_domChanges, 1);   /* (a section may have changed or destroyed what the main program knows - FIRE_DOM_STALE) */
     fire_mutex_lock(&g_dom.m);
     g_dom.writer = false;
+    parked = g_dom.parked;
     fire_cond_notifyAll(&g_dom.cv);
     fire_mutex_unlock(&g_dom.m);
+    if (parked) notifyKey(&g_dom);   /* (the readers that parked: sectReadWait) */
     g_domReader = 1;
 }
 /* The natives of a package (step 1f): one thread at a time per package - its lock, held while one of its natives runs, given back with the GIL's points
@@ -15775,8 +15810,10 @@ FIRE_FN void ensureDomain(void) {
     if (g_domainRoot) for (c = g_domainRoot->head; c; c = c->next) markOwnedShared(c);
 }
 #ifdef FIRE_SECT_READS
-/* (Inside an operation of the runtime: only the wait - no section of this thread's originals is granted meanwhile and nothing ends it, as at the lock of
- * the globals without the GIL. The section ends in any case: a thread that waits inside one gives it back.) */
+/* (Inside an operation of the runtime: only the wait - no section of this thread's originals is granted meanwhile, as at the lock of
+ * the globals without the GIL (domReadObject). terminate and the token of the thread end it: false, with the exception.) */
+FIRE_FN bool fire_readEnds(void);
+FIRE_FN void fire_readEnded(void);
 FIRE_COLD FIRE_FN bool leafAliveSect(Value v) {
     for (;;) {
         bool alive = true;
@@ -15785,6 +15822,7 @@ FIRE_COLD FIRE_FN bool leafAliveSect(Value v) {
         alive = slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
 #endif
         if (!alive || !g_sectRun || !g_isThread || g_curSection || !(((const Owned*)v.p)->flags & F_SHARED)) return alive;
+        if (fire_readEnds()) { fire_readEnded(); return false; }
         fire_mutex_lock(&g_evM);
         seen = g_evCount;
         fire_mutex_unlock(&g_evM);
@@ -15947,18 +15985,61 @@ FIRE_FN bool sectionGiveUp(SectionReq* q) {
     sectionReqDrop(q);
     return true;
 }
-#ifndef FIRE_NO_GIL
-FIRE_FN bool fire_sectionOver(void* ctx) { (void)ctx; return !g_sectRun; }
-/* A fire thread reads the globals: it waits until the section another thread runs is over (its own does not hold it up). terminate and the token of the
- * thread end the wait as they end the one of `sync` - g_unwind is active then. */
-FIRE_COLD FIRE_FN void sectReadWait(void) {
-    SyncWait w;
-    if (!g_isThread || g_curSection) return;
-    w.granted = fire_sectionOver; w.q = NULL; w.token = g_leaving ? NULL : fire_curToken();
-    blockUntil(fire_syncWaitPred, &w, !g_leaving, w.token ? cancelDeadline(w.token) : 0);
-    if (g_sectRun) sectionWaitEnded();
+/* The wait of a read for the section of another thread: may it end before the section does - terminate, a cancelled token, its time limit? Not in a thread
+ * that leaves already (its `finally` and its destructors read what is there after the section), as with `sync`. */
+FIRE_FN bool fire_readEnds(void) {
+    if (g_leaving && !g_unwind.active) return false;
+    return terminateRequested() || (fire_curToken() && cancelState(fire_curToken()) != 0);
 }
+FIRE_FN void fire_readEnded(void) { if (!g_unwind.active) sectionWaitEnded(); }
+#ifdef FIRE_NO_GIL
+FIRE_FN bool fire_sectionOver(void* ctx) {
+    bool over;
+    (void)ctx;
+    fire_mutex_lock(&g_dom.m);
+    over = !g_dom.writer;
+    fire_mutex_unlock(&g_dom.m);
+    return over;
+}
+/* (an object or array of the domain, in the middle of an operation: only the wait. False: it has ended with an exception) */
+FIRE_COLD FIRE_FN bool domReadObject(void) {
+    if (g_domHeld) { g_domReader = 2; return true; }
+    if (domReadTry(g_pkgHeld, FIRE_READ_OBJECT)) return true;
+    fire_readEnded();
+    return false;
+}
+#define FIRE_SECT_KEY ((SectionReq*)(void*)&g_dom)
+#else
+FIRE_FN bool fire_sectionOver(void* ctx) { (void)ctx; return !g_sectRun; }
+#define FIRE_SECT_KEY NULL
 #endif
+/* A fire thread reads the globals: it waits until the section another thread runs is over (its own does not hold it up), without the GIL until it has the
+ * read side. It waits like `sync`: the task is parked, what other threads ask of its originals is done meanwhile, terminate and the token of the thread end
+ * the wait - g_unwind is active then. */
+FIRE_COLD FIRE_FN void sectReadWait(void) {
+#ifdef FIRE_NO_GIL
+    if (g_domHeld) { g_domReader = 2; return; }
+    while (!domReadTry(g_pkgHeld, FIRE_READ_GLOBAL)) {
+#else
+    if (g_isThread && !g_curSection) {
+#endif
+        SyncWait w;
+        const bool ends = !g_leaving || g_unwind.active;
+        w.granted = fire_sectionOver; w.q = FIRE_SECT_KEY; w.token = ends ? fire_curToken() : NULL;
+#ifdef FIRE_NO_GIL
+        fire_mutex_lock(&g_dom.m);
+        g_dom.parked++;
+        fire_mutex_unlock(&g_dom.m);
+#endif
+        blockUntil(fire_syncWaitPred, &w, ends, w.token ? cancelDeadline(w.token) : 0);
+#ifdef FIRE_NO_GIL
+        fire_mutex_lock(&g_dom.m);
+        g_dom.parked--;
+        fire_mutex_unlock(&g_dom.m);
+#endif
+        if (!fire_sectionOver(NULL) && fire_readEnds()) { fire_readEnded(); return; }
+    }
+}
 FIRE_FN bool sectionTake(bool ends) {
     SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;

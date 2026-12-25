@@ -1,0 +1,40 @@
+class Pair { public int A
+    public int B
+    construct(int a, int b) { this.A = a
+        this.B = b } }
+// The reader has the object already: its read waits for the section, and the time limit of its token ends that
+var pair = new Pair(0, 0)
+var held = new Completion()
+var held1 = held.Share()
+var ready = new Completion()
+var ready1 = ready.Share()
+var left = new Completion()
+var left1 = left.Share()
+var said = new Completion()
+var said1 = said.Share()
+fire handover held1 handover left handover ready {
+    ready.Wait()
+    sync global {
+        pair.A = 1
+        held1.Set(1)
+        while (!left.IsDone) { }
+        pair.B = 1
+    }
+}
+fire handover held handover left1 handover said1 handover ready1 until 1000ms {
+    var r = "none"
+    try {
+        var p = pair
+        ready1.Set(1)
+        held.Wait()
+        r = p.A + " " + p.B
+    } catch (TimeoutException e) { r = "the time is over" }
+    left1.Set(1)
+    said1.Set(1)
+    if (r != "the time is over") { print(r) }
+}
+said.Wait()
+sync globals
+while (pair.B == 0) { sync globals }
+print("end " + pair.A + " " + pair.B)
+//# name: Threads: the time limit of a thread ends its wait to read an object of the globals

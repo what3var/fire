@@ -795,6 +795,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         if ((streq0(kind, "gcc") || streq0(kind, "clang")) && streq0(target->platform, "windows")) fcBufStr(&args, "-Wa,-mbig-obj ");
         /* a library for the VM carries its C++ runtime */
         if (sharedLibrary) fcBufStr(&args, tcc ? "-shared " : apple ? "-dynamiclib -fPIC " : "-shared -fPIC ");
+        /* the library of a package has a runtime of its own: it keeps to that one also where the program that loads it exports its symbols (a VM built with
+         * TinyCC exports all of them, a program with -rdynamic too) - else the library writes into the tables of the VM */
+        if (sharedLibrary && extraIncludeDirs && !apple && !streq0(target->platform, "windows")) fcBufStr(&args, "-Wl,-Bsymbolic ");
         if (t->args) for (i = 0; i < t->args->count; i++) fcBufFmt(&args, "%s ", (const char*)t->args->items[i]);
         for (i = 0; i < target->compileArgCount; i++) fcBufFmt(&args, "%s ", target->compileArgs[i]);
         if (gui && !sharedLibrary && streq0(target->name, "windows")) fcBufStr(&args, tcc ? "-Wl,-subsystem=windows " : "-mwindows ");

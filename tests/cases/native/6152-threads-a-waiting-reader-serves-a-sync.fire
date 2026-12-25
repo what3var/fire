@@ -25,5 +25,4 @@ fire handover held handover done1 handover end1 {
     end1.Set(1)
 }
 end.Wait()
-//# engine: vm
 //# name: Threads: a thread that waits to read a global serves the sync into its originals

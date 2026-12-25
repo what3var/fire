@@ -408,6 +408,20 @@ static void vmDgSeenFree(struct Vm* vm);
 
 /* stack traces (vm_trace.c) */
 static void vmTraceLocation(const VmChunk* c, uint32_t off, int32_t* src, int32_t* line);
+#ifdef FIRE_TLS_STRUCT
+/* (TinyCC has no thread-local storage: what the VM keeps per thread is in the runtime's structure of the thread - fire_rt.h VmTls) */
+#define g_vmTls FIRE_TLV(g_vmTls)
+#define g_vmCur g_vmTls.cur
+#define g_vmCastElem g_vmTls.castElem
+#define g_vmParamElem g_vmTls.paramElem
+#define g_vmPkgNat g_vmTls.pkgNat
+#define g_vmPkgDepth g_vmTls.pkgDepth
+#define g_vmPkgBarrier g_vmTls.pkgBarrier
+#define g_vmSbHitCap g_vmTls.sbHitCap
+#define g_vmSbHitWhat g_vmTls.sbHitWhat
+#define g_vmTraceNnats g_vmTls.traceNnats
+#define g_vmTraceNats g_vmTls.traceNats
+#endif
 static void vmTraceNames(VmProgram* p);
 static char* vmTraceThreadLine(Vm* vm, VmFrame* fr);
 
