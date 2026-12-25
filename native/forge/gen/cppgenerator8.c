@@ -410,6 +410,17 @@ static FgStep xTypeArray(FgSC* x) {
         E("typeArray(%s, %d, %d, 0, 0, Undef(), 1);", S(d - 1), AE_Untyped, ins->a[1]); Check();
         return Next();
     }
+    if (fgAeTypeOf(ins->a[0]) == AE_Class && ins->a[1] == 1 && ins->a[2] != 0xFFFF && ArrTextOfParam(fgConstStr(x->chunk, ins->a[2]))) {   /* (`List<T> ls[]`: what `T` stands for here) */
+        const char* s;
+        const char* list;
+        Need(1);
+        s = S(d - 1);
+        list = OwnerList();
+        E("%s = %s;", s, TypeArrayOfParamText(g, s, fgConstStr(x->chunk, ins->a[2]), ins->a[0], f->hasCallTArgs ? "ctargs" : NULL, fgHasSelf(f) ? SelfObj(f) : "NULL",
+            fcFmt(g->c, "%d, &%s, %s", ins->a[4] & 6, list, (ins->a[4] & 1) ? fcFmt(g->c, "&%s", ScopeList()) : "NULL")));
+        Check();
+        return Next();
+    }
     {
         bool known;
         int classArr = -1;

@@ -1455,6 +1455,17 @@ a[])` next to `L(string lambda<string> a[])` and `C(class a[])` next to `C(any a
 by the array (`new class[n]` and `new any[n]` make an array without an element type; the declaration `class cs[]` types it). `generic List a[]` takes the array made as one (a `List<int>[]` is no `generic List[]`, arrays are invariant), and an array of
 numbers with a unit is no array of plain numbers.
 
+**A type parameter in the type arguments of the elements.** `Rows<T>(List<T> l[])` and a field `List<T> Rows[]` of a class `Box<T>` take an array of
+what `T` stands for there: a `List<Dog>[]` for `T` = `Dog`, no `List<Cat>[]` and no `List<Animal>[]` (arrays are invariant). A call that does not give
+`T` binds it to what the array has. Of an array of such arrays (`List<T> l[][]`) the run time does not check the element type, as for `T a[][]`. Of an
+array of lambdas with a type parameter in their types (`undefined lambda<T> l[]`) it compares the number of the parameters, and the array keeps the
+types it has.
+
+**An array of a type parameter as a type argument.** `new List<T[]>()` in a class `Box<T>` or a method makes a list of what `T` stands for: a
+`List<Dog[]>` for `T` = `Dog`, a `List<float:m[]>` for `float:m`, a `List<int[][]>` for `int[]` - and so for `Dictionary<string, T[]>`, `x is of
+List<T[]>`, a base class `List<T[]>` and `defined T[]`. Where `T` is `any` or not known, it is a `List<any>`. The width counts here too: a
+`List<int[8][]>` is no `List<T[]>` of a `Box<int>`.
+
 **Lambda types.** A lambda carries the types of its parameters and of its result at run time (those it declares, those its target gave it;
 a method reference those of its method), so methods and constructors are overloaded by the types of a lambda (`L(int lambda<int> f)` next to
 `L(string lambda<string> f)`, `construct(int lambda<int> f)` next to `construct(string lambda<string> f)`): the checker chooses by the types

@@ -1626,6 +1626,8 @@ static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* na
     if (arr != 0 && (arr >> 8) > 1)
         return fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr),
             TypeArrayOuter(g, "x", arr & 0xFF, arr >> 8, fgFieldArrayUnit(rc, name)));
+    if (arr != 0 && fgAeTypeOf(arr) == AE_Class && ArrTextOfParam(fgFieldArrayUnit(rc, name)))   /* (`List<T> ls[]`) */
+        return fcFmt(g->c, "x = %s;", TypeArrayOfParamText(g, "x", fgFieldArrayUnit(rc, name), arr, NULL, obj ? obj : "NULL", fcFmt(g->c, "0, %s, NULL", obj ? fcFmt(g->c, "objOwned(%s)", obj) : "FIELD_LIST_")));
     /* (rank 1: the copy of a defined array for a plain field belongs to the object - `obj`; NULL: a static field, the caller names the list) */
     if (arr != 0 && fgAeTypeOf(arr) != AE_Untyped)
         return fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, %s, NULL);", fgAeTypeOf(arr), TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr), obj ? fcFmt(g->c, "objOwned(%s)", obj) : "FIELD_LIST_");

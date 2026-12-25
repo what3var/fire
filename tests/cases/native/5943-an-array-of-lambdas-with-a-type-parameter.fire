@@ -1,0 +1,38 @@
+class Dog { public string Name = "rex" }
+class Cat { }
+class Bus<T> {
+	public undefined lambda<T> Hs[]
+	public string Put(undefined lambda<T> l[]) { this.Hs = l; return "put " + this.Hs.length }
+	public string Call(T x) { foreach (var h in this.Hs) { h(x) } return "called" }
+	public string Ret(T lambda<int> l[]) { return "ret " + l.length }
+	public string Two(undefined lambda<T, T> l[]) { return "two" }
+	public any New() { undefined lambda<T> l[] = [(T x) => { }]; return l }
+	public List<undefined lambda<T>> L() { return new List<undefined lambda<T>>() }
+}
+class M {
+	public static string Run<T>(T x, undefined lambda<T> l[]) { l[0](x); return "ran " + l.length }
+	public static string Dogs(undefined lambda<Dog> l[]) { return "dogs" }
+	public static string LDogs(List<undefined lambda<Dog>> l) { return "ldogs" }
+}
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+undefined lambda<Dog> ds[] = [(Dog d) => { print(d.Name) }]
+undefined lambda<Cat> cs[] = [(Cat c) => { print("cat") }]
+undefined lambda<Dog, Dog> d2[] = [(Dog a, Dog b) => { print("2") }]
+any ac = cs
+any a2 = d2
+Bus<Dog> b = new Bus<Dog>()
+P.Try("put", () => b.Put(ds))
+P.Try("call", () => b.Call(new Dog()))
+P.Try("cats", () => b.Put(ac))
+P.Try("two", () => b.Put(a2))
+P.Try("literal", () => b.Put([(Dog d) => { print(d.Name) }]))
+P.Try("two ok", () => b.Two(d2))
+P.Try("run", () => M.Run(new Dog(), ds))
+P.Try("run any", () => M.Run<any>(1, a2))
+P.Try("ints", () => { any i = [1]; return b.Put(i) })
+P.Try("new", () => { any n = b.New(); return M.Dogs(n) })
+P.Try("list", () => M.LDogs(b.L()))
+Dog lambda<int> rs[] = [(int i) => new Dog()]
+P.Try("ret", () => b.Ret(rs))
+P.Try("still typed", () => { any t = ds; t[0] = (Cat c) => { print("x") }; return "stored" })
+//# name: An array of lambdas with a type parameter takes the arrays of typed lambdas

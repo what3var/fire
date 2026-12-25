@@ -25,8 +25,8 @@ dic dog: dic
 dic string: 'Dic' asks 'where T is of Dog' - here 'T' is 'string'.
 seq dog: seq
 seq int: 'Seq' asks 'where T is of Dog' - here 'T' is 'int'.
-seq dog arrays: Parameter 'l' is of type IEnumerable<IEnumerable<any>>, not IEnumerable<Dog[]> (an object of class 'List').
-seq int arrays: Parameter 'l' is of type IEnumerable<IEnumerable<any>>, not IEnumerable<int[]> (an object of class 'List').
+seq dog arrays: seq
+seq int arrays: 'Seq' asks 'where T is of Dog' - here 'T' is 'int'.
 seq strings: Parameter 'l' is of type IEnumerable<IEnumerable<any>>, not IEnumerable<string> (an object of class 'List').
 ints int: ints
 ints float: 'Ints' asks 'where T is of int' - here 'T' is 'float'.
