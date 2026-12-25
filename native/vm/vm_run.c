@@ -605,6 +605,12 @@ static const char* vmTypeArgOfAt(Vm* vm, Value obj, const char* declaring, int k
     }
     if (!c || !leafAlive(obj)) return NULL;
     ta = objTArgs(asObj(obj));
+    /* (an object of the declaring class itself, as nearly always: its own type argument - without the way through its base classes) */
+    if (c->name == declaring || !strcmp(c->name, declaring)) {
+        const char* own = ta && (uint32_t)k < internedTArgsLen(ta) && k < 16 && ta[k] ? ta[k]->display : NULL;
+        if (reached) *reached = true;
+        return own && own[0] ? own : NULL;
+    }
     {
         uint32_t len = ta ? internedTArgsLen(ta) : 0;
         for (n = 0; n < len && n < 16; n++) args[n] = ta[n] ? ta[n]->display : NULL;

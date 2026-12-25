@@ -4369,13 +4369,15 @@ FIRE_FN void destroyLeaf(Owned* o) {
  * copied and freed without a look at each element's owner. */
 FIRE_FN bool anyCounted(const Value* v, uint32_t n) {
     uint32_t any = 0, all = 0xFF, kinds = 0, i;
-    /* (first what is cheap: numbers, bools and chars are the kinds without the bit 4; places never written are all `undefined`) */
-    for (i = 0; i + 4 <= n; i += 4) {
-        uint32_t a = v[i].kind, b = v[i + 1].kind, c = v[i + 2].kind, d = v[i + 3].kind;
-        any |= a; all &= a; any |= b; all &= b; any |= c; all &= c; any |= d; all &= d;
+    /* (first what is cheap, one pass each: numbers, bools and chars are the kinds without the bit 4; places never written are all `undefined`) */
+    for (i = 0; i + 4 <= n; i += 4) { any |= v[i].kind; any |= v[i + 1].kind; any |= v[i + 2].kind; any |= v[i + 3].kind; }
+    for (; i < n; i++) any |= v[i].kind;
+    if ((any & 4u) == 0) return false;
+    if (any == K_Undefined) {
+        for (i = 0; i + 4 <= n; i += 4) { all &= v[i].kind; all &= v[i + 1].kind; all &= v[i + 2].kind; all &= v[i + 3].kind; }
+        for (; i < n; i++) all &= v[i].kind;
+        if (all == K_Undefined) return false;
     }
-    for (; i < n; i++) { any |= v[i].kind; all &= v[i].kind; }
-    if ((any & 4u) == 0 || (any == all && any == K_Undefined)) return false;
     for (i = 0; i < n; i++) kinds |= 1u << v[i].kind;
     return (kinds & 0x50u) != 0;   /* (isRef) */
 }
