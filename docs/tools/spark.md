@@ -1,7 +1,6 @@
 # spark, the editor
 
-spark is the IDE of fire, written in fire (`tools/spark`; Windows, Linux, macOS). The C# spark this page was first written for was removed on 22.12.2026
-([the list of equality](spark-parity.md)); where a passage still names its classes or `src/` files, it describes the behaviour spark in fire took over. **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
+spark is the IDE of fire, written in fire (`tools/spark`; Windows, Linux, macOS). **First Steps** ([first-steps.md](first-steps.md); *Help > First Steps*, `F1`) walks
 through it; this page shows what is where. `Ctrl+F1` (*Help > Documentation*) opens the [documentation](../README.md).
 
 **spark has no compiler** (milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md)): forge (`native/forge`, a C program) compiles, builds and tests, and
@@ -66,8 +65,6 @@ their reports, the debugger's client, the programs of the previews, and the mode
     closed) - unless it was clicked: a click switches the **current target** (the script, the project or the solution *Start* runs) the other way and
     is **remembered per target** in spark's settings (`spark.runConsole`: target path -> `"panel"` or `"window"`, like the program arguments in
     `spark.runArguments`), for this and later sessions, in the small and in the full window.
-  (The C# VM, inside spark and as the project `fire.Runtime` with its graphics `fire.Terminal`, is gone with milestone M1,
-  [VM_C.md](../spec/VM_C.md#spark-auf-der-c-vm-schritt-9).)
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs
   on its own. The box next to the mode in the *Run* tool strip lists the programs of the solution and chooses the start project; so does *Set as Start
@@ -117,7 +114,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild)). The mode stays what it is (Debug, Release, Performance: asserts and checks as before); the natives of
   the packages keep their optimisation, so does everything built for the VM. While it is on the hare glows amber - a quick build is no release: a quick
   *Publish* says "Schnellbuild (-O0, geteilt)" in the build log, in the summary of the status bar and in the `.firepublish` mark of the publish folder,
-  and it is not "up to date" for a normal *Publish* (nor the other way round). *Tools > Options > Compilers* chooses its level: -O0 (the default, the
+  and it is not "up to date" for a normal *Publish* (nor the other way round). *Tools > Toolchain Settings* chooses its level: -O0 (the default, the
   shortest build) or -O1 (about twice the compile time of -O0, a program almost as fast as a normal build; measured in
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild): a test publish of the assistant 273 s -> 73 s with -O0, 151 s with -O1). TinyCC - the automatic Build compiler - is quick anyway: with it the
   hare changes nothing; it matters for the Publish compiler (GCC) and for a Build compiler gcc or clang.
@@ -185,7 +182,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   was entered) and every own file with the counts beside each line - hot lines in
   orange, lines with code that never ran in red (*Only what never ran* lists just those); a click on a line opens it in the editor.
 - **New Project / New Solution** (*File > New > Project...*, *Solution...*; the ☰ menu's *New*; *Add > New Project...* of a solution) and **New File** (a template):
-  every row has **two lines - the title and what it is**. *New File*: the templates and the name. *New Project* (22.12.2026): the templates at the left (the
+  every row has **two lines - the title and what it is**. *New File*: the templates and the name. *New Project*: the templates at the left (the
   whole description of the chosen one below the list), at the right the **name**, **what is created** and **where**. What is created: *New solution* - the folder of
   the solution with the project in a sub-folder (`<folder>/<Name>.firesln`, `<folder>/<Name>/<Name>.fireproj`) -, *Add to the solution X* (only while a solution is
   open; what *New Project...* proposes then) - the project goes into a sub-folder of that solution and into its `projects`, the solution stays open -, or *Project
@@ -195,15 +192,14 @@ their reports, the debugger's client, the programs of the previews, and the mode
   is made in the one that is chosen, with the name, which it goes on following; a folder that has the name already is the location itself. The line below the field names the files that are made; missing folders are made. A
   name you wrote stays when another template is chosen.
 - **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
-  their categories** (22.12.2026): a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
+  their categories**: a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
   below it, set in, and one area of all is chosen: *Application* > *General* (language, theme, window background, file types), *Editor* (font size, tab width);
   *Tools* > *Boards* (the ESP-IDF and ESP8266_RTOS_SDK folders), *AI Tools*; a page an extension names `Category/Area` (`"page": "Editors/Pixel"`) is the area under
-  that category, any other page of an extension stands under *Extensions*. (Before, the pages were one flat list with the names `Editors/Pixel`, and *General* held
-  the editor and the boards, too.)
+  that category, any other page of an extension stands under *Extensions*.
   The settings themselves: *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
-opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
-opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
-  *Run > Run Engine*), the assistant and the MCP server on or off, the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there), and a button that runs the setup wizard again. *Compilers*: a grid with
+  opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
+  opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
+  *Run > Run Engine*) and a button that runs the setup wizard again. *AI Tools*: the assistant and the MCP server on or off, its port. *Boards*: the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there). **Compilers** (*Tools > Toolchain Settings...*, a dialog of its own): a grid with
   one row per C/C++ toolchain - the ones found with their version and path, the ones fire can download marked "not installed - download (size)", the others
   with how to get them (Linux: the package manager, e.g. `sudo apt install tcc` / `g++`) - and two columns of radio buttons: **Build** (spark's Build, Run,
   Debug and Build Solution, `forge build`, `forge test`) and **Publish** (Publish, `forge publish`), one choice per column. *Automatic* (the first row) takes the
@@ -247,18 +243,16 @@ opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -,
   mode** with its solution explorer and the welcome page. `spark` alone starts **small, without a document**, and shows the **welcome dialog** over it -
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
-  The welcome dialog (since 24.12.2026 after the user's sketch): a band on top that shows the material of the main window (Mica, acrylic; a colour of its own where there
+  The welcome dialog: a band on top that shows the material of the main window (Mica, acrylic; a colour of its own where there
   is none) with a line from a pool - one for the day (6 to 22), one for the night -, on the left *New project...* and tiles with only a symbol and a tooltip
   (script, circuit, Markdown, canvas - a new `.xmd` -, samples), on the right *Open...* and below it, in a section that scrolls, all recent solutions and files with
   name and path (a long one is shortened in the middle, the tooltip has all of it).
   **The ☰ menu** of the small mode: **New** is a sub-menu with everything *File > New* has - *Script...* (Ctrl+N), *Markdown*, *Raster Image*, *Circuit*, *Block Model*,
   *Mesh Model (CAD)*, *Data Model*, and *Project...* and *Solution...* (which switch to the full mode) -, **Open...** (Ctrl+O), *Build*, *Settings...*, *Full Mode*,
   **Help** as a sub-menu with the rows of the *Help* menu of the full mode (also those an extension adds: *Documentation*), *Exit*. **Open takes a project or a solution,
-  too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (Before
-  22.12.2026 the small mode opened such a file as a text document and stayed small. In the full mode *File > Open File...* **asks**
-  since 23.12.2026: *Open Project*, *Open as Text* or *Cancel*; *Open Project or Solution...* opens the project without a question, *Open Project File* / *Open
+  too** (`.fireproj`, `.firesln`; the dialog lists them): it is opened as the project it is - the full mode with its Solution Explorer -, not as the text of the file. (In the full mode *File > Open...* **asks**: *Open Project*, *Open as Text* or *Cancel*; *Open Project or Solution...* opens the project without a question, *Open Project File* / *Open
   Solution File* of the Solution Explorer show the text without one. Of several files chosen at once the others open first, then each project file is asked for.)
-  **The Markdown editor in the small mode** (22.12.2026): the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
+  **The Markdown editor in the small mode**: the **view** (*Text*, *Text and Preview*, *Preview*, *Surface*) is the selector in the pill of the title bar; the
   **tools of the canvas** stay in the title bar, at its right, as symbols - *Select*, *Container*, *Rectangle*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (the chosen one
   pressed), *Embed...*, *Fit* - beside *Back*, *Forward* and *Help*; the **tools one edits with** are in a **strip of the editor** below the tab: the heading level, bold,
   italic, strikethrough, code, the lists, the indentation, link, code block, rule, and - where the surface is shown - **Color**, **Fill** and *Delete*. The editor has no
@@ -283,9 +277,9 @@ opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -,
 
 ## Closing a solution or a project closes its documents
 
-The document tabs that **belong to a solution or project close with it** (23.12.2026):
+The document tabs that **belong to a solution or project close with it**:
 
-- *File > Close Workspace* closes every document whose file lies in the folder of the solution or of one of its projects, or is named by the file list of one
+- *File > Close Solution / Project* closes every document whose file lies in the folder of the solution or of one of its projects, or is named by the file list of one
   of them - in every group, pinned ones too, whatever editor shows it (code, schematics, block and mesh models, markup, Markdown, project files as text) -, and the
   documents without a file that are about such a file (the changes of a file, *Generated Output*) and the read-only viewers of such a file.
 - **Another solution or project in place of the open one** does the same, but what the new one has as well (a project of both solutions, by the files on the disk)
@@ -304,7 +298,7 @@ The document tabs that **belong to a solution or project close with it** (23.12.
 
 ## The workspace is restored
 
-When a solution or a project is closed (*File > Close Workspace*, another one opened, spark ends), spark keeps its **arrangement**; when it is opened
+When a solution or a project is closed (*File > Close Solution / Project*, another one opened, spark ends), spark keeps its **arrangement**; when it is opened
 again, the arrangement comes back as far as it can:
 
 - the open documents, group by group in the order of their tabs, which one each group shows and which group is active;
@@ -476,9 +470,6 @@ While you type, spark checks the document in the background - nothing of it runs
   machine (no target, no defines of the project) the lines are what `forge serve` says (`inactive`, asked with every check, so they follow the
   typing); for another configuration (a native target, defines of the project) spark's own rule decides with the symbols of that configuration.
 
-`FIRE_EDITOR_TIMING=1` in the environment writes to stderr what the editor does on the UI thread and in the background (each step over a
-millisecond), the time from a key to the frame that shows it, and every stall of the UI thread - to measure a big solution.
-
 ## The Solution Explorer (spark in fire)
 
 The tree is made from the plan of forge (`forge plan --json`, [PLAN_JSON](../spec/PLAN_JSON.md)); every row has a symbol (`spark-icons.ttf`): the solution, a
@@ -547,7 +538,7 @@ and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileMana
 one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
 `Code/Circuit`, `Code/Markdown`, `Code/FXML Window`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
 
-The **Project menu** does the same on the project of the command, as the C# spark chooses it: the project of the selected node of the Solution Explorer (a project or what it
+The **Project menu** does the same on the project of the command: the project of the selected node of the Solution Explorer (a project or what it
 holds), else the project of the active document, else the startup project. *Add New > Fire Class / FXML Window / FXML View / Markdown Document...* ask the name and make the
 file from the template in the folder of the selected node (when it is in that project), else in the project's folder; *Script...* and *Other File...* open the template dialog there.
 *Add Existing File...* copies a file into that folder (a project that lists its `files` gets the copy added to the list), *Add New > Raster Image...* asks name, size (1 to 4096 pixels
@@ -646,8 +637,8 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   button to "Remove x? Press again", the second removes - one dialog at a time, so no question window) and *From file...* (`.fpk`) run `ember install` / `ember remove`; the table fills again when ember is done and
   a failure shows ember's message under the table. Nothing waits for ember: `Spark.Services.EmberClient` is a job that the window pumps. The program is found as `Tools.Ember` finds it (`FIRE_EMBER`, next to
   forge, PATH); the store is the one of the settings (`FIRE_PACKAGES`). After a change the open scripts are checked again.
-- **Tools > MCP Server (for AI Tools)** switches spark's **MCP server** on and off ([spark-mcp.md](spark-mcp.md)): the tools, resources, events and connection file of the C#
-  spark (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), so AI tools and the assistant work with either. The row is kept
+- **Tools > MCP Server (for AI Tools)** switches spark's **MCP server** on and off ([spark-mcp.md](spark-mcp.md)): its tools, resources and events and the connection file
+  (`spark-mcp.json` in the folder `fire` of the application data, the URL on `127.0.0.1` and a token), which AI tools and the assistant use. The row is kept
   (`spark.mcpServer`: the server starts with spark); *Tools > Options > AI Tools* sets it and the port (`spark.mcpPort`, 0: a free one). The server never blocks the window: it is
   `Mcp.HttpHost`, a job the window pumps like the others, and `check` answers when the build has ended. The status bar says where it listens or why it could not start.
 - **Tools > Assistant** is a submenu: *Enabled* (checkable, below), the **character** - the row is named after the one chosen (*Sparky*), its submenu has Sparky,
@@ -659,7 +650,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   else when its answer is through), *With the next session* (`"apply": "session"`: when it begins a new or another session, or at its next start) or *Cancel*
   (nothing changes); the page of the assistant of the first start asks the same when it closes ([assistant](../ai/assistant.md)). One that does not run reads
   the file at its start. The submenus are filled when they open (`UI.MenuItem.OnOpen`), so a model that
-  came with a download or a character chosen in the assistant's own menu shows. **Tools > Assistant > Enabled** switches the **assistant** on and off ([assistant](../ai/assistant.md), the C# spark's *Tools > Assistant*): the program `Assistant/assistant.fire`
+  came with a download or a character chosen in the assistant's own menu shows. **Tools > Assistant > Enabled** switches the **assistant** on and off ([assistant](../ai/assistant.md)): the program `Assistant/assistant.fire`
   next to spark (the package `assistant`; a checkout: `tools/assistant/assistant.fire`) as a process of its own that talks to spark over the MCP server - which runs
   while the assistant is on, whatever *MCP Server* says. The row is kept (`spark.assistant`: it starts with spark; also *Tools > Options > AI Tools* and the page of the
   assistant of the first start, which writes the character and the model into `assistant.json` - the catalog of `ai.models` there, with what fits this machine; *Finish*
@@ -735,7 +726,7 @@ spark connected stays connected after a program ran, and the programs spark runs
   Default*, *Open Packet Trace* act on the device chosen in the panel (without one the status bar says *Choose a device in the Devices panel first.* and the panel comes to
   the front); *Show Simulated Loopback Device* adds or removes `loopback:echo`; *Reload Package Drivers* loads the drivers of the installed packages again. What happened is said in the status bar (*1 device(s) found.*, *Connected: loopback:echo*, *Default device: loopback:echo*, ...).
 - **The default device** is `Device.Default` of the programs spark runs. It is global: kept with spark's settings (`settings.json`: `devices.default`, and `devices.loopback`
-  for the loopback device), for the user - as the C# spark kept it (`editor-devices.txt`). A project or solution may **override** it: *Set as Default for this Project*
+  for the loopback device), for the user. A project or solution may **override** it: *Set as Default for this Project*
   makes the chosen device the default device while that project (solution) is open, *Clear Project Default* removes it again (*Open a project or a solution first.*
   without one). The default of a project is kept **in the project** - in the open `.fireproj` or `.firesln`, as
   `settings.defaultDevice` (like `settings.port` of a board; `""` means "no default device" for that project), written in place (comments, order and spaces stay) and only
@@ -764,14 +755,14 @@ spark connected stays connected after a program ran, and the programs spark runs
   program does not wait for the answer. spark puts it into the packet trace under the identifier the program names and into the second line of that device
   (`DeviceService.Report`); a device spark does not have stands in while the program runs (`ReportedDevice`: it shows, it cannot be connected). Only a program in the VM has
   the host: the simulated chip of a **native** program is not shown.
-- **The drivers of packages** (the C# *Reload Package Drivers*, `PackageDriverAgent`): a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
+- **The drivers of packages**: a library lists its drivers in its project (`"drivers": [ "UsbDriver" ]`; in the
   package `drivers` of the import in `package.json`). spark loads the drivers of the installed packages when it starts and with *Devices > Reload Package Drivers*: it
   writes a small program, the **driver agent** (`58_packagedrivers.fire`), that imports the packages and adds each driver to its `DeviceManager`, builds it with forge and
   runs it in the VM; spark talks to it over its standard input and output (list, refresh, connect, disconnect, check, write; what a connected device sends comes back
   by itself). Its drivers and devices then stand in the panel like the others - connect, terminal, packet trace, default device. A driver that cannot be made (a
   class that is not there, a constructor that throws, a package that does not compile) is left out: the agent is built again without it, the reason is a line in the
   Output panel, and the status bar says *Device drivers of the packages: gpio, i2c, ... - 1 driver(s) could not be made (see the Output panel)*. Only installed
-  packages are loaded (as in the C# spark), not the libraries of the open solution. The agent holds a device it opened: it is busy for a program at the same time.
+  packages are loaded, not the libraries of the open solution. The agent holds a device it opened: it is busy for a program at the same time.
 - **Not checked yet:** serial ports and real devices of packages on real hardware; Windows and macOS use the natives of `devices` (`_WIN32` and POSIX branches).
 
 ## The markup designer
@@ -1102,7 +1093,7 @@ the popup alone.
   reads - in the file manager of the system (the same way as *Open Containing Folder* of the solution explorer). *Tools > Install Changed Package Sources*
   runs `forge install-standard`: every package of that folder that is not installed yet or changed since is packed and installed (the same packages as at the
   start of spark or forge, see [packages](../packages/README.md)); the work is shown in the progress popup while it runs, the Build Log has forge's lines
-  and the status bar its result. Both entries replace the former *Open the Standard Libraries (Source)*, which only did the second.
+  and the status bar its result.
 - *Tools > Install Changed Packages of the Solution...* does the same for the **libraries of the open solution** (or project) - the `packages/` of the fire
   repository, a solution of your own libraries: a dialog lists them with what the package store has of each (*not installed*, *changed since it was installed*,
   *another version is installed*, *same version, not compared*, *up to date*) and ticks the ones that are due (*Only changed* ticks them again, *All*, *None*, a filter).

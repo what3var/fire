@@ -69,8 +69,8 @@ width and shrink when there is not enough room (the cells wrap); a task list sho
 
 **Long documents.** The view keeps a box per block of the document. A block is laid out only when it comes into view (and half a screen around it); the
 others have an estimated height from their lines in the source. When a block above the view gets its real height, the view moves with it, so the text
-under the pointer stays where it is. Drawing takes only the blocks in view. The roadmap (`docs/ROADMAP_IDE.md`, 108 blocks) opens at a heading in the
-middle in about 0.2 s in the VM.
+under the pointer stays where it is. Drawing takes only the blocks in view. A document of 108 blocks opens at a heading in the middle in
+about 0.2 s in the VM.
 
 In markup (the root binds `namespace:md="Markdown"`): `<md:MarkdownView Text="..." BasePath="docs" OnLink="Follow"/>` ([Markup](markup.md)).
 

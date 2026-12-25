@@ -12,7 +12,7 @@ var date = new Regex("(?<year>\\d{4})-(\\d\\d)-(\\d\\d)")
 var m = date.Match("released on 2026-11-23")
 print(m.Value + " " + m.Group("year") + " " + m.Group(2))    // 2026-11-23 2026 11
 print(date.Replace("2026-11-23", "$3.$2.${year}"))           // 23.11.2026
-foreach (x in date.Matches(text)) { print(x.Index) }
+foreach (x in date.Matches("2026-11-23, 2026-12-24")) { print(x.Index) }   // 0, 12
 print(Regex.Test("kit-1.2", "^[A-Za-z0-9][A-Za-z0-9._-]*$"))  // True
 print("|".Join(new Regex(",\\s*").Split("a, b,c")))           // a|b|c
 ```

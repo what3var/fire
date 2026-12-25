@@ -3,9 +3,7 @@
 `ember` is the package manager of fire: it finds, installs, updates and removes packages, and builds and publishes your own. What packages are, the
 sources, the lock file and packages straight from GitHub are described in [Packages and ember](../packages/README.md); this page is the command line.
 
-ember is a fire program, `tools/ember/` - a fire project, the first larger tool of fire written in fire (docs/ROADMAP_C_PORT.md, Phase F). The C# program
-(`src/fire.Ember` with the library `src/fire.Package.Manager`) had the same commands, messages, exit codes, store and lock file; it is gone with milestone M3,
-and so is spark's use of the library: spark's *Package Manager* runs ember (`ember find --json`, `ember list --json`, `ember install`, `ember remove`).
+ember is a fire program, `tools/ember/` - a fire project, the first larger tool of fire written in fire (docs/ROADMAP_C_PORT.md, Phase F). spark's *Package Manager* runs it (`ember find --json`, `ember list --json`, `ember install`, `ember remove`).
 
 ## Commands
 
@@ -44,7 +42,7 @@ Put the program next to forge - the build of spark does it (`build.bat`, the `Ma
 
 | File | |
 | --- | --- |
-| `json.fire` | JSON as the C# ember reads and writes it, with `JsonNode` of the package `json`: comments and trailing commas when reading (`JsonReadOptions(true)`), the indented format and the escapers of System.Text.Json when writing; the typed reads of System.Text.Json (its messages) |
+| `json.fire` | JSON with `JsonNode` of the package `json`: comments and trailing commas when reading (`JsonReadOptions(true)`), the indented format and the escapers when writing; the typed reads with their messages |
 | `manifest.fire` | the package description (`package.json`), its check, the build order of the natives; versions |
 | `fpk.fire` | the package file: reading, unpacking, `ember forge` |
 | `store.fire` | the installed packages and `ember-lock.json` |
@@ -54,7 +52,4 @@ Put the program next to forge - the build of spark does it (`build.bat`, the `Ma
 | `standard.fire` | what ember asks forge for, the cache of native libraries, the templates of `create`/`blank` |
 | `main.fire` | the command line |
 
-**Compared** (until M3) with the C# ember by `tests/compare-ember.sh`: both ran the same 45 commands (usage errors, sources, find, install from a folder,
-a local web index and a fake GitHub on this machine, dependencies, update, remove, the lock file, a source build, rate limit and 404 of GitHub, create,
-blank, forge, index, cache) in a store of their own; 139 of 139 the same. The script and its fake GitHub went with the C# ember (they are in the history
-of the repository).
+

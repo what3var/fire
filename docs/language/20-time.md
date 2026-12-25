@@ -9,7 +9,7 @@ package `fire-time` is small and works the same in the VM and natively - on a bo
 
 var start = DateTime.Now
 Sleep(20ms)
-TimeSpan took = DateTime.Now - start       // a DateTime minus a DateTime is a TimeSpan
+TimeSpan took = (DateTime.Now - start)!TimeSpan       // a DateTime minus a DateTime is a TimeSpan
 print(took.TotalMilliseconds >= 20)        // True
 ```
 
@@ -119,7 +119,7 @@ Names of days and months are English.
 var start = DateTime.Now
 var sum = 0
 for (var i = 0; i < 100000; i++) { sum += i }
-TimeSpan took = DateTime.Now - start
+TimeSpan took = (DateTime.Now - start)!TimeSpan
 print(sum)                                   // 4999950000
 print(took.TotalMilliseconds < 10000)        // True
 ```
@@ -129,7 +129,7 @@ For a timeout, compare against a point in time:
 ```fire
 #import "time"
 
-DateTime deadline = DateTime.Now + TimeSpan.FromMilliseconds(50)
+DateTime deadline = (DateTime.Now + TimeSpan.FromMilliseconds(50))!DateTime
 var rounds = 0
 while (DateTime.Now < deadline) {
     rounds++

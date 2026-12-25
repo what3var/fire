@@ -74,20 +74,19 @@ stays down (`LastError`: "... not started again").
 
 ## BackgroundCheck (`30_check.fire`)
 
-The planning of the analyses while the user types (C# `BackgroundCheck`/`DiagnosticsJob`): `Changed(path)` (after `serve.Change`) or `Type(path,
+The planning of the analyses while the user types: `Changed(path)` (after `serve.Change`) or `Type(path,
 text)` (both), `Forget(path)`, `Delay` (300 ms of calm), `Active` (its document first; otherwise the one changed last), `OnResult(DocumentDiagnostics)`
 (`Stale` when the text changed meanwhile; an older result never follows a newer one; `DeliverSuperseded = false` drops a stale one),
 `OnFailed(DocumentDiagnostics)` (an analysis that failed, with `ErrorCode` and `ErrorMessage` - nothing of it is a result),
 `ProjectFile`/`ProjectNames`/`ProjectDelay` (1.5 s) and `OnProject(ProjectCheck)` for the check of the whole project - with `ProjectNames` every
-named project of the solution `ProjectFile`, one after the other (`OnProjectRound` before the first of a round). One analysis at a time (the C#
-`CheckGate`): the active document, then the other documents (the one changed last first), then the projects - a check of a project waits while an
+named project of the solution `ProjectFile`, one after the other (`OnProjectRound` before the first of a round). One analysis at a time: the active document, then the other documents (the one changed last first), then the projects - a check of a project waits while an
 analysis of a document is due or on its way; `Waiting` counts what waits for its turn. A change while an analysis is on its way **cancels it on
 the server** (`Cancels` counts), a change during a project check cancels that and plans the round anew - with `ProjectOnChange = false` only
 `ProjectChanged()` does, which the frame calls when a declaration changed, a document was opened or closed, or `PlanClient.OnSource` named a
 file that another program wrote. `Time` takes a `FakeClock` (the tests move
 the time themselves).
 The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, after its `Debounce`): the frame uses one of the two ways per document
-(the C# spark used `diagnose` from its own check; `OnDiagnostics` costs nothing extra).
+(`OnDiagnostics` costs nothing extra).
 
 ## EditLog, DeclarationShape (`31_editlog.fire`, `32_shape.fire`)
 
@@ -180,7 +179,7 @@ the declarations stand, read on the tokens) and the names of the files in the fo
 
 ## DebugClient, DebugFraming, DebugRun (`55_debug.fire`, F2), DebugUart, DebugEsp32 (`56_uart.fire`)
 
-The debugger without a user interface: a pumped port of the C# `NativeDebugListener`/`NativeDebugTarget`/`NativeDebugTransport` for the
+The debugger without a user interface: a pumped client of the
 [debug protocol](../spec/NATIVE_DEBUG_PROTOCOL.md) that the VM in C (`fire run x.fbc` with `FIRE_DEBUG`, its hello says `"engine": "vm"`) and a
 native debug build (`forge build --engine native -m DEBUG --debug-info`) both speak. Nothing blocks: every answer and event comes to a handler from
 `Pump`.

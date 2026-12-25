@@ -46,7 +46,7 @@ print(Audio.Sim.Played())                          // 8820 - 0.2 s x 22050 frame
 var tone = Audio.Sound.Tone(880, 50, Audio.Wave.Triangle, 80, 8000)
 var wav = tone.ToWav()                             // the bytes of a WAV file
 var back = Audio.Sound.FromWav(wav)
-print(back.rate + " Hz, " + back.channels + " channel(s)")   // 8000 Hz, 1 channel(s)
+print(back.Rate + " Hz, " + back.Channels + " channel(s)")   // 8000 Hz, 1 channel(s)
 ```
 
 ## The device

@@ -48,7 +48,7 @@ It can be moved, scaled (`ScaleY = 2` makes it twice as high) and turned like an
 ## The height of the ground
 
 `terrain.HeightAt(x, z)` is the y of the ground (in meters, in the world) below the point (x, z) of the world, or `undefined` outside the terrain. It follows the
-position, the scale and a turn around the vertical axis. It is what a figure needs to walk on the ground; physics (scene3d.physics, planned) will use it as well.
+position, the scale and a turn around the vertical axis. It is what a figure needs to walk on the ground; the physics ([scene3d.physics](physics.md)) uses the terrain as ground as well.
 
 ## Behind it
 

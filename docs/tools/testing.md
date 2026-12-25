@@ -149,13 +149,10 @@ not run at the same time - stop the program first.
 
 ## The tests of fire itself
 
-Since milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) forge and the VM are C programs and their tests are **data**: the cases of `tests/cases`
-(below), run by **`forge conformance`** without .NET. The checks in C# that tested the C# forge - the native backend against the VM with its sanitizer runs,
-windows, FreeRTOS and Wine, the linkages, the C# frontend (`DiagnosticTests`, `TypeTests`, `SyntaxTests`), the program file, the stack traces, the packer,
-the registry of the C# ember, BIOS under QEMU, scene3d, the AI programs - went with it; most of what they checked is data again: the sanitizer runs,
-`-Werror`, the patterns in the generated C, Wine and the cases whose source the test program made are options and cases of `conformance`, the linkages,
-plugins and programs for Windows are its suites (`tests/linkage`, `tests/wine`, below), debugging across modules is part of the group `debugger`. What is
-still missing was listed in [FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
+The compiler (forge) and the VM are C programs and their tests are **data**: the cases of `tests/cases` (below), run by **`forge conformance`**. The sanitizer runs, `-Werror`,
+the patterns in the generated C, Wine and the cases whose source is made for the run are options and cases of `conformance`; the linkages, plugins and programs
+for Windows are its suites (`tests/linkage`, `tests/wine`, below); debugging across modules is part of the group `debugger`. What has no such test yet is listed in
+[FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
 
 ### The tests of spark
 
@@ -170,23 +167,6 @@ forge test tools/spark/api/spark.api.fireproj         the interface of the exten
 The processes underneath are suites of `forge conformance` (below): `ide` (`tests/ide`: `forge serve`, the plan, markup, templates, generators) and `spark`
 (`tests/spark`: spark's frame driven by `spark --play`). The packages have their own tests (`packages/<name>/testing`).
 
-The C# test program `fire.Testing` (`src/fire.Testing`: the checks of the C# spark and its libraries, with `FIRE_TESTS_ONLY`, `FIRE_TESTS_RESUME` and
-`FIRE_TESTS_SHARD`) went with the C# spark on 22.12.2026.
-Its checks that had no counterpart in fire were ported on 22.12.2026 (each keeps its German title as the message of its assertion; what the fire
-spark lacked was built with them):
-
-| C# checks | fire tests |
-| --- | --- |
-| `CompletionTests` | `CompletionTests` (services, against `forge serve`), `ContextWordTests` (`packages/ui.code/testing`) |
-| `ExplorerTests` (filter, `PathTo`, hidden entries) | `ExplorerTreeTests` (services), `ExplorerToolbarTests` (app) |
-| `GitSyncTests` | `GitSyncTests`, `PlanRefreshTests`, `TextDiffTests` (services), `DiskSyncTests` (app) |
-| `DebuggerTests.Plugin` | `DebugModulesTests` (services; Linux with gcc, skipped otherwise) |
-| `StartProjectTests` | `StartCleanTests` (services), `StartProjectTests` (app) |
-| `ImageTests` | `PixelCanvasTests` (app; the canvas of `tools/spark/ext/pixel`) |
-| `BlockModelTests`, `MeshModelTests` | `F4BlocksModelTests`, `F4MeshModelTests` (app; the model file through forge, glTF through `forge model`) |
-| `ForgeReportTests` | `ForgeReportTests` (services; the fake forge is a shell script: skipped on Windows), `ForgeOverlayTests` (app) |
-| `BackgroundCheckTests` (without the debounce, which `FakeServeTests.Debounce` checks) | `BackgroundCheckTests` (against the fake server), `EditLogTests`, `DeclarationShapeTests`, `CheckServeTests` (against `forge serve`) (services), `BackgroundCheckAppTests` (app) |
-
 `forge test <project> --filter <Class>` runs one of them (`--filter Class.Method,Other` several).
 
 ### The cases as files (`tests/cases`)
@@ -200,59 +180,53 @@ tests/cases/native/0420-records-gleichheit-nach-inhalt.expected    what the prog
 tests/cases/native/0420-records-gleichheit-nach-inhalt.unhandled   only if the program ends with an exception nothing catches: the line of the command line
 ```
 
-A `.fire` file ends with its **title** - `//# name: Records: Gleichheit nach Inhalt` (the name `FIRE_TESTS_FILTER` looks at; a title that starts with
-`Abbruch:`, `Threads:`, ... is treated as before) - and may have `//# note: ...` lines before it (a remark) and `//# output: varies` (what the program
+A `.fire` file ends with its **title** - `//# name: Records: Gleichheit nach Inhalt` (the name `--filter` looks at; a title that starts with
+`Abbruch:`, `Threads:`, ... is compared by its own rules, below) - and may have `//# note: ...` lines before it (a remark) and `//# output: varies` (what the program
 prints differs from run to run or from machine to machine: no expected output, the VM and the native program are only compared with each other). These
 lines are not part of the program: the source is everything before them, so the lines of the program keep their numbers. The files are UTF-8 with line
 feeds and git never converts them (`.gitattributes`: an output may hold a carriage return on purpose). The cases run in the order of their file names; the numbers leave room to put a case between two others.
 
-The native group checks every such case three ways: the VM prints the expected output (`OK: VM: <title>: die erwartete Ausgabe`), the native program
-prints what the VM printed, and - as before - the special runs (sanitizers, FreeRTOS, tcc, ...) pick their cases by title.
+The native group checks every such case twice: the VM prints the expected output, and the native program prints what the VM printed; the special runs
+(sanitizers, tcc, ...) take their cases with `--filter`.
 
 **A new case:** write `<number>-<name>.fire` with its title line, then record what the VM prints and look at it before you check it in:
 
 ```
-tests/tools/cases.py record <forge> tests/cases/native       # writes what forge and the VM say of the cases (M3: the C# test program is gone)
+tests/tools/cases.py record <forge> tests/cases/native       # writes what forge and the VM say of the cases
 forge conformance native --filter "<title>" --engine all
 ```
 
-A case without an expected output is a failed check that says so, and so is a case the compiler refuses (`WIRD NICHT UEBERSETZT: <errors>`).
+A case without an expected output is wrong and the list says so, and so is a case the compiler refuses.
 
-**The cases that only run in the VM** are files too, one folder per check of the test program (`tests/cases/vm-perf`, `vm-life`, `vm-shutdown`, `vm-gl`,
+**The cases that only run in the VM** are files too, one folder per subject (`tests/cases/vm-perf`, `vm-life`, `vm-shutdown`, `vm-gl`,
 `vm-lq`, `vm-rf`, `vm-sc`, `vm-sc-checked`, `vm-ext`, `vm-arr`, `vm-clone` and `vm-ext-error`, `vm-arr-error`, `vm-clone-error`): the same `.fire` and
 `.expected` - an exception nothing catches is the last line there, `UNBEHANDELT: <message>` - and, for a case that is no program, `.error` instead of
 `.expected`: a part of the compiler's message. More lines about a case: `//# modes: Debug Release` (the execution modes of the VM it runs in; without the
-line those of its check, usually all three) and `//# packed` (it also runs as a packed program does: written as a program file and read back). The test
-program runs each folder with the check it came from (`foreach (var c in TestCases.Load("vm-perf")) CheckPerf(...)`), in the place the calls were. These
-expected outputs are written by hand, as they were in the code; `FIRE_TESTS_UPDATE` does not touch them. What hangs on the host - the UI with its fake
-renderer, the device manager, host callbacks, the rules for files and the network - stays code. `FIRE_TESTS_COLLECT=<file>` writes what every such check
-checks (title, source, expected lines) as one JSON object per line: the list before and after moving cases must be the same.
+line usually all three) and `//# packed` (it also runs as a packed program does: written as a program file and read back). These
+expected outputs are written by hand.
 
 `tests/cases/smoke` holds the oldest tests of the language - one small program per feature, run the way `forge run` runs it, compared with the output
-next to it (`//# note:` keeps the sentence the test program used to print for a reader instead of checking).
+next to it (`//# note:` holds what a reader has to look at himself).
 
-`tests/cases/diag`, `types` and `syntax` hold every source the checks of `DiagnosticTests`, `TypeTests` and `SyntaxTests` compile, each with what forge
+`tests/cases/diag`, `types` and `syntax` hold sources for the messages, the type checker and the syntax, each with what forge
 says about it: `.diagnostics` is the error output (the warnings and errors with their codes and lines, an exception nothing catches), `.expected` what
 the program prints; `//# types: strict` runs the case with `--types strict`. These files are recorded, not written by hand
 (`tests/tools/cases.py record <forge> tests/cases/types`): they say what the compiler does today - a new message or a moved line shows up as a difference to
 look at.
 
-**Without the test program:** `tests/run-cases.sh <forge> [<group>...]` runs every case with `forge run` and compares what it prints - the quick check of a forge and a VM
-(`forge conformance` below does the same with more options). A case that only makes sense inside the test
-program says so: `//# skip: forge run - <why>`. `tests/reference.sh <forge> <folder>` writes what the compiler makes of every case (the program as
+**As a shell script:** `tests/run-cases.sh <forge> [<group>...]` runs every case with `forge run` and compares what it prints - the quick check of a forge and a VM
+(`forge conformance` below does the same with more options). A case that `forge run` cannot run says so: `//# skip: forge run - <why>`. `tests/reference.sh <forge> <folder>` writes what the compiler makes of every case (the program as
 text, the program file, the C) to compare two compilers.
 
 **Exceptions of package natives:** `tests/package-native-errors.sh <forge> [--vm-only]` installs a package of its own whose natives fail into a
 temporary store and checks that the VM in C and the native build throw the same catchable exception (class, message, index and length; [VM_C.md](../spec/VM_C.md)).
 
 **With the VM in C:** `tests/run-cases-vm.sh <forge> [<group>...] [--cache <dir>] [--fire <fire>]` compiles every case with the forge to a program file
-(`forge bytecode`, in each mode of the case) and runs it with the VM in C (`native/vm`, built with `cc` unless `--fire` names one), by the same rules -
-the measure of phase B of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md); `--cache` keeps the program files between runs ([VM_C.md](../spec/VM_C.md)). The
+(`forge bytecode`, in each mode of the case) and runs it with the VM in C (`native/vm`, built with `cc` unless `--fire` names one), by the same rules; `--cache` keeps the program files between runs ([VM_C.md](../spec/VM_C.md)). The
 libraries of the packages' natives come from the folder of the forge (its `Packages/` and `Prebuilt/`: `FIRE_PKG_PATH`).
 
-**Without .NET at all: `forge-c conformance`** (`native/forge/tools/conformance.c`, [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) phase D step 6) is the same
-runner inside the forge in C - the core of this test program that is data: the cases of `tests/cases` by the rules of the two scripts (and of `TestCasesVm`),
-and with `--engine native` the cases "native == VM" of the group native built as native programs and compared the way `Program.cs` compares them
+**`forge conformance`** (`native/forge/tools/conformance.c`) is the same runner inside forge: the cases of `tests/cases` by the rules of the two scripts,
+and with `--engine native` the cases "native == VM" of the group native built as native programs and compared
 (`Abbruch:` with its exit code 1 and the line on stderr, `(Meldung auf stderr)`, `(Http.Pages-Zeile auf stderr)`, `Threads:` with `terminate(n)`; a case with
 `//# output: varies` against what the VM prints of it).
 
@@ -291,7 +265,7 @@ knows, `max+1`: one more) or `FIRE_TEST_PROGRAM_FLAGS=<n>` (bits added to the fl
 They are not for programs: a file written with them is not what the program needs.
 
 **The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
-(the checks of the generator that were code in `Program.cs`): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
+(the checks of the generator): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
 starts a word), `!<text>` one it does not, `=<n> <text>` one it contains exactly n times; `@<text>` makes the lines that follow look only at the function
 whose definition starts there (to its `}`), `/<text>` leaves the lines with that text out of what they look at (the rare paths a function keeps), `@` alone
 goes back to the whole C. The check runs with the case (`[cgen]` in the list):

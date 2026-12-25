@@ -3,7 +3,7 @@
 **Status: built on 22 December 2026** (section 7 "As built"; the rule of the language is SPEC 5.4.3). Sections 1 to 6 are the proposal as it was
 written; where a decision of the owner or the build overrode a statement, a note in *italics* says so. The owner asked for it on 22.12.2026 ([DECISIONS](../DECISIONS.md), Nachtrag 22.12.2026,
 point 1: "Schreib bitte einen Vorschlag dazu. Wenn es beide Methodenköpfe gibt, müssen natürlich auch beide arrays akzeptiert werden."). It
-replaces section 5 of [ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md). The points in section 6 are for the owner to decide.
+replaces section 5 of [ARRAY_EXTENSIONS](ARRAY_EXTENSIONS.md). Section 6 holds the points the owner decided.
 
 ## 1. Today (measured 22.12.2026)
 

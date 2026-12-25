@@ -6,8 +6,7 @@ documents, the errors, the output, the commands Check, Run and Stop - and the do
 
 It is **off** until it is switched on: *Tools > MCP Server (for AI Tools)* (or by switching on the assistant).
 
-The server is part of spark (`tools/spark`, [below](#spark-in-fire)). It has the tools, answers and connection file of the C# spark (removed on 22.12.2026), for which
-this page was first written.
+The server is part of spark (`tools/spark`, [below](#spark-in-fire)).
 
 ## Connecting
 
@@ -36,7 +35,7 @@ A client sends `Authorization: Bearer <token>`; a request without it is answered
 #import "filesystem"
 
 any conn = Json.Parse(IO.File.ReadAllText("/home/me/.config/fire/spark-mcp.json"))   // (the file of the table above)
-var transport = new Mcp.HttpTransport(conn.Get("url"))
+var transport = new Mcp.HttpTransport(conn.Get("url")!string)
 transport.Headers.Set("Authorization", "Bearer " + conn.Get("token"))
 var spark = new Mcp.Client(transport)
 spark.Initialize("my-tool")
