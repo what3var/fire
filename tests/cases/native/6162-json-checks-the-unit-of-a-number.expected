@@ -1,0 +1,78 @@
+-- {"$value":5,"$unit":"kg"}
+JsonException: $.v: expected 'int', found 'int:kg'.
+JsonException: $.v: expected 'float', found 'float:kg'.
+JsonException: $.v: expected 'int:cm', found 'int:kg'.
+{"$type":"Pany","v":{"$value":5,"$unit":"kg"}}
+JsonException: $.v: expected 'int:any m', found 'int:kg'.
+JsonException: $.v: expected 'int', found 'int:kg'.
+{"$type":"Pany2","v":{"$value":5,"$unit":"kg"}}
+JsonException: $.v: expected 'string', found 5.
+JsonException: $.v: expected 'word', found 'int:kg'.
+JsonException: $.v: expected 'byte', found 'int:kg'.
+JsonException: $.v: expected 'int', found 'int:kg'.
+JsonException: $.v: expected 'float', found 'float:kg'.
+JsonException: $.v: expected 'int:cm', found 'int:kg'.
+{"$type":"Box<int:any>","v":{"$value":5,"$unit":"kg"}}
+JsonException: $.v: expected 'string', found 5.
+{"$type":"Box","v":{"$value":5,"$unit":"kg"}}
+JsonException: $.v[0]: expected 'int', found 'int:kg'.
+JsonException: $.v[0]: expected 'int:cm', found 'int:kg'.
+{"$type":"Paany","v":[{"$value":5,"$unit":"kg"}]}
+JsonException: $.v[0]: expected 'int', found 'int:kg'.
+{"$type":"Plany","v":[{"$value":5,"$unit":"kg"}]}
+JsonException: $.v[0]: expected 'int', found 'int:kg'.
+JsonException: $.v[0]: expected 'int', found 'int:kg'.
+JsonException: $.v[0]: expected 'int', found 'int:kg'.
+-- {"$value":5,"$unit":"m"}
+JsonException: $.v: expected 'int', found 'int:m'.
+JsonException: $.v: expected 'float', found 'float:m'.
+{"$type":"Pcm","v":500}
+{"$type":"Pany","v":{"$value":5,"$unit":"m"}}
+{"$type":"Pdim","v":{"$value":5,"$unit":"m"}}
+JsonException: $.v: expected 'int', found 'int:m'.
+{"$type":"Pany2","v":{"$value":5,"$unit":"m"}}
+JsonException: $.v: expected 'string', found 5.
+JsonException: $.v: expected 'word', found 'int:m'.
+JsonException: $.v: expected 'byte', found 'int:m'.
+JsonException: $.v: expected 'int', found 'int:m'.
+JsonException: $.v: expected 'float', found 'float:m'.
+{"$type":"Box<int:cm>","v":{"$value":500,"$unit":"cm"}}
+{"$type":"Box<int:any>","v":{"$value":5,"$unit":"m"}}
+JsonException: $.v: expected 'string', found 5.
+{"$type":"Box","v":{"$value":5,"$unit":"m"}}
+JsonException: $.v[0]: expected 'int', found 'int:m'.
+{"$type":"Pacm","v":[{"$value":500,"$unit":"cm"}]}
+{"$type":"Paany","v":[{"$value":5,"$unit":"m"}]}
+JsonException: $.v[0]: expected 'int', found 'int:m'.
+{"$type":"Plany","v":[{"$value":5,"$unit":"m"}]}
+JsonException: $.v[0]: expected 'int', found 'int:m'.
+JsonException: $.v[0]: expected 'int', found 'int:m'.
+JsonException: $.v[0]: expected 'int', found 'int:m'.
+-- 5
+{"$type":"P","v":5}
+{"$type":"Pf","v":5.0}
+{"$type":"Pcm","v":5}
+{"$type":"Pany","v":5}
+{"$type":"Pdim","v":5}
+{"$type":"Pd","v":5}
+{"$type":"Pany2","v":5}
+JsonException: $.v: expected 'string', found 5.
+{"$type":"Pw","v":5}
+{"$type":"Pb","v":5}
+{"$type":"Box<int>","v":5}
+{"$type":"Box<float>","v":5.0}
+{"$type":"Box<int:cm>","v":{"$value":5,"$unit":"cm"}}
+{"$type":"Box<int:any>","v":5}
+JsonException: $.v: expected 'string', found 5.
+{"$type":"Box","v":5}
+{"$type":"Pa","v":[5]}
+{"$type":"Pacm","v":[{"$value":5,"$unit":"cm"}]}
+{"$type":"Paany","v":[5]}
+{"$type":"Pl","v":[5]}
+{"$type":"Plany","v":[5]}
+{"$type":"BoxA<int>","v":[5]}
+{"$type":"Box<int[]>","v":[5]}
+{"$type":"Box<List<int>>","v":[5]}
+UnitMismatchException: Expected unit 'unitless', got: kg.
+UnitMismatchException: Expected unit 'unitless', got: kg.
+UnitMismatchException: Expected unit 'cm', got: kg.

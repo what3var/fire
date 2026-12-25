@@ -244,7 +244,7 @@ An **array** with a unit (`float:km/h speeds[]`, `float speeds[] : km/h`, `int s
 type `float:cm[] Sizes()`) fixes the unit of its elements: the elements of an initializer or of an array stored there are converted (where they
 are - the array is the same), and so is every element stored through the name (`speeds[i] = 5m / 1s`, also `+=` and inner arrays of `float:m
 grid[][]`). An element of another dimension is a `UnitMismatchException`, and `TC006` where the type checker knows the unit. An array declared
-without a unit says nothing about its elements. A `List` takes a unit at its type argument: `new List<float : cm>()`.
+without a unit says nothing about its elements. With `: any` (`int a[] : any = [2cm, 3kg]`) every element keeps its unit. A `List` takes a unit at its type argument: `new List<float : cm>()`.
 
 ```fire
 float:km/h speeds[] = [36m / 1s, 10km / 1h]

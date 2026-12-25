@@ -1,0 +1,72 @@
+list 1
+ok
+! The result of the lambda 'm' is of type List<int : cm>, not List<int>.
+! The result of the lambda 'm' is of type List<int[]>, not List<int>.
+! An array of int is declared here, not Class.
+! The result of the lambda 'm' is of type Animal, not List.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List<int>, not List<int : cm>.
+cm 1cm
+ok
+! The result of the lambda 'm' is of type List<int[]>, not List<int : cm>.
+! An array of int is declared here, not Class.
+! The result of the lambda 'm' is of type Animal, not List.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List<int>, not List<int[]>.
+! The result of the lambda 'm' is of type List<int : cm>, not List<int[]>.
+arrays <array>
+ok
+! An array of int is declared here, not Class.
+! The result of the lambda 'm' is of type Animal, not List.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List, not Array.
+! The result of the lambda 'm' is of type List, not Array.
+! The result of the lambda 'm' is of type List, not Array.
+array 1
+ok
+! The result of the lambda 'm' is of type Animal, not Array.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List, not Array.
+! The result of the lambda 'm' is of type List, not Array.
+! The result of the lambda 'm' is of type List, not Array.
+! Expected unit '(no unit)', got: cm.
+! The result of the lambda 'm' is of type Animal, not Array.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List, not Array.
+! The result of the lambda 'm' is of type List, not Array.
+! The result of the lambda 'm' is of type List, not Array.
+! An element of an array of int must be an int (or undefined), not Float.
+! The result of the lambda 'm' is of type Animal, not Array.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List, not Dog.
+! The result of the lambda 'm' is of type List, not Dog.
+! The result of the lambda 'm' is of type List, not Dog.
+! An array of int is declared here, not Class.
+animal 1
+ok
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List, not Int.
+! The result of the lambda 'm' is of type List, not Int.
+! The result of the lambda 'm' is of type List, not Int.
+! An array of int is declared here, not Int.
+! The result of the lambda 'm' is of type Animal, not Int.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.
+! The result of the lambda 'm' is of type List, not Lambda.
+! The result of the lambda 'm' is of type List, not Lambda.
+! The result of the lambda 'm' is of type List, not Lambda.
+! An array of int is declared here, not Lambda.
+! The result of the lambda 'm' is of type Animal, not Lambda.
+lambda 2
+ok
+! The result of the lambda 'm' is of type List, not Lambda.
+! The result of the lambda 'm' is of type List, not Lambda.
+! The result of the lambda 'm' is of type List, not Lambda.
+! An array of int is declared here, not Lambda.
+! The result of the lambda 'm' is of type Animal, not Lambda.
+! The lambda has 2 parameter(s), its declaration says 1.
+! The result of the lambda 'm' is of type List, not String.
+! The result of the lambda 'm' is of type List, not String.
+! The result of the lambda 'm' is of type List, not String.
+! An array of int is declared here, not String.
+! The result of the lambda 'm' is of type Animal, not String.
+! Expected a lambda with 1 parameter(s), got a value that is no lambda.

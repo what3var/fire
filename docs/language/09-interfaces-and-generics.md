@@ -677,7 +677,8 @@ print(Util.Describe<string>("x"))   // something
 ```
 
 A number gives its unit to the type argument: `T` is `int:cm` for `3cm` and `int` for `3`. Where the compiler does not know the unit (`x!int` of a
-parameter `any`), `T` takes the unit of the value when the method is called. The list keeps this unit. Write the type argument for a list of mixed units:
+parameter `any`), `T` takes the unit of the value when the method is called. The list keeps this unit. A value whose type is written `int:any` gives `T` = `int:any`: `"3cm".ToInt()` can have
+any unit, so `texts.Select(s => s.ToInt()).ToList()` is a `List<int:any>`. Write the type argument for a list of mixed units:
 
 ```fire
 class Util {

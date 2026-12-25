@@ -1,0 +1,27 @@
+#lax
+// DECISIONS Nachtrag 25.12.2026 (5): `Map<int:cm>("3m", s => s.ToInt())`: the result is `int : any`, 3m becomes 300cm, another dimension throws
+#import "linq"
+class U {
+	public static List<R> Map<R>(string s, R lambda<string> f) {
+		var l = new List<R>()
+		l.Add(f(s))
+		return l
+	}
+	public static undefined Go() {
+		print(U.Map<int:cm>("3cm", s => s.ToInt())[0])
+		print(U.Map<int:cm>("3m", s => s.ToInt())[0])
+		try {
+			print(U.Map<int:cm>("3kg", s => s.ToInt())[0])
+		} catch (e) { print(e.Message) }
+		print(["3cm", "3m"].Select<int:cm>(s => s.ToInt()).ToList()[1])
+		foreach (x in ["3cm", "3m"].Select<int:cm>(s => s.ToInt())) print(x)
+		try {
+			foreach (x in ["3kg"].Select<int:cm>(s => s.ToInt())) print(x)
+		} catch (e) { print(e.Message) }
+		try {
+			foreach (x in ["3"].Select<int:cm>(s => s.ToInt())) print(x)
+		} catch (e) { print(e.Message) }
+	}
+}
+U.Go()
+//# name: Units: a written type argument checks what the lambda gives when it runs

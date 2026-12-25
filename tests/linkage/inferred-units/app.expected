@@ -7,3 +7,15 @@ library: int:cm, Cannot convert a value of type 'List<int : cm>' to 'List<int>'.
 program: other, Cannot convert a value of type 'List<int : kg>' to 'List<int>'. Expected unit 'kg', got: m., Expected unit 'kg', got: (no unit).
 box: other, Cannot convert a value of type 'List<int : kg>' to 'List<int>'. Expected unit 'kg', got: m., Expected unit 'kg', got: (no unit).
 library: other, Cannot convert a value of type 'List<int : kg>' to 'List<int>'. Expected unit 'kg', got: m., Expected unit 'kg', got: (no unit).
+arrays: int[], int[]
+written any: int:any, int:any
+written cm: Expected unit 'cm', got: (no unit).
+result: 1
+arrays: int:cm[], int:cm[]
+written any: int:any, int:any
+written cm: 5cm
+result: The result of the lambda 'f' is of type List<int>, not List<int : cm>.
+arrays: other, other
+written any: int:any, int:any
+written cm: 700cm
+result: The result of the lambda 'f' is of type List<int>, not List<int : m>.
