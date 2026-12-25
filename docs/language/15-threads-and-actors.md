@@ -165,7 +165,7 @@ class Demo {
     public static undefined Run() {
         var c = new Counter()
         var add = func (int k) on c => { Count = Count + k; return Count }
-        int sum = await taking add {
+        var sum = await taking add {
             return add(5) + add(2)          // both run in the main program, on c itself
         }
         print(sum + " " + c.Count)              // 12 7
@@ -320,7 +320,7 @@ class Stock {
 }
 var list = [new Item(1), new Item(2)]
 var n = await Stock.Count(list)
-var sum = await taking list { var s = 0; foreach (var i in list) { s = s + i.v }; return s }
+var sum = await taking list { var s = 0; foreach (i in list) { s = s + i.v }; return s }
 print(n + " " + sum)
 ```
 

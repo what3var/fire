@@ -12,7 +12,7 @@ class Config {
 }
 var cfg = new Config()
 
-int h = probe cfg.Volume changed { print(name + ": " + old + " -> " + value) }
+var h = probe cfg.Volume changed { print(name + ": " + old + " -> " + value) }
 probe cfg.Volume changing (int old, int nv) => nv <= 100     // false stops the write
 
 cfg.Volume = 20             // Volume: 10 -> 20

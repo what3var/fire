@@ -91,8 +91,7 @@ tool `spark_state` says - the way of a question to spark and back without a mode
 * **The model only after asking.** The first poke without a model offers the one that fits the machine ([the models](models.md): Qwen3.5 0.8B, 507 MB;
   on a good machine also LFM3 1.7B, with its license shown first) and waits for "Download"; the download shows its progress, can stop and go on, and
   is checked by its SHA-256. Without a model it still gives the tips that need none (the rules below).
-* **Or in the first start.** spark's first start (and *Help > Setup Wizard*) shows the catalog of `ai.models` on the page of the assistant, as the C#
-  spark's setup wizard did: each model with its size, license and the memory it needs, the one for this machine chosen (its memory, threads and
+* **Or in the first start.** spark's first start (and *Help > Setup Wizard*) shows the catalog of `ai.models` on the page of the assistant: each model with its size, license and the memory it needs, the one for this machine chosen (its memory, threads and
   AVX2/NEON - the model runs on the processor, the memory of a graphics card does not count), a model this machine does not have the memory for cannot be
   chosen, *No model now* leaves it to the first poke. *Finish* then downloads the chosen model as a step of spark's preparation - a program of its own
   (`forge run`, the window never waits for the network) with its progress, Cancel, Retry that goes on from the `.part` (Range), a few attempts when the

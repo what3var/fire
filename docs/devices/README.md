@@ -94,23 +94,8 @@ is not warned (its program adds the driver), nor a program that gets the package
 The list goes into the package (`drivers` of the import in `package.json`). **spark in fire** loads the drivers of all installed packages when it starts and with
 *Devices > Reload Package Drivers*: it writes a small program (the driver agent of `tools/spark/services/58_packagedrivers.fire`: a project that imports the packages and
 adds each driver), builds it with forge, runs it in the VM and talks to it over standard input and output; a driver that does not compile or cannot be made is left out
-(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). What follows described the **C# spark** (removed on 22.12.2026; spark in fire took its agent and its protocol, the code names are the C# ones):
-spark loaded the drivers of all installed packages when it starts: a fire program of its
-own (the *driver agent*, `fire.Tooling.PackageDriverAgent`, compiled by forge) imports the packages, adds every driver to its `DeviceManager` and answers the device manager of spark,
-whose tree then shows their devices next to the serial ports - connect, disconnect, check availability, packet trace and terminal work as for those. A driver that
-cannot be made (a class that is not there, a constructor that throws) is left out and reported in the status bar; the others go on. After installing or removing a
-package, **Reload Package Drivers** (the button with the circular arrow in the device panel, or its context menu) loads them again. The standard libraries `gpio`,
-`i2c`, `spi` and `usb` list their drivers.
-
-The drivers of a package come to the agent as a **fire plugin** ([Native code](../language/18-native-code.md) "fire plugins"): the prelude of the import is compiled once, for
-the VM, as a plugin of its own (`NativeBuilder.WriteVmPlugin`; its natives - C or C++ - are those of the package's library for the VM, named in the plugin by their
-path) and kept in the user-wide cache (`<cache>/driver-plugins/<key>/`, `ember cache clean` empties it). The key covers the build of fire, the package and its version,
-its prelude, the preludes it imports (and theirs) and the path of its library - a changed package is a new plugin. The agent imports the modules the plugin was built
-against (`devices`, `time`, ...), loads it with `Library.Load` and makes each driver with `Reflect.New` (a class the manifest names without its namespace is found by
-its last part). A plugin that does not load (another interface of a module, a native the agent cannot have) is reported (`note: ...` on the agent's messages): the
-agent starts again and imports that package the old way (`#import`), as it does when the plugin cannot be built. `FIRE_DRIVER_PLUGINS=0` (or `UsePlugins = false`)
-always takes the old way. Tested without a window: `FIRE_TESTS_ONLY=drivers` (the plugin of `usb` in the cache, the agent with plugins and with `#import` -
-the same drivers and devices, `usb:sim` with connect/send/echo, a driver that is not there -, all drivers of the standard packages, a cached plugin that no longer fits).
+(the agent is built again without it) and named in the Output panel ([spark](../tools/spark.md#devices-spark-in-fire)). After installing or removing a
+package, *Reload Package Drivers* loads them again. The standard libraries `gpio`, `i2c`, `spi` and `usb` list their drivers.
 
 The agent is a program of its own: a device it holds open is busy for a program that runs at the same time (disconnect it in the device manager first).
 

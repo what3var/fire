@@ -134,7 +134,7 @@ More in [Time](20-time.md).
 #import "time"
 var start = DateTime.Now
 Sleep(50ms)                         // a duration with a unit: ms, s, min, h
-TimeSpan span = DateTime.Now - start
+TimeSpan span = (DateTime.Now - start)!TimeSpan
 print(span.TotalMilliseconds >= 50) // True
 ```
 

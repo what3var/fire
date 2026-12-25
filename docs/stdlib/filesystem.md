@@ -124,9 +124,9 @@ safe point (SPEC `#globaljobs`): in a UI program between two cycles of the windo
 
 ## From `io` to `filesystem`
 
-Until now `io` had the file classes, with other names. A program that uses files adds `#import "filesystem"` (it brings `io` along) and uses the .NET names:
+`io` alone has no file classes. A program that uses files adds `#import "filesystem"` (it brings `io` along); a program written for the older names of `io` changes them so:
 
-| before | now |
+| older name in `io` | in `filesystem` |
 |---|---|
 | `IO.Path.FileName`, `Stem`, `Extension`, `Parent`, `FullPath` | `GetFileName`, `GetFileNameWithoutExtension`, `GetExtension`, `GetDirectoryName`, `GetFullPath` |
 | `IO.Path.Temp()`, `Separator()`, `IsRooted` | `GetTempPath()`, `DirectorySeparatorChar`, `IsPathRooted` |
