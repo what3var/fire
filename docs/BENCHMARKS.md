@@ -494,6 +494,9 @@ Measured like Teil 6 (callgrind, `-m RELEASE`, gcc 13 `-O2`; the VM `-O2`). `lar
    returns a C number instead of a `Value` was measured too and left out: nothing where gcc puts it into the loop, 2 of 84 instructions per call where it does not.
 3. *The result of an `int` or `float` lambda has no unit*: the guard at the call asks for it, so native code knows the unit of the result. `lamc` = calls of an `int lambda<int>` that came as a parameter.
 
+With the linkage `static` (and `shared`, and in plugins) the same loop over a `List<int>` of the program (100 x 1000) went from 97.6 to 12.8 million instructions (`source`: 11.9), 10 000 loops over
+three elements of a class derived from `List<int>` from 76.1 to 6.4.
+
 `Sleep` does not end early any more (40 times `Sleep(20ms)`, a loaded machine): the shortest 19.4 -> 20.1 ms, the mean 20.0 -> 20.3 ms, too short 19 of 40 -> 0.
 
 **Instructions (callgrind, millions), Teil 7: before -> after.**

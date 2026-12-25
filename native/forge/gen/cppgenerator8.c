@@ -680,16 +680,17 @@ static const char* xForeachVar(FgSC* x, const FgInstr* begin, const char* which)
 /* (the slots an instruction uses above those it leaves) */
 static void xForeachSlots(FgSC* x, int depth) { FgOut* o = OutOf(f, st->region); if (depth > o->maxDepth) o->maxDepth = depth; }
 static bool xForeachIsArray(int type) { return (type & TypeNone) == 0 && (BaseKindOfType(type) == KindArr || BaseKindOfType(type) == KindBuf); }
-/* The number of the helpers of a class with `[RawList]` (ForeachHelpers); -1: the runtime tables have its fields (linkage static, shared, plugin) - its enumerator goes */
+/* The number of the helpers of a class with `[RawList]` (ForeachHelpers; ModForeachHelpers); -1: no such class here - its enumerator goes */
 static int xForeachRaw(FgSC* x, const FgInstr* begin) {
     const char* key;
     void* number;
-    if (Modular || begin->a[0] == 0xFFFF || !FindClass(g, Str(begin->a[0]))) return -1;
+    if (begin->a[0] == 0xFFFF || !FindClass(g, Str(begin->a[0]))) return -1;
     key = fcFmt(g->c, "%s\x01%s\x01%s", Str(begin->a[0]), Str(begin->a[1]), begin->a[2] == 0xFFFF ? "" : Str(begin->a[2]));
     if (fcDictTry(g->foreachRaws, key, &number)) return FC_VALI(number) - 1;
     fgPermIn(g);
     fcDictPut(g->foreachRaws, fcStr(g->c, key), FC_IVAL(fcDictCount(g->foreachRaws) + 1));
     fgPermOut(g);
+    if (Modular) ForeachRawId(g, FindClass(g, Str(begin->a[0])));   /* (its id and its module are used) */
     g->version++;
     return fcDictCount(g->foreachRaws) - 1;
 }
@@ -706,7 +707,7 @@ static FgStep xForeachBegin(FgSC* x) {
     type = Ty(d - 1);
     if (type == TypeNone) type = TypeUnknown;
     /* always: a value the program knows as an array, or a list it made itself (`new List<int>()`, whose array lives as long as it does) */
-    always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL && !Modular);
+    always = xForeachIsArray(type) || (ins->a[0] != 0xFFFF && ExactTArgsOf(g, type) != NULL);
     if (ins->a[0] == 0xFFFF && !always && type != TypeUnknown) {
         E("%s = -1;", xForeachVar(x, ins, "n"));   /* (behind a `try` the type of the slot is not known any more: ForeachNext asks) */
         g->kindsKept = true;

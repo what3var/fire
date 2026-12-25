@@ -274,6 +274,12 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
             if (info->requiredArrayType) fcBufFmt(&sb, " e%s", info->requiredArrayType);
             fcBufChar(&sb, '\n');
         }
+        /* ([RawList]: another module reads that array itself - a class that takes the promise back is another interface) */
+        for (k = 0; rc->decl && k < rc->decl->members->count; k++) {
+            const FcStmt* member = (const FcStmt*)rc->decl->members->items[k];
+            FcAttributeDecl* raw = member->kind == SK_FieldDecl ? fcRawListOf(member) : NULL;
+            if (raw) fcBufFmt(&sb, " rawlist %s %s\n", ((const FcFieldDecl*)member)->name, fcRawListCount(raw) ? fcRawListCount(raw) : "");
+        }
         methods = fgSortedKeys(g->c, rc->methods, true);
         for (k = 0; k < methods->count; k++) {
             FcList* protos = (FcList*)fcDictGet(rc->methods, methods->items[k]);
@@ -584,7 +590,15 @@ static const char* InterfaceJson(FgGen* g, const FgModuleOutput* output, const c
         if (i) fcBufChar(&b, ',');
         fcBufChar(&b, '['); fgJsonStr(&b, (const char*)l->items[i]); fcBufFmt(&b, ",\"%d\",\"%s\",", sn->argc, sn->needsList ? "1" : "0"); fgJsonStr(&b, sn->import); fcBufChar(&b, ']');
     }
-    fcBufStr(&b, "],\"NativeThunks\":"); fgJsonStr(&b, output->nativeThunks);
+    l = fgSortedKeys(g->c, n->demandedMembers, true);
+    fcBufStr(&b, "],\"DemandedMembers\":[");
+    for (i = 0; i < l->count; i++) {
+        FcList* parts = fgSplit(g->c, (const char*)l->items[i], '\x01');
+        if (i) fcBufChar(&b, ',');
+        fcBufChar(&b, '['); fgJsonStr(&b, (const char*)parts->items[0]); fcBufChar(&b, ','); fgJsonStr(&b, (const char*)parts->items[1]); fcBufChar(&b, ']');
+    }
+    fcBufStr(&b, "],\"DemandedLibClasses\":"); fgJsonStrList(&b, fgSortedKeys(g->c, n->demandedLibClasses, true));
+    fcBufStr(&b, ",\"NativeThunks\":"); fgJsonStr(&b, output->nativeThunks);
     fcBufFmt(&b, ",\"JsonEngine\":%s,\"HostImports\":[", output->jsonEngine ? "true" : "false");
     l = fgSortedKeys(g->c, output->hostImports, true);
     for (i = 0; i < l->count; i++) {
@@ -751,6 +765,8 @@ static FgModuleOutput* OutputOf(FcCtx* c, const FcLinked* program, const FcJson*
     FG_SET("JsonReads", n->jsonReads);
     FG_SET("ReflectionNatives", n->reflectionNatives);
     FG_SET("Made", n->classes);
+    FG_PAIRS("DemandedMembers", fcSetAdd(n->demandedMembers, fcFmt(c, "%s\x01%s", (const char*)x_->items[0], (const char*)x_->items[1])))
+    FG_SET("DemandedLibClasses", n->demandedLibClasses);
     if ((v = fcJsonGet(f, "MadeBy")) && v->kind == FJ_OBJ) {
         n->madeBy = fcDictNew(c, FC_KEY_STR);
         for (i = 0; i < v->keys->count; i++) fcDictPut(n->madeBy, v->keys->items[i], fgJsonStrings2(c, (const FcJson*)v->items->items[i]));
@@ -976,6 +992,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
                 for (k = 0; same && k < classes->count; k++) if (!streq0((const char*)classes->items[k], (const char*)spec->classes->items[k])) same = false;
                 if (!same) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': the program declares classes of the module anew", spec->name)); }
                 output = OutputOf(c, program, known, spec);
+                if (fgLibraryDemand) fgDemandOfCached(probe, fgLibraryDemand, output->needs);   /* (it was not generated: what it needs of the others) */
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
                 FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
@@ -1007,7 +1024,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
             SetModules(main, specs, NULL);
             text = Run(main);
             u |= CurrentFlags(main);
-            if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand);
+            if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand, NULL);
             /* (built for this program: a module that lacks something the program or another module needs is built again with it, next round) */
             if (hasFlags && flags == u && !(fgLibraryDemand && fgLibraryDemand->nMore > 0)) {
                 FgStaticPlan* p = (FgStaticPlan*)fcAlloc(c, sizeof *p);

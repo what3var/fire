@@ -1,0 +1,10 @@
+title: threads over an array of the main program behind any (static, shared): the call the main program makes for the thread had read the class of the array - "A member was accessed on something that is not an object"
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp $CASE/../../cases/native/6113-*.fire $OUT/app.fire && cp $CASE/../../cases/native/6113-*.expected $OUT/app.expected
+forge build $OUT/app.fire --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $OUT/app.expected
+forge build $OUT/app.fire --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $OUT/app.expected

@@ -1,0 +1,23 @@
+namespace FApi {
+    // [RawList] is a promise: a GetEnumerator that says so shows which way `foreach` goes. Numbers without a slot of their own before and between the fields.
+    class Bag<T> : IEnumerable<T> {
+        public defined float weight = 1.5
+        [RawList "count"] private T items[]
+        public defined bool open = true
+        private defined int count
+        construct() { this.items = new T[8]; this.count = 0 }
+        public undefined Add(T v) { this.items[this.count] = v; this.count = this.count + 1 }
+        public IEnumerator<T> GetEnumerator() { print("enumerator"); var l = new List<T>(); for (var i = 0; i < this.count; i++) l.Add(this.items[i]); return new ListIter<T>(l, l.Count, undefined) }
+    }
+    class Loud : Bag<int> { public override IEnumerator<int> GetEnumerator() { print("own enumerator"); return base.GetEnumerator() } }
+    // (nothing calls its operator[]: it counts all the same; and an array of its own)
+    class Shift : Bag<int> { public int operator[](int i) { return 100 + i } }
+    class Two : Bag<int> { [RawList] private int own[] = [7, 8]; public override IEnumerator<int> GetEnumerator() { print("own enumerator"); return (new List<int>(this.own)).GetEnumerator() } }
+    interface IMaker { Bag<int> Make(); int Sum(List<int> l); int SumBag(Bag<int> b) }
+    class Loops {
+        public static undefined Fill(Bag<int> b) { b.Add(1); b.Add(2); b.Add(3) }
+        // (the library over a class of the program or of a plugin)
+        public static int Sum(string what, Bag<int> b) { int s = 0; foreach (v in b) { try { s += v } finally { s += 0 } }; print(what + " " + s); return s }
+        public static int SumList(List<int> l) { int s = 0; foreach (v in l) s += v; return s }
+    }
+}

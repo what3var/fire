@@ -410,12 +410,19 @@ static void fgDemandDone(void) {
     free((void*)fgLibraryDemand->more); free(fgLibraryDemand->moreIsClass);
     fgLibraryDemand = NULL;
 }
-/* What this generator (a library or the program) needs of the library modules that they do not keep: their functions it calls, their classes it has. */
-static void fgDemandCheck(FgGen* g, FgDemand* d) {
+/* What this generator (a library or the program) needs of the library modules - their functions it calls, their classes it has -: what `d` lacks goes to its next
+ * round, or (all) everything into that set (its interface says it: DemandedMembers, DemandedLibClasses) */
+static void fgDemandCheck(FgGen* g, FgDemand* d, FgModuleNeeds* all) {
     int i;
     for (i = 0; i < g->funcs->count; i++) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
-        if (f->external && f->proto && !fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
+        if (!f->external || !f->proto) continue;
+        if (all) {
+            FgModuleSpec* owner;
+            const char* key;
+            if (ProtoKey(g, f->proto, &owner, &key) && owner && owner != g->self) fcSetAdd(all->demandedMembers, fcFmt(g->c, "%s\x01%s", owner->name, key));
+        }
+        else if (!fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
     }
     for (i = 0; i < g->classList->count; i++) {
         const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
@@ -423,13 +430,36 @@ static void fgDemandCheck(FgGen* g, FgDemand* d) {
         if (g->self && ModuleOf(g, rc) == g->self && !fcDictHas(d->classes, rc->name)) continue;
         for (; rc; rc = rc->base) {
             FgModuleSpec* m = ModuleOf(g, rc);
-            if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+            if (!m || m == g->self) continue;
+            if (all) fcSetAdd(all->demandedLibClasses, rc->name);
+            else if (!fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
         }
     }
     FC_DICT_EACH(g->demandedClasses, e) {
         FcRtClass* rc = fgClassOf(g, (const char*)e->key);
         FgModuleSpec* m = rc ? ModuleOf(g, rc) : NULL;
-        if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+        if (!m || m == g->self) continue;
+        if (all) fcSetAdd(all->demandedLibClasses, rc->name);
+        else if (!fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+    }
+}
+/* The same for a library from the cache: what its interface says. probe: the generator that knows the modules and their members */
+static void fgDemandOfCached(FgGen* probe, FgDemand* d, const FgModuleNeeds* n) {
+    FcDict* byKey = NULL;
+    FC_DICT_EACH(n->demandedLibClasses, e) {
+        FcRtClass* rc = fgClassOf(probe, (const char*)e->key);
+        if (rc && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+    }
+    if (fcDictCount(n->demandedMembers) == 0) return;
+    ProtoKey(probe, NULL, NULL, NULL);
+    byKey = fcDictNew(probe->c, FC_KEY_STR);
+    FC_DICT_EACH(probe->protoKeys, e) {
+        const FgProtoKey* k = (const FgProtoKey*)e->value;
+        if (k->module && !fcDictHas(d->protos, e->key)) fcDictPut(byKey, fcFmt(probe->c, "%s\x01%s", k->module->name, k->key), (void*)e->key);
+    }
+    FC_DICT_EACH(n->demandedMembers, e) {
+        const void* proto = fcDictGet(byKey, e->key);
+        if (proto) fgDemandMore(d, proto, false);
     }
 }
 static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
@@ -453,7 +483,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     FC_TRY(c) {
         SetModules(generator, all, spec);
         body = Run(generator);
-        if (generator->demand) fgDemandCheck(generator, generator->demand);
+        if (generator->demand) fgDemandCheck(generator, generator->demand, NULL);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_NATIVE && !fcStartsWith(c->err.message, "module '"))
             fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': %s", spec->name, c->err.message));
@@ -465,6 +495,7 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     out->nativeThunks = generator->libraryThunks ? generator->libraryThunks : "";
     out->cppNatives = fgKeys(c, generator->nativeThunks);
     out->needs = CollectNeeds(generator);
+    if (generator->demand) fgDemandCheck(generator, generator->demand, out->needs);
     out->flags = CurrentFlags(generator);
     out->nativesC = separate ? LibraryNativesC(generator) : "";
     out->jsonEngine = generator->callsJsonEngine;
@@ -586,6 +617,7 @@ static FgModuleNeeds* fgNeedsNew(FcCtx* c) {
     n->targOfs = fcDictNew(c, FC_KEY_STR); n->operators = fcDictNew(c, FC_KEY_STR); n->overloadClasses = fcDictNew(c, FC_KEY_STR); n->errorClasses = fcDictNew(c, FC_KEY_STR);
     n->refCallSites = fcDictNew(c, FC_KEY_STR); n->staticFields = fcDictNew(c, FC_KEY_STR); n->units = fcListNew(c); n->enums = fcListNew(c); n->excTypes = fcListNew(c); n->arrClasses = fcListNew(c); n->jsonReads = fcDictNew(c, FC_KEY_STR);
     n->reflectionNatives = fcDictNew(c, FC_KEY_STR); n->classes = fcDictNew(c, FC_KEY_STR); n->sharedNatives = fcDictNew(c, FC_KEY_STR);
+    n->demandedMembers = fcDictNew(c, FC_KEY_STR); n->demandedLibClasses = fcDictNew(c, FC_KEY_STR);
     return n;
 }
 

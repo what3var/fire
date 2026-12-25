@@ -19,6 +19,7 @@ static const char* OwnLocal(FgGen* g, const char* clsExpr);
 static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
 static const char* ForeachHelpers(FgGen* g);
+static const char* ModForeachHelpers(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
 static void RegisterTargets(FgGen* g);
@@ -1135,7 +1136,7 @@ static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const ch
         fcBufStr(&m, "");
         for (i = 0; i < argc; i++) fcBufFmt(&m, ", a[%d]", i);
         if (DispatchNeedsList(g, name, argc)) fcBufStr(&m, ", list");
-        if (DispatchHasCaller(g, name)) fcBufStr(&m, ", asObj(self)->cls");
+        if (DispatchHasCaller(g, name)) fcBufStr(&m, ", selfClass(self)");
         msgArgs = fcBufDone(g->c, &m);
     }
     fcBufFmt(&sb, "static Value %s(Value self, const Value* a, OwnList* list) { (void)a; (void)list; return %s(self%s); }\n", msg, direct, msgArgs);
@@ -1813,6 +1814,12 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
 
 /* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
  * its own) with a living array, and how many elements it has; fea_<n> - its array. */
+/* the C of the id of such a class in a module */
+static const char* ForeachRawId(FgGen* g, FcRtClass* raw) {
+    FgClassInfo* info = !LibraryRole ? RegisterClass(g, raw->name) : (FgClassInfo*)fcDictGet(g->classes, raw->name);
+    if (!info) info = ForeignClass(g, raw->name, raw);
+    return ClassIdExpr(g, info);
+}
 static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
     for (; rc && rc != raw; rc = rc->base) {
         FcList* e = (FcList*)fcDictGet(rc->methods, "GetEnumerator");
@@ -1822,6 +1829,30 @@ static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
         if (x) for (i = 0; i < x->count; i++) if (!((FcProto*)x->items[i])->isStatic && ((FcProto*)x->items[i])->paramCount == 1) return false;
     }
     return rc != NULL;
+}
+/* The same of a module: a class it does not know may come from anywhere, but the fields of a class lie alike for every module and in every class derived from it
+ * (RawTypeAt, LayoutOf) - the class itself is known by its id, a derived one by its descriptor (foreachRawClass, ForeachOwnWay). */
+static const char* ModForeachHelpers(FgGen* g) {
+    FcBuf sb = {0};
+    int number = 0;
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->foreachRaws, e) {
+        FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+        FcRtClass* raw = FindClass(g, (const char*)parts->items[0]);
+        const char* count = (const char*)parts->items[2];
+        const char* id = ForeachRawId(g, raw);
+        int at = fgFieldIndexOf(g, raw, (const char*)parts->items[1]);
+        int n = *count ? fgFieldIndexOf(g, raw, count) : 0;
+        if (at < 0 || n < 0) FG_NOTSUP("the array or the number of '%s' with [RawList] is no field", raw->name);
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    return %s;\n}\n", number, FieldRead(g, raw, at, "o"));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n"
+            "    if (FIRE_UNLIKELY(o->cls != %s) && !foreachRawClass(o->cls, %s)) return false;\n    if (!foreachArray(fea_%d(v), n)) return false;\n",
+            number, g->usesThreads ? " || foreachElsewhere(v)" : "", id, CString(g, raw->name), number);
+        if (*count) fcBufFmt(&sb, "    { Value c = %s; if (c.kind != K_Int) return false; *n = c.i > 0 ? c.i : 0; }\n", FieldRead(g, raw, n, "o"));
+        fcBufStr(&sb, "    return true;\n}\n");
+        number++;
+    }
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 static const char* ForeachHelpers(FgGen* g) {
     FcBuf sb = {0};
@@ -2030,7 +2061,21 @@ static const char* RuntimeHooks(FgGen* g) {
 
 /* (2: `Exception` or derived from it - its text is `Class: message`, docs/spec/STACKTRACE.md) */
 static bool fgIsExceptionClass(const FcRtClass* rc) { for (; rc; rc = rc->base) if (streq0(rc->name, "Exception")) return true; return false; }
-static const char* DescFlags(const FcRtClass* rc) { int f = (fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0); return f == 3 ? "3u" : f == 2 ? "2u" : f == 1 ? "1u" : "0u"; }
+/* (4: a class derived from one with `[RawList]` that `foreach` does not read by the index of that class: a GetEnumerator or an operator[] of its own on the way, or a second
+ * [RawList]) */
+static bool ForeachOwnWay(const FcRtClass* rc) {
+    const FcRtClass* c;
+    const FcRtClass* raw = NULL;
+    int i;
+    for (c = rc; c; c = c->base)
+        for (i = 0; c->decl && i < c->decl->members->count; i++)
+            if (fcRawListOf((const FcStmt*)c->decl->members->items[i])) { if (raw) return true; raw = c; }
+    return raw != NULL && !ForeachRawClass(rc, raw);
+}
+static const char* DescFlags(const FcRtClass* rc) {
+    static const char* const text[] = {"0u", "1u", "2u", "3u", "4u", "5u", "6u", "7u"};
+    return text[(fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0) | (ForeachOwnWay(rc) ? 4 : 0)];
+}
 static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
 /* The descriptor of a class (a row of FireClassDesc) */
 static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, FcBuf* columns, bool excTypes) {
