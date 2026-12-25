@@ -3386,6 +3386,11 @@ FIRE_FN bool lamSameRef(Value a, Value b) {
     return x->on.kind == K_Class ? sameLeaf(x->on, y->on) : x->on.kind == K_Undefined || x->on.p == y->on.p;
 }
 /* Value.Equals: different kinds are never equal (1 != 1.0), units and widths are ignored. */
+FIRE_FN bool strEq(Value a, Value b) {   /* (two strings) */
+    const Str* x = strOf(a);
+    const Str* y = strOf(b);
+    return x == y || (x->length == y->length && memcmp(x->data, y->data, x->length * sizeof(fire_char16)) == 0);
+}
 FIRE_FN bool eq(Value a, Value b) {
     if (a.kind != b.kind) return false;
     switch (a.kind) {
@@ -3393,11 +3398,7 @@ FIRE_FN bool eq(Value a, Value b) {
         case K_Word: return a.w == b.w;
         case K_Float: return isnan(a.f) ? isnan(b.f) : FIRE_CC_FEQ(a.f, b.f);
         case K_Undefined: return true;
-        case K_String: {
-            const Str* x = strOf(a);
-            const Str* y = strOf(b);
-            return x == y || (x->length == y->length && memcmp(x->data, y->data, x->length * sizeof(fire_char16)) == 0);
-        }
+        case K_String: return strEq(a, b);
         case K_PtrVar: return a.p == b.p && a.unit == b.unit;
         case K_PtrField: return a.p == b.p && a.reserved == b.reserved;
         case K_PtrByte: case K_PtrElem: return ptrAddr(a) == ptrAddr(b);
@@ -3410,6 +3411,7 @@ FIRE_FN bool recordEq(Value a, Value b);
 /* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two records by their
  * content (step 9). */
 FIRE_FN bool opEq(Value a, Value b) {
+    if (a.kind == K_String && b.kind == K_String) return strEq(a, b);   /* (nothing below asks for two strings) */
     if (a.kind == K_Class && b.kind == K_Class && recordEq(a, b)) return true;
     if (FIRE_UNLIKELY(a.kind != b.kind) && (fire_codeOperand(a) || fire_codeOperand(b))) charOperands(&a, &b);   /* (`c == 97`: the code, like `1 == 1.0`) */
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word) && (isNumeric(a) || a.kind == K_Word) && (isNumeric(b) || b.kind == K_Word)) {

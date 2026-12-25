@@ -448,6 +448,7 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 3. *The check of a lambda's types remembers the lambda that passed last* (fire_rt.h `lamTypesSeen`; the VM in its inline cache). A method with a parameter `int lambda<int>`
    compared the texts of both signatures at every call. Each place keeps one pointer, the types of the last lambda that fitted; another lambda is checked as before. A
    declaration with a type parameter (`T lambda<T>`) and a lambda with a `ref` parameter are always checked.
+4. *Two strings are compared first of all* (fire_rt.h `opEq`): `==` asked for records, words, chars and numbers before.
 
 **Instructions (callgrind, millions), Teil 6: before -> after.**
 
@@ -462,6 +463,7 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 | darre | 2 | | 392.9 -> 344.6 |
 | dic | 2 | | 1569.2 -> 1476.0 |
 | lamc | 1 + 3 | 27.4 -> **17.1** | 117.4 -> 95.2 |
+| str | 4 | 37.0 -> 32.7 | |
 <!-- teil6 -->
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
