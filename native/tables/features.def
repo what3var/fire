@@ -58,6 +58,8 @@ FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12
 FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
 
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */

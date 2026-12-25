@@ -282,6 +282,11 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3200` | `[RawList]` stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property ([RawList](../language/09-interfaces-and-generics.md#rawlist)) |
 | `E3201` | `[RawList]` stands before an array of the object with one dimension (`private T items[]`) - '…' is none (no array, `static`, an array of arrays) |
 | `E3202` | `[RawList]` takes the name of the field with the number of elements as a text (`[RawList "count"]`) - or nothing: then all elements of the array count |
+| `E3203` | `[RawAdd]` stands twice before the same method |
+| `E3204` | `[RawAdd]` stands before a method of the object (`public undefined Add(T value)`) - not before a class, a constructor, a field, a property, an operator, a static method or a specialization (`Add<int>`: the attribute of `Add` counts for it) ([RawAdd](../language/09-interfaces-and-generics.md#rawadd)) |
+| `E3205` | `[RawAdd]` takes nothing behind its name - the array and the number of elements are those of `[RawList "count"]` |
+| `E3206` | `[RawAdd]` stands before a method with one parameter, the new element - '…' has … |
+| `E3207` | `[RawAdd]` before '…': the parameter '…' is a reference - the new element is a value |
 
 ### E4xxx - Resolver: names, types, declarations
 
@@ -633,6 +638,8 @@ Which mode decides (`--types`, the project setting `typeChecking`, `#lax` / `#st
 | `TC064` | `[RawList]` stands before '…' and '…' of '…' - a class has one array `foreach` reads. An error in both modes, like `TC065` and `TC066` ([RawList](../language/09-interfaces-and-generics.md#rawlist)) |
 | `TC065` | `[RawList]` before '…': its elements are '…', those of the `IEnumerable` of '…' are '…' - both have to be the same type (with width and unit). Or: the class is no `IEnumerable<T>` |
 | `TC066` | `[RawList "…"]` before '…': the class has no field of that name (one of a base class or a property does not count), or it is no `defined int` of the object (a unit, a width, `static`, one that may be undefined) |
+| `TC067` | `[RawAdd]` before '…': '…' has no array with `[RawList "count"]` - the run time stores the element there and counts the number up (the field of a base class does not count, nor does `[RawList]` without a name). An error in both modes, like `TC068` ([RawAdd](../language/09-interfaces-and-generics.md#rawadd)) |
+| `TC068` | `[RawAdd]` before '…': the parameter '…' is '…', the elements of '…' are '…' - both have to be the same type (with width, unit and `defined`). Or: the method returns something - an element the run time appends itself gives `undefined` |
 
 `…` stands for a part of the message that varies (a name, a number).
 

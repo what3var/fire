@@ -278,6 +278,7 @@ static VmProto* rdProto(VmReader* r) {
         f->specs = (VmProto**)vmAlloc(a, (n + 1) * sizeof(VmProto*));
         for (i = 0; i < n; i++) if (!(f->specs[i] = rdProto(r))) rdFail(r, "a specialization is missing");
     }
+    f->aside = (uint8_t)((f->nspecs != 0 ? 1 : 0) | (f->chunk->ncode > 5 && f->chunk->code[0] == OP_RawAdd && f->nparams == 1 && f->typeParamCount == 0 && !f->isStatic ? 2 : 0));
     f->specOwner = rdStr(r);
     f->specArgs = rdOptStrList(r, &f->nspecArgs);
     f->specDefinedMask = rdInt(r);

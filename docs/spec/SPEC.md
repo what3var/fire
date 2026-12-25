@@ -2237,7 +2237,7 @@ an instance stands for something that exists once (a resource, a handle): `flat`
 `ArgumentException`, 2.4; inherited because a subclass of a resource is still that resource; `NativeHandle` is `[NoCopy]`; the copies of the threads -
 `taking`, the arguments of `fire global`, what `sync` copies back, the isolated copy of the globals for a host callback after the end of the program - refuse it the same way before anything is copied). A `[` on a new line after a declaration (`int count` + newline + `[Test]`) starts an attribute, it never continues the
 declaration as an array size. `forge test` reads `Test`, `Parameters`, `PrepareTest`, `CleanTest`, `PrepareTesting`, `CleanTesting` ([Testing: forge test](../tools/testing.md)), `#import "json"` reads `NonSerialized`
-and `JsonName` on fields ([JSON](../stdlib/json.md)); `[RawList "count"]` before the array field of a collection lets `foreach` read it by an index (8.5); other names are allowed and ignored. `[Colorize 0xRRGGBB]` (or `[Colorize "#RRGGBB"]`) is read only by the
+and `JsonName` on fields ([JSON](../stdlib/json.md)); `[RawList "count"]` before the array field of a collection lets `foreach` read it by an index and `[RawAdd]` before its method that appends lets the runtime append (8.5); other names are allowed and ignored. `[Colorize 0xRRGGBB]` (or `[Colorize "#RRGGBB"]`) is read only by the
 editor: it shows the name of the member in that color where it is declared and wherever it is used as a member (`amp.In`); the generated class of a
 schematic marks its ports so ([Circuits](../circuits/README.md)).
 
@@ -3130,6 +3130,23 @@ class List : IEnumerable<any> {
     `IEnumerable<T>`); a `defined int data[]` gives the elements of an `IEnumerable<int>`.
   - The name is a field `defined int` (no unit, no width, not `static`) of the same class (`TC066`).
   - The linkage changes nothing: a class of a library, of the program or of a plugin is read by the index in each of them.
+- **`[RawAdd]`** (since 25.12.2026) stands before the method that appends an element, in a class with `[RawList "count"]`: `[RawAdd] public undefined Add(T value)`. `List.Add` has it.
+  At a call the runtime puts the value behind the last element itself and counts `count` up when
+  1. the value can have no owner: a number, a `bool`, a string or `undefined`,
+  2. it fits the array as it is (type and unit; `3cm` into a list of `int:cm`, not `2m`), and
+  3. there is room behind `count`.
+
+  In every other case the body runs: a full array, objects, arrays, lambdas, a value of a wrong type or one that has to be converted. Ownership, `Owns.Values`, exceptions and stack traces are those of
+  the body. The result of the call is `undefined` both ways.
+  - The attribute is a **promise**: for such values the body does nothing else. The compiler checks the place, the parameter and the `[RawList "count"]`, not the body. When the body
+    runs although the runtime could have stored the value is not specified.
+  - It stands before a method of the object (`E3203`, `E3204`), takes nothing behind its name (`E3205`), and the method has one parameter (`E3206`) that is no `ref` (`E3207`).
+  - The class itself has a `[RawList "count"]` with the name of the count (`TC067`); the parameter has the type of the elements of that array, with width, unit and `defined`, and the method returns
+    `undefined` (`TC068`).
+  - It is not inherited: a derived class that overrides the method runs its own, also behind `any`, an interface and a method reference. It counts for the specializations of the method
+    (`Add<int>`, 5.8.1).
+  - An actor, and an object of the main program in a thread, run the body where every method of theirs runs. A destroyed object is the `DestroyedException` of every call.
+  - The debugger does not step into an `Add` the runtime did, and a breakpoint in its body is not reached by it.
 - A class still has at most **one** base class (`class Foo : Bar`),
   but can additionally implement **several** interfaces
   (`class Foo : Bar, IEnumerable, IComparable`) – the inheritance model remains

@@ -1,0 +1,36 @@
+// Threads add to a list of the main program inside and outside of a section while the main program adds too; to lists of their own and to one that goes along
+List<int> numbers = new List<int>()
+List<string> names = new List<string>()
+List<any> mixed = new List<any>()
+int done = 0
+// (room for everything: inside a section a list of the main program cannot grow)
+for (int i = 0; i < 2100; i++) { numbers.Add(0); names.Add(""); mixed.Add(0) }
+while (numbers.Count > 0) { numbers.RemoveAt(numbers.Count - 1); names.RemoveAt(names.Count - 1); mixed.RemoveAt(mixed.Count - 1) }
+class W {
+    public static undefined Work(int t, List<string> given) {
+        var own = new List<string>()
+        for (int i = 0; i < 100; i++) own.Add("own" + i)
+        for (int i = 0; i < 100; i++) given.Add(own[i])
+        for (int i = 0; i < 100; i++) {
+            numbers.Add(1)
+            sync global { numbers.Add(2); names.Add("t" + t + i); mixed.Add(own[i]) }
+            mixed.Add(i)
+            names.Add(given[i])
+        }
+        sync global { numbers.Add(given.Count); done += 1 }
+    }
+}
+for (int t = 0; t < 4; t++) { int number = t; fire { W.Work(number, new List<string>(["a", "b"])) } }
+int mine = 0
+while (done < 4) { if (mine < 300) { numbers.Add(3); names.Add("m" + mine); mixed.Add(undefined); mine += 1 } }
+while (mine < 300) { numbers.Add(3); names.Add("m" + mine); mixed.Add(undefined); mine += 1 }
+int sum = 0
+foreach (v in numbers) sum += v
+int letters = 0
+foreach (n in names) letters += n.Length
+int empty = 0
+foreach (v in mixed) if (v == undefined) empty += 1
+print(numbers.Count + " " + sum)
+print(names.Count + " " + letters)
+print(mixed.Count + " " + empty)
+//# name: Threads: [RawAdd] into lists of the main program, of the thread and of a section

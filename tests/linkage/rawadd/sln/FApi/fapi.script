@@ -1,0 +1,31 @@
+namespace FApi {
+    // [RawAdd] is a promise: a body that says so shows when it runs. Numbers without a slot of their own before and between the fields.
+    class Bag<T> : IEnumerable<T> {
+        public defined float weight = 1.5
+        [RawList "count"] private T items[]
+        public defined bool open = true
+        private defined int count
+        public defined int Count { get { return this.count } }
+        construct() { this.items = new T[3]; this.count = 0 }
+        [RawAdd] public undefined Add(T v) {
+            print("body")
+            if (this.count == this.items.length) {
+                T more[] = new T[this.count * 2]
+                for (var i = 0; i < this.count; i++) more[i] = this.items[i]
+                this.items = take more
+            }
+            this.items[this.count] = v
+            this.count = this.count + 1
+        }
+        public IEnumerator<T> GetEnumerator() { return (new List<T>(this.items)).GetEnumerator() }
+    }
+    class Loud : Bag<int> { public override undefined Add(int v) { print("own " + v); base.Add(v) } }
+    interface IMaker { Bag<int> Make(); undefined Fill(List<int> l); undefined FillBag(Bag<int> b); undefined FillAny(any l) }
+    class Loops {
+        public static undefined Fill(Bag<int> b) { b.Add(1); b.Add(2); b.Add(undefined); b.Add(4) }
+        public static undefined Numbers(List<int> l) { for (var i = 0; i < 10; i++) l.Add(i) }
+        public static undefined Texts(List<string> l) { for (var i = 0; i < 10; i++) l.Add("t" + i) }
+        public static undefined Anything(any l) { l.Add(1); l.Add(2) }
+        public static undefined Show(string what, Bag<int> b) { string s = what; foreach (v in b) s = s + " " + v; print(s + " " + b.weight + b.open) }
+    }
+}

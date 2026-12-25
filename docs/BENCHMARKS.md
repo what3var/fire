@@ -622,13 +622,57 @@ About a quarter of the time is memory, not instructions: with 80 000 lists of 10
 
 * A growing array that is only filled behind what is copied into it: it needs a new native function of the runtime, which the prelude would call - a table entry and a feature level. It would save the filling (8
   instructions per element) and one of the passes over the memory.
-* `Add` as an operation of its own in both engines (an attribute on the method, like `[RawList]`): the only way seen to make the VM much faster, which needs about 4600
-  instructions per element because it runs the whole body of `Add` as bytecode. The gain is an estimate, not measured: natively about 60 instructions per element, in the VM more than half of the time. It changes the
-  language, so it is not built.
+* `Add` as an operation of its own in both engines (an attribute on the method, like `[RawList]`): left out here because it changes the language. It was decided and built later the same day: Teil 9, with
+  measured numbers in place of the estimate that stood here.
 * The copy with `Value` parameters whose kind is known: gcc takes the head of a `Value` apart and puts it together again at every call, so the parameters
   became C numbers.
 * Putting `Add<int>` of a `List<int>` into its callers in the same way: not done, every place that adds would carry it three times (`int`, `float`, `any`).
 * `v = v + w` in place for floats: not built, only ints are.
+
+### Teil 9 (25 Dec 2026): `[RawAdd]`, the runtime appends
+
+`List.Add` carries the attribute `[RawAdd]` ([SPEC](spec/SPEC.md) 8.5): a number, a `bool`, a string or `undefined` that fits the array goes behind the last element without the body of `Add`, while there is room.
+Measured like Teil 8: callgrind, before = the state of Teil 8. The programs `add ...` are 8 lists of 100 000 elements, filled in a method with one constant (`l.Add(3)`); the table has a loop, the call and
+the growing of the array, no `foreach`. `list`, `listint`, `listfn`, `listparam` as before, 100 000 x 8 with a `foreach`.
+
+**Instructions in millions, before -> after** (800 000 elements each: divide by 0.8 for instructions per element)
+
+| Program | native | VM |
+|---|---:|---:|
+| list | 181.5 -> 171.9 | 3647 -> **1390** |
+| listint | 156.6 -> 145.4 | 3223 -> **1521** |
+| listfn | 156.6 -> 140.6 | |
+| listparam | 207.0 -> 190.2 | 3216 -> **1513** |
+| add an int, `List<int>` | 116.6 -> 107.0 | 2442 -> **742** |
+| add an int, `List<any>` | 127.3 -> 126.5 | 2951 -> **690** |
+| add a float, `List<float>` | 111.0 -> 103.0 | 2471 -> **726** |
+| add a bool, `List<bool>` | 163.3 -> 146.5 | 3609 -> **868** |
+| add a string, `List<string>` | 862.0 -> **565.2** | 5695 -> **1175** |
+| add a string, `List<any>` | 419.5 -> **294.8** | 4237 -> **853** |
+| add `undefined`, `List<int>` | 487.8 -> **171.1** | 4119 -> **753** |
+| add `3cm`, `List<int:cm>` | 191.1 -> 179.9 | 3760 -> **758** |
+| add 3, `List<byte>` | 319.8 -> **175.9** | 3574 -> **931** |
+| add an array, `List<any>` (the body runs) | 406.3 -> 407.9 | 4566 -> 4599 |
+
+**CPU time in ms** (minimum of 3 runs in turns, a loaded machine; native: the sizes of the comparison, `add a string` 400 lists of 100 000; VM: `list`, `listint` 100 000 x 80, the others smaller)
+
+| | native | VM |
+|---|---:|---:|
+| list | 1679 -> 1641 | 2808 -> **915** |
+| listint | 1054 -> 1025 | 2383 -> **968** |
+| add a string | 2849 -> **2036** | |
+| fib | 256 -> 253 | 215 -> 214 |
+| loop | | 1060 -> 1062 |
+| array | 569 -> 515 | 1184 -> 1101 |
+| method | 216 -> 215 | 666 -> 638 |
+| string | 638 -> 647 | |
+
+* **VM**: `list` takes a third of the time and 38 % of the instructions. What is left, about 1740 instructions per element, is the bytecode of the loops and of the call. The programs without lists run the same
+  number of instructions as before (between -0.3 and +0.2 %): `vmPushCall` asks one byte of the function in place of the number of its specializations.
+* **Native**: less than was hoped. The estimate said about 60 instead of 227 instructions per element of `list`; it is 215. The 227 are the whole program, not `Add` alone: about 105 are the `foreach` with
+  the `+`, about 45 the growing of the array, and neither changes. The loop that adds went from about 68 to 57, because the copies for numbers of Teil 8 had already removed most of the body. Where they do not
+  apply - strings, `undefined`, a `List<byte>` - the gain is a third to two thirds.
+* An element with an owner pays for the question in front of the body: 0.4 % natively, 0.7 % in the VM.
 
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 

@@ -1,0 +1,1 @@
+6301-rawadd-before-a-class.fire(1): error E3204: [RawAdd] stands before a method of the object ('public undefined Add(T value)') - not before a class, a constructor, a field, a property, an operator, a static method or a specialization ('Add<int>': the attribute of 'Add' counts for it)

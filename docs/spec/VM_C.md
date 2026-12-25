@@ -149,6 +149,10 @@ dazwischen es nicht freigibt. Ein Scope, von dem mit `&x` ein Zeiger existiert, 
 `vmPushCall` nimmt die Argumente vom Stapel in die Slots des neuen Scopes, wendet an, was `CopyArgs` über sie sagt (Kopie, `ref`, `take`, `try take`), wählt die Spezialisierung einer
 generischen Methode und füllt Vorgabewerte. `retMode` sagt, was der Aufrufer bekommt: das Ergebnis, einen anderen Wert (ein Setter gibt den zugewiesenen) oder nichts.
 
+Eine Methode mit Spezialisierungen oder mit `RawAdd` am Anfang (`[RawAdd]`, SPEC 8.5) hat ein Merkmal am `VmProto` (`aside`, vom Lader gesetzt); `vmPushCall` sieht bei allen anderen nur diese eine Null.
+`vmRawAdd` versucht dann, den Wert selbst hinter das letzte Element zu legen, und der Aufruf ist ohne Frame zu Ende. Es lehnt ab, was nicht sicher dasselbe ergibt wie der Rumpf: benannte Argumente, Actors, ein
+beobachtetes Objekt, ein Objekt der Globals in einem Thread, ein volles Array, ein Wert mit Besitzer oder einer, der umgewandelt werden müsste.
+
 **Die Wahl der Methode** geht über den Namen: die Kandidaten der Klasse und ihrer Basisklassen, ohne überschriebene; die genaue Zahl der Parameter vor Vorgabewerten; bei
 Überladungen nach Typ entscheiden die Werte. Hängt die Wahl nicht von den Werten ab, merkt ein Inline-Cache sie an der Stelle im Code. Die Hinweise des Compilers (`OverloadHint`) braucht
 die VM nur, wo er eine bestimmte Überladung meint (eine Methodenreferenz) und wo er den Typ einer `ref`-Variable nennt (`ovRefType`, SPEC 5.4.3). Eine Property ohne Feld ist `get_`/`set_`. Methoden auf Basistypen stehen in den Erweiterungsklassen der Prelude

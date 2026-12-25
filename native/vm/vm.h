@@ -9,6 +9,14 @@
 #ifndef FIRE_VM_H
 #define FIRE_VM_H
 
+/* The instructions (native/tables/opcodes.def) */
+enum {
+#define FIRE_OP(name, number, operands, feature) OP_##name = number,
+#include "../tables/opcodes.def"
+#undef FIRE_OP
+    OP_COUNT_
+};
+
 typedef struct VmProto VmProto;
 typedef struct VmClass VmClass;
 typedef struct VmProgram VmProgram;
@@ -74,6 +82,11 @@ struct VmProto {
     const char** paramNames;
     uint32_t nparamNames;
     int32_t typeParamCount;
+    uint8_t aside;             /* a call looks before it begins (vmCallAside): 1 it has specializations, 2 it begins with RawAdd, 4 where its array lies is known (rawAt) */
+    uint16_t rawAt[2];         /* RawAdd: the slots of the array and of the number of elements in an object of its class */
+    uint8_t rawNum;            /* RawAdd: the number type argument read last (rawArg, its text: "int:cm"): 0 none, 1 with one unit, rawUnit */
+    uint32_t rawUnit;
+    const char* rawArg;
     VmProto** specs;           /* specializations (`Add<int>`), NULL: none */
     uint32_t nspecs;
     const char* specOwner;

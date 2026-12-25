@@ -1,0 +1,2 @@
+[RawAdd] class A { public undefined Add(int v) { } }
+//# name: RawAdd before a class

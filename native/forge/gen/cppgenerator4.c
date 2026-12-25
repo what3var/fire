@@ -73,6 +73,47 @@ static const char* CFieldWrite(FgGen* gg, FgCField field, const char* obj, const
     if (kind == KindBool) return fcFmt(gg->c, "nvPutI(&%s, %d, (%s) ? 1 : 0);", place, field.half, xv);
     return fcFmt(gg->c, "nvPutI(&%s, %d, (int32_t)(%s));", place, field.half, xv);
 }
+/* `[RawAdd]` (SPEC 8.5): a method that begins with the instruction RawAdd stores a value without an owner behind the last element at once - before its frame, its guards
+ * and its copies for a type argument - and is over: rawAddTyped of the runtime says whether the value fits as it is. "" for every other function. */
+static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
+    const FgInstr* add = fn->decoded.n > 0 && fn->decoded.p[0].op == OP_RawAdd ? &fn->decoded.p[0] : NULL;
+    const FcRtClass* rc = fn->chunk->ownerClass;
+    const char* itemsName;
+    const char* countName;
+    const char* value = "P0";
+    const char* targ;
+    const char* there;
+    const char* put;
+    const char* scalar = "P0";
+    FgCField count;
+    int items, n, kind;
+    if (!add || !rc || rc->isRecord || !fgHasSelf(fn) || fgParamCount(fn) != 1 || fn->hasCallTArgs) return "";
+    itemsName = fgConstStr(fn->chunk, add->a[0]);
+    countName = fgConstStr(fn->chunk, add->a[1]);
+    items = fgFieldIndexOf(gg, rc, itemsName);
+    n = fgFieldIndexOf(gg, rc, countName);
+    if (items < 0 || n < 0) return "";
+    memset(&count, 0, sizeof count);
+    FieldPlace(gg, rc, n, &count.slot, &count.half);
+    count.rc = rc; count.index = n; count.type = TypeOf(KindInt, 0) | NarrowBit; count.ok = true;
+    if (fn->cabi && fn->cabi->paramType[0] != 0) {
+        if (!ScalarVarOf(gg, fn, "P0")) scalar = "P0_c";
+        value = ScalarValueOf(gg, KindOfType(fn->cabi->paramType[0]), fn->numberCopy ? UnitOfType(fn->cabi->paramType[0]) : 0, scalar);
+    }
+    targ = add->a[2] >= 0xFE ? "NULL" : TArgOfExpr(gg, rc->name, add->a[2], "o_");
+    /* (a thread at an object of the globals, a probed field: the method) */
+    there = fcFmt(gg->c, "%s%s", gg->usesThreads ? " && !(FIRE_DOM_THREAD && sharedValue(self))" : "", MayBeProbed(gg, rc, itemsName) || MayBeProbed(gg, rc, countName) ? " && !(o_->h.flags & 2)" : "");
+    kind = fn->cabi && fn->cabi->paramType[0] != 0 && (!fn->numberCopy || UnitOfType(fn->cabi->paramType[0]) == 0) ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
+    if (fn->proto && fn->proto->specOwner && (kind == KindInt || kind == KindFloat))   /* (`Add<int>`: the type argument is known - an array of it, a narrower one the slow way) */
+        put = fcFmt(gg->c, "(%s(r_, (uint32_t)n_, %s) || (r_->typed && rawAddTyped(r_, (uint32_t)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
+    else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */
+        put = fcFmt(gg->c, "(FIRE_LIKELY(!r_->typed) ? %s : rawAddTyped(r_, (uint32_t)n_, v_, %s))", add->a[2] == 0xFE ? "false" : add->a[2] == 0xFF ? "rawAddPlain(r_, (uint32_t)n_, v_)" : fcFmt(gg->c, "%s == NULL && rawAddPlain(r_, (uint32_t)n_, v_)", targ), targ);
+    else
+        put = fcFmt(gg->c, "(r_->typed ? rawAddTyped(r_, (uint32_t)n_, v_, %s) : %s)", targ, add->a[2] == 0xFE ? "false" : fcFmt(gg->c, "rawAddUntyped(r_, (uint32_t)n_, v_, %s)", targ));
+    return fcFmt(gg->c, "    if (%sself.kind == K_Class && leafAliveP(&self)) {\n        Obj* o_ = asObj(self);\n        Value v_ = %s, a_ = %s;\n        int64_t n_ = %s;\n"
+        "        if (rawAddFree(a_, n_)%s) {\n            Arr* r_ = arrOf(a_);\n            if (%s) { %s %sreturn %s; }\n        }\n    }\n",
+        fn->cabi && fn->cabi->paramType[0] != 0 ? "" : "rawAddOwnerless(P0.kind) && ", value, FieldRead(gg, rc, items, "o_"), CFieldRead(gg, count, "o_"), there, put, CFieldWrite(gg, count, "o_", "(FireInt)(n_ + 1)"), gg->usesTryDepth ? "g_argIn = NULL; " : "", UndefReturnOf(fn->cabi));
+}
 static bool CFieldTakes(int fieldType, int valueType) {
     switch (KindOfType(fieldType)) {
         case KindInt: return IsNarrowIntType(valueType) && UnitOfType(valueType) == UnitOfType(fieldType);

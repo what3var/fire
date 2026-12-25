@@ -10814,6 +10814,85 @@ FIRE_FN Value arrayGet(Value a, Value i) {
     return Undef();
 }
 
+/* ---- `[RawAdd]`: an element without an owner behind the last one (SPEC 8.5; the instruction RawAdd at the start of the method) ----
+ * `v` as element `n` of the array `a`: true - stored; false - the method has to run (no place left, a value with an owner, one that is converted or refused, anything
+ * rare). What is stored here is what the store of the method (arraySet behind the check of its parameter) would leave in the array, bit for bit.
+ * t: the type argument the parameter is declared with, NULL: none is known - the array does not always say it all (a `List<byte>` keeps its bytes in an `int` array,
+ * a `List<defined int>` in one that takes `undefined`, a `List<int:cm>` in one without a type). */
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddFree(Value a, int64_t n) { return a.kind == K_Array && leafAlive(a) && (uint64_t)n < arrOf(a)->length; }
+FIRE_FN bool rawAddValue(Arr* arr, uint32_t i, Value v) {   /* (of an array of Values; `v` fits it) */
+    Value* items = arrValues(arr);
+    Value old = items[i];
+    items[i] = v;
+    FIRE_DOM_STORE(&arr->h, v);
+    retain(v);
+    release(old);
+    return true;
+}
+FIRE_FN bool rawAddByte(const TArg* t) { const char* d = (t->plain ? t->plain : t)->display; return (d[0] == '!' ? d[1] == 'b' && d[2] == 'y' : d[0] == 'b' && d[1] == 'y'); }
+FIRE_NOINLINE FIRE_FN bool rawAddTyped(Arr* arr, uint32_t i, Value v, const TArg* t_) {
+    ArrTyped* t = arr->typed;
+    if (t->packed) {
+        if (t->real || (t->flags & (TU_DIMONLY | TU_ANY | TU_CLASS)) || v.unit != ((t->flags & TU_UNIT) ? t->unit : 0)) return false;
+        /* (the number that stands for `undefined` in the array, and one that is not in the range of a narrow element: the method) */
+        if (v.kind == K_Int) {
+            if (v.reserved != 0) return false;   /* (an enum) */
+            switch (t->elem) {
+                case E_I64: if (v.wide != 0 || (FireInt)v.i == FIRE_INT_UNDEF || (t_ && rawAddByte(t_) && (uint64_t)v.i > 255)) return false; ((FireInt*)t->data)[i] = (FireInt)v.i; return true;
+                case E_I32: if (v.i <= INT32_MIN || v.i > INT32_MAX) return false; ((int32_t*)t->data)[i] = (int32_t)v.i; return true;
+                case E_I16: if (v.i <= INT16_MIN || v.i > INT16_MAX) return false; ((int16_t*)t->data)[i] = (int16_t)v.i; return true;
+                case E_I8: if (v.i <= INT8_MIN || v.i > INT8_MAX) return false; ((int8_t*)t->data)[i] = (int8_t)v.i; return true;
+                case E_U8: if (v.i < 0 || v.i >= 0xFF) return false; ((uint8_t*)t->data)[i] = (uint8_t)v.i; return true;
+                default: return false;
+            }
+        }
+        if (v.kind == K_Float) {
+            if (v.wide != 0) return false;
+            if (t->elem == E_F64) { if (fire_realIsHint(v.f)) return false; ((Real*)t->data)[i] = v.f; return true; }
+            if (t->elem == E_F32) { float x = (float)v.f; if ((Real)x != v.f) return false; ((float*)t->data)[i] = x; return true; }   /* (one that is rounded, a NaN: the method) */
+            return false;
+        }
+        if (v.kind == K_Bool) { if (t->elem != E_Bool) return false; ((uint8_t*)t->data)[i] = v.i ? 1 : 0; return true; }
+        if (v.kind == K_Undefined && !(t->flags & (TU_DEFINED | TU_UNIT)) && !(t_ && t_->plain)) { arrPackedSet(arr, i, v); return true; }
+        return false;
+    }
+    if (t->flags & TU_CLASS) {   /* (a string into an array of strings, an enum into one of its enum) */
+        const char* of = g_arrClasses[t->unit - 1].display;
+        if (v.kind == K_String) return strcmp(of, "string") == 0 && rawAddValue(arr, i, v);
+        if (v.kind == K_Int && v.reserved != 0) { const FireEnum* e = enumOf(v); return e && strcmp(e->name, of) == 0 && rawAddValue(arr, i, v); }
+        return false;
+    }
+    /* (`: any`: numbers with the unit each has) */
+    if ((t->flags & TU_ANY) && v.wide == 0 && ((v.kind == K_Int && v.reserved == 0 && t->elem == E_I64) || (v.kind == K_Float && t->elem == E_F64))) return rawAddValue(arr, i, v);
+    return false;
+}
+/* ... into an array without a type (native code): everything where the parameter takes every value, a number of exactly the unit where it demands one */
+FIRE_NOINLINE FIRE_FN bool rawAddUntyped(Arr* arr, uint32_t i, Value v, const TArg* t) {
+    if (t && !((v.kind == K_Int || v.kind == K_Float) && v.kind == t->kind && v.reserved == 0 && v.wide == 0 && v.unit != 0 && t->holds && t->holds(v))) return false;
+    return rawAddValue(arr, i, v);
+}
+/* ... where the compiler knows the kind: an int, a float, a bool without a unit - their usual arrays in place */
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddInt(Arr* arr, uint32_t i, FireInt v) {
+    const ArrTyped* t = arr->typed;
+    if (!t || t->elem != E_I64 || !t->packed || (t->flags & ~TU_DEFINED) != 0 || t->real || v == FIRE_INT_UNDEF) return false;
+    ((FireInt*)t->data)[i] = v;
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddReal(Arr* arr, uint32_t i, Real v) {
+    const ArrTyped* t = arr->typed;
+    if (!t || t->elem != E_F64 || !t->packed || (t->flags & ~TU_DEFINED) != 0 || t->real || fire_realIsHint(v)) return false;
+    ((Real*)t->data)[i] = v;
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlain(Arr* arr, uint32_t i, Value v) {   /* (a number, a bool into an array of Values that takes everything) */
+    Value* p = &arrValues(arr)[i];
+    Value old = *p;
+    *p = v;
+    releaseQ(old);
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddOwnerless(uint8_t kind) { return ((((uint32_t)1 << K_Int) | ((uint32_t)1 << K_Float) | ((uint32_t)1 << K_Bool) | ((uint32_t)1 << K_String) | ((uint32_t)1 << K_Undefined) | ((uint32_t)1 << K_Word)) >> kind) & 1; }
+
 /* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ---- */
 /* Is `v` a living array (a buffer)? `n`: the number of its elements */
 FIRE_FN bool foreachArray(Value v, int64_t* n) {

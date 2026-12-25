@@ -85,6 +85,7 @@ typedef struct FcComp {
     FcTypeRef* returnArray;
     int returnArrayRank;
     int accessor;
+    const FcMethodDecl* rawAdd;   /* the method with `[RawAdd]` whose body (or whose specialization) CompileMethodProto compiles next, NULL: none */
     int wideLiteral;
     FcDict* setterClaims;
     bool cutStores;   /* the store of a compound assignment (`b += x`) or of `++`/`--`: a width cuts there (the arithmetic of the width), every other store checks (TYPING 4.2.1) */
@@ -1760,9 +1761,11 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         }
         case SK_MethodDecl: {
             FcMethodDecl* md = (FcMethodDecl*)member;
-            FcProto* methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
-                md->returnType, md->name, md->receiverWhere);
+            FcProto* methodProto;
             FcPendingSpec* ps;
+            cm->rawAdd = fcRawAddMethod(rc->decl, md);
+            methodProto = CompileMethodProto(cm, rc, md->params, md->body, md->access, md->isStatic, md->returnType ? fcUnitDemandOf(c, md->returnType) : NULL, md->typeParams, 0,
+                md->returnType, md->name, md->receiverWhere);
             fcRtAddMethod(c, rc, md->name, methodProto);
             if (md->specialization) { ps = (FcPendingSpec*)fcAlloc(c, sizeof *ps); ps->decl = md; ps->proto = methodProto; fcListAdd(c, pendingSpecs, ps); }
             break;
@@ -2446,13 +2449,36 @@ static bool EndsHere(const FcBlockStmt* body) {
     const FcStmt* last = body->statements->count > 0 ? (const FcStmt*)body->statements->items[body->statements->count - 1] : NULL;
     return last != NULL && (last->kind == SK_ReturnStmt || last->kind == SK_ThrowStmt);
 }
+/* `[RawAdd]` (SPEC 8.5): the first instruction of the method says where the array and the number of elements are - RawAdd items, count, k. The call reads it before
+ * the method begins (a value without an owner that fits goes behind the last element, and the call is over); the instruction itself does nothing.
+ * k: the type parameter of the class the parameter is, RAWADD_ANY: it is `any`, RAWADD_TYPED: another type (then the array says what fits, else the method runs) */
+#define RAWADD_ANY 0xFF
+#define RAWADD_TYPED 0xFE
+static void EmitRawAdd(FcComp* cm, const FcRtClass* rc, const FcMethodDecl* add) {
+    const FcFieldDecl* items = rc->decl->isRecord ? NULL : fcRawAddField(rc->decl);
+    const FcLambdaParam* param = (const FcLambdaParam*)add->params->items[0];
+    const FcTypeRef* type = param->type;
+    int k = RAWADD_TYPED;
+    if (!items || param->defaultValue) return;   /* (a call without the argument has to find the default value first) */
+    if (type && type->arrayRank == 0 && type->pointerDepth == 0 && !type->lambdaSignature && !type->nonNull && !fcTrIsInferred(type)) {
+        int at = fcTypeParamIndex(rc->decl->typeParams, type->baseName);
+        if (at >= 0) { if (at < RAWADD_TYPED && fcTypeParamIndex(add->typeParams, type->baseName) < 0) k = at; }
+        else if (streq0(type->baseName, "any") && !type->unit) k = RAWADD_ANY;
+    }
+    E_op(cm, OP_RawAdd);
+    E_u16(cm, E_str(cm, items->name));
+    E_u16(cm, E_str(cm, fcRawListCount(fcRawListOf((const FcStmt*)items))));
+    E_u8(cm, k);
+}
 static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcBlockStmt* body, int access, bool isStatic, const char* returnUnit, FcList* typeParams,
     int accessor, FcTypeRef* returnType, const char* name, FcList* receiverWhere) {
+    const FcMethodDecl* rawAdd = cm->rawAdd;
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     FcProto* proto;
     int i, returnKind;
     const char* returnSpec;
+    cm->rawAdd = NULL;
     inner->accessor = isStatic ? 0 : accessor;
     if (accessor == 2 && !isStatic) inner->setterClaims = SetterClaimsSites(c, body);
     inner->methodTypeParams = typeParams;
@@ -2470,6 +2496,7 @@ static FcProto* CompileMethodProto(FcComp* cm, FcRtClass* rc, FcList* parms, FcB
         inner->returnWhat = fcFmt(c, "The return value of '%s'", name);
     }
     for (i = 0; i < parms->count; i++) fcChunkMarkLocalName(c, inner->chunk, 0, i, ((FcLambdaParam*)parms->items[i])->name);
+    if (rawAdd) EmitRawAdd(inner, rc, rawAdd);
     if (typeParams && typeParams->count > 0) E_op(inner, OP_TakeCallTypeArgs);
     EmitLambdaParamChecks(cm, inner, parms, (FcStmt*)body, false);
     EmitWhereChecks(inner, typeParams, parms, name, false);

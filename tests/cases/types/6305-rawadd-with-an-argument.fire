@@ -1,0 +1,2 @@
+class A { [RawAdd "count"] public undefined Add(int v) { } }
+//# name: RawAdd with something behind its name
