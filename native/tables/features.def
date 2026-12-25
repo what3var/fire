@@ -51,6 +51,8 @@ FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode 
 
 FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
 
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */

@@ -2145,7 +2145,9 @@ Die Datei trägt zwei Nummern (DECISIONS.md, Nachtrag 20.12.2026):
   Probe `A...` eines Arrays von Arrays. Stufe 10 (`DefinedTypeArgs`, 24.12.2026, [DEFINED_TYPE_ARGUMENTS](DEFINED_TYPE_ARGUMENTS.md)): `defined` im Text eines
   Typarguments - `!int` ist `defined int`, `int![]` `defined int[]` (Elemente nie undefined, nur Rang 1), `List<!int>` verschachtelt, `!$0@Box` `defined T`, `?$0@Box` `undefined T` (nimmt das `!` von dem weg, wofür `T`
   steht) -, die Marke `\x0e` vor einem deklarierten Typ (`undefined T x`: `undefined` passt immer) und der Opcode `FirstValue`; die Texte `$k@Klasse`, `$k@` und `=Text` in `IsOfType` und `CastTo` (`x is of T`, `x!T`); dieselben Texte in den Typen
-  der Felder für JSON. Der Prelude hat solche Parameter
+  der Felder für JSON. Stufe 12 (`RefOverloads`, 25.12.2026, SPEC 5.4.3) steht nur in Programmen mit Überladungen, die sich in `ref`-Parametern unterscheiden: `OverloadHint` mit `"\x03<Deskriptor>"`
+  hinter einer Adresse nennt den deklarierten Typ ihrer Variable (die VM schreibt eine Nummer dafür in das Byte `wide` der Adresse); der Deskriptor eines `ref`-Parameters ist immer `&` und der seines Typs (`&k:int`, `&g:`, `&`) - eine ältere
+  VM liest ihn als "nimmt jeden Wert", wie den leeren Text, der bis dahin dort stand. Der Prelude hat solche Parameter
   (`List<T>`, Lambda-Typen), also ist - wie bei den Stufen 2 und 3 - praktisch jedes Programm Stufe 4. forge schreibt die **höchste Stufe, die das Programm wirklich benutzt** (seine Chunks, die Flags, die es
   schreibt; ein aus einer Datei gelesenes Programm mindestens die Stufe, die es hatte) - nicht seine eigene; ein Programm ohne Neuerungen läuft also auch
   auf einer älteren VM. Jede VM kennt ihre höchste Stufe (die letzte Zeile der Tabelle, mit der sie gebaut ist).

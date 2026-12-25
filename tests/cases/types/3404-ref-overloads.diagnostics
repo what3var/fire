@@ -1,0 +1,5 @@
+error TC015: The method 'F' of 'A3' is marked 'override', but no base class of 'A3' has a method 'F' with these parameters - nothing is overridden (line 13)
+error TC002: No overload of 'K' of 'B' takes (int) - the candidates are K(ref int), K(ref string) (line 15)
+error TC002: No overload of 'K' of 'B' takes (float) - the candidates are K(ref int), K(ref string) (line 17)
+error TC002: No overload of 'K' of 'B' takes (string) - the candidates are K(ref int), K(ref string) (line 18)
+error TC002: No overload of 'M' of 'B' takes (float) - the candidates are M(ref int), M(string) (line 21)

@@ -75,6 +75,13 @@ können. Das ist bei den Objekten natürlich dasselbe. Da das bei ref in beide R
 nimmt genau den Typ der Variable: `Swap<T>(ref T a, ref T b)`. Eine `any`-Variable an `ref int` wird wie bisher beim Aufruf geprüft. Eine Property an `ref` meldet jetzt der Typprüfer statt der Laufzeit
 ([SPEC](spec/SPEC.md) 5.4.2).
 
+**Umgesetzt**, zweiter Teil (25.12.2026): auch die Wahl der Überladung zur Laufzeit achtet auf `ref` ([SPEC](spec/SPEC.md) 5.4.3, "`ref` parameters"). Eine Überladung mit `ref` ist nur für eine Variable Kandidat, die
+genau mit dem Typ des Parameters deklariert ist: `I(ref int)` neben `I(string)` nimmt für eine `string`-Variable `I(string)`, und `H(ref string, string)` schreibt keinen Text mehr in eine `int`-Variable, wenn das zweite
+Argument `any` ist. Die Adresse trägt dafür den deklarierten Typ ihrer Variable (`OverloadHint` `\x03`, Feature-Stufe 12 `RefOverloads`, kein neuer Opcode) - nur bei Aufrufen, deren Name Überladungen mit `ref` hat. Eine
+`any`-Variable entscheidet weiter nach ihrem Wert. `F(ref int)`, `F(int)` und `F(ref string)` sind damit Überladungen und kein `E4000` mehr (`F(ref any)` neben `F(any)` bleibt es). Fälle: `native/5962`-`5965`, `types/3404`, `types/3405`.
+Offen: eine **einzelne** Methode `M(ref string x)`, aufgerufen über einen `any`-Empfänger mit einer `int`-Variable, wandelt die Zahl weiter in Text und schreibt ihn zurück; dort wird nichts gewählt, und eine Prüfung
+kostete jeden solchen Aufruf.
+
 **(6) Frage:** `actor.Add(i)` mit einem `ref`-Parameter ohne `await`: der Actor kann schreiben, wenn es die Variable nicht mehr gibt. (Empfehlung: ein Compilerfehler, wo es erkennbar
 ist, sonst eine Exception.)
 

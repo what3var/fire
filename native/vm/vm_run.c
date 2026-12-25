@@ -2719,6 +2719,7 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* hint = KNAME(U16(ip));
             ip += 2;
             if (hint && hint[0] == '\x02') vm->pendingExact = hint;
+            else if (hint && hint[0] == '\x03') sp[-1].wide = ovRefType(hint + 1);   /* (the address on top: the declared type of its variable) */
             break;
         }
         case OP_ArgNames: vm->pendingArgNames = KNAME(U16(ip)); ip += 2; break;

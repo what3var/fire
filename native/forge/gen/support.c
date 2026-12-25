@@ -421,7 +421,7 @@ static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const F
 }
 
 /* Overloads.IsLoose / Overrides */
-static bool fgIsLoose(const char* d) { return !d || !*d || d[0] == 'g'; }
+static bool fgIsLoose(const char* d) { if (d && *d == '&') d++; return !d || !*d || d[0] == 'g'; }
 static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     int i;
     if (derived->paramCount != baseProto->paramCount) return false;

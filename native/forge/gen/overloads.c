@@ -252,14 +252,21 @@ static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i) {
     return streq0(fcOverloadTypeAt(p, i), "k:lambda") && streq0(fcOverloadTypeAt(q, i), "k:lambda") && *fcOverloadSigAt(p, i) && *fcOverloadSigAt(q, i)
         && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, i));
 }
+/* the score of an argument for a `ref` parameter ("&k:int"): `a` as it was passed (its address carries the type of the variable), `v` what the variable holds */
+static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const FcProto* p, int i, const char* ownerObj) {
+    const char* d = fcOverloadTypeAt(p, i) + 1;
+    return fcFmt(g->c, "(isPtr(%s) ? ovRefScore(%s, %s, %s, %s) : %d)", a, a, CString(g, d), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))),
+        OverloadScoreExpr(g, v, d, fcOverloadOpAt(p, i), ownerObj, p->typeParamCount > 0), FGOV_NoMatch);
+}
 static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent,
     const char* (*argValue)(void* ctx, int i), const char* name) {
     FcBuf sb = {0};
     int c, c2, i;
-    bool typedArrays = false, lambdaPairs = false;
+    bool typedArrays = false, lambdaPairs = false, refs = false;
     for (c = 0; c < count; c++) {
         for (i = 0; i < argc && i < candidates[c]->paramCount; i++) {
             if (fcOverloadOpAt(candidates[c], i)[0] == 'A') typedArrays = true;
+            if (fcOverloadTypeAt(candidates[c], i)[0] == '&') refs = true;
             for (c2 = c + 1; c2 < count; c2++) if (i < candidates[c2]->paramCount && fgLambdaSigsDiffer(candidates[c], candidates[c2], i)) lambdaPairs = true;
         }
     }
@@ -270,13 +277,25 @@ static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int
         const char* typeCondition = proto->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "ovN == 0 || ovN == %d", proto->typeParamCount);
         fcBufFmt(&sb, "%sdo { if (!(%s)) break; int64_t t = 0; int s; (void)s;", indent, typeCondition);
         for (i = 0; i < argc && i < proto->paramCount; i++)
-            fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, i), fcOverloadOpAt(proto, i), ownerObj,
-                proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
+            fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", fcOverloadTypeAt(proto, i)[0] == '&'
+                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, i, ownerObj)
+                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, i), fcOverloadOpAt(proto, i), ownerObj, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
         if (lambdaPairs) fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; ovTie = -1; } else if (t == ovBest) ovTie = %d; } while (0);\n", c, c);
         else fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; } } while (0);\n", c);
     }
     /* (no overload takes the call, and one refused an array without an element type: the exception asks for the cast - SPEC 5.4.3, like the VM) */
     if (typedArrays) fcBufFmt(&sb, "%sif (ovWin < 0 && ovU) { ovUntypedArrayError(%s); return Undef(); }\n", indent, CString(g, name));
+    if (refs) {   /* (no overload fits: the first whose `ref` parameters have the types of the variables says what does not - as vmSelect) */
+        fcBufFmt(&sb, "%sif (ovWin < 0) {\n", indent);
+        for (c = 0; c < count; c++) {
+            fcBufFmt(&sb, "%s    %sif (%s", indent, c ? "else " : "", candidates[c]->typeParamCount == 0 ? "ovN == 0" : fcFmt(g->c, "(ovN == 0 || ovN == %d)", candidates[c]->typeParamCount));
+            for (i = 0; i < argc && i < candidates[c]->paramCount; i++)
+                if (fcOverloadTypeAt(candidates[c], i)[0] == '&')
+                    fcBufFmt(&sb, " && ovRefMay(a%d, %s, %s)", i, CString(g, fcOverloadTypeAt(candidates[c], i) + 1), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(candidates[c], i))));
+            fcBufFmt(&sb, ") ovWin = %d;\n", c);
+        }
+        fcBufFmt(&sb, "%s    else { ovRefError(%s); return Undef(); }\n%s}\n", indent, CString(g, name), indent);
+    }
     /* (two overloads that differ in the types of a lambda type take the lambda alike: the run time knows it by the number of its parameters) */
     if (lambdaPairs)
         for (c = 0; c < count; c++)

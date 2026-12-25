@@ -51,6 +51,7 @@ typedef struct FcResolveResult {
                                     * is typed by its values right where it is made, a defined array when every element is defined (docs/spec/DEFINED_LITERALS.md) */
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
+    FcDict* refArgTypes;           /* Expr* (a variable given to a call whose method may take it by `ref`) -> FcTypeRef*: its declared type (SPEC 5.4.3) */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
     FcDict* derivedStrings;        /* LambdaParam* */
@@ -1433,11 +1434,12 @@ static bool SameSignature(FcList* a, FcList* b) {
 }
 /* Two signatures the run time cannot tell apart although their full types differ (`full`): the first parameter that differs so, as
  * "parameter 1 ('List<byte>' next to 'List<int>')" - for the message of E4000 */
+static const char* SigShown(FcResolver* r, const char* key) { return key[0] == '&' ? fcFmt(R_, "ref %s", key + 1) : key; }
 static const char* SignatureGap(FcResolver* r, FcList* fullA, FcList* fullB) {
     int i;
     for (i = 0; i < fullA->count && i < fullB->count; i++)
         if (!streq0((const char*)fullA->items[i], (const char*)fullB->items[i]))
-            return fcFmt(R_, "parameter %d ('%s' next to '%s')", i + 1, (const char*)fullB->items[i], (const char*)fullA->items[i]);
+            return fcFmt(R_, "parameter %d ('%s' next to '%s')", i + 1, SigShown(r, (const char*)fullB->items[i]), SigShown(r, (const char*)fullA->items[i]));
     return NULL;
 }
 #define FC_SIG_GAP_TEXT "the two differ only in %s, and the run time does not tell two values apart by that (the width of a single number: a value carries none) - through 'any' the call could not choose, so they are no overloads"

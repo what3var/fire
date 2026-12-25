@@ -1302,6 +1302,7 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 - A lambda that is created inside the function captures the **value** of a `ref` parameter (4.2.1), not the reference.
 - A call is bound to its method only at run time (by name and number of arguments). The caller therefore passes the reference when **any** method of this name
   and number of parameters declares that position `ref`; a method that declares it without `ref` receives the value (a copy for basic types and strings).
+  Which overload runs is chosen by the declared type of the variable too (5.4.3, "`ref` parameters").
 - `ref` is a word only in front of a parameter; as a variable name it stays possible.
 
 ### 5.4.3 Overloading by parameter type
@@ -1463,6 +1464,34 @@ that fits); when several fit it is `TC056`, when none does `TC038` (4.2.2). A la
 lambda without types (`x => x`) fits every lambda type of its parameter count: where two overloads then differ only in the types of the
 lambda type, the call throws an `ArgumentException` (`The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that
 came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').`).
+
+**`ref` parameters** (since 25 December 2026; DECISIONS Nachtrag 25.12.2026 (5)). `ref int`, `int` and `ref string` are three types: `F(ref int x)`, `F(int x)` and `F(ref string x)` are
+overloads. An overload with a `ref` parameter is a candidate only for a variable, and only if the variable is **declared with exactly the type of the parameter** (5.4.2) - for the type checker and at run time alike:
+
+```
+class S {
+    public static string I(ref int x) { return "ref int" }
+    public static string I(string x) { return "string" }
+    public static string H(ref int x, int k) { x = k; return "ints" }
+    public static string H(ref string x, string k) { x = k; return "strings" }
+}
+int i = 1
+string s = "a"
+any k = "new"
+S.I(i)       // ref int
+S.I(s)       // string - never the variable of another type
+S.H(s, k)    // strings
+S.H(i, k)    // ArgumentException: only H(ref int, int) can take `i`, and `k` holds no int - `i` stays 1
+```
+
+- The address the call passes carries the declared type of its variable, so a receiver of type `any`, a constructor, a method of an actor and a method reference choose the same way.
+- A variable of type `any` has no such type: it fits by what it holds, like a value given to a parameter without `ref`, and is checked at the call (5.4.2). An `any` variable is the only one a `ref any` takes.
+- The closeness: just behind the same type without `ref` (`F(int x)` runs beside `F(ref int x)`), before everything that converts (`W(ref int x)` beside `W(float x)` takes an `int` variable by `ref`); `ref T` ranks as a type
+  parameter, `ref any` as `any`.
+- A value (a literal, a result; also every argument of `Reflect.Call`) is no variable: no overload with `ref` there is a candidate.
+- When no overload fits, the first one whose `ref` parameters have the types of the variables says what does not (its checks throw); when there is none, the call throws the `ArgumentException` "No overload of 'H' takes
+  the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter."
+- `F(ref any x)` beside `F(any x)` and `F(ref T x)` beside `F(T x)` stay `E4000`. In a derived class `F(int x)` does not override `F(ref int x)` (`TC015` with `override`), it is another overload.
 
 So between a derived class, its base class, an interface and a generic
 parameter the priority is exactly that order: **derived > base > interface >

@@ -1,0 +1,32 @@
+Sub ref int
+Base string
+8
+s
+Base string
+s
+Sub ref int
+8
+impl ref int
+9
+impl string
+ints | strings | strings | 4 4
+Parameter 'k' is an int, not String. | strings | strings | 1 four
+ints
+strings
+No overload of 'Two' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.
+ints
+3 new 1.5 3
+Parameter 'y' is an int, not String.
+strings
+No overload of 'Two' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.
+strings
+1 new 1.5 new
+Sub ref int
+8
+Base string
+Sub ref string
+sub
+actor int
+actor string
+5
+five

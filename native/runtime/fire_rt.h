@@ -9252,6 +9252,41 @@ FIRE_FN int ovWithUnit(int base, Value v, int mode, uint32_t unit) {
     penalty = ovUnitPenalty(v, mode, unit);
     return penalty < 0 ? FIRE_OV_NOMATCH : base - penalty;
 }
+/* ---- an overload with a `ref` parameter (SPEC 5.4.3) ----
+ * The method reads and writes the variable itself, so the variable has exactly the type of the parameter. An address that goes to a call with such overloads
+ * carries the declared type of its variable in `wide`: a number in g_refTypes (0: not known - an `any` variable, the value decides). The text: the overload
+ * descriptor "k:int", "c:Geo.Dog", "k:array\x07int[]". */
+extern FIRE_RT_DATA const char* g_refTypes[256];
+/* does a variable of the type `wide` go to a `ref` parameter of the descriptor `d` (without its `&`) and the signature `sig`? 2: it has its type, 0: another
+ * one, 1: the texts do not say it - a type parameter, a unit */
+FIRE_FN int ovRefKind(uint8_t wide, const char* d, const char* sig) {
+    const char* have = g_refTypes[wide];
+    size_t n = strlen(d), m;
+    const char* s;
+    if (d[0] == 'g' || have == NULL) return 1;
+    s = strchr(have, '\x07');
+    m = s ? (size_t)(s - have) : strlen(have);
+    if (n != m || memcmp(d, have, n) != 0) return 0;
+    s = s ? s + 1 : "";
+    if (strcmp(s, sig) == 0) return 2;
+    return !*s || !*sig || strchr(s, '$') || strchr(sig, '$') || strchr(s, ':') || strchr(sig, ':') ? 1 : 0;
+}
+/* The score of the argument `a` for such a parameter; `value`: the score of what the variable holds. Behind the same type without `ref`. */
+FIRE_FN int ovRefScore(Value a, const char* d, const char* sig, int value) {
+    int kind;
+    if (!isPtr(a)) return FIRE_OV_NOMATCH;   /* (a value is no variable) */
+    kind = a.wide ? ovRefKind(a.wide, d, sig) : 1;
+    if (kind == 0) return FIRE_OV_NOMATCH;
+    if (kind == 2) return FIRE_OV_EXACT - 1;
+    return !*d || d[0] == 'g' ? value : ovMinus(value, 1);
+}
+/* no overload fits: may this one be called for the exception its checks give (a variable of another type must not be converted by them)? */
+FIRE_FN bool ovRefMay(Value a, const char* d, const char* sig) { return !isPtr(a) || !a.wide || ovRefKind(a.wide, d, sig) != 0; }
+FIRE_COLD FIRE_FN void ovRefError(const char* name) {
+    char text[400];
+    snprintf(text, sizeof text, "No overload of '%s' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.", name ? name : "?");
+    fireError("ArgumentException", text);
+}
 /* The ArgumentException of a call no overload takes because an argument is an array without an element type (SPEC 5.4.3). */
 FIRE_COLD FIRE_FN void ovUntypedArrayError(const char* name) {
     char text[400];
@@ -17195,6 +17230,24 @@ FIRE_FN void fire_threadsInit(void) {
     ownListInit(&g_terminateOwn, 0, NULL);
 }
 #endif  /* FIRE_THREADS */
+/* the number of a type text in g_refTypes (ovRefKind): made once per place that passes an address */
+FIRE_COLD FIRE_FN uint8_t ovRefType(const char* text) {
+    int i;
+    uint8_t found = 0;
+#ifdef FIRE_THREADS
+    fire_mutex_lock(&g_thrM);
+#endif
+    for (i = 1; i < 256 && g_refTypes[i]; i++) if (strcmp(g_refTypes[i], text) == 0) { found = (uint8_t)i; break; }
+    if (!found && i < 256) {   /* (more than 255 types: not known, the value decides) */
+        size_t n = strlen(text) + 1;
+        char* copy = (char*)fire_malloc(n);
+        if (copy) { memcpy(copy, text, n); g_refTypes[i] = copy; found = (uint8_t)i; }
+    }
+#ifdef FIRE_THREADS
+    fire_mutex_unlock(&g_thrM);
+#endif
+    return found;
+}
 #ifndef FIRE_THREADS
 /* (a program without fire threads: no poller - the net package waits as before) */
 FIRE_FN Value fire_fd_wait(Value fdv, Value ev, Value msv) { (void)fdv; (void)ev; (void)msv; return Int(-1); }
@@ -17259,6 +17312,7 @@ bool g_domainOn = false;
 const ResEntry* g_resources = NULL;
 const FireEnum* g_enums = NULL;
 const ArrClass* g_arrClasses = NULL;
+const char* g_refTypes[256];
 uint32_t g_arrClassCount = 0;
 const ArrClass* g_arrClassesOwn = NULL;
 uint32_t g_arrClassRoom = 0;
