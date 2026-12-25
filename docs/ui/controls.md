@@ -201,7 +201,7 @@ Everything of the `TextBox` (selection, clipboard, undo, drag & drop, `MaxLength
 
 `OnKey` makes a key of its own (Ctrl+Enter commits, a plain Enter still makes a line break):
 
-```fire
+```fire fragment
 area.OnKey = func (UI.Keys key, UI.KeyMods mod) on this => {
     if (key == UI.Keys.Enter && UI.Keyboard.Shortcut(mod)) {
         this.Commit()

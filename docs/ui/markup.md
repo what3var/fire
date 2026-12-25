@@ -581,7 +581,7 @@ from doing harm is [docs/spec/SANDBOX.md](../spec/SANDBOX.md).
 **`UI.Design.Active`** is `true` in the process of the design view (its script sets it before anything of the project runs) and `false` everywhere else. It is the query for a block in the middle
 of a method:
 
-```fire
+```fire outline
 construct() {
     this.Title = "Orders"
     if (UI.Design.Active) { this.Items = Order.Samples() } else { this.Load() }
@@ -592,7 +592,7 @@ construct() {
 `defined`), a constructor ends at once, a class - or a class with such a constructor - is drawn as a placeholder. **`[DesignOnly]`** before a method: executed only in the designer (it fills a sample
 list), at run time it does nothing - so it returns nothing (`undefined`):
 
-```fire
+```fire fragment
 class OrderPage : UI.Stack {
     [RuntimeOnly]
     undefined Connect() { this.db = new Db("orders.sqlite") }

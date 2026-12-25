@@ -56,7 +56,7 @@ static inline Value calc_clamp(Value v, Value low, Value high) {
 
 `Calc/calc.fire`: the fire side wraps them
 
-```fire
+```fire fragment
 namespace Calc {
     class Fast {
         public static int Add(int a, int b) { return __calc_add(a, b) }
@@ -67,7 +67,7 @@ namespace Calc {
 
 `App/main.fire`
 
-```fire
+```fire fragment
 #import "Calc"
 
 print(Calc.Fast.Add(2, 3))          // 5

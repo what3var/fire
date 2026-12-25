@@ -5,7 +5,7 @@ current culture (from the operating system, switchable while the program runs) a
 culture writes them. It is pure fire (no ICU, no natives), the same in the VM and in a native program. `ui`, `ui.docking`, `ui.code` and `dialogs` take
 all their texts from it (English, German, French, Spanish so far).
 
-```fire
+```fire fragment
 #import "i18n"
 
 I18n.Add("app", "en", new Resource("i18n/app.en.json").Text())
@@ -55,7 +55,7 @@ The texts travel inside the program, in the VM and natively, without files next 
 program is compiled ([Resources](../stdlib/resources.md)), also in a package. Each package adds its resources once, when the program starts (a static
 field of its `Texts` class):
 
-```fire
+```fire fragment
 namespace UI {
     class Texts {
         static bool added = UI.Texts.Register()

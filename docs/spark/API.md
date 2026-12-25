@@ -7,7 +7,7 @@ the small mode), revisions 1 to 3 added in F4 (`Spark.PropertySet`, [The Propert
 Code: `tools/spark/api` (library project `spark.api.fireproj`, import `spark.api`, namespace `Spark`), tests `tools/spark/api/testing`
 (`forge test tools/spark/api/spark.api.fireproj`). The frame that implements spark's side is `tools/spark/app` ([below](#the-frame)).
 
-```fire
+```fire fragment
 #import "spark.api"
 
 class PixelFactory : Spark.IEditorFactory {
@@ -142,7 +142,7 @@ The set belongs to the editor; the panel keeps a reference while it shows it. So
 (the built-in designers keep them in a `List<Spark.PropertySet>(Owns.Values)` and drop the older ones after `ShowProperties` of the newer), and
 calls `ShowProperties(undefined)` in `Deactivate` and `Dispose`.
 
-```fire
+```fire fragment
 var set = new Spark.PropertySet("Button ok")
 var row = set.Add("Content", "text", "OK", "Common")
 row.IsSet = true
@@ -213,7 +213,7 @@ the extension (else its name); the version and the description shown are those o
 
 An extension's code says what it has through **one class**, the description's `"entry"`, a `Spark.IExtension`:
 
-```fire
+```fire fragment
 namespace Hex {
     class Extension : Spark.IExtension {
         construct() { }

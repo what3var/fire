@@ -16,7 +16,7 @@ if (path != undefined) { print(IO.File.ReadAllText(path)) }
 var target = Dialogs.SaveFileDialog.Show("Text files|*.txt", "notes.txt")
 var folder = Dialogs.FolderBrowserDialog.Show("Where should the pictures go?")
 
-if (Dialogs.MessageBox.Show("Save the changes?", "Editor", Dialogs.MessageBoxButtons.YesNoCancel) == Dialogs.DialogResult.Yes) { ... }
+if (Dialogs.MessageBox.Show("Save the changes?", "Editor", Dialogs.MessageBoxButtons.YesNoCancel) == Dialogs.DialogResult.Yes) { print("save") }
 ```
 
 With more settings, like in .NET:
@@ -136,10 +136,10 @@ which have the same order), so a program shows it without importing `dialogs`, a
 stripping). `UI.Messages.Handler` (`func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) => UI.MessageResult`)
 comes first - the tests answer so, without a window; `UI.MessageBox.OnShow` (`func (UI.DialogWindow box)`) sees each box right before it shows.
 
-```fire
+```fire fragment
 #import "ui"
 
-if (window.ShowMessage("Save the changes to notes.txt?", "Editor", UI.MessageButtons.YesNoCancel, UI.MessageIcon.Warning) == UI.MessageResult.Yes) { ... }
+if (window.ShowMessage("Save the changes to notes.txt?", "Editor", UI.MessageButtons.YesNoCancel, UI.MessageIcon.Warning) == UI.MessageResult.Yes) { print("save") }
 ```
 
 spark asks so before a document with changes closes.

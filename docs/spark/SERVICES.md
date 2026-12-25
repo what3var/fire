@@ -19,7 +19,7 @@ No client waits for a process. Each one implements `Spark.Services.IPumped` (`bo
 waiting), turns lines into answers and events and calls the handlers **from `Pump`**, on the thread that pumps. The frame adds the clients to one
 `Dispatcher` and drains it from the loop of the window:
 
-```fire
+```fire fragment
 var dispatcher = new Spark.Services.Dispatcher()
 dispatcher.Add(serve)        // ServeClient
 dispatcher.Add(check)        // BackgroundCheck

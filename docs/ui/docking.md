@@ -154,7 +154,7 @@ their items go into the overflow menu. `ShowGrip = false` fixes a strip in place
 
 `manager.Documents()` puts a `UI.Docking.DocumentArea` in the centre - a [`TabControl`](workbench.md#tabcontrol) made for editors - and returns it:
 
-```fire
+```fire fragment
 var docs = manager.Documents()
 docs.EmptyText = "Open a file"
 var doc = docs.OpenNew("main.fire", new UI.TextArea("", 0, 0, -1, -1), "/src/main.fire")

@@ -28,7 +28,7 @@ click or Enter as *activation*. Their items can come from the element itself, fr
 </Window>
 ```
 
-```fire
+```fire error TC001
 #include "People.fxml"
 
 class Person {
@@ -168,7 +168,7 @@ While a drag (inside the window) is over the tree, two helpers work, in `Single`
 
 Nodes that were opened by `DragExpandDelay` stay open when the drag ends or is cancelled (they are not closed again). Drags from other programs do not scroll or open nodes.
 
-```fire
+```fire fragment
 tree.SelectionMode = UI.SelectionMode.Multiple
 tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) => { return new UI.DragData(nodes.Count + " items", nodes, "nodes") }
 tree.OnNodeDragOver = func (UI.TreeNode node, UI.DragData d) => { return node != undefined && node.HasChildren() ? UI.DropEffect.Move : UI.DropEffect.None }

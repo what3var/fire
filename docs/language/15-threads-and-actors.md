@@ -165,7 +165,7 @@ class Demo {
     public static undefined Run() {
         var c = new Counter()
         var add = func (int k) on c => { Count = Count + k; return Count }
-        var sum = await taking add {
+        any sum = await taking add {
             return add(5) + add(2)          // both run in the main program, on c itself
         }
         print(sum + " " + c.Count)              // 12 7
@@ -313,14 +313,14 @@ section does not stop accesses outside of one), or send copies through a channel
 
 ```fire
 #import "time"
-class Item { int v = 0
+class Item { public int v = 0
     construct(int v) { this.v = v } }
 class Stock {
     public static int Count(Item list[]) { Sleep(10ms); return list.Length }
 }
 var list = [new Item(1), new Item(2)]
 var n = await Stock.Count(list)
-var sum = await taking list { var s = 0; foreach (i in list) { s = s + i.v }; return s }
+any sum = await taking list { int s = 0; foreach (i in list) { s = s + i.v!int }; return s }
 print(n + " " + sum)
 ```
 

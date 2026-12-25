@@ -59,7 +59,7 @@ initializer is `undefined` until it is assigned). This is checked at run time to
   is converted, one with a dimension is a `UnitMismatchException`. A declaration with a unit (`float:m`) converts into it, `: any` takes every unit, and
   one whose initializer has a unit (`float len = 1cm`) takes that unit (see [Units](05-units.md)).
 
-```fire
+```fire error TC001
 class Box {
     public float Size
     construct(float s) { this.Size = s }
@@ -81,7 +81,7 @@ method those that were found for it. With `any` for it (`new Box<any>()`) `T` is
 A **local variable** keeps the promise of its type too: `int x = someAny` with a string in it is an `ArgumentException`
 (`Variable 'x' is an int, not String.`), checked only where the type checker cannot tell beforehand.
 
-```fire
+```fire error TC002
 class Point { public int X = 1 }
 class Other { int x = 2 }
 class Show {
@@ -101,7 +101,7 @@ methods of a parameter or field of a class are reached directly (by index, witho
 Write `defined` in front of a value type (`int`, `float`, `bool`, `word`, `char`, `byte`, with or without a width or a unit) and the declaration
 never holds `undefined`: a parameter, a field, a property, a return value or a variable.
 
-```fire
+```fire error TC022
 class Stats {
     public defined int Count                      // starts at 0
     defined float : m distance             // starts at 0m
@@ -141,7 +141,7 @@ static int Next(int a[], int i) {
 **Strings, enums and objects** can be `defined` too - `defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record - at a
 parameter, a field, a property, a return value and a variable, with the same check and the same messages:
 
-```fire
+```fire error TC001
 enum Color { Red, Green, Blue }
 class Dog {
     public string Name
@@ -470,7 +470,7 @@ A variable, a field, a static field, a property, a parameter, a return value or 
 | a byte buffer | its bytes as characters (`buffer.ToString()`) |
 | `undefined` | stays `undefined` (`defined string` makes it the `ArgumentException`) |
 
-```fire
+```fire error TC043
 string j = 5
 print(j.Length)          // 1 - j is the text "5"
 print(j == 5)            // False: a string is not a number
@@ -490,7 +490,7 @@ index and the value), the `value` of a property's setter (`row.Title = 5`), a ty
 because a name or a key passed as a number is usually a mistake - `row[0]` for an indexer `operator[](string name)` asks for the column named `"0"`,
 not for the first one. Where the text is meant, say so: `"" + x` or `x.ToString()`.
 
-```fire
+```fire error TC037
 class Row {
     any operator[](string name) { return name }
     public string Find(string key) { return key }
@@ -549,7 +549,7 @@ happen: `!` checks (it throws an `ArgumentException` when the value does not fit
 `byte`, rounding for `float[32]`/`float[16]`/`float[8]`). Without one the type checker says `TC001` (`TC002` for a parameter, `TC003` for a
 return value) with the reason and both casts:
 
-```fire
+```fire error TC001
 int n = 300
 byte b = n              // TC001: an 'int' is not proven to fit a 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte' (cuts it)
 byte c = n$byte         // 44

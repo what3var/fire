@@ -5,7 +5,7 @@ colour, a texture, a material and everything else an object has, and it is added
 
 ![A smooth terrain and the same heights in blocks, with a ball standing on the ground](../images/terrain.png)
 
-```fire
+```fire fragment
 #import "scene3d"
 #import "scene3d.terrain"
 

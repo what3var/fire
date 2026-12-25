@@ -162,7 +162,7 @@ win.EnableEvents()
 while (win.Tick()) {                       // shows the frame, fetches the events; false when closed
     any e = win.NextEvent()
     while (e != undefined) {
-        if (e[0] == EventType.MouseDown) { r.FillCircle(e[2], e[3], 6, dot) }
+        if (e[0] == EventType.MouseDown) { r.FillCircle(e[2]!int, e[3]!int, 6, dot) }
         if (e[0] == EventType.KeyDown) { print("key " + e[1]) }
         e = win.NextEvent()
     }
