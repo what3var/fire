@@ -20,7 +20,7 @@ d[1] = 1
 d[2] = 260
 Dictionary<int, byte> db = copy$Dictionary<int, byte> d
 print(db[2])
-try { Dictionary<int, byte> dc = copy!Dictionary<int, byte> d } catch (ArgumentException e) { print(e.Message) }
+try { Dictionary<int, byte> dc = copy!Dictionary<int, byte> d } catch (OverflowException e) { print(e.Message) }
 List<any> la = new List<any>()
 la.Add(1)
 // (a `string` element holds the text of what goes in, D14: the typed copy converts - DECISIONS Nachtrag 22.12.2026 (5), "per copy-cast wandeln")

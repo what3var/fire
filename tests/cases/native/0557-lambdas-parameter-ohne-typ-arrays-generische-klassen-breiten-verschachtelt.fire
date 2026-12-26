@@ -108,14 +108,14 @@ try { m2(nestedTexts) } catch (ArgumentException e) { print("m2 " + e.Message) }
 undefined lambda<int[16]> w1 = x => print(x)
 undefined lambda<int[16]> w2 = (int[16] x) => print(x)
 // (since TYPING phase 3 a value of type any that does not fit the width of the parameter throws - 70000 is no int[16])
-try { w1(big) } catch (ArgumentException e) { print("w1 throws") }
-try { w2(big) } catch (ArgumentException e) { print("w2 throws") }
-try { new Box<int[16]>().One(x => print(x), big) } catch (ArgumentException e) { print("16 throws") }
-try { new Box<int[16]>().One((int[16] x) => print(x), big) } catch (ArgumentException e) { print("16typed throws") }
-try { new Box<int[8]>().One(x => print(x), big) } catch (ArgumentException e) { print("8 throws") }
-try { new Box<int[8]>().One((int[8] x) => print(x), big) } catch (ArgumentException e) { print("8typed throws") }
-try { new Box<byte>().One(x => print(x), big) } catch (ArgumentException e) { print("byte throws") }
-try { new Box<byte>().One((byte x) => print(x), big) } catch (ArgumentException e) { print("bytetyped throws") }
+try { w1(big) } catch (OverflowException e) { print("w1 throws") }
+try { w2(big) } catch (OverflowException e) { print("w2 throws") }
+try { new Box<int[16]>().One(x => print(x), big) } catch (OverflowException e) { print("16 throws") }
+try { new Box<int[16]>().One((int[16] x) => print(x), big) } catch (OverflowException e) { print("16typed throws") }
+try { new Box<int[8]>().One(x => print(x), big) } catch (OverflowException e) { print("8 throws") }
+try { new Box<int[8]>().One((int[8] x) => print(x), big) } catch (OverflowException e) { print("8typed throws") }
+try { new Box<byte>().One(x => print(x), big) } catch (OverflowException e) { print("byte throws") }
+try { new Box<byte>().One((byte x) => print(x), big) } catch (OverflowException e) { print("bytetyped throws") }
 new Box<float[16]>().One(x => print(x), third)
 new Box<float[16]>().One((float[16] x) => print(x), third)
 // 4. a type parameter of the place: the type argument the object or the call got

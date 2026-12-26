@@ -8,5 +8,5 @@ l.Add(3)
 print(T.First(copy! l))
 print(T.Make(l)[0])
 l[0] = 999
-try { print(T.First(copy! l)) } catch (ArgumentException e) { print("999 is no byte") }
+try { print(T.First(copy! l)) } catch (OverflowException e) { print("999 is no byte") }
 //# name: a typed copy without a type takes the type of the parameter or the return value
