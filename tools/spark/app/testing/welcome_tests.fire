@@ -129,9 +129,20 @@ class WelcomeTests {
         var short = r.Shorten(root, r.Path, 300)
         Testing.Assert.IsTrue(short.StartsWith("/...") && short.EndsWith("/RcFilter.fireproj"), short)
         Testing.Assert.AreEqual("C:\\...\\a.fire", r.Shorten(root, "C:\\one\\two\\three\\four\\five\\six\\a.fire", r.TextWidth(root, "C:\\...\\a.fire")))
+        // the flame: the next picture by the clock paints only itself; a still one never changes
+        var was = d.Flame.Still
+        root.Draw()
+        d.Flame.Step()
+        Testing.Assert.IsFalse(root.Dirty)
+        d.Flame.Still = was + 1
+        d.Flame.Step()
+        Testing.Assert.IsTrue(root.Dirty)
+        d.Flame.Still = was
+        d.Flame.Step()
+        root.Draw()
         SparkShots.CheckPicture(root.Framebuffer, "welcome")
         d.Press("cancel")
-        // more recent ones than fit: they scroll, the wheel and the keyboard reach the last one, Open... stays
+        // more recent ones than fit: they scroll together with Open..., the wheel and the keyboard reach the last one
         for (var i = 1; i <= 8; i = i + 1) { w.Settings.AddRecent("/home/me/notes/page" + i + ".md") }
         SparkApp.WelcomeDialog.Forced = "night5"
         w.ShowWelcome()
@@ -149,7 +160,7 @@ class WelcomeTests {
         root.Invalidate()
         root.Draw()
         UI.Button lastRow = d.Rows[12]
-        Testing.Assert.AreEqual(open, d.Rows[0].Ay)
+        Testing.Assert.IsTrue(d.Rows[0].Ay < open)
         Testing.Assert.IsTrue(lastRow.Ay + lastRow.ActualHeight <= d.Scroll.Ay + d.Scroll.ActualHeight, "" + lastRow.Ay)
         Testing.Assert.IsTrue(root.Content.HitTest(lastRow.Ax + 20, lastRow.Ay + 20) == lastRow)
         SparkShots.CheckPicture(root.Framebuffer, "welcome-scroll")

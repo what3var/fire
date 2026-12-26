@@ -9,7 +9,7 @@ namespace SparkApp {
     // The welcome dialog after the user's sketch of 24.12.2026 (at the start, after the assistant of the first start, Help > Welcome): on top a band that is the material
     // of the desktop (Mica, acrylic - the one chosen for the main window; opaque where there is none) with a line from a pool, by day or by night; below on the left
     // the tile of a new project and small ones with only a symbol - script, circuit, Markdown, canvas, samples -, on the right the rows "Open..." and the recent
-    // solutions and files, each with its name and its path; "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice
+    // solutions and files, each with its name and below it its path; beside the line a small flame (WelcomeFlame); "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice
     // closes it first.
     class WelcomeDialog : SparkDialog {
         // the new project, then the small ones in the order of `Results`
@@ -20,7 +20,8 @@ namespace SparkApp {
         public UI.CheckBox ShowAtStart
         public UI.Label Heading
         public UI.Border Band
-        // the recent ones scroll (all that spark remembers), Open... stays above them
+        public WelcomeFlame Flame
+        // Open... and the recent ones (all that spark remembers) scroll together
         public UI.ScrollViewer Scroll
         Brush bandBack
 
@@ -31,7 +32,7 @@ namespace SparkApp {
         // the tests and the pictures: the line that is shown ("day1"; "": one from the pool)
         public static string Forced = ""
 
-        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 900, 634) {
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "welcome.title"), 860, 600) {
             // (a window of its own, with the desktop's frame: DialogHost)
             this.OwnWindow = true
             this.WindowMaterial = true
@@ -40,14 +41,20 @@ namespace SparkApp {
             this.Recent = new List<string>()
             var dark = bench.UIRoot.Dark
             this.bandBack = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x332D39 : 0xE4DEE8))
-            this.Band = new UI.Border(0, 0, -1, 92)
+            this.Band = new UI.Border(0, 0, -1, 74)
             this.Band.Background = this.bandBack
             this.Band.Thickness = 0
-            this.Band.Padding = new UI.Thickness(36, 0, 24, 14)
+            this.Band.Padding = new UI.Thickness(36, 0, 24, 10)
             this.Heading = new UI.Label(I18n.Text("spark", "welcome." + WelcomeDialog.Line(DateTime.Now.Hour, DateTime.UtcNow.Ticks / 10000)))
-            this.Heading.FontSize = 34
+            this.Heading.FontSize = 27
             this.Heading.VerticalAlign = UI.VAlign.Center
-            this.Band.SetChild(this.Heading)
+            var line = new UI.StackPanel(0, 0, -1, -1, true, 14, 0)
+            line.VerticalAlign = UI.VAlign.Center
+            line.Add(this.Heading)
+            this.Flame = new WelcomeFlame(WelcomeDialog.Forced == "" ? -1 : 40)
+            this.Flame.VerticalAlign = UI.VAlign.Center
+            line.Add(this.Flame)
+            this.Band.SetChild(line)
             var foot = new UI.DockPanel(0, 0, -1, -1)
             foot.LastChildFill = false
             this.ShowAtStart = new UI.CheckBox(I18n.Text("spark", "welcome.showAtStart"), 0, 0, bench.Settings.Get("spark", "welcomeDialog", true))
@@ -56,8 +63,8 @@ namespace SparkApp {
             foot.Add(this.ShowAtStart)
             var go = new DialogButton(I18n.Text("spark", "welcome.continue"), this, "cancel")
             go.Width = -1
-            go.Height = 36
-            go.FontSize = 18
+            go.Height = 32
+            go.FontSize = 15
             // (a link: no face of its own)
             var under = UI.Theme.ColorOf(this.Background, 0)
             go.Background = new SolidBrush(under)
@@ -73,8 +80,8 @@ namespace SparkApp {
             tiles.Dock = UI.Dock.Left
             tiles.Margin = new UI.Thickness(0, 0, 18, 0)
             var project = this.AddTile(I18n.Text("spark", "welcome.newProject"), "NewProject", "project", 222, 0xD84315)
-            project.IconSize = 30
-            project.FontSize = 18
+            project.IconSize = 26
+            project.FontSize = 15
             tiles.Add(project)
             var results = WelcomeDialog.Results()
             var keys = ["newScript", "newCircuit", "newMarkdown", "newCanvas", "samples"]
@@ -87,15 +94,14 @@ namespace SparkApp {
                     tiles.Add(row)
                 }
                 var t = this.AddTile("", icons[i], results[i], 105, colours[i])
-                t.IconSize = 38
+                t.IconSize = 34
                 t.ToolTip = I18n.Text("spark", "welcome." + keys[i])
                 row.Add(t)
             }
             columns.Add(tiles)
-            // the rows: Open..., below it the recent solutions and the recent files in a section that scrolls (five rows and the start of the sixth)
-            var right = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
-            right.Add(this.AddRow(I18n.Text("spark", "welcome.open"), "", "Open", "open"))
-            var rows = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
+            // the rows: Open..., below it the recent solutions and the recent files, all in one section that scrolls
+            var rows = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            rows.Add(this.AddRow(I18n.Text("spark", "welcome.open"), "", "Open", "open"))
             foreach (list in [bench.Settings.RecentSolutions, bench.Settings.Recent]) {
                 foreach (path in list) {
                     if (this.Recent.IndexOf(path) >= 0) { continue }
@@ -110,11 +116,10 @@ namespace SparkApp {
                 rows.Add(none)
             }
             // (room between the rows and the bar)
-            if (this.Recent.Count > 5) { rows.Margin = new UI.Thickness(0, 0, 8, 0) }
-            this.Scroll = new UI.ScrollViewer(0, 0, -1, 345)
+            if (this.Recent.Count > 6) { rows.Margin = new UI.Thickness(0, 0, 8, 0) }
+            this.Scroll = new UI.ScrollViewer(0, 0, -1, 392)
             this.Scroll.SetContent(rows)
-            right.Add(this.Scroll)
-            columns.Add(right)
+            columns.Add(this.Scroll)
             this.AddElement(columns)
             this.DefaultResult = "cancel"
         }
@@ -157,6 +162,7 @@ namespace SparkApp {
         // The band shows the material of its window while there is one (it comes and goes with the transparency of the system).
         public override undefined Tick() {
             if (this.WindowHost == undefined) { return }
+            this.Flame.Step()
             Brush back = this.WindowHost.Root.BackdropShown() ? undefined : this.bandBack
             if (this.Band.Background == back) { return }
             this.Band.Background = back
@@ -191,43 +197,135 @@ namespace SparkApp {
         }
     }
 
-    // A row of the welcome dialog across its column: the symbol, the name and - dimmed behind it - the path, shortened in the middle when it does not fit (the
-    // tooltip has all of it).
+    // A row of the welcome dialog across its column: the symbol, the name and - dimmed and smaller below it - the path, shortened in the middle when it does not
+    // fit (the tooltip has all of it). Without a path the name alone, in the middle of the height.
     class WelcomeRow : DialogButton {
         public string Path = ""
+        // the sizes of the letters
+        static defined int nameSize = 16
+        static defined int pathSize = 13
         Brush dim
 
         construct(string name, string path, SparkDialog dialog, string result) : base(name, dialog, result) {
             this.Path = path
             this.Width = -1
-            this.Height = 55
-            this.IconSize = 28
-            this.FontSize = 18
+            this.Height = 52
+            this.IconSize = 26
+            this.FontSize = WelcomeRow.nameSize
             this.ContentAlign = UI.HAlign.Start
             this.HorizontalAlign = UI.HAlign.Fill
             this.ToolTip = path
             this.dim = new SolidBrush(UI.Theme.FromRgb(0x857A8E))
         }
 
+        defined int PathWidth(UI.Root root, string text) { return root.Renderer.TextWidth(text, root.FontFor(this.FontName(root)), WelcomeRow.pathSize) }
+
         // `path` in `room` pixels: folders in the middle give way to "...", the drive (or root) and the file stay.
         public string Shorten(UI.Root root, string path, defined int room) {
-            if (this.TextWidth(root, path) <= room) { return path }
+            if (this.PathWidth(root, path) <= room) { return path }
             var sep = path.IndexOf("\\") >= 0 ? "\\" : "/"
             var parts = path.Split(sep)
             for (var from = 2; from < parts.length; from = from + 1) {
                 var s = parts[0] + sep + "..."
                 for (var i = from; i < parts.length; i = i + 1) { s = s + sep + parts[i] }
-                if (this.TextWidth(root, s) <= room) { return s }
+                if (this.PathWidth(root, s) <= room) { return s }
             }
             return ""
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            base.Draw(root, ax, ay)
-            if (this.Path == "" || !this.NeedsDraw(root, ax, ay)) { return }
-            var x = 12 + this.IconSize + 6 + this.TextWidth(root, this.Text) + 16
-            var shown = this.Shorten(root, this.Path, this.ActualWidth - x - 12)
-            if (shown != "") { this.DrawString(root, ax + x, ay + (this.ActualHeight - this.TextHeight(root)) / 2, shown, this.dim) }
+            if (this.Path == "") {
+                base.Draw(root, ax, ay)
+                return
+            }
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            // (the face, the frame and the symbol as every button has them)
+            var theme = root.Theme
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.Hover ? (this.Pressed ? theme.FacePressed : theme.FaceHover) : theme.Face, this.Focused ? theme.BorderFocus : theme.Border)
+            if (this.Icon != undefined) { this.Icon.DrawSymbol(root, ax + 12, ay + (this.ActualHeight - this.IconSize) / 2, this.IconSize, theme.Text) }
+            var font = root.FontFor(this.FontName(root))
+            var x = ax + 12 + this.IconSize + 6
+            var room = this.ActualWidth - (x - ax) - 12
+            var h = root.Renderer.TextHeight(font, WelcomeRow.nameSize)
+            var y = ay + (this.ActualHeight - h - root.Renderer.TextHeight(font, WelcomeRow.pathSize)) / 2
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 2), UI.M.Max(0, this.ActualHeight - 2))
+            this.DrawString(root, x, y, this.Text, theme.Text)
+            root.Renderer.DrawText(x, y + h, this.Shorten(root, this.Path, room), this.dim, undefined, font, WelcomeRow.pathSize)
+            root.PopClip()
+        }
+    }
+
+    // The small flame beside the line of the welcome dialog: the one of spark's symbol in coarse pixels, flickering, with a few sparks that rise from it and burn
+    // out. Everything follows from the number of the picture (about eleven a second, by the clock); only this element is painted anew.
+    class WelcomeFlame : UI.Element {
+        // the pixels of the picture and the size of one
+        static defined int Columns = 18
+        static defined int Lines = 20
+        static defined int Dot = 3
+        // the rows of the flame from the bottom: half of its width
+        static defined float shape[] = [2.4, 3.4, 4.1, 4.4, 4.3, 3.9, 3.4, 2.8, 2.2, 1.6, 1.1, 0.6]
+        // from the edge to the core: the colours of the symbol
+        static defined int colours[] = [0x5B1590, 0x9A1583, 0xD81E6B, 0xF4512C, 0xFF8A1F, 0xFFC04A, 0xFFE9A0]
+        List<Brush> brushes
+        // the number of the picture; `Still` (0 or more): always this one (the tests, the pictures of the documentation)
+        defined int frame = 0
+        public defined int Still = -1
+
+        construct(defined int still = -1) : base(0, 0, WelcomeFlame.Columns * WelcomeFlame.Dot, WelcomeFlame.Lines * WelcomeFlame.Dot) {
+            this.Still = still
+            this.frame = still >= 0 ? still : WelcomeFlame.Now()
+            this.brushes = new List<Brush>()
+            foreach (c in WelcomeFlame.colours) { this.brushes.Add(new SolidBrush(UI.Theme.FromRgb(c))) }
+        }
+
+        static defined int Now() { return DateTime.UtcNow.Ticks / 900000 % 1000000 }
+
+        // The next picture, when it is time for it.
+        public undefined Step() {
+            var now = this.Still >= 0 ? this.Still : WelcomeFlame.Now()
+            if (now == this.frame) { return }
+            this.frame = now
+            this.Invalidate()
+        }
+
+        undefined Pixel(UI.Root root, defined int ax, defined int ay, defined int x, defined int y, defined int colour) {
+            if (x < 0 || y < 0 || x >= WelcomeFlame.Columns || y >= WelcomeFlame.Lines) { return }
+            root.Renderer.FillRect(ax + x * WelcomeFlame.Dot, ay + y * WelcomeFlame.Dot, WelcomeFlame.Dot, WelcomeFlame.Dot, this.brushes[colour])
+        }
+
+        // A number from 0 to 1 that belongs to `n` (the same every time).
+        static defined float Noise(defined int n) {
+            var s = Math.Sin(n * 12.9898) * 43758.5453
+            return s - Math.Floor(s)
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            defined float t = this.frame
+            defined float middle = 7.5
+            // the flame: the tip sways more than the foot, the edges flicker
+            for (var r = 0; r < WelcomeFlame.shape.length; r = r + 1) {
+                defined float up = r
+                defined float at = middle + Math.Sin(t * 0.55 - up * 0.5) * up * 0.11
+                defined float half = WelcomeFlame.shape[r] * (1.0 + 0.10 * Math.Sin(t * 0.9 + up * 1.3))
+                for (var x = 0; x < WelcomeFlame.Columns; x = x + 1) {
+                    defined float off = x - at
+                    defined float d = Math.Abs(off) / half
+                    if (d > 1.0) { continue }
+                    // (hot in the middle, below and - as in the symbol - a little to the right)
+                    defined float heat = (1.0 - d) * 4.2 + 2.6 - up * 0.42 + off * 0.32 + (WelcomeFlame.Noise((this.frame / 2 * 31 + r) * 37 + x) - 0.5) * 1.3
+                    this.Pixel(root, ax, ay, x, WelcomeFlame.Lines - 1 - r, UI.M.Clamp(Math.Floor(heat)!int, 0, 6))
+                }
+            }
+            // the sparks: each rises from the flame in its own time, sways and burns out from orange to violet; then it starts again at another place
+            for (var i = 0; i < 4; i = i + 1) {
+                var life = 17 + i * 5
+                var age = (this.frame + i * 9) % life
+                var turn = (this.frame + i * 9) / life
+                var x = middle + (WelcomeFlame.Noise(turn * 7 + i) - 0.35) * 9.0 + Math.Sin(age * 0.45 + i) * 1.2
+                var y = 11.0 - age * 13.0 / life
+                this.Pixel(root, ax, ay, Math.Round(x)!int, Math.Round(y)!int, UI.M.Clamp(4 - age * 5 / life, 0, 4))
+            }
         }
     }
 }
