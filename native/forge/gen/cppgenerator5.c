@@ -108,8 +108,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         E("if (FIRE_UNLIKELY(pollLoop())) goto %s;", ExitLabel(g, f, st, locals));
         for (k = 0; k < st->arrayCount; k++) ES(ArrayRecheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     }
-    /* ... and without threads, on a small target, one for the OutOfMemoryException */
-    else if (sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && LoopAllocates(f, ins->a[0], ins->addr)) xOomPoll(x);
+    /* ... and without threads one for the OutOfMemoryException, when the loop allocates */
+    else if (sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && OomPollsLoop(g, f, ins->a[0], ins->addr)) xOomPoll(x);
 
     switch (ins->op) {
         case OP_LoadConst:

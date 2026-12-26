@@ -701,8 +701,8 @@ FIRE_THREAD_VARS(FIRE_X)
  *    limit goes down to g_stackHard: the catch block runs on top of the deep stack and has the margin between them. When a catch block ends the limit is the
  *    soft one again; passing the hard one while a stack overflow is being handled ends the program (fire_crash). The VM in C counts its frames as well.
  *  * OutOfMemoryException: a block of memory (FIRE_OOM_RESERVE) is held from the start. An allocation of the runtime that fails gives it back and tries again;
- *    if that works, the exception is pending on the strand (g_guard) and thrown at its next safe point - the entry of a fire function, a loop's jump back
- *    with threads, the VM's calls and jumps back - where the runtime is in a state it can unwind from. The block is taken again when a catch block ends.
+ *    if that works, the exception is pending on the strand (g_guard) and thrown at its next safe point - the entry of a fire function, the jump back of a
+ *    loop with threads or of one that allocates by itself, the end of a `try` block, the VM's calls and jumps back - where the runtime is in a state it can unwind from. The block is taken again when a catch block ends.
  *    An allocation too large to ever succeed (an array of a billion elements) throws at once where the program asks for it.
  *  * The crash handler (fire_guardInit): SIGSEGV, SIGBUS, SIGFPE, SIGILL on POSIX (on a stack of its own, sigaltstack), a vectored exception handler on
  *    Windows. It writes `Fatal error: <what>` and the fire stack trace as far as it can be read (else the raw return addresses) to stderr and ends the
@@ -761,6 +761,10 @@ static inline uintptr_t fire_spNow(void) {
 FIRE_COLD FIRE_RT_FN void* fire_mallocSlow(size_t n);
 FIRE_COLD FIRE_RT_FN void* fire_callocSlow(size_t count, size_t size);
 FIRE_COLD FIRE_RT_FN void* fire_reallocSlow(void* p, size_t n);
+/* (generated, where FIRE_OOM_DUE: the jump back of a loop that allocates without entering a fire function, the end of a `try` block) Throws the pending
+ * OutOfMemoryException - true: something is unwinding now. */
+FIRE_COLD FIRE_RT_FN bool fire_oomPoll(void);
+#define FIRE_OOM_DUE() (g_guard & FIRE_GUARD_OOM)
 /* The allocations of the runtime: on failure the reserve is given back and the allocation tried again (see above). */
 FIRE_FN void* fire_malloc(size_t n) { void* p = malloc(n); return FIRE_LIKELY(p != NULL) ? p : fire_mallocSlow(n); }
 FIRE_FN void* fire_calloc(size_t count, size_t size) { void* p = calloc(count, size); return FIRE_LIKELY(p != NULL) ? p : fire_callocSlow(count, size); }
@@ -768,6 +772,7 @@ FIRE_FN void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return 
 #else
 #define FIRE_SP() ((uintptr_t)0)
 #define FIRE_STACK_LOW() 0
+#define FIRE_OOM_DUE() (g_guard)   /* (without a reserve always 0) */
 #ifdef FIRE_OOM_SMALL
 /* (functions, not inline: a call of them is as long as one of malloc) */
 FIRE_RT_FN void* fire_malloc(size_t n);
@@ -784,6 +789,7 @@ FIRE_RT_FN void fire_oomPending(void);
 #define fire_malloc malloc
 #define fire_calloc calloc
 #define fire_realloc realloc
+#define fire_oomPoll() (false)
 #endif
 #endif
 /* The guards of the calling strand: the bounds of its stack (`low`, `size` bytes above it - NULL: those of the system thread it runs on). */
@@ -20370,6 +20376,11 @@ Value fire_guardTrip(void) {
     g_guard |= FIRE_GUARD_SO;
     g_stackLimit = g_stackHard;
     return fireError("StackOverflowException", "Stack overflow: the calls are nested too deeply.");
+}
+bool fire_oomPoll(void) {
+    if (g_unwind.active) return true;
+    fire_guardTrip();
+    return g_unwind.active != 0;
 }
 void fire_guardCaught(void) {
     if (g_guard & FIRE_GUARD_SO) {
