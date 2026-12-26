@@ -35,6 +35,20 @@ not for answers that must be right.
 The products use AVX2 (x86-64, chosen when the processor has it) or NEON (ARM64); elsewhere plain C. `model.Kernels` says which. The engine was
 checked against llama.cpp (the same tokens and the five most likely next tokens for Qwen 2.5, 3 and 3.5; LFM 3 by its perplexity on English text).
 
+## The model
+
+A `Model` is a loaded file. The sessions use it, so it has to live as long as they do.
+
+| Member | |
+| --- | --- |
+| `new AI.Model(path)` | loads the file; `AI.AIException` when it cannot be read |
+| `Close()` | frees the model and its sessions (the destructor does it too) |
+| `Name`, `Architecture` | what the file says about itself (`qwen35`, `lfm3`, ...) |
+| `ContextLength`, `VocabularySize`, `Layers`, `Parameters` | the tokens it can hold at most, the size of its vocabulary, its layers and its number of parameters |
+| `CountTokens(text)` | the number of tokens of a text (a control token such as `<|im_start|>` written in it counts as one) |
+| `ChatTemplate`, `StartText` | the chat template of the file (Jinja text; `AI.Chat` writes the ChatML itself) and the text of its start token (`""`: none) |
+| `Kernels` | what computes the products here: `AVX2`, `NEON` or `C` |
+
 ## Sessions
 
 A `Session` holds the **cache** of what the model has read (`context` tokens: prompt and answer together, 2048 by default). A prompt that starts like
