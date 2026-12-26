@@ -1,0 +1,1 @@
+{ "name": "All", "projects": ["OApi/OApi.fireproj", "OKit/OKit.fireproj", "OHost/OHost.fireproj"], "startup": "OHost" }

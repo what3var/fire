@@ -1,0 +1,9 @@
+namespace OApi {
+    interface IPart { string Name() }
+    class Part : OApi.IPart {
+        public int Size
+        construct(int size) { this.Size = size }
+        public string Name() { return "part " + this.Size }
+    }
+    class Fine : OApi.Part { construct(int size) : base(size) { } }
+}

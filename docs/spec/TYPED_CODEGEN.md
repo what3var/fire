@@ -1,7 +1,7 @@
 # Typen der Prüfung im erzeugten Code
 
 **Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut sind davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts)
-und Paket A ([gemessen](#gebaut-und-gemessen));
+und die Pakete A und C ([gemessen](#gebaut-und-gemessen));
 die Seitentabelle und alles danach gibt es nur als Prototyp. Was jetzt in welcher Reihenfolge lohnt, steht in der [Rangliste](#rangliste), was dabei schiefging, in der
 [Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
@@ -19,8 +19,8 @@ glauben darf, und in welchen Schritten man es ändert. Grundsatz: „Der Compile
   `defined int[]` 42 bis 75 % des Programms.
 * **Der größere Rest ist kein Typ**: ohne `leafAlive` (und die anderen Prüfungen, die `#performance` weglässt) bleiben weitere 10 bis 37 % weg, und kein Typ beweist, dass ein
   Objekt lebt.
-* **Die VM**: Typen in der Programmdatei brächten höchstens 13 % (eine Schleife aus Ganzzahlen): weiter nicht machen. Zwei Zwischenspeicher in `vm_run.c` ohne neues Format bringen
-  einem Suchbaum 13 %.
+* **Die VM**: Typen in der Programmdatei brächten höchstens 13 % (eine Schleife aus Ganzzahlen): weiter nicht machen. Zwischenspeicher in `vm_run.c` ohne neues Format (gebaut)
+  bringen einem Suchbaum 13 %, Interface-Aufrufen 32 %.
 
 ## Was heute verloren geht
 
@@ -343,7 +343,7 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 |---|---|---|---|
 | **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | **gebaut** |
 | **B: Tabelle** | 3, dann 4; Prüfstand `FIRE_TYPE_ASSERT` zuerst | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler2.c`, `gen/cppgenerator.c`, `gen/cppgenerator2.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator8.c`; die Hilfen für den Vergleich in eine eigene kleine Datei, nicht in `fire_rt.h`, oder nach A | sicher |
-| **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)) | `native/vm/vm_run.c` | sicher |
+| **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)), das Speichern in Felder, `float` | `native/vm/vm_run.c`, `vm.h`, `vm_plugin.c` | **gebaut** |
 | **D: regex** | 8 | `packages/regex/regex.fire` | sicher |
 | **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | unsicher, eigener Branch |
 | **F: Blattfunktionen** (nach B, neben E) | 7 | `gen/trace.c`, `gen/cppgenerator3.c` (Kopf der Funktion), `gen/cppgenerator4.c` (`xCheck`) | unsicher, eigener Branch |
@@ -374,6 +374,30 @@ callgrind, Millionen Instruktionen, gcc -O2, dasselbe erzeugte C mit der Laufzei
 
 `alloc` verliert, weil dort fast jede Liste etwas hält: die Frage kommt dazu.
 
+**C (VM).** Wie es geht, steht in [VM_C.md](VM_C.md#was-sich-die-vm-merkt). Anders als im Prototyp merkt sich nicht die Stelle im Code eine Klasse, sondern der erklärte Typ alle, die
+schon passten: darum kostet eine Stelle, an der die Klasse wechselt, nichts mehr, sie gewinnt. Dazu kam das Speichern in ein Feld mit erklärtem Typ, das bisher jedes Mal ganz neu
+suchte. Instruktionen der VM (-O2), dieselbe Programmdatei:
+
+| Programm | vorher | nachher | |
+|---|---|---|---|
+| Suchbaum | 1116,7 | 974,7 | **-13 %** |
+| n-Körper | 302,6 | 266,0 | **-12 %** |
+| Interface-Aufrufe | 186,2 | 127,3 | **-32 %** |
+| Bestellungen | 102,7 | 103,2 | +1 % |
+| Textvergleich, nur `defined int[]` | 842,3 | 598,3 | **-29 %** (mit A: die VM benutzt dieselbe Laufzeit) |
+| spark: Textvergleich | 273,4 | 249,7 | -9 % |
+| `method` | 1909,7 | 1693,7 | **-11 %** |
+| `float` | 304,9 | 278,2 | -9 % |
+| `alloc` | 747,4 | 713,8 | -4 % |
+| markdown | 380,1 | 358,4 | -6 % |
+| `array`, regex | | | -3 %, -2 % |
+| json, `list`, `lambda`, `loop`, `fib` | | | -0,3 bis +0,6 % |
+| Schleife mit acht Feldern verschiedener Art (`int`, `byte`, `int[16]`, `float`, `float : m`, `defined int`, `string`, `any`) | 832,2 | 653,6 | **-21 %** |
+| Schleife mit einem Feld: `int` / `defined int` / `byte` / `float` / Klasse | 91,2 / 94,5 / 102,3 / 91,3 / 104,4 | 82,8 / 82,8 / 92,4 / 80,4 / 82,2 | -9 / -12 / -10 / -12 / **-21 %** |
+
+Das Programm `fire` wächst um 0,4 % (Text). `linkage/plugin-operators` und `native/6540` prüfen Stellen, an denen die Klasse wechselt, einen Operator unter einer Klasse ohne ihn, ein
+geladenes, losgelassenes und wieder geladenes Plugin und zwei Programme in einem Prozess.
+
 ### Nicht gemessen
 
 * Zeit statt Instruktionen; clang, MSVC, ARM und die kleinen Ziele; `-i 16` und `-i 32` über alle Fälle; Builds mit `static`, `shared` und Plugins.
@@ -397,6 +421,8 @@ Der alte Plan, mit dem Stand vom 26. Dezember; was jetzt gilt, sind die [Pakete]
 | 7 | „Lebt noch“ einmal je Variable | in geradem Code 0 %; erst als Analyse über Aufrufe (Punkt 10) |
 
 ## Die VM
+
+Die Messung vor dem Bau; was davon gebaut ist und was es brachte, steht [oben](#gebaut-und-gemessen).
 
 callgrind über `forge bytecode` und eine VM mit -O2 (26. Dezember). **Ohne Wächter**: `GuardLocal`, `GuardTop`, `GuardTopType` und `GuardLocalType` tun nichts - die Obergrenze für
 jede Typinformation über Parameter und Variablen. **Operator, Klasse**: zwei Zwischenspeicher in `vm_run.c`, ohne neues Format. **Ganzzahlen**: `Add`, `Sub`, `Mul`, `Lt` und die

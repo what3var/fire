@@ -639,15 +639,15 @@ static void vmPlShort(char* out, const char* abi) { snprintf(out, 15, "%s", abi 
 /* the debugger (vm_debug.c): a plugin's sources got these indexes */
 static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, const char** files, const char** hashes);
 
-/* Forgets what was found for every class: the candidates of methods and the inline caches of the code. */
+/* Forgets what was found for every class: the candidates of methods, the operators it has not, and the inline caches of the code. */
 static void vmPlForget(VmProgram* hp) {
     VmLinked* l;
     uint32_t i;
     vmSpecsForget();
-    for (i = 0; i < hp->nclasses; i++) hp->classes[i]->cands = NULL;
+    for (i = 0; i < hp->nclasses; i++) { hp->classes[i]->cands = NULL; hp->classes[i]->noOps = 0; }
     for (i = 0; i < hp->nchunks; i++) if (hp->chunks[i]->icCls) memset(hp->chunks[i]->icCls, 0xFF, (hp->chunks[i]->ncode + 1) * sizeof(uint32_t));
     for (l = g_vmPl.linked; l; l = l->next) {
-        for (i = 0; i < l->prog->nclasses; i++) l->prog->classes[i]->cands = NULL;
+        for (i = 0; i < l->prog->nclasses; i++) { l->prog->classes[i]->cands = NULL; l->prog->classes[i]->noOps = 0; }
         for (i = 0; i < l->prog->nchunks; i++) if (l->prog->chunks[i]->icCls) memset(l->prog->chunks[i]->icCls, 0xFF, (l->prog->chunks[i]->ncode + 1) * sizeof(uint32_t));
     }
 }

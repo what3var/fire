@@ -154,7 +154,7 @@ Eine Methode mit Spezialisierungen oder mit `RawAdd` am Anfang (`[RawAdd]`, SPEC
 beobachtetes Objekt, ein Objekt der Globals in einem Thread, ein volles Array, ein Wert mit Besitzer oder einer, der umgewandelt werden müsste.
 
 **Die Wahl der Methode** geht über den Namen: die Kandidaten der Klasse und ihrer Basisklassen, ohne überschriebene; die genaue Zahl der Parameter vor Vorgabewerten; bei
-Überladungen nach Typ entscheiden die Werte. Hängt die Wahl nicht von den Werten ab, merkt ein Inline-Cache sie an der Stelle im Code. Die Hinweise des Compilers (`OverloadHint`) braucht
+Überladungen nach Typ entscheiden die Werte. Hängt die Wahl nicht von den Werten ab, merkt ein Inline-Cache sie an der Stelle im Code ([unten](#was-sich-die-vm-merkt)). Die Hinweise des Compilers (`OverloadHint`) braucht
 die VM nur, wo er eine bestimmte Überladung meint (eine Methodenreferenz) und wo er den Typ einer `ref`-Variable nennt (`ovRefType`, SPEC 5.4.3). Eine Property ohne Feld ist `get_`/`set_`. Methoden auf Basistypen stehen in den Erweiterungsklassen der Prelude
 (`$string`, `$char`, ...), danach kommen die eingebauten.
 
@@ -169,6 +169,23 @@ den Scopes der Wurfstelle. `finally` hält auf dem Stapel, wie es betreten wurde
 
 **Das Ende eines Programms** beendet nur dieses Programm, nie den Prozess: auch nach einer unbehandelten Ausnahme, einem Fehler der Laufzeit (`fatal`) oder `terminate` läuft das
 nächste. Danach ist nichts mehr da: Klassen, Einheiten, Enums und Texte werden abgemeldet. Wer der Laufzeit eine Tabelle hinzufügt, muss sie dort auch zurücksetzen.
+
+### Was sich die VM merkt
+
+Alles hier ist Wissen über eine Klasse, nicht über ein Objekt: ob es noch lebt, wird jedes Mal gefragt. Geschrieben wird es unter dem GIL, es gehört dem Programm (seine Arena) und ist
+mit ihm weg - das nächste Programm im Prozess vergibt dieselben Nummern der Klassen neu und fängt leer an.
+
+| Was | Wo | Wann es gilt |
+|---|---|---|
+| Methode, Feld | an der Stelle im Code (`vmIc`): eine Klasse, dazu die gefundene Methode oder der Index | dieselbe Klasse; wechselt sie, wird neu gesucht und geschrieben |
+| Speichern in ein Feld | ebenso, der Index oder ab `VM_IC_INDEXES` die `VmFieldInfo` mit Index, Einheit und Typ | dieselbe Klasse; `vmFieldFits` fragt den Wert mit denselben Prüfungen wie `vmFieldStore`, nur ohne Suche nach Texten, und gibt ihn sonst dorthin. Ein Record steht nie darin: ob man schreiben darf, sagt das Objekt |
+| „kein solcher Operator“ | an der Klasse, ein Bit je Operator (`VmClass.noOps`) | es gibt in ihr und ihren Basisklassen keinen Kandidaten mit einem Parameter. Eine Überladung, die nur diesen Wert nicht nimmt, zählt nicht |
+| Eine Klasse passt zu einem erklärten Typ | am Typ, ein Bit je Klasse (`VmSpec.ok`); die Stelle im Code (`GuardTopType`, `GuardLocalType`) kennt nur ihren Typ | jede Klasse, die einmal passte. Eine Stelle, an der die Klasse wechselt, schreibt darum nichts um. Nicht für Typparameter und Typen mit Typargumenten: dort entscheidet das Objekt |
+
+Bringt ein Plugin mit `class extends` Methoden für vorhandene Klassen, vergisst die VM alles davon (`vmPlForget`). Innerhalb eines Programms wird die Nummer einer Klasse nie wieder
+vergeben, auch nicht nach `Unload`.
+
+Rechnen und Vergleichen mit zwei `float` derselben Einheit steht in der Schleife selbst; `NaN` geht beim Vergleichen den Weg der Laufzeit, weil es dort einen Platz in der Ordnung hat.
 
 ### Die Wächter
 

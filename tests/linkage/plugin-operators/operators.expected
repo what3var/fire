@@ -1,0 +1,26 @@
+before: False False False | Type Class is not numeric. | Type Class is not numeric. | True 3
+part 1, part 1, Cannot convert a value of type 'Slot' to 'OApi.IPart'., Cannot convert a value of type 'Int' to 'OApi.IPart'.
+held, exact, 200 / held, exact, 200 / Field 'Held' is of type OApi.IPart, not Box., Field 'Exact' is of type OApi.Part, not Box., 200
+held, Field 'Exact' is of type OApi.Fine, not OApi.Part., 200 / held, exact, 200 / held, exact, 200
+again: False False False | Type Class is not numeric. | Type Class is not numeric. | True 3
+part 1, part 1, Cannot convert a value of type 'Slot' to 'OApi.IPart'., Cannot convert a value of type 'Int' to 'OApi.IPart'.
+held, exact, 200 / held, exact, 200 / Field 'Held' is of type OApi.IPart, not Box., Field 'Exact' is of type OApi.Part, not Box., 200
+held, Field 'Exact' is of type OApi.Fine, not OApi.Part., 200 / held, exact, 200 / held, exact, 200
+loaded: False False False | Type Class is not numeric. | Type Class is not numeric. | True 3
+part 1, part 1, Cannot convert a value of type 'Slot' to 'OApi.IPart'., Cannot convert a value of type 'Int' to 'OApi.IPart'.
+held, exact, 200 / held, exact, 200 / Field 'Held' is of type OApi.IPart, not Box., Field 'Exact' is of type OApi.Part, not Box., 200
+held, Field 'Exact' is of type OApi.Fine, not OApi.Part., 200 / held, exact, 200 / held, exact, 200
+its own: bolt, tiny, True False 5 False Type Class is not numeric.
+held, Field 'Exact' is of type OApi.Part, not OKit.Bolt., 200 / held, exact, 200 / held, Field 'Exact' is of type OApi.Fine, not OKit.Bolt., 200 / held, exact, 200
+twice: bolt, tiny, True False 5 False Type Class is not numeric.
+held, Field 'Exact' is of type OApi.Part, not OKit.Bolt., 200 / held, exact, 200 / held, Field 'Exact' is of type OApi.Fine, not OKit.Bolt., 200 / held, exact, 200
+unloaded: False False False | Type Class is not numeric. | Type Class is not numeric. | True 3
+part 1, part 1, Cannot convert a value of type 'Slot' to 'OApi.IPart'., Cannot convert a value of type 'Int' to 'OApi.IPart'.
+held, exact, 200 / held, exact, 200 / Field 'Held' is of type OApi.IPart, not Box., Field 'Exact' is of type OApi.Part, not Box., 200
+held, Field 'Exact' is of type OApi.Fine, not OApi.Part., 200 / held, exact, 200 / held, exact, 200
+reloaded: False False False | Type Class is not numeric. | Type Class is not numeric. | True 3
+part 1, part 1, Cannot convert a value of type 'Slot' to 'OApi.IPart'., Cannot convert a value of type 'Int' to 'OApi.IPart'.
+held, exact, 200 / held, exact, 200 / Field 'Held' is of type OApi.IPart, not Box., Field 'Exact' is of type OApi.Part, not Box., 200
+held, Field 'Exact' is of type OApi.Fine, not OApi.Part., 200 / held, exact, 200 / held, exact, 200
+its own: bolt, tiny, True False 5 False Type Class is not numeric.
+held, Field 'Exact' is of type OApi.Part, not OKit.Bolt., 200 / held, exact, 200 / held, Field 'Exact' is of type OApi.Fine, not OKit.Bolt., 200 / held, exact, 200
