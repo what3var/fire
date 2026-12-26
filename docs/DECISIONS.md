@@ -6,6 +6,40 @@ Neue Einträge kommen oben in ihren Abschnitt. Was nur noch Arbeit ist, steht in
 
 ## Offen
 
+### Canvas in Markdown: andocken, Textfluss, Baum (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Ich würde gerne in kürze einen pre-release machen. Dazu wäre der nächste schritt, die doku auf den neuesten stand zu bringen. Toll wäre, wenn wir vorab die canvases so
+erweitern könnten, dass das konvolut an tabellen zur navigation, die am anfang der doku stehen, in ein treeview überführt würden. also ein aufklappbares inhaltsverzeichnis wie in vielen online-referenzdokus Wenn sich
+das canvas dann auch in einem md erkennen ließe, und wir einfach die normalen md dateien um canvas elemente erweitern, brauchen wir die doku nicht doppelt pflegen. Zum layout wäre da folgendes hilfreich: * container im
+canvas können docken (dock-left, dock-right, dock-top, dock-bottom als property - dann zählt nur noch die größe in die entsprechende richtung. * container im canvas haben eine textfluss-property (vor dem text oder
+umschließend). Die kann man auch anders nennen und ein bool daraus machen (man schreibt dann nur flow oder sowas zu den properties) * ein treeview-container, der eine enthaltene verschachtelte liste parsed. Links müssen
+wir natürlich übernehmen. So bleibt die Liste bspw auf github lesbar und nutzbar, und wir haben trotzdem in spark ein treeview"**
+
+**Vorschlag:** ein `.md` mit einem Canvas-Element ist schon heute ein Canvas, und die Definitionen (`[container]: <…>`) zeigt kein anderes Programm; dabei bleibt es.
+
+```markdown
+[tree]: <dock=left w=280> "Contents"
+
+- [First steps](tools/first-steps.md)
+- Language
+  - [Types](language/02-types.md)
+
+[/]: <>
+
+# fire documentation
+```
+
+- `dock=left|right|top|bottom` an `[container]` und `[tree]`: der Rand des Fensters (oder des umgebenden Containers), in der Reihenfolge der Datei; nur `w` (links, rechts) oder `h` (oben, unten) zählt. Der Text bekommt
+  den Rest der Breite, angedockte Teile rollen für sich.
+- `flow` (ein Wort ohne Wert): der Container steht an seiner Stelle im Text, und der Text umfließt ihn; mit `dock=right` am rechten Rand, sonst am linken. Ohne `flow` und ohne `dock` liegt er wie bisher mit `x`/`y` vor dem Text.
+- `[tree]`: die verschachtelte Liste als `UI.TreeView`; Punkte mit einem Link öffnen ihn, Punkte ohne Link klappen nur auf.
+- Ein `.md` mit angedockten Teilen öffnet sich als Seite (*Preview*), nicht als Fläche.
+
+**Fragen:** (1) Bleibt der Baum stehen, wenn man daraus eine Seite öffnet, und die Seite erscheint daneben? Empfehlung: ja, die Seite ist im Baum markiert; so steht das Verzeichnis nur in `docs/README.md`.
+(2) Entfällt das Umbenennen von `.md` in `.xmd`, wenn man das erste Canvas-Werkzeug benutzt? Empfehlung: ja, `.xmd` bleibt für neue Canvases.
+
+Stand: nichts gebaut.
+
 (Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 
 ### Lücken der Typisierung (gesucht am 25.12.2026)
