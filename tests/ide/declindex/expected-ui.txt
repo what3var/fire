@@ -2592,6 +2592,10 @@ class UI.Root  [90_root.fire]
   field public Events : defined int
   field public ClickCount : defined int
   field public ResizeBorder : defined int
+  field public IdleRest : defined int
+  field private quietCycles : defined int
+  field private quietEvents : defined int
+  field private paintedNow : bool
   field private doubleClickTime : defined int
   field private doubleClickDistance : defined int
   lambda public Clock() -> int [no <>]
@@ -2764,6 +2768,8 @@ class UI.Root  [90_root.fire]
   method private Hit(defined int px, defined int py) : UI.Element
   method public Tick() : bool
   method private Cycle() : undefined
+  method public Awake() : undefined
+  method private RestWhenQuiet() : undefined
   method public Show(bool modal = false) : undefined
   method public ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
   method private ToolTipOf(UI.Element element) : UI.Element
