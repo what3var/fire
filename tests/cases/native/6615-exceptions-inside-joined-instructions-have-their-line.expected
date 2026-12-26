@@ -1,0 +1,54 @@
+2
+a1
+Incompatible units: 'm' cannot be converted to 'kg'.
+   at P.Over (6615-exceptions-inside-joined-instructions-have-their-line.fire:11)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:39)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:39)
+yes
+13
+Type String is not numeric.
+   at F.Mul (6615-exceptions-inside-joined-instructions-have-their-line.fire:18)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:42)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:42)
+2
+Array index 2 out of range (length 2).
+   at F.Elem (6615-exceptions-inside-joined-instructions-have-their-line.fire:24)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:44)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:44)
+Field 'Missing' does not exist on an instance of 'P' (and there is no 'get_Missing' property either).
+   at F.Member (6615-exceptions-inside-joined-instructions-have-their-line.fire:27)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:45)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:45)
+2
+a1
+Incompatible units: 'm' cannot be converted to 'kg'.
+   at P.Over (6615-exceptions-inside-joined-instructions-have-their-line.fire:11)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:39)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:39)
+yes
+13
+Type String is not numeric.
+   at F.Mul (6615-exceptions-inside-joined-instructions-have-their-line.fire:18)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:42)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:42)
+2
+Array index 2 out of range (length 2).
+   at F.Elem (6615-exceptions-inside-joined-instructions-have-their-line.fire:24)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:44)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:44)
+Field 'Missing' does not exist on an instance of 'P' (and there is no 'get_Missing' property either).
+   at F.Member (6615-exceptions-inside-joined-instructions-have-their-line.fire:27)
+   at <lambda> (6615-exceptions-inside-joined-instructions-have-their-line.fire:45)
+   at F.Show (6615-exceptions-inside-joined-instructions-have-their-line.fire:29)
+   at <main> (6615-exceptions-inside-joined-instructions-have-their-line.fire:45)
+behind
+3
+behind
+6

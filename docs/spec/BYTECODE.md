@@ -15,7 +15,7 @@ Ein Chunk ist der Code einer Funktion, eines Lambdas oder der obersten Ebene:
 
 ## 2. Opcodes
 
-Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer, Größen der Operanden, Feature. Ein neuer Opcode kommt ans Ende und bekommt eine neue [Feature-Stufe](#formatversion-und-feature-stufe). Eine Zahl hinter dem Namen ist unten nur genannt, wo der Opcode eine Stufe über 1 braucht.
+Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer, Größen der Operanden, Feature. Ein neuer Opcode kommt ans Ende und bekommt eine neue [Feature-Stufe](#formatversion-und-feature-stufe). Die Nummern hinter dem letzten nimmt die VM im Speicher für ihre [verbundenen Befehle](VM_C.md#verbundene-befehle); in einer Datei stehen sie nie. Eine Zahl hinter dem Namen ist unten nur genannt, wo der Opcode eine Stufe über 1 braucht.
 
 `a, b -> c` heißt: der Befehl nimmt `a` und `b` vom Stack (`b` oben) und legt `c` hin. „Oben“ heißt: der Wert oben auf dem Stack, der dort bleibt.
 

@@ -1,0 +1,25 @@
+0 1 Array index 100 out of range (length 12). 9 Parameter 'value' is of type T (int), not Float.
+  300 Expected unit 'unitless', got: m. undefined Parameter 'value' is of type T (int), not String.
+1 1.5 Array index 100 out of range (length 12). 9 2.5
+  300 Expected unit 'unitless', got: m. undefined Parameter 'value' is of type T (float), not String.
+2 200 Array index 100 out of range (length 12). 9 Parameter 'value' is of type T (byte), not Float.
+  300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it. 1 undefined Parameter 'value' is of type T (byte), not String.
+3 3cm Array index 100 out of range (length 12). Expected unit 'cm', got: (no unit). Parameter 'value' is of type T (int : cm), not Float.
+  Expected unit 'cm', got: (no unit). 100cm undefined Parameter 'value' is of type T (int : cm), not String.
+4 t Array index 100 out of range (length 12). 9 2.5
+  300 1m undefined x
+5 undefined Array index 100 out of range (length 12). 9 2.5
+  300 1m undefined x
+6 5 Array index 100 out of range (length 12). 9 Parameter 'value' is of type T (int), not Float.
+  300 Expected unit 'unitless', got: m. undefined Parameter 'value' is of type T (int), not String.
+7 6 Array index 100 out of range (length 12). 9 Parameter 'value' is of type T (defined int), not Float.
+  300 Expected unit 'unitless', got: m. Parameter 'value' is of type T (defined int) and never undefined. Parameter 'value' is of type T (defined int), not String.
+- 1
+- 0
+Access to a destroyed object.
+102
+3
+- 2
+- 10
+end
+35 37 138 39 7 5

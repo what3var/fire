@@ -1,0 +1,40 @@
+// The same `a < b`, `a + b`, `x++` with plain numbers first and then with everything else: units, NaN, undefined, texts, characters, enum values, a class with operators
+enum Level { Low = 1, High = 5 }
+class Vec {
+    public int X
+    construct(int x) { this.X = x }
+    public Vec operator+(Vec o) { return new Vec(this.X + o.X) }
+    public Vec operator-(int n) { return new Vec(this.X - n) }
+    public bool operator<(Vec o) { return this.X < o.X }
+    public bool operator==(Vec o) { return this.X == o.X }
+}
+class F {
+    public static string Try(any lambda f) { try { return "" + f() } catch (e) { return e.Message } }
+    public static string Less(any a, any b) { if (a < b) { return "less" } return "not" }
+    public static string Same(any a, any b) { if (a == b) { return "same" } return "other" }
+    public static string Differs(any a, any b) { if (a != b) { return "differs" } return "equal" }
+    public static string Most(any a) { if (a >= 3) { return "3.." } if (a > 1) { return "2" } if (a <= 0) { return "..0" } return "1" }
+    public static any Sum(any a, any b) { return a + b }
+    public static any Diff(any a, any b) { return a - b }
+    public static any Prod(any a, any b) { return a * b }
+    public static any Next(any a) { return a + 1 }
+    public static any Rest(any a) { return a % 7 }
+    public static any Twice(any a) { return a * 2 }
+}
+var nan = 0.0 / 0.0
+any left[] = [1, 2.5, 1m, 50cm, nan, undefined, "a", 'a', Level.Low, true]
+any right[] = [2, 2.5, 90cm, 1m, 1.0, 1, "b", 'b', Level.High, false]
+for (var round = 0; round < 2; round++) {
+    for (var i = 0; i < left.length; i++) {
+        var a = left[i]
+        var b = right[i]
+        print("" + i + " " + F.Try(() => F.Less(a, b)) + " " + F.Try(() => F.Less(b, a)) + " " + F.Try(() => F.Same(a, b)) + " " + F.Try(() => F.Same(a, a)) + " " + F.Try(() => F.Differs(a, b)))
+        print("  " + F.Try(() => F.Sum(a, b)) + " | " + F.Try(() => F.Diff(a, b)) + " | " + F.Try(() => F.Prod(a, b)))
+        print("  " + F.Try(() => F.Next(a)) + " | " + F.Try(() => F.Rest(a)) + " | " + F.Try(() => F.Twice(a)) + " | " + F.Try(() => F.Most(a)))
+    }
+}
+Vec v = new Vec(4)
+Vec w = new Vec(9)
+print(F.Less(v, w) + " " + F.Less(w, v) + " " + F.Same(v, new Vec(4)) + " " + F.Sum(v, w).X + " " + (v - 1).X + " " + F.Try(() => F.Next(v)))
+print("" + F.Rest(-9) + " " + F.Rest(9.5) + " " + F.Try(() => F.Rest("x")))
+//# name: VM: joined instructions with numbers, units, NaN, undefined, texts, characters, enum values and operators of a class

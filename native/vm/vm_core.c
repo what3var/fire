@@ -31,21 +31,22 @@ FIRE_NORETURN static void vmUnsupported(const char* what, const char* name) {
 }
 
 /* ---- scopes ---- */
-static VmScope* scNew(Vm* vm, VmScope* parent) {
-    VmScope* s = vm->freeScopes;
-    if (s) vm->freeScopes = s->nextFree;
-    else {
-        s = (VmScope*)fire_calloc(1, sizeof(VmScope));
-        if (!s) outOfMemory();
-    }
-    s->parent = parent;
-    s->n = 0;
-    s->hi = 0;
-    s->pinned = 0;
-    s->nnames = 0;
-    s->own = scopeList(poolMark());
+/* A free scope is an empty one: no slot in use, both lists without a member (scLeave), and what never changes in the lists - the marks and links of `temp`, no holder - is
+ * set once, when its memory is made. So a block costs a few stores, not two lists. */
+static FIRE_NOINLINE VmScope* scMake(void) {
+    VmScope* s = (VmScope*)fire_calloc(1, sizeof(VmScope));
+    if (!s) outOfMemory();
+    s->own = scopeList(0);
     s->temp = scopeList(0xFFFFFFFFu);
     s->temp.home = &s->own;
+    return s;
+}
+FIRE_ALWAYS_INLINE FIRE_FN VmScope* scNew(Vm* vm, VmScope* parent) {
+    VmScope* s = vm->freeScopes;
+    if (FIRE_LIKELY(s != NULL)) vm->freeScopes = s->nextFree;
+    else s = scMake();
+    s->parent = parent;
+    s->own.mark = poolMark();
     s->own.parent = parent ? &parent->own : NULL;   /* (TakeUpwards: a block scope goes to the scope around it, a call scope to the global scope) */
     s->own.depth = parent ? VM_SCOPE_LIST : 0;   /* (a scope of a call or block - not the global scope: vm_dangle.c) */
     return s;
@@ -72,23 +73,24 @@ static Value* scSlot(VmScope* s, uint32_t slot) {
     return &s->slots[slot];
 }
 /* The scope ends: what it owns is destroyed (destructors run), its temporaries and slots let go. */
-static void scLeave(Vm* vm, VmScope* s) {
-    uint32_t i;
+static FIRE_NOINLINE void scLeavePinned(Vm* vm, VmScope* s) {
+    /* (a pointer to one of its slots may outlive it, `&x` returned: the slots stay where they are, with their values, until the program ends) */
+    struct VmPinned* k = (struct VmPinned*)fire_malloc(sizeof *k);
+    if (!k) outOfMemory();
+    k->slots = s->slots; k->hi = s->hi; k->next = vm->pinned; vm->pinned = k;
+    s->slots = NULL; s->cap = 0; s->pinned = 0;
+    s->n = s->hi = 0;
+}
+FIRE_ALWAYS_INLINE FIRE_FN void scLeave(Vm* vm, VmScope* s) {
     leave(&s->temp);
     leave(&s->own);
-    if (FIRE_UNLIKELY(s->pinned)) {
-        /* (a pointer to one of its slots may outlive it, `&x` returned: the slots stay where they are, with their values, until the program ends) */
-        struct VmPinned* k = (struct VmPinned*)fire_malloc(sizeof *k);
-        if (!k) outOfMemory();
-        k->slots = s->slots; k->hi = s->hi; k->next = vm->pinned; vm->pinned = k;
-        s->slots = NULL; s->cap = 0; s->pinned = 0;
+    if (FIRE_UNLIKELY(s->pinned)) scLeavePinned(vm, s);
+    else if (s->hi) {
+        uint32_t i = 0;
+        do { releaseQ(s->slots[i]); } while (++i < s->hi);
         s->n = s->hi = 0;
-        s->nextFree = vm->freeScopes;
-        vm->freeScopes = s;
-        return;
     }
-    for (i = 0; i < s->hi; i++) release(s->slots[i]);
-    s->n = s->hi = 0;
+    s->nnames = 0;
     s->nextFree = vm->freeScopes;
     vm->freeScopes = s;
 }
@@ -135,18 +137,38 @@ static void vmLayout(VmProgram* p, VmClass* c) {
         if (!dup) c->layout[c->nlayout++] = c->fields[i].name;
     }
 }
-static int32_t vmFieldIndex(VmClass* c, const char* name) {
+/* What a class has under a name - a field's index in its objects, what its declaration says - is found by going through its lists; a class of a user interface has a
+ * hundred fields, and a place in the code that sees many classes asks again and again (the inline cache keeps one). So the last answers are kept, by class and name (both
+ * by their address; under the GIL, as the inline caches). vmMembersForget: a new program, a fire plugin. */
+#ifdef FIRE_VM_SMALL
+#define VM_MEMBERS 16
+#else
+#define VM_MEMBERS 1024
+#endif
+typedef struct VmMemberMemo { const VmClass* c; const char* name; const VmFieldInfo* info; VmClass* declaring; int32_t index; } VmMemberMemo;
+static VmMemberMemo g_vmMembers[VM_MEMBERS];
+static void vmMembersForget(void) { memset(g_vmMembers, 0, sizeof g_vmMembers); }
+static FIRE_NOINLINE void vmMemberFind(VmMemberMemo* m, VmClass* c, const char* name) {
     uint32_t i;
-    for (i = 0; i < c->nlayout; i++) if (c->layout[i] == name) return (int32_t)i;
-    return -1;
+    m->c = c; m->name = name;
+    m->index = -1; m->info = NULL; m->declaring = NULL;
+    for (i = 0; i < c->nlayout; i++) if (c->layout[i] == name) { m->index = (int32_t)i; break; }
+    for (; c && !m->info; c = c->base)
+        for (i = 0; i < c->nfinfo; i++) if (c->finfo[i].name == name) { m->info = &c->finfo[i]; m->declaring = c; break; }
 }
+FIRE_ALWAYS_INLINE FIRE_FN const VmMemberMemo* vmMemberOf(VmClass* c, const char* name) {
+    VmMemberMemo* m = &g_vmMembers[(((uintptr_t)c >> 5) ^ ((uintptr_t)name >> 2) ^ ((uintptr_t)name >> 9)) & (VM_MEMBERS - 1)];
+    if (FIRE_UNLIKELY(m->c != c || m->name != name)) vmMemberFind(m, c, name);
+    return m;
+}
+static int32_t vmFieldIndex(VmClass* c, const char* name) { return vmMemberOf(c, name)->index; }
 /* The FieldInfo of a field (the class that declares it: the nearest in the chain). */
 static const VmFieldInfo* vmFieldInfo(VmClass* c, const char* name, VmClass** declaring) {
-    for (; c; c = c->base) {
-        uint32_t i;
-        for (i = 0; i < c->nfinfo; i++) if (c->finfo[i].name == name) { if (declaring) *declaring = c; return &c->finfo[i]; }
-    }
-    return NULL;
+    const VmMemberMemo* m;
+    if (!c) return NULL;
+    m = vmMemberOf(c, name);
+    if (declaring && m->info) *declaring = m->declaring;
+    return m->info;
 }
 static int32_t vmStaticIndex(VmClass** owner, const char* name) {
     VmClass* c;
@@ -204,7 +226,14 @@ static VmCands* vmCandidates(VmProgram* p, VmClass* cls, const char* name, int a
     VmClass* dtmp[64];
     VmProto* seen[256];
     uint32_t n = 0, nseen = 0, i, k;
-    for (c = cls->cands; c; c = c->next) if (c->name == name && c->argc == argc) return c;
+    {   /* (the one asked for last stands in front) */
+        VmCands* before = NULL;
+        for (c = cls->cands; c; before = c, c = c->next)
+            if (c->name == name && c->argc == argc) {
+                if (before) { before->next = c->next; c->next = cls->cands; cls->cands = c; }
+                return c;
+            }
+    }
     for (rc = cls; rc; rc = rc->base) {
         VmMethod* m = NULL;
         VmProto* fit[64];
@@ -567,24 +596,44 @@ static bool vmKindFits(Value v, uint8_t required) {
 static const char* vmTypeArgOf(Vm* vm, Value obj, const char* declaring, int k);
 static const char* vmPlainTArg(const char* t);
 static const char* vmBareTArg(Vm* vm, const char* t);
+/* Are the type arguments of the object those of the specialization? `defined`: one of the object's says `defined` where the specialization does not. */
+static bool vmSpecTypeFits(Vm* vm, const VmProto* sp, Value self, bool* defined) {
+    uint32_t k;
+    for (k = 0; k < sp->nspecArgs; k++) {
+        const char* want = sp->specArgs ? sp->specArgs[k] : NULL;
+        const char* have;
+        if (want && !strcmp(want, "any")) continue;
+        have = sp->specOwner ? vmTypeArgOf(vm, self, sp->specOwner, (int)k) : NULL;
+        if (have && have[0] == '!' && want && want[0] != '!') { have++; *defined = true; }   /* (`Put<int>` is that of a `defined int` too) */
+        if (!have || !want || strcmp(have, want) != 0) return false;
+    }
+    return true;
+}
 static VmProto* vmSpecializationFor(Vm* vm, VmProto* p, Value self, const Value* args, int argc) {
     uint32_t s;
+    bool known = false;
+    if (self.kind == K_Class && leafAlive(self) && p->nspecs <= 32) {   /* (which of them the type arguments of the object choose: kept for the last ones) */
+        const void* ta = (const void*)objTArgs(asObj(self));
+        if (p->specCls != asObj(self)->cls + 1 || p->specTArgs != ta) {
+            p->specFits = p->specDefined = 0;
+            for (s = 0; s < p->nspecs; s++) {
+                bool defined = false;
+                if (vmSpecTypeFits(vm, p->specs[s], self, &defined)) { p->specFits |= 1u << s; if (defined) p->specDefined |= 1u << s; }
+            }
+            p->specCls = asObj(self)->cls + 1;
+            p->specTArgs = ta;
+        }
+        if (p->specFits == 0) return p;
+        known = true;
+    }
     for (s = 0; s < p->nspecs; s++) {
         VmProto* sp = p->specs[s];
-        bool fits = sp->specArgs != NULL && argc == sp->nparams;
-        bool defined = false;
+        bool fits = sp->specArgs != NULL && argc == sp->nparams && (!known || ((p->specFits >> s) & 1u));
+        bool defined = known && ((p->specDefined >> s) & 1u);
         int i;
-        uint32_t k;
         for (i = 0; fits && i < argc && i < 64; i++)
             fits = sp->specParamKinds && (uint32_t)i < sp->nspecParamKinds ? vmKindFits(args[i], sp->specParamKinds[i]) : !((sp->specDefinedMask >> i) & 1) || args[i].kind != K_Undefined;
-        for (k = 0; fits && k < sp->nspecArgs; k++) {
-            const char* want = sp->specArgs[k];
-            const char* have;
-            if (want && !strcmp(want, "any")) continue;
-            have = sp->specOwner ? vmTypeArgOf(vm, self, sp->specOwner, (int)k) : NULL;
-            if (have && have[0] == '!' && want && want[0] != '!') { have++; defined = true; }   /* (`Put<int>` is that of a `defined int` too) */
-            fits = have && want && !strcmp(have, want);
-        }
+        if (fits && !known) fits = vmSpecTypeFits(vm, sp, self, &defined);
         for (i = 0; fits && defined && i < argc; i++) if (args[i].kind == K_Undefined) fits = false;   /* (the general one refuses it: its parameter is the `T`) */
         if (fits) return sp;
     }
@@ -783,6 +832,8 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     /* the guards (vmGuardTrip): the frames, the operand stack, the C stack, a pending OutOfMemoryException - thrown once the frame is there */
     bool trip = vm->nframes >= vm->frameLimit || vm->sp + (uint32_t)n >= vm->spLimit || FIRE_STACK_LOW();
     if (FIRE_UNLIKELY(vm->nframes >= VM_FRAMES)) fire_crash("Stack overflow: the VM ran out of frames.");
+    if (FIRE_UNLIKELY(!p->chunk->fused)) vmFuse(p->chunk);   /* (the first call) */
+    p->quick = p->aside == 0 && p->typeParamCount <= 0;
     s = scNew(vm, vm->global);
     scReserve(s, (uint32_t)n + 4);
     for (i = 0; i < argc; i++) { Value a = vm->stack[vm->sp - (uint32_t)argc + (uint32_t)i]; retain(a); s->slots[i] = a; }

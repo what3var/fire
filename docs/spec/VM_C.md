@@ -45,7 +45,8 @@ Daraus folgt:
 | `vm.h` | die Datenstrukturen: `VmProgram`, `VmClass`, `VmProto`, `VmChunk` (das geladene Programm), `Vm`, `VmFrame`, `VmScope`, `VmHandlerRec` (die Ausführung) |
 | `vm_load.c` | der Lader für `.fbc` |
 | `vm_core.c` | Scopes, Klassen und ihr Layout, die Wahl einer Methode, Zugriffsrechte, Aufrufe, die Rückrufe der Laufzeit |
-| `vm_run.c` | die Schleife: ein `switch` über `opcodes.def`; Typprüfungen zur Laufzeit, `finally`, Abwicklung |
+| `vm_run.c` | die Schleife über `opcodes.def` ([Der Sprung zum nächsten Befehl](#der-sprung-zum-nächsten-befehl)); Typprüfungen zur Laufzeit, `finally`, Abwicklung |
+| `vm_fuse.c` | die [verbundenen Befehle](#verbundene-befehle) |
 | `vm_threads.c` | Threads, Tasks, Aktoren, Sektionen, Abbruch |
 | `vm_natives.c` | die Natives: Tabelle nach Namen, Bindung beim Laden |
 | `vm_pkg.c` | die Bibliotheken der Packages über die C-ABI, der Host `fire_host`, `libfire_gfx` |
@@ -153,6 +154,10 @@ Eine Methode mit Spezialisierungen oder mit `RawAdd` am Anfang (`[RawAdd]`, SPEC
 `vmRawAdd` versucht dann, den Wert selbst hinter das letzte Element zu legen, und der Aufruf ist ohne Frame zu Ende. Es lehnt ab, was nicht sicher dasselbe ergibt wie der Rumpf: benannte Argumente, Actors, ein
 beobachtetes Objekt, ein Objekt der Globals in einem Thread, ein volles Array, ein Wert mit Besitzer oder einer, der umgewandelt werden müsste.
 
+Für den üblichen Aufruf - alle Argumente da, keine Kopien, keine Vorgabewerte, keine Spezialisierung, kein Typparameter der Methode, kein Argument, das den Besitzer wechselt - gibt es einen kurzen Weg (`vmPushQuick`), ebenso für die übliche Rückkehr
+(`vmReturnsQuick`: nichts gehört dem Scope, kein `finally`, kein Halter). Ob eine Methode dafür taugt, steht ab ihrem ersten Aufruf am `VmProto` (`quick`). Trifft eine Bedingung nicht zu, geht alles den vollen Weg;
+beide ergeben dasselbe.
+
 **Die Wahl der Methode** geht über den Namen: die Kandidaten der Klasse und ihrer Basisklassen, ohne überschriebene; die genaue Zahl der Parameter vor Vorgabewerten; bei
 Überladungen nach Typ entscheiden die Werte. Hängt die Wahl nicht von den Werten ab, merkt ein Inline-Cache sie an der Stelle im Code ([unten](#was-sich-die-vm-merkt)). Die Hinweise des Compilers (`OverloadHint`) braucht
 die VM nur, wo er eine bestimmte Überladung meint (eine Methodenreferenz) und wo er den Typ einer `ref`-Variable nennt (`ovRefType`, SPEC 5.4.3). Eine Property ohne Feld ist `get_`/`set_`. Methoden auf Basistypen stehen in den Erweiterungsklassen der Prelude
@@ -170,6 +175,29 @@ den Scopes der Wurfstelle. `finally` hält auf dem Stapel, wie es betreten wurde
 **Das Ende eines Programms** beendet nur dieses Programm, nie den Prozess: auch nach einer unbehandelten Ausnahme, einem Fehler der Laufzeit (`fatal`) oder `terminate` läuft das
 nächste. Danach ist nichts mehr da: Klassen, Einheiten, Enums und Texte werden abgemeldet. Wer der Laufzeit eine Tabelle hinzufügt, muss sie dort auch zurücksetzen.
 
+### Der Sprung zum nächsten Befehl
+
+GCC und Clang springen am Ende jedes Befehls über eine Tabelle von Labels direkt zum nächsten (`VM_LABELS`); alle anderen Compiler, und auch diese mit `-DFIRE_VM_SWITCH`, nehmen den `switch`. Der Code der Befehle ist
+derselbe. Vor jedem Befehl steht eine einzige Abfrage, `g_vmLook.any`: ist ein Debugger da, oder ist ein anderer Thread in einer Sektion der Globals? Rechnen und Vergleichen zweier Zahlen ohne Einheit und
+ohne besondere Breite erkennt die VM mit einem Vergleich der ersten acht Bytes beider Werte.
+
+### Verbundene Befehle
+
+Manche Befehle folgen sehr oft aufeinander: `i < n` und der Sprung dahinter, `this.x`, `a + b` zweier Variablen, das Ende einer Zählschleife. `vm_fuse.c` fasst solche Gruppen beim **ersten Aufruf** einer Funktion zu einem Befehl
+zusammen. Das Dateiformat ändert sich nicht: die Nummern dieser Befehle beginnen hinter der letzten von `opcodes.def` und stehen in keiner Datei.
+
+* Geändert wird nur das **erste Byte** der Gruppe. Alles dahinter bleibt: der verbundene Befehl liest dort seine Operanden, ein Sprung mitten in die Gruppe trifft die Befehle, die er kennt, und die Tabellen der Zeilen und der
+  Ausnahmen und die Inline-Caches gelten weiter.
+* Er nimmt nur den üblichen Fall (Zahlen ohne Einheit, keine Zwischenergebnisse mit Besitz, eine Klasse, die der Cache kennt) und fasst nichts an, bevor das feststeht. Sonst läuft die Gruppe, wie sie geschrieben ist, mit ihren
+  Ausnahmen, Zeilen, Einheiten und Operatoren. Ein verbundener Befehl wirft darum nie, und kein sicherer Punkt liegt in einer Gruppe.
+* Unter einem Debugger bleibt das Programm, wie es ist (`g_vmPlain`), und solange `g_vmLook.any` gilt, laufen die ursprünglichen Befehle (`vmPlainOp`).
+
+Eine neue Gruppe ist eine Zeile in `VM_FUSES`, ihre Erkennung in `vmFuseAt` und ihr Code (`VM_FU`) in `vm_run.c`; `tests/cases/native/6610` bis `6617` prüfen die Ränder.
+
+### Kleine Ziele
+
+`-DFIRE_VM_SMALL` lässt die verbundenen Befehle weg und hält die Tabellen unten klein (4 statt 32, 16 statt 1024 Einträge): 9 KB weniger Code und 42 KB weniger RAM (gcc `-Os`, 64 Bit). Auf 32 Bit sind die Tabellen etwa halb so groß.
+
 ### Was sich die VM merkt
 
 Alles hier ist Wissen über eine Klasse, nicht über ein Objekt: ob es noch lebt, wird jedes Mal gefragt. Geschrieben wird es unter dem GIL, es gehört dem Programm (seine Arena) und ist
@@ -179,6 +207,9 @@ mit ihm weg - das nächste Programm im Prozess vergibt dieselben Nummern der Kla
 |---|---|---|
 | Methode, Feld | an der Stelle im Code (`vmIc`): eine Klasse, dazu die gefundene Methode oder der Index | dieselbe Klasse; wechselt sie, wird neu gesucht und geschrieben |
 | Speichern in ein Feld | ebenso, der Index oder ab `VM_IC_INDEXES` die `VmFieldInfo` mit Index, Einheit und Typ | dieselbe Klasse; `vmFieldFits` fragt den Wert mit denselben Prüfungen wie `vmFieldStore`, nur ohne Suche nach Texten, und gibt ihn sonst dorthin. Ein Record steht nie darin: ob man schreiben darf, sagt das Objekt |
+| Getter, Setter, `operator[]` und `[]=`, der Konstruktor bei `new` und `base()`, ein statisches Feld | an der Stelle im Code (`vmIc`), wie die Methode. Liest oder schreibt ein Getter, Setter oder `operator[]` nur ein Feld, steht dort ein `VmDirect`, und der Zugriff ist kein Aufruf mehr | dieselbe Klasse, und die Wahl hängt nicht von den Werten ab. Die Zugriffsrechte sind geprüft, bevor etwas hineinkommt |
+| Index und Erklärung eines Feldes | eine Tabelle über Klasse und Name (`g_vmMembers`) für Stellen, die viele Klassen sehen | bis ein Programm oder ein Plugin kommt oder geht (`vmMembersForget`) |
+| Das Typargument eines Objekts für einen Typparameter | `g_vmArgMemo`, die letzten 32 Fragen | dieselbe Klasse, dieselben Typargumente |
 | „kein solcher Operator“ | an der Klasse, ein Bit je Operator (`VmClass.noOps`) | es gibt in ihr und ihren Basisklassen keinen Kandidaten mit einem Parameter. Eine Überladung, die nur diesen Wert nicht nimmt, zählt nicht |
 | Eine Klasse passt zu einem erklärten Typ | am Typ, ein Bit je Klasse (`VmSpec.ok`); die Stelle im Code (`GuardTopType`, `GuardLocalType`) kennt nur ihren Typ | jede Klasse, die einmal passte. Eine Stelle, an der die Klasse wechselt, schreibt darum nichts um. Nicht für Typparameter und Typen mit Typargumenten: dort entscheidet das Objekt |
 
