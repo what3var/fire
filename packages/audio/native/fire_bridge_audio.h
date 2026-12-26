@@ -524,7 +524,7 @@ static Value fire_audio_Wave(Value buffer, Value offset, Value frames, Value kin
         double v;   /* -1 .. +1 */
         int32_t s;
         int c;
-        switch (kind.i) {
+        switch ((int)kind.i) {
             case 0: v = sin(twoPi * ((double)p / 4294967296.0)); break;
             case 1: v = p < 0x80000000u ? 1.0 : -1.0; break;
             case 2: { double t = (double)p / 4294967296.0; v = t < 0.5 ? 4.0 * t - 1.0 : 3.0 - 4.0 * t; break; }
@@ -576,7 +576,7 @@ static Value fire_audio_SimFeed(Value buffer, Value offset, Value count) {
  * input still has, 5 the bytes it handed over. */
 static Value fire_audio_SimInfo(Value what) {
     fire_audiob_ok();
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(g_audioSim.played);
         case 1: return Int(g_audioSim.rate);
         case 2: return Int(g_audioSim.channels);

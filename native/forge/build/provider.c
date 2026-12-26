@@ -10,7 +10,7 @@ static const char* nbToolchainRequestMessage(FcCtx* c, const char* reason, bool 
     bool canInstall = watcom ? tsWatcomCanInstall() : tsW64CanInstall();
     if (watcom)
         return fcFmt(c, "%s\n\nThis target is built with Open Watcom v2, and it was not found on this machine (on the PATH, in %%WATCOM%%, in Toolchains\\watcom or /opt/watcom).\n\n%s", reason,
-            canInstall ? fcFmt(c, "fire can download the portable Open Watcom (about 150 MB) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "watcom"))
+            canInstall ? fcFmt(c, "fire can download the portable Open Watcom (about 90 MB) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "watcom"))
                        : "Install Open Watcom v2 (open-watcom.github.io) and set WATCOM to its folder.");
     return fcFmt(c, "%s\n\nA C++ toolchain (compiler) is needed for that, and none was found on this machine.\n\n%s", reason,
         canInstall ? fcFmt(c, "fire can download the portable w64devkit (about 80 MB, a GCC for Windows) and keep it in '%s'. Nothing is installed on the system; it is only used by fire.", nbCombine(c, nbToolchainRoot(c), "w64devkit"))

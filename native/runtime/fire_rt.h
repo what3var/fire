@@ -6573,7 +6573,7 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
     fire_char16* chars;
     if (FIRE_UNLIKELY(!b)) return Undef();
     chars = (fire_char16*)(void*)(b->data + FIRE_SB_HEAD);
-    switch (op) {
+    switch ((int)op) {   /* (the portable Open Watcom 2.0 of openwatcom.org takes no 64-bit value here: E1078) */
         case FIRE_SB_APPEND: {
             Piece piece;
             const fire_char16* p;

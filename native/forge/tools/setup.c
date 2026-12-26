@@ -13,7 +13,7 @@
 #define TS_USER_AGENT "fire-toolchain-setup"
 #define TS_W64_API "https://api.github.com/repos/skeeto/w64devkit/releases/latest"
 #define TS_W64_FALLBACK "https://github.com/skeeto/w64devkit/releases/download/v2.0.0/w64devkit-x64-2.0.0.7z.exe"
-#define TS_WATCOM_URL "http://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
+#define TS_WATCOM_URL "https://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
 #define TS_TCC_VERSION "0.9.27"
 #define TS_TCC_SHA_WIN64 "34a721949a2583fdff725312da092fa0f5f1f284b702e6f811c6954714faabb2"
 #define TS_TCC_SHA_WIN32 "02e2bfe8c272a549b15e4bfa4507bd7e05304692af1761db6c1e8e88af675651"

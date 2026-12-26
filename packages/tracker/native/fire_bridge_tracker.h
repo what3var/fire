@@ -743,7 +743,7 @@ static Value fire_tracker_Get(Value h, Value what) {
     FireTrkSong* s = fire_trkb_find(h);
     if (s == NULL) return Int(-1);
     fire_trkb_ok();
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(s->module->channels);
         case 1: return Int(s->module->songLength);
         case 2: return Int(s->module->patterns);
@@ -771,7 +771,7 @@ static Value fire_tracker_Get(Value h, Value what) {
 static Value fire_tracker_Set(Value h, Value what, Value value) {
     FireTrkSong* s = fire_trkb_find(h);
     if (s == NULL) return Bool(false);
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: s->loop = value.i != 0; break;
         case 1:
             if (value.i < 0 || value.i > 100) { fire_trkb_fail(FIRE_TRK_E_INVALID_ARGUMENT, "The stereo separation is between 0 and 100 percent."); return Bool(false); }
@@ -812,7 +812,7 @@ static Value fire_tracker_SampleInfo(Value h, Value index, Value what) {
     if (index.i < 0 || index.i > 30) return Int(fire_trkb_fail(FIRE_TRK_E_INVALID_ARGUMENT, "Sample numbers are 0..30."));
     smp = &s->module->samples[index.i];
     fire_trkb_ok();
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(smp->length);
         case 1: return Int(smp->finetune >= 8 ? smp->finetune - 16 : smp->finetune);
         case 2: return Int(smp->volume);
@@ -855,7 +855,7 @@ static Value fire_tracker_PatternCell(Value h, Value order, Value row, Value cha
     fire_trkb_ok();
     if (what.i >= 4) {
         const FireTrkChannel* c = &s->ch[channel.i];
-        switch (what.i) {
+        switch ((int)what.i) {
             case 4: return Int(c->mixVolume < 0 ? c->volume : c->mixVolume);
             case 5: return Int(c->mixPeriod ? c->mixPeriod : c->period);
             case 6: return Int(c->sample);
@@ -865,7 +865,7 @@ static Value fire_tracker_PatternCell(Value h, Value order, Value row, Value cha
     }
     if (order.i < 0 || order.i >= m->songLength || row.i < 0 || row.i >= FIRE_TRK_ROWS) return Int(fire_trkb_fail(FIRE_TRK_E_INVALID_ARGUMENT, "Order or row outside of the song."));
     cell = fire_trk_cell(m, m->orders[order.i], (int)row.i, (int)channel.i);
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(cell->sample);
         case 1: return Int(cell->period);
         case 2: return Int(cell->effect);
