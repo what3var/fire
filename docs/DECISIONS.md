@@ -31,7 +31,35 @@ nicht übersetzen. Das sehe ich auch so. 3: Da bin ich auch deiner Meinung. Die 
 **Ergänzung zu 1** (wörtlich, 26.12.2026): **"Zu eins noch eine erweiterung, wo ich das sehe. Wenn wir mit fester breite mischen, muss natürlich die längste breite gewinnen. bei int[32] und int (nativ 64) ist das ergebnis int. bei
 int[64] und int (nativ 32) ist es umgekehrt: das ergebnis ist int[64]"**
 
-**Stand:** 1 bis 3 entschieden, 4 bis 9 offen.
+**Antwort des Besitzers, 26.12.2026, zweiter Teil** (wörtlich):
+
+> **"4: Bei enums wäre schön, wenn man mit ++/-- zwischen einträgen springen kann. Der Typ darf sich natürlich auch weiterhin nicht ändern.**
+>
+> **5: Das muss gecastet werden. Wenn unpassende typen gecastet werden und das nicht absehbar ist, wirft es zur laufzeit. Wenn absehbar sollte es zumindest eine Warnung geben.**
+>
+> **6: Hmm das kann eine fiese falle werden. Wenn sich bspw eine schleife darauf verlässt, dass ein gewisser, zu hoher wert erreicht wird. Entweder warnen wird dann beim vergleich, oder (was mir lieber wäre) wir werfen eine
+> overflow-exception. Die muss es dann auch für die anderen wertetypen geben.**
+>
+> **b = (b+100)!byte**
+>
+> **sollte ja eine valide alternative darstellen.**
+>
+> **Man könnte auch ein sprachfeature bereitstellen, dass das verhalten ändert. Wenn auf der linken Seite eine coercion steht, wird sie automatisch auf das ergebnis angewandt.**
+>
+> **Also bspw: b += 100 //wirft / b! += 100 //wirft immernoch**
+>
+> **b! = 1 + 2 + integerValue //funktioniert, so lange das ergebnis in b passt. würde ohne das ! werfen, da int nicht in byte geht / b$ += 100 //schneidet / b$ = ... //tut dasselbe**
+>
+> **Das wäre eigentlich praktisch oder? Gäbe es da konflikte von der Syntax her?**
+>
+> **7: Wie? Ich kann einem Dictionary einen Json-string zuweisen? Wie wird es dann gefüllt? Nur mit kompatiblen typen? Was passiert bei unpassenden? Im Prinzip fände ich das Feature ja wirklich cool**
+>
+> **8: Da sehe ich das wie du. Das sollte schon beim übersetzen knallen.**
+>
+> **Zu den anderen Fällen: Ich gehe davon aus, dass du genau die angesprochenen stellen änderst. bspw ist any in einem parameter auch lax tabu. Zu den defined-Feldern: Sie müssten auch in dem Fall den default-Wert annehmen. Was
+> passiert denn, wenn ich vor Ende des Konstruktors versuche, ein uninitialisiertes Feld zu lesen? Bei den Wertetypen wäre das default-0 zu beginn des konstruktors schon schön. bei objekten bin ich mir unsicher"**
+
+**Stand:** 1 bis 3, 5 und 8 entschieden. Zu 4, 6, 7 und den `defined`-Feldern liegen dem Besitzer Vorschläge für die Einzelheiten vor, 9 ist offen.
 
 9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
    (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
