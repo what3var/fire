@@ -244,7 +244,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   modal, in a window of its own in the middle of the main window: a project or a solution chosen there (*New project*, *Open...*, a recent one) switches
   to the full mode; a file (*New script*, *New biscuit*, a recent file) or closing the dialog stays in the small mode (☰ > *Full Mode* switches by hand).
   The welcome dialog: a band on top that shows the material of the main window (Mica, acrylic; a colour of its own where there
-  is none) with a line from a pool - one for the day (6 to 22), one for the night - and beside it a small flame in the colours of spark's symbol, from which sparks fly, on the left *New project...* and tiles with only a symbol and a tooltip
+  is none) with a line from a pool - one for the day (6 to 22), one for the night - and in front of it a small flame in the colours of spark's symbol, from which sparks fly, on the left *New project...* and tiles with only a symbol and a tooltip
   (script, circuit, Markdown, canvas - a new `.xmd` -, samples), on the right, in a section that scrolls, *Open...* and below it all recent solutions and files with
   the name and in a second line the path (a long one is shortened in the middle, the tooltip has all of it).
   **The ☰ menu** of the small mode: **New** is a sub-menu with everything *File > New* has - *Script...* (Ctrl+N), *Markdown*, *Raster Image*, *Circuit*, *Block Model*,

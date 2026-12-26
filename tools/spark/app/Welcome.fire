@@ -9,7 +9,7 @@ namespace SparkApp {
     // The welcome dialog after the user's sketch of 24.12.2026 (at the start, after the assistant of the first start, Help > Welcome): on top a band that is the material
     // of the desktop (Mica, acrylic - the one chosen for the main window; opaque where there is none) with a line from a pool, by day or by night; below on the left
     // the tile of a new project and small ones with only a symbol - script, circuit, Markdown, canvas, samples -, on the right the rows "Open..." and the recent
-    // solutions and files, each with its name and below it its path; beside the line a small flame (WelcomeFlame); "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice
+    // solutions and files, each with its name and below it its path; in front of the line a small flame (WelcomeFlame); "Continue without code" closes it. "Show at start" (spark.welcomeDialog) switches it off. Each choice
     // closes it first.
     class WelcomeDialog : SparkDialog {
         // the new project, then the small ones in the order of `Results`
@@ -44,16 +44,16 @@ namespace SparkApp {
             this.Band = new UI.Border(0, 0, -1, 74)
             this.Band.Background = this.bandBack
             this.Band.Thickness = 0
-            this.Band.Padding = new UI.Thickness(36, 0, 24, 10)
+            this.Band.Padding = new UI.Thickness(18, 0, 24, 10)
             this.Heading = new UI.Label(I18n.Text("spark", "welcome." + WelcomeDialog.Line(DateTime.Now.Hour, DateTime.UtcNow.Ticks / 10000)))
             this.Heading.FontSize = 27
             this.Heading.VerticalAlign = UI.VAlign.Center
-            var line = new UI.StackPanel(0, 0, -1, -1, true, 14, 0)
+            var line = new UI.StackPanel(0, 0, -1, -1, true, 4, 0)
             line.VerticalAlign = UI.VAlign.Center
-            line.Add(this.Heading)
             this.Flame = new WelcomeFlame(WelcomeDialog.Forced == "" ? -1 : 40)
             this.Flame.VerticalAlign = UI.VAlign.Center
             line.Add(this.Flame)
+            line.Add(this.Heading)
             this.Band.SetChild(line)
             var foot = new UI.DockPanel(0, 0, -1, -1)
             foot.LastChildFill = false
@@ -255,7 +255,7 @@ namespace SparkApp {
         }
     }
 
-    // The small flame beside the line of the welcome dialog: the one of spark's symbol in coarse pixels, flickering, with a few sparks that rise from it and burn
+    // The small flame in front of the line of the welcome dialog: the one of spark's symbol in coarse pixels, flickering, with a few sparks that rise from it and burn
     // out. Everything follows from the number of the picture (about eleven a second, by the clock); only this element is painted anew.
     class WelcomeFlame : UI.Element {
         // the pixels of the picture and the size of one
