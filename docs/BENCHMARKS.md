@@ -554,6 +554,27 @@ Native and VM were measured at the same time on 4 vCPUs. *before* is the column 
 * Native `list` -43 %, `lambda` -88 %. The other native rows move by up to 10 % in both directions; for `fib` it is known to be the place of the function (below), `string` (+10 %) was not looked into.
 * The VM rows are within its layout of the machine code (up to 17 %, below); `lambda` (+16 %) is the largest move, and Teil 8 found no more instructions for it. `list` in the VM is still the slowest row.
 
+### Run times after Teil 10 and the typing rules (26 Dec 2026)
+
+All programs of the comparison again, before and after Teil 9 (`[RawAdd]`), Teil 10 and the rules of typing that came with them (checked arithmetic for `!` and `+=`, the common type of `?:`, fields that are
+`defined`). CPU time in ms, minimum of 5 runs (VM: 2), a quiet machine; the two states were measured some hours apart. The factor is against C (gcc -O2) of the same run.
+
+| Program | C | native before | native now | factor | VM before | VM now | factor |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fib | 179 | 535 | 496 | 2.8 | 26326 | 28860 | 161 |
+| loop | 183 | 193 | 183 | 1.0 | 10670 | 11905 | 65.1 |
+| float | 236 | 234 | 235 | 1.0 | 2978 | 3289 | 13.9 |
+| array | 118 | 423 | 434 | 3.7 | 24558 | 26399 | 224 |
+| list | 86 | 1770 | 1270 | 14.8 | 29576 | 10547 | 123 |
+| alloc | 291 | 758 | 724 | 2.5 | 8735 | 9380 | 32.2 |
+| method | 216 | 215 | 218 | 1.0 | 14728 | 14363 | 66.5 |
+| lambda | 151 | 176 | 176 | 1.2 | 12652 | 11280 | 74.7 |
+| string | 381 | 1236 | 1127 | 3.0 | 5856 | 5612 | 14.7 |
+
+* `list` is the one that changed: 2.8 times as fast in the VM, 1.4 times natively.
+* Five programs take 7 to 12 % more time in the VM (fib, loop, float, array, alloc), three take less. The instructions did not grow (callgrind, small sizes, in millions: fib 33.5 -> 33.4, loop 151.0 -> 149.8,
+  float 106.2 -> 106.7, array 341.3 -> 338.2, alloc 119.3 -> 118.2). So it is not more work; the layout of the machine code (Teil 8) is the likely reason, it was not examined further here.
+
 ### Teil 8 (25 Dec 2026): a `List<any>` of numbers, calls of lambdas
 
 Measured like Teil 7. `list`, `lambda` = the programs of the comparison with 100 000 elements x 8 and 100 000 calls; `mlist` = the list in a method, `plist` = as a parameter (`List<any> l`); `luntyped`, `ltyped`,
