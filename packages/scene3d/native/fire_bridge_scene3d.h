@@ -332,6 +332,12 @@ enum { SN_AMBIENT = 0, SN_SHADOWS, SN_SHADOWRES, SN_THREADS, SN_RENDERER, SN_FOG
 /* material: f = specular, shininess; n = smooth, two sided, emissive */
 enum { MN_SMOOTH = 0, MN_TWOSIDED, MN_EMISSIVE };
 
+/* What only some objects have: a parent they go along with, parts that go along with them (Object.Parent). `base`: the scale of the parent when the part was attached - the part
+ * keeps its meters, only what the parent grows after that makes it grow. */
+typedef struct FireS3dMore {
+    int64_t parent; int parts;
+    Real base[3];
+} FireS3dMore;
 typedef struct FireS3dItem {
     int kind, refs, alive;
     Real f[FIRE_S3D_FLOATS];
@@ -350,6 +356,7 @@ typedef struct FireS3dItem {
     struct FireS3dJointRec* joints; s3d_size jointN, jointCap;     /* scene: its joints (scene3d.physics) */
     struct FireS3dShot* shot; int busy;                            /* camera: its RenderAsync picture (drawn now or done, until RenderEnd takes it); a picture of it is drawn now */
     uint8_t* spare; s3d_size spareCap;                             /* camera: the memory of a picture that was taken (the next RenderAsync draws into it) */
+    FireS3dMore* more;                                             /* object: what only some have (made when it is first used), or NULL */
 } FireS3dItem;
 /* a joint as the scene keeps it: the objects by their handles (b 0: lb is a point of the world) */
 typedef struct FireS3dJointRec { int kind, alive; int64_t a, b; S3dVec3 la, lb; float length, stiffness, damping; } FireS3dJointRec;
@@ -364,6 +371,9 @@ static int (*g_s3dFxOf)(const FireS3dItem* s, const S3dCamera* cam, int w, int h
 static void (*g_s3dLeanFx)(void* ctx, S3dLean* L, int top, int rows);
 static void (*g_s3dFxApply)(const S3dFxTarget* t, S3dFx* fx);
 static void fire_s3d_effectsOn(void);
+/* the hierarchy, once an object gets a parent: the place of a part in the world (into what the renderer takes), and its parts let go when an object ends */
+static int (*g_s3dPlaceOf)(const FireS3dItem* o, S3dMat4* frame);
+static void (*g_s3dPartsGo)(int64_t h);
 static FireS3dTable g_s3dItems;
 
 static FireS3dItem* fire_s3d_itemAt(int64_t h, int kind) {
@@ -401,6 +411,11 @@ static void fire_s3d_itemDestroy(int64_t h, FireS3dItem* it) {
     if (it->emitter && g_s3dEmitterFree) g_s3dEmitterFree(it->emitter);
     S3D_FREE(it->joints);
     if (it->body && g_s3dBodyFree) g_s3dBodyFree(it->body);
+    if (it->more) {
+        FireS3dItem* p = fire_s3d_itemAt(it->more->parent, FIRE_S3D_OBJECT);
+        if (p && p->more) p->more->parts--;
+        S3D_FREE(it->more);
+    }
     S3D_FREE(it);
 }
 static void fire_s3d_itemRelease(int64_t h) {
@@ -449,7 +464,10 @@ static Value fire_s3d_New(Value kind) {
 /* The fire object is gone: the item is no longer drawn, and it goes when nobody else uses it. */
 static Value fire_s3d_Free(Value h) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, 0);
-    if (it) { it->alive = 0; fire_s3d_itemRelease(h.i); }
+    if (it) {
+        if (it->more && it->more->parts > 0 && g_s3dPartsGo) g_s3dPartsGo(h.i);   /* (they stay where they are, without a parent) */
+        it->alive = 0; fire_s3d_itemRelease(h.i);
+    }
     return Bool(true);
 }
 
@@ -488,6 +506,114 @@ static bool fire_s3d_SetI(int32_t h, int32_t slot, int64_t v) {
 }
 
 /* ---- objects ---- */
+/* Where an object is in the world: its position, or - a part - what its parents make of it. */
+static S3dVec3 fire_s3d_placeOf(const FireS3dItem* o) {
+    S3dMat4 m;
+    if (g_s3dPlaceOf && g_s3dPlaceOf(o, &m)) return s3d_v3(S3D_AT(m, 0, 3), S3D_AT(m, 1, 3), S3D_AT(m, 2, 3));
+    return s3d_v3((float)o->f[OF_PX], (float)o->f[OF_PX + 1], (float)o->f[OF_PX + 2]);
+}
+/* Whether an object is drawn: it is there and visible, and so are the ones it is a part of. */
+static int fire_s3d_shown(const FireS3dItem* o) {
+    if (o == NULL || !o->alive) return 0;
+    while (o->n[ON_VISIBLE]) {
+        if (o->more == NULL || o->more->parent == 0) return 1;
+        if ((o = fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT)) == NULL) return 1;
+    }
+    return 0;
+}
+/* What an object has besides (made when it is first asked for); NULL: no object, no memory. */
+static FireS3dMore* fire_s3d_moreOf(FireS3dItem* o) {
+    if (o != NULL && o->more == NULL) o->more = (FireS3dMore*)s3d_calloc(1, sizeof(FireS3dMore));
+    return o ? o->more : NULL;
+}
+
+/* ---- parts (Object.Parent) ---- */
+/* The frame of an object in the world: where its position is and how it is turned (and what the growth of its parents makes of its size), without its own scale. A part: 1, and the
+ * chain of its parents is walked; an object without a parent: 0 (`frame` untouched) - `any`: its frame all the same. */
+static int fire_s3d_frameOf(const FireS3dItem* o, S3dMat4* frame, int any) {
+    const FireS3dItem* p = o->more && o->more->parent ? fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT) : NULL;
+    S3dMat4 own, up;
+    if (p == NULL && !any) return 0;
+    own = s3d_mul(s3d_translation(s3d_v3((float)o->f[OF_PX], (float)o->f[OF_PX + 1], (float)o->f[OF_PX + 2])),
+                  s3d_rotationXYZ((float)o->f[OF_RX], (float)o->f[OF_RX + 1], (float)o->f[OF_RX + 2]));
+    if (p == NULL) { *frame = own; return 1; }
+    fire_s3d_frameOf(p, &up, 1);
+    if (p->f[OF_SX] != o->more->base[0] || p->f[OF_SX + 1] != o->more->base[1] || p->f[OF_SX + 2] != o->more->base[2]) {
+        float k[3];
+        int i;
+        for (i = 0; i < 3; i++) k[i] = o->more->base[i] != 0 ? (float)(p->f[OF_SX + i] / o->more->base[i]) : (float)p->f[OF_SX + i];
+        up = s3d_mul(up, s3d_scaling(s3d_v3(k[0], k[1], k[2])));
+    }
+    *frame = s3d_mul(up, own);
+    return 1;
+}
+static int fire_s3d_partFrame(const FireS3dItem* o, S3dMat4* frame) { return fire_s3d_frameOf(o, frame, 0); }
+/* A part is on its own again: it stays where it is, turned and as big as it is now - its numbers become those of the world. */
+static void fire_s3d_partGo(FireS3dItem* o) {
+    S3dMat4 m;
+    FireS3dItem* p;
+    int i;
+    if (!fire_s3d_frameOf(o, &m, 0)) { if (o->more) o->more->parent = 0; return; }
+    p = fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT);
+    if (p && p->more) p->more->parts--;
+    o->more->parent = 0;
+    for (i = 0; i < 3; i++) {
+        float l = s3d_length(s3d_v3(S3D_AT(m, 0, i), S3D_AT(m, 1, i), S3D_AT(m, 2, i)));
+        int r;
+        o->f[OF_PX + i] = (Real)S3D_AT(m, i, 3);
+        if (l > 1.00001f || l < 0.99999f) o->f[OF_SX + i] *= (Real)l;
+        for (r = 0; r < 3 && l > 0; r++) S3D_AT(m, r, i) /= l;
+    }
+    /* (the angles of Ry * Rx * Rz: s3d_rotationXYZ) */
+    {
+        float sx = -S3D_AT(m, 1, 2);
+        if (sx > 0.99999f || sx < -0.99999f) {   /* (straight up or down: the turns about y and z are the same one) */
+            o->f[OF_RX] = sx > 0 ? (Real)1.5707963267948966 : (Real)-1.5707963267948966;
+            o->f[OF_RX + 1] = (Real)atan2f(-S3D_AT(m, 2, 0), S3D_AT(m, 0, 0)); o->f[OF_RX + 2] = 0;
+        } else {
+            o->f[OF_RX] = (Real)asinf(sx);
+            o->f[OF_RX + 1] = (Real)atan2f(S3D_AT(m, 0, 2), S3D_AT(m, 2, 2));
+            o->f[OF_RX + 2] = (Real)atan2f(S3D_AT(m, 1, 0), S3D_AT(m, 1, 1));
+        }
+    }
+}
+static void fire_s3d_partsGo(int64_t h) {
+    s3d_size i;
+    for (i = 1; i < g_s3dItems.count; i++) {
+        FireS3dItem* o = (FireS3dItem*)g_s3dItems.items[i];
+        if (o && o->more && o->more->parent == h) fire_s3d_partGo(o);
+    }
+}
+/* Object.Parent: `h` becomes a part of `parent` (0: of nothing - it stays where it is). 0 done, 1 the parent is the object itself or one of its parts, 2 the object has a body, 3 the
+ * memory, 4 no such object. */
+static Value fire_s3d_ObjParent(Value h, Value parent) {
+    FireS3dItem* o = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
+    FireS3dItem* p = parent.i ? fire_s3d_itemAt(parent.i, FIRE_S3D_OBJECT) : NULL;
+    const FireS3dItem* up;
+    int i;
+    if (!o || (parent.i && (!p || !p->alive))) return Int(4);
+    if (p == NULL) { if (o->more && o->more->parent) fire_s3d_partGo(o); return Int(0); }
+    if (o->body) return Int(2);
+    for (up = p; up; up = up->more && up->more->parent ? fire_s3d_itemAt(up->more->parent, FIRE_S3D_OBJECT) : NULL) if (up == o) return Int(1);
+    if (!fire_s3d_moreOf(o) || !fire_s3d_moreOf(p)) return Int(3);
+    if (o->more->parent == parent.i) return Int(0);
+    if ((up = o->more->parent ? fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT) : NULL) != NULL) up->more->parts--;
+    o->more->parent = parent.i;
+    p->more->parts++;
+    for (i = 0; i < 3; i++) o->more->base[i] = p->f[OF_SX + i];
+    g_s3dPlaceOf = fire_s3d_partFrame; g_s3dPartsGo = fire_s3d_partsGo;
+    return Int(0);
+}
+/* Whether the object has a parent now (a parent that ended let it go). */
+static bool fire_s3d_ObjIsPart(int32_t h) { FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT); return o && o->more && o->more->parent != 0; }
+/* The position of an object in the world: axis 0 x, 1 y, 2 z. */
+static Real fire_s3d_ObjWorld(int32_t h, int32_t axis) {
+    FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT);
+    S3dMat4 m;
+    if (!o || axis < 0 || axis > 2) return 0;
+    if (g_s3dPlaceOf && g_s3dPlaceOf(o, &m)) return (Real)m.m[axis * 4 + 3];
+    return o->f[OF_PX + axis];
+}
 /* The mesh of an object: it becomes one of the mesh's users (0: none). */
 static Value fire_s3d_ObjMesh(Value h, Value mesh) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
@@ -687,7 +813,7 @@ static Value fire_s3d_EmitterBurst(Value h, Value count) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
     if (!it || !it->emitter) return Bool(false);
     if (count.i < 0) { it->emitter->n = 0; it->emitter->due = 0; }
-    else s3d_emitterBurst(it->emitter, s3d_v3((float)it->f[OF_PX], (float)it->f[OF_PX + 1], (float)it->f[OF_PX + 2]), (int)(count.i > 16000 ? 16000 : count.i));
+    else s3d_emitterBurst(it->emitter, fire_s3d_placeOf(it), (int)(count.i > 16000 ? 16000 : count.i));
     return Bool(true);
 }
 
@@ -698,7 +824,7 @@ static void fire_s3d_objAdvance(int64_t h, FireS3dItem* o, Real dt) {
     if (o->model) fire_s3d_ObjAnimate(Int(h), Int(0), Float(dt));
     for (i = 0; i < 3; i++) o->f[OF_RX + i] += o->f[OF_SPIN + i] * dt;
     o->f[OF_TX] += o->f[OF_SCROLL] * dt; o->f[OF_TY] += o->f[OF_SCROLL + 1] * dt;
-    if (o->emitter && g_s3dEmitterAdvance) g_s3dEmitterAdvance(o->emitter, s3d_v3((float)o->f[OF_PX], (float)o->f[OF_PX + 1], (float)o->f[OF_PX + 2]), (float)dt);
+    if (o->emitter && g_s3dEmitterAdvance) g_s3dEmitterAdvance(o->emitter, fire_s3d_placeOf(o), (float)dt);
 }
 static Value fire_s3d_ObjAdvance(Value h, Value dt) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
@@ -1110,6 +1236,20 @@ static int fire_s3d_objectOf(FireS3dItem* o, S3dMesh** mesh, S3dTexture** textur
     s.emissiveTex = o->glow > 0 ? (S3dTexture*)g_s3dTextures.items[o->glow] : NULL;
     s.emissiveStrength = (float)F[OF_GLOW];
     s.reflect = F[OF_REFLECT] <= 0 ? 0.0f : F[OF_REFLECT] >= 1 ? 1.0f : (float)F[OF_REFLECT];
+    if (g_s3dPlaceOf) {
+        /* a part: its place in the world (a billboard: where it is and how big, it turns to the camera by itself) */
+        S3dMat4 m;
+        if (g_s3dPlaceOf(o, &m)) {
+            if (s.billboard) {
+                op.pos = s3d_v3(S3D_AT(m, 0, 3), S3D_AT(m, 1, 3), S3D_AT(m, 2, 3));
+                op.scale.x *= s3d_length(s3d_v3(m.m[0], m.m[4], m.m[8])); op.scale.y *= s3d_length(s3d_v3(m.m[1], m.m[5], m.m[9])); op.scale.z *= s3d_length(s3d_v3(m.m[2], m.m[6], m.m[10]));
+            } else {
+                op.hasMatrix = 1;
+                op.model = s3d_mul(m, s3d_mul(s3d_scaling(op.scale), s3d_translation(s3d_scale(op.pivot, -1.0f))));
+                op.normalM = s3d_normalMatrix(&op.model);
+            }
+        }
+    }
     if (N[ON_BACKGROUND]) { s.background = 1; s.castShadows = 0; s.receiveShadows = 0; s.reflect = 0; }   /* (a backdrop: no shadows, no reflection) */
     *mesh = m; *texture = tex; *opOut = op; *sOut = s;
     return 1;
@@ -1186,7 +1326,7 @@ static void fire_s3d_leanShadows(S3dLean* L, const S3dCamera* cam, const FireS3d
         S3dMat4 model, normalM;
         int c;
         S3dVec3 blo, bhi;
-        if (!o || !o->alive || !o->n[ON_VISIBLE] || !fire_s3d_objectOf(o, &m, &tex, &op, &s) || !s.castShadows || s.opacity < 1 || !fire_s3d_bounds(o, &blo, &bhi)) continue;
+        if (!fire_s3d_shown(o) || !fire_s3d_objectOf(o, &m, &tex, &op, &s) || !s.castShadows || s.opacity < 1 || !fire_s3d_bounds(o, &blo, &bhi)) continue;
         s3d_objectMatrices(cam, &op, &s, &model, &normalM);
         for (c = 0; c < 8; c++) {
             S3dVec3 q = s3d_transformPoint(&model, s3d_v3((c & 1) ? bhi.x : blo.x, (c & 2) ? bhi.y : blo.y, (c & 4) ? bhi.z : blo.z));
@@ -1442,6 +1582,7 @@ static Value fire_s3d_Body(Value h, Value kind, Value shape) {
     S3dBody* b;
     if (!it || kind.i < 0 || kind.i > 3 || shape.i < 0 || shape.i > 3) return Bool(false);
     if ((b = s3d_bodyNew()) == NULL) return Bool(false);
+    if (it->more && it->more->parent) fire_s3d_partGo(it);   /* (the physics places it from now on: it falls off its parent, where it is) */
     g_s3dPhysics = fire_s3d_physicsAdvance; g_s3dBodyFree = s3d_bodyFree;
     b->id = h.i;
     b->kind = kind.i == 3 ? S3D_BODY_DYNAMIC : (int)kind.i;
@@ -1677,7 +1818,7 @@ static int fire_s3d_fxOf(const FireS3dItem* s, const S3dCamera* cam, int w, int 
     fx->tint = (float)s->f[SF_TINT]; fx->tintColor = (uint32_t)s->n[SN_TINTCOLOR];
     for (i = 0; i < s->objectN && en < 64; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (o && o->alive && o->n[ON_VISIBLE] && o->emitter && o->emitter->n > 0) list[en++] = o->emitter;
+        if (fire_s3d_shown(o) && o->emitter && o->emitter->n > 0) list[en++] = o->emitter;
     }
     if (en) fx->splats = s3d_splatsOf(list, en, cam, w, h, &fx->splatN);
     return fx->fogEnd > fx->fogStart || fx->tint > 0 || fx->splatN > 0;
@@ -1761,7 +1902,7 @@ static int fire_s3d_shoot(FireS3dShot* sh, int64_t camera, int64_t scene, int w,
     c->n[CN_DRAWN] = c->n[CN_CULLED] = 0;
     for (i = 0; i < s->objectN; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (!o || !o->alive || !o->n[ON_VISIBLE]) continue;
+        if (!fire_s3d_shown(o)) continue;
         fire_s3d_queueObject(f, NULL, &sh->cam, o, c);
         fire_s3d_pin(sh, o->mesh, 1); fire_s3d_pin(sh, o->tex, 2); fire_s3d_pin(sh, o->glow, 2); fire_s3d_pin(sh, o->model, 3);
     }
@@ -2048,7 +2189,7 @@ static Value fire_s3dL_RenderLean(Value camera, Value scene, Value fb, Value wid
     c->n[CN_DRAWN] = c->n[CN_CULLED] = 0;
     for (i = 0; i < s->objectN; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (o && o->alive && o->n[ON_VISIBLE]) fire_s3d_queueObject(NULL, c->lean, &cam, o, c);
+        if (fire_s3d_shown(o)) fire_s3d_queueObject(NULL, c->lean, &cam, o, c);
     }
     {
         S3dFx fx;
@@ -2120,6 +2261,9 @@ static int64_t fire_s3dL_GetI(int32_t a0, int32_t a1) { int64_t r; FIRE_S3D_LOCK
 static bool fire_s3dL_GetB(int32_t a0, int32_t a1) { bool r; FIRE_S3D_LOCKED(fire_s3d_GetB(a0, a1)); return r; }
 static bool fire_s3dL_SetI(int32_t a0, int32_t a1, int64_t a2) { bool r; FIRE_S3D_LOCKED(fire_s3d_SetI(a0, a1, a2)); return r; }
 static Value fire_s3dL_ObjMesh(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjMesh(a0, a1)); return r; }
+static Value fire_s3dL_ObjParent(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjParent(a0, a1)); return r; }
+static bool fire_s3dL_ObjIsPart(int32_t a0) { bool r; FIRE_S3D_LOCKED(fire_s3d_ObjIsPart(a0)); return r; }
+static Real fire_s3dL_ObjWorld(int32_t a0, int32_t a1) { Real r; FIRE_S3D_LOCKED(fire_s3d_ObjWorld(a0, a1)); return r; }
 static Value fire_s3dL_ObjTexture(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjTexture(a0, a1)); return r; }
 static Value fire_s3dL_ObjEmissiveTexture(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjEmissiveTexture(a0, a1)); return r; }
 static Value fire_s3dL_ObjMaterial(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjMaterial(a0, a1)); return r; }

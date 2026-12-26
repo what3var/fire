@@ -164,6 +164,26 @@
         "c": "fire_s3dL_Free"
       },
       {
+        "name": "__S3DObjParent",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_s3dL_ObjParent"
+      },
+      {
+        "name": "__S3DObjIsPart",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_s3dL_ObjIsPart",
+        "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DObjWorld",
+        "returns": "float",
+        "arguments": 2,
+        "c": "fire_s3dL_ObjWorld",
+        "parameters": ["int[32]", "int[32]"]
+      },
+      {
         "name": "__S3DGetF",
         "returns": "float",
         "arguments": 2,

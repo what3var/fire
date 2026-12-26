@@ -310,6 +310,7 @@ class Object {
     Texture texture
     Texture emissiveTexture
     Material material
+    Object parent
     public string Key
 
     // An empty object: add triangles with AddTriangle.
@@ -386,6 +387,33 @@ class Object {
     public undefined SetRotation(defined float x : any, defined float y : any, defined float z : any) { __S3DSetF3(this.H, 3, S3D.Angle(x), S3D.Angle(y), S3D.Angle(z), false) }
     public undefined Move(defined float dx : any m, defined float dy : any m, defined float dz : any m) { __S3DSetF3(this.H, 0, S3D.Length(dx), S3D.Length(dy), S3D.Length(dz), true) }
     public undefined Rotate(defined float x : any, defined float y : any, defined float z : any) { __S3DSetF3(this.H, 3, S3D.Angle(x), S3D.Angle(y), S3D.Angle(z), true) }
+
+    // ---- parts: an object that goes along with another ----
+    /// The object that this one is a part of (`wheel.Parent = car`), undefined: none. A part goes along with its parent: X, Y, Z are measured from the position of the parent,
+    /// along its axes, and the rotations are added to the parent's. It keeps its own size: only when the parent changes its scale after the part was attached, the part (and
+    /// its distance) grows with it. It is drawn while its parent is Visible, too. Parts can have parts of their own; an object cannot be a part of itself or of one of
+    /// its parts (Scene3DException). The parent does not own the part, nor the part the parent: both are added to the scene, and removed from it, on their own (a parent that is
+    /// in no scene still carries its parts - an empty `new Object()` groups them). `part.Parent = undefined`, or the end of the parent, lets it go: it stays
+    /// where it is, its numbers become those of the world. An object with a body (scene3d.physics) is placed by the physics: it can have parts but be none.
+    public Object Parent {
+        get {
+            if (!__S3DObjIsPart(this.H)) { return undefined }
+            return this.parent
+        }
+        set {
+            var p = 0
+            if (value != undefined) { p = value.H }
+            var r = __S3DObjParent(this.H, p)
+            if (r == 1) { throw new Scene3DException("An object cannot be a part of itself or of one of its own parts.") }
+            if (r == 2) { throw new Scene3DException("An object with a body cannot be a part: the physics places it.") }
+            if (r != 0) { throw new Scene3DException("The object cannot get this parent (it is gone, or no memory).") }
+            this.parent = value
+        }
+    }
+    /// Where the object is in the world: its X, Y, Z when it has no Parent, else what its parents make of them.
+    public defined float WorldX : m { get { return __S3DObjWorld(this.H, 0) * 1m } }
+    public defined float WorldY : m { get { return __S3DObjWorld(this.H, 1) * 1m } }
+    public defined float WorldZ : m { get { return __S3DObjWorld(this.H, 2) * 1m } }
 
     // ---- size: the outer dimensions (what is set becomes the scale of the axis) ----
     // (the size of the mesh itself, before it is scaled)
