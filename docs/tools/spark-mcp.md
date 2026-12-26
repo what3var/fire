@@ -87,7 +87,7 @@ of the package `mcp`:
   has is refused, and the status bar says why). The status bar shows the URL and the file of the token when it starts.
 * Nothing waits in the window: the server is a job of the window's dispatcher (`Pump` reads what came, answers, sends the events), and `check` is an answer that
   comes later - the request stays open until the build has ended.
-* `check` is *Build > Build Virtual* (`forge build --engine vm` with the unsaved texts of the editors); `run` starts the program without the debugger (a
+* `check` is *Run > Build virtual...* (`forge build --engine vm` with the unsaved texts of the editors); `run` starts the program without the debugger (a
   breakpoint does not stop it) with its output in the Output panel, also for a console program; `kind` in `spark_state` is the editor of the document (`text`,
   `markdown`, ...).
 * The connection file is written only readable by the user (`chmod 600` outside Windows). spark removes `spark-mcp.json` only when it still names this spark (with
