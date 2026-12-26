@@ -1950,7 +1950,7 @@ static const char* IndexHelpers(FgGen* g) {
                           "            Value old_ = items_[i.i];\n"
                           "            items_[i.i] = v;\n"
                           "            FIRE_DOM_STORE(&arr_->h, v);\n"
-                          "            retainQ(v);\n"
+                          "            FIRE_ARR_RETAIN(arr_, v);\n"
                           "            releaseQ(old_);\n"
                           "            return v;\n"
                           "        }\n"

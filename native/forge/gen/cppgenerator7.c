@@ -84,7 +84,7 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
     if (newClass) {
         const char* ownerExpr = owned ? fcFmt(g->c, "objOwned(asObj(%s))", S(slot)) : fcFmt(g->c, "&%s", OwnerList());
         const char* typeArgsSet = g->pendingNewTArgs ? fcFmt(g->c, "objSetTArgs(asObj(o), %s); ", g->pendingNewTArgs) : "";
-        const char* exactTArgs = g->pendingNewTArgs ? ExactNewTArgs(g, newClass->rc, g->pendingNewTArgsText) : NULL;
+        const char* exactTArgs = ExactNewTArgs(g, newClass->rc, g->pendingNewTArgs ? g->pendingNewTArgsText : NULL);
         g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
         {
             const char* make = NewObjectCall(g, newClass, ownerExpr);
@@ -333,7 +333,9 @@ static FgStep xGetField(FgSC* x) {
     }
     else if (SlotScalars() && (cgetter = CAbiGetterCallee(g, f, st, ins)) != NULL && (gabi = CAbiOf(g, cgetter)) != NULL) {
         const char* gobj = S(d - 1);
+        FgCField plain = GetterField(g, cgetter, gabi->retType);
         if (!(streq0(gobj, "self") && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", gobj, gobj, gobj); Check(); }
+        if (plain.ok) { SetScalar(d - 1, gabi->retType, CFieldRead(g, plain, fcFmt(g->c, "objAt(%s)", gobj))); return Next(); }
         SetScalar(d - 1, gabi->retType, fcFmt(g->c, "%s(%s)", CName(g, cgetter), gobj));
         Check();
         return Next();
@@ -567,7 +569,7 @@ static FgStep xNewObject(FgSC* x) {
     else { const char* list = fcFmt(g->c, "&%s", OwnerList()); dpre = DefaultArgsPre(g, ctor, argc, "o", list, &dargs); }
     ctorArgs = newNames ? "" : CallArgs(d - argc, argc, mask, ctor->refMask);
     typeArgsSet = g->pendingNewTArgs ? fcFmt(g->c, "objSetTArgs(asObj(o), %s); ", g->pendingNewTArgs) : "";
-    exactTArgs = g->pendingNewTArgs ? ExactNewTArgs(g, cls->rc, g->pendingNewTArgsText) : NULL;
+    exactTArgs = ExactNewTArgs(g, cls->rc, g->pendingNewTArgs ? g->pendingNewTArgsText : NULL);
     g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
     {
         const char* make = NewObjectCall(g, cls, ownerExpr);
@@ -770,7 +772,8 @@ static const char* xSpecCall(FgSpecCallCtx* c, int n) {
     return sabi->retType == 0 ? ccall : ScalarValueOf(g, BaseKindOfType(sabi->retType), UnitOfType(sabi->retType), ccall);
 }
 static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcProto* directProto, FgFunc* target, FcList* specCalls, int64_t mask) {
-    int n = specCalls->count, i, known = -1, hinted = -1, resultType;
+    int n = specCalls->count, i, known = -1, hinted = -1, exactSpec = -1, resultType;
+    const char* exact;
     const char** cSpecArgs = (const char**)fcAlloc(g->c, sizeof(char*) * (size_t)n);
     const char** definedTests = (const char**)fcAlloc(g->c, sizeof(char*) * (size_t)n);
     FgSpecCallCtx sctx;
@@ -826,15 +829,23 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
             d = slot + 1; return Next();
         }
     }
+    exact = ExactTArgsOf(g, Ty(slot));
+    if (exact) for (i = 0; i < n; i++) if (SpecArgsFit(g, ((FgHandSpec*)specCalls->items[i])->spec->specArgs, exact)) { exactSpec = i; break; }
     for (i = 0; i < n; i++) {
         FgHandSpec* sc = (FgHandSpec*)specCalls->items[i];
-        const char* call = xSpecCall(&sctx, i);
+        const char* call;
+        if (exact && i != exactSpec) continue;   /* (the type arguments of the list are known: no other one can be meant) */
+        call = xSpecCall(&sctx, i);
+        if (exact && !*definedTests[i]) fcBufStr(&chain, call); else
         fcBufFmt(&chain, "(%s%s) ? %s : ", sc->condition, definedTests[i], call);
     }
-    copy = xNumberCopy(x, target, d - argc, argc, mask, hrecv, &copyTest);
+    copy = exact && !streq0(exact, "any") ? NULL : xNumberCopy(x, target, d - argc, argc, mask, hrecv, &copyTest);
+    if (exact) copyTest = "";
     if (copy) copyCall = xCopyValue(x, copy, xCopyCall(x, copy, hrecv, d - argc, argc));
-    if (copy && *copyTest) fcBufFmt(&chain, "(%s) ? %s : ", copyTest, copyCall);
-    if (copy && !*copyTest) fcBufStr(&chain, copyCall); else fcBufFmt(&chain, "%s(%s)", target->name, hargs);
+    if (exactSpec >= 0 && !*definedTests[exactSpec]) {}
+    else if (copy && *copyTest) fcBufFmt(&chain, "(%s) ? %s : ", copyTest, copyCall);
+    if (exactSpec >= 0 && !*definedTests[exactSpec]) {}
+    else if (copy && !*copyTest) fcBufStr(&chain, copyCall); else fcBufFmt(&chain, "%s(%s)", target->name, hargs);
     hslot = T(slot);
     hnotObject = IsNullable(Ty(slot)) ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s = missingMethod(%s, %s, %d); else ", hrecv, hslot, hrecv, CString(g, method), argc) : "";
     if (mask == 0 && f->chunk->receiverOffsets) {
@@ -875,7 +886,15 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
             }
         }
     }
-    E("{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s; }", hnotObject, hrecv, hslot, hrecv, hslot, fcBufDone(g->c, &chain));
+    {
+        /* a number behind the last element at the place of the call (RawAddHere): where the program shows which of them the list takes - a list this function made
+         * (ExactObjType), the type of the receiver, else the copy for `any` */
+        FgFunc* here = !exact ? (hinted >= 0 ? ((FgHandSpec*)specCalls->items[hinted])->callee : copy) : exactSpec >= 0 ? ((FgHandSpec*)specCalls->items[exactSpec])->callee : copy;
+        const char* add = mask == 0 && argc == 1 && here && (here == copy || cSpecArgs[exact ? exactSpec : hinted]) ? RawAddHere(g, here, hrecv, here == copy ? S(d - 1) : cSpecArgs[exact ? exactSpec : hinted] + 2) : NULL;
+        const char* test = exact || !add ? "" : here == copy ? copyTest : ((FgHandSpec*)specCalls->items[hinted])->condition;
+        if (add) E("if (FIRE_LIKELY(%s%sleafAlive(%s)%s%s && %s)) %s = Undef();", IsNullable(Ty(slot)) ? fcFmt(g->c, "%s.kind == K_Class" , hrecv) : "", IsNullable(Ty(slot)) ? " && " : "", hrecv, *test ? " && " : "", test, add, hslot);
+        E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s; }", add ? "else " : "", hnotObject, hrecv, hslot, hrecv, hslot, fcBufDone(g->c, &chain));
+    }
     ArgsAfter(argc, mask, S(slot));
     Check();
     resultType = ReturnType(g, target);
@@ -904,9 +923,10 @@ static bool IsPreludeList(FgGen* gg, const FcRtClass* rc) {
 static bool IsPreludeListIter(FgGen* gg, const FcRtClass* rc) {
     return rc && streq0(rc->name, "ListIter") && IsPreludeClass(rc, "GetCurrent", 0, gg) && IsPreludeClass(rc, "MoveNext", 0, gg);
 }
-/* The type arguments a `new` of this class makes exact (ExactObjType): the number kinds of a prelude List; NULL otherwise */
+/* The type arguments a `new` of this class makes exact (ExactObjType): those of a prelude List, written out ("any": a List without one); NULL otherwise */
 static const char* ExactNewTArgs(FgGen* gg, const FcRtClass* rc, const char* text) {
-    if (!text || !(streq0(text, "int") || streq0(text, "float") || streq0(text, "bool"))) return NULL;
+    if (!text) text = "any";
+    if (strchr(text, '$')) return NULL;   /* (of a type parameter: known at run time) */
     return IsPreludeList(gg, rc) ? text : NULL;
 }
 /* The type of what a call of `method` on a value of `type` certainly gives, beyond what the generator finds itself; -1: nothing more */

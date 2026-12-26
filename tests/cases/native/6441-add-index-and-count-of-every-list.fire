@@ -1,0 +1,60 @@
+// Add, l[i] and Count at the place of the call: the same as the methods for every list, also one that is destroyed, empty, of another type or of a class of its own
+class Shout<X> : List<X> { public override undefined Add(X v) { print("add " + v); base.Add(v) } }
+class Odd : List<int> { public override int operator[](int i) { return i * 2 + 1 } }
+class Node { public int n; construct(int n) { this.n = n } destruct() { print("~" + this.n) } }
+class T {
+    public static undefined Fail(undefined lambda f) { try { f(); print("no exception") } catch (Exception e) { print(e.Message) } }
+    public static int Sum(List<int> l) { int s = 0; for (int i = 0; i < l.Count; i++) s += l[i]; return s }
+    public static undefined Fill<X>(List<X> l, X v) { l.Add(v); l.Add(v); print(l.Count + ": " + l[1]) }
+    public static List<X> Of<X>(X v) { var l = new List<X>(); l.Add(v); l.Add(v); return l }
+    public static undefined Kinds() {
+        var a = new List<any>(); a.Add(1); a.Add(2.5); a.Add(true); a.Add("s" + a.Count); a.Add(undefined); a.Add('c'); a.Add(3cm)
+        print(a[0] + " " + a[1] + " " + a[2] + " " + a[3] + " " + a[4] + " " + a[5] + " " + a[6] + " " + a.Count)
+        var i = new List<int>(); i.Add(1); i.Add(undefined); i.Add(3); print(i[0] + " " + i[1] + " " + i[2])
+        var f = new List<float>(); f.Add(1); f.Add(undefined); f.Add(2.5); print(f[0] + " " + f[1] + " " + f[2])
+        var b = new List<bool>(); b.Add(true); b.Add(false); print(b[0] + " " + b[1])
+        var c = new List<int:cm>(); c.Add(3cm); c.Add(2m); print(c[0] + " " + c[1])
+        var y = new List<int[8]>(); y.Add(100); y.Add(-128); print(y[0] + " " + y[1])
+        var e = new List<Node>(); e.Add(new Node(1)); var mine = new Node(2); e.Add(mine); print(e[0].n + e[1].n)
+        var d = new List<any>([1, "two", 3.5]); d.Add(4); print(d[1] + d[3])
+        List<int> late = new List<int>(); any other = new List<string>(); other.Add("o"); other.Add("p"); print(other[1] + other.Count)
+        late.Add(5); any l2 = late; l2.Add(6); print(late[1])
+    }
+    public static undefined Wrong() {
+        var i = new List<int>(); i.Add(7)
+        T.Fail(() => { print(i[1000]) }); T.Fail(() => { print(i[-1]) }); print(i[3] == undefined)
+        any x = i; T.Fail(() => { x.Add("no") }); print(i.Count)
+        List<int> none = undefined; T.Fail(() => { none.Add(1) }); T.Fail(() => { print(none[0]) })
+    }
+    public static undefined Gone() {
+        var l = new List<int>(); l.Add(1); any again = l; List<int> typed = l; delete l
+        try { typed.Add(2) } catch (DestroyedException e) { print("add: " + e.Message) }
+        try { print(typed[0]) } catch (DestroyedException e) { print("index: " + e.Message) }
+        try { print(typed.Count) } catch (DestroyedException e) { print("count: " + e.Message) }
+        var a = new List<any>(); a.Add(1); List<any> a2 = a; delete a
+        try { a2.Add(2) } catch (DestroyedException e) { print("add: " + e.Message) }
+        try { print(a2[0]) } catch (DestroyedException e) { print("index: " + e.Message) }
+    }
+    public static undefined Reused(int n) {
+        List<any> l = new List<any>(); l.Add(1)
+        if (n > 0) l = new List<any>(Owns.Values)
+        for (int i = 0; i < 3; i++) l.Add(i)
+        var m = new Node(3); l.Add(m); print(m is from l); print(l.Count + " " + l[2]); l.Clear(); print("cleared")
+    }
+}
+print("kinds"); T.Kinds()
+print("wrong"); T.Wrong()
+print("gone"); T.Gone()
+print("reused"); T.Reused(0); T.Reused(1)
+print("classes")
+List<int> s = new Shout<int>(); s.Add(1); s.Add(2); print(s.Count + " " + s[1])
+List<any> s2 = new Shout<any>(); s2.Add(1); s2.Add("x"); print(s2.Count + " " + s2[1])
+List<int> o = new Odd(); o.Add(1); o.Add(2); print(o[0] + " " + o[1] + " " + T.Sum(o))
+print("type parameters")
+T.Fill(new List<int>(), 4); T.Fill(new List<string>(), "t"); T.Fill(new List<float>(), 1.5); T.Fill<any>(new List<any>(), 4)
+var made = T.Of(3); made.Add(4); print(T.Sum(made)); any m2 = made; T.Fail(() => { m2.Add("no") }); var ms = T.Of("q"); print(ms[1] + ms.Count)
+print("while it grows")
+var g = new List<int>(); for (int i = 0; i < 1000; i++) { g.Add(i); if (g[i] != i || g.Count != i + 1) print("wrong " + i) }
+print(T.Sum(g))
+print("end")
+//# name: Add, l[i] and Count at the place of the call: every kind of list

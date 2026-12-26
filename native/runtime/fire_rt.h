@@ -1721,6 +1721,11 @@ struct Owned {
     uint8_t okind;     /* O_Object / O_Array / O_Buffer / O_Lambda */
     uint8_t flags;     /* bit 0: destroyed (or being destroyed) */
 };
+/* (an array, Owned.flags) No element of it is a string or a lambda, and none ever was: such an array is copied and freed without a look at its elements. Set when
+ * the array is made full of `undefined`; whoever stores a counted value takes it away, and so does everyone who gets the elements as an address (arrItems - natives,
+ * `ref a[i]`, JSON, the debugger): nobody knows what is written through it. Without the flag nothing is wrong, only the elements are looked at. An array of the
+ * shared domain has it no more (markArrayShared). For an object the bit means something else (ctorEnd). */
+#define F_PLAIN ((uint8_t)16)
 
 #define FIRE_VM_SCOPE_LIST 0x5C09u   /* (OwnList.depth of a scope of the VM: a scope of a call or block, vm_dangle.c) */
 struct OwnList {
@@ -1856,12 +1861,23 @@ typedef struct Arr {
 #endif
 } Arr;
 FIRE_COLD FIRE_FN Value* arrUnpack(Arr* a);
+#if defined(FIRE_THREADS) && defined(FIRE_NO_GIL) && (defined(__GNUC__) || defined(__clang__))
+#define arrIsPlain(a) ((__atomic_load_n(&(a)->h.flags, __ATOMIC_RELAXED) & F_PLAIN) != 0)
+FIRE_COLD FIRE_FN void arrPlainEnd(Arr* a) { (void)__atomic_fetch_and(&a->h.flags, (uint8_t)~F_PLAIN, __ATOMIC_RELAXED); }
+#else
+#define arrIsPlain(a) (((a)->h.flags & F_PLAIN) != 0)
+FIRE_COLD FIRE_FN void arrPlainEnd(Arr* a) { a->h.flags &= (uint8_t)~F_PLAIN; }
+#endif
+/* (a counted value goes into the array: F_PLAIN) */
+#define FIRE_ARR_COUNTED(a) do { if (FIRE_UNLIKELY(arrIsPlain(a))) arrPlainEnd(a); } while (0)
 /* The elements as Values. Of a packed typed array that unpacks it (once): code that knows typed arrays reads them with arrayGet/arrElemGet instead. */
 FIRE_FN Value* arrItems(Arr* a) {
+    FIRE_ARR_COUNTED(a);
     if (FIRE_LIKELY(!a->typed)) return (Value*)((char*)a + FIRE_HDR(Arr));
     return a->typed->packed ? arrUnpack(a) : (Value*)a->typed->data;
 }
-/* The Values of an array without unpacking it: null for a packed one (which holds numbers only - nothing that is owned or counted). */
+/* The Values of an array without unpacking it: null for a packed one (which holds numbers only - nothing that is owned or counted). To read them: who stores a
+ * string or a lambda through it says so (FIRE_ARR_COUNTED). */
 FIRE_FN Value* arrValues(Arr* a) {
     if (FIRE_LIKELY(!a->typed)) return (Value*)((char*)a + FIRE_HDR(Arr));
     return a->typed->packed ? NULL : (Value*)a->typed->data;
@@ -2402,6 +2418,9 @@ FIRE_ALWAYS_INLINE FIRE_FN void releaseQ(Value v) { FIRE_RELEASEQ_(v); }
 #define retainQ(v) FIRE_RETAINQ_(v)
 #define releaseQ(v) FIRE_RELEASEQ_(v)
 #endif
+/* (a value that goes into an array of Values: its count, and F_PLAIN of the array) */
+FIRE_NOINLINE FIRE_FN void arrRetainCounted(Arr* a, Value v) { FIRE_ARR_COUNTED(a); retain(v); }
+#define FIRE_ARR_RETAIN(a, v) (isRef(v) ? arrRetainCounted(a, v) : (void)0)
 #ifdef FIRE_STR_CROSS
 /* A string or lambda that goes into the shared domain (a global, a static field, a field or an element of the global scope's objects and arrays, once there
  * is a fire thread): fire threads may count it from now on - its counts are atomic (R_SHARED). Set by whoever writes the domain: the main program, or a
@@ -3859,7 +3878,7 @@ FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uin
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 8   /* (8: with the feature level) */
+#define FIRE_PLUGIN_FORMAT 9   /* (8: with the feature level, 9: with F_PLAIN of an array) */
 /* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
  * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
 #ifndef FIRE_FEATURE_LEVEL
@@ -4396,29 +4415,41 @@ FIRE_FN bool anyCounted(const Value* v, uint32_t n) {
     return (kinds & 0x50u) != 0;   /* (isRef) */
 }
 #define FIRE_VALUE_BLOCK 64u
+/* (behind a block with counted values the next one is taken value by value, without the look at all of it first: an array of strings holds strings) */
 FIRE_FN void releaseAll(const Value* v, uint32_t n) {
     uint32_t i, k;
+    bool counted = false;
     for (i = 0; i < n; i += FIRE_VALUE_BLOCK) {
         uint32_t m = n - i < FIRE_VALUE_BLOCK ? n - i : FIRE_VALUE_BLOCK;
-        if (FIRE_UNLIKELY(anyCounted(v + i, m))) for (k = 0; k < m; k++) releaseQ(v[i + k]);
+        if (!counted && !anyCounted(v + i, m)) continue;
+        counted = false;
+        for (k = 0; k < m; k++) if (isRef(v[i + k])) { counted = true; releaseCounted(v[i + k]); }
     }
 }
-/* `n` values from `from` to `to` (places that hold values already; both may lie in one array - `back`: from the last one on, when `to` lies behind `from`), as
- * a store of each would do it: the new one is counted, the old one let go. `h`: the array of `to`. */
-FIRE_FN void valuesMove(Owned* h, Value* to, const Value* from, uint32_t n, bool back) {
+/* `n` values from place `si` of the array `s` to place `di` of `d` (arrays of Values, places that hold values already; both may be one array), as a store of each
+ * would do it: the new one is counted, the old one let go. Two arrays without strings and lambdas (F_PLAIN): one block. */
+FIRE_FN void valuesMove(Arr* d, uint32_t di, Arr* s, uint32_t si, uint32_t n) {
     uint32_t done, k;
-    (void)h;
+    Value* to = arrValues(d) + di;
+    const Value* from = arrValues(s) + si;
+    bool back = s == d && di > si;   /* (within one array towards the end: from the last one, so that none is overwritten before it moved) */
+    bool plainFrom = arrIsPlain(s), plainTo = arrIsPlain(d), counted = false;
+#if SIZE_MAX > 0xFFFFu   /* (in 16 bits an array may be larger than one segment: block by block) */
+    if (plainFrom && plainTo) { memmove(to, from, (size_t)n * sizeof(Value)); return; }
+#endif
     for (done = 0; done < n; done += FIRE_VALUE_BLOCK) {
         uint32_t m = n - done < FIRE_VALUE_BLOCK ? n - done : FIRE_VALUE_BLOCK;
         const Value* f = back ? from + (n - done - m) : from + done;
         Value* t = back ? to + (n - done - m) : to + done;
-        if (FIRE_LIKELY(!anyCounted(f, m) && !anyCounted(t, m))) { memmove(t, f, m * sizeof(Value)); continue; }
-        for (k = 0; k < m; k++) {
+        counted = !plainFrom && (counted || anyCounted(f, m));   /* (as in releaseAll) */
+        if (!counted && (plainTo || !anyCounted(t, m))) { memmove(t, f, m * sizeof(Value)); continue; }
+        if (counted) FIRE_ARR_COUNTED(d);
+        for (counted = false, k = 0; k < m; k++) {
             uint32_t at = back ? m - 1 - k : k;
             Value v = f[at], old = t[at];
             t[at] = v;
-            FIRE_DOM_STORE(h, v);
-            retainQ(v);
+            FIRE_DOM_STORE(&d->h, v);
+            if (isRef(v)) { counted = true; retainCounted(v); }
             releaseQ(old);
         }
     }
@@ -4430,7 +4461,7 @@ FIRE_FN void leafFree(Owned* o) {
     if (o->okind == O_Array) {
         Arr* a = (Arr*)o;
         Value* items = arrValues(a);   /* (a packed array holds numbers: nothing to release) */
-        if (items) releaseAll(items, a->length);
+        if (items && !arrIsPlain(a)) releaseAll(items, a->length);
         if (a->parts) {   /* (a list that came back in the batch: what is on it no longer points into it) */
             while (a->parts->head) ownUnlink(a->parts->head);
             free(a->parts);
@@ -4652,8 +4683,12 @@ FIRE_FN void strCrossAt(Value* p) {
 FIRE_FN void undefFill(Value* items, uint32_t n) {
     uint32_t i, few = n < 16 ? n : 16;
     for (i = 0; i < few; i++) items[i] = Undef();
-    for (; n - i >= 16; i += 16) memcpy(items + i, items, 16 * sizeof(Value));
-    for (; i < n; i++) items[i] = Undef();
+    while (i < n) {   /* (what is filled already, up to a block, in front of the next ones) */
+        uint32_t m = i < FIRE_VALUE_BLOCK ? i : FIRE_VALUE_BLOCK;
+        if (m > n - i) m = n - i;
+        dataCopy(items + i, items, m * (uint32_t)sizeof(Value));
+        i += m;
+    }
 }
 /* A new array; it belongs to `list` (the innermost scope of the creator, or the object that it is assigned to directly). */
 FIRE_FN Arr* allocArrOr(uint32_t length, OwnList* list, bool soft) {
@@ -4664,7 +4699,8 @@ FIRE_FN Arr* allocArrOr(uint32_t length, OwnList* list, bool soft) {
     a->length = length;
     a->parts = NULL;
     a->typed = NULL;
-    undefFill(arrItems(a), length);
+    undefFill(arrValues(a), length);
+    a->h.flags = F_PLAIN;
     slotAcquire(&a->h);
     ownLink(list, &a->h);
     return a;
@@ -9407,6 +9443,11 @@ FIRE_FN bool arrElemFits(const ArrTyped* t, Value v, uint32_t index) {
 /* Makes the untyped array `a` typed: its elements are converted (false: one did not fit, the exception is thrown and `a` stays as it was). An array with a
  * unit demand of its own dimension only (`: any m`) keeps its Values (each keeps its unit); every other one is packed. */
 FIRE_FN bool arrMakeDefined(Arr* a);
+FIRE_FN bool allUndefined(const Value* v, uint32_t n) {
+    uint32_t i;
+    for (i = 0; i < n; i++) if (v[i].kind != K_Undefined || v[i].unit != 0) return false;
+    return true;
+}
 FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
     /* (`defined int a[]`: typed first, then its undefined elements become 0 - arrMakeDefined) */
     if (flags & TU_DEFINED) {
@@ -9418,14 +9459,16 @@ FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Va
     ArrTyped* t;
     Value* items = (Value*)((char*)a + FIRE_HDR(Arr));
     uint32_t i;
-    bool ok;
+    bool ok, fresh;
     memset(&probe, 0, sizeof probe);
     probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
     /* (`undefined` without a unit - a new array is full of it - fits every typed array without a unit demand as it is) */
 #define FIRE_ARR_PLAIN_UNDEF(x) ((x).kind == K_Undefined && (x).unit == 0 && !(flags & TU_UNIT))
     /* (`string a[]`: an array that becomes one - a literal, an array without an element type - holds strings only; the text of a single value is what a
      * store of one element makes, D14, and what the typed copy converts - DECISIONS Nachtrag 22.12.2026 (5): "die strenge Variante") */
-    if ((flags & TU_CLASS) && !strcmp(g_arrClasses[unit - 1].display, "string")) {
+    fresh = (flags & TU_CLASS) != 0 && arrIsPlain(a) && allUndefined(items, a->length);   /* (`new T[n]` of a class or of strings: nothing to check or to convert) */
+    if (fresh) {}
+    else if ((flags & TU_CLASS) && !strcmp(g_arrClasses[unit - 1].display, "string")) {
         for (i = 0; i < a->length; i++)
             if (items[i].kind != K_String && items[i].kind != K_Undefined) {
                 char text[300];
@@ -9445,10 +9488,10 @@ FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Va
     t->own |= AT_INLINE;
     a->typed = t;
     if (flags & (TU_DIMONLY | TU_ANY | TU_CLASS)) {
-        for (i = 0; i < a->length; i++) {
+        for (i = 0; !fresh && i < a->length; i++) {
             Value nv = arrElemConvert(t, items[i], &ok);   /* (numbers, or objects that stay: nothing to count - but the text of `string a[]`, D14) */
             if (FIRE_UNLIKELY(!ok)) return false;
-            if (FIRE_UNLIKELY(nv.kind == K_String && items[i].kind != K_String)) { retain(nv); release(items[i]); }
+            if (FIRE_UNLIKELY(nv.kind == K_String && items[i].kind != K_String)) { FIRE_ARR_COUNTED(a); retain(nv); release(items[i]); }
             items[i] = nv;
         }
         t->data = items;
@@ -9500,6 +9543,7 @@ FIRE_FN bool arrMakeDefined(Arr* a) {
     } else {
         Value zero = arrZero(t);
         Value* items = (Value*)t->data;
+        if (isRef(zero)) FIRE_ARR_COUNTED(a);
         for (i = 0; i < a->length; i++) if (items[i].kind == K_Undefined) items[i] = zero;
     }
     t->flags |= TU_DEFINED;
@@ -10756,7 +10800,7 @@ FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
      * the prelude's List.Grow of a List<Point>) */
     if (arrValues(s) && arrValues(d) && s != d
         && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
-        valuesMove(&d->h, arrValues(d), arrValues(s), n, false);
+        valuesMove(d, 0, s, 0, n);
         return Undef();
     }
     for (i = 0; i < n; i++) { arraySet(dst, Int((FireInt)i), arrayGet(src, Int((FireInt)i))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
@@ -10788,8 +10832,7 @@ FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Val
     }
     if (arrValues(s) && arrValues(d)
         && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
-        /* (within one array towards the end: from the last one, so that none is overwritten before it moved) */
-        valuesMove(&d->h, arrValues(d) + dO, arrValues(s) + so, n, s == d && dO > so);
+        valuesMove(d, dO, s, so, n);
         return Undef();
     }
     if (s == d && dO > so) { for (i = n; i-- > 0;) { arraySet(dst, Int((FireInt)(dO + i)), arrayGet(src, Int((FireInt)(so + i)))); if (FIRE_UNLIKELY(g_unwind.active)) break; } }
@@ -10848,8 +10891,8 @@ FIRE_FN bool rawAddValue(Arr* arr, uint32_t i, Value v) {   /* (of an array of V
     Value old = items[i];
     items[i] = v;
     FIRE_DOM_STORE(&arr->h, v);
-    retain(v);
-    release(old);
+    FIRE_ARR_RETAIN(arr, v);
+    releaseQ(old);
     return true;
 }
 FIRE_FN bool rawAddByte(const TArg* t) { const char* d = (t->plain ? t->plain : t)->display; return (d[0] == '!' ? d[1] == 'b' && d[2] == 'y' : d[0] == 'b' && d[1] == 'y'); }
@@ -10881,7 +10924,7 @@ FIRE_NOINLINE FIRE_FN bool rawAddTyped(Arr* arr, uint32_t i, Value v, const TArg
     }
     if (t->flags & TU_CLASS) {   /* (a string into an array of strings, an enum into one of its enum) */
         const char* of = g_arrClasses[t->unit - 1].display;
-        if (v.kind == K_String) return strcmp(of, "string") == 0 && rawAddValue(arr, i, v);
+        if (v.kind == K_String) return of[0] == 's' && of[1] == 't' && of[2] == 'r' && of[3] == 'i' && of[4] == 'n' && of[5] == 'g' && of[6] == 0 && rawAddValue(arr, i, v);
         if (v.kind == K_Int && v.reserved != 0) { const FireEnum* e = enumOf(v); return e && strcmp(e->name, of) == 0 && rawAddValue(arr, i, v); }
         return false;
     }
@@ -10908,11 +10951,65 @@ FIRE_ALWAYS_INLINE FIRE_FN bool rawAddReal(Arr* arr, uint32_t i, Real v) {
     return true;
 }
 FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlain(Arr* arr, uint32_t i, Value v) {   /* (a number, a bool into an array of Values that takes everything) */
-    Value* p = &arrValues(arr)[i];
-    Value old = *p;
-    *p = v;
-    releaseQ(old);
+    if (FIRE_UNLIKELY(!arrIsPlain(arr))) return rawAddValue(arr, i, v);   /* (a string or a lambda may lie at the place) */
+    arrValues(arr)[i] = v;
     return true;
+}
+/* ... at the call itself (gen/cppgenerator4.c RawAddHere): `o`, alive, is an object with `[RawList]`, `items` and `count` the slots of its array and of the number of its
+ * elements (`half`: the half of the slot a 32-bit number lies in, -1: the whole slot). False: the method. */
+FIRE_ALWAYS_INLINE FIRE_FN Arr* rawAddPlace(Obj* o, int items, int count, int half, uint32_t* n) {
+    const Value* a = &objFields(o)[items];
+    int64_t at = half < 0 ? (int64_t)objFields(o)[count].i : (int64_t)nvGetI(&objFields(o)[count], half);
+    if (FIRE_UNLIKELY(a->kind != K_Array || !leafAlive(*a) || (uint64_t)at >= arrOf(*a)->length)) return NULL;
+    *n = (uint32_t)at;
+    return arrOf(*a);
+}
+FIRE_ALWAYS_INLINE FIRE_FN void rawAddCount(Obj* o, int count, int half, uint32_t n) {
+    if (half < 0) objFields(o)[count].i = (int64_t)n; else nvPutI(&objFields(o)[count], half, (int32_t)n);
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddIntTo(Obj* o, int items, int count, int half, FireInt v) {
+    uint32_t n;
+    Arr* arr = rawAddPlace(o, items, count, half, &n);
+    if (!arr || !rawAddInt(arr, n, v)) return false;
+    rawAddCount(o, count, half, n + 1);
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddRealTo(Obj* o, int items, int count, int half, Real v) {
+    uint32_t n;
+    Arr* arr = rawAddPlace(o, items, count, half, &n);
+    if (!arr || !rawAddReal(arr, n, v)) return false;
+    rawAddCount(o, count, half, n + 1);
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlainTo(Obj* o, int items, int count, int half, Value v) {
+    uint32_t n;
+    Arr* arr = rawAddPlace(o, items, count, half, &n);
+    if (!arr || FIRE_UNLIKELY(arr->typed != NULL || !arrIsPlain(arr))) return false;
+    arrValues(arr)[n] = v;
+    rawAddCount(o, count, half, n + 1);
+    return true;
+}
+/* `l[i]` of a List at the place of the call (gen/cppgenerator8.c ListElementHere): the address of the element `i` of the array in the slot `items` of `o` (alive) - as a
+ * number of an array of numbers without a unit, or as a Value of an array that holds Values. NULL: the operator itself. */
+FIRE_ALWAYS_INLINE FIRE_FN Arr* rawPlaceAt(Obj* o, int items, FireInt i) {
+    const Value* a = &objFields(o)[items];
+    return FIRE_LIKELY(a->kind == K_Array && leafAlive(*a) && (uint64_t)(int64_t)i < arrOf(*a)->length) ? arrOf(*a) : NULL;
+}
+FIRE_ALWAYS_INLINE FIRE_FN const FireInt* rawIntAt(Obj* o, int items, FireInt i) {
+    Arr* arr = rawPlaceAt(o, items, i);
+    const ArrTyped* t = arr ? arr->typed : NULL;
+    if (!t || !t->packed || t->elem != E_I64 || (t->flags & ~TU_DEFINED) != 0 || t->real || ((const FireInt*)t->data)[i] == FIRE_INT_UNDEF) return NULL;
+    return &((const FireInt*)t->data)[i];
+}
+FIRE_ALWAYS_INLINE FIRE_FN const Real* rawRealAt(Obj* o, int items, FireInt i) {
+    Arr* arr = rawPlaceAt(o, items, i);
+    const ArrTyped* t = arr ? arr->typed : NULL;
+    if (!t || !t->packed || t->elem != E_F64 || (t->flags & ~TU_DEFINED) != 0 || t->real || fire_realIsHint(((const Real*)t->data)[i])) return NULL;
+    return &((const Real*)t->data)[i];
+}
+FIRE_ALWAYS_INLINE FIRE_FN const Value* rawValueAt(Obj* o, int items, FireInt i) {
+    Arr* arr = rawPlaceAt(o, items, i);
+    return arr && (!arr->typed || !arr->typed->packed) ? &arrValues(arr)[i] : NULL;
 }
 FIRE_ALWAYS_INLINE FIRE_FN bool rawAddOwnerless(uint8_t kind) { return ((((uint32_t)1 << K_Int) | ((uint32_t)1 << K_Float) | ((uint32_t)1 << K_Bool) | ((uint32_t)1 << K_String) | ((uint32_t)1 << K_Undefined) | ((uint32_t)1 << K_Word)) >> kind) & 1; }
 
@@ -10986,7 +11083,7 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
         old = items[i.i];
         items[i.i] = v;
         FIRE_DOM_STORE(&arr->h, v);
-        retain(v);
+        FIRE_ARR_RETAIN(arr, v);
         release(old);
         return v;
     }
@@ -11048,7 +11145,7 @@ FIRE_ALWAYS_INLINE FIRE_FN Value arraySetQ(Value a, Value i, Value v) {
                 Value old = items[i.i];
                 items[i.i] = v;
                 FIRE_DOM_STORE(&arr->h, v);
-                retainQ(v);
+                FIRE_ARR_RETAIN(arr, v);
                 releaseQ(old);
                 return v;
             }
@@ -15871,6 +15968,7 @@ FIRE_FN void markBufShared(Value v) { if (v.kind == K_Buffer && leafAlive(v)) ((
 FIRE_FN void markArrayShared(Arr* a) {
     uint32_t i;
     if (a->h.flags & F_SHARED) return;
+    FIRE_ARR_COUNTED(a);   /* (before other threads see it: they never write its flags) */
     FIRE_MARK_SHARED(&a->h);
     if (!arrValues(a)) return;   /* (a packed array holds numbers only) */
     for (i = 0; i < a->length; i++) {

@@ -124,11 +124,26 @@ Messwerte: [BENCHMARKS](../BENCHMARKS.md) Teil 8.
 
 ### `[RawAdd]`
 
-Eine Methode mit `[RawAdd]` ([SPEC](SPEC.md) 8.5) beginnt mit dem Opcode `RawAdd`. `RawAddEntry` (`gen/cppgenerator4.c`) setzt an den Kopf ihrer Funktion, vor Stack-Wächter und Frame, den Versuch der Laufzeit: Objekt lebt, Array lebt, hinter der Anzahl ist Platz, der Wert passt unverändert - dann speichern, zählen, zurück. Sonst läuft die Funktion wie ohne Attribut. Weil der Versuch in der Funktion steht und nicht am Aufruf, gelten Überschreibungen, Interfaces, `any` und Methodenreferenzen von selbst, auch über die Grenzen von Libraries und Plugins.
+Eine Methode mit `[RawAdd]` ([SPEC](SPEC.md) 8.5) beginnt mit dem Opcode `RawAdd`. `RawAddEntry` (`gen/cppgenerator4.c`) setzt an den Kopf ihrer Funktion, vor Stack-Wächter und Frame, den Versuch der Laufzeit: Objekt lebt, Array lebt, hinter der Anzahl ist Platz, der Wert passt unverändert - dann speichern, zählen, zurück. Sonst läuft die Funktion wie ohne Attribut. Weil der Versuch in der Funktion steht, gelten Überschreibungen, Interfaces, `any` und Methodenreferenzen von selbst, auch über die Grenzen von Libraries und Plugins.
 
 * Was passt, entscheidet `rawAddTyped` der Laufzeit nach Elementtyp, Einheit und Typargument, für ein Array ohne Elementtyp `rawAddUntyped`. Bei jedem Zweifel ist die Antwort nein. Beide Engines benutzen dieselbe Funktion.
 * In den Kopien für Zahlen und in `Add<int>`, `Add<float>` ist die Art des Werts bekannt: dort stehen `rawAddInt`, `rawAddReal` und `rawAddPlain` an Ort und Stelle.
 * Ein Thread an einem Objekt der Globals nimmt immer den Rumpf, ebenso ein Objekt mit einem beobachteten Feld (`probe`).
+* **Am Aufruf** steht der Versuch zusätzlich, wo der Generator die Methode ohnehin direkt ruft und das Argument sicher eine Zahl ist (`RawAddHere`; `rawAddIntTo`, `rawAddRealTo`, `rawAddPlainTo`). Welche Fassung gemeint ist, sagt das statische Typargument des Empfängers, sonst die Kopie für `any`. Gelingt der Versuch nicht, folgt der Aufruf wie bisher.
+* Eine Liste, die die Funktion selbst mit `new List<...>()` angelegt hat und die in ihrem Platz bleibt (`ExactObjType`), hat bekannte Typargumente. Dort entfällt die Prüfung, und nur die passende Fassung wird gerufen.
+
+### `l[i]` und `l.Count` einer Liste
+
+`return this.items[index]` ist alles, was der Operator tut. Ist der Index ein einfacher int und wird der Operator direkt gerufen, liest `ListElementHere` (`gen/cppgenerator8.c`) das Element deshalb an der Aufrufstelle: `rawIntAt`, `rawRealAt` und `rawValueAt` geben die Adresse des Elements oder NULL. Bei NULL (Index außerhalb, `undefined`, Einheit, Liste der Globals in einem Thread) läuft der Aufruf, der auch die Ausnahme wirft. Ein Getter, der nur ein Zahlenfeld zurückgibt (`Count`), wird als Feld gelesen (`GetterField`).
+
+### Arrays ohne Strings und Lambdas (`F_PLAIN`)
+
+Ein neues Array trägt das Bit `F_PLAIN` in `Owned.flags`: kein Element ist oder war ein String oder Lambda. Solche Arrays kopiert (`valuesMove`) und löscht (`leafFree`) die Laufzeit, ohne die Elemente anzusehen, und `[RawAdd]` speichert, ohne den alten Wert zu lesen. Das Bit gilt für beide Engines.
+
+* Wer einen String oder ein Lambda speichert, nimmt das Bit weg (`FIRE_ARR_RETAIN`, `FIRE_ARR_COUNTED`). Es kommt nie zurück.
+* `arrItems` nimmt es auch weg, weil niemand weiß, was über die Adresse geschrieben wird: Natives, JSON, Debugger, `ref`. Wer nur liest, nimmt `arrValues`.
+* Ein Array der Globals verliert es, bevor ein Thread es sieht (`markArrayShared`).
+* Ohne das Bit ist nichts falsch, nur langsamer. Ein Plugin, das das Bit nicht kennt, würde es stehen lassen; deshalb ist `FIRE_PLUGIN_FORMAT` 9.
 
 ### Kopien von Values
 
@@ -423,7 +438,7 @@ Felder mit Layout, Members, Exporte, Bedarf; dazu ihr Hash `Abi`). Sie wird zule
 Ein fire-Plugin ist ein Modul, das für sich gebaut (`--linkage plugin`) und von einem laufenden Programm geladen wird. Der Bau schreibt die Shared Library und daneben `<name>.fireplugin`, den Bytecode für die VM. Die Sicht des Benutzers: [Native code](../language/18-native-code.md); wem was gehört und das Entladen: [PLUGINS.md](PLUGINS.md); die VM: [VM_C.md](VM_C.md#plugins).
 
 * **Das Programm** muss mit `shared` gebaut sein. Es ist dann eine offene Welt: jede Klasse der Bibliotheken hat ihren Deskriptor, nichts wird ohne Prüfung direkt gerufen. Neben ihm liegt `<programm>.firehost` mit Schaltern und Schnittstellen; `--host <programm>` baut ein Plugin dafür.
-* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 8), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
+* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 9), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
   Initialisierer. Jeder Fehler ist ein Text in einer `LibraryException`.
 * **Einheiten** werden nach Namen und Faktor verglichen; eine neue Dimension braucht einen freien Platz (`FIRE_NDIMS` ist mit Modulen 16).
 * **`class extends`** in einem Plugin darf Methoden und Properties mit Rumpf hinzufügen, keine Felder: die Objekte legt das Programm an, ohne Platz dafür. Fügt ein zweites Plugin dieselbe Methode hinzu, lädt es nicht.
