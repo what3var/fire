@@ -19,6 +19,31 @@
 #define PUSH(v) (*sp++ = (v))
 #define POP() (*--sp)
 #define KNAME(i) (fr->chunk->kname[(i)])
+/* The dispatch. With GCC and Clang the end of a frequent instruction jumps at once to the next one through a table of labels (VM_OP makes the label, VM_HOT names them all, NEXT
+ * jumps): the processor sees a jump of its own behind every instruction and predicts it by what usually follows there, and no range check is left. Every other instruction
+ * goes through the `switch`, and so does everything with another compiler (or with FIRE_VM_SWITCH). NEXT is only for the end of an instruction, where `break` would be. */
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__) && !defined(FIRE_VM_SWITCH)
+#define VM_LABELS 1
+#define VM_OP(name) case OP_##name: L_##name:
+#define NEXT do { if (FIRE_UNLIKELY(g_vmLook.any)) goto next; op = *ip++; goto *labels[op]; } while (0)
+#else
+#define VM_OP(name) case OP_##name:
+#define NEXT goto next
+#endif
+#define VM_HOT(X) X(LoadConst) X(Pop) X(Dup) X(LoadLocal) X(StoreLocal) X(StoreLocalPop) X(LoadGlobal) X(StoreGlobalPop) X(DeclareLocal) X(Add) X(Sub) X(Mul) X(Div) X(Mod) \
+    X(Lt) X(LtEq) X(Gt) X(GtEq) X(Eq) X(NotEq) X(Jump) X(JumpIfFalse) X(EnterScope) X(ExitScope) X(ReleaseTemps) X(ClaimToScope) X(LoadThis) X(GetField)
+/* A plain number: the kind alone, no unit, no enum, no width of its own - the first eight bytes of the Value as one number (a big-endian machine: field by field). */
+#if defined(__GNUC__) && !defined(__TINYC__) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && UINTPTR_MAX > 0xFFFFFFFFu
+FIRE_ALWAYS_INLINE FIRE_FN bool vmPlain(const Value* v, uint8_t kind) { uint64_t h; memcpy(&h, v, sizeof h); return h == kind; }
+#else
+#define vmPlain(v, k) ((v)->kind == (k) && (v)->unit == 0 && ((v)->wide | (v)->reserved) == 0)
+#endif
+#define VM_INT(v) FIRE_LIKELY(vmPlain((v), K_Int))
+#define VM_FLOAT(v) vmPlain((v), K_Float)
+/* May the value have an owner at all (ownedOf): an object, an array, a buffer, a lambda? */
+#define VM_OWNABLE(v) (((((1u << K_Class) | (1u << K_Array) | (1u << K_Buffer) | (1u << K_Lambda)) >> (v).kind) & 1u) != 0)
+#define VM_INTS() (VM_INT(sp - 1) && VM_INT(sp - 2))
+#define VM_FLOATS2() (VM_FLOAT(sp - 1) && VM_FLOAT(sp - 2))
 #define PERF (prog->mode == 2)
 
 enum { FIN_K_NORMAL = 0, FIN_K_THROW = 1, FIN_K_RETURN = 2, FIN_K_JUMP = 3, FIN_K_LEAVE = 4 };
@@ -2189,29 +2214,58 @@ static void vmRun(Vm* vm, int32_t base) {
     VmProgram* const prog = vm->prog;
     Value gives = Undef();  /* (a static field that failed: staticFailed) */
     uint32_t lamArgc = 0;   /* (OP_Call's number of arguments: callLambdaValue) */
+    uint32_t op;
+#ifdef VM_LABELS
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winitializer-overrides"
+#else
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverride-init"
+#endif
+#define VM_LABEL(name) [OP_##name] = &&L_##name,
+    static const void* const labels[256] = { [0 ... 255] = &&dispatch, VM_HOT(VM_LABEL) };
+#undef VM_LABEL
+#ifdef __clang__
+#pragma clang diagnostic pop
+#else
+#pragma GCC diagnostic pop
+#endif
+#endif
     RELOAD();
     for (;;) {
-        uint32_t op;
+    next:
         if (FIRE_UNLIKELY(g_vmLook.any)) {
             if (g_dbgArmed) { SYNC(); vmDbgStep(vm); RELOAD(); }   /* (the debugger, vm_debug.c) */
             /* (another thread is inside a section of the globals: a fire thread that reads them waits until it is over - vm_threads.c) */
             if (!g_curSection && vmSectReads(vm, ip, sp)) { SYNC(); sectReadWait(); CHECK(); }
         }
         op = *ip++;
+#ifdef VM_LABELS
+        goto *labels[op];
+    dispatch:
+#endif
         switch (op) {
-        case OP_LoadConst: PUSH(fr->chunk->k[U16(ip)]); ip += 2; break;
-        case OP_Pop: sp--; break;
-        case OP_Dup: *sp = sp[-1]; sp++; break;
+        VM_OP(LoadConst) PUSH(fr->chunk->k[U16(ip)]); ip += 2; NEXT;
+        VM_OP(Pop) sp--; NEXT;
+        VM_OP(Dup) *sp = sp[-1]; sp++; NEXT;
         case OP_Swap: { Value t = sp[-1]; sp[-1] = sp[-2]; sp[-2] = t; break; }
         case OP_RotateUnderTop: { Value c = sp[-1], b = sp[-2], a = sp[-3]; sp[-3] = b; sp[-2] = a; sp[-1] = c; break; }
-        case OP_LoadLocal: {
+        VM_OP(LoadLocal) {
             VmScope* s = scAncestor(fr->scope, U16(ip));
             uint32_t slot = U16(ip + 2);
             ip += 4;
-            PUSH(slot < s->hi ? s->slots[slot] : Undef());
-            break;
+            if (FIRE_LIKELY(slot < s->hi)) *sp = s->slots[slot]; else *sp = Undef();
+            sp++;
+            NEXT;
         }
-        case OP_StoreLocal: case OP_StoreLocalPop: {
+        VM_OP(StoreLocalPop) {   /* (a number over a number, the usual case: no counts) */
+            VmScope* s = scAncestor(fr->scope, U16(ip));
+            uint32_t slot = U16(ip + 2);
+            if (FIRE_LIKELY(slot < s->hi) && !isRef(sp[-1]) && !isRef(s->slots[slot])) { ip += 4; sp--; s->slots[slot] = *sp; NEXT; }
+            goto storeLocal;
+        }
+        VM_OP(StoreLocal) storeLocal: {
             VmScope* s = scAncestor(fr->scope, U16(ip));
             uint32_t slot = U16(ip + 2);
             Value v = sp[-1], old;
@@ -2225,8 +2279,21 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op == OP_StoreLocalPop) sp--;
             break;
         }
-        case OP_LoadGlobal: { uint32_t slot = U16(ip); Value v; VmScope* g = vmGlobalsOf(vm, slot); ip += 2; v = slot < g->hi ? g->slots[slot] : Undef(); if (FIRE_UNLIKELY(isRef(v))) holdTemp(v, &fr->scope->temp); PUSH(v); break; }
-        case OP_StoreGlobal: case OP_StoreGlobalPop: {
+        VM_OP(LoadGlobal) {
+            uint32_t slot = U16(ip);
+            VmScope* g = vmGlobalsOf(vm, slot);
+            ip += 2;
+            if (FIRE_LIKELY(slot < g->hi)) { *sp = g->slots[slot]; if (FIRE_UNLIKELY(isRef(*sp))) holdTemp(*sp, &fr->scope->temp); } else *sp = Undef();
+            sp++;
+            NEXT;
+        }
+        VM_OP(StoreGlobalPop) {
+            uint32_t slot = U16(ip);
+            VmScope* g = vm->global;
+            if (FIRE_LIKELY(slot >= vm->sharedCount && slot < g->hi) && !isRef(sp[-1]) && !isRef(g->slots[slot])) { ip += 2; sp--; g->slots[slot] = *sp; NEXT; }
+            goto storeGlobal;
+        }
+        case OP_StoreGlobal: storeGlobal: {
             uint32_t slot = U16(ip);
             Value v = sp[-1], old;
             Value* x;
@@ -2245,14 +2312,23 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op == OP_StoreGlobalPop) sp--;
             break;
         }
-        case OP_DeclareLocal: scDefine(fr->scope, POP()); break;
+        VM_OP(DeclareLocal) {
+            VmScope* s = fr->scope;
+            sp--;
+            if (FIRE_LIKELY(s->n == s->hi && s->n < s->cap)) { retainQ(*sp); s->slots[s->n] = *sp; s->hi = ++s->n; NEXT; }
+            scDefine(s, *sp);
+            NEXT;
+        }
 
         /* ---- arithmetic: the fast path of the generated code inline, the rest in the runtime; an object on the left: its operator ---- */
         /* (two floats in the same unit: what add, sub, lt ... of the runtime give; NaN has an order of its own there, compareNumeric) */
 #define VM_FLOATS(a, b) ((a).kind == K_Float && (b).kind == K_Float && (a).unit == (b).unit)
 #define VM_FLOATS_ORDERED(x, y) (VM_FLOATS(x, y) && (x).f == (x).f && (y).f == (y).f)
 #define VM_OPERATOR(vop) if (FIRE_UNLIKELY(sp[-2].kind == K_Class)) { SYNC(); if (vmBinaryOperator(vm, vop, base, sp)) { RELOAD(); break; } CHECK(); }
-        case OP_Add: case OP_StepAdd: {
+        VM_OP(Add) if (VM_INTS()) { sp--; sp[-1].i = FIRE_INT_CUT((int64_t)((uint64_t)sp[-1].i + (uint64_t)sp->i)); NEXT; }
+            if (VM_FLOATS2()) { sp--; sp[-1].f = sp[-1].f + sp->f; NEXT; }
+            /* fall through */
+        case OP_StepAdd: {
             Value b, a;
             if (op == OP_StepAdd) sp[-1] = stepOf(sp[-2], sp[-1]);
             VM_OPERATOR(VOP_ADD)
@@ -2262,7 +2338,10 @@ static void vmRun(Vm* vm, int32_t base) {
             else { SYNC(); sp[-1] = addR(a, b, &fr->scope->temp); CHECK(); }
             break;
         }
-        case OP_Sub: case OP_StepSub: {
+        VM_OP(Sub) if (VM_INTS()) { sp--; sp[-1].i = FIRE_INT_CUT((int64_t)((uint64_t)sp[-1].i - (uint64_t)sp->i)); NEXT; }
+            if (VM_FLOATS2()) { sp--; sp[-1].f = sp[-1].f - sp->f; NEXT; }
+            /* fall through */
+        case OP_StepSub: {
             Value b, a;
             if (op == OP_StepSub) sp[-1] = stepOf(sp[-2], sp[-1]);
             VM_OPERATOR(VOP_SUB)
@@ -2305,8 +2384,10 @@ static void vmRun(Vm* vm, int32_t base) {
             CHECK();
             break;
         }
-        case OP_Mul: {
+        VM_OP(Mul) {
             Value b, a;
+            if (VM_INTS()) { sp--; sp[-1].i = FIRE_INT_CUT((int64_t)((uint64_t)sp[-1].i * (uint64_t)sp->i)); NEXT; }
+            if (VM_FLOATS2()) { sp--; sp[-1].f = sp[-1].f * sp->f; NEXT; }
             VM_OPERATOR(VOP_MUL)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == 0 && b.unit == 0)) sp[-1] = IntOp((int64_t)((uint64_t)a.i * (uint64_t)b.i), 0, a, b);
@@ -2314,9 +2395,10 @@ static void vmRun(Vm* vm, int32_t base) {
             else { SYNC(); sp[-1] = mul(a, b); CHECK(); }
             break;
         }
-        case OP_Div: { Value b, a; VM_OPERATOR(VOP_DIV) b = POP(); a = sp[-1]; if (VM_FLOATS(a, b) && a.unit == 0) { sp[-1] = Float(a.f / b.f, 0); break; } SYNC(); sp[-1] = divide(a, b); CHECK(); break; }
-        case OP_Mod: {
+        VM_OP(Div) { Value b, a; if (VM_FLOATS2()) { sp--; sp[-1].f = sp[-1].f / sp->f; NEXT; } VM_OPERATOR(VOP_DIV) b = POP(); a = sp[-1]; if (VM_FLOATS(a, b) && a.unit == 0) { sp[-1] = Float(a.f / b.f, 0); break; } SYNC(); sp[-1] = divide(a, b); CHECK(); break; }
+        VM_OP(Mod) {
             Value b, a;
+            if (VM_INTS() && sp[-1].i > 0) { sp--; sp[-1].i = sp[-1].i % sp->i; NEXT; }
             VM_OPERATOR(VOP_MOD)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit && b.i > 0)) sp[-1] = IntOp(a.i % b.i, a.unit, a, b);
@@ -2334,9 +2416,10 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_Neg: { SYNC(); sp[-1] = negate(sp[-1]); CHECK(); break; }
         case OP_BitNot: { SYNC(); sp[-1] = bitNot(sp[-1]); CHECK(); break; }
         case OP_LogicalNot: { Value v = sp[-1]; if (FIRE_LIKELY(v.kind == K_Bool)) sp[-1] = Bool(v.i == 0); else { SYNC(); sp[-1] = lnot(v); CHECK(); } break; }
-        case OP_Eq: case OP_NotEq: {
+        VM_OP(Eq) VM_OP(NotEq) {
             Value b, a;
             bool r;
+            if (VM_INTS() || (sp[-1].kind == sp[-2].kind && (sp[-1].kind == K_Char || sp[-1].kind == K_Bool))) { sp--; r = (sp[-1].i == sp->i) == (op == OP_Eq); sp[-1] = Bool(r); NEXT; }
             VM_OPERATOR(op == OP_Eq ? VOP_EQ : VOP_NE)
             b = POP(); a = sp[-1];
             if (FIRE_UNLIKELY(a.kind != b.kind) && fire_neverEqual(a, b)) { sp[-1] = Undef(); break; }   /* (never equal: undefined - SPEC 5.4.3) */
@@ -2364,7 +2447,11 @@ static void vmRun(Vm* vm, int32_t base) {
             CHECK();
             break;
         }
-        case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: {
+        VM_OP(Lt) if (VM_INTS()) { sp--; sp[-1] = Bool(sp[-1].i < sp->i); NEXT; } goto compare;
+        VM_OP(LtEq) if (VM_INTS()) { sp--; sp[-1] = Bool(sp[-1].i <= sp->i); NEXT; } goto compare;
+        VM_OP(Gt) if (VM_INTS()) { sp--; sp[-1] = Bool(sp[-1].i > sp->i); NEXT; } goto compare;
+        VM_OP(GtEq) if (VM_INTS()) { sp--; sp[-1] = Bool(sp[-1].i >= sp->i); NEXT; }
+        compare: {
             Value b, a;
             bool r;
             VM_OPERATOR(op == OP_Lt ? VOP_LT : op == OP_LtEq ? VOP_LE : op == OP_Gt ? VOP_GT : VOP_GE)
@@ -2491,7 +2578,7 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_FormatValue: { Value spec = fr->chunk->k[U16(ip)]; ip += 2; SYNC(); sp[-1] = formatValue(sp[-1], spec, &fr->scope->temp); CHECK(); break; }
 
         /* ---- jumps ---- */
-        case OP_Jump: {
+        VM_OP(Jump) {
             uint32_t to = U16(ip);
             ip += 2;
             VM_LOOP_POINT(to, 3);
@@ -2505,9 +2592,18 @@ static void vmRun(Vm* vm, int32_t base) {
                 goto unwind;
             }
             ip = fr->chunk->code + to;
-            break;
+            NEXT;
         }
-        case OP_JumpIfFalse: case OP_JumpIfFalsePeek: case OP_JumpIfTruePeek: {
+        VM_OP(JumpIfFalse)
+            if (FIRE_LIKELY(sp[-1].kind == K_Bool)) {
+                uint32_t to = U16(ip);
+                sp--;
+                ip += 2;
+                if (sp->i == 0) { VM_LOOP_POINT(to, 3); ip = fr->chunk->code + to; }
+                NEXT;
+            }
+            /* fall through */
+        case OP_JumpIfFalsePeek: case OP_JumpIfTruePeek: {
             Value c = op == OP_JumpIfFalse ? POP() : sp[-1];
             uint32_t to = U16(ip);
             bool t;
@@ -2520,8 +2616,8 @@ static void vmRun(Vm* vm, int32_t base) {
         }
 
         /* ---- scopes and ownership ---- */
-        case OP_EnterScope: fr->scope = scNew(vm, fr->scope); break;
-        case OP_ExitScope: {
+        VM_OP(EnterScope) fr->scope = scNew(vm, fr->scope); NEXT;
+        VM_OP(ExitScope) {
             VmScope* s = fr->scope;
             if (FIRE_UNLIKELY(fr->catchEnded & 1)) { fr->rec->extraExits++; break; }   /* (break/continue out of a catch: the owner's scopes, left when it lands) */
             SYNC();
@@ -2529,14 +2625,15 @@ static void vmRun(Vm* vm, int32_t base) {
             if (s == vm->global || s == fr->base) break;
             fr->scope = s->parent;
             scLeave(vm, s);
-            break;
+            NEXT;
         }
-        case OP_ReleaseTemps: {
+        VM_OP(ReleaseTemps) {
             OwnList* t = &fr->scope->temp;
             if (FIRE_UNLIKELY(t->head != NULL)) { SYNC(); leave(t); }
-            break;
+            NEXT;
         }
-        case OP_ClaimToScope: {
+        VM_OP(ClaimToScope) if (!VM_OWNABLE(sp[-1])) { ip += 3; NEXT; }
+        {
             uint32_t depth = U16(ip), flags = ip[2];
             VmFrame* cf = vmCodeFrame(vm, fr);   /* (a catch block is code of the function that owns its try: its scopes and the top level are that function's) */
             VmScope* target = depth == 0xFFFF ? (cf->kind == FR_TOP ? vm->global : NULL) : scAncestor(fr->scope, depth);
@@ -2851,10 +2948,10 @@ static void vmRun(Vm* vm, int32_t base) {
             RELOAD();
             goto afterReturn;
         }
-        case OP_LoadThis:
+        VM_OP(LoadThis)
             /* (a lambda bound to nothing - `f on undefined`: the error of the native backend, SPEC 4.2) */
             if (FIRE_UNLIKELY(fr->self.kind == K_Undefined) && fr->proto && !fr->proto->name) { SYNC(); RAISE(0, fireError("ArgumentException", "'this' is not bound at this point.")); }
-            PUSH(fr->self); break;
+            PUSH(fr->self); NEXT;
         case OP_CallProtoWithThis: {
             VmProto* p = fr->chunk->fn[U16(ip)];
             uint32_t argc = ip[2];
@@ -3163,7 +3260,7 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_TakeCallTypeArgs: break;   /* (the frame took them when the call began) */
 
         /* ---- fields ---- */
-        case OP_GetField: {
+        VM_OP(GetField) {
             const uint8_t* at = ip - 1;
             const char* name = KNAME(U16(ip));
             Value v = sp[-1];
@@ -3183,7 +3280,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (FIRE_UNLIKELY(!leafAlive(v))) { SYNC(); RAISE(1, destroyedError(v)); }
             idx = (int32_t)(intptr_t)vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
-            if (FIRE_LIKELY(hit)) { Value x = objFields(asObj(v))[idx]; if (FIRE_UNLIKELY(isRef(x))) holdTemp(x, &fr->scope->temp); sp[-1] = x; break; }
+            if (FIRE_LIKELY(hit)) { Value x = objFields(asObj(v))[idx]; if (FIRE_UNLIKELY(isRef(x))) holdTemp(x, &fr->scope->temp); sp[-1] = x; NEXT; }
             SYNC();
             c = vmClassOf(vm, asObj(v)->cls);
             idx = c ? vmFieldIndex(c, name) : -1;
