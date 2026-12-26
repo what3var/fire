@@ -38,6 +38,8 @@
  *   void fire_display_setTextInputRect(w, x, y, width, height)   [FIRE_DISPLAY_TEXT_INPUT_RECT] where the text cursor of the program is (framebuffer pixels): the input
  *                                                             method opens its window there
  *   int  fire_display_setBackdrop(w, kind)                    [FIRE_DISPLAY_BACKDROP] what the desktop shows behind the window (FIRE_BACKDROP_*); returns what it gives
+ *   void fire_display_setDark(w, dark)                       [FIRE_DISPLAY_DARK] Window.Dark: the window shows itself light (1) or dark (2; 0: as the system) - the
+ *                                                             desktop draws its frame and its backdrop to fit. Also called before the window opens (it is made with it)
  *   double fire_display_scale(w)                              [FIRE_DISPLAY_SCALE] pixels of the screen per logical pixel of the window's screen now
  *   void fire_display_presentArea(w, rgba, width, height, x, y, aw, ah)   [FIRE_DISPLAY_PRESENT_AREA] like fire_display_present, but only the area (x, y, aw, ah;
  *                                                             framebuffer pixels) changed since the last frame: a display may hand over only that (it may show more)

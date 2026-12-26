@@ -370,4 +370,36 @@ class OverviewTests {
         Testing.Assert.IsTrue(Spark.Services.OverviewSource.ReplaceTask(t, 0, "- [/] a", "- [ ] a") == undefined)
         Testing.Assert.AreEqual("- [ ] z", Spark.Services.OverviewSource.ReplaceTask("- [x] z", 5, "- [x] z", "- [ ] z"), "the last line without an end")
     }
+
+    [Test "pages: dock, flow and target of a container, a [tree]; a document without anything at a place has no surface; the own text and where a container stands in it"]
+    undefined Pages() {
+        var text = "[tree]: <dock=left w=280 target=content> \"Contents\"\n\n- [A](a.md)\n\n[/tree]: <>\n\n# T\n\nOne.\n\n[container]: <flow dock=right w=200>\nNote\n\n[/]: <>\n\nTwo.\n\n[container]: <dock=bottom>\nFoot\n\n[/]: <>\n"
+        Testing.Assert.IsTrue(Spark.Services.OverviewParser.IsOverview("[tree]: <dock=left w=280>\n"))
+        var doc = Spark.Services.OverviewParser.Parse(text)
+        Testing.Assert.AreEqual("", "; ".Join(doc.Problems))
+        Testing.Assert.IsFalse(doc.HasSurface())
+        var c = doc.Containers()
+        Testing.Assert.AreEqual(3, c.Count)
+        Testing.Assert.AreEqual("tree", c[0].Kind)
+        Testing.Assert.AreEqual("left", c[0].Dock())
+        Testing.Assert.AreEqual("content", c[0].Target())
+        Testing.Assert.IsTrue(c[0].Docked() && !c[0].Flow() && !c[0].Free())
+        Testing.Assert.IsTrue(c[1].Flow() && c[1].FlowRight() && !c[1].Docked() && !c[1].Free())
+        Testing.Assert.AreEqual("", c[1].Target())
+        Testing.Assert.AreEqual("bottom", c[2].Dock())
+        // the note stands before "Two." in the own text
+        var lines = OverviewTests.Lines(text)
+        var own = Spark.Services.OverviewSource.OwnText(lines, doc, undefined).Split("\n")
+        var at = Spark.Services.OverviewSource.PlaceInText(lines, doc, undefined, c[1])
+        var next = at
+        while (next < own.Length && own[next].Trim() == "") { next = next + 1 }
+        Testing.Assert.AreEqual("Two.", own[next])
+        Testing.Assert.AreEqual("- [A](a.md)", Spark.Services.OverviewSource.InnerText(lines, c[0]).Trim())
+        // something at a place makes a surface of it
+        Testing.Assert.IsTrue(Spark.Services.OverviewParser.Parse(text + "\n[container]: <x=0 y=0 w=100>\n[/]: <>\n").HasSurface())
+        Testing.Assert.IsTrue(Spark.Services.OverviewParser.Parse("[sketch]: <>\n[rect]: <0 0 10 10>\n[/]: <>\n").HasSurface())
+        // what is no edge, no target, and a side without a width
+        doc = Spark.Services.OverviewParser.Parse("[container]: <dock=middle w=10 target=there>\n[/]: <>\n\n[tree]: <dock=left>\n[/container]: <>\n")
+        Testing.Assert.AreEqual(4, doc.Problems.Count, "; ".Join(doc.Problems))
+    }
 }

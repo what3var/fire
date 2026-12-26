@@ -439,6 +439,21 @@ namespace Spark.Services {
             return parts
         }
 
+        /// The line (from 0) of the own text (OwnText of `container`) before which `element`, a child of it, stands; the number of its lines when it comes after all.
+        public static defined int PlaceInText(List<string> lines, OverviewDocument doc, OvContainer container, OvElement element) {
+            defined int n = 0
+            foreach (l in OverviewSource.Split(lines, doc, container).OwnLines) { if (l < element.Line) { n = n + 1 } }
+            return n
+        }
+
+        /// What is between the definition of a container and its end, as it stands in the file (with the elements in it).
+        public static string InnerText(List<string> lines, OvContainer container) {
+            var span = OverviewSource.Inside(lines, container)
+            var out = new List<string>()
+            for (var i = span[0]; i < span[0] + span[1]; i = i + 1) { out.Add(lines[i]) }
+            return "\n".Join(out)
+        }
+
         /// The line of the document (from 0) that is the line `index` of the own text of a container (undefined: of the overview), as OwnText gives it; -1: none.
         public static int OwnLine(List<string> lines, OverviewDocument doc, OvContainer container, int index) {
             var parts = OverviewSource.Split(lines, doc, container)

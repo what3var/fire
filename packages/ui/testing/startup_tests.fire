@@ -7,6 +7,20 @@ class StartupWindow : MarkupStartupBase {
 }
 
 class StartupTests {
+    // The desktop draws the frame of the window and Mica behind it in the mode of the program, not in that of the system
+    [Test]
+    undefined DarkOfWindowAndRoot() {
+        var fb = new Framebuffer(200, 100)
+        var w = new Window(fb, "dark")
+        Testing.Assert.IsTrue(w.Dark == undefined)
+        var root = new UI.Root(fb, w, false)
+        Testing.Assert.IsTrue(w.Dark == root.Dark)
+        root.Dark = true
+        Testing.Assert.IsTrue(w.Dark == true)
+        root.Dark = false
+        Testing.Assert.IsTrue(w.Dark == false)
+    }
+
     [Test]
     undefined PropertyOfWindowAndRoot() {
         var fb = new Framebuffer(200, 100)

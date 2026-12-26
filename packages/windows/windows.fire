@@ -436,6 +436,17 @@ class Window {
     // of candidates there. A text field that has the keyboard says it whenever its cursor moves; the composition comes as EventType.TextEditing.
     public undefined SetTextInputArea(defined int x, defined int y, defined int width, defined int height) { __GRPHWinSetTextInputRect(this.Id, x, y, width, height) }
 
+    // Does the window show itself dark (true) or light (false)? The desktop draws what is its own to fit: the frame and title bar, and the material behind the
+    // window (Windows: Mica and acrylic have a light and a dark variant). undefined: as the system is. A UI.Root says it for its window (UI.Root.Dark).
+    bool darkLook = undefined
+    public bool Dark {
+        get { return this.darkLook }
+        set {
+            this.darkLook = value
+            __GRPHWinSetDark(this.Id, value == undefined ? 0 : ((value ?? false) ? 2 : 1))
+        }
+    }
+
     // What the desktop shows behind the window (Backdrop.None: the window is opaque; Transparent: its pixels are mixed with what lies behind it by their alpha;
     // Blur, Acrylic, Mica: the desktop also blurs it). A desktop that cannot do what is asked gives the next thing it can (Mica -> Acrylic -> Blur ->
     // Transparent -> None): reading the property says what it gives (with a manager's thread after its next cycle).

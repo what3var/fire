@@ -1,0 +1,438 @@
+#import "spark.api"
+#import "spark.services"
+#import "ui"
+#import "markdown"
+#import "i18n"
+#import "filesystem"
+
+// The page of a Markdown document with containers (docs/tools/notes.md "Pages: docking, flow, trees"): what is docked stands around the text (CanvasFrame), what
+// flows stands in it (Markdown.FlowBox), the nested list of a `[tree]` is a tree (LinkTree). The links in a container go where its `target` says; the editor
+// (markdown.fire) follows them.
+namespace SparkMarkdown {
+    /// A row of the tree of links: what it opens ("" nothing: it only opens and closes).
+    class LinkNode : UI.TreeNode {
+        public string Url = ""
+        construct(string text, string url) : base(text, undefined) { this.Url = url }
+    }
+
+    /// The nested list of a `[tree]` as a tree: an item with a link opens it, one without only shows what is below it.
+    class LinkTree : UI.TreeView {
+        // an item with a link was chosen
+        public undefined lambda<string> OnLink
+        // the folder its links start from
+        public string BasePath = ""
+        LinkNode reveal
+
+        construct(string text) : base(0, 0, -1, -1) {
+            this.Fill(text)
+            this.OnSelect = func () on this => { this.Chosen() }
+        }
+
+        /// The rows of the lists in a Markdown text.
+        public undefined Fill(string text) {
+            this.Clear()
+            var doc = Markdown.Parser.Parse(text)
+            foreach (n in doc.Children) {
+                if (n.Kind != Markdown.NodeKind.List) { continue }
+                foreach (item in n.Children) { this.AddNode(LinkTree.Row(item)) }
+            }
+        }
+
+        // The text of an item is its paragraph, its link the first one in it; the lists in it are the rows below.
+        static LinkNode Row(Markdown.Node item) {
+            var text = ""
+            var url = ""
+            foreach (c in item.Children) {
+                if (c.Kind == Markdown.NodeKind.List || text != "") { continue }
+                text = c.PlainText().Trim()
+                url = LinkTree.LinkIn(c)
+            }
+            var row = new LinkNode(text, url)
+            foreach (c in item.Children) {
+                if (c.Kind != Markdown.NodeKind.List) { continue }
+                foreach (below in c.Children) { row.Add(LinkTree.Row(below)) }
+            }
+            return row
+        }
+
+        static string LinkIn(Markdown.Node n) {
+            if (n.Kind == Markdown.NodeKind.Link) { return n.Url }
+            foreach (c in n.Children) {
+                var url = LinkTree.LinkIn(c)
+                if (url != "") { return url }
+            }
+            return ""
+        }
+
+        bool quiet = false
+
+        undefined Chosen() {
+            if (this.quiet || this.Selected == undefined) { return }
+            var row = this.Selected!LinkNode
+            var f = this.OnLink
+            if (row.Url != "" && f != undefined) { f(row.Url) }
+        }
+
+        // (a click on the text of a row without a link opens and closes it, as its triangle does)
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            var node = button == 1 ? this.NodeAt(root, px, py) : undefined
+            var plain = node != undefined && node.HasChildren() && (node!LinkNode).Url == ""
+            if (plain && root.ClickCount == 2) { return }
+            var was = node != undefined && node.Expanded
+            base.MouseDown(root, button, px, py)
+            if (plain && node.Expanded == was) { node.Expanded = !was }
+        }
+
+        /// The row that opens `path` (with `anchor`, when a row names it) is the selected one, what it is in is open; without one nothing is selected.
+        public undefined Mark(string path, string anchor) {
+            LinkNode found = undefined
+            foreach (n in this.Nodes) { found = this.Search(n!LinkNode, path, anchor, found) }
+            this.quiet = true
+            if (found == undefined) { this.Selected = undefined } else {
+                var up = found.Parent
+                while (up != undefined) {
+                    up.Expanded = true
+                    up = up.Parent
+                }
+                if (this.Selected != found) {
+                    this.SelectNode(found)
+                    this.reveal = found
+                }
+            }
+            this.quiet = false
+            this.Invalidate()
+        }
+
+        // The best row of `n` and what is below it: one with the anchor counts more than one of the page alone.
+        LinkNode Search(LinkNode n, string path, string anchor, LinkNode best) {
+            if (n.Url != "" && n.Url.IndexOf("://") < 0) {
+                var url = SparkMarkdown.MarkdownEditor.Unescape(n.Url)
+                var hash = url.IndexOf("#")
+                var at = hash >= 0 ? url.Substring(hash + 1) : ""
+                var file = hash >= 0 ? url.Substring(0, hash) : url
+                var same = file != "" && IO.Path.GetFullPath(this.BasePath == "" ? file : IO.Path.Combine(this.BasePath, file)) == path
+                if (same && at == anchor && (best == undefined || best.Url.IndexOf("#") < 0 || anchor == "")) {
+                    if (best == undefined || anchor != "") { best = n }
+                } else if (same && at == "" && best == undefined) { best = n }
+            }
+            foreach (c in n.Children) { best = this.Search(c!LinkNode, path, anchor, best) }
+            return best
+        }
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            if (this.reveal != undefined && this.VisibleNodes.IndexOf(this.reveal) >= 0) {
+                this.EnsureVisible(root, this.reveal)
+                this.reveal = undefined
+            }
+        }
+
+        /// As high as the rows that are shown.
+        public defined int RowsHeight(UI.Root root) {
+            this.Flatten()
+            return this.VisibleNodes.Count * this.RowHeight(root) + 4
+        }
+    }
+
+    /// A link that was clicked in a container: followed at the next turn of the window, not in the click - the container may go with it.
+    class CanvasLink {
+        public string Url = ""
+        public string BasePath = ""
+        public string Target = ""
+        public string Panel = ""
+        // the container of a surface in the panel it was in (the line in the text of the surface; -1 none)
+        public defined int Line = -1
+        construct(string url, string basePath, string target, string panel) {
+            this.Url = url
+            this.BasePath = basePath
+            this.Target = target
+            this.Panel = panel
+        }
+    }
+
+    /// A dock panel whose docked parts (made from a document) come before what fills it.
+    class CanvasFrame : UI.DockPanel {
+        public List<CanvasPanel> Panels
+        // the children that stand before the docked parts (the caption of a container)
+        public defined int Lead = 0
+        construct() : base(0, 0, -1, -1) { this.Panels = new List<CanvasPanel>() }
+
+        public undefined AddDock(CanvasPanel panel) {
+            panel.TakeTo(this)
+            panel.Parent = this
+            this.Children.Insert(this.Lead + this.Panels.Count, panel)
+            this.Panels.Add(panel)
+            panel.ParentChanged()
+            this.Invalidate()
+        }
+
+        public undefined ClearDocks() {
+            foreach (p in this.Panels) {
+                this.Remove(p)
+                if (p is from this) { delete p }
+            }
+            this.Panels.Clear()
+        }
+
+        /// The docked containers of `doc` (the text of `lines`) around what fills the frame, in their order. `own`: they are containers of
+        /// the document the editor edits (a click selects them).
+        public undefined ShowDocks(SparkMarkdown.CanvasPageContext context, Spark.Services.OverviewDocument doc, List<string> lines, string basePath, string target, bool own) {
+            this.ClearDocks()
+            foreach (c in doc.Containers()) { if (c.Docked()) { this.AddDock(new CanvasPanel(context, c, lines, basePath, target, own)) } }
+        }
+    }
+
+    /// The frame of the editor: `turn` is called at each turn of the window (a link that was clicked is followed there).
+    class PageFrame : CanvasFrame {
+        undefined lambda<> turn
+        construct(undefined lambda<> turn) : base() { this.turn = take turn }
+        public override undefined Poll(UI.Root root) {
+            var f = this.turn
+            f()
+            base.Poll(root)
+        }
+    }
+
+    /// What the containers of a page need from their editor: a link that was clicked, the files they are shown in (a file that shows itself stays a link).
+    class CanvasPageContext {
+        public undefined lambda<SparkMarkdown.CanvasLink> OnLink
+        // a container was clicked: the line of its definition
+        public undefined lambda<int> OnPanel
+        // the line of the container that is selected (-1 none)
+        public defined int Selected = -1
+        List<LinkTree> trees
+        List<CanvasPanel> panels
+        public List<string> Files
+        // how many containers were made: their keys
+        public defined int Made = 0
+        construct() {
+            this.trees = new List<LinkTree>()
+            this.panels = new List<CanvasPanel>()
+            this.Files = new List<string>()
+        }
+
+        public undefined Added(CanvasPanel panel) { this.panels.Add(panel) }
+        public undefined AddedTree(LinkTree tree) { this.trees.Add(tree) }
+
+        // (the containers go with the page they were made for: what is gone is dropped here)
+        public CanvasPanel PanelOf(string key) {
+            CanvasPanel found = undefined
+            for (var i = this.panels.Count - 1; i >= 0; i = i - 1) {
+                if (!(this.panels[i] is alive)) { this.panels.RemoveAt(i) } else if (this.panels[i].Key == key) { found = this.panels[i] }
+            }
+            return found
+        }
+
+        /// The trees of the page as it is now.
+        public List<LinkTree> Trees() {
+            var list = new List<LinkTree>()
+            for (var i = this.trees.Count - 1; i >= 0; i = i - 1) {
+                if (this.trees[i] is alive) { list.Insert(0, this.trees[i]) } else { this.trees.RemoveAt(i) }
+            }
+            return list
+        }
+    }
+
+    /// A container as an element of a page: docked at an edge, or in the text. It shows its text, the tree of its list, or the file of `src=` - with what is docked
+    /// and what flows in it, too.
+    class CanvasPanel : CanvasFrame {
+        public SparkMarkdown.CanvasPageContext Context
+        public string Key = ""
+        public defined int Line = -1
+        public string Title = ""
+        /// Where its links open; "": it does not say, and nothing it is in does.
+        public string Target = ""
+        public string BasePath = ""
+        public LinkTree Tree
+        public Markdown.MarkdownView Text
+        public SparkMarkdown.CanvasSurface Surface
+        // in the text: as high as its content
+        bool natural = false
+        string edge = ""
+        UI.Label caption
+        defined int paperSeen = -1
+
+        construct(SparkMarkdown.CanvasPageContext context, Spark.Services.OvContainer c, List<string> lines, string basePath, string target, bool own) : base() {
+            this.Context = context
+            context.Made = context.Made + 1
+            this.Key = "" + context.Made
+            context.Added(this)
+            if (own) { this.Line = c.Line }
+            this.BasePath = basePath
+            this.Target = c.Target() == "" ? target : c.Target()
+            this.edge = c.Docked() ? c.Dock() : ""
+            var w = c.W()!int
+            var h = c.H()
+            if (this.edge == "left" || this.edge == "right") { this.Width = w }
+            else if (this.edge != "") {
+                this.Height = h == undefined ? -1 : h!int
+                this.natural = h == undefined
+            } else { this.natural = h == undefined }
+            if (this.edge == "left") { this.Dock = UI.Dock.Left }
+            else if (this.edge == "right") { this.Dock = UI.Dock.Right }
+            else if (this.edge == "top") { this.Dock = UI.Dock.Top }
+            else if (this.edge == "bottom") { this.Dock = UI.Dock.Bottom }
+            if (c.Name != undefined && c.Name != "") {
+                this.Title = c.Name
+                this.caption = new UI.Label(c.Name)
+                this.caption.Dock = UI.Dock.Top
+                this.caption.Margin = new UI.Thickness(12, 8, 8, 4)
+                this.Add(this.caption)
+                this.Lead = 1
+            }
+            if (c.Src() != undefined) { this.ShowFile(c.Src(), c.Kind) }
+            else { this.ShowText(Spark.Services.OverviewSource.InnerText(lines, c), basePath, c.Kind) }
+        }
+
+        public static undefined Follow(CanvasPanel panel, string url) {
+            var f = panel.Context.OnLink
+            if (f != undefined) { f(new CanvasLink(url, panel.BasePath, panel.Target, panel.Key)) }
+        }
+
+        /// Shows a file: a Markdown page, the list of one as a tree (`kind` tree), a picture; anything else as a link to it.
+        public undefined ShowFile(string src, string kind = "container") {
+            var full = IO.Path.GetFullPath(this.BasePath == "" ? src : IO.Path.Combine(this.BasePath, src))
+            var name = IO.Path.GetFileName(full)
+            var ext = IO.Path.GetExtension(full).ToLower()
+            if (!IO.File.Exists(full)) {
+                this.ShowText(src.Replace("_", "\\_") + " (" + I18n.Text("spark.markdown", "canvas.missing") + ")", this.BasePath, "container")
+                return
+            }
+            if ((ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".xmd" || ext == ".txt") && !this.Context.Files.Contains(full)) {
+                this.Context.Files.Add(full)
+                var text = ""
+                try { text = IO.File.ReadAllText(full) } catch (Exception e) { text = e.Message }
+                this.ShowText(text, IO.Path.GetDirectoryName(full), kind)
+                this.Context.Files.Remove(full)
+                return
+            }
+            var url = src.Replace("\\", "/").Replace(" ", "%20")
+            var picture = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".webp"
+            this.ShowText((picture ? "!" : "") + "[" + name + "](" + url + ")", this.BasePath, "container")
+        }
+
+        /// Shows a text (instead of what is shown).
+        public undefined ShowText(string text, string basePath, string kind = "container") {
+            this.ClearDocks()
+            foreach (old in new List<UI.Element>([this.Tree, this.Text, this.Surface])) {
+                if (old == undefined) { continue }
+                this.Remove(old)
+                if (old is from this) { delete old }
+            }
+            this.Tree = undefined
+            this.Text = undefined
+            this.Surface = undefined
+            this.BasePath = basePath
+            this.paperSeen = -1
+            if (kind == "tree") {
+                var tree = new LinkTree(text)
+                tree.BasePath = basePath
+                tree.OnLink = func (string url) on this => { SparkMarkdown.CanvasPanel.Follow(this, url) }
+                tree.Margin = new UI.Thickness(12, this.caption == undefined ? 12 : 4, 8, 8)
+                this.Tree = tree
+                this.Context.AddedTree(tree)
+                this.Add(tree)
+                return
+            }
+            var lines = Spark.Services.OverviewSource.LinesOf(text)
+            var doc = Spark.Services.OverviewParser.Parse(text)
+            this.ShowDocks(this.Context, doc, lines, basePath, this.Target, false)
+            if (doc.HasSurface()) {
+                var s = new SparkMarkdown.CanvasSurface()
+                s.ReadOnly = true
+                s.Nested = true
+                s.BasePath = basePath
+                s.Depth = 1
+                foreach (f in this.Context.Files) { s.Visited.Add(f) }
+                s.OnLink = func (string url, string target, int line) on this => {
+                    var f = this.Context.OnLink
+                    if (f == undefined) { return }
+                    var link = new CanvasLink(url, this.BasePath, target == "" ? this.Target : target, this.Key)
+                    link.Line = line
+                    f(link)
+                }
+                s.Load(text)
+                this.Surface = s
+                this.Add(s)
+                return
+            }
+            var v = new Markdown.MarkdownView("", 0, 0, -1, -1)
+            v.Bordered = false
+            v.TaskMarks = true
+            v.Padding = 10
+            v.OnLink = func (string url) on this => { SparkMarkdown.CanvasPanel.Follow(this, url) }
+            this.Text = v
+            this.Add(v)
+            CanvasPanel.Compose(this.Context, v, doc, lines, basePath, this.Target, false, text)
+        }
+
+        /// The own text of a document in a view, with its containers that flow.
+        public static undefined Compose(SparkMarkdown.CanvasPageContext context, Markdown.MarkdownView view, Spark.Services.OverviewDocument doc, List<string> lines, string basePath, string target, bool own, string text) {
+            view.ClearFlows()
+            view.BasePath = basePath
+            view.Text = doc.Children.Count == 0 && doc.Lines.Count == 0 ? text : Spark.Services.OverviewSource.OwnText(lines, doc, undefined)
+            foreach (c in doc.Containers()) {
+                if (!c.Flow()) { continue }
+                var h = c.H()
+                view.AddFlow(Spark.Services.OverviewSource.PlaceInText(lines, doc, undefined, c), new CanvasPanel(context, c, lines, basePath, target, own), c.W()!int, h == undefined ? -1 : h!int, c.FlowRight())
+            }
+        }
+
+        // ---- the size of one that is as high as its content, the look ----
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.Ground(root)
+            base.MeasureCore(root, aw, ah)
+            if (!this.natural) { return }
+            var width = aw < 0 ? 300 : aw
+            var h = this.caption == undefined ? 0 : this.caption.Dh
+            if (this.Tree != undefined) { h = h + this.Tree.RowsHeight(root) + 22 }
+            else if (this.Surface != undefined) { h = h + this.Surface.ContentHeight(root)!int + 32 }
+            else {
+                foreach (p in this.Panels) { width = width - ((p.edge == "left" || p.edge == "right") ? p.Width : 0) }
+                h = h + this.Text.HeightAt(root, width)
+                foreach (p in this.Panels) { if (p.edge == "top" || p.edge == "bottom") { h = h + p.Dh } }
+            }
+            this.Ch = h
+        }
+
+        // The ground of what it shows (before the layout: a text is laid out with its colours).
+        undefined Ground(UI.Root root) {
+            var paper = this.PaperRgb(root)
+            if (paper != this.paperSeen) {
+                this.paperSeen = paper
+                if (this.Text != undefined) { this.Text.Background = new SolidBrush(UI.Theme.FromRgb(paper)) }
+                if (this.Tree != undefined) {
+                    this.Tree.Background = new SolidBrush(UI.Theme.FromRgb(paper))
+                    this.Tree.Pen = new Pen(UI.Theme.FromRgb(paper))
+                }
+            }
+        }
+
+        defined int PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xF6F6F8 }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var paper = this.PaperRgb(root)
+            var line = UI.Theme.Mix(paper, (root.Dark ?? false) ? 0xFFFFFF : 0x000000, 0.14)
+            var selected = this.Line >= 0 && this.Line == this.Context.Selected
+            if (selected) { line = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0x0078D7)) }
+            var pen = new Pen(UI.Theme.FromRgb(line), selected ? 2 : 1)
+            var ground = new SolidBrush(UI.Theme.FromRgb(paper))
+            root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, ground)
+            base.Draw(root, ax, ay)
+            var x1 = ax + this.ActualWidth - 1
+            var y1 = ay + this.ActualHeight - 1
+            if (this.edge == "" || selected) { root.Renderer.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, pen) }
+            else if (this.edge == "left") { root.Renderer.DrawLine(x1, ay, x1, y1, pen) }
+            else if (this.edge == "right") { root.Renderer.DrawLine(ax, ay, ax, y1, pen) }
+            else if (this.edge == "top") { root.Renderer.DrawLine(ax, y1, x1, y1, pen) }
+            else { root.Renderer.DrawLine(ax, ay, x1, ay, pen) }
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            var f = this.Context.OnPanel
+            if (button == 1 && f != undefined && this.Line >= 0) { f(this.Line) }
+        }
+    }
+}

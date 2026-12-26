@@ -72,6 +72,7 @@ typedef struct FireWinShared {
     int limReq;                   /* the limits changed: for the thread (the display is told before the window opens and whenever they change) */
     int cursorReq;                /* a new cursor for the thread (-1: none) */
     int textRect[4], textRectReq; /* where the program's text cursor is (Window.SetTextInputArea), for the thread (textRectReq: new) */
+    int dark, darkReq;            /* Window.Dark (0 as the system, 1 light, 2 dark; darkReq: new for the thread) */
     int backdropReq;              /* what the desktop should show behind the window (FIRE_BACKDROP_*; -1: nothing new) */
     int backdrop;                 /* what it shows (the answer of the display) */
     int styleReq, style;          /* Window.Frameless / TopMost (FIRE_STYLE_* bits; -1: nothing new), and what the display gave */
@@ -574,6 +575,11 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #else
     s->fullscreenReq = -1;
 #endif
+    /* (before the backdrop: it comes in the right variant at once) */
+#ifdef FIRE_DISPLAY_DARK
+    if (s->darkReq) fire_display_setDark(&s->display, s->dark);
+#endif
+    s->darkReq = 0;
 #ifdef FIRE_DISPLAY_BACKDROP
     if (s->backdropReq >= 0) { s->backdrop = fire_display_setBackdrop(&s->display, s->backdropReq); s->backdropReq = -1; }
 #else
@@ -635,6 +641,10 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
 #ifdef FIRE_DISPLAY_CLASS
     /* (the class it is made with: X11 and Wayland tell the desktop before the window shows - its entry, its group) */
     if (s->cls != NULL) { fire_display_setClass(&s->display, s->cls); s->clsReq = 0; }
+#endif
+#ifdef FIRE_DISPLAY_DARK
+    /* (light or dark before it shows: no frame in the wrong colour first) */
+    if (s->darkReq && s->dark != 0) { fire_display_setDark(&s->display, s->dark); s->darkReq = 0; }
 #endif
 #ifdef FIRE_DISPLAY_OWNER
     /* (the owner it is made with: Windows makes it an owned window, X11 says WM_TRANSIENT_FOR and the modal state before it is mapped) */
@@ -1655,6 +1665,18 @@ static Value fire_win_WinSetTextInputRect(Value id, Value x, Value y, Value widt
     if (threaded) fire_winb_lock(&s->m);
     s->textRect[0] = (int)x.i; s->textRect[1] = (int)y.i; s->textRect[2] = (int)width.i; s->textRect[3] = (int)height.i;
     s->textRectReq = 1;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
+}
+/* Window.Dark: the window shows itself light (1) or dark (2), 0: as the system. */
+static Value fire_win_WinSetDark(Value id, Value dark) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w);
+    if (threaded) fire_winb_lock(&s->m);
+    s->dark = dark.i == 2 ? 2 : dark.i == 1 ? 1 : 0;
+    s->darkReq = 1;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();

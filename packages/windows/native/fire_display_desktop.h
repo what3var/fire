@@ -67,6 +67,7 @@
 #define FIRE_DISPLAY_CAN_START_DRAG 1
 #define FIRE_DISPLAY_CAPTION 1
 #define FIRE_DISPLAY_CLASS 1
+#define FIRE_DISPLAY_DARK 1
 #define FIRE_DISPLAY_OWNER 1
 #define FIRE_DISPLAY_LIMITS 1
 #ifdef FIRE_DD_WIN32
@@ -375,6 +376,17 @@ static void fire_display_setClass(FireDisplayWindow* w, const char* cls) {
         FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: fire_dwl_setClass(&w->u.wl, cls); return;)
         FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setClass(&w->u.w32, cls); return;)
         default: (void)cls; return;
+    }
+}
+/* Window.Dark: the window shows itself light (1) or dark (2), 0: as the system - the desktop draws its frame and what lies behind the window (Mica) to fit.
+ * Wayland and the browser have no such thing. Before the window opens it is kept and the window is made with it. */
+static void fire_display_setDark(FireDisplayWindow* w, int dark) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setDark(&w->u.hl, dark); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setDark(&w->u.x11, dark); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setDark(&w->u.w32, dark); return;)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: fire_dns_setDark(&w->u.ns, dark); return;)
+        default: (void)dark; return;
     }
 }
 /* Window.Owner: the window stays above the window with the handle `owner` (fire_display_handle of it; 0: none) - Windows: an owned window (GWLP_HWNDPARENT)

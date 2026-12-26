@@ -1,0 +1,179 @@
+// Pages (docs/tools/notes.md): containers that are docked around a Markdown document or stand in its text, the tree of a nested list, and where their links open.
+// Headless, against the real forge; the format is tested in spark.services (OverviewTests), the text around a box in fire-markdown (Flows).
+#import "testing"
+#import "filesystem"
+
+class CanvasPageTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Start(string target) {
+        return "[tree]: <dock=left w=260 target=" + target + "> \"Contents\"\n\n"
+            + "- [Start](page-start.md)\n- Language\n  - [Types](page-types.md)\n  - [Units](page-types.md#units)\n- Tools\n  - [Script](page-script.fire)\n\n[/]: <>\n\n"
+            + "# Start\n\n[container]: <flow dock=right w=220> \"Note\"\nThis stands **in the text**, see [Types](page-types.md).\n\n[/]: <>\n\n"
+            + "The text goes around the note as long as it reaches down, and has the whole width again below it. A link in it to [Types](page-types.md) leaves the "
+            + "contents where they are. The text goes around the note as long as it reaches down, and has the whole width again below it.\n\n## More\n\n- one\n- two\n\nThe end.\n"
+    }
+
+    static SparkApp.MainWindow Open(string name, string target) {
+        var w = Ext.Window(name)
+        SparkShots.Sample("page-types.md", "# Types\n\nThere are some.\n\n[container]: <flow w=160> \"In\"\nAlso here.\n\n[/]: <>\n\nText beside it.\n\n## Units\n\nmm\n")
+        SparkShots.Sample("page-script.fire", "print(1)\n")
+        var path = SparkShots.Sample("page-start.md", CanvasPageTests.Start(target))
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension, w.output.Text)
+        return w
+    }
+
+    static string Name(SparkMarkdown.MarkdownEditor e) { return IO.Path.GetFileName(e.Showing()) }
+
+    // a click on the row of the tree with this text
+    static undefined Row(SparkApp.MainWindow w, SparkMarkdown.LinkTree t, string text) {
+        for (var i = 0; i < t.VisibleNodes.Count; i = i + 1) {
+            if (t.VisibleNodes[i].Text != text) { continue }
+            var y = t.Ay + 1 + i * t.RowHeight(w.UIRoot) + 6
+            w.UIRoot.Dispatch([9, t.Ax + 90, y])
+            w.UIRoot.Dispatch([8, 1, t.Ax + 90, y])
+            w.UIRoot.Dispatch([11, 1, t.Ax + 90, y])
+            SparkShots.Settle(w)
+            Testing.Assert.AreEqual("spark.markdown", w.Open[0].Extension, w.statusText.Text + w.output.Text)
+            return
+        }
+        Testing.Assert.Fail("no row " + text)
+    }
+
+    static undefined Follow(SparkApp.MainWindow w, SparkMarkdown.CanvasPanel p, string url) {
+        SparkMarkdown.CanvasPanel.Follow(p, url)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("spark.markdown", w.Open[0].Extension, w.statusText.Text + w.output.Text)
+    }
+
+    [Test "a .md with a docked [tree] and a container in the text opens as a page: the tree at the left, the text around the note; a row opens its page as the content, the tree stays and marks it; back and forward"]
+    undefined Tree() {
+        var w = CanvasPageTests.Open("canvas-page", "content")
+        var e = F5Overview.Editor(w)
+        Testing.Assert.AreEqual(2, e.Mode)
+        Testing.Assert.IsTrue(e.Preview.Visible && !e.Canvas.Surface.Visible)
+        Testing.Assert.AreEqual(1, e.Page.Panels.Count)
+        var tree = e.Page.Panels[0].Tree
+        Testing.Assert.AreEqual(260, e.Page.Panels[0].ActualWidth)
+        Testing.Assert.AreEqual(3, tree.Nodes.Count)
+        Testing.Assert.AreEqual("Start", tree.Selected.Text)
+        Testing.Assert.AreEqual(1, e.Preview.Flows.Count)
+        Testing.Assert.IsTrue(e.Preview.Flows[0].X > 0)
+        Testing.Assert.IsTrue(e.Preview.Flows[0].H > 30)
+        SparkShots.Check(w, "canvas-page")
+        // a row without a link opens, one with a link shows its page
+        CanvasPageTests.Row(w, tree, "Language")
+        Testing.Assert.IsTrue(tree.Nodes[1].Expanded)
+        CanvasPageTests.Row(w, tree, "Types")
+        Testing.Assert.AreEqual("page-types.md", CanvasPageTests.Name(e))
+        Testing.Assert.IsTrue(e.Page.Panels[0].Tree == tree, "the tree stays")
+        Testing.Assert.AreEqual("Types", tree.Selected.Text)
+        Testing.Assert.IsTrue(e.Preview.Text.StartsWith("# Types"))
+        Testing.Assert.AreEqual(1, e.Preview.Flows.Count)
+        // the row with an anchor of the same page
+        CanvasPageTests.Row(w, tree, "Units")
+        Testing.Assert.AreEqual("Units", tree.Selected.Text)
+        e.Back()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Types", tree.Selected.Text)
+        e.Back()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("page-start.md", CanvasPageTests.Name(e))
+        Testing.Assert.AreEqual("Start", tree.Selected.Text)
+        e.Forward()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("page-types.md", CanvasPageTests.Name(e))
+        Testing.Assert.AreEqual(1, e.Page.Panels.Count)
+        // a script opens in its editor
+        CanvasPageTests.Row(w, tree, "Tools")
+        CanvasPageTests.Row(w, tree, "Script")
+        Testing.Assert.AreEqual("page-script.fire", IO.Path.GetFileName(w.ActiveDocument.Doc.Path))
+        // the document is unchanged
+        Testing.Assert.IsFalse(e.Document.IsDirty)
+    }
+
+    [Test "target=page (and none): the page with its containers goes; target=container: the page is shown in the container; target=new: in its own tab"]
+    undefined Targets() {
+        var w = CanvasPageTests.Open("canvas-targets", "page")
+        var e = F5Overview.Editor(w)
+        CanvasPageTests.Follow(w, e.Page.Panels[0], "page-types.md")
+        Testing.Assert.AreEqual("page-types.md", CanvasPageTests.Name(e))
+        Testing.Assert.AreEqual(0, e.Page.Panels.Count)
+        e.Back()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, e.Page.Panels.Count)
+        // the link of the note in the text says nothing: the page
+        CanvasPageTests.Follow(w, e.Preview.Flows[0].Content!SparkMarkdown.CanvasPanel, "page-types.md#units")
+        Testing.Assert.AreEqual(0, e.Page.Panels.Count)
+        e.Back()
+        SparkShots.Settle(w)
+        // a link of the text of a page with docked containers: the content
+        e.Link("page-types.md")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("page-types.md", CanvasPageTests.Name(e))
+        Testing.Assert.AreEqual(1, e.Page.Panels.Count)
+
+        w = CanvasPageTests.Open("canvas-target-container", "container")
+        e = F5Overview.Editor(w)
+        CanvasPageTests.Follow(w, e.Page.Panels[0], "page-types.md")
+        Testing.Assert.AreEqual("page-start.md", CanvasPageTests.Name(e))
+        Testing.Assert.IsTrue(e.Page.Panels[0].Tree == undefined)
+        Testing.Assert.IsTrue(e.Page.Panels[0].Text.Text.StartsWith("# Types"))
+
+        w = CanvasPageTests.Open("canvas-target-new", "new")
+        e = F5Overview.Editor(w)
+        CanvasPageTests.Follow(w, e.Page.Panels[0], "page-types.md")
+        Testing.Assert.AreEqual("page-types.md", IO.Path.GetFileName(w.ActiveDocument.Doc.Path))
+        Testing.Assert.AreEqual("page-start.md", CanvasPageTests.Name(e))
+    }
+
+    [Test "on the surface: the docked containers stand around it, the ones in the text have their room, a [tree] at a place is a tree; docked ones in a container take their edge of it"]
+    undefined OnSurface() {
+        var text = CanvasPageTests.Start("content") + "\n[container]: <x=40 y=380 w=420> \"box\"\n\n[tree]: <dock=left w=150> \"inner\"\n\n- [Types](page-types.md)\n- More\n  - [Units](page-types.md#units)\n\n[/]: <>\n\n"
+            + "Text beside the tree in the box.\n\n[container]: <dock=bottom h=60> \"foot\"\nBelow both.\n\n[/]: <>\n\n[/]: <>\n\n[tree]: <x=500 y=380 w=200> \"free\"\n\n- [Start](page-start.md)\n- [Types](page-types.md)\n\n[/]: <>\n"
+        var w = F5Overview.Open("canvas-surface-page", text)
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        Testing.Assert.AreEqual(3, e.Mode)
+        Testing.Assert.IsTrue(s.Visible)
+        Testing.Assert.AreEqual(1, e.Page.Panels.Count)
+        Testing.Assert.AreEqual(0, s.Doc.Problems.Count)
+        var box = s.BoxOf(s.Doc.Containers()[2])
+        var inner = s.BoxOf(box.C.Containers()[0])
+        var foot = s.BoxOf(box.C.Containers()[1])
+        Testing.Assert.AreEqual(box.X, inner.X)
+        Testing.Assert.IsTrue(box.TextX > 150.0)
+        Testing.Assert.AreEqual(box.Y + box.H, foot.Y + foot.H)
+        // (the tree came first: it has the whole height)
+        Testing.Assert.AreEqual(box.X + 150.0, foot.X)
+        Testing.Assert.AreEqual(box.H, inner.H)
+        Testing.Assert.IsTrue(inner.Tree != undefined)
+        SparkShots.Check(w, "canvas-page-surface")
+        // a docked one does not move, the box takes it along
+        F5Overview.Drag(w, box.X + 300.0, box.Y + 6.0, box.X + 330.0, box.Y + 36.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=70 y=410 w=420> \"box\""), e.Code.Text)
+        // Preview: the same surface to look at; the free tree has no target: the page
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        var free = s.Trees()[1]
+        s.OffX = -300
+        s.OffY = -250
+        SparkShots.Settle(w)
+        CanvasPageTests.Row(w, free, "Types")
+        Testing.Assert.AreEqual("page-types.md", CanvasPageTests.Name(e))
+        Testing.Assert.AreEqual(0, e.Page.Panels.Count)
+        e.Back()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, e.Page.Panels.Count)
+        // the docked tree: only the text of the overview changes, what lies on it stays
+        CanvasPageTests.Follow(w, e.Page.Panels[0], "page-types.md")
+        Testing.Assert.IsTrue(s.Visible)
+        Testing.Assert.IsTrue(s.ContentText.StartsWith("# Types"))
+        e.SetMode(3)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(s.ContentText == undefined)
+    }
+}

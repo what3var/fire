@@ -565,6 +565,10 @@ covers it at alpha `0x40`, over blur at `0x80`. Bars that should be translucent 
 spark's values: [the look of spark](styling.md#the-look-of-spark)). A window from markup sets it on its root element:
 `<Window ... UIRoot.WindowBackdrop="Acrylic">` (in code `window.UIRoot.WindowBackdrop = Backdrop.Acrylic`).
 
+**Light or dark.** The desktop draws the frame of the window and the material behind it light or dark. `window.Dark` says which one: `true`, `false` or `undefined` (as the system is set).
+A `UI.Root` sets it to its own `Dark`, so a light program on a dark Windows gets light Mica. On Windows it is the attribute `DWMWA_USE_IMMERSIVE_DARK_MODE`, on macOS the appearance of the
+window, on X11 the property `_GTK_THEME_VARIANT`.
+
 **A likeness where the desktop draws none.** `ui.BackdropEmulation = true` (off by default) makes the root paint a likeness of the material when it asks
 for Mica, Acrylic or Blur and the desktop gives none of them (Linux without KWin, macOS for Mica, Windows 10 for Mica, the headless display): the
 background of the theme with a soft, blurred wash of the accent and a hue next to it - faint for Mica, stronger and finely grained for Acrylic and Blur.

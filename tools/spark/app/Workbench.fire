@@ -1011,6 +1011,11 @@ namespace SparkApp {
         // Opens a file in its editor (or activates its tab) and lets the editor show `location` (IEditor.Reveal: the anchor of a heading in Markdown) -
         // IEditorHost.OpenAt. False when the file could not be opened or its editor does not know the place ("" location: whether it opened).
         public bool OpenAt(string path, string location) {
+            // (a project or a solution is no document - a link to an example in the docs: the Solution Explorer opens it, in the full mode after the question)
+            if (Workbench.IsWorkspaceFile(path) && IO.File.Exists(path)) {
+                if (this.Small) { this.Explorer.Open(path) } else { this.AskOpenProject(new List<string>([path])) }
+                return true
+            }
             if (!this.OpenPath(path)) { return false }
             if (location == undefined || location == "") { return true }
             var d = this.OpenOfPath(IO.Path.GetFullPath(path))

@@ -10,7 +10,7 @@
  * (IMM: WM_IME_COMPOSITION - drawn by the program, the candidates at the spot it names), the mouse, the wheels, fingers (WM_POINTER on Windows 8 and later; mouse
  * messages Windows makes of a finger only with TouchMouse), what other programs drop (OLE's IDropTarget: files and text, with the position while it is dragged).
  * Behind the window (fire_display_setBackdrop): per-pixel alpha (DWM's blur-behind with an empty region), blur (the accent policy of Windows 10), acrylic (Windows
- * 11 22H2: the system backdrop, else the acrylic accent of Windows 10) and Mica (Windows 11). The title bar follows the dark mode of the system.
+ * 11 22H2: the system backdrop, else the acrylic accent of Windows 10) and Mica (Windows 11). The title bar and Mica are light or dark as the program says (fire_display_setDark; else as the system is).
  * Where DirectComposition is there (fire_display_dcomp.h: Windows 8 and later), every window shows its frames through it instead of GDI - made with
  * WS_EX_NOREDIRECTIONBITMAP, a swap chain that DWM mixes by the premultiplied alpha (then that is the per-pixel transparency; blur-behind is not needed) - and a GPU
  * presenter gets it as FIRE_NATIVE_DCOMP. If DirectComposition fails for a window, it is made anew without (GDI). */
@@ -118,6 +118,7 @@ struct FireW32DropTarget { const FireW32DropVtbl* vtbl; LONG refs; struct FireDw
 
 typedef struct FireDw32Window {
     HWND hwnd;
+    int dark;                     /* Window.Dark: 0 as the system, 1 light, 2 dark */
     int winW, winH;
     int vsync, touchMouse, cursor, closed, direct, backdrop;
     double scale;
@@ -478,6 +479,7 @@ static void fire_dw32_live(FireDw32Window* w) {
     w->liveLast = fire_dw32_now();
 }
 
+static void fire_dw32_darkTitle(FireDw32Window* w);
 static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     FireDw32Window* w = (FireDw32Window*)(LONG_PTR)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (w == NULL) {
@@ -532,6 +534,9 @@ static LRESULT CALLBACK fire_dw32_wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             break;
         case WM_TIMER:
             if (wp == FIRE_DW32_LIVE_TIMER) { fire_dw32_live(w); return 0; }
+            break;
+        case WM_SETTINGCHANGE:   /* (the system went light or dark: the frame of a window that does not say which it is follows) */
+            if (w->dark == 0) fire_dw32_darkTitle(w);
             break;
         case 0x02E0: {   /* WM_DPICHANGED: the new scale, and the size Windows suggests for it */
             RECT* r = (RECT*)lp;
@@ -771,15 +776,22 @@ static void fire_dw32_outer(FireDw32Window* w, int width, int height, int* ow, i
     *ow = r.right - r.left; *oh = r.bottom - r.top;
 }
 
-/* The title bar in the dark mode of the system, when it is on (Windows 10 20H1 and later: attribute 20; before: 19). */
+/* DWMWA_USE_IMMERSIVE_DARK_MODE: the title bar, the border, the system backdrop (Mica, acrylic) in the light or the dark variant - what the program shows
+ * (Window.Dark), without that the mode of the system (Windows 10 20H1 and later: attribute 20; before: 19). */
 static void fire_dw32_darkTitle(FireDw32Window* w) {
     FireW32* lib = fire_dw32_lib();
     FireSystemTheme t;
     BOOL dark;
-    if (lib->DwmSetWindowAttribute == NULL) return;
-    fire_display_systemTheme(&t);
-    dark = t.dark ? TRUE : FALSE;
+    if (lib->DwmSetWindowAttribute == NULL || w->hwnd == NULL) return;
+    if (w->dark != 0) dark = w->dark == 2 ? TRUE : FALSE;
+    else { fire_display_systemTheme(&t); dark = t.dark ? TRUE : FALSE; }
     if (lib->DwmSetWindowAttribute(w->hwnd, 20, &dark, sizeof dark) != S_OK) lib->DwmSetWindowAttribute(w->hwnd, 19, &dark, sizeof dark);
+}
+
+static void fire_dw32_setDark(FireDw32Window* w, int dark) {
+    if (w->dark == dark) return;
+    w->dark = dark;
+    fire_dw32_darkTitle(w);
 }
 
 /* ---- Window.WindowClass: the AppUserModelID of the window (the task bar groups windows by it) - the property store of the window (shell32

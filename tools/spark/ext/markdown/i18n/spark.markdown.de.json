@@ -68,9 +68,9 @@
     "fit": "Einpassen",
     "fit.tip": "Alles in das Fenster einpassen",
     "missing": "Datei fehlt",
-    "convert.title": "Leinwand",
-    "convert.text": "Container, Zeichnungen und Linien machen \"{name}\" zu einer Leinwand. Die Datei wird in .xmd umbenannt: spark öffnet sie als Leinwand, andere Programme zeigen ihren Text.\n\nZur Leinwand machen?",
-    "convert.done": "Umbenannt in {file}: es ist jetzt eine Leinwand.",
+    "convert.title": "Canvas",
+    "convert.text": "Erweiterte Zeichenfunktionen machen das Dokument zu einem Canvas. Nicht alle Elemente sind abwärtskompatibel zu Markdown.\n\nMöchtest du die Dateierweiterung von .md in .xmd ändern?",
+    "convert.done": "Umbenannt in {file}: es ist jetzt ein Canvas.",
     "convert.failed": "\"{file}\" lässt sich nicht umbenennen: {reason}",
     "position": "Z {line}, Sp {column}"
   },

@@ -69,7 +69,7 @@
     "fit.tip": "Zoom so that everything fits into the window",
     "missing": "missing file",
     "convert.title": "Canvas",
-    "convert.text": "Containers, drawings and lines make \"{name}\" a canvas. It is renamed to .xmd: spark opens it as a canvas, other programs show its text.\n\nMake it a canvas?",
+    "convert.text": "Extended drawing functions turn the document into a canvas. Not all elements are backward compatible with Markdown.\n\nDo you want to change the file extension from .md to .xmd?",
     "convert.done": "Renamed to {file}: it is a canvas now.",
     "convert.failed": "\"{file}\" cannot be renamed: {reason}",
     "position": "Ln {line}, Col {column}"

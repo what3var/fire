@@ -459,6 +459,8 @@ namespace UI {
             get { return this.dark }
             set {
                 this.dark = value
+                // (its frame and Mica behind it are drawn by the desktop: in the same mode)
+                if (this.Window != undefined) { this.Window.Dark = value }
                 this.Theme.SetColors(this.dark, this.accent, this.accentForeground)
                 this.Invalidate()
             }
@@ -537,6 +539,7 @@ namespace UI {
                 // Events are polled, not delivered by callback: this way they run in the main program, and an
                 // onClick lambda sees the global variables as they are at that point
                 window.EnableEvents()
+                window.Dark = this.dark
                 // the cycle of the window's manager (Window.Show/Run, WindowManager): the events of the window are distributed and the interface is drawn
                 window.OnCycle = func () on this => { this.Cycle() }
                 // If the user drags the window to another size, the framebuffer gets it (as long as it is valid) and the interface arranges itself anew - instead of its image being stretched -,

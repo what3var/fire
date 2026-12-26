@@ -72,16 +72,23 @@ namespace SparkMarkdown {
         }
     }
 
-    // The editor: a DockPanel with the text on the left and the preview filling the rest; the mode (Edit, Split, Preview: the selector of its
+    // The editor: a DockPanel with the text on the left and the page (page.fire: the docked containers around the preview or the surface) filling the rest; the mode (Edit, Split, Preview: the selector of its
     // toolbar, the default from the settings - a file of the docs, or one that is read only, starts in Preview) hides one of them. The text is the
     // document's (its own undo: the code editor's); the preview follows it. A link in the preview: "#anchor" scrolls, another Markdown file opens in
     // the same tab in Preview (back and forward), anything else opens in spark; "page.md#anchor" opens the page and scrolls to the heading with the anchor.
+    // Where a link opens the `target` of its container says (page, content, container, new; docs/tools/notes.md): without one a link in a container opens the
+    // page, a link in the text of a page with docked containers changes the text and leaves them. In Text, Split and Surface every link opens in spark ("new").
     class MarkdownEditor : Spark.EditorBase {
         protected UI.DockPanel view
         public UI.Code.CodeEditor Code
         // the format buttons, keys and menu rows (format.fire) - they act on the text view
         public SparkMarkdown.FormatBar Format
         public Markdown.MarkdownView Preview
+        // the page: what is docked in the document around the preview, or around the surface of a canvas
+        public SparkMarkdown.CanvasFrame Page
+        public SparkMarkdown.CanvasPageContext Context
+        // the surface of another canvas the preview followed a link to (made when it is needed)
+        public SparkMarkdown.CanvasSurface Other
         // the surface of a canvas (canvas.fire): the view Surface, and beside the text in Split of a canvas
         public SparkMarkdown.CanvasPart Canvas
         public defined int Mode = 1
@@ -91,31 +98,47 @@ namespace SparkMarkdown {
         public defined int At = 0
         // the anchor each file of the History was followed with ("" none): back and forward scroll to it again
         public List<string> Anchors
+        // the page whose containers stand around each file of the History ("" its own): a link "content" changes only the text
+        public List<string> Frames
+        // a link that was clicked: followed at the next turn (Tick)
+        SparkMarkdown.CanvasLink pending
+        string pageKey = ""
+        string contentKey = ""
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.History = new List<string>()
             this.History.Add(doc.Path)
             this.Anchors = new List<string>()
             this.Anchors.Add("")
+            this.Frames = new List<string>()
+            this.Frames.Add("")
+            this.Context = new SparkMarkdown.CanvasPageContext()
+            this.Context.OnLink = func (SparkMarkdown.CanvasLink link) on this => { this.Clicked(link) }
+            this.Context.OnPanel = func (int line) on this => { this.PanelClicked(line) }
             this.view = new UI.DockPanel(0, 0, -1, -1)
             this.Code = new SparkMarkdown.FormatCode(doc.Text(), 0, 0, 560, -1)
             this.Code.Dock = UI.Dock.Left
             this.Code.ReadOnly = doc.ReadOnly
             this.Code.OnChange = func () on this => { this.Edited() }
             this.view.Add(this.Code)
+            this.Page = new SparkMarkdown.PageFrame(func () on this => { this.FollowPending() })
+            this.view.Add(this.Page)
             this.Preview = new Markdown.MarkdownView(doc.Text(), 0, 0, -1, -1)
             this.Preview.Padding = 20
             // the todo lists of spark (docs/tools/notes.md): [/] in progress and [#] blocked are tasks with their own boxes
             this.Preview.TaskMarks = true
             if (doc.Path != "") { this.Preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
-            this.Preview.OnLink = func (string url) on this => { this.Link(url) }
-            this.view.Add(this.Preview)
+            this.Preview.OnLink = func (string url) on this => { this.Clicked(this.TextLink(url)) }
+            this.Page.Add(this.Preview)
             this.Canvas = new SparkMarkdown.CanvasPart(this, doc.Text())
-            this.view.Add(this.Canvas.Surface)
+            this.Page.Add(this.Canvas.Surface)
+            this.Canvas.Surface.OnLink = func (string url, string target, int line) on this => { this.SurfaceLink(url, target, line) }
             string chosen = "split"
             if (host != undefined) { chosen = host.Settings("spark.markdown").Text("markdown.mode", "split") }
             var m = SparkMarkdown.MarkdownEditor.Modes().IndexOf(chosen)
             if (m < 0) { m = 1 }
             if (this.Canvas.IsCanvas()) { m = 3 }
+            // (a page: containers, but all of them docked or in the text)
+            else if (Spark.Services.OverviewParser.IsOverview(doc.Text())) { m = 2 }
             if (doc.ReadOnly || SparkMarkdown.MarkdownEditor.InDocs(doc.Path)) { m = 2 }
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("markdown.mode", SparkMarkdown.MarkdownEditor.T("tool.mode"), SparkMarkdown.MarkdownEditor.T("mode.edit") + "|" + SparkMarkdown.MarkdownEditor.T("mode.split") + "|" + SparkMarkdown.MarkdownEditor.T("mode.preview") + "|" + SparkMarkdown.MarkdownEditor.T("mode.surface"), m, func (int i) on this => { this.SetMode(i) })
@@ -153,7 +176,13 @@ namespace SparkMarkdown {
             this.Format.SetActive(m == 0 || m == 1)
             this.Format.SetShown(m == 0 || m == 1)
             this.Canvas.Apply(m)
-            this.Preview.Visible = (m == 1 || m == 2) && !this.Canvas.Surface.Visible
+            this.Page.Visible = m != 0
+            this.ShowPage()
+            if (m == 0) {
+                this.Preview.Visible = false
+                this.Canvas.Surface.Visible = false
+            }
+            this.Canvas.Sync()
             this.Code.Width = m == 1 ? 560 : -1
             var sel = this.tools.Find("markdown.mode")
             if (sel != undefined && sel.Selected != m) { sel.Selected = m }
@@ -171,18 +200,126 @@ namespace SparkMarkdown {
         undefined Edited() {
             if (this.loading) { return }
             this.Document.MarkChanged()
-            // (the preview shows the text of the document while it is not on another file of its history)
-            if (this.At == 0) { this.Preview.Text = this.Code.Text }
             this.Canvas.TextChanged(this.Code.Text)
         }
 
-        // A link of the preview: "#anchor" scrolls, "page.md" and "page.md#anchor" open the page (and scroll to the heading with the anchor), a web link
-        // goes to the status bar, any other file opens in spark.
-        public undefined Link(string url) {
-            if (url.StartsWith("#")) {
-                this.Preview.ScrollToAnchor(SparkMarkdown.MarkdownEditor.Unescape(url.Substring(1, url.Length - 1)))
-                return
+        // ---- the page ----
+
+        // The text of a page: the document's own as it is in the editor, else the file.
+        string TextOf(string path) {
+            if (path == this.History[0]) { return this.Code.Text }
+            try { return IO.File.ReadAllText(path) } catch (Exception e) { return e.Message }
+        }
+
+        static string FolderOf(string path) { return path == "" ? "" : IO.Path.GetDirectoryName(path) }
+
+        // Shows the page the history is at: the containers of its frame around the text of the file - or around the surface, for a canvas. In Surface, and
+        // beside the text of a canvas, it is always the document itself. What did not change stays as it is (the rows that are open in a tree, the place).
+        public undefined ShowPage() {
+            if (this.Page == undefined || this.Canvas == undefined || this.Mode == 0) { return }
+            var surface = this.Canvas.Surface
+            var own = this.Mode == 3 || (this.Mode == 1 && this.Canvas.IsCanvas())
+            var content = own ? this.History[0] : this.History[this.At]
+            var frame = own || this.Frames[this.At] == "" ? content : this.Frames[this.At]
+            var frameText = this.TextOf(frame)
+            var doc = Spark.Services.OverviewParser.Parse(frameText)
+            var lines = Spark.Services.OverviewSource.LinesOf(frameText)
+            var key = frame + "\n" + frameText
+            if (key != this.pageKey) {
+                this.pageKey = key
+                this.contentKey = ""
+                this.Page.ShowDocks(this.Context, doc, lines, SparkMarkdown.MarkdownEditor.FolderOf(frame), "", frame == this.History[0])
             }
+            var text = content == frame ? frameText : this.TextOf(content)
+            var inner = content == frame ? doc : Spark.Services.OverviewParser.Parse(text)
+            var mine = frame == this.History[0] && (this.Mode == 3 || (this.Canvas.IsCanvas() && this.Canvas.ShowsSurface(this.Mode)))
+            var other = !mine && (doc.HasSurface() || inner.HasSurface())
+            if (surface.Text != this.Code.Text) { surface.Load(this.Code.Text) }
+            // (the text of a linked page on the surface of this one)
+            surface.SetContent(mine && content != frame ? this.OwnTextOf(text, inner) : undefined, SparkMarkdown.MarkdownEditor.FolderOf(content))
+            if (other) { this.ShowOther(doc.HasSurface() ? frame : content, doc.HasSurface() ? frameText : text, doc.HasSurface() && content != frame ? this.OwnTextOf(text, inner) : undefined, SparkMarkdown.MarkdownEditor.FolderOf(content)) }
+            surface.Visible = mine
+            if (this.Other != undefined) { this.Other.Visible = other }
+            this.Preview.Visible = !mine && !other
+            var shown = content + "\n" + text
+            if (this.Preview.Visible && shown != this.contentKey) {
+                this.contentKey = shown
+                SparkMarkdown.CanvasPanel.Compose(this.Context, this.Preview, inner, Spark.Services.OverviewSource.LinesOf(text), SparkMarkdown.MarkdownEditor.FolderOf(content), "", content == this.History[0], text)
+            }
+            if (this.Mode == 2) { this.MarkTrees() }
+            this.Page.Invalidate()
+        }
+
+        string OwnTextOf(string text, Spark.Services.OverviewDocument doc) {
+            return Spark.Services.OverviewSource.OwnText(Spark.Services.OverviewSource.LinesOf(text), doc, undefined)
+        }
+
+        undefined ShowOther(string path, string text, string content, string contentPath) {
+            if (this.Other == undefined) {
+                var made = new SparkMarkdown.CanvasSurface()
+                made.ReadOnly = true
+                made.OnLink = func (string url, string target, int line) on this => { this.SurfaceLink(url, target, line) }
+                this.Other = made
+                this.Page.Add(made)
+            }
+            this.Other.BasePath = SparkMarkdown.MarkdownEditor.FolderOf(path)
+            this.Other.SetOwnPath(path)
+            if (this.Other.Text != text) { this.Other.Load(text) }
+            this.Other.SetContent(content, contentPath)
+        }
+
+        // The rows of the trees that open the page that is shown.
+        undefined MarkTrees() {
+            var path = this.Showing()
+            if (path == "") { return }
+            var full = IO.Path.GetFullPath(path)
+            foreach (t in this.Context.Trees()) { t.Mark(full, this.Anchors[this.At]) }
+            foreach (t in this.Canvas.Surface.Trees()) { t.Mark(full, this.Anchors[this.At]) }
+        }
+
+        // A click on a container of the document: on the surface it is the selection (Delete, the properties).
+        undefined PanelClicked(defined int line) { if (this.Canvas.Surface.Visible && !this.Canvas.Surface.ReadOnly) { this.Canvas.Surface.Select(line, "container") } }
+
+        undefined Clicked(SparkMarkdown.CanvasLink link) {
+            // (the one given goes with the click)
+            var mine = new SparkMarkdown.CanvasLink(link.Url, link.BasePath, link.Target, link.Panel)
+            mine.Line = link.Line
+            this.pending = take mine
+            this.Page.Invalidate()
+        }
+
+        // A link on a surface: `line` the container it is in (-1: in the text of the page).
+        undefined SurfaceLink(string url, string target, defined int line) {
+            var folder = this.Canvas.Surface.Visible ? this.Canvas.Surface.BasePath : this.Other.BasePath
+            var link = line < 0 ? this.TextLink(url) : new SparkMarkdown.CanvasLink(url, folder, target, "")
+            link.Line = line
+            this.Clicked(link)
+        }
+
+        // (called by the page at each turn of the window: a container can be replaced now, no click is on its way through it)
+        public undefined FollowPending() {
+            if (this.pending == undefined) { return }
+            var link = take this.pending
+            this.pending = undefined
+            this.Follow(link)
+        }
+
+        // A link of the text of the page.
+        public undefined Link(string url) { this.Follow(this.TextLink(url)) }
+
+        SparkMarkdown.CanvasLink TextLink(string url) {
+            return new SparkMarkdown.CanvasLink(url, SparkMarkdown.MarkdownEditor.FolderOf(this.Showing()), this.Page.Panels.Count > 0 ? "content" : "page", "text")
+        }
+
+        static bool IsPage(string path) {
+            var ext = IO.Path.GetExtension(path).ToLower()
+            return ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".xmd"
+        }
+
+        // "#anchor" scrolls, a web link goes to the status bar, another Markdown page opens where the target says (page.md#anchor: at the heading with the
+        // anchor), any other file - a script, a project - in spark.
+        undefined Follow(SparkMarkdown.CanvasLink link) {
+            var url = link.Url
             if (url.StartsWith("http:") || url.StartsWith("https:") || url.StartsWith("mailto:")) {
                 this.Host.Status(url)
                 return
@@ -194,25 +331,53 @@ namespace SparkMarkdown {
                 anchor = target.Substring(hash + 1, target.Length - hash - 1)
                 target = target.Substring(0, hash)
             }
-            var folder = this.Preview.BasePath
-            var full = IO.Path.GetFullPath(folder == "" ? target : IO.Path.Combine(folder, target))
+            if (target == "") {
+                // (in a container that shows its own text: there; else in the text of the page)
+                var at = link.Panel == "" || link.Panel == "text" ? undefined : this.Context.PanelOf(link.Panel)
+                if (at == undefined || at.Text == undefined || !at.Text.ScrollToAnchor(anchor)) { this.Preview.ScrollToAnchor(anchor) }
+                return
+            }
+            var full = IO.Path.GetFullPath(link.BasePath == "" ? target : IO.Path.Combine(link.BasePath, target))
             if (!IO.File.Exists(full)) {
                 this.Host.Status(I18n.Format("spark.markdown", "link.missing", "file", url))
                 return
             }
-            var ext = IO.Path.GetExtension(full).ToLower()
-            if (this.Mode == 2 && (ext == ".md" || ext == ".markdown")) {
-                // in the preview: the same tab, with history
-                while (this.History.Count > this.At + 1) { this.History.RemoveAt(this.History.Count - 1) }
-                while (this.Anchors.Count > this.At + 1) { this.Anchors.RemoveAt(this.Anchors.Count - 1) }
-                this.History.Add(full)
-                this.Anchors.Add(anchor)
-                this.At = this.History.Count - 1
-                this.ShowAt()
+            var where = link.Target == "" ? "page" : link.Target
+            if (this.Mode != 2 || !SparkMarkdown.MarkdownEditor.IsPage(full) || where == "new") {
+                // (the tab of the page - opened, or the one open already - scrolls there through spark: IEditorHost.OpenAt and Reveal)
+                this.Host.OpenAt(full, anchor)
                 return
             }
-            // (the tab of the page - opened, or the one open already - scrolls there through spark: IEditorHost.OpenAt and Reveal)
-            this.Host.OpenAt(full, anchor)
+            if (where == "container") {
+                this.ShowInContainer(link, full, anchor)
+                return
+            }
+            // in the preview: the same tab, with history
+            var frame = this.Frames[this.At] == "" ? this.History[this.At] : this.Frames[this.At]
+            foreach (list in new List<List<string>>([this.History, this.Anchors, this.Frames])) {
+                while (list.Count > this.At + 1) { list.RemoveAt(list.Count - 1) }
+            }
+            this.History.Add(full)
+            this.Anchors.Add(anchor)
+            this.Frames.Add(where == "content" && full != frame ? frame : "")
+            this.At = this.History.Count - 1
+            this.ShowAt()
+        }
+
+        // The container of a link shows its page instead (no step of the history: the page is the same).
+        undefined ShowInContainer(SparkMarkdown.CanvasLink link, string full, string anchor) {
+            var panel = link.Panel == "" ? undefined : this.Context.PanelOf(link.Panel)
+            if (panel == undefined) {
+                var s = this.Canvas.Surface.Visible ? this.Canvas.Surface : this.Other
+                if (s != undefined && link.Line >= 0) { s.ShowFileIn(link.Line, full) }
+                return
+            }
+            if (link.Line >= 0 && panel.Surface != undefined) {
+                panel.Surface.ShowFileIn(link.Line, full)
+                return
+            }
+            panel.ShowFile(full)
+            if (anchor != "" && panel.Text != undefined) { panel.Text.ScrollToAnchor(anchor) }
         }
 
         // IEditor.Reveal (spark.api 1.7, IEditorHost.OpenAt: a link page.md#anchor or Help opened the page, or found it open): the preview scrolls to the
@@ -229,13 +394,8 @@ namespace SparkMarkdown {
 
         undefined ShowAt() {
             var path = this.History[this.At]
-            if (this.At == 0) {
-                this.Preview.Text = this.Code.Text
-                this.Preview.BasePath = path == "" ? "" : IO.Path.GetDirectoryName(path)
-            } else {
-                this.Preview.Text = IO.File.ReadAllText(path)
-                this.Preview.BasePath = IO.Path.GetDirectoryName(path)
-            }
+            this.contentKey = ""
+            this.ShowPage()
             // (read now, not at the next picture: a page shown twice in a row without a picture between starts at its top again)
             var shown = this.Preview.Document
             this.Host.Status(path == "" ? this.Document.Title : IO.Path.GetFileName(path))
@@ -289,7 +449,6 @@ namespace SparkMarkdown {
             this.loading = true
             this.Code.SetText(doc.Text())
             this.loading = false
-            if (this.At == 0) { this.Preview.Text = doc.Text() }
             this.Canvas.TextChanged(doc.Text())
         }
 

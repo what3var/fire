@@ -166,6 +166,13 @@ namespace Spark.Services {
 
         public bool Has(string key) { return this.Get(key) != undefined }
 
+        /// Is the word there without a value (`flow`), or as `flow=true`?
+        public bool HasWord(string word) {
+            foreach (p in this.Positional) { if (p.ToLower() == word) { return true } }
+            var v = this.Get(word)
+            return v != undefined && v.ToLower() != "false"
+        }
+
         /// The name the key is written with (any case); undefined: none.
         public string KeyOf(string key) {
             if (this.Named.ContainsKey(key)) { return key }
@@ -284,8 +291,11 @@ namespace Spark.Services {
     }
 
     /// <summary>A container: at X/Y (relative to the container it is in), W wide, H high (undefined: as high as its content); text and further elements - or a
-    /// document (`Src`).</summary>
+    /// document (`Src`). `dock=` puts it at an edge of what it is in, `flow` into the text (which goes around it). A `[tree]` is a container, too: its nested
+    /// list is shown as a tree.</summary>
     class OvContainer : OvElement {
+        /// `container` or `tree`.
+        public string Kind = "container"
         /// Its text (Markdown), without the definitions of the elements in it.
         public string Markdown = ""
         public List<OvElement> Children
@@ -314,6 +324,30 @@ namespace Spark.Services {
         public float H() { return this.Attributes.Number("h") }
         /// The document it shows (a path relative to the overview); undefined: its own content.
         public string Src() { return this.Attributes.Get("src") }
+        /// The edge it is docked to: `left`, `right`, `top`, `bottom`; "": it is not docked.
+        public string Dock() {
+            var d = this.Attributes.Get("dock")
+            if (d == undefined) { return "" }
+            d = d.ToLower()
+            return OvContainer.Docks().Contains(d) ? d : ""
+        }
+        /// It stands in the text, at its place, and the text goes around it (`FlowRight`: at the right edge).
+        public bool Flow() { return this.Attributes.HasWord("flow") }
+        public bool FlowRight() { return this.Flow() && this.Dock() == "right" }
+        /// At an edge (a container in the text is not: there `dock` says the side).
+        public bool Docked() { return !this.Flow() && this.Dock() != "" }
+        /// At X/Y, over the text.
+        public bool Free() { return !this.Flow() && this.Dock() == "" }
+        /// Where its links open: `page`, `content`, `container`, `new`; "": not said here (what it is in says it).
+        public string Target() {
+            var t = this.Attributes.Get("target")
+            if (t == undefined) { return "" }
+            t = t.ToLower()
+            return OvContainer.Targets().Contains(t) ? t : ""
+        }
+
+        public static List<string> Docks() { return new List<string>(["left", "right", "top", "bottom"]) }
+        public static List<string> Targets() { return new List<string>(["page", "content", "container", "new"]) }
     }
 
     /// <summary>A shape of a sketch: Kind is `rect`, `ellipse`, `path` or `text`; the title of the definition (`Name`) is the text of a `text`.</summary>
@@ -375,6 +409,17 @@ namespace Spark.Services {
             return list
         }
 
+        /// Is there something that lies at a place of the surface - a container that is not docked and not in the text, a sketch, a line? Without it the document is
+        /// a page: its text, with what is docked around it.
+        public bool HasSurface() {
+            if (this.Lines.Count > 0) { return true }
+            foreach (e in this.Children) {
+                if (e is of OvSketch) { return true }
+                if (e is of OvContainer c && c.Free()) { return true }
+            }
+            return false
+        }
+
         /// Every container, also the nested ones, in the order of the file (references: the document owns them).
         public List<OvContainer> AllContainers() {
             var list = new List<OvContainer>()
@@ -427,13 +472,13 @@ namespace Spark.Services {
             return l == "rect" || l == "ellipse" || l == "path" || l == "text"
         }
 
-        /// A Markdown text is an overview when it has at least one container, sketch or line.
+        /// A Markdown text is an overview when it has at least one container, tree, sketch or line.
         public static bool IsOverview(string markdown) {
             foreach (line in markdown.Replace("\r\n", "\n").Split("\n")) {
                 var d = OvDef.Scan(line)
                 if (!d.HasDest) { continue }
                 var l = d.Label.Trim().ToLower()
-                if (l == "container" || l == "sketch" || l == "line") { return true }
+                if (l == "container" || l == "tree" || l == "sketch" || l == "line") { return true }
             }
             return false
         }
@@ -479,7 +524,7 @@ namespace Spark.Services {
                 var lower = label.ToLower()
                 var attributes = OvAttributes.Parse(OvDef.Unescape(m.Dest))
                 var title = m.Title
-                var known = label.StartsWith("/") || lower == "container" || lower == "sketch" || lower == "line" || (sketch != undefined && OverviewParser.IsShapeKind(label))
+                var known = label.StartsWith("/") || lower == "container" || lower == "tree" || lower == "sketch" || lower == "line" || (sketch != undefined && OverviewParser.IsShapeKind(label))
                 if (known && !(sketch != undefined && sketchFence) && previous.Trim().Length > 0 && !OvDef.Scan(previous).Valid && !OverviewParser.IsHeadingLine(previous) && !OverviewParser.IsFence(previous)) {
                     doc.Problems.Add("" + (i + 1) + ": [" + label + "] directly follows text: other programs show it as a link - put an empty line before it.")
                 }
@@ -489,7 +534,8 @@ namespace Spark.Services {
                         doc.Problems.Add("" + (i + 1) + ": [/] ends nothing: there is no open container or sketch.")
                     } else {
                         var closing = open[open.Count - 1]
-                        var kind = closing is of OvSketch ? "sketch" : "container"
+                        var kind = "sketch"
+                        if (closing is of OvContainer closed) { kind = closed.Kind }
                         if (what.Length > 0 && what.ToLower() != kind) { doc.Problems.Add("" + (i + 1) + ": [/" + what + "] ends a " + kind + ".") }
                         var body = builders[builders.Count - 1].ToString().TrimEnd()
                         open.RemoveAt(open.Count - 1)
@@ -509,13 +555,20 @@ namespace Spark.Services {
                     shape.Name = title
                     shape.Line = i
                     sketch.Shapes.Add(take shape)
-                } else if (lower == "container") {
-                    if (sketch != undefined) { doc.Problems.Add("" + (i + 1) + ": A container cannot be in a sketch.") }
+                } else if (lower == "container" || lower == "tree") {
+                    if (sketch != undefined) { doc.Problems.Add("" + (i + 1) + ": A " + lower + " cannot be in a sketch.") }
                     var container = new OvContainer()
+                    container.Kind = lower
                     container.Name = title
                     container.Attributes = take attributes
                     container.Line = i
-                    if (attributes.Get("w") == undefined) { doc.Problems.Add("" + (i + 1) + ": The container has no width (w=): 300 is used.") }
+                    var edge = attributes.Get("dock")
+                    if (edge != undefined && !OvContainer.Docks().Contains(edge.ToLower())) { doc.Problems.Add("" + (i + 1) + ": dock=" + edge + " is no edge: left, right, top or bottom.") }
+                    var goal = attributes.Get("target")
+                    if (goal != undefined && !OvContainer.Targets().Contains(goal.ToLower())) { doc.Problems.Add("" + (i + 1) + ": target=" + goal + " is no target: page, content, container or new.") }
+                    // (docked at the top or the bottom it is as wide as what it is in)
+                    var wide = edge != undefined && (edge.ToLower() == "top" || edge.ToLower() == "bottom") && !attributes.HasWord("flow")
+                    if (attributes.Get("w") == undefined && !wide) { doc.Problems.Add("" + (i + 1) + ": The " + lower + " has no width (w=): 300 is used.") }
                     var into = OverviewParser.ChildrenOf(open, doc)
                     into.Add(take container)
                     var added = into[into.Count - 1]
@@ -546,7 +599,8 @@ namespace Spark.Services {
                 previous = line
             }
             for (var k = open.Count - 1; k >= 0; k = k - 1) {
-                var what2 = open[k] is of OvSketch ? "sketch" : "container"
+                var what2 = "sketch"
+                if (open[k] is of OvContainer left) { what2 = left.Kind }
                 doc.Problems.Add("" + (open[k].Line + 1) + ": The " + what2 + " is not ended: [/]: <> is missing.")
                 if (open[k] is of OvContainer oc) { oc.Markdown = builders[k].ToString().TrimEnd() }
             }

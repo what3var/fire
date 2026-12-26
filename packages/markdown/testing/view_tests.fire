@@ -300,4 +300,42 @@ class ViewTests {
         Testing.Assert.AreEqual(0, view.ScrollOffset)
         Testing.Assert.AreEqual(1, view.Document.Count)
     }
+
+    // A box in the text (AddFlow): the text beside it is narrower, the text below it is as wide as before; its content gets the clicks and follows the scrolling
+    [Test]
+    undefined Flows() {
+        var fb = new Framebuffer(520, 430)
+        var ui = MdView.Root(fb)
+        var long = "Words that go around the box as long as it reaches down, and use the whole width below it again. "
+        var text = "# Flow\n\n" + long + long + "\n\n- one item beside it, long enough for a second line of its text\n- two\n- three\n\n" + long + long + "\n\n```\ncode\n```\n\n" + long + long
+        var view = new Markdown.MarkdownView(text, 0, 0, 520, 430)
+        ui.Add(view)
+        var button = new UI.Button("Right", 0, 0, -1, 90)
+        view.AddFlow(1, button, 160, -1, true)
+        view.AddFlow(8, undefined, 120, 60, false)
+        ui.Update()
+        ui.Draw()
+        var r = view.Flows[0]
+        var l = view.Flows[1]
+        Testing.Assert.AreEqual(160, r.W)
+        Testing.Assert.AreEqual(90, r.H)
+        Testing.Assert.IsTrue(l.Y > r.Y)
+        // no letter lies in a box
+        var below = false
+        foreach (b in view.St.Boxes) {
+            foreach (p in b.Pieces) {
+                foreach (f in view.Flows) {
+                    var inside = b.Y + p.Y < f.Y + f.H && b.Y + p.Y + p.H > f.Y && p.X + p.W > f.X + 6 && p.X < f.X + f.W
+                    Testing.Assert.IsFalse(inside, "'" + p.Text + "' lies in the box")
+                }
+                if (b.Y + p.Y > r.Y + r.H && p.X + p.W > r.X) { below = true }
+            }
+        }
+        Testing.Assert.IsTrue(below, "the text below is as wide as the view")
+        Testing.Assert.IsTrue(view.HitTest(button.Ax + 5, button.Ay + 5) == button)
+        MdView.Picture(ui, "flow.png")
+        view.ClearFlows()
+        Testing.Assert.AreEqual(0, view.Flows.Count)
+        ui.Draw()
+    }
 }

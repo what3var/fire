@@ -834,6 +834,7 @@ typedef struct FireDx11Window {
     int imgW, imgH;
     uint32_t* pixels;   /* (without MIT-SHM: the memory of the image) */
     int backdrop;
+    int dark;                     /* Window.Dark: 0 as the system, 1 light, 2 dark */
     /* Window.Frameless / TopMost (FIRE_STYLE_*), the position asked for (posSet), the last press of a button (for BeginMove) */
     int style, posSet, posX, posY;
     int startState;               /* before it opens (Window.StartupPosition): FIRE_WINOP_MAXIMIZE / MINIMIZE - how it is mapped (0: as usual) */
@@ -1143,6 +1144,12 @@ static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
     }
 }
 
+/* Window.Dark on the window (0: the property goes, the frame is as the system's). */
+static void fire_dx11_applyDark(FireDx11Window* w) {
+    FireXId name = w->x->InternAtom(w->d, "_GTK_THEME_VARIANT", 0);
+    if (w->dark == 0) w->x->DeleteProperty(w->d, w->win, name);
+    else w->x->ChangeProperty(w->d, w->win, name, w->a.utf8, 8, 0, (const unsigned char*)(w->dark == 2 ? "dark" : "light"), w->dark == 2 ? 4 : 5);
+}
 /* Window.Owner on the X window: WM_TRANSIENT_FOR (ICCCM - the window manager keeps it above its owner, in its group, without an entry of its own in the task bar)
  * and the type of a dialog (EWMH); without an owner both go. The modal state is part of _NET_WM_STATE (fire_dx11_applyStyle, fire_dx11_setOwner). */
 static void fire_dx11_applyOwner(FireDx11Window* w) {
@@ -1263,6 +1270,7 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
         }
     }
     fire_dx11_applyOwner(w);
+    if (w->dark != 0) fire_dx11_applyDark(w);
     fire_dx11_applyStyle(w, 0);
     fire_dx11_applyHints(w);
     fire_dx11_applyIcon(w);
@@ -1342,6 +1350,14 @@ static void fire_dx11_setClass(FireDx11Window* w, const char* cls) {
     if (w->d == NULL || w->win == 0) return;
     hint.res_name = (char*)(w->cls[0] ? w->cls : fire_display_appId()); hint.res_class = hint.res_name;
     w->x->SetClassHint(w->d, w->win, &hint);
+    w->x->Flush(w->d);
+}
+/* Window.Dark: _GTK_THEME_VARIANT, what GNOME, KDE and others take the colours of their frame from. */
+static void fire_dx11_setDark(FireDx11Window* w, int dark) {
+    if (w->dark == dark) return;
+    w->dark = dark;
+    if (w->d == NULL || w->win == 0) return;
+    fire_dx11_applyDark(w);
     w->x->Flush(w->d);
 }
 /* Window.WindowHandle: the Window (XID) of the X server; 0 before it is made. */

@@ -158,6 +158,25 @@ namespace Markdown {
         }
     }
 
+    // A box that stands in the text, and the text goes around it (MarkdownView.AddFlow): before the block that starts at line `Line` of the source, at the left
+    // or the right edge. `Content` is shown in it (undefined: the room is only left free - who draws there finds the place in X, Y, W, H, relative to the text).
+    class FlowBox {
+        public defined int Line = 0
+        public UI.Element Content
+        public defined int Width = 0
+        // -1: as high as the content wants to be
+        public defined int Height = -1
+        public bool Right = false
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        // the room between it and the text beside it and below it
+        public static defined int Side() { return 16 }
+        public static defined int Below() { return 8 }
+        construct() { }
+    }
+
     // Lays out one block of the document for a width: rows of pieces, decorations, the text. The view makes one per pass and gives it its fonts and
     // brushes (Markdown.MarkdownView).
     class Layout {
@@ -180,6 +199,13 @@ namespace Markdown {
         // the style of the text of the paragraphs now laid out (Strike for a task that is done)
         Markdown.Style paraStyle = Markdown.Style.None
         UI.Code.Spans spans
+        // what Narrow found: the room between the boxes in the text (FlowBox) and the y where it is wide enough
+        defined int roomX0 = 0
+        defined int roomX1 = 0
+        defined int roomY = 0
+        // the row as it was asked for (without the boxes in the text)
+        defined int wideX0 = 0
+        defined int wideX1 = 0
 
         construct(UI.Root root, Markdown.MarkdownView view) {
             this.root = root
@@ -204,6 +230,34 @@ namespace Markdown {
             this.box = undefined
         }
 
+        // The room for a row `h` high between x0 and x1 at y (relative to the block) beside the boxes that stand in the text; where less than `least` is left
+        // between them it goes below: roomX0, roomX1, roomY.
+        undefined Narrow(defined int x0, defined int x1, defined int y, defined int h, defined int least = 90) {
+            this.roomX0 = x0
+            this.roomX1 = x1
+            this.roomY = y
+            var flows = this.view.Flows
+            if (flows.Count == 0) { return }
+            for (var round = 0; round <= flows.Count; round = round + 1) {
+                var top = this.box.Y + this.roomY
+                var a = x0
+                var b = x1
+                var next = -1
+                foreach (f in flows) {
+                    if (f.W == 0) { continue }
+                    var end = f.Y + f.H + Markdown.FlowBox.Below()
+                    if (f.Y >= top + h || end <= top) { continue }
+                    if (f.Right) { b = UI.M.Min(b, f.X - Markdown.FlowBox.Side()) }
+                    else { a = UI.M.Max(a, f.X + f.W + Markdown.FlowBox.Side()) }
+                    if (next < 0 || end < next) { next = end }
+                }
+                this.roomX0 = a
+                this.roomX1 = b
+                if (next < 0 || b - a >= UI.M.Min(least, x1 - x0)) { return }
+                this.roomY = next - this.box.Y
+            }
+        }
+
         defined int Gap() { return UI.M.Max(4, this.lineH * 3 / 5) }
 
         // Lays out `n` between x0 and x1 from y on; gives the y below it (with the space after it).
@@ -226,10 +280,18 @@ namespace Markdown {
                 this.text.Append("\n")
                 if (level <= 2) {
                     bottom = bottom + 4
-                    this.Fill(x0, bottom, x1 - x0, 1, st.RuleBrush)
+                    this.Narrow(x0, x1, bottom, 1, 1)
+                    this.Fill(this.roomX0, bottom, this.roomX1 - this.roomX0, 1, st.RuleBrush)
                     bottom = bottom + 1
                 }
                 return bottom + this.Gap()
+            }
+            // (what has a frame or a ground of its own stands beside a box in the text as a whole)
+            if (k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.HtmlBlock || k == Markdown.NodeKind.BlockQuote || k == Markdown.NodeKind.ThematicBreak || k == Markdown.NodeKind.Table) {
+                this.Narrow(x0, x1, y, this.lineH, k == Markdown.NodeKind.Table ? 240 : 160)
+                x0 = this.roomX0
+                x1 = this.roomX1
+                y = this.roomY
             }
             if (k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.HtmlBlock) { return this.Code(n, x0, x1, y) }
             if (k == Markdown.NodeKind.BlockQuote) {
@@ -263,8 +325,13 @@ namespace Markdown {
             var marker = this.view.TextWidth(this.root, "00.", "", 0) + 8
             if (!n.Ordered) { marker = UI.M.Max(16, this.lineH + 2) }
             var at = y
+            var wide = x0
             for (var i = 0; i < n.Children.Count; i = i + 1) {
                 var item = n.Children[i]
+                // (each item beside the boxes in the text, its marker, too)
+                this.Narrow(wide, x1, at, this.lineH, 90 + marker)
+                x0 = this.roomX0
+                at = this.roomY
                 var cx = x0 + marker
                 if (item.Task >= 0 && !n.Ordered) { cx = x0 + this.lineH + 4 }
                 else if (item.Task >= 0) { cx = cx + this.lineH + 2 }
@@ -482,6 +549,12 @@ namespace Markdown {
         // ---- the flow of the text of a block ----
 
         undefined OpenRow(defined int x0, defined int x1, defined int y) {
+            this.wideX0 = x0
+            this.wideX1 = x1
+            this.Narrow(x0, x1, y, this.lineH)
+            x0 = this.roomX0
+            x1 = this.roomX1
+            y = this.roomY
             this.flowX0 = x0
             this.flowX1 = x1
             this.curX = x0
@@ -511,7 +584,7 @@ namespace Markdown {
 
         undefined BreakRow() {
             var bottom = this.CloseRow()
-            this.OpenRow(this.flowX0, this.flowX1, bottom)
+            this.OpenRow(this.wideX0, this.wideX1, bottom)
         }
 
         Markdown.Piece AddPiece(string text, defined int start, defined int w, Brush brush, Brush back, string font, defined int size, defined int h, string url, Markdown.Style style) {

@@ -54,6 +54,7 @@ ui.Run()
 | `Text` | the Markdown; setting it shows the new document from the top (`Document`: its tree) |
 | `BasePath` | the folder relative image paths start from (`""`: only `ImageLoader` gives images) |
 | `ImageLoader` | `(url) => ...` gives a `Framebuffer` for an image (the view keeps it, and asks once per address) or `undefined` (the alternative text is shown in a frame) |
+| `AddFlow(line, content, width, height, right)` | an element of your own in the text, in front of the block that starts at or after `line`; the text goes around it - at the left, with `right: true` at the right. Without a `height` it is as high as it wants. `ClearFlows()` takes them out |
 | `OnLink(url)` | a link was clicked; without a handler a link to `#anchor` scrolls to its heading |
 | `Padding`, `HighlightCode` | the space around the document; colours for fire code blocks (```` ```fire ````, the lexer and palette of [ui.code](code.md)) |
 | `TaskMarks` | off by default: the task lists of GitHub. On, the todo lists of spark ([notes](../tools/notes.md)): `[ ]`, `[/]` (in progress), `[#]` (blocked) and `[x]` are tasks with rounded boxes (a ground a little darker than the page; `[/]` filled up to the diagonal and its text in the accent colour, `[#]` red, `[x]` filled with its text dimmed and struck through) |

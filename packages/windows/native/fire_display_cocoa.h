@@ -94,6 +94,7 @@ static FireId fire_dns_plain(FireId s) {
 
 /* ---- the window ---- */
 typedef struct FireDnsWindow {
+    int dark;                     /* Window.Dark: 0 as the system, 1 light, 2 dark */
     FireId window, view, effect, delegate;
     int winW, winH;
     int vsync, touchMouse, cursor, closed, direct, backdrop;
@@ -785,6 +786,18 @@ static int fire_dns_windowOp(FireDnsWindow* w, int op) {
     return mini ? 2 : (zoomed || w->maxFull) ? 1 : 0;
 }
 /* Window.Title: setTitle: (the Window menu, Mission Control, the title bar of a window with its frame). */
+/* Window.Dark: the appearance of the window (macOS 10.14 and later) - its title bar and the material behind it (NSVisualEffectView); nil: as the system. */
+static void fire_dns_setDark(FireDnsWindow* w, int dark) {
+    void* pool;
+    FireId look = NULL;
+    w->dark = dark;
+    if (w->window == NULL || FIRE_CLS("NSAppearance") == NULL) return;
+    pool = objc_autoreleasePoolPush();
+    if (dark != 0) look = FIRE_NS(FireId, (FireId, FireSel, FireId), FIRE_CLS("NSAppearance"), "appearanceNamed:", fire_dns_str(dark == 2 ? "NSAppearanceNameDarkAqua" : "NSAppearanceNameAqua"));
+    if (dark == 0 || look != NULL) FIRE_NS(void, (FireId, FireSel, FireId), w->window, "setAppearance:", look);
+    objc_autoreleasePoolPop(pool);
+}
+
 static void fire_dns_setTitle(FireDnsWindow* w, const char* title) {
     void* pool;
     if (w->window == NULL) return;

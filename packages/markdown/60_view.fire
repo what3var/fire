@@ -102,17 +102,147 @@ namespace Markdown {
         public UI.Scroller Vbar
         [NoMarkup]
         public Markdown.ViewState St
+        // The boxes that stand in the text (AddFlow), in the order of their lines.
+        [NoMarkup]
+        public List<Markdown.FlowBox> Flows
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Text = text
             this.Vbar = new UI.Scroller(false)
             this.Vbar.Owner = this
             this.St = new Markdown.ViewState()
+            this.Flows = new List<Markdown.FlowBox>(Owns.Values)
             this.Cursor = UI.Cursor.IBeam
         }
 
         public override bool Focusable() { return true }
         public override string StyleKey() { return "MarkdownView" }
+
+        // ---- boxes in the text ----
+
+        // A box in the text before the block that starts at line `line` of the source (from 0; behind the last one: at the end), `width` wide, at the left or the
+        // right edge: the text goes around it. `content` (the view's from now on) is shown in it, `height` high (-1: as high as it wants to be); without a
+        // content the room stays free.
+        public Markdown.FlowBox AddFlow(defined int line, UI.Element content, defined int width, defined int height = -1, bool right = false) {
+            var f = new Markdown.FlowBox()
+            f.Line = line
+            f.Width = width
+            f.Height = height
+            f.Right = right
+            if (content != undefined) {
+                content.TakeTo(this)
+                content.Parent = this
+                f.Content = content
+            }
+            var at = 0
+            while (at < this.Flows.Count && this.Flows[at].Line <= line) { at = at + 1 }
+            this.Flows.Insert(at, take f)
+            if (content != undefined) { content.ParentChanged() }
+            this.St.LayoutKey = ""
+            this.Invalidate()
+            return this.Flows[at]
+        }
+
+        // Takes all boxes out of the text (their contents are destroyed).
+        public undefined ClearFlows() {
+            if (this.Flows.Count == 0) { return }
+            foreach (f in this.Flows) {
+                var c = f.Content
+                f.Content = undefined
+                if (c == undefined) { continue }
+                if (this.Host != undefined) { this.Host.Forget(c) }
+                c.Parent = undefined
+                if (c is from this) { delete c }
+            }
+            this.Flows.Clear()
+            this.St.LayoutKey = ""
+            this.Invalidate()
+        }
+
+        // The height of the box: its own, else that of its content at its width.
+        defined int FlowHeight(UI.Root root, Markdown.FlowBox f, defined int width) {
+            if (f.Content != undefined) {
+                f.Content.Measure(root, width, f.Height)
+                if (f.Height < 0) { return f.Content.Dh }
+            }
+            return UI.M.Max(0, f.Height)
+        }
+
+        // Puts a box into the text at `y` - below the ones on its side that reach further down.
+        undefined PlaceFlow(UI.Root root, Markdown.FlowBox f, defined int y) {
+            var room = UI.M.Max(40, this.St.LayoutWidth - 2 * this.Padding)
+            f.W = UI.M.Min(f.Width, room)
+            f.H = this.FlowHeight(root, f, f.W)
+            f.X = (f.Right ?? false) ? room - f.W : 0
+            f.Y = y
+            foreach (o in this.Flows) {
+                if (o == f) { break }
+                if (o.Right == f.Right || o.W + f.W + 100 > room) { f.Y = UI.M.Max(f.Y, o.Y + o.H + Markdown.FlowBox.Below()) }
+            }
+        }
+
+        // The layout of a text with boxes in it: every block at once, from the top - where a box ends decides how wide the text below it is.
+        undefined LayWithFlows(UI.Root root) {
+            foreach (f in this.Flows) { f.W = 0 }
+            var next = 0
+            var y = 0
+            foreach (b in this.St.Boxes) {
+                while (next < this.Flows.Count && this.Flows[next].Line <= b.Node.Line) {
+                    this.PlaceFlow(root, this.Flows[next], y)
+                    next = next + 1
+                }
+                b.Y = y
+                this.LayBox(root, b)
+                y = y + b.H
+            }
+            while (next < this.Flows.Count) {
+                this.PlaceFlow(root, this.Flows[next], y)
+                next = next + 1
+            }
+        }
+
+        // The height the whole document has at a width (lays out all of it: for a view that is as high as its text).
+        public defined int HeightAt(UI.Root root, defined int width) {
+            this.EnsureParsed()
+            this.EnsureLook(root)
+            this.EnsureFonts(root)
+            this.LayoutFor(root, UI.M.Max(0, width - 2), 0)
+            foreach (b in this.St.Boxes) { this.LayBox(root, b) }
+            if (this.Flows.Count == 0) { this.Positions(0) }
+            return this.Extent() + 2
+        }
+
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            foreach (f in this.Flows) { if (f.Content != undefined) { list.Add(f.Content) } }
+            return list
+        }
+
+        public override undefined Collect(List<UI.Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            base.Collect(list)
+            foreach (f in this.Flows) { if (f.Content != undefined) { f.Content.Collect(list) } }
+        }
+
+        // On a box in the text its content, else the view itself.
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            if (this.Flows.Count > 0 && !this.OverVBar(px, py)) {
+                foreach (f in this.Flows) {
+                    if (f.Content == undefined) { continue }
+                    var hit = f.Content.HitTest(px, py)
+                    if (hit != undefined) { return hit }
+                }
+            }
+            return base.HitTest(px, py)
+        }
+
+        // The link at a point of the screen ("" none).
+        public string LinkAt(UI.Root root, defined int px, defined int py) {
+            this.EnsureParsed()
+            var p = this.PieceAt(root, px, py)
+            return p == undefined || p.Url == undefined ? "" : p.Url
+        }
 
         // ---- the document ----
 
@@ -324,6 +454,7 @@ namespace Markdown {
 
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
+            foreach (f in this.Flows) { if (f.Content != undefined) { f.Content.Poll(root) } }
             if (!this.St.HasDoc || this.St.Parsed != this.Text) { this.EnsureParsed() }
         }
 
@@ -339,6 +470,8 @@ namespace Markdown {
             var st = this.St
             var innerW = UI.M.Max(0, w - 2)
             var innerH = UI.M.Max(0, h - 2)
+            // (a content that wants another height now: the text around it is laid out again)
+            foreach (f in this.Flows) { if (f.W > 0 && f.Content != undefined && f.Height < 0 && this.FlowHeight(root, f, f.W) != f.H) { st.LayoutKey = "" } }
             // with the bar first when the document is surely longer (keeps the layout from running twice)
             var sv = st.ShowV
             for (var pass = 0; pass < 3; pass = pass + 1) {
@@ -365,13 +498,19 @@ namespace Markdown {
             this.EnsureVisibleLaid(root)
             this.Vbar.Extent = this.Extent()
             this.Vbar.Set(this.Vbar.Offset)
+            foreach (f in this.Flows) {
+                if (f.Content == undefined) { continue }
+                f.Content.Measure(root, f.W, f.H)
+                f.Content.Arrange(root, 1 + this.Padding + f.X, 1 + this.Padding + f.Y - this.Vbar.Offset, f.W, f.H)
+            }
         }
 
         defined int Extent() {
             var boxes = this.St.Boxes
-            if (boxes.Count == 0) { return 2 * this.Padding }
-            var last = boxes[boxes.Count - 1]
-            return last.Y + last.H + 2 * this.Padding
+            var bottom = 0
+            if (boxes.Count > 0) { bottom = boxes[boxes.Count - 1].Y + boxes[boxes.Count - 1].H }
+            foreach (f in this.Flows) { bottom = UI.M.Max(bottom, f.Y + f.H) }
+            return bottom + 2 * this.Padding
         }
 
         // The layout for the width: blocks keep theirs while the width and the look stay; the others get an estimate until they are seen.
@@ -392,7 +531,7 @@ namespace Markdown {
                 b.H = (b.Node.EndLine - b.Node.Line + 1) * lh + lh / 2
                 if (b.Node.Kind == Markdown.NodeKind.Heading) { b.H = this.HeadingSize(root, b.Node.Level) + lh }
             }
-            this.Positions(0)
+            if (this.Flows.Count > 0) { this.LayWithFlows(root) } else { this.Positions(0) }
             this.EnsureVisibleLaid(root)
             if (topBox >= 0) {
                 var top = st.Boxes[topBox]
@@ -839,6 +978,9 @@ namespace Markdown {
                     this.DrawBox(root, box, left, by, selA, selB)
                 }
                 i = i + 1
+            }
+            foreach (f in this.Flows) {
+                if (f.Content != undefined && top + f.Y < ay + 1 + st.ViewH && top + f.Y + f.H > ay) { root.DrawChild(f.Content, left + f.X, top + f.Y) }
             }
             root.PopClip()
             if (st.ShowV) { this.Vbar.Draw(root, ax + 1 + st.ViewW, ay + 1, st.ViewH) }

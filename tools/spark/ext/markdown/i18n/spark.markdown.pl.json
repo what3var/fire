@@ -69,7 +69,7 @@
     "fit.tip": "Dopasuj wszystko do okna",
     "missing": "brak pliku",
     "convert.title": "Kanwa",
-    "convert.text": "Kontenery, rysunki i linie zmieniają \"{name}\" w kanwę. Plik zostanie przemianowany na .xmd: spark otworzy go jako kanwę, inne programy pokażą jego tekst.\n\nZamienić w kanwę?",
+    "convert.text": "Rozszerzone funkcje rysowania zmieniają dokument w kanwę. Nie wszystkie elementy są zgodne z Markdown.\n\nCzy zmienić rozszerzenie pliku z .md na .xmd?",
     "convert.done": "Przemianowano na {file}: to teraz kanwa.",
     "convert.failed": "Nie można zmienić nazwy „{file}”: {reason}",
     "position": "Wrs {line}, Kol {column}"

@@ -69,7 +69,7 @@
     "fit.tip": "Tout faire tenir dans la fenêtre",
     "missing": "fichier absent",
     "convert.title": "Canevas",
-    "convert.text": "Les conteneurs, dessins et lignes font de \"{name}\" un canevas. Il est renommé en .xmd : spark l'ouvre comme canevas, les autres programmes montrent son texte.\n\nEn faire un canevas ?",
+    "convert.text": "Les fonctions de dessin étendues font du document un canevas. Tous les éléments ne sont pas rétrocompatibles avec Markdown.\n\nVoulez-vous changer l'extension du fichier de .md en .xmd ?",
     "convert.done": "Renommé en {file} : c'est maintenant un canevas.",
     "convert.failed": "« {file} » ne peut pas être renommé : {reason}",
     "position": "Ln {line}, Col {column}"

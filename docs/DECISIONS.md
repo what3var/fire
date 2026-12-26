@@ -38,7 +38,25 @@ wir natürlich übernehmen. So bleibt die Liste bspw auf github lesbar und nutzb
 **Fragen:** (1) Bleibt der Baum stehen, wenn man daraus eine Seite öffnet, und die Seite erscheint daneben? Empfehlung: ja, die Seite ist im Baum markiert; so steht das Verzeichnis nur in `docs/README.md`.
 (2) Entfällt das Umbenennen von `.md` in `.xmd`, wenn man das erste Canvas-Werkzeug benutzt? Empfehlung: ja, `.xmd` bleibt für neue Canvases.
 
-Stand: nichts gebaut.
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"1: Wie wäre wenn wir ein link-target definierbar machen? Das könnte man ja auch auf dem übergeordneten container machen, damit wir nichts an den links machen
+müssen. targets wären dann: * "page": ersetzt die seite mit der, die aus dem link kommt * "content": ersetzt den inhalt der seite selbst, nicht die container * "container": ersetzt diesen container * "new": öffnet den
+link in einer neuen seite -> könnte man auch zum öffnen von beispielskripten oder projekten im codeeditor/ide nutzen. 2: Das fände ich als Ja/Nein/Abbrechen-Auswahl schön. So a la "Erweiterte Zeichenfunktionen machen
+das Dokument zu einem Canvas. Nicht alle Elemente sind abwärtskompatibel zu Markdown. Möchtest du/Möchten Sie die Dateierweiterung von .md in .xmd ändern?""**
+
+Stand: Umgesetzt am 26.12.2026 (`docs/tools/notes.md`, "Pages: docking, flow and trees"). Dabei festgelegt:
+
+- Ohne `target` gilt `page`; ein Link im Text einer Seite mit angedockten Containern ersetzt den Inhalt (`content`). In den Ansichten *Surface* und *Text* und bei Dateien, die kein Markdown sind, gilt immer `new`.
+- Zurück und Vorwärts gelten für `page` und `content`, nicht für `container`.
+- Ein `.md`, das nur angedockte und umflossene Teile hat, bleibt eine Seite und öffnet sich in *Preview*; erst ein Element mit einem Platz macht daraus eine Fläche.
+- `.fireproj` und `.firesln` öffnen sich über einen Link im Projektmappen-Explorer.
+- Ja benennt um, Nein zeichnet im `.md` weiter, Abbrechen tut nichts.
+
+### Heller und dunkler Modus des Fensters (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich, Anfang): **"Ich habe noch eine kleine sache zum ui-paket: eine app sollte bei windows am besten anmelden, ob sie den hellen oder dunklen modus nutzt. Aktuell sind die mica
+bereiche im hellen modus dunkel, wenn systemweit dunkel eingestellt ist."**
+
+Stand: Umgesetzt am 26.12.2026: `Window.Dark` (`undefined` = wie das System), `UI.Root` setzt es auf sein `Dark`. Unter X11 geprüft; der Windows-Teil ist mit MinGW übersetzt, auf einem Windows-Rechner noch nicht angesehen.
 
 (Unveränderliche Typen sind auf Wunsch des Besitzers zurückgestellt.)
 

@@ -204,7 +204,7 @@ class F5OverviewTests {
         Testing.Assert.AreEqual(3, c.Mode)
     }
 
-    [Test "the first canvas tool in a Markdown document asks whether it becomes a canvas: Yes renames name.md to name.xmd (the open document follows, its content stays, the tool is chosen), No leaves it Markdown"]
+    [Test "the first canvas tool in a Markdown document asks whether its file becomes a .xmd: Cancel changes nothing, Yes renames name.md to name.xmd (the open document follows, its content stays, the tool is chosen)"]
     undefined ConvertQuestion() {
         var w = Ext.Window("f5-ov-convert")
         var path = SparkShots.Sample("f5-ov-convert.md", "# Plain\n\nSome text.\n")
@@ -214,10 +214,10 @@ class F5OverviewTests {
         SparkShots.Settle(w)
         var e = F5Overview.Editor(w)
         e.SetMode(3)
-        // the tool Container: a question; No
+        // the tool Container: a question; Cancel
         e.Tools().Find("canvas.tool").Choose(1)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog, "no question")
-        w.OpenDialog.Press("b1")
+        w.OpenDialog.Press("b2")
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(path, w.ActiveDocument.Doc.Path)
         Testing.Assert.AreEqual("select", e.Canvas.Surface.Tool)
@@ -241,6 +241,27 @@ class F5OverviewTests {
         F5Overview.Drag(w, 100.0, 300.0, 300.0, 380.0)
         Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=100 y=300 w=200>"), e.Code.Text)
         Testing.Assert.IsTrue(e.Code.Text.StartsWith("typed "))
+    }
+
+    [Test "No to that question: the file stays name.md, the tool works all the same and does not ask again"]
+    undefined ConvertNo() {
+        var w = Ext.Window("f5-ov-convert-no")
+        var path = SparkShots.Sample("f5-ov-convert-no.md", "# Plain\n\nSome text.\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        var e = F5Overview.Editor(w)
+        e.SetMode(3)
+        e.Tools().Find("canvas.tool").Choose(1)
+        w.OpenDialog.Press("b1")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(path, w.ActiveDocument.Doc.Path)
+        Testing.Assert.AreEqual("container", e.Canvas.Surface.Tool)
+        F5Overview.Drag(w, 100.0, 300.0, 300.0, 380.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=100 y=300 w=200>"), e.Code.Text)
+        e.Canvas.Flush()
+        e.Tools().Find("canvas.tool").Choose(2)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "asked again")
+        Testing.Assert.AreEqual("rect", e.Canvas.Surface.Tool)
     }
 
     [Test "a Markdown document that was never saved and became a canvas in memory: its first Save As proposes .xmd and explains it in the title of the dialog; saved so, it is a canvas file"]

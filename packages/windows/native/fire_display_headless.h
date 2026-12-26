@@ -58,6 +58,7 @@ typedef struct FireDhlWindow {
     int frameW, frameH;
     long frames;                  /* how many frames were shown */
     int backdrop;
+    int dark;                     /* Window.Dark (kept: there is no frame) */
     int textX, textY, textW, textH;   /* where the program's text cursor is */
     int fullscreen, savedW, savedH;   /* Window.Fullscreen: on, and the size to go back to */
     int winState, minFrom;        /* Window.Maximize/Minimize: 1 maximized, 2 minimized (only the state: there is no screen), and the state a Restore of a minimized window gives */
@@ -75,6 +76,7 @@ static void fire_dhl_clamp(const FireDhlWindow* w, int* width, int* height) {
     if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
     if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
 }
+static void fire_dhl_setDark(FireDhlWindow* w, int dark) { w->dark = dark; }
 static void fire_dhl_setClass(FireDhlWindow* w, const char* cls) { snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : ""); }
 /* Window.WindowHandle: the window's number in this process (from 1), while it is open */
 /* Window.Owner: only kept - no desktop to keep the window above it. */
