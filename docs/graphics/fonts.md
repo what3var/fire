@@ -75,10 +75,17 @@ A damaged font gives "no glyph" instead of an error.
 ## The bitmap fonts in other sizes
 
 The console font, `"8x14"` and `"8x8"` have a `size`, too: the height of the cell in pixels; its width follows (8x14: 8/14 of the height, rounded). They are never
-smoothed. At a multiple of its own size every pixel of the font is repeated. Between the multiples plain nearest neighbour would double or drop rows wherever the count
-falls, and the bar of an `e` would be missing at one size and there at the next. So which rows and columns are doubled or dropped is fixed for each size, for all
-characters alike: a smaller size keeps the rows whose loss would take a stroke from the letters, a larger one doubles rows that make strokes longer, not thicker
-(`packages/graphics/native/fire_gfx_fontscale.h`, made by `native/tools/make-font-scale.py` from the font). Readable from about 8 pixels on. With `Renderer.Scale` (a scaled
+smoothed. At a multiple of its own size every pixel of the font is repeated. Between the multiples plain nearest neighbour would double or drop rows and columns wherever
+the count falls: the bar of an `e` would be missing at one size and there at the next, and one letter would have thicker strokes than its neighbour. So:
+
+- **Rows** are doubled or dropped by a table for each size, for all characters alike: a smaller size keeps the rows whose loss would take a stroke from the letters, a
+  larger one doubles rows that make strokes longer, not thicker (`packages/graphics/native/fire_gfx_fontscale.h`, made by `native/tools/make-font-scale.py` from the font).
+- **Across**, strokes are placed instead of columns (`packages/graphics/native/fire_gfx_fontfit.h`): each size has one width for the strokes that are 2 pixels wide in the
+  font (a quarter of the cell, rounded) and one for those of 1 pixel, in every character. Only where a stroke begins is rounded, so that strokes do not touch, characters
+  that are their own mirror image stay so, and the lines of frames join. The exception is a cell 7 pixels wide (sizes 12 and 13 of 8x14, 7 of 8x8): `m`, `w`, `M`, `W` and
+  `#` do not fit in it with strokes of 2 pixels and get strokes of 1.
+
+Readable from about 8 pixels on. With `Renderer.Scale` (a scaled
 desktop) the text grows with everything else. The grid of `Renderer.Print` keeps its cells of 8x14 or 8x8 pixels.
 
 In `ui` an element's `FontSize` therefore works with the console font as well; an element that chooses `"8x8"` and no size keeps the 8 pixels.

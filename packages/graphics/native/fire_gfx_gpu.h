@@ -1637,17 +1637,25 @@ static void fire_gfx_gpuTtfGlyph(void* ctx, FireGfxTextFont* font, const FireGfx
 }
 
 /* A glyph of a built-in bitmap font in a cell that is not its own size (as fire_gfx_fontDrawBitmap draws it). */
-static fire_gfx_int fire_gfx_gpuBitmapGlyph(FireGfxGpuTwin* t, const fire_gfx_int* clip, fire_gfx_int small, uint32_t c, fire_gfx_int x, fire_gfx_int y, fire_gfx_int w, fire_gfx_int h, const uint8_t* rows, uint32_t rgba, fire_gfx_int copy) {
+static fire_gfx_int fire_gfx_gpuBitmapGlyph(FireGfxGpuTwin* t, const fire_gfx_int* clip, FireGfxTextFont* font, fire_gfx_int small, uint32_t c, fire_gfx_int x, fire_gfx_int y, fire_gfx_int w, fire_gfx_int h, const uint8_t* rows, uint32_t rgba, fire_gfx_int copy) {
     uint8_t local[1024];
     fire_gfx_size count = (fire_gfx_size)w * h;
     uint8_t* coverage = count <= sizeof local ? local : (uint8_t*)fire_gfx_malloc(count);
     uint8_t* to = coverage;
-    fire_gfx_int row, column, k, times, ok;
+    fire_gfx_int row, times, ok;
+    FireGfxBitmapFit own;
+    const FireGfxBitmapFit* fit = &own;
     if (coverage == NULL) return 0;
+    memset(coverage, 0, count);
+    if (font != NULL) fit = fire_gfx_fontFit(font, c, w, &own); else fire_gfx_bitmapFit(&own, rows, small ? 8 : 14, c, w);
     for (row = 0; row < (small ? 8 : 14); row++)
-        for (times = fire_gfx_bitmapRowCopies(small, h, row); times > 0; times--)
-            for (column = 0; column < 8; column++)
-                for (k = fire_gfx_bitmapColumnCopies(small, w, column); k > 0; k--) *to++ = ((rows[row] >> (7 - column)) & 1u) ? 255 : 0;
+        for (times = fire_gfx_bitmapRowCopies(small, h, row); times > 0; times--, to += w) {
+            fire_gfx_int a = 0, b = 0, x0, x1;
+            while (fire_gfx_bitmapRun(rows[row], &a, &b)) {
+                fire_gfx_bitmapSpan(fit, a, b, &x0, &x1);
+                for (; x0 < x1; x0++) to[x0] = 255;
+            }
+        }
     ok = fire_gfx_gpuGlyph(t, clip, fire_gfx_gpuHash(((uint64_t)(small ? 4 : 5) << 60) ^ ((uint64_t)(uint32_t)h << 32) ^ c), x, y, w, h, coverage, NULL, rgba, copy);
     if (coverage != local) fire_gfx_free(coverage);
     return ok;
@@ -1676,7 +1684,7 @@ static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int*
             const uint8_t* rows = sm ? g_fireGfxGlyphs8x8[c] : g_fireGfxGlyphs8x14[c];
             if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, cw, ch, 0, 0, bg, copy)) return 0;
             if (fgVisible && own && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(sm ? 1 : 2) << 32) | c, x, y, cw, ch, NULL, rows, fg, copy)) return 0;
-            if (fgVisible && !own && !fire_gfx_gpuBitmapGlyph(t, clip, sm, c, x, y, cw, ch, rows, fg, copy)) return 0;
+            if (fgVisible && !own && !fire_gfx_gpuBitmapGlyph(t, clip, font, sm, c, x, y, cw, ch, rows, fg, copy)) return 0;
             x += cw;
         }
         return 1;
