@@ -11607,6 +11607,22 @@ FIRE_FN Value foreachGet(Value a, int64_t i) {
     }
     return arrayGet(a, Int(i));
 }
+/* ... of an array that holds the plain numbers of an `int[]` or a `float[]`: the number, without asking for its kind a second time. Every other array, and
+ * an element that is undefined: foreachGet */
+FIRE_ALWAYS_INLINE FIRE_FN const ArrTyped* foreachPacked(Value a, int64_t i, uint8_t elem) {
+    const ArrTyped* t;
+    if (FIRE_UNLIKELY(a.kind != K_Array || !leafAlive(a) || (uint64_t)i >= arrOf(a)->length)) return NULL;
+    t = arrOf(a)->typed;
+    return t && t->packed && t->elem == elem && (t->flags & ~TU_DEFINED) == 0 && !t->real ? t : NULL;
+}
+FIRE_ALWAYS_INLINE FIRE_FN Value foreachInt(Value a, int64_t i) {
+    const ArrTyped* t = foreachPacked(a, i, E_I64);
+    return FIRE_LIKELY(t && ((const FireInt*)t->data)[i] != FIRE_INT_UNDEF) ? Int(((const FireInt*)t->data)[i]) : foreachGet(a, i);
+}
+FIRE_ALWAYS_INLINE FIRE_FN Value foreachReal(Value a, int64_t i) {
+    const ArrTyped* t = foreachPacked(a, i, E_F64);
+    return FIRE_LIKELY(t && !fire_realIsHint(((const Real*)t->data)[i])) ? Float(((const Real*)t->data)[i]) : foreachGet(a, i);
+}
 /* a `foreach` over something destroyed or `undefined` where the program knows an array: what the call of GetEnumerator says */
 FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
     if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Class) && !leafAlive(v)) return destroyedError(v);

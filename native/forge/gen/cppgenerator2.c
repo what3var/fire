@@ -1821,7 +1821,8 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
 }
 
 /* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
- * its own) with a living array, and how many elements it has; fea_<n> - its array. */
+ * its own) with a living array, and how many elements it has; fen_<n> - is it one, and how many (a list the program knows by its class: xForeachKnown);
+ * fea_<n> - its array. */
 /* the C of the id of such a class in a module */
 static const char* ForeachRawId(FgGen* g, FcRtClass* raw) {
     FgClassInfo* info = !LibraryRole ? RegisterClass(g, raw->name) : (FgClassInfo*)fcDictGet(g->classes, raw->name);
@@ -1885,6 +1886,9 @@ static const char* ForeachHelpers(FgGen* g) {
             fgArmAdd(g, counts, cls->id, *count ? fcFmt(g->c, "c = %s; break;", FieldRead(g, cls->rc, n, "o")) : "c = Undef(); break;");
         }
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", number, MergedCases(g, arrays, NULL));
+        if (*count)
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool fen_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n    *n = c.kind == K_Int && c.i > 0 ? c.i : 0;\n    return true;\n}\n",
+                number, MergedCases(g, counts, NULL));
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n",
             number, g->usesThreads ? " || foreachElsewhere(v)" : "", MergedCases(g, counts, NULL));
         if (*count) fcBufFmt(&sb, "    if (!foreachArray(fea_%d(v), n) || c.kind != K_Int) return false;\n    *n = c.i > 0 ? c.i : 0;\n    return true;\n}\n", number);

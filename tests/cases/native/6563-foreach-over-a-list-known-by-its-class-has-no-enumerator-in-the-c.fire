@@ -1,0 +1,16 @@
+// `foreach` over a list the program knows by its class counts an index: no enumerator and no lists of temporaries in its C, an int is read as one at the place
+// (docs/spec/TYPED_CODEGEN.md, package G)
+interface IShape { int Id() }
+class Dot : IShape { int id; construct(int id) { this.id = id } public int Id() { return this.id } }
+class Scene {
+    List<IShape> shapes = new List<IShape>()
+    public undefined Fill(int n) { for (var i = 0; i < n; i = i + 1) { this.shapes.Add(new Dot(i)) } }
+    public int Ids() { int t = 0; foreach (s in this.shapes) { t = t + s.Id() } return t }
+    public static int Sum(List<int> l) { int t = 0; foreach (n in l) { t = t + n } return t }
+}
+var c = new Scene()
+c.Fill(5)
+var l = new List<int>()
+for (var i = 0; i < 5; i = i + 1) { l.Add(i) }
+print(c.Ids() + " " + Scene.Sum(l))
+//# name: `foreach` over a list known by its class: the C counts an index, without the enumerator
