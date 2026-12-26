@@ -1,0 +1,1 @@
+{ "name": "OHost", "references": [ { "project": "../OApi/OApi.fireproj" } ], "settings": { "linkage": "shared" } }

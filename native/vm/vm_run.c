@@ -33,7 +33,7 @@ static void* vmIc(VmChunk* c, const uint8_t* at, uint32_t cls, VmProgram* p, boo
     *hit = c->icCls[off] == cls;
     return c->icPtr[off];
 }
-#define VM_IC_WORD 0x40000000   /* in the index a store into a field keeps: the field is a `word` */
+#define VM_IC_INDEXES 0x10000   /* a store into a field keeps the field's index (below it: an object has at most 65535 fields) or a pointer to its VmFieldInfo */
 static void vmIcSet(VmChunk* c, const uint8_t* at, uint32_t cls, void* v) { uint32_t off = (uint32_t)(at - c->code); c->icCls[off] = cls; c->icPtr[off] = v; }
 
 /* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ----
@@ -281,16 +281,29 @@ static bool vmArrayIsOf(Value v, const char* t) {
  * conditions (`&`, `in:` before a unit); \x04 in front: `defined`; \x05 behind: the type arguments of a generic class (`Bag<int> b`, DECISIONS D10:
  * separated by \x06, `$k@Class` for a type parameter of the code around, "" for one that is not known). */
 typedef struct VmSpec { const char* text; char display[160]; bool nonNull; bool mayUndef; int typeParam; char owner[160]; const char* alts; const char* targs; struct VmSpec* next;
-    uint32_t okClass[2]; } VmSpec;   /* okClass: the classes (id + 1) of the objects that fitted `alts` last (vmFitsAlts); 0: none yet */
+    uint32_t* ok; uint32_t nok; } VmSpec;   /* ok: a bit per class id whose objects fitted `alts` (vmSpecHas; nok: its words), made when the first one did */
 /* the specs made so far, by the address of their text (an interned one) */
 #define VM_SPEC_BUCKETS 256
 static VmSpec* g_vmSpecs[VM_SPEC_BUCKETS];
 static void vmSpecsReset(void) { memset(g_vmSpecs, 0, sizeof g_vmSpecs); }
+/* What an object is depends on its class alone: did an object of the class `cls` fit the alternatives of the spec? (Under the GIL, as the inline caches; a table
+ * that grew stays in the arena, a class id is never given twice while a program runs.) */
+static bool vmSpecHas(const VmSpec* sp, uint32_t cls) { return (cls >> 5) < sp->nok && ((sp->ok[cls >> 5] >> (cls & 31)) & 1u); }
+static void vmSpecNote(Vm* vm, VmSpec* sp, uint32_t cls) {
+    if ((cls >> 5) >= sp->nok) {
+        uint32_t n = ((g_classDescCount > cls ? g_classDescCount : cls + 1) + 31) >> 5;
+        uint32_t* ok = (uint32_t*)vmAlloc(&vm->prog->arena, n * sizeof(uint32_t));
+        if (sp->nok) memcpy(ok, sp->ok, sp->nok * sizeof(uint32_t));
+        sp->ok = ok;
+        sp->nok = n;
+    }
+    sp->ok[cls >> 5] |= 1u << (cls & 31);
+}
 /* (a fire plugin came: what was found for a class is asked again) */
 static void vmSpecsForget(void) {
     int i;
     VmSpec* sp;
-    for (i = 0; i < VM_SPEC_BUCKETS; i++) for (sp = g_vmSpecs[i]; sp; sp = sp->next) sp->okClass[0] = sp->okClass[1] = 0;
+    for (i = 0; i < VM_SPEC_BUCKETS; i++) for (sp = g_vmSpecs[i]; sp; sp = sp->next) if (sp->nok) memset(sp->ok, 0, sp->nok * sizeof(uint32_t));
 }
 static VmSpec* vmSpec(Vm* vm, const char* text) {
     VmSpec* sp;
@@ -383,16 +396,19 @@ static bool vmHoldsAlts(Vm* vm, Value v, const char* alts) {
         a = bar + 1;
     }
 }
-/* ... of a spec: what an object is depends on its class alone, so the two that fitted last are asked no more (under the GIL, as the inline caches) */
+/* ... of a spec: a class whose objects fitted once is asked no more (vmSpecHas) */
 static bool vmFitsAlts(Vm* vm, Value v, VmSpec* sp) {
-    uint32_t cls;
     if (v.kind != K_Class) return vmHoldsAlts(vm, v, sp->alts);
-    cls = asObj(v)->cls + 1;
-    if (sp->okClass[0] == cls || sp->okClass[1] == cls) return true;
+    if (vmSpecHas(sp, asObj(v)->cls)) return true;
     if (!vmHoldsAlts(vm, v, sp->alts)) return false;
-    sp->okClass[1] = sp->okClass[0];
-    sp->okClass[0] = cls;
+    vmSpecNote(vm, sp, asObj(v)->cls);
     return true;
+}
+/* Does the value go through a declaration of the type `sp` as it is, decided without the text? Only for a type without a type parameter and without type
+ * arguments: an object that lives and whose class fitted before, or `undefined` where it is allowed. (false: not known - vmGuardType decides) */
+static bool vmSpecPasses(const VmSpec* sp, Value v) {
+    if (v.kind == K_Undefined) return !sp->nonNull;
+    return v.kind == K_Class && leafAlive(v) && vmSpecHas(sp, asObj(v)->cls);
 }
 /* ---- nested type texts (DECISIONS Nachtrag 19.12.2026 (3)): a type argument that is a generic type keeps its own type arguments, "List<int>",
  * "Dictionary<string,List<int>>" (`any` written where one is not known: "List<any>" is the raw form as "List" is); `$k`, `$k@Class`, `$k@` in them stand for
@@ -1986,6 +2002,21 @@ static const char* vmFieldWhat(const VmFieldInfo* fi, const char* name, char* wh
     else snprintf(what, cap, "Field '%s'", name);
     return what;
 }
+/* Does the value go into the field as it is - would vmFieldStore change nothing and throw nothing? The quick answer, for a store whose field is known (the inline
+ * cache): the same tests, without a text; false: vmFieldStore decides. */
+static bool vmFieldFits(Vm* vm, VmFieldInfo* fi, Value x) {
+    if (fi->requiredUnit) {
+        VmDemand* d = fi->demand ? fi->demand : (fi->demand = vmDemand(vm, fi->requiredUnit));
+        if (d->any ? d->toFloat && x.kind != K_Float : x.unit != d->unit || !(x.kind == K_Float || (x.kind == K_Int && !d->toFloat))) return false;
+    }
+    if (fi->requiredKind && !vmGuardFits(&x, fi->requiredKind)) return false;
+    if (fi->width && x.kind != K_Undefined && !(fi->width & 0x400 ? x.kind == K_Word : x.kind == K_Int && !(fi->width & 0x100) && fire_intFitsWidth(x.i, fi->width & 0xFF, (fi->width & 0x200) != 0))) return false;
+    if (fi->requiredType) {
+        VmSpec* sp = fi->spec ? fi->spec : (fi->spec = vmSpec(vm, fi->requiredType));
+        if (sp->typeParam >= 0 || sp->targs || !vmSpecPasses(sp, x)) return false;
+    }
+    return !fi->requiredArray && !(fi->arrayOfParam && x.kind == K_Array);
+}
 /* The checks of a store into a field (of an object, a static one, by Reflect.Set): its unit, kind, type, typed array; `byName` (Reflect.Set):
  * `byte data[]` / `word w[]` turn an array into the buffer a compiled store makes, which belongs to the object. False: the
  * exception is set. */
@@ -2120,13 +2151,19 @@ static Value vmLamThunk(Value lam, const Value* args) {
 }
 
 /* A method of the program on an object or a value, called from C (an operator, GetIndex of a foreach over an object): its result (a count for the trip). */
-static bool vmBinaryOperator(Vm* vm, const char* opName, int32_t base, Value* sp) {
+static bool vmBinaryOperator(Vm* vm, int vop, int32_t base, Value* sp) {
+    static const char* const vmOperatorNames[VOP_COUNT_] = { "operator+", "operator-", "operator*", "operator/", "operator%", "operator^", "operator&", "operator|", "operator#",
+        "operator<<", "operator>>", "operator>>>", "operator==", "operator!=", "operator<", "operator<=", "operator>", "operator>=" };
     Value a = sp[-2];
     VmClass* c = vmClassOfValue(vm, a);
     VmProto* m;
-    if (!c || !leafAlive(a)) return false;
-    m = vmFindMethod(vm, c, vmName(vm->prog, opName), 1, &sp[-1], a, NULL);
-    if (!m) return false;
+    if (!c) return false;   /* (a destroyed one too) */
+    if (FIRE_LIKELY((c->noOps >> vop) & 1u)) { vm->pendingExplicit = 0; vm->ovError = 0; return false; }   /* (as vmFindMethod leaves them) */
+    if (!vm->prog->opNames[vop]) vm->prog->opNames[vop] = vmName(vm->prog, vmOperatorNames[vop]);
+    m = vmFindMethod(vm, c, vm->prog->opNames[vop], 1, &sp[-1], a, NULL);
+    /* (NULL: no method of that name and one parameter in the class and its bases, whatever stands on the right. Under the GIL, as the inline caches; a plugin's
+     * `class extends` may bring the operator later: vmPlForget) */
+    if (!m) { c->noOps |= 1u << vop; return false; }
     (void)base;
     vmPushCall(vm, m, 1, 1, a, FR_CALL);
     return true;
@@ -2198,22 +2235,27 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_DeclareLocal: scDefine(fr->scope, POP()); break;
 
         /* ---- arithmetic: the fast path of the generated code inline, the rest in the runtime; an object on the left: its operator ---- */
-#define VM_OPERATOR(name) if (FIRE_UNLIKELY(sp[-2].kind == K_Class)) { SYNC(); if (vmBinaryOperator(vm, name, base, sp)) { RELOAD(); break; } CHECK(); }
+        /* (two floats in the same unit: what add, sub, lt ... of the runtime give; NaN has an order of its own there, compareNumeric) */
+#define VM_FLOATS(a, b) ((a).kind == K_Float && (b).kind == K_Float && (a).unit == (b).unit)
+#define VM_FLOATS_ORDERED(x, y) (VM_FLOATS(x, y) && (x).f == (x).f && (y).f == (y).f)
+#define VM_OPERATOR(vop) if (FIRE_UNLIKELY(sp[-2].kind == K_Class)) { SYNC(); if (vmBinaryOperator(vm, vop, base, sp)) { RELOAD(); break; } CHECK(); }
         case OP_Add: case OP_StepAdd: {
             Value b, a;
             if (op == OP_StepAdd) sp[-1] = stepOf(sp[-2], sp[-1]);
-            VM_OPERATOR("operator+")
+            VM_OPERATOR(VOP_ADD)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit)) sp[-1] = IntOp((int64_t)((uint64_t)a.i + (uint64_t)b.i), a.unit, a, b);
+            else if (VM_FLOATS(a, b)) sp[-1] = Float(a.f + b.f, a.unit);
             else { SYNC(); sp[-1] = addR(a, b, &fr->scope->temp); CHECK(); }
             break;
         }
         case OP_Sub: case OP_StepSub: {
             Value b, a;
             if (op == OP_StepSub) sp[-1] = stepOf(sp[-2], sp[-1]);
-            VM_OPERATOR("operator-")
+            VM_OPERATOR(VOP_SUB)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit)) sp[-1] = IntOp((int64_t)((uint64_t)a.i - (uint64_t)b.i), a.unit, a, b);
+            else if (VM_FLOATS(a, b)) sp[-1] = Float(a.f - b.f, a.unit);
             else { SYNC(); sp[-1] = sub(a, b); CHECK(); }
             break;
         }
@@ -2239,11 +2281,11 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (k == OP_StepAdd || k == OP_StepSub) {
                 bool down = k == OP_StepSub;
-                if (FIRE_UNLIKELY(a.kind == K_Class)) { VM_OPERATOR(down ? "operator-" : "operator+") }
+                if (FIRE_UNLIKELY(a.kind == K_Class)) { VM_OPERATOR(down ? VOP_SUB : VOP_ADD) }
                 SYNC(); sp--; sp[-1] = fire_step(a, down, &fr->scope->temp); CHECK();
                 break;
             }
-            VM_OPERATOR(k == OP_Add ? "operator+" : k == OP_Sub ? "operator-" : k == OP_Mul ? "operator*" : k == OP_Div ? "operator/" : "operator^")
+            VM_OPERATOR(k == OP_Add ? VOP_ADD : k == OP_Sub ? VOP_SUB : k == OP_Mul ? VOP_MUL : k == OP_Div ? VOP_DIV : VOP_POW)
             SYNC();
             sp--;
             sp[-1] = k == OP_Add ? fire_addC(a, b, &fr->scope->temp) : k == OP_Sub ? fire_subC(a, b) : k == OP_Mul ? fire_mulC(a, b) : k == OP_Div ? fire_divC(a, b) : fire_powC(a, b);
@@ -2252,36 +2294,37 @@ static void vmRun(Vm* vm, int32_t base) {
         }
         case OP_Mul: {
             Value b, a;
-            VM_OPERATOR("operator*")
+            VM_OPERATOR(VOP_MUL)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == 0 && b.unit == 0)) sp[-1] = IntOp((int64_t)((uint64_t)a.i * (uint64_t)b.i), 0, a, b);
+            else if (VM_FLOATS(a, b) && a.unit == 0) sp[-1] = Float(a.f * b.f, 0);
             else { SYNC(); sp[-1] = mul(a, b); CHECK(); }
             break;
         }
-        case OP_Div: { Value b, a; VM_OPERATOR("operator/") b = POP(); a = sp[-1]; SYNC(); sp[-1] = divide(a, b); CHECK(); break; }
+        case OP_Div: { Value b, a; VM_OPERATOR(VOP_DIV) b = POP(); a = sp[-1]; if (VM_FLOATS(a, b) && a.unit == 0) { sp[-1] = Float(a.f / b.f, 0); break; } SYNC(); sp[-1] = divide(a, b); CHECK(); break; }
         case OP_Mod: {
             Value b, a;
-            VM_OPERATOR("operator%")
+            VM_OPERATOR(VOP_MOD)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit && b.i > 0)) sp[-1] = IntOp(a.i % b.i, a.unit, a, b);
             else { SYNC(); sp[-1] = modulo(a, b); CHECK(); }
             break;
         }
-        case OP_Power: { Value b, a; VM_OPERATOR("operator^") b = POP(); a = sp[-1]; SYNC(); sp[-1] = power(a, b); CHECK(); break; }
-        case OP_PowerFloat: { Value b, a; VM_OPERATOR("operator^") b = POP(); a = sp[-1]; SYNC(); sp[-1] = powerF(a, b); CHECK(); break; }
-        case OP_BitAnd: { Value b, a; VM_OPERATOR("operator&") b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitAnd(a, b); CHECK(); break; }
-        case OP_BitOr: { Value b, a; VM_OPERATOR("operator|") b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitOr(a, b); CHECK(); break; }
-        case OP_BitXor: { Value b, a; VM_OPERATOR("operator#") b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitXor(a, b); CHECK(); break; }
-        case OP_ShiftLeft: { Value b, a; VM_OPERATOR("operator<<") b = POP(); a = sp[-1]; SYNC(); sp[-1] = shl(a, b); CHECK(); break; }
-        case OP_ShiftRight: { Value b, a; VM_OPERATOR("operator>>") b = POP(); a = sp[-1]; SYNC(); sp[-1] = shr(a, b); CHECK(); break; }
-        case OP_ShiftRightLogical: { Value b, a; VM_OPERATOR("operator>>>") b = POP(); a = sp[-1]; SYNC(); sp[-1] = ushr(a, b); CHECK(); break; }
+        case OP_Power: { Value b, a; VM_OPERATOR(VOP_POW) b = POP(); a = sp[-1]; SYNC(); sp[-1] = power(a, b); CHECK(); break; }
+        case OP_PowerFloat: { Value b, a; VM_OPERATOR(VOP_POW) b = POP(); a = sp[-1]; SYNC(); sp[-1] = powerF(a, b); CHECK(); break; }
+        case OP_BitAnd: { Value b, a; VM_OPERATOR(VOP_AND) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitAnd(a, b); CHECK(); break; }
+        case OP_BitOr: { Value b, a; VM_OPERATOR(VOP_OR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitOr(a, b); CHECK(); break; }
+        case OP_BitXor: { Value b, a; VM_OPERATOR(VOP_XOR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = bitXor(a, b); CHECK(); break; }
+        case OP_ShiftLeft: { Value b, a; VM_OPERATOR(VOP_SHL) b = POP(); a = sp[-1]; SYNC(); sp[-1] = shl(a, b); CHECK(); break; }
+        case OP_ShiftRight: { Value b, a; VM_OPERATOR(VOP_SHR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = shr(a, b); CHECK(); break; }
+        case OP_ShiftRightLogical: { Value b, a; VM_OPERATOR(VOP_USHR) b = POP(); a = sp[-1]; SYNC(); sp[-1] = ushr(a, b); CHECK(); break; }
         case OP_Neg: { SYNC(); sp[-1] = negate(sp[-1]); CHECK(); break; }
         case OP_BitNot: { SYNC(); sp[-1] = bitNot(sp[-1]); CHECK(); break; }
         case OP_LogicalNot: { Value v = sp[-1]; if (FIRE_LIKELY(v.kind == K_Bool)) sp[-1] = Bool(v.i == 0); else { SYNC(); sp[-1] = lnot(v); CHECK(); } break; }
         case OP_Eq: case OP_NotEq: {
             Value b, a;
             bool r;
-            VM_OPERATOR(op == OP_Eq ? "operator==" : "operator!=")
+            VM_OPERATOR(op == OP_Eq ? VOP_EQ : VOP_NE)
             b = POP(); a = sp[-1];
             if (FIRE_UNLIKELY(a.kind != b.kind) && fire_neverEqual(a, b)) { sp[-1] = Undef(); break; }   /* (never equal: undefined - SPEC 5.4.3) */
             SYNC();
@@ -2301,7 +2344,7 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_EqCase: {
             /* (a case of a switch: a value of another kind does not match) */
             Value b, a;
-            VM_OPERATOR("operator==")
+            VM_OPERATOR(VOP_EQ)
             b = POP(); a = sp[-1];
             SYNC();
             sp[-1] = Bool(opEq(a, b));
@@ -2311,10 +2354,11 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_Lt: case OP_LtEq: case OP_Gt: case OP_GtEq: {
             Value b, a;
             bool r;
-            VM_OPERATOR(op == OP_Lt ? "operator<" : op == OP_LtEq ? "operator<=" : op == OP_Gt ? "operator>" : "operator>=")
+            VM_OPERATOR(op == OP_Lt ? VOP_LT : op == OP_LtEq ? VOP_LE : op == OP_Gt ? VOP_GT : VOP_GE)
             b = POP(); a = sp[-1];
             if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit))
                 r = op == OP_Lt ? a.i < b.i : op == OP_LtEq ? a.i <= b.i : op == OP_Gt ? a.i > b.i : a.i >= b.i;
+            else if (VM_FLOATS_ORDERED(a, b)) r = op == OP_Lt ? a.f < b.f : op == OP_LtEq ? a.f <= b.f : op == OP_Gt ? a.f > b.f : a.f >= b.f;
             else { SYNC(); r = op == OP_Lt ? lt(a, b) : op == OP_LtEq ? le(a, b) : op == OP_Gt ? gt(a, b) : ge(a, b); CHECK(); }
             sp[-1] = Bool(r);
             break;
@@ -2325,9 +2369,9 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t to = U16(ip);
             if (FIRE_UNLIKELY(a.kind == K_Class)) {
                 /* (an object on the left: its operator, then the jump - rewritten as the compare and JumpIfFalse) */
-                static const char* const names[] = { "operator<", "operator<=", "operator>", "operator>=", "operator==", "operator!=" };
+                static const uint8_t vops[] = { VOP_LT, VOP_LE, VOP_GT, VOP_GE, VOP_EQ, VOP_NE };
                 SYNC();
-                if (vmBinaryOperator(vm, names[op - OP_JumpIfNotLt], base, sp)) {
+                if (vmBinaryOperator(vm, vops[op - OP_JumpIfNotLt], base, sp)) {
                     /* the call returns here: the result is tested by a JumpIfFalse to the same place - emulated with a frame flag */
                     VmFrame* callee = &vm->frames[vm->nframes - 1];
                     VmFrame* caller = &vm->frames[vm->nframes - 2];
@@ -2345,6 +2389,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op == OP_JumpIfNotEq || op == OP_JumpIfNotNotEq) { SYNC(); r = op == OP_JumpIfNotEq ? opEqC(a, b) : opNeC(a, b); CHECK(); }
             else if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit))
                 r = op == OP_JumpIfNotLt ? a.i < b.i : op == OP_JumpIfNotLtEq ? a.i <= b.i : op == OP_JumpIfNotGt ? a.i > b.i : a.i >= b.i;
+            else if (VM_FLOATS_ORDERED(a, b)) r = op == OP_JumpIfNotLt ? a.f < b.f : op == OP_JumpIfNotLtEq ? a.f <= b.f : op == OP_JumpIfNotGt ? a.f > b.f : a.f >= b.f;
             else { SYNC(); r = op == OP_JumpIfNotLt ? lt(a, b) : op == OP_JumpIfNotLtEq ? le(a, b) : op == OP_JumpIfNotGt ? gt(a, b) : ge(a, b); CHECK(); }
             if (!r) { VM_LOOP_POINT(to, 3); ip = fr->chunk->code + to; }
             break;
@@ -3191,8 +3236,16 @@ static void vmRun(Vm* vm, int32_t base) {
                 break;
             }
             c = vmClassOf(vm, asObj(v)->cls);
-            idx = (int32_t)(intptr_t)vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
-            if (idx & VM_IC_WORD) { idx &= ~VM_IC_WORD; if (x.kind != K_Word) hit = false; }   /* (a `word` field: a word needs no check) */
+            {   /* (kept for the class: the index of a field without checks, else what the field declares - its FieldInfo, with the index in it) */
+                void* seen = vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
+                idx = (int32_t)(intptr_t)seen;
+                if (hit) vm->initNext = false;   /* (`with` on an object that is no record) */
+                if (hit && (uintptr_t)seen >= VM_IC_INDEXES) {
+                    VmFieldInfo* fi = (VmFieldInfo*)seen;
+                    idx = (int32_t)fi->index - 1;
+                    if (!vmFieldFits(vm, fi, x) && !vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto unwind;
+                }
+            }
             if (!hit) {
                 idx = c ? vmFieldIndex(c, name) : -1;
                 if (idx < 0) {
@@ -3228,13 +3281,20 @@ static void vmRun(Vm* vm, int32_t base) {
                 }
                 {
                     VmClass* declaring = NULL;
-                    const VmFieldInfo* fi = vmFieldInfo(c, name, &declaring);
-                    bool checks = fi && (fi->requiredUnit || fi->requiredKind || (fi->width && fi->width != 0x400) || fi->requiredType || fi->requiredArray || fi->arrayOfParam || (c->flags & VC_RECORD));
+                    VmFieldInfo* fi = (VmFieldInfo*)vmFieldInfo(c, name, &declaring);
+                    bool checks = fi && (fi->requiredUnit || fi->requiredKind || fi->width || fi->requiredType || fi->requiredArray || fi->arrayOfParam);
                     if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); goto unwind; }
                     if (!vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto unwind;
                     if ((c->flags & VC_RECORD) && !recInit(asObj(v)) && !vm->initNext) { recordWriteError(asObj(v), name); goto unwind; }
                     vm->initNext = false;
-                    if (!checks) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)(fi && fi->width ? idx | VM_IC_WORD : idx));
+                    /* (not a field of a record: whether it may be written depends on the object. A field has one index in its class and in all that derive
+                     * from it: their layout begins with that of the base) */
+                    if (c->flags & VC_RECORD) {}
+                    else if (!checks) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)idx);
+                    else {
+                        if (!fi->index) fi->index = (uint32_t)idx + 1;
+                        if (fi->index == (uint32_t)idx + 1) vmIcSet(fr->chunk, at, asObj(v)->cls, fi);
+                    }
                 }
             }
             if (FIRE_UNLIKELY(g_isThread) && g_domainOn) {   /* (a change of an object of the shared domain is one section, rule 10) */
@@ -3373,11 +3433,16 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_GuardTopType: case OP_GuardLocalType: {
+            const uint8_t* at = ip - 1;
             const char* spec;
             const char* what;
             Value* v;
+            VmSpec* plain;   /* (kept at the place in the code once a value passed: the declared type, when it is one vmSpecPasses can decide) */
+            bool hit, object;
             if (op == OP_GuardTopType) { spec = KNAME(U16(ip)); what = KNAME(U16(ip + 2)); v = &sp[-1]; ip += 4; }
             else { uint32_t slot = U16(ip); spec = KNAME(U16(ip + 2)); what = KNAME(U16(ip + 4)); ip += 6; v = slot < fr->scope->hi ? &fr->scope->slots[slot] : NULL; }
+            plain = (VmSpec*)vmIc(fr->chunk, at, 0, prog, &hit);
+            if (FIRE_LIKELY(hit) && v && vmSpecPasses(plain, *v)) break;
             SYNC();
             if (spec && spec[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5) */
                 if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto unwind; }
@@ -3418,7 +3483,12 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && vmComputedOf(vm, v, spec, fr->self, fr->ctargs)) break;
             }
             if (op == OP_GuardLocalType && v && v->kind == K_Array && spec && vmFreshDefined(vm, *v, spec, fr->self, fr->ctargs, &fr->scope->own)) break;
+            object = v && v->kind == K_Class;
             if (v && spec && vmGuardType(vm, v, spec, fr->self, fr->ctargs, what, op == OP_GuardLocalType)) goto unwind;
+            if (!hit && object && spec && KNAME(U16(at + (op == OP_GuardTopType ? 1 : 3)))[0] != '\x05') {   /* (\x05: a sum of `T`s is asked first) */
+                plain = vmSpec(vm, spec);
+                if (plain->typeParam < 0 && !plain->targs) vmIcSet(fr->chunk, at, 0, plain);
+            }
             break;
         }
         case OP_CheckWhere: {

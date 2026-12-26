@@ -1,6 +1,7 @@
 # Typen der Prüfung im erzeugten Code
 
-**Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut ist davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts);
+**Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut sind davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts)
+und die Pakete A, C und D ([gemessen](#gebaut-und-gemessen));
 die Seitentabelle und alles danach gibt es nur als Prototyp. Was jetzt in welcher Reihenfolge lohnt, steht in der [Rangliste](#rangliste), was dabei schiefging, in der
 [Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
@@ -14,12 +15,12 @@ glauben darf, und in welchen Schritten man es ändert. Grundsatz: „Der Compile
   damit seine eigenen Typen verfeinert. Danach Funktionen mit einem zweiten, ungeprüften Eingang.
 * **Der Gewinn** (26. Dezember, mit Text, `char` und Enum in der Tabelle): 0 bis 43 % der Instruktionen, das UI-Programm 7 %; der zweite Eingang bringt höchstens weitere 0 bis
   23 %. Schleifen über eigene Listen und Rechnen in Schleifen gewinnen nichts: dort hat der Generator die Typen schon.
-* **Zuerst aber die Laufzeit**: zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 2 bis 14 % (ui 10 %) und bei einem `new int[n]` für ein `defined int[]` ein
-  Drittel des Programms.
+* **Zuerst aber die Laufzeit** (gebaut): zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 0 bis 10 % (ui 7 %) und bei einem `new int[n]` für ein
+  `defined int[]` 42 bis 75 % des Programms.
 * **Der größere Rest ist kein Typ**: ohne `leafAlive` (und die anderen Prüfungen, die `#performance` weglässt) bleiben weitere 10 bis 37 % weg, und kein Typ beweist, dass ein
   Objekt lebt.
-* **Die VM**: Typen in der Programmdatei brächten höchstens 13 % (eine Schleife aus Ganzzahlen): weiter nicht machen. Zwei Zwischenspeicher in `vm_run.c` ohne neues Format bringen
-  einem Suchbaum 13 %.
+* **Die VM**: Typen in der Programmdatei brächten höchstens 13 % (eine Schleife aus Ganzzahlen): weiter nicht machen. Zwischenspeicher in `vm_run.c` ohne neues Format (gebaut)
+  bringen einem Suchbaum 13 %, Interface-Aufrufen 32 %.
 
 ## Was heute verloren geht
 
@@ -314,14 +315,14 @@ Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
 
 | # | Kandidat | Was weiß wer, wo geht es verloren | Gewinn nativ | Größe | Risiko | Aufwand | |
 |---|---|---|---|---|---|---|---|
-| 1 | `new int[n]` für ein `defined int[]` füllt jedes Element einzeln über `Value` (`arrMakeDefined`) | der Generator kennt das Ziel; er ruft `newTypedArray` ohne `defined` und danach `typeArrayAt` | Textvergleich **-33 %**, sonst 0 | 0 | keins: eine Schleife über Zahlen statt über `Value` | sehr klein | sicher |
-| 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | sicher |
+| 1 | `new int[n]` für ein `defined int[]` füllt jedes Element einzeln über `Value` (`arrMakeDefined`) | der Generator kennt das Ziel; er ruft `newTypedArray` ohne `defined` und danach `typeArrayAt` | Textvergleich **-33 %**, sonst 0 | 0 | keins: eine Schleife über Zahlen statt über `Value` | sehr klein | **gebaut** (A) |
+| 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | **gebaut** (A) |
 | 3 | Seitentabelle mit `int`, `float`, `bool`, `word`, Klasse; der Typ überlebt seine Prüfung | `fcNoteExprType` weiß es, `FcResolveResult` und `FcChunk` haben kein Feld dafür | Interface **-36 %**, n-Körper **-23 %**, `string` **-21 %**, regex **-19 %**, sonst -2 bis -9 %; json, Schleifen 0 | +1 bis -4 % | ein falscher Eintrag liest falschen Speicher: nur mit dem Prüfstand | klein | sicher |
 | 4 | Dazu `string`, `char`, Enum und der Vergleich zweier Objekte | der Generator hat keine Art für sie; eine Klasse mit eigenem `operator==` im Programm macht jeden unbekannten Vergleich zum Aufruf | `OvDef.Scan` **-19 %**, Lexer **-14 %**, Interface -11 %, Bestellungen -7 %, sonst 0 bis -2 % | 0 bis -3 % | wie 3 | klein | sicher |
 | 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **unsicher** |
 | 6 | Zweiter, ungeprüfter Eingang | nach 3 kennt der Aufrufer seine Argumente | höchstens Suchbaum **-23 %**, `listparam` -10 %, Bestellungen -8 %, Textvergleich -7 %, Lexer -6 %, regex -5 %, ui -4 % | höchstens -2 bis -8 %, dazu die zweiten Eingänge | jeder Weg, der nicht bewiesen ist, muss den geprüften nehmen | mittel | **unsicher** |
 | 7 | `self` lebt am Eingang (jeder Aufrufer hat gefragt); eine Funktion, die dann nichts ruft und nichts wirft, braucht keinen Trace-Frame, keine Stack-Prüfung, und ihr Aufruf keine Ausnahmeprüfung | kein Typ; `TraceCannotThrow` ist schon da und scheitert an der Frage nach `self` | `method` **-37 %**, n-Körper **-21 %**, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | alle Eingänge durchsehen: Destruktor, Lambda mit `on`, Reflection, Threads (ein anderer zerstört das Objekt) | mittel | **unsicher** |
-| 8 | regex mit `int[]` statt `any` in `Run` und `RegexMatch.Caps` | die Quelle verschweigt es | regex **-11 %** (nach 3; ohne 3 -7 %) | 0 | `RegexMatch.Caps` ist öffentlich: sein Typ wird enger | sehr klein | sicher |
+| 8 | regex mit `int[]` statt `any` in `Run` und `RegexMatch.Caps` | die Quelle verschweigt es | regex **-11 %** (nach 3; ohne 3 -7 %) | 0 | `RegexMatch.Caps` ist öffentlich: sein Typ wird enger | sehr klein | **gebaut** (D) |
 | 9 | Keine Besitzliste, kein Zähler in Funktionen, die nichts besitzen | der Generator, wenn er seinen eigenen Durchgang danach fragt | Suchbaum -7 % (von Hand), linq -4 %, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | eine Liste zu wenig: Leck oder ein Objekt, das zu früh weg ist | mittel | **unsicher** |
 | 10 | „Lebt noch“ über Aufrufe hinweg | niemand; braucht „diese Funktion zerstört nichts“ | höchstens 10 bis 37 %, mit allen anderen Handle-Prüfungen zusammen; in geradem Code 0 | kleiner | ein Fehler liest freien Speicher | groß | **unsicher**, zuletzt |
 | - | Tests der Typargumente (`targOf_… == &ta_…`) an eigenen Listen | nach 5 | nur Anteil bekannt: 2 bis 6 % nach 4 | kleiner | wie 5 | klein | mit 5 |
@@ -340,15 +341,66 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 
 | Paket | Inhalt | Dateien | |
 |---|---|---|---|
-| **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | sicher |
+| **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | **gebaut** |
 | **B: Tabelle** | 3, dann 4; Prüfstand `FIRE_TYPE_ASSERT` zuerst | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler2.c`, `gen/cppgenerator.c`, `gen/cppgenerator2.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator8.c`; die Hilfen für den Vergleich in eine eigene kleine Datei, nicht in `fire_rt.h`, oder nach A | sicher |
-| **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)) | `native/vm/vm_run.c` | sicher |
-| **D: regex** | 8 | `packages/regex/regex.fire` | sicher |
+| **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)), das Speichern in Felder, `float` | `native/vm/vm_run.c`, `vm.h`, `vm_plugin.c` | **gebaut** |
+| **D: regex** | 8 | `packages/regex/regex.fire` | **gebaut** |
 | **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | unsicher, eigener Branch |
 | **F: Blattfunktionen** (nach B, neben E) | 7 | `gen/trace.c`, `gen/cppgenerator3.c` (Kopf der Funktion), `gen/cppgenerator4.c` (`xCheck`) | unsicher, eigener Branch |
 | **G: `foreach`** (nach B) | 5 | `gen/cppgenerator8.c`, `ExactObjType` in `gen/cppgenerator.c` | unsicher, eigener Branch |
 
 Ein Fall in den Suiten zu jedem Fehler aus dem Abschnitt [oben](#was-der-prototyp-falsch-machte) gehört zu B und G. Punkt 10 erst, wenn E und F gemessen sind.
+
+### Gebaut und gemessen
+
+callgrind, Millionen Instruktionen, gcc -O2, dasselbe erzeugte C mit der Laufzeit vorher und nachher; die Ausgaben sind gleich. Die Programme sind eigene, nicht die der Tabellen oben.
+
+**A (Laufzeit).** `arrPackedZeroUndef` geht je Elementart roh über die Elemente. Die Hilfen für den Besitz fragen an der Aufrufstelle, ob die Liste etwas hält, und rufen erst dann
+(`finishArgsSlow`, `claimToHolderSlow`, ...); der Zeiger auf die Argumentliste wird auch ohne Inhalt gelöscht.
+
+| Programm | vorher | nachher | | Text |
+|---|---|---|---|---|
+| Suchbaum | 70,9 | 64,0 | **-10 %** | 0 % |
+| n-Körper | 18,4 | 17,8 | -3 % | +0,8 % |
+| Interface-Aufrufe | 5,73 | 5,39 | -6 % | 0 % |
+| Bestellungen | 13,0 | 11,7 | **-10 %** | +1,4 % |
+| Textvergleich, nur `defined int[]` | 358,1 | 88,2 | **-75 %** | +0,3 % |
+| spark: Textvergleich | 31,6 | 18,3 | **-42 %** | -0,7 % |
+| regex | 376,4 | 362,8 | -4 % | +1,9 % |
+| markdown | 40,4 | 38,0 | -6 % | +1,9 % |
+| ui | 569,9 | 528,2 | **-7 %** | +0,8 % |
+| json, `list`, `string`, `method`, `lambda` | | | 0 % | 0 bis +1,1 % |
+| `alloc` | 80,8 | 83,0 | +3 % | -0,4 % |
+
+`alloc` verliert, weil dort fast jede Liste etwas hält: die Frage kommt dazu.
+
+**C (VM).** Wie es geht, steht in [VM_C.md](VM_C.md#was-sich-die-vm-merkt). Anders als im Prototyp merkt sich nicht die Stelle im Code eine Klasse, sondern der erklärte Typ alle, die
+schon passten: darum kostet eine Stelle, an der die Klasse wechselt, nichts mehr, sie gewinnt. Dazu kam das Speichern in ein Feld mit erklärtem Typ, das bisher jedes Mal ganz neu
+suchte. Instruktionen der VM (-O2), dieselbe Programmdatei:
+
+| Programm | vorher | nachher | |
+|---|---|---|---|
+| Suchbaum | 1116,7 | 974,7 | **-13 %** |
+| n-Körper | 302,6 | 266,0 | **-12 %** |
+| Interface-Aufrufe | 186,2 | 127,3 | **-32 %** |
+| Bestellungen | 102,7 | 103,2 | +1 % |
+| Textvergleich, nur `defined int[]` | 842,3 | 598,3 | **-29 %** (mit A: die VM benutzt dieselbe Laufzeit) |
+| spark: Textvergleich | 273,4 | 249,7 | -9 % |
+| `method` | 1909,7 | 1693,7 | **-11 %** |
+| `float` | 304,9 | 278,2 | -9 % |
+| `alloc` | 747,4 | 713,8 | -4 % |
+| markdown | 380,1 | 358,4 | -6 % |
+| `array`, regex | | | -3 %, -2 % |
+| json, `list`, `lambda`, `loop`, `fib` | | | -0,3 bis +0,6 % |
+| Schleife mit acht Feldern verschiedener Art (`int`, `byte`, `int[16]`, `float`, `float : m`, `defined int`, `string`, `any`) | 832,2 | 653,6 | **-21 %** |
+| Schleife mit einem Feld: `int` / `defined int` / `byte` / `float` / Klasse | 91,2 / 94,5 / 102,3 / 91,3 / 104,4 | 82,8 / 82,8 / 92,4 / 80,4 / 82,2 | -9 / -12 / -10 / -12 / **-21 %** |
+
+Das Programm `fire` wächst um 0,4 % (Text). `linkage/plugin-operators` und `native/6540` prüfen Stellen, an denen die Klasse wechselt, einen Operator unter einer Klasse ohne ihn, ein
+geladenes, losgelassenes und wieder geladenes Plugin und zwei Programme in einem Prozess.
+
+**D (regex).** `RegexMatch.Caps` ist `int Caps[]`, `Run` nimmt `int caps[], int marks[], int steps[]`. Das Beispiel mit vier Mustern: nativ 365,2 -> 344,0 (**-6 %**, ohne die Seitentabelle; Text
++0,5 %), in der VM 0 %. Als `defined int[]` wären es 338,0 (-7 %); ein `int[]` des Programms bekäme davon aber eine Kopie statt des Arrays, darum ist
+das öffentliche Feld ein gewöhnliches. `Caps` benutzt außerhalb von `regex.fire` niemand (Packages, Tools, Beispiele, Dokumente, Tests).
 
 ### Nicht gemessen
 
@@ -373,6 +425,8 @@ Der alte Plan, mit dem Stand vom 26. Dezember; was jetzt gilt, sind die [Pakete]
 | 7 | „Lebt noch“ einmal je Variable | in geradem Code 0 %; erst als Analyse über Aufrufe (Punkt 10) |
 
 ## Die VM
+
+Die Messung vor dem Bau; was davon gebaut ist und was es brachte, steht [oben](#gebaut-und-gemessen).
 
 callgrind über `forge bytecode` und eine VM mit -O2 (26. Dezember). **Ohne Wächter**: `GuardLocal`, `GuardTop`, `GuardTopType` und `GuardLocalType` tun nichts - die Obergrenze für
 jede Typinformation über Parameter und Variablen. **Operator, Klasse**: zwei Zwischenspeicher in `vm_run.c`, ohne neues Format. **Ganzzahlen**: `Add`, `Sub`, `Mul`, `Lt` und die

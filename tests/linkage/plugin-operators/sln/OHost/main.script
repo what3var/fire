@@ -1,0 +1,50 @@
+#import "OApi"
+#import "reflection"
+// What the VM keeps at a place in the code and in a class, across Library.Load and Unload: "has no such operator", the classes that passed a check, the field
+// a store writes. FIRE_TEST_PLUGIN: the plugin with a class below OApi.Fine that has operators.
+// (natively a program without any class with operators does not ask for those of a plugin: hence one here)
+class Num { public int Size = 1; construct() { } bool operator==(class o) { return this.Size == o.Size } int operator+(int k) { return this.Size + k } }
+class Slot { public OApi.IPart Held; public OApi.Part Exact; public byte Small }
+class Box { public string Small; public any Held; public OApi.Fine Exact }
+class Place {
+    public static string Same(any a, any b) { return "" + (a == b) }
+    public static string Plus(any a, any b) { try { return "" + (a + b) } catch (Exception e) { return e.Message } }
+    public static string Name(any x) { try { OApi.IPart p = x!OApi.IPart; return p.Name() } catch (Exception e) { return e.Message } }
+    public static string Store(any o, any x) {
+        string r = ""
+        try { o.Held = x; r = r + "held" } catch (Exception e) { r = r + e.Message }
+        try { o.Exact = x; r = r + ", exact" } catch (Exception e) { r = r + ", " + e.Message }
+        try { o.Small = 200; r = r + ", " + o.Small } catch (Exception e) { r = r + ", " + e.Message }
+        return r
+    }
+}
+var one = new OApi.Part(1)
+var same = new OApi.Part(1)
+var fine = new OApi.Fine(1)
+var slot = new Slot()
+var box = new Box()
+var Show = (string when) => {
+    print(when + ": " + Place.Same(one, same) + " " + Place.Same(fine, one) + " " + Place.Same(one, undefined) + " | " + Place.Plus(one, 2) + " | " + Place.Plus(fine, 2) + " | " + Place.Same(new Num(), one) + " " + Place.Plus(new Num(), 2))
+    print(Place.Name(one) + ", " + Place.Name(fine) + ", " + Place.Name(slot) + ", " + Place.Name(5))
+    print(Place.Store(slot, one) + " / " + Place.Store(slot, fine) + " / " + Place.Store(slot, box))
+    print(Place.Store(box, one) + " / " + Place.Store(box, fine) + " / " + Place.Store(slot, undefined))
+}
+var Foreign = (string when) => {
+    any bolt = Reflect.New("OKit.Bolt", [])
+    any tiny = Reflect.New("OKit.Tiny", [])
+    print(when + ": " + Place.Name(bolt) + ", " + Place.Name(tiny) + ", " + Place.Same(tiny, one) + " " + Place.Same(fine, tiny) + " " + Place.Plus(tiny, 4) + " " + Place.Same(bolt, one) + " " + Place.Plus(bolt, 4))
+    print(Place.Store(slot, bolt) + " / " + Place.Store(slot, tiny) + " / " + Place.Store(box, bolt) + " / " + Place.Store(box, tiny))
+    slot.Held = undefined; slot.Exact = undefined; box.Held = undefined; box.Exact = undefined
+}
+Show("before")
+Show("again")
+string path = Environment.Get("FIRE_TEST_PLUGIN")
+var lib = Library.Load(path)
+Show("loaded")
+Foreign("its own")
+Foreign("twice")
+lib.Unload()
+Show("unloaded")
+Library.Load(path)
+Show("reloaded")
+Foreign("its own")

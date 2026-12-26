@@ -1,0 +1,71 @@
+// The VM keeps at a place in the code what it found for a class: "no such operator", a check that was passed, the field a store writes. Here one place sees many
+// classes, in an order in which something kept wrongly would show.
+class Base { public int v; construct(int v) { this.v = v } }
+class WithOp : Base { construct(int v) : base(v) { } bool operator==(class o) { return this.v == o.v } int operator+(int k) { return this.v + k } }
+class Under : WithOp { construct(int v) : base(v) { } }
+class Other { public int v; construct(int v) { this.v = v } }
+interface IShape { int Kind() }
+class A : IShape { public int Kind() { return 1 } }
+class B : IShape { public int Kind() { return 2 } }
+class C : B { public override int Kind() { return 3 } }
+class M {
+    public static any Same(any a, any b) { return a == b }
+    public static any Plus(any a, any b) { try { return a + b } catch (Exception e) { return e.Message } }
+    public static string KindOf(any x) { try { IShape s = x!IShape; return "" + s.Kind() } catch (Exception e) { return e.Message } }
+    public static undefined Set(any o, any x) { try { o.n = x; print(o.n) } catch (Exception e) { print(e.Message) } }
+    public static undefined SetNext(any o, any x) { try { o.next = x; print(o.next != undefined) } catch (Exception e) { print(e.Message) } }
+}
+// the operator: a miss on the base, then a class below it that has one, then the base again; an overload that does not take the value is no "has none"
+for (int i = 0; i < 2; i++) {
+    print(M.Same(new Base(1), new Base(1)) + " " + M.Same(new WithOp(1), new Base(1)) + " " + M.Same(new Under(1), new Other(1)) + " " + M.Same(new Base(1), new WithOp(1)) + " " + M.Same(new Other(1), undefined))
+    print(M.Plus(new WithOp(1), 2) + " | " + M.Plus(new Under(1), 3) + " | " + M.Plus(new Base(1), 2))
+}
+// the check of a declared type: classes that fit and some that do not, at one place
+any things = [new A(), new B(), new C(), new Other(1), new A(), "x", undefined, new C(), 5, new Other(2), new B()]
+for (int i = 0; i < things.Length; i++) { print(M.KindOf(things[i])) }
+class Typed {
+    public static string Take(IShape s) { return s == undefined ? "none" : "" + s.Kind() }
+    public static string Def(defined IShape s) { return "" + s.Kind() }
+}
+any call = undefined
+for (int i = 0; i < things.Length; i++) {
+    call = things[i]
+    try { print(Typed.Take(call!IShape)) } catch (Exception e) { print(e.Message) }
+    try { print(Typed.Def(call!IShape)) } catch (Exception e) { print(e.Message) }
+}
+// a destroyed object at a place where its class passed before
+any dead = undefined
+if (true) { var gone = new A(); dead = gone }
+try { print(M.KindOf(dead)) } catch (Exception e) { print(e.Message) }
+// a store at one place into fields of one name with different declarations
+class FInt { public int n }
+class FByte { public byte n }
+class FNar { public int[8] n }
+class FFlo { public float n }
+class FF32 { public float[32] n }
+class FWor { public word n }
+class FMet { public float:m n }
+class FAny { public any n }
+class FDef { public defined int n = 7 }
+class FStr { public string n }
+class FBoo { public bool n }
+class FPro { int h; public int n { get { return this.h * 10 } set { this.h = value } } }
+class FSub : FNar { public int extra = 1 }
+any objects = [new FInt(), new FByte(), new FNar(), new FFlo(), new FF32(), new FWor(), new FMet(), new FAny(), new FDef(), new FStr(), new FBoo(), new FPro(), new FSub()]
+enum Color { Red, Green }
+any values = [3, 300, 0.1, 2m, "t", undefined, true, 'c', Color.Green, 200!word, 5s, -1]
+for (int k = 0; k < values.Length; k++) { for (int i = 0; i < objects.Length; i++) { M.Set(objects[i], values[k]); M.Set(objects[i], values[k]) } }
+// a field of a class type: what fits, what does not, `undefined`, a destroyed one
+class Node { public Node next; public int list[] }
+class Leaf : Node { }
+class Bag<T> { public T next; public List<T> l }
+any holders = [new Node(), new Leaf(), new Bag<Node>(), new Bag<int>()]
+any nexts = [new Node(), new Leaf(), new Other(1), undefined, 4, dead, new Node()]
+for (int k = 0; k < nexts.Length; k++) { for (int i = 0; i < holders.Length; i++) { M.SetNext(holders[i], nexts[k]); M.SetNext(holders[i], nexts[k]) } }
+// two floats: the order of NaN, a unit, the zero
+float nan = 0.0 / 0.0
+print((nan < 1.0) + " " + (nan > 1.0) + " " + (1.0 > nan) + " " + (nan <= nan) + " " + (nan >= nan) + " " + (nan < nan))
+if (nan < 1.0) { print("below") }
+if (1.0 >= nan) { print("above") }
+print((1.5m + 2.5m) + " " + (1.5m * 2.0) + " " + (3.0m / 2.0m) + " " + (1.0 / 0.0) + " " + (-1.0 / 0.0) + " " + (2.5m - 3.5m))
+//# name: one place in the code and objects of many classes: an operator only some have, a check of a type, stores into fields of one name that are declared differently, two floats (NaN)

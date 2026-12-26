@@ -1,0 +1,22 @@
+title: Plugins und die Zwischenspeicher der VM: ein Plugin bringt Klassen an Stellen im Code, die andere Klassen gesehen haben - eine mit Operatoren unter einer, von der die VM schon weiss, dass sie keine hat; Unload, noch einmal geladen; zwei Programme in einem Prozess
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/host $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p OHost --engine native --toolchain gcc -o $OUT/host/host
+forge build All.firesln -p OKit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/okit
+env FIRE_TEST_PLUGIN=$OUT/kit/okit.so
+run $OUT/host/host
+expect $CASE/operators.expected
+forge bytecode All.firesln -p OHost -o $OUT/host.fbc
+env FIRE_TEST_PLUGIN=$OUT/kit/okit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/operators.expected
+# twice in one process of the VM built with AddressSanitizer: the class ids of the second program are those of the first
+when asan
+sh gcc -g -O1 -fsanitize=address -fno-omit-frame-pointer -w $FIRE_NATIVE_ROOT/vm/fire.c -o $OUT/fire-asan -lm -lpthread -ldl -Wl,--no-as-needed -lstdc++
+env ASAN_OPTIONS=detect_leaks=1:abort_on_error=0
+run $OUT/fire-asan $OUT/host.fbc $OUT/host.fbc
+expect $CASE/operators-twice.expected
+lacks "Sanitizer"
+end

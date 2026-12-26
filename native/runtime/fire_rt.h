@@ -10064,6 +10064,33 @@ FIRE_FN Value arrZero(const ArrTyped* t) {
     if (t->elem == E_Char) return Char(0);
     return arrElemIsFloat(t->elem) ? Float(0, u) : Int(0, u);
 }
+/* The undefined elements of a packed array become 0, in the numbers themselves (`new int[n]` for a `defined int a[]` is full of them): the hint of `undefined` of
+ * the element is replaced by the bits of the zero. False: some numbers have the bits of the hint (`t->real`) - then element by element. */
+FIRE_FN bool arrPackedZeroUndef(const ArrTyped* t, uint32_t n) {
+    uint32_t i;
+    if (t->real) return false;
+#define FIRE_ZERO_UNDEF_(T, hint) { T* d = (T*)t->data; for (i = 0; i < n; i++) if (d[i] == (T)(hint)) d[i] = 0; return true; }
+    /* (the bits of a float through memcpy: its storage is read as a float right after) */
+#define FIRE_ZERO_UNDEF_BITS_(F, B, hint) { F* d = (F*)t->data; for (i = 0; i < n; i++) { B b; memcpy(&b, &d[i], sizeof b); if (b == (hint)) d[i] = 0; } return true; }
+    switch (t->elem) {
+        case E_I8: FIRE_ZERO_UNDEF_(int8_t, INT8_MIN)
+        case E_I16: FIRE_ZERO_UNDEF_(int16_t, INT16_MIN)
+        case E_I32: FIRE_ZERO_UNDEF_(int32_t, INT32_MIN)
+        case E_I64: FIRE_ZERO_UNDEF_(FireInt, FIRE_INT_UNDEF)
+        case E_U8: FIRE_ZERO_UNDEF_(uint8_t, 0xFF)
+        case E_Bool: FIRE_ZERO_UNDEF_(uint8_t, 2)
+        case E_Char: FIRE_ZERO_UNDEF_(uint16_t, 0xFFFF)
+        case E_F8: case E_F16: case E_F32: FIRE_ZERO_UNDEF_BITS_(float, uint32_t, FIRE_UNDEF_F32)
+#ifdef FIRE_FLOAT32
+        case E_F64: FIRE_ZERO_UNDEF_BITS_(float, uint32_t, FIRE_UNDEF_F32)
+#else
+        case E_F64: FIRE_ZERO_UNDEF_BITS_(double, uint64_t, FIRE_UNDEF_F64)
+#endif
+        default: return false;
+    }
+#undef FIRE_ZERO_UNDEF_
+#undef FIRE_ZERO_UNDEF_BITS_
+}
 /* Makes the typed array `a` a defined one (`defined int a[]`, TU_DEFINED): an undefined element becomes the zero of the type (`new int[n]` starts at 0). An
  * array of objects has no zero: one with an undefined element cannot be defined - the ArgumentException, false. */
 FIRE_FN bool arrMakeDefined(Arr* a) {
@@ -10081,8 +10108,10 @@ FIRE_FN bool arrMakeDefined(Arr* a) {
             }
     }
     if (t->packed) {
-        Value zero = arrZero(t);
-        for (i = 0; i < a->length; i++) if (arrPackedGet(a, i).kind == K_Undefined) arrPackedSet(a, i, zero);
+        if (!arrPackedZeroUndef(t, a->length)) {
+            Value zero = arrZero(t);
+            for (i = 0; i < a->length; i++) if (arrPackedGet(a, i).kind == K_Undefined) arrPackedSet(a, i, zero);
+        }
     } else {
         Value zero = arrZero(t);
         Value* items = (Value*)t->data;
@@ -12839,14 +12868,19 @@ FIRE_FN void fire_carryFromArgs(Value v, OwnList* al) {
 /* The arguments are scopes of the call (SPEC 2.3): what the call returned that belongs to `al` - directly or through objects in it (an element of a list
  * that was passed as `Boxes()`, a field of an argument object) - leaves `al` (the caller's `adopt` takes it), like a local of the callee at its `return`
  * (the VM keeps such arguments in the callee's base scope, vmReturn's transferTree sees them there). */
-FIRE_FN void finishArgs(Value result, OwnList* al) {
+FIRE_FN void finishArgsSlow(Value result, OwnList* al) {
     Owned* o = ownedOf(result);
-    g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
     /* (a `resume(value)` that passes this call on its way to the throw: the value goes to the throw like a returned one - what the call took in `al` goes along, SPEC 7.6) */
-    if (FIRE_UNLIKELY(g_unwind.active) && g_unwind.kind == UW_RESUME && al->head) transferTree(g_unwind.value, &al, 1);
+    if (FIRE_UNLIKELY(g_unwind.active) && g_unwind.kind == UW_RESUME) transferTree(g_unwind.value, &al, 1);
     if (o && o->owner && (o->owner == al || (al->head && scopeListOf(o) == al))) ownUnlink(o);
     if (al->head) fire_carryFromArgs(result, al);
     if (al->head) destroyList(al);
+}
+/* (mostly the callee took nothing or kept what it took: an empty list - the test in place. What belongs to a list, directly or through its owners, hangs below
+ * the list's head: with an empty one nothing in the program does. The same holds for claimToHolder and the ...P functions at the end of this file.) */
+FIRE_ALWAYS_INLINE FIRE_FN void finishArgs(Value result, OwnList* al) {
+    g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
+    if (FIRE_UNLIKELY(al->head != NULL)) finishArgsSlow(result, al);
 }
 
 /* ---- The first slot owns an unclaimed value (SPEC 2.1) ----
@@ -12867,7 +12901,7 @@ FIRE_FN void claimToList(Value v, OwnList* from, OwnList* to) {
     claimTree(ownedOf(v), from, to);
 }
 /* `obj.f = E`, `arr[i] = E`, a field initializer: the object (the array) claims an unclaimed value. */
-FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) {
+FIRE_FN void claimToHolderSlow(Value holder, Value v, OwnList* from) {
     Owned* o = ownedOf(v);
     Owned* h = ownedOf(holder);
     LocalScopes scopes;
@@ -12882,6 +12916,7 @@ FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) {
     if (!a->parts) a->parts = newPartsList(&a->h);
     claimTree(o, from, a->parts);
 }
+FIRE_ALWAYS_INLINE FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) { if (from->head) claimToHolderSlow(holder, v, from); }
 /* An array literal: its elements are slots of the array - unclaimed ones belong to it. */
 FIRE_FN void claimElements(Value arr, OwnList* from) {
     Owned* h = ownedOf(arr);
@@ -20016,11 +20051,16 @@ FIRE_FN bool recFieldOk(Value v) {
 }
 /* (the hash of a field of a record: a record by its content) */
 FIRE_FN int64_t recFieldHash(Value v) { return keyHash(v); }
-#define FIRE_HOISTFROMP_(pv, from, to) (FIRE_OWNKIND((pv)->kind) ? hoistFrom(*(pv), from, to) : (void)0)
+/* (first the list: what it does not hold cannot leave it) */
+#define FIRE_HOISTFROMP_(pv, from, to) ((from)->head && FIRE_OWNKIND((pv)->kind) ? hoistFrom(*(pv), from, to) : (void)0)
 FIRE_ALWAYS_INLINE FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { FIRE_HOISTFROMP_(v, from, to); }
-FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) { transferTree(*v, lists, n); }
-FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
-#define FIRE_CLAIMTOLISTP_(pv, from, to) (FIRE_OWNKIND((pv)->kind) ? claimToList(*(pv), from, to) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) {
+    int i;
+    if (!FIRE_OWNKIND(v->kind)) return;
+    for (i = 0; i < n; i++) if (lists[i]->head) { transferTree(*v, lists, n); return; }
+}
+FIRE_ALWAYS_INLINE FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
+#define FIRE_CLAIMTOLISTP_(pv, from, to) ((from)->head && FIRE_OWNKIND((pv)->kind) ? claimToList(*(pv), from, to) : (void)0)
 FIRE_ALWAYS_INLINE FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { FIRE_CLAIMTOLISTP_(v, from, to); }
 
 /* ---------------------------------------------------------------------------------------------------------------------

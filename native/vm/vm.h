@@ -138,12 +138,19 @@ typedef struct VmFieldInfo {
     VmAttr* attrs;             /* its attributes (NULL: none) */
     uint32_t nattrs;
     void* fieldPtr;            /* `&obj.n` of a field declared `defined`: its FireFieldPtr (made on first use) */
+    /* a store whose place in the code knows the field (vm_run.c, vmFieldFits): its index in an object + 1, and its unit and its type as they are looked up (0, NULL: not used yet) */
+    uint32_t index;
+    struct VmDemand* demand;
+    struct VmSpec* spec;
 } VmFieldInfo;
 typedef struct VmMethod { const char* name; VmProto** ov; uint32_t nov; } VmMethod;
 typedef struct VmCtor { int32_t arity; VmProto* p; } VmCtor;
 
 /* Candidates: the methods a call of `name` with `argc` arguments may reach, the first the one without overloading by type. */
 typedef struct VmCands { const char* name; int32_t argc; VmProto** protos; VmClass** declaring; uint32_t n; bool runtimeChoice; struct VmCands* next; } VmCands;
+
+/* The operators an object on the left can have as a method with one parameter (VmClass.noOps: a bit each, at most 32); their names: vmOperatorNames */
+enum { VOP_ADD, VOP_SUB, VOP_MUL, VOP_DIV, VOP_MOD, VOP_POW, VOP_AND, VOP_OR, VOP_XOR, VOP_SHL, VOP_SHR, VOP_USHR, VOP_EQ, VOP_NE, VOP_LT, VOP_LE, VOP_GT, VOP_GE, VOP_COUNT_ };
 
 enum { VC_ACTOR = 1, VC_RECORD = 2, VC_REFLHELPER = 4, VC_KEEP = 8, VC_NOTSER = 16, VC_NOCOPY = 32 };
 
@@ -178,6 +185,7 @@ struct VmClass {
     uint32_t nxctors;
     VmProto* dtor;
     VmCands* cands;         /* the candidates computed so far */
+    uint32_t noOps;         /* the operators (bits 1 << VOP_...) it is known not to have, nor its bases: `n == undefined` looks for none again (vmBinaryOperator) */
     uint32_t id;            /* the class id of the runtime (index into g_classDescs) */
     int32_t typeParams;     /* the number of type parameters (a generic class `List<T>`: 1), from its mangled name or its base's */
     bool isException;       /* Exception or derived from it */
@@ -226,6 +234,7 @@ struct VmProgram {
     uint32_t nresources;
     VmChunk* top;
     uint8_t mode, floatWidth, intWidth, wordWidth;   /* mode: 0 Debug, 1 Release, 2 Performance */
+    const char* opNames[VOP_COUNT_];   /* the names of the operators, interned on first use (vmBinaryOperator) */
     VmClass* extClass[16];  /* the base-type extensions by the runtime's kind (`class extends string`: "$string") */
     /* the strings of the constants (immortal Str, freed with the program) */
     Str** strs;
