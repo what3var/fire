@@ -1,0 +1,20 @@
+// Loops at the top level: a value of a round that goes to a global variable stays, the rest dies with the round; a function called from the round sees the globals only
+class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class F { public static int Seen = 1
+    public static string Look() { return "" + F.Seen } public static any Give(int i) { return i == 1 ? new D("one") : i } }
+
+any kept = undefined
+for (var i = 0; i < 3; i++) {
+    var a = i + 5
+    { var b = a; { var c = b; F.Seen = c + 1; print(F.Look()) } }
+    any g = F.Give(i)
+    if (i == 1) { kept = g }
+    var d = new D("round" + i)
+}
+print(kept.n)
+var n = 0
+while (n < 3) { var step = n; n++; if (step == 1) { D x = new D("while"); continue } print("w" + step + F.Look()) }
+do { var m = n; n--; { any y = F.Give(m); if (y is of D) { print("d " + y.n) } } } while (n > 0)
+var after = 7
+print(after + F.Seen)
+//# name: Blocks: loops at the top level and the global variables

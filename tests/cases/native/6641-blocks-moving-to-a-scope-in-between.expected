@@ -1,0 +1,47 @@
+~x00
+deeper y0
+~y0
+~x02
+mid x01
+~x01
+~x10
+deeper y1
+~y1
+~x12
+mid x11
+~x11
+still 0
+round 0
+one out
+still 1
+~up
+round 1
+v is up
+v still
+~v
+w is up twice
+w still
+w still too
+~w
+--
+True False False
+True
+True True
+False
+behind 0
+~j0
+local now
+~j1
+behind 1
+True
+True
+~tmp
+~l0
+~m0
+~l1
+~m1
+done
+~k0
+~k1
+~arg
+end

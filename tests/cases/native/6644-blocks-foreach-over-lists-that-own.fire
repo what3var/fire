@@ -1,0 +1,22 @@
+// foreach over lists, arrays, temporaries and enumerators of the program: the collection lives as long as the loop, an element that is made for the round dies with it
+class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class Making : IEnumerator<D> { int i = 0; public bool MoveNext() { this.i++; return this.i <= 3 } public D GetCurrent() { return new D("made" + this.i) } }
+class Makes : IEnumerable<D> { destruct() { print("~Makes") } public IEnumerator<D> GetEnumerator() { return new Making() } }
+class P {
+    static List<D> Some(int n) { var l = new List<D>(Owns.Values); for (int i = 0; i < n; i++) { l.Add(new D("e" + i)) } return l }
+    public static undefined Run() {
+        foreach (d in P.Some(3)) { string t = d.n; if (t == "e1") { any keep = d; print("one " + keep.n) } else { print(t) } }
+        print("list gone")
+        foreach (d in new Makes()) { string t = d.n; if (t == "made2") { continue } foreach (e in [1, 2]) { int k = e * 2; if (k > 2) { print(t + k) } } }
+        print("maker gone")
+        var own = P.Some(2)
+        foreach (a in own) { foreach (b in own) { if (a == b) { continue } D x = a; D y = b; print(x.n + y.n) } }
+        foreach (s in ["a", "b"]) { string u = s + s; while (u.length < 5) { u += s; { string w = u; if (w.length == 4) { print(w) } } } }
+        any mixed[] = [1, new D("mix"), "two", [3, 4]]
+        foreach (m in mixed) { any v = m; if (v is of D) { any d = v; print(d.n) } else { if (v is of string) { string s = v!string; print(s) } } }
+        foreach (c in "ab") { char x = c; { char y = x; print(y) } }
+    }
+}
+P.Run()
+print("end")
+//# name: Blocks: foreach over owned lists, fresh lists and enumerators that make their elements
