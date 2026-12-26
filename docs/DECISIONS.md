@@ -667,6 +667,10 @@ Laufzeit. Ebenfalls seit 25.12.2026: `undefined lambda<T>` als Typargument und a
 geprüft (nicht bei `T` = `any`, `byte`, `word` oder nicht bekannt, und nicht in statischem Code einer generischen Klasse). Die Länge eines Texts oder Arrays hat für den Typprüfer
 keine Einheit: `L("a".length)` mit `L<T>(T x)` ist `L<int>`, wie zur Laufzeit; `int:cm a = "abc".length` ist jetzt schon beim Prüfen `TC006`.
 
+**Umgesetzt** (26.12.2026), Funde: was `resume` einer Division durch null oder einem Zugriff neben einem typisierten Array gibt, wird gegen den Typ der Stelle geprüft, in VM und nativ gleich
+([SPEC](spec/SPEC.md) 7.5; passt es nicht, ist es dieselbe Ausnahme am selben Ort, danach 0 oder `undefined`). Ein `resume` nach einem Fehler der Laufzeit beendet die VM nicht mehr still. Lambdas in
+einem Array-Literal nehmen ihre Typen aus der Deklaration.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
