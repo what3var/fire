@@ -531,23 +531,7 @@ namespace SparkApp {
             this.WriteProblem.WordWrap = true
             this.WriteProblem.Visible = problem != ""
             this.Add(this.WriteProblem)
-            this.Add(this.frame)
-            if (problem != "") {
-                this.Choice.Download = false
-                foreach (b in this.Actions) { if (b.Visible && b.Text == I18n.Text("spark", "toolchains.get")) { b.Enabled = false } }
-            }
-            // (only the compilers of Build and Publish: the 16-bit one is never chosen here)
-            foreach (r in this.Choice.Rows) { if (r.Machine && r.Installable && ToolchainPanel.Kinds().Contains(r.Kind)) { offers = true } }
-            this.DownloadBox = new UI.CheckBox(I18n.Text("spark", "toolchains.downloadMissing"), 0, 0, this.Choice.Download)
-            this.DownloadBox.ToolTip = I18n.Text("spark", "toolchains.downloadMissingTip")
-            this.DownloadBox.OnChange = func () on this => {
-                this.Choice.Download = this.DownloadBox.IsChecked
-                this.ShowChoice()
-            }
-            this.DownloadBox.Visible = offers
-            this.DownloadBox.Enabled = problem == ""
-            this.Add(this.DownloadBox)
-            // what the choice comes to
+            // what the choice comes to, above the table
             var box = new UI.Border(0, 0, -1, -1)
             box.CornerRadius = 6
             box.Thickness = 0
@@ -558,26 +542,31 @@ namespace SparkApp {
             this.PublishSummary = ToolchainPanel.Text("", this.Tone("text"))
             lines.Add(this.BuildSummary)
             lines.Add(this.PublishSummary)
+            lines.VerticalAlign = UI.VAlign.Center
             box.SetChild(lines)
-            this.Add(box)
-            // Refresh and an own compiler
-            var bar = new UI.StackPanel(0, 0, -1, 30, true, 8, 0)
+            // Refresh and an own compiler (beside it)
+            var bar = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+            bar.Dock = UI.Dock.Right
+            bar.Margin = new UI.Thickness(10, 0, 0, 0)
             var refresh = new UI.Button(I18n.Text("spark", "toolchains.refresh"), 0, 0, -1, 28)
             SparkDialog.SetIcon(refresh, "Refresh")
-            refresh.MinWidth = 110
+            refresh.MinWidth = 160
             refresh.ToolTip = I18n.Text("spark", "toolchains.refreshTip")
             refresh.OnClick = func () on this => { this.Refresh() }
             bar.Add(refresh)
             var addOwn = new UI.Button(I18n.Text("spark", "toolchains.custom"), 0, 0, -1, 28)
             SparkDialog.SetIcon(addOwn, "Add")
-            addOwn.MinWidth = 150
+            addOwn.MinWidth = 160
             addOwn.ToolTip = I18n.Text("spark", "toolchains.customTip")
             addOwn.OnClick = func () on this => {
                 this.customRow.Visible = !this.customRow.Visible
                 this.Invalidate()
             }
             bar.Add(addOwn)
-            this.Add(bar)
+            var overview = new UI.DockPanel(0, 0, -1, -1)
+            overview.Add(bar)
+            overview.Add(box)
+            this.Add(overview)
             this.customRow = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
             var fieldRow = new UI.DockPanel(0, 0, -1, -1)
             var use = new UI.Button(I18n.Text("spark", "toolchains.customUse"), 0, 0, -1, 26)
@@ -601,6 +590,22 @@ namespace SparkApp {
             this.customRow.Add(this.CustomProblem)
             this.customRow.Visible = this.Custom[1] != ""
             this.Add(this.customRow)
+            if (problem != "") {
+                this.Choice.Download = false
+                foreach (b in this.Actions) { if (b.Visible && b.Text == I18n.Text("spark", "toolchains.get")) { b.Enabled = false } }
+            }
+            // (only the compilers of Build and Publish: the 16-bit one is never chosen here)
+            foreach (r in this.Choice.Rows) { if (r.Machine && r.Installable && ToolchainPanel.Kinds().Contains(r.Kind)) { offers = true } }
+            this.DownloadBox = new UI.CheckBox(I18n.Text("spark", "toolchains.downloadMissing"), 0, 0, this.Choice.Download)
+            this.DownloadBox.ToolTip = I18n.Text("spark", "toolchains.downloadMissingTip")
+            this.DownloadBox.OnChange = func () on this => {
+                this.Choice.Download = this.DownloadBox.IsChecked
+                this.ShowChoice()
+            }
+            this.DownloadBox.Visible = offers
+            this.DownloadBox.Enabled = problem == ""
+            this.Add(this.frame)
+            this.Add(this.DownloadBox)
             if (!this.Assistant) {
                 var hint = ToolchainPanel.Text(I18n.Text("spark", "toolchains.hint"), this.Tone("dim"))
                 hint.WordWrap = true

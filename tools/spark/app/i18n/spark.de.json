@@ -800,7 +800,18 @@
     "back": "Zurück",
     "next": "Weiter",
     "finish": "Fertigstellen",
-    "gitIntro": "spark zeigt den Zustand eines Repositorys im Solution Explorer und ruft git für Commits, Zweige, Pull und Push auf.",
+    "languageSystem": "Systemsprache",
+    "gitReady": "Git ist einsatzbereit",
+    "gitNotReady": "Git fehlt noch",
+    "gitIdentity": "Name und E-Mail in Ihren Commits",
+    "gitName": "Name",
+    "gitEmail": "E-Mail",
+    "gitIdentityHint": "Beides steht in jedem Commit und gilt für alle Repositorys dieses Benutzers (git config --global). Leer lassen ändert nichts.",
+    "gitStatus": "Geänderte Dateien im Solution Explorer sehen",
+    "gitCommit": "Commits und Zweige anlegen, ohne Konsole",
+    "gitSync": "Pull und Push mit einem Klick",
+    "gitIdentityFailed": "git konnte Name und E-Mail nicht übernehmen: {reason}",
+    "gitIdentitySummary": "Commits als {name}",
     "toolchainsIntro": "Native Builds (die native Engine, Veröffentlichen) brauchen einen C-Compiler. spark zeigt die dieses Rechners; ein portabler lässt sich neben forge herunterladen. Alles hier lässt sich später unter Extras > Toolchains ändern.",
     "assistant": {
       "intro": "Ein kleiner Helfer am Rand des Editors mit einem kleinen Sprachmodell, das auf diesem Rechner läuft - nichts verlässt den Rechner. Er bleibt aus, solange Sie ihn nicht einschalten.",
@@ -843,8 +854,8 @@
       "targetsNone": "Zusätzliche Targets: jetzt keine"
     },
     "filetypes": {
-      "intro": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Explorer zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das wird nur für Sie eingetragen (ohne Administratorrechte) und lässt sich unter Extras > Optionen rückgängig machen.",
-      "introLinux": "spark kann die Dateien von fire per Doppelklick öffnen und ihre Symbole im Dateimanager zeigen: Skripte (.fire, .script), Oberflächen (.fxml), Projektmappen und Projekte, Schaltungen, Canvas, Block- und Mesh-Modelle; bei Markdown (.md) erscheint spark nur unter \"Öffnen mit\". Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Desktop-Eintrag, Symbole und Dateitypen werden nur für Sie eingerichtet (in ~/.local/share, ohne Administratorrechte) und lassen sich unter Extras > Optionen wieder entfernen.",
+      "intro": "spark kann diese Dateien per Doppelklick öffnen und ihre Symbole im Explorer zeigen. Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das gilt nur für Sie und lässt sich unter Extras > Optionen rückgängig machen.",
+      "introLinux": "spark kann diese Dateien per Doppelklick öffnen und ihre Symbole im Dateimanager zeigen. Ein Typ, den schon ein anderes Programm öffnet, bleibt bei ihm. Das gilt nur für Sie (in ~/.local/share) und lässt sich unter Extras > Optionen rückgängig machen.",
       "on": "Die Typen anhaken, die spark öffnen soll:"
     },
     "lookIntro": "Dunkel oder hell: \"System\" folgt der Einstellung deines Desktops.",

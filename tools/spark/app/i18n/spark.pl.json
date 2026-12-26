@@ -800,7 +800,18 @@
     "back": "Wstecz",
     "next": "Dalej",
     "finish": "Zakończ",
-    "gitIntro": "spark pokazuje stan repozytorium w eksploratorze rozwiązania i uruchamia gita do commitów, gałęzi, pull i push.",
+    "languageSystem": "Język systemu",
+    "gitReady": "Git jest gotowy",
+    "gitNotReady": "Brakuje Gita",
+    "gitIdentity": "Nazwa i e-mail w Twoich commitach",
+    "gitName": "Nazwa",
+    "gitEmail": "E-mail",
+    "gitIdentityHint": "Oba są w każdym commicie i dotyczą wszystkich repozytoriów tego użytkownika (git config --global). Puste pola niczego nie zmieniają.",
+    "gitStatus": "Zmienione pliki widoczne w eksploratorze rozwiązania",
+    "gitCommit": "Commity i gałęzie bez konsoli",
+    "gitSync": "Pull i push jednym kliknięciem",
+    "gitIdentityFailed": "git nie mógł zapisać nazwy i e-maila: {reason}",
+    "gitIdentitySummary": "commity jako {name}",
     "toolchainsIntro": "Kompilacje natywne (silnik natywny, publikacja) wymagają kompilatora C. spark wymienia te z tego komputera; przenośny można pobrać obok forge. Wszystko tutaj można później zmienić w Narzędzia > Narzędzia kompilacji.",
     "assistant": {
       "intro": "Mały pomocnik przy krawędzi edytora, oparty na małym modelu językowym działającym na tym komputerze - nic nie opuszcza maszyny. Pozostaje wyłączony, dopóki go nie włączysz.",
@@ -843,8 +854,8 @@
       "targetsNone": "Dodatkowe cele: na razie żadne"
     },
     "filetypes": {
-      "intro": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis dotyczy tylko Ciebie (bez uprawnień administratora) i można go cofnąć w Narzędzia > Opcje.",
-      "introLinux": "spark może otwierać pliki fire podwójnym kliknięciem i pokazywać ich ikony w menedżerze plików: skrypty (.fire, .script), interfejsy (.fxml), rozwiązania i projekty, układy, płótna, modele blokowe i siatkowe; dla Markdown (.md) spark pojawia się tylko w „Otwórz za pomocą”. Typ, który otwiera już inny program, zostaje przy nim. Wpis pulpitu, ikony i typy plików są instalowane tylko dla Ciebie (w ~/.local/share, bez uprawnień administratora) i można je usunąć w Narzędzia > Opcje.",
+      "intro": "spark może otwierać te pliki podwójnym kliknięciem i pokazywać ich ikony w Eksploratorze. Typ, który otwiera już inny program, zostaje przy nim. Dotyczy to tylko Ciebie i można to cofnąć w Narzędzia > Opcje.",
+      "introLinux": "spark może otwierać te pliki podwójnym kliknięciem i pokazywać ich ikony w menedżerze plików. Typ, który otwiera już inny program, zostaje przy nim. Dotyczy to tylko Ciebie (w ~/.local/share) i można to cofnąć w Narzędzia > Opcje.",
       "on": "Zaznacz typy, które ma otwierać spark:"
     },
     "lookIntro": "Ciemny lub jasny: „System” podąża za ustawieniem pulpitu.",

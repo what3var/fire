@@ -215,9 +215,10 @@ their reports, the debugger's client, the programs of the previews, and the mode
   says so in one line ([natives](../packages/natives.md#0-c-or-c)). Below the grid, *Quick build (the hare)* chooses the optimisation level of a quick build:
   -O0 or -O1.
 - **Setup wizard** (at the first start, *Help > Setup Wizard...*): one page at a time, each with its title, a short text, its choice and the row of buttons
-  (*Skip*, *Previous*, *Next*, *Finish*); the bar in the band shows where you are (*n/N*). *Enter* is *Next*, *Esc* skips. The pages: *Language*, *Look*,
-  *Git*, *Compilers* (the same grid as *Tools > Toolchain Settings*), **Additional targets**, *The assistant*, *File types* (Windows and Linux) and the *Summary*
-  with what *Finish* does. *Finish* applies the choices and prepares spark on a page of its own: a row per step with its progress bar, *Cancel* (one step by its
+  (*Skip*, *Previous*, *Next*, *Finish*); the bar in the band shows where you are (*n/N*), a page that is higher than the window scrolls. *Enter* is *Next*, *Esc* skips. The pages: *Language*
+  (*System language* or one of the six), *Look* (dark, light or the system's, and the font size of the editor with a sample), *Git* (found, or a button that installs it; the name and the e-mail of your
+  commits - `git config --global`, written by *Finish* only when you changed them), *Compilers* (the same grid as *Tools > Toolchain Settings*: what is chosen for *Build* and *Publish* above it),
+  **Additional targets**, *The assistant* (its character and its model), *File types* (Windows and Linux) and the *Summary* with what *Finish* does. *Finish* applies the choices and prepares spark on a page of its own: a row per step with its progress bar, *Cancel* (one step by its
   own button, or all), *Retry* and *Continue anyway* for a step that failed; the steps of different lanes run side by side (the standard packages, the model of
   the assistant, each additional target), so the downloads do not wait for each other.
   **Additional targets** offers what fire can also build for, each as a box with its size: *Old systems - DOS, Windows 3.1, Windows 9x, BIOS* (Open

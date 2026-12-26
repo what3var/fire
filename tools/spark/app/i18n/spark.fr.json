@@ -947,7 +947,18 @@
     "back": "Précédent",
     "next": "Suivant",
     "finish": "Terminer",
-    "gitIntro": "spark affiche l'état d'un dépôt dans l'explorateur de solutions et lance git pour les commits, les branches, pull et push.",
+    "languageSystem": "Langue du système",
+    "gitReady": "Git est prêt",
+    "gitNotReady": "Git manque encore",
+    "gitIdentity": "Nom et e-mail dans vos commits",
+    "gitName": "Nom",
+    "gitEmail": "E-mail",
+    "gitIdentityHint": "Les deux figurent dans chaque commit et valent pour tous les dépôts de cet utilisateur (git config --global). Laissés vides, rien ne change.",
+    "gitStatus": "Voir les fichiers modifiés dans l'explorateur de solutions",
+    "gitCommit": "Créer commits et branches sans console",
+    "gitSync": "Pull et push en un clic",
+    "gitIdentityFailed": "git n'a pas pu enregistrer le nom et l'e-mail : {reason}",
+    "gitIdentitySummary": "commits au nom de {name}",
     "toolchainsIntro": "Les générations natives (le moteur natif, la publication) demandent un compilateur C. spark affiche ceux de cette machine ; un compilateur portable peut être téléchargé à côté de forge. Tout cela se change plus tard dans Outils > Toolchains.",
     "assistant": {
       "intro": "Un petit assistant au bord de l'éditeur, appuyé sur un petit modèle de langage qui tourne sur cet ordinateur - rien ne quitte la machine. Il reste éteint tant que vous ne l'activez pas.",
@@ -990,8 +1001,8 @@
       "targetsNone": "Cibles supplémentaires : aucune pour l'instant"
     },
     "filetypes": {
-      "intro": "spark peut ouvrir les fichiers de fire d'un double clic et montrer leurs icônes dans l'Explorateur : scripts (.fire, .script), interfaces (.fxml), solutions et projets, circuits, canevas, modèles de blocs et de maillage ; pour Markdown (.md), spark apparaît seulement dans « Ouvrir avec ». Un type qu'un autre programme ouvre déjà le reste. C'est inscrit pour vous seul (sans droits d'administrateur) et peut être annulé dans Outils > Options.",
-      "introLinux": "spark peut ouvrir les fichiers de fire d'un double clic et montrer leurs icônes dans le gestionnaire de fichiers : scripts (.fire, .script), interfaces (.fxml), solutions et projets, circuits, canevas, modèles de blocs et de maillage ; pour Markdown (.md), spark apparaît seulement dans « Ouvrir avec ». Un type qu'un autre programme ouvre déjà le reste. L'entrée de bureau, les icônes et les types de fichiers sont installés pour vous seul (dans ~/.local/share, sans droits d'administrateur) et peuvent être retirés dans Outils > Options.",
+      "intro": "spark peut ouvrir ces fichiers d'un double clic et montrer leurs icônes dans l'Explorateur. Un type qu'un autre programme ouvre déjà lui reste. Cela ne vaut que pour vous et peut être annulé dans Outils > Options.",
+      "introLinux": "spark peut ouvrir ces fichiers d'un double clic et montrer leurs icônes dans le gestionnaire de fichiers. Un type qu'un autre programme ouvre déjà lui reste. Cela ne vaut que pour vous (dans ~/.local/share) et peut être annulé dans Outils > Options.",
       "on": "Cochez les types que spark doit ouvrir :"
     },
     "lookIntro": "Sombre ou clair : « Système » suit le réglage de votre bureau.",

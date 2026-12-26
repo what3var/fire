@@ -195,9 +195,9 @@ class FirstStartModelTests {
         Testing.Assert.IsFalse(c.Tiles[1].Enabled)
         Testing.Assert.IsFalse(c.Tiles[2].Enabled)
         Testing.Assert.IsTrue(c.Tiles[3].Enabled)
-        Testing.Assert.IsTrue(Prep.Has(c.Lines[1].Text, "needs 4 GB memory - too much for this machine"), c.Lines[1].Text)
-        Testing.Assert.IsTrue(Prep.Has(c.Lines[3].Text, "recommended for this machine"), c.Lines[3].Text)
-        Testing.Assert.IsTrue(Prep.Has(c.Lines[0].Text, "needs 2 GB memory, good with 4 GB"), c.Lines[0].Text)
+        Testing.Assert.IsTrue(Prep.Has(c.Tiles[1].Detail, "needs 4 GB memory - too much for this machine"), c.Tiles[1].Detail)
+        Testing.Assert.IsTrue(Prep.Has(c.Tiles[3].Detail, "recommended for this machine"), c.Tiles[3].Detail)
+        Testing.Assert.IsTrue(Prep.Has(c.Tiles[0].Detail, "needs 2 GB memory, good with 4 GB"), c.Tiles[0].Detail)
         Testing.Assert.AreEqual("qwen2.5-0.5b", c.SelectedId)
         // what does not fit is not chosen; another one that fits, and none
         c.Select("lfm3-1.7b")
@@ -216,8 +216,8 @@ class FirstStartModelTests {
         SparkApp.FirstStartDialog e = big.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.AreEqual("This machine: 16 GB memory, 8 threads, AVX2/NEON.", e.Model.MachineLine.Text)
         Testing.Assert.AreEqual("qwen3.5-0.8b", e.Model.SelectedId)
-        Testing.Assert.IsTrue(Prep.Has(e.Model.Lines[0].Text, "recommended for this machine") && Prep.Has(e.Model.Lines[0].Text, "0 MB downloaded"), e.Model.Lines[0].Text)
-        Testing.Assert.IsTrue(Prep.Has(e.Model.Lines[1].Text, "stronger with tools"), e.Model.Lines[1].Text)
+        Testing.Assert.IsTrue(Prep.Has(e.Model.Tiles[0].Detail, "recommended for this machine") && Prep.Has(e.Model.Tiles[0].Detail, "0 MB downloaded"), e.Model.Tiles[0].Detail)
+        Testing.Assert.IsTrue(Prep.Has(e.Model.Tiles[1].Detail, "stronger with tools"), e.Model.Tiles[1].Detail)
         foreach (t in e.Model.Tiles) { Testing.Assert.IsTrue(t.Enabled) }
         e.Press("cancel")
         // the memory not known: every model can be chosen
@@ -243,12 +243,12 @@ class FirstStartModelTests {
         o.Model.Select("fake-ok")
         Prep.Shot(own, o, "spark-first-models")
         o.ShowPage(o.Pages.Count - 1)
-        Testing.Assert.AreEqual("Assistant: on - Sparky, Fake OK", (o.Summary.Children[3]!UI.Label).Text)
-        var plan = (o.Summary.Children[o.Summary.Children.Count - 1]!UI.Label).Text
+        Testing.Assert.AreEqual("Assistant: on - Sparky, Fake OK", o.SummaryLines[3])
+        var plan = o.SummaryLines[o.SummaryLines.Count - 1]
         Testing.Assert.IsTrue(Prep.Has(plan, "Download the model Fake OK (0 MB)"), plan)
         o.Model.Select("")
         o.ShowPage(o.Pages.Count - 1)
-        Testing.Assert.AreEqual("Assistant: on - Sparky, no model now", (o.Summary.Children[3]!UI.Label).Text)
+        Testing.Assert.AreEqual("Assistant: on - Sparky, no model now", o.SummaryLines[3])
         o.Press("cancel")
         ModelFixture.Done()
     }
@@ -286,7 +286,7 @@ class FirstStartModelTests {
         var again = Prep.Window("model-download-2", "dark", true)
         var e = ModelFixture.Dialog(again, "fake-ok")
         Testing.Assert.AreEqual(0, e.Plan().Count)
-        Testing.Assert.IsTrue(Prep.Has(e.Model.Lines[0].Text, "already there"), e.Model.Lines[0].Text)
+        Testing.Assert.IsTrue(Prep.Has(e.Model.Tiles[0].Detail, "already there"), e.Model.Tiles[0].Detail)
         e.Press("cancel")
         server.Close()
         ModelFixture.Done()

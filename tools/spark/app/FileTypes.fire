@@ -414,8 +414,8 @@ namespace SparkApp {
         }
     }
 
-    // The choice of the file types: a box per type ("fire script (.fire, .script)"), under the caption of its group (the `group` of the declaration: Code,
-    // Projects, Models, Documents). The first-start assistant and Tools > Options show it; Selected() is what is ticked.
+    // The choice of the file types: a card per type (FileTypeCard.fxml: its icon, a box, its extensions), two beside each other under the caption of their group (the
+    // `group` of the declaration: Code, Projects, Models, Documents). The first-start assistant and Tools > Options show it; Selected() is what is ticked.
     class FileTypeChoice {
         public UI.StackPanel Panel
         public List<UI.CheckBox> Boxes = new List<UI.CheckBox>()
@@ -423,14 +423,25 @@ namespace SparkApp {
         construct(List<string> ticked, bool enabled) {
             this.Panel = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
             foreach (g in FileTypes.Groups()) {
-                if (g != "") { this.Panel.Add(new UI.Label(FileTypes.GroupText(g))) }
-                foreach (k in FileTypes.KeysOf(g)) {
-                    var box = new UI.CheckBox(FileTypes.TextOf(FileTypes.Of(k)) + " (" + FileTypes.Extensions(k) + ")", 0, 0, ticked.Contains(k))
-                    box.Enabled = enabled
-                    this.Boxes.Add(box)
-                    this.Keys.Add(k)
-                    this.Panel.Add(box)
+                if (g != "") {
+                    var caption = new UI.Label(FileTypes.GroupText(g))
+                    caption.Margin = new UI.Thickness(0, this.Keys.Count == 0 ? 0 : 6, 0, 0)
+                    this.Panel.Add(caption)
                 }
+                var keys = FileTypes.KeysOf(g)
+                var grid = new UI.Grid(0, 0, -1, -1)
+                grid.SetColumns("*, 10, *")
+                var rows = "auto"
+                for (var i = 2; i < keys.Count; i = i + 2) { rows = rows + ", auto" }
+                grid.SetRows(rows)
+                for (var i = 0; i < keys.Count; i = i + 1) {
+                    var card = new FileTypeCard()
+                    card.Fill(keys[i], ticked.Contains(keys[i]), enabled)
+                    this.Boxes.Add(card.Box)
+                    this.Keys.Add(keys[i])
+                    grid.AddAt(card, i / 2, i % 2 == 0 ? 0 : 2)
+                }
+                this.Panel.Add(grid)
             }
         }
         // the keys that are ticked, in the order of the boxes

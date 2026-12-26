@@ -136,6 +136,24 @@ die seltenen 10, 11, 17, 18, 22, 23.
 
 ## Entschieden
 
+### Nachtrag 26.12.2026: der Einrichtungsassistent, neue Oberflächen in FXML
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich, mit zwei Bildern: eine schemenhafte Deutschland-Flagge und ein Entwurf der ersten Seite): **"Nun zum Einrichtungsassistenten: Titel: * Das "Willkommen in spark" in unserer Leiste oben kann
+weichen, da es ja schon in der titlebar steht. Allgemein: * Die Seiten sind allesamt viel zu leer. Kannst du dir da etwas überlegen? * Die Wizard-Pages allgemein sollten in einer Scrollview sein. Aktuell verschwinden
+sie manchmal hinter den Buttons. Die scrollview sollte sich also auf den verfügbaren Platz strecken. Die Höhe des Dialogs würde ich auf etwa zwei Drittel verringern Seite 1: * Anbei ist auch eine Idee für Seite 1. *
+Die Auswahl für die Systemsprache sollte auch den Text "Systemsprache" haben. Oder "Automatisch". * Flaggen wären schön. Anbei ist eine Idee für eine schemenhafte Deutschland-flagge Seite 2: * Bei der Auswahl des
+Themas könnten wir auch Beispielbilder anzeigen, um Platz zu schinden.. * Die Schriftgröße könnten wir hier noch abfragen. Seite 3: * Enthält bei mir üblicherweise nur die Zeile, dass git installiert ist. Können wir
+das besser lösen? Seite 4: * Die anzeige der ausgewählten Compiler (rote box) und die beiden buttons, die momentan unter der liste sind, sollten darüber sein. Seite 5: * Kann prinzipiell so bleiben Seite 6: * Das wirkt
+etwas chaotisch. Tu doch die Beschreibungen zu den Modellen als zweite Zeile in die Auswahlfelder. Das sollte schon reichen. Seite 7: * Das wirkt sehr gestaucht. Ich würde die Dateitypen zwei-spaltig auflisten.
+Entweder erhöhen wir nur zusätzlich die margins, oder wir fügen noch dateityp-icons hinzu."** Zu den Bildern des Ergebnisses: **"Ja das sieht richtig gut aus 👍😊"**
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich): **"Magst du zukünftige UI-Designs in fxml anlegen?"** Gilt ab jetzt: neue Oberflächen entstehen als `Name.fxml` mit `Name.fxml.fire`.
+
+Stand: umgesetzt (`tools/spark/app/FirstStartView.fxml`, `FileTypeCard.fxml`, `FirstStartParts.fire`). Selbst gewählt: 512 statt 716 hoch (so passen die sieben Sprachen ohne Rollen), hinter den Seiten steht
+blass ein großes Symbol, auf der ersten Begrüßungen in sechs Sprachen; die Schriftgröße ist die des Editors, mit einer Probe daneben; die Seite von git zeigt Name und E-Mail der Commits
+(`git config --global`, geschrieben nur, was geändert wurde) und wofür spark git nutzt; Dateitypen zweispaltig mit ihren Icons, auch in den Optionen; die Zusammenfassung mit Symbolen. Die neue Anordnung der Compiler
+gilt auch in *Extras > Toolchains*. Nebenbei behoben: eine `auto`-Zeile eines `Grid` war für einen umbrechenden Text in einer schmalen Spalte zu niedrig (`GridRowOfABreakingText`).
+
 ### Nachtrag 25.12.2026 (11): drei Stellen, an denen der Typ nicht stimmt; Speicher auf dem PC
 
 **Fragen** (aus [TYPED_CODEGEN](spec/TYPED_CODEGEN.md)):
@@ -2814,8 +2832,8 @@ nennen); (4) eine Bedingung, die ein `bool` ist, der undefined sein kann (`NUL_M
   nachher. Die 75 Stellen aus F, die nur wegen des Interface-Vergleichs umgeschrieben waren (`x?.M()`, `x is of I`, `!(x is of I)`), sind wieder
   `x != undefined`/`x == undefined` (Pakete: http 11, data, markdown, mcp, ui.code je 1; spark: TextEditor 9, Workbench 4, Dienste 5, Extensions, Rename je 1; Erweiterungen:
   circuit 10, markup 10, datamodel 8, blocks 4, markdown 3, hex, mesh, packets, pixel, profile je 1); mit denselben Meldungen wie vorher. **Nicht angefasst:**
-  die fuenf Stellen in `tools/spark/app/Dialogs.fire` (3, `page`/`p.Page`) und `Prepare.fire` (2, `s.Hooks`) - der Willkommensassistent wird gerade
-  umgebaut; sie bleiben `is of`, bis dieser fertig ist. Nicht zurueckgenommen, weil sie andere Gruende hatten: `c is of string s` (assistant), `n is of int
+  zunächst die fünf Stellen in `tools/spark/app/Dialogs.fire` (3, `page`/`p.Page`) und `Prepare.fire` (2, `s.Hooks`); seit dem Umbau des Einrichtungsassistenten
+  (26.12.2026) sind auch sie umgestellt. Nicht zurueckgenommen, weil sie andere Gruende hatten: `c is of string s` (assistant), `n is of int
   || ...` (data), `v is of int i` (data), die Casts und Typen. Tests: types 3090/3091 (kein Operator im Programm: `bool` fuer Interface, Klasse und `any`,
   lax/strict), 3092/3093 (der Operator einer Klasse, die das Interface implementiert, einer abgeleiteten Klasse, `==` und `!=` getrennt, `undefined`
   ruft den Operator; `any` bleibt, `TC001` als Bedingung), 3094 (der Operator eines importierten Pakets - `time` - macht `any == Objekt` zu `any`).

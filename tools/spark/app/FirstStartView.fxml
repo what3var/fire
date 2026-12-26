@@ -1,0 +1,152 @@
+<!-- The setup wizard (FirstStartDialog, Dialogs.fire: the first start, after an update, Help > Setup Wizard, Tools > Install Additional Targets): the band with
+     the name of the page and its number, the pages one above the other in one section that scrolls (only one of them is visible), the row of buttons. What a page
+     shows of this machine is filled in from the code. The texts come from the i18n domain "spark"; the elements local:... are in FirstStartParts.fire. -->
+<DockPanel Class="FirstStartView" namespace="SparkApp" namespace:code="UI.Code">
+  <Border DockPanel.Dock="Top" Background="#B70052" Thickness="0" Padding="20,10,20,14">
+    <StackPanel Spacing="8">
+      <DockPanel>
+        <Label Name="counter" DockPanel.Dock="Right" Color="#F6C4D8" FontSize="19" VerticalAlign="Center"/>
+        <Label Name="step" Color="#FFFFFF" FontSize="26"/>
+      </DockPanel>
+      <!-- a segment per page (from the code) -->
+      <StackPanel Name="dots" Orientation="Horizontal" Spacing="4" Height="4"/>
+    </StackPanel>
+  </Border>
+  <DockPanel DockPanel.Dock="Bottom" LastChildFill="false" Margin="20,12,20,16">
+    <Button Name="skip" DockPanel.Dock="Left" Text="{I18n spark:first.skip}" Width="120" Height="34" OnClick="SkipClicked"/>
+    <Button Name="stop" DockPanel.Dock="Left" Text="{I18n spark:prepare.cancel}" Width="120" Height="34" Visible="false" OnClick="StopClicked"/>
+    <Button Name="proceed" DockPanel.Dock="Right" Text="{I18n spark:prepare.continue}" Width="120" Height="34" Visible="false" OnClick="ProceedClicked"/>
+    <Button Name="skipStep" DockPanel.Dock="Right" Text="{I18n spark:prepare.skipStep}" Width="170" Height="34" Visible="false" OnClick="SkipStepClicked"/>
+    <Button Name="retry" DockPanel.Dock="Right" Text="{I18n spark:prepare.retry}" Width="120" Height="34" Margin="0,0,10,0" Visible="false" OnClick="RetryClicked"/>
+    <Button Name="finish" DockPanel.Dock="Right" Text="{I18n spark:first.finish}" Width="120" Height="34" OnClick="FinishClicked"/>
+    <Button Name="next" DockPanel.Dock="Right" Text="{I18n spark:first.next}" Width="120" Height="34" OnClick="NextClicked"/>
+    <Button Name="back" DockPanel.Dock="Right" Text="{I18n spark:first.back}" Width="120" Height="34" Margin="0,0,10,0" OnClick="BackClicked"/>
+  </DockPanel>
+  <Grid Rows="*" Columns="*">
+    <local:WizardBackdrop Name="backdrop"/>
+    <ScrollViewer Name="scroll">
+      <StackPanel Margin="20,14,20,4">
+
+        <!-- the language -->
+        <StackPanel Name="languagePage" Spacing="10" Visible="false">
+          <local:HintLabel Text="{I18n spark:first.intro}"/>
+          <StackPanel Width="360" Spacing="6" HorizontalAlign="Center">
+            <local:ChoiceTile Name="languageSystem" Text="{I18n spark:first.languageSystem}" Symbol="Translate" Height="38" IconSize="20"/>
+            <local:ChoiceTile Name="languageEn" Text="English" Flag="en" Height="38" IconSize="20"/>
+            <local:ChoiceTile Name="languageDe" Text="Deutsch" Flag="de" Height="38" IconSize="20"/>
+            <local:ChoiceTile Name="languageFr" Text="Français" Flag="fr" Height="38" IconSize="20"/>
+            <local:ChoiceTile Name="languageEs" Text="Español" Flag="es" Height="38" IconSize="20"/>
+            <local:ChoiceTile Name="languagePl" Text="Polski" Flag="pl" Height="38" IconSize="20"/>
+            <local:ChoiceTile Name="languageRu" Text="Русский" Flag="ru" Height="38" IconSize="20"/>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- the look: a picture of each, the size of the letters of the editor with a script in it -->
+        <StackPanel Name="lookPage" Spacing="10" Visible="false">
+          <local:HintLabel Text="{I18n spark:first.lookIntro}"/>
+          <Grid Rows="auto" Columns="*, 10, *, 10, *">
+            <local:LookTile Name="lookSystem" Look="system" Text="{I18n spark:settings.system}"/>
+            <local:LookTile Name="lookDark" Look="dark" Text="{I18n spark:settings.dark}" Grid.Column="2"/>
+            <local:LookTile Name="lookLight" Look="light" Text="{I18n spark:settings.light}" Grid.Column="4"/>
+          </Grid>
+          <DockPanel Margin="0,4,0,0">
+            <Label Text="{I18n spark:settings.fontSize}" DockPanel.Dock="Left" VerticalAlign="Center" Margin="0,0,16,0"/>
+            <Slider Name="fontSize" Minimum="8" Maximum="32" ShowValue="true" Height="24" OnChange="FontSizeChanged"/>
+          </DockPanel>
+          <code:CodeEditor Name="sample" Height="86" ReadOnly="true" Language="fire" ShowMarkers="false" ShowFolding="false" HighlightCurrentLine="false"/>
+        </StackPanel>
+
+        <!-- git: is it there, who commits -->
+        <StackPanel Name="gitPage" Spacing="12" Visible="false">
+          <local:CardBorder>
+            <DockPanel>
+              <local:SymbolView Name="gitMark" DockPanel.Dock="Left" Symbol="Git" Size="34" Margin="0,0,14,0" VerticalAlign="Center"/>
+              <Button Name="gitInstall" DockPanel.Dock="Right" Text="{I18n spark:first.install}" Icon="{Expr SparkApp.Icons.Download()}" Height="34" Margin="14,0,0,0" VerticalAlign="Center" Visible="false" OnClick="InstallClicked"/>
+              <StackPanel Spacing="2" VerticalAlign="Center">
+                <Label Name="gitTitle" FontSize="16"/>
+                <local:HintLabel Name="gitState"/>
+              </StackPanel>
+            </DockPanel>
+          </local:CardBorder>
+          <Grid Rows="auto" Columns="*, 10, *, 10, *">
+            <local:CardBorder>
+              <DockPanel>
+                <local:SymbolView DockPanel.Dock="Left" Symbol="Solution" Tone="accent" Margin="0,0,10,0" VerticalAlign="Center"/>
+                <local:HintLabel Text="{I18n spark:first.gitStatus}" FontSize="12" VerticalAlign="Center"/>
+              </DockPanel>
+            </local:CardBorder>
+            <local:CardBorder Grid.Column="2">
+              <DockPanel>
+                <local:SymbolView DockPanel.Dock="Left" Symbol="Check" Tone="accent" Margin="0,0,10,0" VerticalAlign="Center"/>
+                <local:HintLabel Text="{I18n spark:first.gitCommit}" FontSize="12" VerticalAlign="Center"/>
+              </DockPanel>
+            </local:CardBorder>
+            <local:CardBorder Grid.Column="4">
+              <DockPanel>
+                <local:SymbolView DockPanel.Dock="Left" Symbol="Refresh" Tone="accent" Margin="0,0,10,0" VerticalAlign="Center"/>
+                <local:HintLabel Text="{I18n spark:first.gitSync}" FontSize="12" VerticalAlign="Center"/>
+              </DockPanel>
+            </local:CardBorder>
+          </Grid>
+          <StackPanel Name="gitIdentity" Spacing="6">
+            <Label Text="{I18n spark:first.gitIdentity}" FontSize="15" Margin="0,4,0,0"/>
+            <Grid Rows="auto, auto" Columns="*, 12, *">
+              <local:HintLabel Text="{I18n spark:first.gitName}" FontSize="12" Margin="0,0,0,3"/>
+              <local:HintLabel Text="{I18n spark:first.gitEmail}" FontSize="12" Margin="0,0,0,3" Grid.Column="2"/>
+              <TextBox Name="gitName" Width="-1" Height="30" Grid.Row="1"/>
+              <TextBox Name="gitEmail" Width="-1" Height="30" Grid.Row="1" Grid.Column="2"/>
+            </Grid>
+            <local:HintLabel Text="{I18n spark:first.gitIdentityHint}" FontSize="12"/>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- the compilers (ToolchainPanel) -->
+        <StackPanel Name="toolchainsPage" Spacing="12" Visible="false">
+          <local:HintLabel Text="{I18n spark:first.toolchainsIntro}"/>
+        </StackPanel>
+
+        <!-- the additional targets -->
+        <StackPanel Name="targetsPage" Visible="false">
+          <local:TargetsPage Name="targets"/>
+        </StackPanel>
+
+        <!-- the assistant: its figure, its model (ModelChoice) -->
+        <StackPanel Name="assistantPage" Spacing="10" Visible="false">
+          <local:HintLabel Text="{I18n spark:first.assistant.intro}"/>
+          <CheckBox Name="assistantOn" Text="{I18n spark:first.assistant.on}"/>
+          <Label Text="{I18n spark:first.assistant.character}" FontSize="15" Margin="0,4,0,0"/>
+          <Grid Rows="auto" Columns="*, 10, *, 10, *">
+            <local:ChoiceTile Name="sparky" Text="Sparky" Symbol="Flame"/>
+            <local:ChoiceTile Name="flint" Text="Flint" Symbol="Stone" Grid.Column="2"/>
+            <local:ChoiceTile Name="wick" Text="Wick" Symbol="Candle" Grid.Column="4"/>
+          </Grid>
+          <Label Text="{I18n spark:first.assistant.model}" FontSize="15" Margin="0,4,0,0"/>
+          <StackPanel Name="models"/>
+          <local:HintLabel Text="{I18n spark:first.assistant.hintCatalog}" FontSize="12"/>
+        </StackPanel>
+
+        <!-- the file types (FileTypeChoice) -->
+        <StackPanel Name="filetypesPage" Spacing="10" Visible="false">
+          <local:HintLabel Name="fileTypesIntro"/>
+          <StackPanel Name="fileTypes"/>
+          <local:HintLabel Name="fileTypesProblem" Text="{I18n spark:filetypes.noProgram}" Visible="false"/>
+        </StackPanel>
+
+        <!-- the summary -->
+        <StackPanel Name="summaryPage" Spacing="12" Visible="false">
+          <local:HintLabel Text="{I18n spark:first.summaryIntro}"/>
+          <local:CardBorder>
+            <StackPanel Name="summary" Spacing="8"/>
+          </local:CardBorder>
+          <StackPanel Spacing="4">
+            <CheckBox Name="standard" Text="{I18n spark:first.standard}" IsChecked="true" OnChange="StandardChanged"/>
+            <local:HintLabel Text="{I18n spark:first.standardHint}" Margin="26,0,0,0"/>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- the preparation after Finish (PreparePanel) comes here -->
+        <StackPanel Name="preparation" Visible="false"/>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</DockPanel>

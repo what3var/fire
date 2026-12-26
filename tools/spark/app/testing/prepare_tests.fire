@@ -236,14 +236,14 @@ class PrepareTests {
         for (var i = 3; i < plan.Count; i = i + 1) { Testing.Assert.IsTrue(plan[i].Key.StartsWith("ext:"), plan[i].Key) }
         // the summary says what Finish will do
         while (d.PageNames[d.PageIndex] != "summary") { d.Press("next") }
-        string last = (d.Summary.Children[d.Summary.Children.Count - 1]!UI.Label).Text
+        string last = d.SummaryLines[d.SummaryLines.Count - 1]
         Testing.Assert.IsTrue(Prep.Has(last, "Finish then does"), last)
         d.Standard.IsChecked = false
         Testing.Assert.AreEqual(0, d.Plan().Count)
         // (IsChecked from the program does not call OnChange: the page again)
         d.Press("back")
         d.Press("next")
-        last = (d.Summary.Children[d.Summary.Children.Count - 1]!UI.Label).Text
+        last = d.SummaryLines[d.SummaryLines.Count - 1]
         Testing.Assert.AreEqual("Finish then has nothing to prepare.", last)
         d.Press("cancel")
         w.OpenDialog.Press("cancel")

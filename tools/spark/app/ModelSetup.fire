@@ -120,30 +120,23 @@ namespace SparkApp {
         }
     }
 
-    // The catalog on the page of the assistant: a row per model - its name, size and license, below it what it is for and
-    // what it needs, "recommended" for the one for this machine, "stronger" for LFM3 when the machine is good enough, "already there", what a download
+    // The catalog on the page of the assistant: a tile per model - its name, size and license, as its second line what it is for and
+    // what it needs (the whole of it in the tooltip), "recommended" for the one for this machine, "stronger" for LFM3 when the machine is good enough, "already there", what a download
     // that stopped left; a model this machine does not have the memory for cannot be chosen -, and "No model now" (the assistant asks when it is
     // poked). Chosen at first: the model assistant.json names when it fits, else one that is there, else the one for this machine.
     class ModelChoice : UI.StackPanel {
-        SparkDialog dialog
         public List<Spark.Services.ModelInfo> Catalog
         public Spark.Services.MachineInfo Machine
-        // the rows' buttons (the last one: no model) and the lines under them
-        public List<UI.Button> Tiles
-        public List<UI.Label> Lines
+        // the tiles (the last one: no model)
+        public List<ChoiceTile> Tiles
         // the id of the chosen model ("" none)
         public string SelectedId = ""
         public UI.Label MachineLine
-        string folder = ""
-        defined int width = 0
 
-        construct(SparkDialog dialog, string forge, string chosen, defined int width) : base(0, 0, -1, -1, false, 4, 0) {
-            this.dialog = dialog
-            this.width = width
+        construct(string forge, string chosen) : base(0, 0, -1, -1, false, 6, 0) {
             this.Catalog = Spark.Services.ModelCatalog.Load(forge)
             this.Machine = Spark.Services.MachineInfo.Current()
-            this.Tiles = new List<UI.Button>()
-            this.Lines = new List<UI.Label>()
+            this.Tiles = new List<ChoiceTile>()
             var m = this.Machine
             var simd = I18n.Text("spark", m.Simd ? "first.assistant.simd" : "first.assistant.noSimd")
             this.MachineLine = ModelChoice.Line(m.MemoryMB < 0 ? I18n.Format("spark", "first.assistant.machineUnknown", "cores", m.Cores, "simd", simd)
@@ -156,16 +149,11 @@ namespace SparkApp {
             foreach (x in this.Catalog) {
                 Spark.Services.ModelInfo info = x
                 var fits = Spark.Services.ModelCatalog.Fits(info, m)
-                var tile = SparkDialog.Tile(I18n.Format("spark", "first.assistant.row", "name", info.Name, "size", info.SizeText(), "license", ModelChoice.ShortLicense(info.License)), "Robot", width, 32, -1, -1)
-                tile.ContentAlign = UI.HAlign.Start
-                tile.FontSize = 14
-                tile.IconSize = 18
+                var tile = this.Tile(I18n.Format("spark", "first.assistant.row", "name", info.Name, "size", info.SizeText(), "license", ModelChoice.ShortLicense(info.License)), "Robot")
                 tile.Enabled = fits
-                tile.ToolTip = I18n.Format("spark", "first.assistant.row.tip", "description", info.Description, "license", info.License, "url", Spark.Services.ModelCatalog.UrlOf(info))
+                var tip = I18n.Format("spark", "first.assistant.row.tip", "description", info.Description, "license", info.License, "url", Spark.Services.ModelCatalog.UrlOf(info))
                 string id = info.Id
                 tile.OnClick = func () on this => { this.Select((taking id)) }
-                this.Add(tile)
-                this.Tiles.Add(tile)
                 var marks = new List<string>()
                 if (recommended != undefined && recommended.Id == info.Id) { marks.Add(I18n.Text("spark", "first.assistant.recommended")) }
                 if (stronger != undefined && stronger.Id == info.Id && (recommended == undefined || recommended.Id != info.Id)) { marks.Add(I18n.Text("spark", "first.assistant.strongerMark")) }
@@ -176,19 +164,13 @@ namespace SparkApp {
                 }
                 if (fits) { marks.Add(I18n.Format("spark", "first.assistant.needs", "min", info.MemoryNeeds(), "good", info.MemoryGood())) }
                 else { marks.Add(I18n.Format("spark", "first.assistant.tooBig", "memory", info.MemoryNeeds())) }
-                var line = ModelChoice.Line(" · ".Join(marks) + " - " + info.Description)
-                line.Margin = new UI.Thickness(34, 0, 0, 6)
-                this.Add(line)
-                this.Lines.Add(line)
+                tile.Detail = " · ".Join(marks) + " - " + info.Description
+                tile.ToolTip = " · ".Join(marks) + "\n" + tip
             }
-            var none = SparkDialog.Tile(I18n.Text("spark", "first.assistant.none"), "Close", width, 32, -1, -1)
-            none.ContentAlign = UI.HAlign.Start
-            none.FontSize = 14
-            none.IconSize = 18
+            var none = this.Tile(I18n.Text("spark", "first.assistant.none"), "Close")
+            none.Height = 36
             none.ToolTip = I18n.Text("spark", "first.assistant.none.tip")
             none.OnClick = func () on this => { this.Select("") }
-            this.Add(none)
-            this.Tiles.Add(none)
             // chosen at first: what assistant.json names (when it fits), a model that is there, the one for this machine
             string first = ""
             var named = Spark.Services.ModelCatalog.Find(this.Catalog, chosen)
@@ -203,12 +185,23 @@ namespace SparkApp {
             this.Select(first)
         }
 
+        // A tile of the list, its symbol and texts at the left.
+        ChoiceTile Tile(string text, string symbol) {
+            var t = new ChoiceTile()
+            t.Text = text
+            t.Symbol = symbol
+            t.Height = 48
+            t.ContentAlign = UI.HAlign.Start
+            t.FontSize = 14
+            this.Tiles.Add(t)
+            this.Add(t)
+            return t
+        }
+
         // A dim line that breaks.
         static UI.Label Line(string text) {
-            var l = new UI.Label(text)
-            l.WordWrap = true
+            var l = new HintLabel(text)
             l.FontSize = 12
-            l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
             return l
         }
 
@@ -225,10 +218,7 @@ namespace SparkApp {
                 if (m == undefined || !Spark.Services.ModelCatalog.Fits(m, this.Machine)) { return }
             }
             this.SelectedId = id
-            for (var j = 0; j < this.Tiles.Count; j = j + 1) {
-                var chosen = j < this.Catalog.Count ? this.Catalog[j].Id == id : id == ""
-                SparkDialog.Paint(this.Tiles[j], this.dialog.TileBack(chosen), chosen ? 0xFFFFFF : -1)
-            }
+            for (var j = 0; j < this.Tiles.Count; j = j + 1) { this.Tiles[j].Chosen = j < this.Catalog.Count ? this.Catalog[j].Id == id : id == "" }
             this.Invalidate()
         }
 

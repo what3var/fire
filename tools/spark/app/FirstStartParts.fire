@@ -1,0 +1,351 @@
+#import "ui"
+
+namespace SparkApp {
+    // The elements the setup wizard is made of (FirstStartView.fxml and its pages): they follow the look of their window (Root.Dark), so the markup names no
+    // colour twice.
+    class WizardLook {
+        // `ink` over `back`, `part` of it (0 to 1): the shades of the flags, of the texts behind the pages.
+        public static defined int Mix(defined int back, defined int ink, defined float part) {
+            defined int r = Math.Round(((back >> 16) & 255) * (1.0 - part) + ((ink >> 16) & 255) * part)!int
+            defined int g = Math.Round(((back >> 8) & 255) * (1.0 - part) + ((ink >> 8) & 255) * part)!int
+            defined int b = Math.Round((back & 255) * (1.0 - part) + (ink & 255) * part)!int
+            return (r << 16) | (g << 8) | b
+        }
+
+        public static SolidBrush Brush(defined int rgb) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
+        public static defined int Accent() { return 0xB70052 }
+        public static defined int Panel(bool dark) { return dark == true ? UI.SparkTheme.Panel() : 0xFFFFFF }
+        public static defined int Ink(bool dark) { return dark == true ? 0xF4F0F2 : 0x1B181E }
+        public static defined int Dim(bool dark) { return dark == true ? 0xA094A8 : 0x6E6475 }
+        public static defined int Tile(bool dark) { return dark == true ? 0x332D39 : 0xE9E3EC }
+    }
+
+    // A dim text that breaks into lines: an explanation.
+    [Markup]
+    class HintLabel : UI.Label {
+        defined int look = -1
+        construct(string text = "") : base(text) { this.WordWrap = true }
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            defined int now = root.Dark == true ? 1 : 0
+            if (now != this.look) {
+                this.look = now
+                this.Color = WizardLook.Brush(WizardLook.Dim(root.Dark))
+            }
+            base.MeasureCore(root, aw, ah)
+        }
+    }
+
+    // A card: a rounded frame with a face of its own.
+    [Markup]
+    class CardBorder : UI.Border {
+        defined int look = -1
+        construct() : base(0, 0, -1, -1) {
+            this.CornerRadius = 8
+            this.Thickness = 1
+            this.Padding = new UI.Thickness(14, 10, 14, 10)
+        }
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            defined int now = root.Dark == true ? 1 : 0
+            if (now != this.look) {
+                this.look = now
+                this.Background = WizardLook.Brush(now == 1 ? 0x2A2530 : 0xF6F3F8)
+                this.Pen = new Pen(UI.Theme.FromRgb(now == 1 ? 0x40384A : 0xDDD5E2), 1)
+            }
+            base.MeasureCore(root, aw, ah)
+        }
+    }
+
+    // A symbol (a name of SparkApp.Icons), as large as Size; Tone: "" the text's colour, "dim", "ok" (green), "accent".
+    [Markup]
+    class SymbolView : UI.Element {
+        public string Symbol = ""
+        public string Tone = ""
+        public defined int Size = 24
+        UI.Geometry shape
+        string made = ""
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.Cw = this.Size
+            this.Ch = this.Size
+        }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            if (this.made != this.Symbol) {
+                this.made = this.Symbol
+                replace this.shape = SparkApp.Icons.Named(this.Symbol)
+            }
+            if (this.shape == undefined) { return }
+            var dark = root.Dark
+            defined int c = WizardLook.Ink(dark)
+            if (this.Tone == "dim") { c = WizardLook.Dim(dark) }
+            if (this.Tone == "ok") { c = dark == true ? 0x7FC99A : 0x2E7D4F }
+            if (this.Tone == "accent") { c = dark == true ? 0xF2479E : 0xB70052 }
+            this.shape.DrawSymbol(root, ax + (this.ActualWidth - this.Size) / 2, ay + (this.ActualHeight - this.Size) / 2, this.Size, WizardLook.Brush(c))
+        }
+    }
+
+    // A tile that is chosen or not (TileGroup): a symbol or a flag and a text, with Detail a dim second line; the chosen one in the accent colour.
+    [Markup]
+    class ChoiceTile : UI.Button {
+        // a name of SparkApp.Icons; Flag ("de", "en", "fr", "es", "pl", "ru") instead: the flag as an outline with its stripes in shades of the text's colour
+        public string Symbol = ""
+        public string Flag = ""
+        public string Detail = ""
+        public bool Chosen = false
+        UI.Geometry shape
+        string made = ""
+
+        construct() : base("", 0, 0, -1, 44) {
+            this.IconSize = 22
+            this.FontSize = 15
+            this.HorizontalAlign = UI.HAlign.Fill
+        }
+
+        // the colours of this moment (0xRRGGBB)
+        protected defined int Face(UI.Root root) {
+            var dark = root.Dark
+            defined int face = (this.Chosen ?? false) ? WizardLook.Accent() : WizardLook.Tile(dark)
+            if (!this.Enabled) { return WizardLook.Mix(WizardLook.Panel(dark), face, 0.5) }
+            if (this.Hover) { return WizardLook.Mix(face, WizardLook.Ink(dark), (this.Pressed ?? false) ? 0.18 : 0.09) }
+            return face
+        }
+
+        protected defined int Ink(UI.Root root) {
+            if (this.Chosen) { return 0xFFFFFF }
+            return (this.Enabled ?? false) ? WizardLook.Ink(root.Dark) : WizardLook.Mix(WizardLook.Panel(root.Dark), WizardLook.Ink(root.Dark), 0.45)
+        }
+
+        protected undefined Box(UI.Root root, defined int ax, defined int ay, defined int face) {
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, WizardLook.Brush(face), this.Focused ? root.Theme.BorderFocus : new Pen(UI.Theme.FromRgb(face), 1))
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            defined int face = this.Face(root)
+            defined int ink = this.Ink(root)
+            this.Box(root, ax, ay, face)
+            defined int icon = this.Flag != "" ? this.IconSize * 3 / 2 : this.IconSize
+            defined int gap = 10
+            defined int textWidth = this.TextWidth(root, this.Text)
+            defined int x = ax + 14
+            if (this.ContentAlign != UI.HAlign.Start) { x = ax + UI.M.Max(6, (this.ActualWidth - icon - gap - textWidth) / 2) }
+            defined int middle = ay + this.ActualHeight / 2
+            if (this.Flag != "") { this.DrawFlag(root, x, middle - this.IconSize / 2, icon, this.IconSize, face, ink) }
+            else {
+                if (this.made != this.Symbol) {
+                    this.made = this.Symbol
+                    replace this.shape = SparkApp.Icons.Named(this.Symbol)
+                }
+                if (this.shape != undefined) { this.shape.DrawSymbol(root, x, middle - this.IconSize / 2, this.IconSize, WizardLook.Brush(ink)) }
+            }
+            x = x + icon + gap
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 10), UI.M.Max(0, this.ActualHeight - 2))
+            var h = this.TextHeight(root)
+            if (this.Detail == "") { this.DrawString(root, x, middle - h / 2, this.Text, WizardLook.Brush(ink)) }
+            else {
+                var font = root.FontFor(this.FontName(root))
+                var small = root.Renderer.TextHeight(font, 12)
+                var y = middle - (h + small + 1) / 2
+                this.DrawString(root, x, y, this.Text, WizardLook.Brush(ink))
+                root.Renderer.DrawText(x, y + h + 1, this.Fit(root, this.Detail, ax + this.ActualWidth - 12 - x), WizardLook.Brush(WizardLook.Mix(face, ink, 0.66)), undefined, font, 12)
+            }
+            root.PopClip()
+        }
+
+        // `text` in `room` pixels: words at its end give way to "...".
+        string Fit(UI.Root root, string text, defined int room) {
+            var font = root.FontFor(this.FontName(root))
+            if (root.Renderer.TextWidth(text, font, 12) <= room) { return text }
+            defined int end = text.LastIndexOf(" ")
+            while (end > 0) {
+                var s = text.Substring(0, end) + " ..."
+                if (root.Renderer.TextWidth(s, font, 12) <= room) { return s }
+                end = text.Substring(0, end).LastIndexOf(" ")
+            }
+            return text
+        }
+
+        // The flag in the box (x, y, w, h): its stripes as shades of `ink`, an outline around them.
+        undefined DrawFlag(UI.Root root, defined int x, defined int y, defined int w, defined int h, defined int face, defined int ink) {
+            var r = root.Renderer
+            var line = WizardLook.Brush(ink)
+            r.FillRect(x, y, w, h, line)
+            defined int ix = x + 1
+            defined int iy = y + 1
+            defined int iw = w - 2
+            defined int ih = h - 2
+            if (this.Flag == "en") {
+                // the Union Jack: the crosses light, the field dark
+                r.FillRect(ix, iy, iw, ih, WizardLook.Brush(WizardLook.Mix(face, ink, 0.24)))
+                root.PushClip(ix, iy, iw, ih)
+                var slant = new Pen(UI.Theme.FromRgb(WizardLook.Mix(face, ink, 0.6)), 3)
+                r.DrawLine(ix, iy, ix + iw - 1, iy + ih - 1, slant)
+                r.DrawLine(ix, iy + ih - 1, ix + iw - 1, iy, slant)
+                r.FillRect(ix + iw / 2 - 3, iy, 6, ih, line)
+                r.FillRect(ix, iy + ih / 2 - 3, iw, 6, line)
+                var middle = WizardLook.Brush(WizardLook.Mix(face, ink, 0.5))
+                r.FillRect(ix + iw / 2 - 1, iy, 2, ih, middle)
+                r.FillRect(ix, iy + ih / 2 - 1, iw, 2, middle)
+                root.PopClip()
+                return
+            }
+            // (the shade and the weight of each stripe)
+            float shades[] = [1.0, 0.6, 0.26]
+            int weights[] = [1, 1, 1]
+            if (this.Flag == "fr") { shades = [0.26, 1.0, 0.6] }
+            if (this.Flag == "ru") { shades = [1.0, 0.26, 0.6] }
+            if (this.Flag == "pl") {
+                shades = [1.0, 0.45]
+                weights = [1, 1]
+            }
+            if (this.Flag == "es") {
+                shades = [0.4, 0.9, 0.4]
+                weights = [1, 2, 1]
+            }
+            defined int sum = 0
+            foreach (v in weights) { sum = sum + v }
+            defined int done = 0
+            for (var i = 0; i < shades.length; i = i + 1) {
+                var b = WizardLook.Brush(WizardLook.Mix(face, ink, shades[i]))
+                defined int upTo = done + weights[i]
+                if (this.Flag == "fr") { r.FillRect(ix + iw * done / sum, iy, iw * upTo / sum - iw * done / sum, ih, b) }
+                else { r.FillRect(ix, iy + ih * done / sum, iw, ih * upTo / sum - ih * done / sum, b) }
+                done = upTo
+            }
+        }
+    }
+
+    // A tile of the look: a small picture of spark's window in that look ("dark", "light", "system": half of each), the name below it.
+    [Markup]
+    class LookTile : ChoiceTile {
+        public string Look = "dark"
+        construct() { this.Height = 150 }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            this.Box(root, ax, ay, this.Face(root))
+            defined int foot = 34
+            defined int x = ax + 8
+            defined int y = ay + 8
+            defined int w = this.ActualWidth - 16
+            defined int h = this.ActualHeight - foot - 8
+            if (this.Look == "system") {
+                root.PushClip(x, y, w / 2, h)
+                this.Picture(root, x, y, w, h, true)
+                root.PopClip()
+                root.PushClip(x + w / 2, y, w - w / 2, h)
+                this.Picture(root, x, y, w, h, false)
+                root.PopClip()
+            } else { this.Picture(root, x, y, w, h, this.Look == "dark") }
+            this.DrawString(root, ax + (this.ActualWidth - this.TextWidth(root, this.Text)) / 2, ay + this.ActualHeight - foot + (foot - this.TextHeight(root)) / 2, this.Text, WizardLook.Brush(this.Ink(root)))
+        }
+
+        undefined Bar(UI.Root root, defined int x, defined int y, defined int w, defined int h, defined int rgb) { root.Renderer.FillRect(x, y, w, h, WizardLook.Brush(rgb)) }
+
+        // spark's window: the title bar, the tools, the Solution Explorer, a script with its colours, the status bar.
+        undefined Picture(UI.Root root, defined int x, defined int y, defined int w, defined int h, bool dark) {
+            defined int shell = dark == true ? UI.SparkTheme.Shell() : 0xEDE8EF
+            defined int panel = WizardLook.Panel(dark)
+            defined int text = WizardLook.Mix(panel, WizardLook.Ink(dark), 0.55)
+            defined int dim = WizardLook.Mix(panel, WizardLook.Ink(dark), 0.25)
+            this.Bar(root, x, y, w, h, shell)
+            // the title bar: the flame, the menus, the buttons of the window
+            this.Bar(root, x + 5, y + 4, 4, 5, 0xF4512C)
+            for (var i = 0; i < 4; i = i + 1) { this.Bar(root, x + 14 + i * 13, y + 5, 9, 2, text) }
+            for (var i = 0; i < 3; i = i + 1) { this.Bar(root, x + w - 26 + i * 8, y + 5, 4, 3, text) }
+            defined int top = y + 13
+            defined int bottom = y + h - 7
+            // the Solution Explorer
+            defined int side = w * 27 / 100
+            this.Bar(root, x + 3, top, side - 3, bottom - top, panel)
+            for (var i = 0; i < 6; i = i + 1) {
+                defined int inset = i == 0 ? 0 : (i == 3 ? 5 : 9)
+                this.Bar(root, x + 7 + inset, top + 6 + i * 9, 4, 4, i % 3 == 0 ? 0xF9A03C : 0xB24AC8)
+                this.Bar(root, x + 13 + inset, top + 7 + i * 9, UI.M.Max(6, side - 34 - i * 2), 2, dim)
+            }
+            // the script: the tab in the accent colour, the lines (the indent, then the lengths of the words by their colour)
+            defined int ex = x + side + 3
+            defined int ew = w - side - 6
+            this.Bar(root, ex, top, ew, bottom - top, panel)
+            this.Bar(root, ex, top, 34, 2, WizardLook.Accent())
+            defined int keyword = dark == true ? 0xF2479E : 0xB70052
+            defined int name = dark == true ? 0x9FC5FF : 0x2B579A
+            defined int quoted = dark == true ? 0xF9CB5C : 0x9A6700
+            this.Words(root, ex + 6, top + 9, [keyword, text], [14, 26])
+            this.Words(root, ex + 14, top + 18, [keyword, name, text], [10, 18, 12])
+            this.Words(root, ex + 14, top + 27, [name, quoted], [16, 34])
+            this.Words(root, ex + 14, top + 36, [keyword, name, text], [12, 10, 24])
+            this.Words(root, ex + 22, top + 45, [name, quoted], [18, 22])
+            this.Words(root, ex + 14, top + 54, [text], [4])
+            this.Words(root, ex + 6, top + 63, [text], [4])
+        }
+
+        undefined Words(UI.Root root, defined int x, defined int y, int colours[], int lengths[]) {
+            defined int at = x
+            for (var i = 0; i < colours.length; i = i + 1) {
+                this.Bar(root, at, y, lengths[i], 3, colours[i])
+                at = at + lengths[i] + 4
+            }
+        }
+    }
+
+    // One of several tiles is chosen: a click chooses. SelectedIndex as UI.RadioButtons.
+    class TileGroup {
+        public List<ChoiceTile> Tiles
+        public defined int SelectedIndex = 0
+        public undefined lambda OnChange
+
+        construct(IReadOnlyList<ChoiceTile> tiles, defined int selected) {
+            this.Tiles = new List<ChoiceTile>()
+            foreach (t in tiles) { this.Tiles.Add(t) }
+            for (var i = 0; i < this.Tiles.Count; i = i + 1) {
+                defined int k = i
+                this.Tiles[i].OnClick = func () on this => { this.Select(k) }
+            }
+            this.Select(selected)
+        }
+
+        public undefined Select(defined int index) {
+            this.SelectedIndex = UI.M.Clamp(index, 0, this.Tiles.Count - 1)
+            for (var j = 0; j < this.Tiles.Count; j = j + 1) { this.Tiles[j].Chosen = j == this.SelectedIndex }
+            var callback = Handler.Live(this.OnChange)
+            if (callback != undefined) { callback() }
+        }
+    }
+
+    // What stands large and faint behind a page: "Welcome" in the languages of spark (Words), or the symbol of the page at its lower right edge.
+    [Markup]
+    class WizardBackdrop : UI.Element {
+        public bool Words = false
+        public string Symbol = ""
+        UI.Geometry shape
+        string made = ""
+        construct() : base(0, 0, -1, -1) { }
+        // (as large as its cell, it asks for nothing)
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.Cw = 0
+            this.Ch = 0
+        }
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            defined int w = this.ActualWidth
+            defined int h = this.ActualHeight
+            var brush = WizardLook.Brush(WizardLook.Mix(WizardLook.Panel(root.Dark), WizardLook.Ink(root.Dark), 0.045))
+            root.PushClip(ax, ay, w, h)
+            if (this.Words) {
+                var font = root.FontFor(this.FontName(root))
+                string words[] = ["Witamy", "Bienvenue", "Welcome", "Willkommen", "Bienvenido", "Добро пожаловать"]
+                int xs[] = [6, 60, -3, 56, 10, 48]
+                int ys[] = [2, 14, 40, 52, 76, 84]
+                for (var i = 0; i < words.length; i = i + 1) { root.Renderer.DrawText(ax + w * xs[i] / 100, ay + h * ys[i] / 100, words[i], brush, undefined, font, 74) }
+            } else if (this.Symbol != "") {
+                if (this.made != this.Symbol) {
+                    this.made = this.Symbol
+                    replace this.shape = SparkApp.Icons.Named(this.Symbol)
+                }
+                if (this.shape != undefined) { this.shape.DrawSymbol(root, ax + w - 250, ay + h - 230, 280, brush) }
+            }
+            root.PopClip()
+        }
+    }
+}

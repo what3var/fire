@@ -1,0 +1,10 @@
+<!-- One file type of the choice (FileTypeChoice: the setup wizard, Tools > Options): its icon, a box with its name, its extensions below. -->
+<Border Class="FileTypeCard" namespace="SparkApp" CornerRadius="6" Thickness="0" Padding="10,7,10,7">
+  <DockPanel>
+    <Image Name="picture" DockPanel.Dock="Left" Width="32" Height="32" Margin="0,0,10,0" VerticalAlign="Center"/>
+    <StackPanel Spacing="1" VerticalAlign="Center">
+      <CheckBox Name="box" Text=""/>
+      <local:HintLabel Name="extensions" FontSize="12" Margin="20,0,0,0"/>
+    </StackPanel>
+  </DockPanel>
+</Border>

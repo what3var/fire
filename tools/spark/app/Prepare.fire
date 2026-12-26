@@ -276,7 +276,7 @@ namespace SparkApp {
                 if (x.State != "building") { this.End(lane, s, -1, x.Message) }
                 return
             }
-            if (s.Hooks is of ISetupHooks) {
+            if (s.Hooks != undefined) {
                 var first = "run"
                 try { first = s.Hooks.Before(s) } catch (Exception e) { first = e.Message }
                 if (first == "done") {
@@ -391,7 +391,7 @@ namespace SparkApp {
                 if (exit != undefined) { code = trust exit }
                 lane.Job = undefined
                 string why = ""
-                if (s.Hooks is of ISetupHooks) {
+                if (s.Hooks != undefined) {
                     try { why = s.Hooks.After(s, code) } catch (Exception e) { why = e.Message }
                     if (why != "" && code == 0) { code = 1 }
                     if (why == "" && code != 0) { code = 0 }

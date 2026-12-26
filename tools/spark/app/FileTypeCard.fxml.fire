@@ -1,0 +1,33 @@
+#import "ui"
+
+namespace SparkApp {
+    // A file type with its icon (FileTypeCard.fxml).
+    [Markup]
+    class FileTypeCard : FileTypeCardBase {
+        public UI.CheckBox Box { get { return this.box } }
+
+        public undefined Fill(string key, bool ticked, bool enabled) {
+            this.box.Text = FileTypes.TextOf(FileTypes.Of(key))
+            this.box.IsChecked = ticked
+            this.box.Enabled = enabled
+            this.extensions.Text = FileTypes.Extensions(key)
+            var icon = FileTypeCard.IconOf(key)
+            this.picture.Visible = icon != undefined
+            if (icon != undefined) { this.picture.Source = take icon }
+        }
+
+        // The icon of a type of spark.fireproj (undefined: none of its own) - the files of Assets/filetypes at 64 x 64.
+        static Framebuffer IconOf(string key) {
+            if (key == "script") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/firescript.png")) }
+            if (key == "fxml") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/firexml.png")) }
+            if (key == "solution") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/firesln.png")) }
+            if (key == "project") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/fireproj.png")) }
+            if (key == "circuit") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/biscuit.png")) }
+            if (key == "canvas") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/xmd.png")) }
+            if (key == "blocks") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/blocks.png")) }
+            if (key == "mesh") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/mesh.png")) }
+            if (key == "markdown") { return Framebuffer.FromResource(new Resource("Assets/filetypes/64/md.png")) }
+            return undefined
+        }
+    }
+}

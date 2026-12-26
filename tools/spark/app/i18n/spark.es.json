@@ -947,7 +947,18 @@
     "back": "Anterior",
     "next": "Siguiente",
     "finish": "Finalizar",
-    "gitIntro": "spark muestra el estado de un repositorio en el explorador de soluciones y ejecuta git para commits, ramas, pull y push.",
+    "languageSystem": "Idioma del sistema",
+    "gitReady": "Git está listo",
+    "gitNotReady": "Falta Git",
+    "gitIdentity": "Nombre y correo en sus commits",
+    "gitName": "Nombre",
+    "gitEmail": "Correo",
+    "gitIdentityHint": "Ambos figuran en cada commit y valen para todos los repositorios de este usuario (git config --global). Si se dejan vacíos, nada cambia.",
+    "gitStatus": "Ver los archivos modificados en el explorador de soluciones",
+    "gitCommit": "Crear commits y ramas sin consola",
+    "gitSync": "Pull y push con un clic",
+    "gitIdentityFailed": "git no pudo guardar el nombre y el correo: {reason}",
+    "gitIdentitySummary": "commits como {name}",
     "toolchainsIntro": "Las compilaciones nativas (el motor nativo, publicar) necesitan un compilador de C. spark muestra los de esta máquina; uno portátil se puede descargar junto a forge. Todo esto se puede cambiar después en Herramientas > Toolchains.",
     "assistant": {
       "intro": "Un pequeño ayudante al borde del editor, con un pequeño modelo de lenguaje que se ejecuta en este ordenador: nada sale de la máquina. Permanece apagado mientras no lo active.",
@@ -990,8 +1001,8 @@
       "targetsNone": "Destinos adicionales: ninguno ahora"
     },
     "filetypes": {
-      "intro": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el Explorador: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. Se registra solo para usted (sin derechos de administrador) y se puede deshacer en Herramientas > Opciones.",
-      "introLinux": "spark puede abrir los archivos de fire con un doble clic y mostrar sus iconos en el gestor de archivos: scripts (.fire, .script), interfaces (.fxml), soluciones y proyectos, circuitos, lienzos, modelos de bloques y de malla; para Markdown (.md) spark solo aparece en «Abrir con». Un tipo que otro programa ya abre se queda con él. La entrada de escritorio, los iconos y los tipos de archivo se instalan solo para usted (en ~/.local/share, sin derechos de administrador) y se pueden quitar en Herramientas > Opciones.",
+      "intro": "spark puede abrir estos archivos con un doble clic y mostrar sus iconos en el Explorador. Un tipo que otro programa ya abre se queda con él. Vale solo para usted y se puede deshacer en Herramientas > Opciones.",
+      "introLinux": "spark puede abrir estos archivos con un doble clic y mostrar sus iconos en el gestor de archivos. Un tipo que otro programa ya abre se queda con él. Vale solo para usted (en ~/.local/share) y se puede deshacer en Herramientas > Opciones.",
       "on": "Marca los tipos que spark debe abrir:"
     },
     "lookIntro": "Oscuro o claro: \"Sistema\" sigue el ajuste del escritorio.",

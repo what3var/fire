@@ -1,0 +1,35 @@
+#import "ui"
+
+namespace SparkApp {
+    // The interface of the setup wizard (FirstStartView.fxml). It only holds the elements: what the choices mean, the pages and the preparation are in
+    // FirstStartDialog, whose results the buttons press.
+    [Markup]
+    class FirstStartView : FirstStartViewBase {
+        SparkDialog dialog
+        // told when the size of the letters, the box of the summary changed, when git is to be installed
+        public undefined lambda OnFontSize
+        public undefined lambda OnStandard
+        public undefined lambda OnInstall
+
+        public undefined Bind(SparkDialog dialog) { this.dialog = dialog }
+
+        undefined Press(string result) { if (this.dialog != undefined) { this.dialog.Press(result) } }
+
+        static undefined Tell(undefined lambda callback) {
+            var live = Handler.Live(callback)
+            if (live != undefined) { live() }
+        }
+
+        public override undefined SkipClicked(any sender) { this.Press("cancel") }
+        public override undefined StopClicked(any sender) { this.Press("stop") }
+        public override undefined ProceedClicked(any sender) { this.Press("done") }
+        public override undefined SkipStepClicked(any sender) { this.Press("skipStep") }
+        public override undefined RetryClicked(any sender) { this.Press("retry") }
+        public override undefined FinishClicked(any sender) { this.Press("ok") }
+        public override undefined NextClicked(any sender) { this.Press("next") }
+        public override undefined BackClicked(any sender) { this.Press("back") }
+        public override undefined FontSizeChanged(any sender) { FirstStartView.Tell(this.OnFontSize) }
+        public override undefined StandardChanged(any sender) { FirstStartView.Tell(this.OnStandard) }
+        public override undefined InstallClicked(any sender) { FirstStartView.Tell(this.OnInstall) }
+    }
+}

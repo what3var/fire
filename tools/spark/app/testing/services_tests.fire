@@ -389,7 +389,7 @@ class ServicesTests {
         }
         Testing.Assert.AreEqual("summary", d.PageNames[d.PageIndex])
         Testing.Assert.IsTrue(d.Finish.Visible && !d.Next.Visible)
-        Testing.Assert.AreEqual("Assistant: off", (d.Summary.Children[3]!UI.Label).Text)
+        Testing.Assert.AreEqual("Assistant: off", d.SummaryLines[3])
         // (the preparation has its own test: nothing to prepare here, Finish closes at once)
         d.Standard.IsChecked = false
         d.Toolchains.Choice.Download = false
@@ -642,7 +642,7 @@ class ServicesTests {
             }
             if (i < d.Pages.Count - 1) { d.Press("next") }
         }
-        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", (d.Summary.Children[3]!UI.Label).Text)
+        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", d.SummaryLines[3])
         Testing.Assert.IsFalse(d.Toolchains.Changed())
         d.Standard.IsChecked = false
         d.Toolchains.Choice.Download = false

@@ -1867,6 +1867,9 @@ namespace UI {
             var cols = this.Tracks(this.Columns)
             this.ResolveAxis(root, rows, cols, ah, false)
             this.ResolveAxis(root, cols, rows, aw, true)
+            // (the widths of the columns are known now: a row as high as its content is measured again with them - a text that breaks needs more lines in
+            // a narrow column than alone)
+            if (this.HasAuto(rows) && this.HasOpen(cols)) { this.ResolveAxis(root, rows, cols, ah, false, true) }
             // measure every child with the final size of its cell (also those that did not determine a track)
             for (var c = 0; c < this.Children.Count; c = c + 1) {
                 Element child = this.Children[c]
@@ -1890,7 +1893,8 @@ namespace UI {
 
         // Determines the sizes of the tracks of one axis: first fixed ones, then those from the content (Auto), then the stars.
         // along: the tracks of this axis, other: those of the other axis; avail: the space in this axis; isColumn: along are the columns.
-        undefined ResolveAxis(Root root, any along, any other, defined int avail, bool isColumn) {
+        // known: the sizes of the other axis are final.
+        undefined ResolveAxis(Root root, any along, any other, defined int avail, bool isColumn, bool known = false) {
             var used = 0
             for (var i = 0; i < along.Count; i = i + 1) {
                 any t = along[i]
@@ -1929,7 +1933,7 @@ namespace UI {
                     if (isColumn) {
                         cellH = this.CellSizeOther(other, child, false)
                     } else {
-                        cellW = this.CellSizeOther(other, child, true)
+                        cellW = known ? this.SpanSize(other, this.Fit(other, child.GridColumn), UI.M.Max(1, child.GridColumnSpan)) : this.CellSizeOther(other, child, true)
                     }
                     child.Measure(root, cellW, cellH)
                     var want = child.Dh
@@ -1960,6 +1964,17 @@ namespace UI {
                 if (t.Mode != 2 || starsByContent) { used = used + t.Size }
             }
             if (!starsByContent) { this.ResolveStars(along, avail, used) }
+        }
+
+        // Is a track sized by its content / not of a fixed size?
+        bool HasAuto(List<Track> list) {
+            foreach (t in list) { if (t.Mode == 0) { return true } }
+            return false
+        }
+
+        bool HasOpen(List<Track> list) {
+            foreach (t in list) { if (t.Mode != 1) { return true } }
+            return false
         }
 
         // The size of the child's cell in the other axis, as far as already known (fixed tracks), otherwise -1.

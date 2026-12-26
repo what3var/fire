@@ -527,6 +527,23 @@ class LayoutAlignTests {
 
     // ---- Grid
 
+    // a text that breaks in the narrow column: its row is as high as the lines it has there
+    [Test]
+    undefined GridRowOfABreakingText() {
+        var root = Shots.Root(300, 300)
+        var grid = new UI.Grid(0, 0, 200, -1)
+        grid.SetColumns("*, *")
+        grid.SetRows("auto, auto")
+        var text = new UI.Label("one two three four five six seven eight nine ten")
+        text.WordWrap = true
+        var below = LayoutAlignTests.Box(20, 10)
+        grid.AddAt(text, 0, 0)
+        grid.AddAt(below, 1, 0)
+        LayoutAlignTests.Lay(root, grid)
+        Testing.Assert.IsTrue(text.Lines(root, 100).Count > 1)
+        Testing.Assert.AreEqual(text.Lines(root, 100).Count * text.TextHeight(root), below.Ry)
+    }
+
     [Test]
     undefined GridCells() {
         var root = Shots.Root(300, 300)

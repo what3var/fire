@@ -800,7 +800,18 @@
     "back": "Previous",
     "next": "Next",
     "finish": "Finish",
-    "gitIntro": "spark shows the state of a repository in the Solution Explorer and runs git for commits, branches, pull and push.",
+    "languageSystem": "System language",
+    "gitReady": "Git is ready",
+    "gitNotReady": "Git is missing",
+    "gitIdentity": "Name and e-mail in your commits",
+    "gitName": "Name",
+    "gitEmail": "E-mail",
+    "gitIdentityHint": "Both are in every commit and hold for all repositories of this user (git config --global). Left empty, nothing changes.",
+    "gitStatus": "See changed files in the Solution Explorer",
+    "gitCommit": "Make commits and branches without a console",
+    "gitSync": "Pull and push with one click",
+    "gitIdentityFailed": "git could not take the name and the e-mail: {reason}",
+    "gitIdentitySummary": "commits as {name}",
     "toolchainsIntro": "Native builds (the native engine, Publish) need a C compiler. spark lists those of this machine; a portable one can be downloaded next to forge. Everything here can be changed later in Tools > Toolchains.",
     "assistant": {
       "intro": "A small helper at the edge of the editor, backed by a small language model that runs on this computer - nothing leaves the machine. It stays off unless you switch it on.",
@@ -843,8 +854,8 @@
       "targetsNone": "Additional targets: none now"
     },
     "filetypes": {
-      "intro": "spark can open fire's files with a double click and show their icons in Explorer: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. This is written for you alone (no administrator rights needed) and can be undone in Tools > Options.",
-      "introLinux": "spark can open fire's files with a double click and show their icons in the file manager: scripts (.fire, .script), user interfaces (.fxml), solutions and projects, circuits, canvases, block and mesh models; for Markdown (.md) spark only goes into \"Open with\". A type another program already opens keeps it. The desktop entry, the icons and the file types are installed for you alone (into ~/.local/share, no administrator rights needed) and can be taken out again in Tools > Options.",
+      "intro": "spark can open these files with a double click and show their icons in Explorer. A type another program already opens stays with it. This is set for you alone and can be undone in Tools > Options.",
+      "introLinux": "spark can open these files with a double click and show their icons in the file manager. A type another program already opens stays with it. This is set for you alone (in ~/.local/share) and can be undone in Tools > Options.",
       "on": "Tick the types spark should open:"
     },
     "lookIntro": "Dark or light: \"System\" follows the setting of your desktop.",

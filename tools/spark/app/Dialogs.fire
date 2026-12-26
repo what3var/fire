@@ -131,6 +131,15 @@ namespace SparkApp {
             lower.Add(this.content)
         }
 
+        // `view` (an interface made in markup) takes the whole dialog - instead of the margin with the content and the row of buttons; a title bar of its own above it
+        // (a dialog that is no window) takes the colour of the view's band (0xRRGGBB).
+        public undefined UseView(UI.Element view, defined int band) {
+            this.body.Remove(this.inner)
+            this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
+            this.TitleBar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
+            this.body.Add(view)
+        }
+
         // A big tile (the mockups): its symbol (a name of SparkApp.Icons) and text centred together, `width` x `height`, in the colours given
         // (0xRRGGBB; -1: the theme's).
         public static UI.Button Tile(string text, string icon, defined int width, defined int height, defined int back, defined int fore) {
@@ -1314,13 +1323,13 @@ namespace SparkApp {
                     var view = this.NewPage(title, x.Name)
                     var p = this.Pages[this.Pages.Count - 1]
                     Spark.ISettingsPage page = this.Bench.SettingsPageOf(x.Name, info.Id)
-                    if (!(page is of Spark.ISettingsPage)) {
+                    if (page == undefined) {
                         // (the page of an extension that is not loaded yet: loaded now - a plugin whose build is current; one that has to be built first
                         // says so and comes the next time)
                         var ext = this.Bench.Loader.Named(x.Name)
                         if (ext != undefined && this.Bench.Loader.Ensure(ext)) { page = this.Bench.SettingsPageOf(x.Name, info.Id) }
                     }
-                    if (!(page is of Spark.ISettingsPage)) {
+                    if (page == undefined) {
                         view.Add(SettingsDialog.MakeCaption(I18n.Format("spark", "settings.notLoaded", "name", x.Name)))
                         continue
                     }
@@ -1377,7 +1386,7 @@ namespace SparkApp {
             }
             for (var i = 0; i < this.Pages.Count; i = i + 1) {
                 var p = this.Pages[i]
-                if (!(p.Page is of Spark.ISettingsPage)) { continue }
+                if (p.Page == undefined) { continue }
                 var ok = false
                 try { ok = p.Page.Apply(new ExtensionSettings(this.Bench.Settings, p.Extension)) } catch (Exception e) {
                     this.Bench.Failed(p.Extension, p.Title, e.Message)
@@ -1446,46 +1455,11 @@ namespace SparkApp {
         construct() { }
     }
 
-    // A choice of big tiles (the mockups of the user): `columns` in a row, each with its symbol and text centred together; the chosen one in the
-    // accent colour. SelectedIndex as UI.RadioButtons.
-    class TileChoice : UI.StackPanel {
-        SparkDialog dialog
-        public List<UI.Button> Tiles
-        public defined int SelectedIndex = 0
-
-        construct(SparkDialog dialog, List<string> texts, List<string> icons, defined int columns, defined int width, defined int selected) : base(0, 0, -1, -1, false, 10, 0) {
-            this.dialog = dialog
-            this.Tiles = new List<UI.Button>()
-            var each = (width - (columns - 1) * 10) / columns
-            UI.StackPanel row = undefined
-            for (var i = 0; i < texts.Count; i = i + 1) {
-                if (i % columns == 0) {
-                    row = new UI.StackPanel(0, 0, -1, -1, true, 10, 0)
-                    this.Add(row)
-                }
-                var tile = SparkDialog.Tile(texts[i], icons[i], each, 52, -1, -1)
-                defined int k = i
-                tile.OnClick = func () on this => { this.Select(k) }
-                row.Add(tile)
-                this.Tiles.Add(tile)
-            }
-            this.Select(selected)
-        }
-
-        public undefined Select(defined int index) {
-            this.SelectedIndex = UI.M.Clamp(index, 0, this.Tiles.Count - 1)
-            for (var j = 0; j < this.Tiles.Count; j = j + 1) {
-                var chosen = j == this.SelectedIndex
-                SparkDialog.Paint(this.Tiles[j], this.dialog.TileBack(chosen), chosen ? 0xFFFFFF : -1)
-            }
-            this.Invalidate()
-        }
-    }
-
-    // The assistant of the first start and of an upgrade (E9; again after every update - Spark.Services.FirstStart) after the user's mockup: a band
-    // in the accent colour with "Welcome to spark", the page's name and "n/6"; one page at a time (UI.Element.Visible); Skip at the left, Previous and
-    // Next (Finish on the last page) at the right. The pages: the language (big tiles, the languages of spark's texts); the look; git - found, or
-    // the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system asks); the compilers
+    // The assistant of the first start and of an upgrade (E9; again after every update - Spark.Services.FirstStart) after the user's mockup: its
+    // interface is FirstStartView.fxml - a band in the accent colour with the page's name and "n/8"; one page at a time (UI.Element.Visible) in a section that
+    // scrolls; Skip at the left, Previous and Next (Finish on the last page) at the right. The pages: the language (a tile with its flag each); the look with the size of the
+    // editor's letters; git - found, or the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system
+    // asks) -, the name and the e-mail of the commits (git config --global, only when they were changed); the compilers
     // (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
     // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads; the model from
     // the catalog of ai.models - ModelChoice, what fits this machine - is downloaded and the assistant built natively as steps of the preparation,
@@ -1496,6 +1470,8 @@ namespace SparkApp {
     // after Cancel: it goes on) / Continue anyway for a step that failed; when it is
     // through the assistant closes and the welcome dialog comes. Skip applies nothing; both keep the stamp.
     class FirstStartDialog : SparkDialog {
+        // the interface
+        public FirstStartView View
         // the pages in their order and the one that is shown
         public List<UI.StackPanel> Pages
         public List<string> PageNames
@@ -1522,20 +1498,24 @@ namespace SparkApp {
         // steps that come with the plan (the tests: a slow one next to the targets - only steps without hooks: a copy of a step that holds the workbench would copy it)
         public List<SetupStep> MoreStepsForTests
         bool applied = false
-        public TileChoice Culture
-        public TileChoice Theme
+        public TileGroup Culture
+        public TileGroup Theme
         public UI.Label GitState
-        UI.Button install
+        // git as it was found (undefined: it is not there), the identity as git knew it (undefined: not asked yet)
+        Setup.FoundTool git
+        public List<string> Identity
         public Setup.InstallPlan InstallPlan
         public ToolchainPanel Toolchains
         // the page of the additional targets (TargetsPage.fxml) and the page the dialog is reduced to ("": the whole wizard)
         public TargetsPage Targets
         public string Single = ""
         public UI.CheckBox AssistantOn
-        public TileChoice Character
+        public TileGroup Character
         // the catalog of the models (ai.models; ModelSetup.fire)
         public ModelChoice Model
         public UI.StackPanel Summary
+        // the lines of the summary as text
+        public List<string> SummaryLines
         public UI.CheckBox Standard
         // the file types, a box per type (Windows and Linux: undefined elsewhere)
         public FileTypeChoice FileTypeChoice
@@ -1544,190 +1524,137 @@ namespace SparkApp {
         public static List<string> Characters() { return new List<string>(["sparky", "flint", "wick"]) }
         // the width of the content (the dialog less its margins)
         static defined int Room = 720
-        // the look the texts are made for (set by the dialog: only one is open at a time)
-        static bool DarkLook = true
-
-        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 760, 716) {
+        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 760, 512) {
             // (a window of its own, with the desktop's frame: DialogHost)
             this.OwnWindow = true
-            FirstStartDialog.DarkLook = bench.UIRoot.Dark
+            this.git = git
             this.Pages = new List<UI.StackPanel>()
             this.PageNames = new List<string>()
-            // the band: "Welcome to spark" small with "n/N" at its right, the name of the page big, the bar of steps; and the row of buttons
-            var band = new UI.Border(0, 0, -1, -1)
-            band.Background = new SolidBrush(UI.Theme.FromRgb(0xB70052))
-            band.Thickness = 0
-            band.Padding = new UI.Thickness(20, 14, 20, 16)
-            var head = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
-            var top = new UI.DockPanel(0, 0, -1, -1)
-            this.Counter = new UI.Label("")
-            this.Counter.Color = new SolidBrush(UI.Theme.FromRgb(0xF6C4D8))
-            this.Counter.FontSize = 13
-            this.Counter.Dock = UI.Dock.Right
-            top.Add(this.Counter)
-            var brand = new UI.Label(I18n.Text("spark", "first.title"))
-            brand.FontSize = 13
-            brand.Color = new SolidBrush(UI.Theme.FromRgb(0xF6C4D8))
-            top.Add(brand)
-            head.Add(top)
-            this.Step = new UI.Label("")
-            this.Step.Color = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
-            this.Step.FontSize = 26
-            head.Add(this.Step)
-            this.Dots = new UI.StackPanel(0, 0, -1, 4, true, 4, 0)
-            this.Dots.Margin = new UI.Thickness(0, 6, 0, 0)
-            head.Add(this.Dots)
-            band.SetChild(head)
-            var foot = new UI.DockPanel(0, 0, -1, -1)
-            foot.LastChildFill = false
-            this.Skip = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.skip"), this, "cancel"))
-            this.Skip.Dock = UI.Dock.Left
-            foot.Add(this.Skip)
-            this.Stop = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.cancel"), this, "stop"))
-            this.Stop.Dock = UI.Dock.Left
-            this.Stop.Visible = false
-            foot.Add(this.Stop)
-            this.Proceed = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.continue"), this, "done"))
-            this.Proceed.Dock = UI.Dock.Right
-            this.Proceed.Visible = false
-            foot.Add(this.Proceed)
-            this.SkipStep = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.skipStep"), this, "skipStep"))
-            this.SkipStep.Width = 170
-            this.SkipStep.Dock = UI.Dock.Right
-            this.SkipStep.Visible = false
-            foot.Add(this.SkipStep)
-            this.Retry = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "prepare.retry"), this, "retry"))
-            this.Retry.Dock = UI.Dock.Right
-            this.Retry.Margin = new UI.Thickness(0, 0, 10, 0)
-            this.Retry.Visible = false
-            foot.Add(this.Retry)
-            this.Finish = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.finish"), this, "ok"))
-            this.Finish.Dock = UI.Dock.Right
-            foot.Add(this.Finish)
-            this.Next = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.next"), this, "next"))
-            this.Next.Dock = UI.Dock.Right
-            foot.Add(this.Next)
-            this.Back = FirstStartDialog.FootButton(new DialogButton(I18n.Text("spark", "first.back"), this, "back"))
-            this.Back.Dock = UI.Dock.Right
-            this.Back.Margin = new UI.Thickness(0, 0, 10, 0)
-            foot.Add(this.Back)
-            this.Restyle(band, foot)
-            // the language: the languages of spark's texts, each in its own words
-            var p = this.Page("language")
-            var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
-            var globes = new List<string>()
-            foreach (n in names) { globes.Add("Translate") }
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.intro"), true))
-            this.Culture = new TileChoice(this, names, globes, 2, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.Settings.Get("spark", "culture", ""))))
-            p.Add(this.Culture)
-            // the look
-            p = this.Page("look")
-            var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
-            var lookIcons = new List<string>(["ThemeSystem", "ThemeDark", "ThemeLight"])
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.lookIntro"), true))
-            this.Theme = new TileChoice(this, looks, lookIcons, 3, FirstStartDialog.Room, UI.M.Max(0, SettingsDialog.Themes().IndexOf(bench.ThemeChoice)))
-            p.Add(this.Theme)
+            this.SummaryLines = new List<string>()
+            this.View = new FirstStartView()
+            var v = this.View
+            v.Bind(this)
+            this.UseView(v, WizardLook.Accent())
+            this.Step = v.step
+            this.Counter = v.counter
+            this.Dots = v.dots
+            this.Skip = v.skip
+            this.Stop = v.stop
+            this.Proceed = v.proceed
+            this.SkipStep = v.skipStep
+            this.Retry = v.retry
+            this.Finish = v.finish
+            this.Next = v.next
+            this.Back = v.back
+            // the language: the languages of spark's texts, each in its own words (the order of SettingsDialog.Cultures)
+            this.Page("language", v.languagePage)
+            this.Culture = new TileGroup([v.languageSystem, v.languageEn, v.languageDe, v.languageFr, v.languageEs, v.languagePl, v.languageRu], UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.Settings.Get("spark", "culture", ""))))
+            // the look, the size of the editor's letters with a script in it
+            this.Page("look", v.lookPage)
+            this.Theme = new TileGroup([v.lookSystem, v.lookDark, v.lookLight], UI.M.Max(0, SettingsDialog.Themes().IndexOf(bench.ThemeChoice)))
+            v.sample.SetText("// " + I18n.Text("spark", "first.title") + "\nforeach (name in [\"Sparky\", \"Flint\", \"Wick\"]) {\n    print(\"Hello \" + name)\n}")
+            v.sample.Font = TextEditor.CodeFont()
+            v.OnFontSize = func () on this => { this.View.sample.FontSize = this.FontSize() }
+            v.fontSize.Value = 0.0 + bench.EditorFontSize()
+            v.sample.FontSize = bench.EditorFontSize()
             // git
-            p = this.Page("git")
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.gitIntro"), true))
+            this.Page("git", v.gitPage)
+            this.GitState = v.gitState
+            v.gitIdentity.Visible = git != undefined
+            v.gitTitle.Text = I18n.Text("spark", git != undefined ? "first.gitReady" : "first.gitNotReady")
             if (git != undefined) {
-                this.GitState = FirstStartDialog.Text(I18n.Format("spark", "first.gitFound", "path", git.Path, "version", git.Version == undefined ? "" : git.Version), false)
-                p.Add(this.GitState)
+                v.gitMark.Tone = "ok"
+                v.gitState.Text = (git.Version == undefined ? "" : "git " + git.Version + " · ") + git.Path
             } else {
                 this.InstallPlan = Setup.Tools.InstallPlan("git")
                 var how = this.InstallPlan.CommandLine
                 if (how == "") { how = this.InstallPlan.Note }
-                this.GitState = FirstStartDialog.Text(I18n.Format("spark", "first.gitMissing", "plan", how), false)
-                p.Add(this.GitState)
-                if (this.InstallPlan.CanRun) {
-                    this.install = SparkDialog.Tile(I18n.Text("spark", "first.install"), "Git", 260, 52, -1, -1)
-                    this.install.HorizontalAlign = UI.HAlign.Start
-                    this.install.OnClick = func () on this => { this.Install() }
-                    p.Add(this.install)
-                }
+                v.gitMark.Tone = "dim"
+                v.gitState.Text = I18n.Format("spark", "first.gitMissing", "plan", how)
+                v.gitInstall.Visible = this.InstallPlan.CanRun
+                v.OnInstall = func () on this => { this.Install() }
             }
             // the compilers
-            p = this.Page("toolchains")
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.toolchainsIntro"), true))
+            this.Page("toolchains", v.toolchainsPage)
             this.Toolchains = new ToolchainPanel(bench, true)
-            // (the page has a fixed height: the table scrolls where a machine has more rows than fit - MSVC, an own compiler)
-            var scroll = new UI.ScrollViewer(0, 0, -1, 400)
-            scroll.SetContent(this.Toolchains)
-            p.Add(scroll)
+            v.toolchainsPage.Add(this.Toolchains)
             // the additional targets (old PC systems, ESP32, the further ESP32 chips, ESP8266): downloaded and installed side by side with the standard packages
-            p = this.Page("targets")
-            this.Targets = new TargetsPage()
+            this.Page("targets", v.targetsPage)
+            this.Targets = v.targets
             this.Targets.Fill(bench, TargetSetup.Kinds(bench), TargetSetup.Chosen(bench))
-            // (four cards, and a card's place line may be long - the folder of the user, a long path -: what does not fit scrolls, nothing is cut off)
-            var targetsScroll = new UI.ScrollViewer(0, 0, -1, 516)
-            targetsScroll.SetContent(this.Targets)
-            p.Add(targetsScroll)
             // the assistant
-            p = this.Page("assistant")
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.intro"), true))
-            this.AssistantOn = new UI.CheckBox(I18n.Text("spark", "first.assistant.on"), 0, 0, bench.Settings.Get("spark", "assistant", false))
-            p.Add(this.AssistantOn)
+            this.Page("assistant", v.assistantPage)
+            this.AssistantOn = v.assistantOn
+            this.AssistantOn.IsChecked = bench.Settings.Get("spark", "assistant", false)
             var chosen = FirstStartDialog.ReadAssistant(bench)
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.character"), false))
-            var figures = new List<string>(["Flame", "Stone", "Candle"])
-            this.Character = new TileChoice(this, new List<string>(["Sparky", "Flint", "Wick"]), figures, 3, FirstStartDialog.Room, UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
-            p.Add(this.Character)
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.model"), false))
-            // the catalog of ai.models with what fits this machine (the page has a fixed height: the list scrolls)
-            this.Model = new ModelChoice(this, bench.Services.ForgePath, chosen[1], FirstStartDialog.Room - 24)
-            var models = new UI.ScrollViewer(0, 0, -1, 196)
-            models.SetContent(this.Model)
-            p.Add(models)
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.assistant.hintCatalog"), true))
+            this.Character = new TileGroup([v.sparky, v.flint, v.wick], UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
+            // the catalog of ai.models with what fits this machine
+            this.Model = new ModelChoice(bench.Services.ForgePath, chosen[1])
+            v.models.Add(this.Model)
             // the file types (Windows: in the registry of the user - spark.exe,-<ID> are the icons of Assets/filetypes/fileicons.rc; Linux: the desktop entry,
             // icons and MIME types forge wrote next to spark, installed into ~/.local/share - FileTypes.fire)
             if (FileTypes.Available) {
-                p = this.Page("filetypes")
-                p.Add(FirstStartDialog.Text(I18n.Text("spark", Environment.Platform == "linux" ? "first.filetypes.introLinux" : "first.filetypes.intro"), true))
+                this.Page("filetypes", v.filetypesPage)
+                v.fileTypesIntro.Text = I18n.Text("spark", Environment.Platform == "linux" ? "first.filetypes.introLinux" : "first.filetypes.intro")
                 var program = FileTypes.Program()
                 // (ticked: what was chosen before, else all but Markdown - only "Open with")
                 List<string> ticked = FileTypes.ParseChoice(bench.Settings.Get("spark", "fileTypes", ""))
                 if (ticked == undefined) { ticked = FileTypes.DefaultChoice() }
                 if (program == undefined) { ticked = new List<string>() }
                 this.FileTypeChoice = new FileTypeChoice(ticked, program != undefined)
-                p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.filetypes.on"), false))
-                p.Add(this.FileTypeChoice.Panel)
-                if (program == undefined) { p.Add(FirstStartDialog.Text(I18n.Text("spark", "filetypes.noProgram"), true)) }
+                v.fileTypes.Add(this.FileTypeChoice.Panel)
+                v.fileTypesProblem.Visible = program == undefined
             }
             // the summary
-            p = this.Page("summary")
-            p.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summaryIntro"), true))
-            var card = new UI.Border(0, 0, -1, -1)
-            card.CornerRadius = 8
-            card.Thickness = 1
-            card.Padding = new UI.Thickness(16, 12, 16, 12)
-            card.Background = new SolidBrush(UI.Theme.FromRgb((FirstStartDialog.DarkLook ?? false) ? 0x2A2530 : 0xF6F3F8))
-            card.Pen = new Pen(UI.Theme.FromRgb((FirstStartDialog.DarkLook ?? false) ? 0x40384A : 0xDDD5E2), 1)
-            this.Summary = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
-            card.SetChild(this.Summary)
-            p.Add(card)
-            this.Standard = new UI.CheckBox(I18n.Text("spark", "first.standard"), 0, 0, true)
-            this.Standard.OnChange = func () on this => { this.Summarize() }
-            var standardBox = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
-            standardBox.Add(this.Standard)
-            var standardHint = FirstStartDialog.Text(I18n.Text("spark", "first.standardHint"), true)
-            standardHint.Margin = new UI.Thickness(26, 0, 0, 0)
-            standardBox.Add(standardHint)
-            p.Add(standardBox)
+            this.Page("summary", v.summaryPage)
+            this.Summary = v.summary
+            this.Standard = v.standard
+            v.OnStandard = func () on this => { this.Summarize() }
             // the preparation after Finish (not one of the pages: shown instead of them)
             this.Prepare = new PreparePanel(bench)
-            this.Prepare.Visible = false
-            this.AddElement(this.Prepare)
+            v.preparation.Add(this.Prepare)
             this.BuildDots()
             this.ShowPage(0)
+        }
+
+        // The size of the editor's letters as chosen on the page of the look.
+        defined int FontSize() { return Math.Round(this.View.fontSize.Value)!int }
+
+        // The name and the e-mail git puts into the commits of this user, asked when the page is seen for the first time (two short runs of git).
+        undefined ReadIdentity() {
+            if (this.git == undefined || this.Identity != undefined) { return }
+            this.Identity = new List<string>([this.GitGlobal("user.name"), this.GitGlobal("user.email")])
+            this.View.gitName.Text = this.Identity[0]
+            this.View.gitEmail.Text = this.Identity[1]
+        }
+
+        string GitGlobal(string key) {
+            try { return Spark.Services.SparkTrace.Run(this.git.Path, ["config", "--global", key], undefined, 5000).Output.Trim() } catch (Exception e) { }
+            return ""
+        }
+
+        // What was changed there goes to git (an empty box changes nothing).
+        undefined SaveIdentity() {
+            if (this.Identity == undefined) { return }
+            string keys[] = ["user.name", "user.email"]
+            string texts[] = [this.View.gitName.Text.Trim(), this.View.gitEmail.Text.Trim()]
+            for (var i = 0; i < keys.length; i = i + 1) {
+                if (texts[i] == "" || texts[i] == this.Identity[i]) { continue }
+                string why = ""
+                try {
+                    var r = Spark.Services.SparkTrace.Run(this.git.Path, ["config", "--global", keys[i], texts[i]], undefined, 5000)
+                    if (r.ExitCode != 0) { why = r.Error.Trim() == "" ? "git: " + r.ExitCode : r.Error.Trim() }
+                } catch (Exception e) { why = e.Message }
+                if (why != "") { this.Bench.Status(I18n.Format("spark", "first.gitIdentityFailed", "reason", why)) }
+            }
         }
 
         // The bar of steps in the band: a segment per page.
         undefined BuildDots() {
             defined int n = this.Pages.Count
-            defined int each = (FirstStartDialog.Room - (n - 1) * 4) / n
+            defined int room = FirstStartDialog.Room - (n - 1) * 4
             for (var i = 0; i < n; i = i + 1) {
-                var seg = new UI.Border(0, 0, each, 4)
+                var seg = new UI.Border(0, 0, room * (i + 1) / n - room * i / n, 4)
                 seg.CornerRadius = 2
                 seg.Thickness = 0
                 this.Dots.Add(seg)
@@ -1742,28 +1669,21 @@ namespace SparkApp {
             }
         }
 
-        static UI.Button FootButton(UI.Button b) {
-            b.Width = 120
-            b.Height = 34
-            return b
-        }
-
-        // A new page (hidden until it is shown).
-        UI.StackPanel Page(string name) {
-            var p = new UI.StackPanel(0, 0, -1, -1, false, 12, 0)
-            p.Visible = false
-            this.Pages.Add(p)
+        // A page of the interface under its name.
+        undefined Page(string name, UI.StackPanel page) {
+            this.Pages.Add(page)
             this.PageNames.Add(name)
-            this.AddElement(p)
-            return p
         }
 
-        // A text that breaks into lines (dim: an explanation).
-        static UI.Label Text(string text, bool dim) {
-            var l = new UI.Label(text)
-            l.WordWrap = true
-            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb((FirstStartDialog.DarkLook ?? false) ? 0xA094A8 : 0x6E6475)) }
-            return l
+        // The symbol that stands large and faint behind a page (the language: the greetings).
+        static string SymbolOf(string page) {
+            if (page == "look") { return "ThemeDark" }
+            if (page == "git") { return "Git" }
+            if (page == "toolchains") { return "Tools" }
+            if (page == "targets") { return "Circuit" }
+            if (page == "assistant") { return "Robot" }
+            if (page == "filetypes") { return "File" }
+            return "Summary"
         }
 
         // Shows page `i` (only it is visible), its name and number in the band, and the buttons: Previous from the second page on, Next up to the
@@ -1774,7 +1694,12 @@ namespace SparkApp {
             var single = this.Single != ""
             var last = single || this.PageIndex == this.Pages.Count - 1
             if (last && !single) { this.Summarize() }
-            this.Step.Text = I18n.Text("spark", "first.page." + this.PageNames[this.PageIndex])
+            var name = this.PageNames[this.PageIndex]
+            this.View.backdrop.Words = name == "language"
+            this.View.backdrop.Symbol = FirstStartDialog.SymbolOf(name)
+            this.View.scroll.Vbar.Set(0)
+            if (name == "git") { this.ReadIdentity() }
+            this.Step.Text = I18n.Text("spark", "first.page." + name)
             this.Counter.Text = single ? "" : "" + (this.PageIndex + 1) + "/" + this.Pages.Count
             this.Dots.Visible = !single
             this.LightDots(this.PageIndex)
@@ -1869,7 +1794,10 @@ namespace SparkApp {
             if (run.Steps.Count == 0) { return false }
             this.Run = run
             for (var k = 0; k < this.Pages.Count; k = k + 1) { this.Pages[k].Visible = false }
-            this.Prepare.Visible = true
+            this.View.preparation.Visible = true
+            this.View.backdrop.Words = false
+            this.View.backdrop.Symbol = "Flame"
+            this.View.scroll.Vbar.Set(0)
             this.Step.Text = I18n.Text("spark", "prepare.title")
             this.Counter.Text = ""
             this.Dots.Visible = false
@@ -1913,37 +1841,65 @@ namespace SparkApp {
         // The lines of the summary: what Finish does.
         undefined Summarize() {
             this.Summary.Clear()
-            var cultures = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
+            this.SummaryLines.Clear()
+            var cultures = new List<string>([I18n.Text("spark", "first.languageSystem"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
             var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
-            this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.look", "culture", cultures[UI.M.Max(0, this.Culture.SelectedIndex)], "theme", looks[UI.M.Max(0, this.Theme.SelectedIndex)]), false))
-            this.Summary.Add(FirstStartDialog.Text(this.GitState.Text, false))
-            this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.compilers", "build", this.CompilerName(true), "publish", this.CompilerName(false)), false))
+            this.Line("Translate", I18n.Format("spark", "first.summary.look", "culture", cultures[UI.M.Max(0, this.Culture.SelectedIndex)], "theme", looks[UI.M.Max(0, this.Theme.SelectedIndex)]))
+            this.Line("Git", (this.git == undefined ? this.GitState.Text : I18n.Format("spark", "first.gitFound", "path", this.git.Path, "version", this.git.Version == undefined ? "" : this.git.Version)) + this.IdentityText())
+            this.Line("Tools", I18n.Format("spark", "first.summary.compilers", "build", this.CompilerName(true), "publish", this.CompilerName(false)))
             if (this.AssistantOn.IsChecked) {
                 var names = new List<string>(["Sparky", "Flint", "Wick"])
                 var chosen = this.Model.Selected
                 var m = chosen == undefined ? I18n.Text("spark", "first.summary.noModel") : chosen.Name
-                this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.assistantOn", "character", names[UI.M.Max(0, this.Character.SelectedIndex)], "model", m), false))
+                this.Line("Robot", I18n.Format("spark", "first.summary.assistantOn", "character", names[UI.M.Max(0, this.Character.SelectedIndex)], "model", m))
             } else {
-                this.Summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.assistantOff"), false))
+                this.Line("Robot", I18n.Text("spark", "first.summary.assistantOff"))
             }
             var wanted = this.Targets.Wanted()
             if (wanted.Count > 0) {
                 var names = new List<string>()
                 foreach (k in this.Targets.Kinds) { if (wanted.Contains(k.Id)) { names.Add(k.Short) } }
-                this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.targets", "targets", ", ".Join(names), "size", TargetSetup.SizeText(this.Targets.TotalMb())), false))
+                this.Line("Circuit", I18n.Format("spark", "first.summary.targets", "targets", ", ".Join(names), "size", TargetSetup.SizeText(this.Targets.TotalMb())))
             } else {
-                this.Summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.targetsNone"), false))
+                this.Line("Circuit", I18n.Text("spark", "first.summary.targetsNone"))
             }
             if (this.FileTypeChoice != undefined) {
                 var chosen = ""
                 foreach (k in this.FileTypeChoice.Selected()) { chosen = chosen == "" ? FileTypes.Extensions(k) : chosen + ", " + FileTypes.Extensions(k) }
-                if (chosen != "") { this.Summary.Add(FirstStartDialog.Text(I18n.Format("spark", "first.summary.fileTypesOn", "types", chosen), false)) }
-                else { this.Summary.Add(FirstStartDialog.Text(I18n.Text("spark", "first.summary.fileTypesOff"), false)) }
+                if (chosen != "") { this.Line("File", I18n.Format("spark", "first.summary.fileTypesOn", "types", chosen)) }
+                else { this.Line("File", I18n.Text("spark", "first.summary.fileTypesOff")) }
             }
             // what Finish then does (the preparation)
             var titles = new List<string>()
             foreach (s in this.Plan()) { titles.Add(s.Title) }
-            this.Summary.Add(FirstStartDialog.Text(titles.Count == 0 ? I18n.Text("spark", "first.summary.nothingToPrepare") : I18n.Format("spark", "first.summary.prepare", "steps", "; ".Join(titles)), false))
+            this.Line("Play", titles.Count == 0 ? I18n.Text("spark", "first.summary.nothingToPrepare") : I18n.Format("spark", "first.summary.prepare", "steps", "; ".Join(titles)))
+        }
+
+        // A line of the summary with its symbol.
+        undefined Line(string symbol, string text) {
+            this.SummaryLines.Add(text)
+            var row = new UI.DockPanel(0, 0, -1, -1)
+            var mark = new SymbolView()
+            mark.Symbol = symbol
+            mark.Tone = "accent"
+            mark.Size = 20
+            mark.Dock = UI.Dock.Left
+            mark.VerticalAlign = UI.VAlign.Start
+            mark.Margin = new UI.Thickness(0, 0, 12, 0)
+            row.Add(mark)
+            var label = new UI.Label(text)
+            label.WordWrap = true
+            label.VerticalAlign = UI.VAlign.Center
+            row.Add(label)
+            this.Summary.Add(row)
+        }
+
+        // "; commits as <name>" when the name was changed on the page of git.
+        string IdentityText() {
+            if (this.Identity == undefined) { return "" }
+            var name = this.View.gitName.Text.Trim()
+            if (name == "" || name == this.Identity[0]) { return "" }
+            return "; " + I18n.Format("spark", "first.gitIdentitySummary", "name", name)
         }
 
         // What a column of the compilers comes to (its name; "none").
@@ -2004,6 +1960,11 @@ namespace SparkApp {
                 if (this.Single != "") { return }
                 string c = SettingsDialog.Cultures()[UI.M.Max(0, this.Culture.SelectedIndex)]
                 string t = SettingsDialog.Themes()[UI.M.Max(0, this.Theme.SelectedIndex)]
+                if (this.FontSize() != b.EditorFontSize()) {
+                    b.Settings.Set("editor", "fontSize", this.FontSize())
+                    b.ApplyEditorSettings()
+                }
+                this.SaveIdentity()
                 // (the compilers only when they were changed: toolchain.json belongs to the machine)
                 this.Toolchains.Save(false)
                 var switchedOn = this.AssistantOn.IsChecked

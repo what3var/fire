@@ -435,7 +435,7 @@ class TargetSetupTests {
         }
         d.ShowPage(d.Pages.Count - 1)
         var text = ""
-        foreach (l in d.Summary.Children) { text = text + (l!UI.Label).Text + "\n" }
+        foreach (l in d.SummaryLines) { text = text + l + "\n" }
         Testing.Assert.IsTrue(Prep.Has(text, "Additional targets: Open Watcom"), text)
         Testing.Assert.IsTrue(Prep.Has(text, "ESP8266_RTOS_SDK (ESP8266)"), text)
         d.Press("cancel")
