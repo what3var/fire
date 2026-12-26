@@ -19,7 +19,11 @@ Stand: Umgesetzt am 26.12.2026: Lizenztext, Kopf der Schriftdatei, der Info-Dial
 
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja das finde ich sinnvoll. es gibt einige schriftarten, die mit dem stil brechen (JPN12, IBM 7x15, IBM 12x20). Die 8x16 und 12x23 wirken aber relativ sauber"**
 
-Stand: wird gebaut.
+Umgesetzt, dazu gleich breite Balken in allen Größen ([Schriften](graphics/fonts.md)).
+
+**Frage:** Ab Größe 21 kommt die Schrift aus der schlankeren 12x23; 28 ist wieder die verdoppelte 8x14, die normale Größe 14 bei 200 % Skalierung. Soll das so bleiben?
+
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"28 so lassen"**
 
 ### Canvas in Markdown: andocken, Textfluss, Baum (26.12.2026)
 
@@ -2967,3 +2971,34 @@ Umgesetzt (`tools/spark/ext/markup`, beschrieben in [spark](tools/spark.md#the-m
 * Griffe rechts, unten und an der Ecke schreiben beim Loslassen `Width` und `Height` (ein Schritt der Rücknahme, Raster, `MinWidth` bis `MaxHeight`, Escape bricht
   ab). Eine gebundene Größe hat keinen Griff.
 * Dabei gefunden: `Settings.Watch` meldete einer Erweiterung mit einem Punkt im Namen (`spark.markup`) nie etwas; behoben.
+
+### Kontextmenü des Designers, Eigenschaften des Fensters (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich):
+
+> Haben wir schon ein Kontextmenü im Designer?
+>
+> ich würde mir folgendes vorstellen:
+>
+> Ausfüllen (fügt Docking hinzu oder entfernt es)
+> Events -> (Submenü mit den Events, öffnet automatisch das gebundene Event im Code-Behind oder legt es vorher an. eine richtige methode wäre toll. gibt es den codebehind noch nicht, wird er nach rückfrage erstellt)
+> Zum Tag (setzt den cursor im markup auf den anfang des tag)
+> -
+> Alle auswählen
+> Children auswählen
+> -
+> Ausschneiden
+> Kopieren
+> Einfügen
+> Löschen
+> -
+> Nach vorne
+> Nach hinten
+>
+> Die letzten beiden einträge (nach vorne/nach hinten) sollten den nächstgeeigneten zindex für das element suchen und setzen, damit die funktion erfüllt wird.
+>
+> Außerdem: funktioniert das property-window in zusammenspiel mit dem designer schon? wenn das fenster ausgewählt wird, sollten auch dessen properties da erscheinen. nicht nur child elemente
+
+**Dazu, 26.12.2026** (wörtlich): **"Am liebsten soll das menü auch symbole haben"**
+
+Stand: wird gebaut.
