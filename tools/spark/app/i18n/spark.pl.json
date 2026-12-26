@@ -5,7 +5,10 @@
     "noClass": "Znaczniki nie podają klasy (Class=\"...\"): nie mają kodu zaplecza.",
     "noClassIn": "{file} nie ma klasy {name}: metoda nie została utworzona.",
     "unsaved": "Najpierw zapisz znaczniki: ich kod zaplecza leży obok.",
-    "readOnly": "{file} jest tylko do odczytu."
+    "readOnly": "{file} jest tylko do odczytu.",
+    "removed": "Pusta metoda {name} została usunięta z {file}: żadne zdarzenie już jej nie wskazuje.",
+    "kept": "{name} zostaje w {file} bez „override”: żadne zdarzenie już jej nie wskazuje.",
+    "claimed": "{name} w {file} znów obsługuje zdarzenie."
   },
   "app": {
     "title": "spark",

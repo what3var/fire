@@ -170,6 +170,8 @@ typedef struct FmSchema {
     FmElementDef* collectionView;
     FmElementDef* elementTarget;   /* FindTarget("Element") */
     FcList* rootProps;             /* FmPropDef* of the `UIRoot.` settings */
+    FmElementDef* windowRoot;      /* the reserved roots `Window` and `View`: only their events (`<Window OnClosing="...">`), no elements */
+    FmElementDef* viewRoot;
     void* derived;                 /* the FmdState the schema was made from (the index of the classes; NULL: the sources were not found) */
 } FmSchema;
 
@@ -228,6 +230,10 @@ static const FmElementDef* fmFindDef(FcCtx* c, const char* tag) {
     for (i = 0; i < s->elements->count; i++) if (fmIEq(((FmElementDef*)s->elements->items[i])->tag, tag)) return (const FmElementDef*)s->elements->items[i];
     return NULL;
 }
+/* the events of a reserved root: `Window`, `View`; NULL for every other tag */
+static const FmElementDef* fmRootDef(FcCtx* c, const char* tag) {
+    return fmIEq(tag, "Window") ? fmSchema(c)->windowRoot : fmIEq(tag, "View") ? fmSchema(c)->viewRoot : NULL;
+}
 /* MarkupSchema.FindTarget */
 static const FmElementDef* fmFindTarget(FcCtx* c, const char* tag) {
     const FmElementDef* d;
@@ -256,7 +262,7 @@ static FcList* fmdRootProperties(void);
 static const FmPropDef* fmRootProperty(const char* attribute) { return fmdRootProperty(attribute); }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", "OnDataContextChanged", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }

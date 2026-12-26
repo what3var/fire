@@ -5,7 +5,10 @@
     "noClass": "The markup names no class (Class=\"...\"): it has no code-behind.",
     "noClassIn": "{file} has no class {name}: the method was not created.",
     "unsaved": "Save the markup first: its code-behind lies next to it.",
-    "readOnly": "{file} is read-only."
+    "readOnly": "{file} is read-only.",
+    "removed": "The empty method {name} was removed from {file}: no event names it any more.",
+    "kept": "{name} stays in {file} without 'override': no event names it any more.",
+    "claimed": "{name} in {file} handles an event again."
   },
   "app": {
     "title": "spark",

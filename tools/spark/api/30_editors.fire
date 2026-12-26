@@ -121,6 +121,11 @@ namespace Spark {
         // may get a number so that it is unique), "" when there is none (No, no class, a fault of the disk - the status bar says so); it is called before the
         // code-behind comes to the front: the editor writes the attribute then.
         undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply)
+        // (1.15) The editor changed the events of a markup document itself, or its undo did (the text was `before` and is `after`; what the user types is
+        // not told). A method of the code-behind that no event names any more is an override of nothing: spark takes an empty one out and the word `override`
+        // from one with code; a name that an event has again gets its method back. `set`: the event that was set, with the parameters of its method (undefined:
+        // none is known - then only methods this call changed before are found again).
+        undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set)
     }
 
     // (1.14) The method of an event (IEditorHost.OpenHandler).

@@ -693,6 +693,30 @@ namespace SparkMarkup {
         }
     }
 
+    // A change of the designer that took or gave the method of an event (MarkupEditor.TellHandlers).
+    class EventStep {
+        public string Before = ""
+        public string After = ""
+        public bool Done = true
+        construct() { }
+
+        // The event attributes of a text as they stand in it (`OnClick="Ok"`), one after the other: equal, when nothing was taken or given.
+        public static string Names(string text) {
+            var out = new List<string>()
+            text = text.Replace("\n", " ").Replace("\t", " ").Replace("'", "\"")
+            var i = text.IndexOf(" On")
+            while (i >= 0) {
+                var from = text.IndexOf("\"", i)
+                var end = from < 0 ? -1 : text.IndexOf("\"", from + 1)
+                if (end < 0) { break }
+                var one = text.Substring(from, end - from)
+                if (!out.Contains(one)) { out.Add(one) }
+                i = text.IndexOf(" On", i + 3)
+            }
+            return "\n".Join(out)
+        }
+    }
+
     // An event of an element (forge serve, markupAttributes): its name and what its method looks like; and the name a new method gets.
     class EventInfo {
         public string Name = ""

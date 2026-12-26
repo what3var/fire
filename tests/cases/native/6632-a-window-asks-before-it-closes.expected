@@ -1,0 +1,12 @@
+own loop: closed
+own loop: 4 ticks, asked 2
+modal asked 1, main is blocked True
+modal asked 2, main is blocked True
+modal asked 3, main is blocked True
+modal closed, main is blocked False
+after Show True False
+main closed
+dialog asked, answer 3
+open True
+dialog asked, answer 4
+open False

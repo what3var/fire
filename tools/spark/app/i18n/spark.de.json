@@ -5,7 +5,10 @@
     "noClass": "Das Markup nennt keine Klasse (Class=\"...\"): es hat keinen Code-Behind.",
     "noClassIn": "{file} hat keine Klasse {name}: Die Methode wurde nicht angelegt.",
     "unsaved": "Speichere zuerst das Markup: Sein Code-Behind liegt daneben.",
-    "readOnly": "{file} ist schreibgeschützt."
+    "readOnly": "{file} ist schreibgeschützt.",
+    "removed": "Die leere Methode {name} wurde aus {file} entfernt: Kein Event nennt sie mehr.",
+    "kept": "{name} bleibt in {file}, ohne 'override': Kein Event nennt sie mehr.",
+    "claimed": "{name} in {file} behandelt wieder ein Event."
   },
   "app": {
     "title": "spark",

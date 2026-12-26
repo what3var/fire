@@ -63,7 +63,12 @@ namespace Http {
                 if (ev != undefined) { c.Handle(ev) }   // (a message to itself: the handlers run as messages of the circuit - a browser.Call that waits there serves the others)
                 while ((try process c) == true) { }
             }
+            c.Ended()
+            while ((try process c) == true) { }
         }
+
+        // (the page has ended: OnUnloaded of its views)
+        undefined Ended() { this.state.Root.TellClosed() }
 
         // One step while a handler waits in a dialog (PageState.RunDialog): an event, or a tenth of a second; false: the circuit ended.
         public static bool Turn(Http.PageCircuit c, Http.PageState s) {

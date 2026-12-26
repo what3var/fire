@@ -24,6 +24,7 @@ typedef struct FcProcessed {
     const uint16_t* source;
     int length;
     FcLineMap* lines;         /* NULL: the lines are the source's own */
+    FcList* markups;          /* fc8, in pairs: the class a markup file generated (with its namespace), the full path of the file; NULL: none */
     FcList* usings;           /* fc8 */
     FcList* importNamespaces; /* fc8 */
     const char* name;
@@ -48,6 +49,7 @@ typedef struct FcPreprocessor {
     /* the line map (FcLineMap): where each line written to the output comes from */
     int* mapSlot; int* mapLine; int mapCount, mapCap;
     FcList* mapFiles;         /* FcIncludedFile* */
+    FcList* markups;          /* (FcProcessed.markups) */
     int slot;                 /* the file being read: 0 the source, k: mapFiles[k - 1] */
     int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
     bool mapped;              /* an `#include` wrote lines */
@@ -319,8 +321,14 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
     if (fmIsGenerated(fullPath)) {
         const char* volatile script = NULL;
         FcU16 generatedText = {0};
+        c->markupClass = NULL;
         FC_TRY(c) {
             script = fmGenerateScriptFrom(c, fullPath, copy, n, pp->hereText, pp->hereLen);
+            if (c->markupClass) {
+                if (!pp->markups) pp->markups = fcListNew(c);
+                fcListAdd(c, pp->markups, (void*)c->markupClass);
+                fcListAdd(c, pp->markups, (void*)fullPath);
+            }
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_MARKUP) fcRethrow(c);
             if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
@@ -651,6 +659,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.alreadyIncluded = c->sharedIncluded ? c->sharedIncluded : fcListNew(c);
     pp.mapSlot = pp.mapLine = NULL; pp.mapCount = pp.mapCap = 0;
     pp.mapFiles = fcListNew(c);
+    pp.markups = NULL;
     pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
     pp.mapped = false;
     pp.hereText = NULL; pp.hereLen = 0;
@@ -668,6 +677,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     fcReleaseWarnings(&pp, heldBefore);
     r->noWarn = pp.noWarn;
     r->projectNoWarn = c->noWarnNow;
+    r->markups = pp.markups;
     r->noWarnProblems = pp.noWarnProblems;
     r->lines = NULL;
     if (pp.mapped) {

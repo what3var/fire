@@ -239,6 +239,11 @@ namespace Http {
             var content = this.Root.Content
             content.Measure(this.Root, this.width, this.height)
             content.Arrange(this.Root, 0, 0, this.width, this.height)
+            // (the page is a view: its OnLoaded, OnUnloaded and OnResize - docs/ui/markup.md; what they change is still in this HTML)
+            if (this.Root.TellLoaded(true)) {
+                content.Measure(this.Root, this.width, this.height)
+                content.Arrange(this.Root, 0, 0, this.width, this.height)
+            }
             // (a canvas of browser.Vector records what its next painting draws: a new list for a frame that will be painted)
             for (var i = 0; i < this.Vectors.Count; i++) {
                 UI.DrawingCanvas dc = this.Vectors[i]
@@ -256,6 +261,10 @@ namespace Http {
                 var root = d.Root
                 root.Content.Measure(root, root.Width, root.Height)
                 root.Content.Arrange(root, 0, 0, root.Width, root.Height)
+                if (root.TellLoaded(true)) {
+                    root.Content.Measure(root, root.Width, root.Height)
+                    root.Content.Arrange(root, 0, 0, root.Width, root.Height)
+                }
                 root.Content.Poll(root)
                 Http.PageView.BuildRows(root.Content, root)
                 Http.PageState.Floating(root)
@@ -754,6 +763,7 @@ namespace Http {
             dialog.Root.Accent = this.Root.Accent
             dialog.Root.OnInvalidate = func (any source, string what) on this => { this.View?.Touched(source) }
             dialog.Root.OnDialog = func (UI.DialogWindow inner) on this => { return this.RunDialog(inner) }
+            dialog.Root.Listen()   // (its OnClosing: Finish asks it)
             this.dialogs.Add(dialog)
             var c = this.Circuit
             try {
@@ -761,6 +771,8 @@ namespace Http {
             } finally {
                 this.dialogs.RemoveAt(this.dialogs.Count - 1)
             }
+            dialog.HostWindow.TellClosed()
+            dialog.Root.TellClosed()
             return dialog.IsDone ? dialog.Answer : dialog.CancelAnswer
         }
     }

@@ -45,6 +45,8 @@ namespace SparkApp {
         // (1.14)
         public UI.Geometry Icon(string name) { return SparkApp.Icons.Named(name) }
         public undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply) { this.Bench.Handlers.Open(doc, handler, take reply) }
+        // (1.15)
+        public undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set) { this.Bench.Handlers.Changed(doc, before, after, set) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument

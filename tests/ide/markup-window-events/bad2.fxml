@@ -1,0 +1,3 @@
+<Window Class="Bad" OnClosing="Leave">
+  <Button OnClick="Leave"/>
+</Window>

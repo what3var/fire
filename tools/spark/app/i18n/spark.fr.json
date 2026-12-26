@@ -5,7 +5,10 @@
     "noClass": "Le balisage ne nomme aucune classe (Class=\"...\") : il n'a pas de code-behind.",
     "noClassIn": "{file} n'a pas de classe {name} : la méthode n'a pas été créée.",
     "unsaved": "Enregistrez d'abord le balisage : son code-behind se trouve à côté.",
-    "readOnly": "{file} est en lecture seule."
+    "readOnly": "{file} est en lecture seule.",
+    "removed": "La méthode vide {name} a été retirée de {file} : plus aucun événement ne la nomme.",
+    "kept": "{name} reste dans {file} sans « override » : plus aucun événement ne la nomme.",
+    "claimed": "{name} dans {file} traite de nouveau un événement."
   },
   "app": {
     "title": "spark",

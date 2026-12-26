@@ -1,0 +1,1 @@
+<View Class="BadView" OnClosing="Leave" OnLoaded="OnDataContextChanged"/>

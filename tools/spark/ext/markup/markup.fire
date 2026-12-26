@@ -1017,6 +1017,8 @@ namespace SparkMarkup {
         bool typed = false
         // the next change is not typed (the designer, the undo): no suggestions after it
         bool quiet = false
+        // an attribute is being set (SetAttribute)
+        bool setting = false
         bool active = false
         // the text's version (every edit counts) and the model of the newest answer of serve
         public defined int TextVersion = 0
@@ -1272,9 +1274,47 @@ namespace SparkMarkup {
             if (was == 0 && m != 0) { this.Refresh() }
         }
 
+        // ---- the events a change of the designer takes or gives ----
+
+        // The changes of the designer and the Properties panel that changed which methods the events name: the text before and after each, and is it in the text (false: undone)?
+        // Undone and done again are seen by the text, however the undo was asked for.
+        List<SparkMarkup.EventStep> steps = new List<SparkMarkup.EventStep>(Owns.Values)
+
+        // The designer changed the text (`before`: as it was): spark brings the methods of the code-behind in line (IEditorHost.HandlersChanged). `set`: the event that was set.
+        undefined TellHandlers(string before, Spark.MarkupHandler set) {
+            if (this.Host == undefined || this.Code.Text == before) { return }
+            var step = new SparkMarkup.EventStep()
+            step.Before = before
+            step.After = this.Code.Text
+            if (step.Before.IndexOf("On", 0) < 0 && step.After.IndexOf("On", 0) < 0) { return }
+            if (SparkMarkup.EventStep.Names(before) == SparkMarkup.EventStep.Names(step.After)) { return }
+            this.Host.HandlersChanged(this.Document, step.Before, step.After, set)
+            this.steps.Add(take step)
+            while (this.steps.Count > 50) { this.steps.RemoveAt(0) }
+        }
+
+        undefined LookForUndo() {
+            if (this.Host == undefined || this.steps.Count == 0) { return }
+            var text = this.Code.Text
+            for (var i = this.steps.Count - 1; i >= 0; i = i - 1) {
+                var s = this.steps[i]
+                if (s.Done && text == s.Before) {
+                    s.Done = false
+                    this.Host.HandlersChanged(this.Document, s.After, s.Before, undefined)
+                    return
+                }
+                if (!s.Done && text == s.After) {
+                    s.Done = true
+                    this.Host.HandlersChanged(this.Document, s.Before, s.After, undefined)
+                    return
+                }
+            }
+        }
+
         // ---- the text and the model ----
 
         undefined Edited() {
+            var own = this.designing || this.setting
             // (a change that is not the designer's - typed, the undo: the selection of several goes, the element at the caret stays selected)
             if (!this.designing) { this.Picked.Clear() }
             this.designing = false
@@ -1282,6 +1322,7 @@ namespace SparkMarkup {
             this.retries = 0
             this.TextVersion = this.TextVersion + 1
             this.Document.MarkChanged()
+            if (!own) { this.LookForUndo() }
             this.Due = SparkMarkup.MarkupEditor.Now() + 300
             // (the caret moves after the change: what was typed is looked at in the next cycle)
             if (!this.typed && this.Host != undefined) {
@@ -2031,7 +2072,11 @@ namespace SparkMarkup {
             var c = SparkMarkup.Change.Of(text, this.Model.Elements[index], name, value)
             if (c.Length < 0) { return }
             var caret = this.Code.Caret
+            var handler = value == "" ? undefined : this.HandlerFor(this.Model.Elements[index].Start, tag, name, value)
+            this.setting = true
             this.Code.Replace(c.Start, c.Length, c.Text)
+            this.setting = false
+            this.TellHandlers(text, handler)
             // the caret stays in the element (a caret behind the change moves with it)
             if (caret > c.Start) { this.Code.SetCaret(UI.M.Max(c.Start, UI.M.Min(this.Code.Text.Length, caret + c.Text.Length - c.Length))) }
             else { this.Code.SetCaret(caret) }
@@ -2938,9 +2983,11 @@ namespace SparkMarkup {
         // A change of the text by the designer (not typed: no suggestions after it).
         undefined Change(defined int start, defined int length, string text) {
             this.quiet = this.Host != undefined
+            var before = this.Code.Text
             this.designing = true
             this.Code.Replace(start, length, text)
             this.designing = false
+            this.TellHandlers(before, undefined)
         }
 
         // Puts markup into the text at an insertion (one step of the undo) and selects it.
@@ -3546,12 +3593,22 @@ namespace SparkMarkup {
         public List<SparkMarkup.EventInfo> Events = new List<SparkMarkup.EventInfo>(Owns.Values)
         public string EventsKey = ""
 
-        // Has the selected element events a markup can bind? One element, and no Window or View: those two have none in the markup.
-        public bool HasEvents() {
-            var index = this.Selected()
-            if (index < 0 || this.Host == undefined || this.Selection().Count != 1) { return false }
-            var tag = this.Model.Elements[index].Tag
-            return tag != "Window" && tag != "View"
+        // Has the selected element events a markup can bind? One element - the window or the view itself has its own (OnLoaded, OnClosing ...).
+        public bool HasEvents() { return this.Selected() >= 0 && this.Host != undefined && this.Selection().Count == 1 }
+
+        // The method `method` of the event `name` as the element whose events are known here has it (undefined: no event of it).
+        Spark.MarkupHandler HandlerFor(defined int start, string tag, string name, string method) {
+            var index = this.Model.Named(start, tag)
+            if (index < 0 || this.EventsKey != this.KeyOf(index)) { return undefined }
+            var info = SparkMarkup.EventInfo.In(this.Events, name)
+            if (info == undefined) { return undefined }
+            var h = new Spark.MarkupHandler()
+            h.Name = method
+            h.Bound = true
+            h.Parameters = info.Parameters
+            h.Returns = info.Returns
+            h.Result = info.Result
+            return h
         }
 
         // The events of an answer of markupAttributes.
@@ -3844,6 +3901,7 @@ namespace SparkMarkup {
             this.loading = true
             this.Code.SetText(doc.Text())
             this.loading = false
+            this.steps.Clear()
             this.TextVersion = this.TextVersion + 1
             this.Refresh()
         }

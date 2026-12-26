@@ -322,6 +322,32 @@ ui.Add(new UI.Button("OK", 10, 50, 80, 28))
 window.Run()
 ```
 
+## Closing a window
+
+`window.OnClosing` (in the markup `<Window OnClosing="...">`, `ui.OnClosing` on the `UI.Root`) is asked before the window closes; `false` keeps it open. `window.OnClosed` comes once, when it has
+closed. A window without them closes as it always did.
+
+| what closes the window | `OnClosing` | `OnClosed` |
+|---|---|---|
+| the close button of the frame or of a `UI.TitleBar`, Alt+F4, the task bar, the desktop | asked | yes |
+| `window.Close()` | asked, as `Form.Close()` and WPF's `Window.Close()` do; `window.IsClosed` says whether it closed | yes |
+| `UI.DialogWindow.Finish(answer)` (its buttons, Escape) | asked; refused, the dialog stays open and has no answer | yes |
+| the user's request with `AutoClose = false` | not asked: the program hears `RegisterCloseRequest` and decides; its `Close()` asks | with the `Close()` |
+| the system took the window: its display is gone or could not open it, Windows destroyed it together with its `Owner` | not asked, there is nothing left to keep | yes |
+| the window object is destroyed, the program ends | not asked | no |
+
+- The handler may show a modal question and wait for the answer; another request to close the same window meanwhile is ignored.
+- Closing an owner does not ask the windows it owns: on Windows they go with it, elsewhere they stay open.
+- A manager's `Run()` ends when its windows are closed, so each of them was asked.
+- A window with `ui.OnFault`: an `OnClosing` that throws keeps the window open, the exception goes to `OnFault`. Without it the exception goes on to the caller, and the window stays open too.
+- `ui.OnClosing` is asked from the moment the window is shown; a `window.OnClosing` the program set itself comes before it.
+
+```fire outline
+window.OnClosing = func () => { return ui.ShowMessage("Close?", "Notes", UI.MessageButtons.YesNo) == UI.MessageResult.Yes }
+```
+
+`window.OnActivated` and `window.OnDeactivated` (and those of `ui`) tell when `IsActive` changed, looked at once per cycle.
+
 ## A title bar of your own
 
 `window.Frameless = true` takes away the frame and title bar of the desktop; the program draws its own. `UI.TitleBar` is such a bar (in markup
@@ -405,7 +431,7 @@ menu; `UI.TitleBar` has the same three and passes them on. What becomes of a but
 | macOS | greyed (the traffic lights are always there) | greyed | greyed |
 | Linux (X11: `_MOTIF_WM_HINTS` functions) | left out | left out | left out |
 
-A program's `Close()` always works. A `UI.TitleBar` inside a floating element (a dialog the program shows over its window, `Root.ShowPopup`) moves that
+A program's `Close()` works whatever they say (`OnClosing` is asked). A `UI.TitleBar` inside a floating element (a dialog the program shows over its window, `Root.ShowPopup`) moves that
 element inside the window instead of the window, has only close (it closes the element, or runs `OnClose`) and leaves the window alone.
 `Dialogs.DialogWindow.OwnTitleBar = true` gives the dialogs of the dialogs package (open, save, message boxes - real windows, modal with `Show(true)`) such
 a bar as well, with the title and close (off by default; spark leaves it off: only its main window has its own bar, its dialog windows the desktop's).

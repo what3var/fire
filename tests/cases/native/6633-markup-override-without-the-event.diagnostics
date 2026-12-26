@@ -1,0 +1,2 @@
+error TC015: The method 'Ok' of 'Greeter' is marked 'override', but no base class of 'Greeter' has a method 'Ok' - nothing is overridden - the markup Events6633.fxml has no event that names 'Ok' (line 6)
+error TC015: The method 'Run2' of 'Greeter' is marked 'override', but no base class of 'Greeter' has a method 'Run2' with these parameters - nothing is overridden (line 7)
