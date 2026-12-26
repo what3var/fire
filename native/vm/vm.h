@@ -69,6 +69,7 @@ typedef struct VmChunk {
     int32_t* traceSrcs;
     uint32_t ntraceFns;
     uint8_t fused;          /* it was called already: its instructions are joined (vm_fuse.c) */
+    struct VmBlocks* blocks;   /* its blocks, when some of them have no scope of their own (vm_block.c); NULL: every block is a scope */
 } VmChunk;
 
 struct VmProto {
@@ -88,6 +89,7 @@ struct VmProto {
     const char** paramNames;
     uint32_t nparamNames;
     int32_t typeParamCount;
+    uint8_t captures;          /* a lambda: how many values it captured (the slots behind its parameters), known when one was made (MakeLambda) */
     uint8_t quick;             /* a call of it needs nothing a call without specializations and type parameters does not (vmPushQuick); 0 before the first call */
     uint8_t aside;             /* a call looks before it begins (vmCallAside): 1 it has specializations, 2 it begins with RawAdd, 4 where its array lies is known (rawAt) */
     uint16_t rawAt[2];         /* RawAdd: the slots of the array and of the number of elements in an object of its class */
@@ -280,6 +282,7 @@ struct VmProgram {
 
 /* A scope (BYTECODE 3): dynamic slots, and as an owner two lists of the runtime - what it owns (`own`, marked with the height of the temporary pool when
  * it was entered) and the statement temporaries (`temp`, SPEC 2.1). */
+typedef struct VmBlock VmBlock;
 typedef struct VmScope {
     struct VmScope* parent;
     Value* slots;
@@ -287,6 +290,7 @@ typedef struct VmScope {
     uint8_t pinned;         /* `&x` took the address of one of its slots: they outlive the scope */
     OwnList own;
     OwnList temp;
+    struct VmBlock* blocks; /* what the blocks in it that have no scope of their own own, the innermost first (vm_block.c); NULL: nothing */
     struct VmScope* nextFree;
     const char** names;     /* the debugger (vm_debug.c): the names of the slots below `nnames` (the DeclareLocal that made each), NULL: none */
     uint32_t nnames, capNames;
@@ -364,6 +368,7 @@ typedef struct Vm {
     int32_t nframes;
     VmScope* global;
     VmScope* freeScopes;
+    VmBlock* freeBlocks;
     Handler bottom;         /* catches what nothing else catches: the script ends (no exit) */
     HandlerInfo bottomInfo;
     int32_t bottomTypes[1];

@@ -88,6 +88,7 @@ static void vmEmbedUnhandled(Value e);   /* (vm_embed.c: an exception nothing ca
 static bool g_vmSandbox = false;
 #include "vm_load.c"
 #include "vm_fuse.c"
+#include "vm_block.c"
 #include "vm_core.c"
 #include "vm_pkg.c"
 #include "vm_lib.c"
@@ -279,7 +280,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         vm->nframes = 1;
     }
     vmDbgBegin(vm);   /* (FIRE_DEBUG: hello, then the main thread waits for the debugger) */
-    if (!p->top->fused) vmFuse(p->top);
+    if (!p->top->fused) vmPrepare(p, p->top, vm->global->n, true);
     vm->exitJump = &jb;
     if (setjmp(jb) == 0) {
         vmRun(vm, 0);
@@ -344,7 +345,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vmUnregisterClasses(vm);
     vmNativesUnbind();
     vmJsonEnd();
-    while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
+    scFree(vm);
     result = vm->failed == 1 ? 1 : vm->terminated ? vm->exitCode : vm->failed ? 1 : 0;   /* (an exception that nothing caught - also one of a destructor at the end - is the exit code 1) */
     g_vmOutcome.loaded = true; g_vmOutcome.terminated = vm->terminated != 0; g_vmOutcome.failed = vm->failed;
     vmDbgEnd(vm, result);   /* (the debugger: profile, exited) */

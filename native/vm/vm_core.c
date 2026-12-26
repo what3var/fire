@@ -82,6 +82,7 @@ static FIRE_NOINLINE void scLeavePinned(Vm* vm, VmScope* s) {
     s->n = s->hi = 0;
 }
 FIRE_ALWAYS_INLINE FIRE_FN void scLeave(Vm* vm, VmScope* s) {
+    if (FIRE_UNLIKELY(s->blocks != NULL)) scLeaveBlocks(vm, s);
     leave(&s->temp);
     leave(&s->own);
     if (FIRE_UNLIKELY(s->pinned)) scLeavePinned(vm, s);
@@ -104,6 +105,13 @@ static void vmFreePinned(Vm* vm) {
         free(k->slots);
         free(k);
     }
+}
+/* The end of a strand: the memory of its free scopes. */
+static void scFree(Vm* vm) {
+    while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
+#ifdef VM_FUSED
+    while (vm->freeBlocks) { VmBlock* b = vm->freeBlocks; vm->freeBlocks = b->next; free(b); }
+#endif
 }
 static VmScope* scAncestor(VmScope* s, uint32_t depth) { while (depth-- && s->parent) s = s->parent; return s; }
 
@@ -703,7 +711,9 @@ static void vmApplyCopyMask(Vm* vm, VmScope* s, uint64_t mask, uint32_t refs, in
                     bool owns = cf->self.kind == K_Class && leafAlive(cf->self) && o->owner->holder == &asObj(cf->self)->h;
                     for (sc = from; sc && !owns; sc = sc->parent) {
                         if (sc == vm->global && !(cf->kind == FR_TOP && !vm->isStrand)) break;
-                        if (o->owner == &sc->own || o->owner == &sc->temp || o->owner->home == &sc->own) owns = true;
+                        OwnList* lists[64];
+                        int k, nl = scLists(sc, lists, 0, 64);
+                        for (k = 0; k < nl; k++) if (o->owner == lists[k] || o->owner->home == lists[k]) owns = true;
                         if (sc == vm->global) break;
                     }
                     if (owns) takeToList(*a, &s->own);
@@ -832,7 +842,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     /* the guards (vmGuardTrip): the frames, the operand stack, the C stack, a pending OutOfMemoryException - thrown once the frame is there */
     bool trip = vm->nframes >= vm->frameLimit || vm->sp + (uint32_t)n >= vm->spLimit || FIRE_STACK_LOW();
     if (FIRE_UNLIKELY(vm->nframes >= VM_FRAMES)) fire_crash("Stack overflow: the VM ran out of frames.");
-    if (FIRE_UNLIKELY(!p->chunk->fused)) vmFuse(p->chunk);   /* (the first call) */
+    if (FIRE_UNLIKELY(!p->chunk->fused)) vmPrepare(vm->prog, p->chunk, (uint32_t)p->nparams + p->captures, false);   /* (the first call) */
     p->quick = p->aside == 0 && p->typeParamCount <= 0;
     s = scNew(vm, vm->global);
     scReserve(s, (uint32_t)n + 4);
@@ -992,7 +1002,7 @@ static bool vmReturn(Vm* vm, Value r, int32_t base) {
     Value self = f->self, after = f->after;
     vmDropHandlers(vm, vm->nframes - 1);
     /* what the call returns does not die with its scopes: it goes to the caller (SPEC 2.3) */
-    for (s = f->scope; s && s != stop && n < 62; s = s->parent) { lists[n++] = &s->temp; lists[n++] = &s->own; }
+    for (s = f->scope; s && s != stop; s = s->parent) n = scLists(s, lists, n, 64);
     if (n) transferTree(r, lists, n);
     retain(r);   /* (the count for the trip; the caller adopts it) */
     vm->sp = f->spBase;
