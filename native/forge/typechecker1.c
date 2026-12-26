@@ -140,6 +140,7 @@ typedef struct FcTC {
     FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
     FcDict mixedJoins;            /* Expr* -> fc8 */
+    FcDict undefinedConds;        /* the `c ? a : b` (Expr*) whose condition may be undefined */
     FcList* unitLits;             /* FcArrayLiteralExpr*: literals with elements in different units of one dimension (FcLitArray.unit) */
     FcDict placeholderTypes;      /* ConditionalTargetExpr* -> FcST* */
     FcDict reportedLambdas;
@@ -1702,9 +1703,21 @@ static bool NumberForNumberParam(FcTC* t, const FcST* value, const FcST* target)
     }
     return true;
 }
+/* the `c ? a : b` in a value whose condition may be undefined (also one in a branch of another), NULL: none */
+static const FcConditionalExpr* UndefinedCond(FcTC* t, FcExpr* e) {
+    const FcConditionalExpr* in;
+    if (e == NULL || e->kind != EK_ConditionalExpr) return NULL;
+    if (fcDictHas(&t->undefinedConds, e)) return (const FcConditionalExpr*)e;
+    in = UndefinedCond(t, ((FcConditionalExpr*)e)->then);
+    return in != NULL ? in : UndefinedCond(t, ((FcConditionalExpr*)e)->otherwise);
+}
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter) {
     if (target->nul == NUL_Defined && value->nul == NUL_MayBeUndefined) {
-        if (value->kind == STK_Undefined)
+        const FcConditionalExpr* open = UndefinedCond(t, valueExpr);
+        if (open != NULL)   /* (DECISIONS "Lücken der Typisierung", 2: not translated, in lax mode neither) */
+            ReportError(t, TC_UndefinedCode, TF(t, "The condition of '?:' may be undefined, then the result is undefined too - but %s is 'defined %s': say what an undefined condition means, '(%s ?? false) ? ... : ...'",
+                what, S_(t, target), OperandText(open->condition)), line);
+        else if (value->kind == STK_Undefined)
             Report(t, TC_UndefinedCode, TF(t, "undefined goes into %s, which is 'defined %s': that is an ArgumentException at run time", what, S_(t, target)), line);
         else {
             const char* name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : NULL;

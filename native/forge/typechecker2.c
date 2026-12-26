@@ -2324,8 +2324,9 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             const FcST* thenType;
             const FcST* elseType;
             const FcST* joined;
+            const FcST* cond;
             FcNull n;
-            CheckCondition(t, ce->condition);
+            cond = CheckCondition(t, ce->condition);
             {
                 FcList* facts = fcListNew(TC_);
                 int mark;
@@ -2342,8 +2343,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 PopFacts(t, mark);
             }
             joined = JoinBranches(t, thenType, elseType, ce->then, ce->otherwise, expr);
-            if (thenType->nul == NUL_MayBeUndefined || elseType->nul == NUL_MayBeUndefined) n = NUL_MayBeUndefined;
-            else if (thenType->nul == NUL_Unknown || elseType->nul == NUL_Unknown) n = NUL_Unknown;
+            /* (a condition that is undefined: the result is undefined, SPEC 5.10.1 - into a `defined` target that is an error, CheckAssignableAt) */
+            if (cond->nul == NUL_MayBeUndefined || cond->kind == STK_Undefined) fcSetAdd(&t->undefinedConds, expr); else fcDictRemove(&t->undefinedConds, expr);
+            if (thenType->nul == NUL_MayBeUndefined || elseType->nul == NUL_MayBeUndefined || cond->nul == NUL_MayBeUndefined || cond->kind == STK_Undefined) n = NUL_MayBeUndefined;
+            else if (cond->nul == NUL_Unknown || thenType->nul == NUL_Unknown || elseType->nul == NUL_Unknown) n = NUL_Unknown;
             else if (thenType->nul == NUL_Inferred || elseType->nul == NUL_Inferred) n = NUL_Inferred;
             else n = NUL_Defined;
             return stWithNull(TC_, joined, n);
