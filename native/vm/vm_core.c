@@ -31,21 +31,22 @@ FIRE_NORETURN static void vmUnsupported(const char* what, const char* name) {
 }
 
 /* ---- scopes ---- */
-static VmScope* scNew(Vm* vm, VmScope* parent) {
-    VmScope* s = vm->freeScopes;
-    if (s) vm->freeScopes = s->nextFree;
-    else {
-        s = (VmScope*)fire_calloc(1, sizeof(VmScope));
-        if (!s) outOfMemory();
-    }
-    s->parent = parent;
-    s->n = 0;
-    s->hi = 0;
-    s->pinned = 0;
-    s->nnames = 0;
-    s->own = scopeList(poolMark());
+/* A free scope is an empty one: no slot in use, both lists without a member (scLeave), and what never changes in the lists - the marks and links of `temp`, no holder - is
+ * set once, when its memory is made. So a block costs a few stores, not two lists. */
+static FIRE_NOINLINE VmScope* scMake(void) {
+    VmScope* s = (VmScope*)fire_calloc(1, sizeof(VmScope));
+    if (!s) outOfMemory();
+    s->own = scopeList(0);
     s->temp = scopeList(0xFFFFFFFFu);
     s->temp.home = &s->own;
+    return s;
+}
+FIRE_ALWAYS_INLINE FIRE_FN VmScope* scNew(Vm* vm, VmScope* parent) {
+    VmScope* s = vm->freeScopes;
+    if (FIRE_LIKELY(s != NULL)) vm->freeScopes = s->nextFree;
+    else s = scMake();
+    s->parent = parent;
+    s->own.mark = poolMark();
     s->own.parent = parent ? &parent->own : NULL;   /* (TakeUpwards: a block scope goes to the scope around it, a call scope to the global scope) */
     s->own.depth = parent ? VM_SCOPE_LIST : 0;   /* (a scope of a call or block - not the global scope: vm_dangle.c) */
     return s;
@@ -72,23 +73,24 @@ static Value* scSlot(VmScope* s, uint32_t slot) {
     return &s->slots[slot];
 }
 /* The scope ends: what it owns is destroyed (destructors run), its temporaries and slots let go. */
-static void scLeave(Vm* vm, VmScope* s) {
-    uint32_t i;
+static FIRE_NOINLINE void scLeavePinned(Vm* vm, VmScope* s) {
+    /* (a pointer to one of its slots may outlive it, `&x` returned: the slots stay where they are, with their values, until the program ends) */
+    struct VmPinned* k = (struct VmPinned*)fire_malloc(sizeof *k);
+    if (!k) outOfMemory();
+    k->slots = s->slots; k->hi = s->hi; k->next = vm->pinned; vm->pinned = k;
+    s->slots = NULL; s->cap = 0; s->pinned = 0;
+    s->n = s->hi = 0;
+}
+FIRE_ALWAYS_INLINE FIRE_FN void scLeave(Vm* vm, VmScope* s) {
     leave(&s->temp);
     leave(&s->own);
-    if (FIRE_UNLIKELY(s->pinned)) {
-        /* (a pointer to one of its slots may outlive it, `&x` returned: the slots stay where they are, with their values, until the program ends) */
-        struct VmPinned* k = (struct VmPinned*)fire_malloc(sizeof *k);
-        if (!k) outOfMemory();
-        k->slots = s->slots; k->hi = s->hi; k->next = vm->pinned; vm->pinned = k;
-        s->slots = NULL; s->cap = 0; s->pinned = 0;
+    if (FIRE_UNLIKELY(s->pinned)) scLeavePinned(vm, s);
+    else if (s->hi) {
+        uint32_t i = 0;
+        do { releaseQ(s->slots[i]); } while (++i < s->hi);
         s->n = s->hi = 0;
-        s->nextFree = vm->freeScopes;
-        vm->freeScopes = s;
-        return;
     }
-    for (i = 0; i < s->hi; i++) release(s->slots[i]);
-    s->n = s->hi = 0;
+    s->nnames = 0;
     s->nextFree = vm->freeScopes;
     vm->freeScopes = s;
 }
