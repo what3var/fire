@@ -62,7 +62,7 @@ class ModelDownload {
             }
         }
         d.Close()
-        defined int got = IO.File.Exists(path) ? IO.File.Size(path) : 0
+        defined int got = (IO.File.Exists(path) ?? false) ? IO.File.Size(path) : 0
         if (got != size) {
             if (IO.File.Exists(path)) { IO.File.Delete(path) }
             return "The file has " + got + " bytes, not " + size + "; it was removed."
