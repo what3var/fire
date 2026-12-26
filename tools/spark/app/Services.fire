@@ -206,6 +206,8 @@ namespace SparkApp {
 
         undefined Ended(int code, string why) {
             Spark.Services.SparkTrace.Mark("forge serve ended: exit code " + code + ", " + why)
+            // (spark ends it itself, perhaps out of its destructor: the panels may be gone already)
+            if (this.shutDown) { return }
             this.bench.Output(I18n.Format("spark", "status.serveEnded", "code", code, "reason", why))
         }
 

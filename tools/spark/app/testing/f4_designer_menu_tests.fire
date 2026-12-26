@@ -1,0 +1,311 @@
+// F4, the context menu of the design view and the properties of the window (docs/tools/spark.md "The markup designer"): Fill, the events with their methods
+// in the code-behind, Go to Tag, the selection, the drawing order by ZIndex, the root selected from the start.
+#import "testing"
+
+class F4DesignerMenuTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // A window with a canvas (a label over it, two buttons and a panel in it) and a dock panel.
+    static string Page() {
+        return "<Window Class=\"Page\" Title=\"Page\" Width=\"400\" Height=\"300\">\n" +
+            "  <Canvas Left=\"0\" Top=\"0\" Width=\"400\" Height=\"200\">\n" +
+            "    <Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"80\" Height=\"40\" HorizontalAlign=\"Center\"/>\n" +
+            "    <Button Text=\"B\" Left=\"40\" Top=\"30\" Width=\"80\" Height=\"40\"/>\n" +
+            "    <Panel Docked/>\n" +
+            "  </Canvas>\n" +
+            "  <DockPanel Left=\"0\" Top=\"210\" Width=\"400\" Height=\"90\">\n" +
+            "    <Label Text=\"left\" DockPanel.Dock=\"Left\"/>\n" +
+            "    <Label Text=\"rest\"/>\n" +
+            "  </DockPanel>\n" +
+            "</Window>\n"
+    }
+
+    static bool Shown(SparkApp.MainWindow w, string title) {
+        return w.Services.RunUntil(func () on w => { UIRoot.Update(); return this.ShownSet != undefined && this.ShownSet.Title.StartsWith((taking title)) }, 30000)
+    }
+
+    // The menu for an element as a right click opens it, closed again (its rows stay).
+    static undefined Menu(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m, defined int element, bool stay = false) {
+        m.Select(element)
+        var key = m.KeyOf(element)
+        if (m.HasEvents()) { Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return EventsKey == (taking key) }, 30000), "the events") }
+        m.OpenMenu(20, 20)
+        if (!stay) { w.UIRoot.CloseAllPopups() }
+    }
+
+    static string Events(UI.MenuItem events) {
+        var out = new List<string>()
+        foreach (r in events.Items) {
+            UI.MenuItem row = r
+            out.Add(row.IsSeparator ? "-" : row.Header + (row.IsChecked ? "=" + row.Shortcut : ""))
+        }
+        return " ".Join(out)
+    }
+
+    [Test "ZIndex to the front and to the back: the nearest value that does it, of the elements moved alone; nothing when they are there already, 0 when that is enough, the order of the markup counts, several keep their order"]
+    undefined Outermost() {
+        var go = func (string z, string picked, bool front) => {
+            var a = new List<int>()
+            foreach (v in z.Split(" ")) { a.Add(v.ToInt()) }
+            var p = new List<int>()
+            foreach (v in picked.Split(" ")) { p.Add(v.ToInt()) }
+            var out = new List<string>()
+            foreach (v in SparkMarkup.ZOrder.Outermost(a, p, front)) { out.Add("" + v) }
+            return " ".Join(out)
+        }
+        Testing.Assert.AreEqual("1 0 0", go("0 0 0", "0", true))
+        Testing.Assert.AreEqual("0 0 0", go("0 0 0", "2", true))
+        Testing.Assert.AreEqual("0 5 5", go("0 5 1", "2", true))
+        Testing.Assert.AreEqual("6 5 1", go("0 5 1", "0", true))
+        Testing.Assert.AreEqual("9 5 1", go("9 5 1", "0", true))
+        // (0 is enough: the attribute goes)
+        Testing.Assert.AreEqual("-3 0", go("-3 -5", "1", true))
+        Testing.Assert.AreEqual("0 0 -1", go("0 0 0", "2", false))
+        Testing.Assert.AreEqual("0 0 0", go("0 0 0", "0", false))
+        Testing.Assert.AreEqual("0 4 2", go("7 4 2", "0", false))
+        Testing.Assert.AreEqual("-2 -1 -3", go("-2 -1 4", "2", false))
+        // several, from the bottom to the top
+        Testing.Assert.AreEqual("1 1 0", go("0 0 0", "0 1", true))
+        Testing.Assert.AreEqual("0 -1 -1", go("0 0 0", "1 2", false))
+        Testing.Assert.AreEqual("0", go("0", "0", true))
+    }
+
+    [Test "the name of a new method: Tag_OnEvent, the Name of the element instead of the tag; the way the methods of the markup are named already wins"]
+    undefined Names() {
+        var m = F4D.ModelOf("<Window>\n<Button/>\n<Button Name=\"ok\"/>\n<local:Big/>\n</Window>")
+        Testing.Assert.AreEqual("Button_OnClick", SparkMarkup.EventInfo.NameFor(m, 1, "OnClick"))
+        Testing.Assert.AreEqual("ok_OnClick", SparkMarkup.EventInfo.NameFor(m, 2, "OnClick"))
+        Testing.Assert.AreEqual("Big_OnClick", SparkMarkup.EventInfo.NameFor(m, 3, "OnClick"))
+        var a = new SparkMarkup.Attr()
+        a.Name = "OnClick"
+        a.Value = "OkClick"
+        m.Elements[2].Attributes.Add(take a)
+        Testing.Assert.AreEqual("ButtonFocus", SparkMarkup.EventInfo.NameFor(m, 1, "OnFocus"))
+        Testing.Assert.IsTrue(SparkMarkup.EventInfo.IsMethod("Ok_2"))
+        Testing.Assert.IsFalse(SparkMarkup.EventInfo.IsMethod("") || SparkMarkup.EventInfo.IsMethod("{Binding X}") || SparkMarkup.EventInfo.IsMethod("2x"))
+    }
+
+    [Test "a designer just opened has the root selected: the Properties panel shows the window - Title, Width, Height, Class, UIRoot.* - and changes it; a click on its free area and on its title bar select it, Escape takes the selection away; the handles of the root change the numbers in the panel"]
+    undefined WindowProperties() {
+        var w = Ext.Window("f4dwindow")
+        var m = F4.Open(w, "Page.fxml", F4DesignerMenuTests.Page())
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        Testing.Assert.IsTrue(F4.Fitted(w, m))
+        Testing.Assert.AreEqual(0, m.Code.Caret)
+        Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
+        Testing.Assert.IsTrue(F4DesignerMenuTests.Shown(w, "<Window>"), "the window at once")
+        Testing.Assert.IsTrue(m.Surface.Chosen)
+        foreach (n in ["Title", "Width", "Height", "Class", "UIRoot.WindowBackdrop", "Resizable"]) { Testing.Assert.IsTrue(w.ShownSet.Find(n) != undefined, n) }
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Title"), "Hello")
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Title=\"Hello\""))
+        F4D.Again(w, m)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("UIRoot.WindowBackdrop"), "Acrylic")
+        Testing.Assert.IsTrue(m.Code.Text.Contains("UIRoot.WindowBackdrop=\"Acrylic\""), m.Code.Text)
+        m.Undo()
+        m.Undo()
+        // (the design alone: all of the window is in sight)
+        m.SetMode(2)
+        F4D.Again(w, m)
+        // an element, then the title bar of the window
+        m.Select(F4D.Find(m, "Label"))
+        Testing.Assert.IsTrue(F4DesignerMenuTests.Shown(w, "<Label>"))
+        F4D.Click(w, m.Design.Ax + 30, m.Design.Ay - 10)
+        Testing.Assert.IsTrue(F4DesignerMenuTests.Shown(w, "<Window>"), "the title bar")
+        F4DesignerTests.Shot(w, "designer-window-selected")
+        w.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+        Testing.Assert.AreEqual(-1, m.Selected())
+        // the free area under the canvas and the dock panel of a higher window
+        m.Code.Replace(0, m.Code.Text.Length, F4DesignerMenuTests.Page().Replace("Height=\"300\"", "Height=\"340\""))
+        F4D.Again(w, m)
+        F4D.Click(w, m.Design.Ax + 200, m.Design.Ay + 320)
+        Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
+        Testing.Assert.IsTrue(F4DesignerMenuTests.Shown(w, "<Window>"))
+        // the corner of the root: the panel follows
+        var x = m.Surface.Ax + m.Surface.HandleX(4)
+        var y = m.Surface.Ay + m.Surface.HandleY(4)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 24, y + 16)
+        w.UIRoot.MouseUp(1, x + 24, y + 16)
+        F4D.Again(w, m)
+        var width = m.Model.AttributeOf(m.Model.Root(), "Width")
+        Testing.Assert.AreNotEqual("400", width)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { UIRoot.Update(); return this.ShownSet.Find("Width") != undefined && this.ShownSet.Find("Width").Value == (taking width) }, 30000), "the width in the panel")
+    }
+
+    [Test "the menu for the root: a right click on its title bar, beside it or on its free area; Select Children takes its children, Select All every element of the picture (Ctrl+A too)"]
+    undefined RootMenu() {
+        var w = Ext.Window("f4drootmenu")
+        var m = F4D.Designer(w, "Page.fxml", F4DesignerMenuTests.Page())
+        m.Select(F4D.Find(m, "Label"))
+        w.UIRoot.MouseDown(3, m.Design.Ax + 30, m.Design.Ay - 10)
+        w.UIRoot.MouseUp(3, m.Design.Ax + 30, m.Design.Ay - 10)
+        Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
+        Testing.Assert.IsFalse(F4D.Row(m, "Fill").Enabled || F4D.Row(m, "Events").Enabled)
+        w.UIRoot.CloseAllPopups()
+        m.Menu.Clear()
+        m.Select(F4D.Find(m, "Label"))
+        w.UIRoot.MouseDown(3, m.Design.Ax + m.Design.ActualWidth + 12, m.Design.Ay + 50)
+        w.UIRoot.CloseAllPopups()
+        Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
+        F4D.Row(m, "Select Children").OnClick()
+        Testing.Assert.AreEqual("Canvas DockPanel", F4D.Chosen(m))
+        m.Select(F4D.Find(m, "Canvas"))
+        m.SelectChildren()
+        Testing.Assert.AreEqual("Button:a Button Panel", F4D.Chosen(m))
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.A, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("Canvas Button:a Button Panel DockPanel Label Label", F4D.Chosen(m))
+        Testing.Assert.IsFalse(F4D.Row(m, "Events").Enabled)
+    }
+
+    [Test "Fill: sets Docked and takes the alignment away that says something else, checked then; again it goes and the element is at its Left, Top, Width and Height; a panel that never had a size keeps the one of the picture; in a dock panel the element loses its side and becomes the last, the one that fills; one undo step each"]
+    undefined Fill() {
+        var w = Ext.Window("f4dfill")
+        var m = F4D.Designer(w, "Page.fxml", F4DesignerMenuTests.Page())
+        F4DesignerMenuTests.Menu(w, m, F4D.Find(m, "Button"))
+        Testing.Assert.IsFalse(F4D.Row(m, "Fill").IsChecked)
+        F4D.Row(m, "Fill").OnClick()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"80\" Height=\"40\" Docked=\"true\"/>"), m.Code.Text)
+        F4D.Again(w, m)
+        var b = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Button"))
+        Testing.Assert.AreEqual("0 0 400 200", b.X + " " + b.Y + " " + b.W + " " + b.H)
+        F4DesignerMenuTests.Menu(w, m, F4D.Find(m, "Button"))
+        Testing.Assert.IsTrue(F4D.Row(m, "Fill").IsChecked)
+        F4D.Row(m, "Fill").OnClick()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"80\" Height=\"40\"/>"), m.Code.Text)
+        m.Undo()
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerMenuTests.Page(), m.Code.Text)
+        F4D.Again(w, m)
+        // the panel filled from the start
+        m.Select(F4D.Find(m, "Panel"))
+        Testing.Assert.IsTrue(m.IsFilled())
+        m.ToggleFill()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Panel Width=\"400\" Height=\"200\"/>"), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // the dock panel
+        m.Select(F4D.Find(m, "Label"))
+        m.ToggleFill()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"rest\"/>\n    <Label Text=\"left\" Docked=\"true\"/>\n  </DockPanel>"), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerMenuTests.Page(), m.Code.Text)
+    }
+
+    [Test "Go to Tag: the design alone becomes the split view, the caret stands in the element's tag, in sight, and the text has the focus - through the open menu"]
+    undefined GoToTag() {
+        var w = Ext.Window("f4dgoto")
+        var lines = ""
+        for (var i = 0; i < 80; i = i + 1) { lines = lines + "  <!-- " + i + " -->\n" }
+        var m = F4D.Designer(w, "Long.fxml", F4DesignerMenuTests.Page().Replace("  <DockPanel", lines + "  <DockPanel"))
+        var at = F4D.Find(m, "Label", 1)
+        F4DesignerMenuTests.Menu(w, m, at, true)
+        SparkShots.Settle(w)
+        // (the row chosen in the menu)
+        var popup = w.UIRoot.Popups[w.UIRoot.Popups.Count - 1]
+        var index = m.Menu.IndexOf(F4D.Row(m, "Go to Tag"))
+        for (var i = 0; i <= index; i = i + 1) { w.UIRoot.KeyDown(UI.Keys.Down, UI.KeyMods.None) }
+        w.UIRoot.KeyDown(UI.Keys.Enter, UI.KeyMods.None)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.AreEqual(m.Model.Elements[at].Start + 1, m.Code.Caret)
+        Testing.Assert.IsTrue(m.Code.Focused, "the focus")
+        Testing.Assert.AreEqual(at, m.Selected())
+        Testing.Assert.IsTrue(m.Code.CaretLine > 80 && m.Code.FirstVisibleLine() > 20, "in sight")
+    }
+
+    [Test "Events: the element's own ones first, then those every element has, a bound one checked with its method; a click opens the method in the code-behind with the caret in it; a bound one without a method and one not bound get a real method (on the disk, or in the open editor as one undo step) with the parameters of the event, the attribute in the markup"]
+    undefined EventMethods() {
+        var sln = RefactorUiTests.Pair("events")
+        var w = SparkShots.Make("f4devents")
+        var m = RefactorUiTests.PairOpened(w, sln)
+        var cb = IO.Path.Combine(RefactorUiTests.App(sln), "Greeter.fxml.fire")
+        var button = F4D.Find(m, "Button")
+        F4DesignerMenuTests.Menu(w, m, button)
+        var events = F4D.Row(m, "Events")
+        events.Opening()
+        var list = F4DesignerMenuTests.Events(events)
+        Testing.Assert.IsTrue(list.StartsWith("OnClick=Ok "), "rows: " + list + " " + m.EventsKey + " / " + m.KeyOf(m.Selected()))
+        Testing.Assert.IsTrue(list.Contains(" - ") && list.IndexOf(" - ") < list.IndexOf("OnDrop"), list)
+        // bound: its method
+        events.Items[0].OnClick()
+        Testing.Assert.AreEqual(cb, w.ActiveDocument.Doc.Path)
+        var t = Fixture.Editor(w)
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode(), t.Code.Text)
+        Testing.Assert.AreEqual(t.Code.Text.IndexOf("{ print(") + 2, t.Code.Caret)
+        Testing.Assert.IsTrue(t.Code.Focused, "the focus")
+        // not bound, the code-behind open: a method there, one step of its undo
+        m.OpenEvent(m.Model.Elements[button].Start, "Button", "OnDrop")
+        Testing.Assert.IsTrue(t.Code.Text.Contains("    public override any ok_OnDrop(any sender, "), t.Code.Text)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("OnClick=\"Ok\" OnDrop=\"ok_OnDrop\"/>"), m.Code.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.AreEqual("        return undefined", t.Code.GetLine(t.Code.CaretLine))
+        t.Undo()
+        Testing.Assert.AreEqual(RefactorUiTests.PairCode(), t.Code.Text)
+        t.Redo()
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        // closed: on the disk, a second one of the kind with a number; the way the markup names its methods
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        m.SetAttribute(m.Model.Elements[button].Start, "Button", "OnDrop", "")
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        F4DesignerMenuTests.Menu(w, m, button)
+        m.OpenEvent(m.Model.Elements[button].Start, "Button", "OnDrop")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(cb).Contains("any ok_OnDrop2(any sender, "), IO.File.ReadAllText(cb))
+        Testing.Assert.IsTrue(m.Code.Text.Contains("OnDrop=\"ok_OnDrop2\""), m.Code.Text)
+        Testing.Assert.AreEqual(cb, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
+        // both compile together: the markup saved, forge checks the project
+        Testing.Assert.IsTrue(w.SaveDocument(w.OpenOfPath(m.Document.Path), false))
+        // (the markup binds the first one no more: an override of nothing, so it goes)
+        IO.File.WriteAllText(cb, IO.File.ReadAllText(cb).Replace("    public override any ok_OnDrop(any sender, UI.DragData a1, int a2, int a3) {\n        return undefined\n    }\n", ""))
+        var r = Process.Run(w.Services.ForgePath, ["build", IO.Path.Combine(RefactorUiTests.App(sln), "App.fireproj"), "--check", "-o", IO.Path.Combine(RefactorUiTests.App(sln), "bin")])
+        Testing.Assert.AreEqual(0, r.ExitCode, r.Output + " " + r.Error)
+    }
+
+    [Test "Events without a code-behind: No leaves everything as it is; Yes makes it from the template (its class empty, no handler of the template), with the method, and shows it; an event that gives something back returns its default"]
+    undefined NewCodeBehind() {
+        var w = Ext.Window("f4dcodebehind")
+        var text = "<Window Class=\"Tabs\" Title=\"Tabs\" Width=\"300\" Height=\"200\">\n  <TabControl Width=\"280\" Height=\"180\"/>\n</Window>\n"
+        var m = F4D.Designer(w, "Tabs.fxml", text)
+        var cb = m.Document.Path + ".fire"
+        if (IO.File.Exists(cb)) { IO.File.Delete(cb) }
+        var tab = F4D.Find(m, "TabControl")
+        F4DesignerMenuTests.Menu(w, m, tab)
+        m.OpenEvent(m.Model.Elements[tab].Start, "TabControl", "OnClosing")
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog, "asked")
+        w.OpenDialog.Press("cancel")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { UIRoot.Update(); return this.OpenDialog == undefined }, 10000))
+        Testing.Assert.IsFalse(IO.File.Exists(cb))
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        m.OpenEvent(m.Model.Elements[tab].Start, "TabControl", "OnClosing")
+        w.OpenDialog.Press("b0")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { UIRoot.Update(); return this.ActiveDocument.Doc.Path.EndsWith(".fxml.fire") }, 10000), "opened")
+        var code = IO.File.ReadAllText(cb)
+        Testing.Assert.IsTrue(code.StartsWith("// Tabs: the code-behind of Tabs.fxml."), code)
+        Testing.Assert.IsTrue(code.EndsWith("[Markup]\nclass Tabs : TabsBase {\n    public override bool TabControl_OnClosing(any sender, UI.TabItem tab) {\n        return true\n    }\n}\n"), code)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("OnClosing=\"TabControl_OnClosing\""), m.Code.Text)
+        var t = Fixture.Editor(w)
+        Testing.Assert.AreEqual(t.Code.Text.IndexOf("return true"), t.Code.Caret)
+        IO.File.Delete(cb)
+    }
+
+    [Test "pictures of the context menu with its Events (FIRE_SPARK_SHOTS)"]
+    undefined Pictures() {
+        var w = Ext.Window("f4dmenushot")
+        var m = F4D.Designer(w, "Form.fxml", F4D.Form().Replace("Width=\"120\"/>", "Width=\"120\" OnClick=\"Ok\"/>"))
+        F4DesignerMenuTests.Menu(w, m, F4D.Find(m, "Button"), true)
+        SparkShots.Settle(w)
+        w.UIRoot.KeyDown(UI.Keys.Down, UI.KeyMods.None)
+        w.UIRoot.KeyDown(UI.Keys.Down, UI.KeyMods.None)
+        w.UIRoot.KeyDown(UI.Keys.Right, UI.KeyMods.None)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.UIRoot.Popups.Count)
+        F4DesignerTests.Shot(w, "designer-menu")
+        w.UIRoot.CloseAllPopups()
+        m.SelectSeveral(new List<int>([F4D.Find(m, "Label"), F4D.Find(m, "Button")]), F4D.Find(m, "Button"))
+        m.OpenMenu(20, 20)
+        F4DesignerTests.Shot(w, "designer-menu-several")
+    }
+}

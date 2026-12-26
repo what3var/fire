@@ -1,4 +1,12 @@
 {
+  "codeBehind": {
+    "title": "Kod zaplecza",
+    "ask": "{file} nie ma jeszcze kodu zaplecza. Utworzyć {code}?",
+    "noClass": "Znaczniki nie podają klasy (Class=\"...\"): nie mają kodu zaplecza.",
+    "noClassIn": "{file} nie ma klasy {name}: metoda nie została utworzona.",
+    "unsaved": "Najpierw zapisz znaczniki: ich kod zaplecza leży obok.",
+    "readOnly": "{file} jest tylko do odczytu."
+  },
   "app": {
     "title": "spark",
     "untitled": "Bez nazwy {n}"

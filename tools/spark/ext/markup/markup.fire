@@ -505,6 +505,9 @@ namespace SparkMarkup {
         public defined float DrawnScale = 0.0
         public undefined lambda OnRescaled
 
+        // (the view goes, its editor perhaps before it: the end of the program it stops is told to nobody - UI.Host.HostView.destruct)
+        destruct() { this.OnExited = undefined }
+
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
             if (this.DrawnScale > 0 && !this.IsRunning && this.Scale != this.DrawnScale) {
@@ -1130,6 +1133,10 @@ namespace SparkMarkup {
             this.Surface.OnSize = func (int dx, int dy) on this => { this.RootSizeTo(dx, dy) }
             this.Surface.OnLetGo = func () on this => { this.EndRootSize() }
             this.Surface.OnBeside = func (bool title) on this => { this.PressedBeside(title) }
+            this.Surface.OnMenu = func (int x, int y) on this => {
+                this.Select(this.Model == undefined ? -1 : this.Model.Root())
+                this.OpenMenu(x, y)
+            }
             this.DesignScroll = new SparkMarkup.DesignScroller()
             this.Surface.Scroll = this.DesignScroll
             this.DesignScroll.SetContent(this.Surface)
@@ -1696,7 +1703,8 @@ namespace SparkMarkup {
 
         undefined Moved() {
             if (this.Model == undefined) { return }
-            var index = this.Model.ElementAt(this.Code.Caret)
+            if (this.Model.ElementAt(this.Code.Caret) >= 0) { this.Nothing = false }
+            var index = this.Selected()
             // the element in the picture: the one of its line (the last one at or before the line of the caret when the element has no place)
             var line = index >= 0 ? this.Model.Elements[index].Line : this.Code.CaretLine + 1
             var best = -1
@@ -1774,6 +1782,7 @@ namespace SparkMarkup {
             var set = new Spark.PropertySet("<" + e.Tag + ">" + (name != undefined ? "  " + name.Value : ""))
             var known = new List<string>()
             var attrs = root.Get("attributes")
+            this.TakeEvents(attrs, key)
             for (var i = 0; i < attrs.Count; i = i + 1) {
                 var a = attrs.At(i)
                 var n = a.Get("name").AsString()
@@ -2424,10 +2433,14 @@ namespace SparkMarkup {
         }
 
         // The selected element: the one at the caret (-1 none).
+        // The caret in no element (a document just opened, a comment before the root): the root, unless the selection was taken away.
         public defined int Selected() {
             if (this.Model == undefined) { return -1 }
-            return this.Model.ElementAt(this.Code.Caret)
+            var at = this.Model.ElementAt(this.Code.Caret)
+            return at < 0 && !this.Nothing ? this.Model.Root() : at
         }
+        // the selection was taken away (Escape, a press beside the root) and the caret is in no element since
+        public bool Nothing = false
 
         // Selects an element: the caret goes behind its `<` (the outline and the Properties panel follow).
         public undefined Select(defined int index) {
@@ -2441,6 +2454,7 @@ namespace SparkMarkup {
         // Nothing selected: the caret before the root (the outline goes, the Properties panel says so).
         public undefined Deselect() {
             this.Picked.Clear()
+            this.Nothing = true
             this.Code.SetCaret(0)
             this.Moved()
         }
@@ -2477,6 +2491,7 @@ namespace SparkMarkup {
             }
             if (button == 1 && this.BeginBand(e, x, y)) { return }
             if (e >= 0) { this.Select(e) }
+            else if (button == 3) { this.Select(this.Model == undefined ? -1 : this.Model.Root()) }
             if (button == 3) { this.OpenMenu(x, y) }
         }
 
@@ -3175,9 +3190,9 @@ namespace SparkMarkup {
         }
 
         // The order of the selected element among its siblings: "front" (over all), "back" (under all), "forward" (one up), "backward" (one down). In a panel
-        // (a UI.Panel - Canvas, StackPanel, Grid ...: its children are drawn by ZIndex) by its ZIndex: the values UI.Element.BringToFront ... give
-        // (SparkMarkup.ZOrder), written as ZIndex attributes of the siblings whose value changes (0: the attribute goes) - one undo step, the order of the
-        // markup and with it the layout stay. In other containers by the order of the markup (the last one is drawn on top).
+        // (a UI.Panel - Canvas, StackPanel, Grid ...: its children are drawn by ZIndex) by its ZIndex: to the front and to the back the nearest value that does it,
+        // of the element alone (ZOrder.Outermost); one step as UI.Element.BringForward does (ZOrder.Move), written as ZIndex attributes of the siblings whose
+        // value changes - 0: the attribute goes, one undo step, the order of the markup and with it the layout stay. In other containers by the order of the markup (the last one is drawn on top).
         public undefined Arrange(string how) {
             if (this.Code.ReadOnly || !this.CanCopyElement()) { return }
             var several = this.TopLevel(this.Selection())
@@ -3189,7 +3204,8 @@ namespace SparkMarkup {
             var parent = this.Model.Elements[index].Parent
             var pk = this.KindOf(this.Model.Elements[parent].Tag)
             if (parent == this.Model.Root() || (pk != undefined && pk.Panel)) {
-                this.ArrangeByZ(index, how == "front" ? 2 : how == "back" ? -2 : how == "forward" ? 1 : -1)
+                if (how == "front" || how == "back") { this.ArrangeSeveral(several, how) }
+                else { this.ArrangeByZ(index, how == "forward" ? 1 : -1) }
                 return
             }
             var siblings = this.Model.ChildrenOf(parent)
@@ -3211,8 +3227,8 @@ namespace SparkMarkup {
             this.MoveTo(index, ins)
         }
 
-        // Bring to Front ... of several selected elements: in each panel by ZIndex - the selected children of a panel one after the other (to the front the lowest
-        // first, so they keep their order among each other), one change of the text for all; in other containers by the order of the markup (to the front:
+        // Bring to Front ... of several selected elements: in each panel by ZIndex - to the front and to the back only theirs changes (ZOrder.Outermost), they keep
+        // their order among each other; forward and backward the selected children of a panel one after the other -, one change of the text for all; in other containers by the order of the markup (to the front:
         // at the end, to the back: at the start - only when they share their container; forward and backward: one place each, the first that can move first).
         undefined ArrangeSeveral(List<int> several, string how) {
             defined int step = how == "front" ? 2 : how == "back" ? -2 : how == "forward" ? 1 : -1
@@ -3246,9 +3262,10 @@ namespace SparkMarkup {
                 var now = new List<int>()
                 foreach (v in z) { now.Add(v) }
                 var n = mine.Count
-                for (var i = 0; i < n; i = i + 1) {
-                    // front and backward: the lowest first; back and forward: the topmost first
-                    var at = (step == 2 || step == -1 ? mine[i] : mine[n - 1 - i]) ?? 0
+                if (step == 2 || step == -2) { now = SparkMarkup.ZOrder.Outermost(z, mine, step > 0) }
+                for (var i = 0; i < n && step != 2 && step != -2; i = i + 1) {
+                    // backward: the lowest first; forward: the topmost first
+                    var at = (step == -1 ? mine[i] : mine[n - 1 - i]) ?? 0
                     now = SparkMarkup.ZOrder.Move(now, at, step)
                 }
                 for (var i = 0; i < siblings.Count; i = i + 1) {
@@ -3386,49 +3403,285 @@ namespace SparkMarkup {
             this.Host.ShowPanel("properties")
         }
 
-        // The context menu of the design view at (x, y) of the picture: Cut, Copy, Paste, Delete, Arrange, Select Parent, Properties.
+        // ---- the context menu of the design view ----
+
+        // The menu for the selected element at (x, y) of the picture: Fill, its Events, Go to Tag; the selection; the clipboard; the drawing order; below what
+        // is about places and sizes (always there, off where it cannot act) and the Properties panel.
         public List<UI.MenuItem> Menu
-        undefined OpenMenu(defined int x, defined int y) {
+        // the row Events of the menu last opened
+        UI.MenuItem eventRow
+        public undefined OpenMenu(defined int x, defined int y) {
             this.Menu.Clear()
             var editable = !this.Code.ReadOnly
             var element = this.CanCopyElement()
-            this.Menu.Add(this.Row("menu.cut", "Ctrl+X", editable && element, func () on this => { this.CutElement() }))
-            this.Menu.Add(this.Row("menu.copy", "Ctrl+C", element, func () on this => { this.CopyElement() }))
-            this.Menu.Add(this.Row("menu.paste", "Ctrl+V", this.CanPasteElement(), func () on this => { this.PasteElement() }))
-            this.Menu.Add(this.Row("menu.delete", "Del", editable && element, func () on this => { this.DeleteElement() }))
+            var index = this.Selected()
+            var fill = this.Row("menu.fill", "", this.CanFill(), func () on this => { this.ToggleFill() }, "Fill")
+            fill.IsChecked = this.IsFilled()
+            this.Menu.Add(take fill)
+            var events = this.Row("menu.events", "", this.HasEvents(), undefined, "Event")
+            if (this.HasEvents()) {
+                this.eventRow = events
+                events.OnOpen = func () on this => { this.FillEvents(this.eventRow) }
+            }
+            this.Menu.Add(take events)
+            this.Menu.Add(this.Row("menu.goto", "", index >= 0, func () on this => { this.GoToTag() }, "Code"))
             this.Menu.Add(UI.MenuItem.Separator())
-            var arrange = this.Row("menu.arrange", "", editable && element, undefined)
-            arrange.Add(this.Row("menu.front", "", editable && element, func () on this => { this.Arrange("front") }))
-            arrange.Add(this.Row("menu.back", "", editable && element, func () on this => { this.Arrange("back") }))
-            arrange.Add(this.Row("menu.forward", "", editable && element, func () on this => { this.Arrange("forward") }))
-            arrange.Add(this.Row("menu.backward", "", editable && element, func () on this => { this.Arrange("backward") }))
-            this.Menu.Add(take arrange)
+            this.Menu.Add(this.Row("menu.selectAll", "Ctrl+A", this.AllElements().Count > 0, func () on this => { this.SelectAllElements() }, "SelectAll"))
+            this.Menu.Add(this.Row("menu.selectChildren", "", this.ShownChildren(index).Count > 0, func () on this => { this.SelectChildren() }, "SelectChildren"))
+            this.Menu.Add(this.Row("menu.parent", "", index >= 0 && this.Model.Elements[index].Parent >= 0, func () on this => { this.SelectParent() }, "SelectParent"))
+            this.Menu.Add(UI.MenuItem.Separator())
+            this.Menu.Add(this.Row("menu.cut", "Ctrl+X", editable && element, func () on this => { this.CutElement() }, "Cut"))
+            this.Menu.Add(this.Row("menu.copy", "Ctrl+C", element, func () on this => { this.CopyElement() }, "Copy"))
+            this.Menu.Add(this.Row("menu.paste", "Ctrl+V", this.CanPasteElement(), func () on this => { this.PasteElement() }, "Paste"))
+            this.Menu.Add(this.Row("menu.delete", "Del", editable && element, func () on this => { this.DeleteElement() }, "Delete"))
+            this.Menu.Add(UI.MenuItem.Separator())
+            var layered = editable && element && this.InPanels()
+            this.Menu.Add(this.Row("menu.front", "", layered, func () on this => { this.Arrange("front") }, "BringToFront"))
+            this.Menu.Add(this.Row("menu.back", "", layered, func () on this => { this.Arrange("back") }, "SendToBack"))
+            this.Menu.Add(this.Row("menu.forward", "", editable && element, func () on this => { this.Arrange("forward") }, "BringForward"))
+            this.Menu.Add(this.Row("menu.backward", "", editable && element, func () on this => { this.Arrange("backward") }, "SendBackward"))
+            this.Menu.Add(UI.MenuItem.Separator())
             // (several in one absolute container: aligned on the primary one, its size, equal gaps)
             var two = this.Alignable(2).Count > 0
             var three = this.Alignable(3).Count > 0
-            var align = this.Row("menu.align", "", two, undefined)
+            var align = this.Row("menu.align", "", two, undefined, "AlignLeft")
             foreach (how in ["left", "center", "right", "top", "middle", "bottom"]) {
                 string one = how
-                align.Add(this.Row("menu.align." + one, "", two, func () on this => { this.AlignSelection((taking one)) }))
+                align.Add(this.Row("menu.align." + one, "", two, func () on this => { this.AlignSelection((taking one)) }, "Align" + one.Substring(0, 1).ToUpper() + one.Substring(1)))
             }
             this.Menu.Add(take align)
-            var size = this.Row("menu.size", "", two, undefined)
+            var size = this.Row("menu.size", "", two, undefined, "Size")
             foreach (how in ["width", "height", "size"]) {
                 string one = how
-                size.Add(this.Row("menu.size." + one, "", two, func () on this => { this.AlignSelection((taking one)) }))
+                size.Add(this.Row("menu.size." + one, "", two, func () on this => { this.AlignSelection((taking one)) }, one == "width" ? "SameWidth" : one == "height" ? "SameHeight" : "Size"))
             }
             this.Menu.Add(take size)
-            var spread = this.Row("menu.spread", "", three, undefined)
+            var spread = this.Row("menu.spread", "", three, undefined, "SpreadAcross")
             foreach (how in ["hspace", "vspace"]) {
                 string one = how
-                spread.Add(this.Row("menu.spread." + one, "", three, func () on this => { this.AlignSelection((taking one)) }))
+                spread.Add(this.Row("menu.spread." + one, "", three, func () on this => { this.AlignSelection((taking one)) }, one == "hspace" ? "SpreadAcross" : "SpreadDown"))
             }
             this.Menu.Add(take spread)
-            this.Menu.Add(this.Row("menu.parent", "", this.Selected() >= 0 && this.Model.Elements[this.Selected()].Parent >= 0, func () on this => { this.SelectParent() }))
-            this.Menu.Add(UI.MenuItem.Separator())
-            this.Menu.Add(this.Row("menu.properties", "", this.Selected() >= 0, func () on this => { this.FocusProperties() }))
+            this.Menu.Add(this.Row("menu.properties", "", index >= 0, func () on this => { this.FocusProperties() }, "Properties"))
             var root = this.Design.Host
             if (root != undefined) { root.ShowMenu(this.Menu, this.Design.Ax + x, this.Design.Ay + y, this.Design) }
+        }
+
+        // ---- Fill ----
+
+        // What Fill changes: the selected elements, when each has a parent that gives it a place to fill (not the root; a wrap panel and a text flow have none).
+        List<int> Fillable() {
+            var out = new List<int>()
+            if (!this.Current() || this.Code.ReadOnly) { return out }
+            var all = this.TopLevel(this.Selection())
+            var places = new List<string>(["canvas", "grid", "dock", "stack", "single"])
+            foreach (k in all) {
+                if (!places.Contains(this.LayoutOf(this.Model.Elements[k].Parent))) { return out }
+            }
+            foreach (k in all) { out.Add(k) }
+            return out
+        }
+        public bool CanFill() { return this.Fillable().Count > 0 }
+
+        // Do the selected elements fill their parent by their markup (Docked, or both alignments Fill)?
+        public bool IsFilled() {
+            var all = this.Fillable()
+            foreach (k in all) {
+                if (!this.Model.Fills(k ?? 0, false) || !this.Model.Fills(k ?? 0, true)) { return false }
+            }
+            return all.Count > 0
+        }
+
+        // Fill: the element gets `Docked` (both alignments Fill: docs/ui/containers.md "Filling a Panel or Canvas"); an alignment and an AutoSize that say something else go, Left, Top, Width,
+        // Height and Anchor stay - they do not count while it fills and are its place again after it. In a DockPanel the last child is the one that fills: the
+        // element loses its side and becomes the last. Filled already: the docking goes; a container of an absolute one that has no size of its own keeps the
+        // size it has in the picture (it would shrink to nothing). One undo step.
+        public undefined ToggleFill() {
+            var all = this.Fillable()
+            if (all.Count == 0) { return }
+            var off = this.IsFilled()
+            var boxes = this.Boxes()
+            var changes = new List<SparkMarkup.Change>(Owns.Values)
+            var starts = new List<int>()
+            foreach (k in all) {
+                if (k == undefined) continue
+                starts.Add(this.Model.Elements[k].Start)
+                var pairs = new List<string>()
+                foreach (n in ["HorizontalAlign", "VerticalAlign"]) {
+                    if (!off || this.Model.Fills(k, n == "VerticalAlign")) { foreach (v in [n, ""]) { pairs.Add(v) } }
+                }
+                foreach (v in ["Docked", off ? "" : "true"]) { pairs.Add(v) }
+                if (off) {
+                    var b = SparkMarkup.Layout.BoxOf(boxes, k)
+                    var kind = this.KindOf(this.Model.Elements[k].Tag)
+                    if (b != undefined && kind != undefined && kind.Layout != "" && this.InAbsolute(k)) {
+                        if (this.Model.AttributeOf(k, "Width") == undefined) { foreach (v in ["Width", "" + b.W]) { pairs.Add(v) } }
+                        if (this.Model.AttributeOf(k, "Height") == undefined) { foreach (v in ["Height", "" + b.H]) { pairs.Add(v) } }
+                    }
+                } else {
+                    foreach (v in ["AutoSize", ""]) { pairs.Add(v) }
+                    var parent = this.Model.Elements[k].Parent
+                    if (all.Count == 1 && this.LayoutOf(parent) == "dock") {
+                        foreach (v in ["DockPanel.Dock", ""]) { pairs.Add(v) }
+                        var kids = this.Model.ChildrenOf(parent)
+                        if (kids.IndexOf(k) < kids.Count - 1) {
+                            var ins = new SparkMarkup.Insertion()
+                            ins.Container = parent
+                            ins.Index = kids.Count
+                            for (var i = 0; i + 1 < pairs.Count; i = i + 2) { ins.Set(pairs[i], pairs[i + 1]) }
+                            this.MoveTo(k, ins)
+                            return
+                        }
+                    }
+                }
+                var c = this.TagChange(k, pairs)
+                if (c != undefined) { changes.Add(take c) }
+            }
+            this.ChangeKeeping(changes, starts, this.Selected() >= 0 ? this.Model.Elements[this.Selected()].Start : -1)
+        }
+
+        // ---- the events ----
+
+        // the events of the element whose properties were asked last (its KeyOf), its own ones first
+        public List<SparkMarkup.EventInfo> Events = new List<SparkMarkup.EventInfo>(Owns.Values)
+        public string EventsKey = ""
+
+        // Has the selected element events a markup can bind? One element, and no Window or View: those two have none in the markup.
+        public bool HasEvents() {
+            var index = this.Selected()
+            if (index < 0 || this.Host == undefined || this.Selection().Count != 1) { return false }
+            var tag = this.Model.Elements[index].Tag
+            return tag != "Window" && tag != "View"
+        }
+
+        // The events of an answer of markupAttributes.
+        undefined TakeEvents(JsonNode attrs, string key) {
+            this.Events.Clear()
+            this.EventsKey = key
+            foreach (common in [false, true]) {
+                for (var i = 0; i < attrs.Count; i = i + 1) {
+                    var a = attrs.At(i)
+                    if (a.Get("kind").AsString() != "event" || (a.Get("common") != undefined) != common) { continue }
+                    var e = new SparkMarkup.EventInfo()
+                    e.Name = a.Get("name").AsString()
+                    e.Common = common
+                    if (a.Get("parameters") != undefined) { e.Parameters = a.Get("parameters").AsString() }
+                    if (a.Get("returns") != undefined) {
+                        e.Returns = a.Get("returns").AsString()
+                        e.Result = a.Get("result").AsString()
+                    }
+                    this.Events.Add(take e)
+                }
+            }
+        }
+
+        // The rows of the submenu: an event each, a bound one checked with the name of its method on the right.
+        public undefined FillEvents(UI.MenuItem holder) {
+            holder.Clear()
+            var index = this.Selected()
+            if (index < 0) { return }
+            if (this.EventsKey != this.KeyOf(index)) {
+                holder.Add(this.Row("menu.events.wait", "", false, undefined))
+                return
+            }
+            var e = this.Model.Elements[index]
+            for (var i = 0; i < this.Events.Count; i = i + 1) {
+                var info = this.Events[i]
+                if (info.Common && i > 0 && !this.Events[i - 1].Common) { holder.Add(UI.MenuItem.Separator()) }
+                var bound = e.Find(info.Name)
+                defined int start = e.Start
+                string tag = e.Tag
+                string name = info.Name
+                var row = new UI.MenuItem(info.Name, func () on this => { this.OpenEvent((taking start), (taking tag), (taking name)) })
+                row.Icon = this.Host.Icon("Event")
+                row.IsChecked = bound != undefined
+                if (bound != undefined) { row.Shortcut = bound.Value }
+                row.Enabled = bound != undefined || !this.Code.ReadOnly
+                row.ToolTip = (info.Returns == "undefined" ? "" : info.Returns + " ") + "(" + info.Parameters + ")"
+                holder.Add(take row)
+            }
+        }
+
+        // The method of an event in the code-behind: the one it is bound to, else a new one - spark makes it (IEditorHost.OpenHandler), then the attribute is written.
+        public undefined OpenEvent(defined int start, string tag, string name) {
+            if (this.Model == undefined || this.Host == undefined) { return }
+            var index = this.Model.Named(start, tag)
+            var info = SparkMarkup.EventInfo.In(this.Events, name)
+            if (index < 0 || info == undefined) { return }
+            var bound = this.Model.AttributeOf(index, name)
+            var h = new Spark.MarkupHandler()
+            h.Bound = bound != undefined && SparkMarkup.EventInfo.IsMethod(bound)
+            h.Name = h.Bound ? bound : SparkMarkup.EventInfo.NameFor(this.Model, index, name)
+            h.Parameters = info.Parameters
+            h.Returns = info.Returns
+            h.Result = info.Result
+            this.Host.OpenHandler(this.Document, h, func (string method) on this => { this.BindEvent((taking start), (taking tag), (taking name), method) })
+        }
+
+        undefined BindEvent(defined int start, string tag, string name, string method) {
+            if (method == "" || !this.Current() || this.Code.ReadOnly) { return }
+            var index = this.Model.Named(start, tag)
+            if (index < 0 || this.Model.AttributeOf(index, name) == method) { return }
+            this.quiet = this.Host != undefined
+            this.SetAttribute(start, tag, name, method)
+        }
+
+        // ---- the tag, the selection ----
+
+        // Go to Tag: the caret at the start of the element's tag in the text, which gets the focus (the design alone becomes the split view).
+        public undefined GoToTag() {
+            var index = this.Selected()
+            if (index < 0) { return }
+            if (this.Mode == 2) { this.SetMode(1) }
+            var e = this.Model.Elements[index]
+            var line = this.Code.LineOf(e.Start)
+            this.Code.GoTo(line, e.Start + 1 - this.Code.OffsetOf(line, 0))
+            var root = this.Code.Host
+            if (root == undefined) { root = this.Design.Host }
+            if (root != undefined) { root.SetFocus(this.Code) }
+            this.Moved()
+        }
+
+        // The children of an element that are in the picture (an item or a column of a list has no place of its own there).
+        List<int> ShownChildren(defined int index) {
+            var out = new List<int>()
+            if (index < 0 || !this.Current()) { return out }
+            var boxes = this.Boxes()
+            foreach (k in this.Model.ChildrenOf(index)) {
+                if (SparkMarkup.Layout.BoxOf(boxes, k ?? 0) != undefined) { out.Add(k) }
+            }
+            return out
+        }
+
+        // Every element of the picture but the root, in the order of the markup.
+        List<int> AllElements() {
+            var out = new List<int>()
+            if (this.Model == undefined || !this.Current()) { return out }
+            var root = this.Model.Root()
+            foreach (b in this.Boxes()) {
+                if (b.Element != root) { out.Add(b.Element) }
+            }
+            return out
+        }
+
+        public undefined SelectAllElements() {
+            var all = this.AllElements()
+            if (all.Count > 0) { this.SelectSeveral(all, all.IndexOf(this.Selected()) >= 0 ? this.Selected() : all[0]) }
+        }
+
+        public undefined SelectChildren() {
+            var all = this.ShownChildren(this.Selected())
+            if (all.Count > 0) { this.SelectSeveral(all, all[0]) }
+        }
+
+        // Are the selected elements children of panels - drawn by ZIndex?
+        bool InPanels() {
+            foreach (k in this.TopLevel(this.Selection())) {
+                var parent = this.Model.Elements[k].Parent
+                var kind = this.KindOf(this.Model.Elements[parent].Tag)
+                if (parent != this.Model.Root() && (kind == undefined || !kind.Panel)) { return false }
+            }
+            return true
         }
 
         // The rows the right click of the text adds (after Undo ... Select All of the code editor): Toggle Comment, the code-behind, the script forge makes
@@ -3519,14 +3772,15 @@ namespace SparkMarkup {
             c.EndGroup()
         }
 
-        UI.MenuItem Row(string key, string shortcut, bool enabled, undefined lambda action) {
+        UI.MenuItem Row(string key, string shortcut, bool enabled, undefined lambda action, string icon = "") {
             var m = new UI.MenuItem(SparkMarkup.MarkupEditor.T(key), take action)
+            if (icon != "" && this.Host != undefined) { m.Icon = this.Host.Icon(icon) }
             m.Shortcut = shortcut
             m.Enabled = enabled
             return m
         }
 
-        // The keys of the design view: Escape (disarms, ends a placing, takes the selection away), Delete, Ctrl+C / Ctrl+X / Ctrl+V.
+        // The keys of the design view: Escape (disarms, ends a placing, takes the selection away), Delete, Ctrl+C / Ctrl+X / Ctrl+V, Ctrl+A.
         bool DesignKey(UI.Keys key, UI.KeyMods mod) {
             var ctrl = UI.Keyboard.Shortcut(mod)
             // (Ctrl+Shift+C, X, V are not the clipboard: Ctrl+Shift+V is View > Toggle Markdown / Design Preview - the menu takes it)
@@ -3554,6 +3808,10 @@ namespace SparkMarkup {
             }
             if (clip && key == UI.Keys.V) {
                 this.PasteElement()
+                return true
+            }
+            if (clip && key == UI.Keys.A) {
+                this.SelectAllElements()
                 return true
             }
             return false
@@ -3624,6 +3882,7 @@ namespace SparkMarkup {
                 if (command == "copy") { return this.CanCopyElement() }
                 if (command == "cut" || command == "delete") { return !this.Code.ReadOnly && this.CanCopyElement() }
                 if (command == "paste") { return this.CanPasteElement() }
+                if (command == "selectAll") { return this.AllElements().Count > 0 }
                 if (this.Mode == 2) { return false }
             }
             if (command == "formatDocument" || command == "formatSelection") { return this.Mode != 2 && this.Format.Can(command == "formatSelection") }
@@ -3634,8 +3893,9 @@ namespace SparkMarkup {
 
         public override bool Edit(string command) {
             if (command == "togglePreview") { return this.TogglePreview() }
-            if (this.DesignActive() && (command == "cut" || command == "copy" || command == "paste" || command == "delete")) {
+            if (this.DesignActive() && (command == "cut" || command == "copy" || command == "paste" || command == "delete" || command == "selectAll")) {
                 if (command == "cut") { this.CutElement() }
+                else if (command == "selectAll") { this.SelectAllElements() }
                 else if (command == "copy") { this.CopyElement() }
                 else if (command == "paste") { this.PasteElement() }
                 else { this.DeleteElement() }

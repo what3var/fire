@@ -79,11 +79,16 @@
     "project": "Projet"
   },
   "menu": {
+    "fill": "Remplir",
+    "events": "Événements",
+    "events.wait": "(interrogation de forge ...)",
+    "goto": "Aller à la balise",
+    "selectAll": "Tout sélectionner",
+    "selectChildren": "Sélectionner les enfants",
     "cut": "Couper",
     "copy": "Copier",
     "paste": "Coller",
     "delete": "Supprimer",
-    "arrange": "Disposition",
     "front": "Mettre au premier plan",
     "back": "Mettre à l'arrière-plan",
     "forward": "Avancer",

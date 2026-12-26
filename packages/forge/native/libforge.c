@@ -118143,7 +118143,22 @@ static void smAttrKind(FcBuf* b, const FmPropDef* p, bool event) {
     }
 }
 
-/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?}],"element"?}:
+/* What the handler of an event looks like: "parameters" ("any sender, int x"), and when it gives back a value "returns" (its type) and "result" (what the empty
+ * handler of the generated class gives back); "common": an event every element has. */
+static void smEventJson(FcCtx* t, FcBuf* b, const FmElementDef* every, const FmEventDef* e) {
+    fcBufStr(b, ",\"parameters\":");
+    svJsonEsc(b, fcFmt(t, "any sender%s", fmParameters(t, e)));
+    if (e->ret) {
+        fcBufStr(b, ",\"returns\":");
+        svJsonEsc(b, e->ret);
+        fcBufStr(b, ",\"result\":");
+        svJsonEsc(b, e->retDefault ? e->retDefault : "undefined");
+    }
+    if (every && fmEvent(every, e->name)) fcBufStr(b, ",\"common\":true");
+}
+
+/* `markupAttributes`: tag, ancestors? (the tags around it, outermost first). Result {"known","attributes":[{"name","kind","choices"?,"detail"?,"category","default"?,
+ * "parameters"?,"returns"?,"result"?,"common"?}],"element"?}: (the last four: smEventJson)
  * what the schema has for the element (smAttributesFor), with the editor of each value - the properties of spark's designer.
  * category: "" (its own), "layout" (Grid.Row, DockPanel.Dock: the container's), "events"; default: the value while the attribute is not given, as markup
  * text (the [Default v] of the member: `Anchor` "Top, Left"; the designer prefers the value of a fresh instance, `@default` of markupModel). `element`: the name of the
@@ -118214,6 +118229,7 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
         svJsonEsc(b, a->name);
         smAttrKind(b, p, event);
         if (a->detail) { fcBufStr(b, ",\"detail\":"); svJsonEsc(b, a->detail); }
+        if (event) smEventJson(m.t, b, fmSchema(m.sc)->elementTarget, fmEvent(def, a->name));
         fcBufFmt(b, ",\"category\":\"%s\"", event ? "events" : strchr(a->name, '.') ? "layout" : "");
         if (p && p->shown) { fcBufStr(b, ",\"default\":"); svJsonEsc(b, p->shown); }
         fcBufChar(b, '}');

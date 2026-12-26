@@ -707,3 +707,43 @@ class BitmapScaleTests {
         TextFonts.Check(fb, "bitmap-sizes")
     }
 }
+
+// A window that goes away: the destructor of one part measures a text with the renderer of another one whose destructor ran already.
+class LateMeasure {
+    Renderer renderer
+    List<int> seen
+    construct(Renderer renderer, List<int> seen) {
+        this.renderer = renderer
+        this.seen = seen
+    }
+    destruct() {
+        this.renderer.TextLigatures = !this.renderer.TextLigatures
+        this.seen.Add(this.renderer.TextWidth("Late"))
+        this.seen.Add(this.renderer.TextHeight())
+        this.seen.Add(this.renderer.TextAscent(undefined, 20))
+    }
+}
+class LateWindow {
+    LateMeasure early
+    Framebuffer target
+    Renderer renderer
+    LateMeasure late
+    construct(List<int> seen) {
+        this.target = new Framebuffer(32, 32)
+        this.renderer = new Renderer(this.target)
+        this.renderer.Scale = 1.5
+        this.early = new LateMeasure(this.renderer, seen)
+        this.late = new LateMeasure(this.renderer, seen)
+    }
+}
+class LateMeasureTests {
+    [Test]
+    undefined MeasuringWithARendererThatEndedGivesZero() {
+        var seen = new List<int>()
+        var window = new LateWindow(seen)
+        delete window
+        Testing.Assert.AreEqual(6, seen.Count)
+        // (what is destroyed after the renderer)
+        Testing.Assert.AreEqual(0, seen[3] + seen[4] + seen[5])
+    }
+}

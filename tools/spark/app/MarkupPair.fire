@@ -166,4 +166,112 @@ namespace SparkApp {
             return true
         }
     }
+
+    // The methods the events of a markup are handled by (IEditorHost.OpenHandler): the menu Events of the designer opens the one an event is bound to in the
+    // code-behind, or makes it - a `public override` of the empty method the markup generates, in the class of the markup (Spark.Services.CodeBehind). An open
+    // code-behind is changed in its editor (one undo step, unsaved), any other on the disk; a missing one is made after a question, from the template of
+    // Project > Add.
+    class MarkupHandlers {
+        Workbench bench
+
+        construct(Workbench bench) { this.bench = bench }
+
+        public undefined Open(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply) {
+            var root = doc == undefined || doc.Path == "" ? undefined : Spark.Services.MarkupPair.Root(this.bench.Renamer.TextOf(doc.Path) ?? "")
+            if (root == undefined || !Spark.Services.MarkupPair.IsName(root.Class)) {
+                this.bench.Status(I18n.Text("spark", root == undefined ? "codeBehind.unsaved" : "codeBehind.noClass"))
+                reply("")
+                return
+            }
+            string markup = doc.Path
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            if (this.bench.Renamer.TextOf(code) != undefined) {
+                this.Go(markup, handler, take reply)
+                return
+            }
+            var ask = new Spark.MarkupHandler()
+            ask.Name = handler.Name
+            ask.Bound = handler.Bound
+            ask.Parameters = handler.Parameters
+            ask.Returns = handler.Returns
+            ask.Result = handler.Result
+            var text = I18n.Format("spark", "codeBehind.ask", "file", IO.Path.GetFileName(markup), "code", IO.Path.GetFileName(code))
+            this.bench.Host.Confirm(I18n.Text("spark", "codeBehind.title"), text, func (bool yes) on this => {
+                if (!yes || !this.Create((taking markup))) {
+                    (taking reply)("")
+                    return
+                }
+                this.Go((taking markup), (taking ask), (taking reply))
+            })
+        }
+
+        // The code-behind of a markup made from the template of its kind (a Window has one, anything else the one of a View), its class empty; false: the disk
+        // did not take it.
+        public bool Create(string markup) {
+            var root = Spark.Services.MarkupPair.Root(this.bench.Renamer.TextOf(markup) ?? "")
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            var id = root.Tag == "Window" ? "Code/FXML Window" : "Code/FXML View"
+            var template = ""
+            foreach (t in this.bench.Explorer.TemplatesOf("code")) {
+                if (t.Id != id || template != "") { continue }
+                foreach (f in Spark.Services.UserTemplates.FilesOf(t)) {
+                    if (f.EndsWith(".fxml.fire")) { try { template = IO.File.ReadAllText(f) } catch (Exception e) { } }
+                }
+            }
+            var name = IO.Path.GetFileName(markup)
+            name = name.Substring(0, name.Length - 5)
+            var why = this.bench.WriteFileFor(code, Spark.Services.CodeBehind.FromTemplate(template, root, name))
+            if (why != "") {
+                this.bench.Status(why)
+                return false
+            }
+            this.bench.Explorer.NoteNewFiles(new List<string>([code]))
+            return true
+        }
+
+        // The code-behind is there: the method in it (made when it is missing), the answer, then the code-behind in front with the caret in the method.
+        undefined Go(string markup, Spark.MarkupHandler handler, undefined lambda<string> reply) {
+            var code = Spark.Services.MarkupPair.CodeBehindOf(markup)
+            var markupText = this.bench.Renamer.TextOf(markup) ?? ""
+            var text = this.bench.Renamer.TextOf(code) ?? ""
+            var root = Spark.Services.MarkupPair.Root(markupText)
+            var cls = Spark.Services.CodeBehind.ClassOf(text, root)
+            if (cls == "") {
+                this.bench.Status(I18n.Format("spark", "codeBehind.noClassIn", "file", IO.Path.GetFileName(code), "name", root.Class))
+                reply("")
+                return
+            }
+            var name = handler.Bound ? handler.Name : Spark.Services.CodeBehind.Free(handler.Name, text, markupText)
+            var at = handler.Bound ? Spark.Services.CodeBehind.MethodAt(text, cls, name) : -1
+            if (at < 0) {
+                var put = Spark.Services.CodeBehind.Insert(text, cls, name, handler.Parameters, handler.Returns, handler.Result)
+                var editor = this.bench.Renamer.CodeOf(code)
+                var why = ""
+                if (put.Offset < 0) { why = I18n.Format("spark", "codeBehind.noClassIn", "file", IO.Path.GetFileName(code), "name", root.Class) }
+                else if (editor != undefined && editor.ReadOnly) { why = I18n.Format("spark", "codeBehind.readOnly", "file", IO.Path.GetFileName(code)) }
+                else if (editor != undefined) { editor.Replace(put.Offset, put.Length, put.Text) }
+                else { why = this.bench.WriteFileFor(code, text.Substring(0, put.Offset) + put.Text + text.Substring(put.Offset + put.Length)) }
+                if (why != "") {
+                    this.bench.Status(why)
+                    reply("")
+                    return
+                }
+                at = put.Caret
+                text = text.Substring(0, put.Offset) + put.Text + text.Substring(put.Offset + put.Length)
+            }
+            reply(name)
+            var line = 1
+            var column = 1
+            for (var i = 0; i < at; i = i + 1) {
+                if (text[i] == '\n') {
+                    line = line + 1
+                    column = 1
+                } else { column = column + 1 }
+            }
+            if (!this.bench.OpenPath(code, line, column)) { return }
+            // (an editor just made is in no window yet when it gets active: the focus goes to its text here)
+            var shown = this.bench.Renamer.CodeOf(code)
+            if (shown != undefined && this.bench.UIRoot != undefined) { this.bench.UIRoot.SetFocus(shown) }
+        }
+    }
 }

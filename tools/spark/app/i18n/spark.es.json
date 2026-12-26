@@ -1,4 +1,12 @@
 {
+  "codeBehind": {
+    "title": "Código subyacente",
+    "ask": "{file} aún no tiene código subyacente. ¿Crear {code}?",
+    "noClass": "El marcado no nombra ninguna clase (Class=\"...\"): no tiene código subyacente.",
+    "noClassIn": "{file} no tiene la clase {name}: no se creó el método.",
+    "unsaved": "Guarde primero el marcado: su código subyacente está al lado.",
+    "readOnly": "{file} es de solo lectura."
+  },
   "app": {
     "title": "spark",
     "untitled": "Sin título {n}"

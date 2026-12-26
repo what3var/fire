@@ -1,4 +1,12 @@
 {
+  "codeBehind": {
+    "title": "Code-Behind",
+    "ask": "{file} hat noch keinen Code-Behind. {code} anlegen?",
+    "noClass": "Das Markup nennt keine Klasse (Class=\"...\"): es hat keinen Code-Behind.",
+    "noClassIn": "{file} hat keine Klasse {name}: Die Methode wurde nicht angelegt.",
+    "unsaved": "Speichere zuerst das Markup: Sein Code-Behind liegt daneben.",
+    "readOnly": "{file} ist schreibgeschützt."
+  },
   "app": {
     "title": "spark",
     "untitled": "Unbenannt {n}"
