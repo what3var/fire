@@ -309,7 +309,7 @@ pointer state of the elements.
 
 Every element has `Font` (a name, `""` = the font of the element around it) and `FontSize` (pixels, `0` = inherited). A font on a panel applies to
 everything in it; `ui.Theme.Font` and `ui.Theme.FontSize` are the last fallback - the root sets them to the font of the system. Names are those of
-[`Fonts.Get`](../graphics/fonts.md): `"8x14"` and `"8x8"` (the built-in bitmap fonts), a font added with `Fonts.Add(new Resource("fonts/X.ttf"))`,
+[`Fonts.Get`](../graphics/fonts.md): `"8x8"`, `"8x14"`, `"8x16"` and `"12x23"` (the built-in bitmap fonts), a font added with `Fonts.Add(new Resource("fonts/X.ttf"))`,
 or one installed on the system; an unknown name gives the console font.
 
 A TrueType font is drawn hinted, gamma-correct, kerned and shaped, with fallback fonts for the characters it lacks (CJK, symbols, Hebrew and Arabic in the right

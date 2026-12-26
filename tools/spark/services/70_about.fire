@@ -31,7 +31,7 @@ namespace Spark.Services {
         public static List<Credit> Credits() {
             var list = new List<Credit>()
             list.Add(new Credit("libschrift", "the TrueType renderer of the graphics library (ported to C)", "Thomas Oltmann and contributors", "ISC", "https://github.com/tomolt/libschrift"))
-            list.Add(new Credit("Ultimate Oldschool PC Font Pack", "the 8x8 and 8x14 glyphs of the console font", "VileR", "CC BY-SA 4.0", "https://int10h.org/oldschool-pc-fonts/"))
+            list.Add(new Credit("Ultimate Oldschool PC Font Pack", "the glyphs of the bitmap fonts 8x8, 8x14, 8x16 and 12x23", "VileR", "CC BY-SA 4.0", "https://int10h.org/oldschool-pc-fonts/"))
             list.Add(new Credit("Material Design Icons", "the symbols of the menus and tool strips (spark-icons.ttf)", "Pictogrammers and Google", "Apache 2.0", "https://pictogrammers.com/library/mdi"))
             list.Add(new Credit("Raven", "inspiration for fire's own platform layer and its glass and acrylic materials (no code taken over)", "oscar-soirey", "Apache 2.0", "https://github.com/oscar-soirey/Raven"))
             list.Add(new Credit("Falstad's circuit simulator", "the model the circuit simulation follows (no code taken over); the import reads its text format", "Paul Falstad", "", "https://www.falstad.com/circuit"))

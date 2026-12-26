@@ -4283,8 +4283,8 @@ program stays abortable. Errors are `Usb.UsbException` (with a `code`) and subcl
 
 ### 8.28a Fonts for text at pixel positions (`#import "graphics"`)
 
-`Renderer.DrawText(x, y, text, foreground, background = undefined, font = undefined, size = 0)` draws in the console font of the renderer (the built-in 8x14 or 8x8 bitmap font) or, given a `Font`, in one of the two built-in
-bitmap fonts (`"8x14"`/`"14x8"`, `"8x8"`) or in a TrueType font, `size` pixels high (a bitmap font without a size: its own). `Fonts.Get(name)` finds a font by name - the built-in ones, then the ones added with `Fonts.Add(new Resource("x.ttf"), alias = "")` (by alias,
+`Renderer.DrawText(x, y, text, foreground, background = undefined, font = undefined, size = 0)` draws in the console font of the renderer (the built-in 8x14 or 8x8 bitmap font) or, given a `Font`, in one of the built-in
+bitmap fonts (`"8x8"`, `"8x14"`/`"14x8"`, `"8x16"`, `"12x23"`) or in a TrueType font, `size` pixels high (a bitmap font without a size: its own; the console font in another size is drawn from the built-in one that fits best). `Fonts.Get(name)` finds a font by name - the built-in ones, then the ones added with `Fonts.Add(new Resource("x.ttf"), alias = "")` (by alias,
 file name, family or full name), then the fonts installed on the system (the font folders and `FIRE_FONT_DIRS`), otherwise the console font; `Fonts.Has`, `Fonts.FromBytes`, `Font.Name/IsBitmap/Release`, `Renderer.TextWidth/TextHeight/TextAscent`.
 The glyphs are rasterised by libschrift (ported to C, `packages/graphics/native/fire_gfx_ttf.h`: the same pixels in the VM and natively). Every `UI.Element` has `Font` and `FontSize` (inherited, then `theme.font`/`theme.fontSize`). Reference: [Fonts: bitmap and TrueType text](../graphics/fonts.md).
 
