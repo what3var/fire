@@ -38,7 +38,7 @@ Two more measured rules of defined arrays matter here:
 value.** "Defined value" is the type checker's state *defined* of SPEC 8.10b: a literal, the result of an operator, a `defined` declaration,
 `new X(...)`, `trust x`. An element that may be undefined, or of which nothing is known, makes it a plain array.
 
-```fire
+```fire fragment
 var a = [1, 2]            // defined int[]
 var f = [1.5, 2]          // defined float[]
 var s = ["a", "b"]        // defined string[]
@@ -54,7 +54,7 @@ The element type follows the decision of 22.12.2026: a literal with a float valu
 
 **The target decides, as it does for the element type today** (`float g[] = [1, 2]` is a float array):
 
-```fire
+```fire fragment
 int b[] = [1, 2]            // a plain int[]: b[0] = undefined stays allowed
 defined int d[] = [1, 2]    // a defined int[]
 S.F([1, 2])                 // the parameter of the chosen F decides

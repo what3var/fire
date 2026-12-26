@@ -34,7 +34,7 @@ decided. The owner asked for it on 21.12.2026
 An extension of arrays is written `class extends array { ... }` today (SPEC 5.5.1). It applies to every array, but it cannot name the element
 type: inside it, an element is `any`. So linq's array methods take `lambda<any>`:
 
-```fire
+```fire error E3194
 class extends array {
     public Query<any> Where(bool lambda<any> pred) { return Linq.From(this).Where(pred) }
 }
@@ -49,7 +49,7 @@ Since 21.12.2026 a `lambda<any>` takes only a lambda whose parameter is untyped 
 
 ## 2. The rule
 
-```fire
+```fire fragment
 class extends T[] {
     public Query<T> Where(bool lambda<T> pred) { return Linq.From(this).Where(pred) }
     public Query<R> Select<R>(R lambda<T> fn) { return Linq.From(this).Select(fn) }

@@ -25,7 +25,7 @@ it.** That is:
 It is false for a value a variable, a field, an element of an array or the global scope owns, for a destroyed value and for `undefined`.
 `this is temporary` asks it of the receiver.
 
-```fire
+```fire fragment
 class extends T[] {
     public Holder Keep() {
         var h = new Holder(this)

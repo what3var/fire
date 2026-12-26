@@ -14,7 +14,7 @@ Dieselbe Klasse läuft also überall; spark erzeugt nie selbst.
 
 ## Die Schnittstelle (`#import "generator"`)
 
-```fire
+```fire outline
 namespace Forge {
     interface IGenerator { string[] Files() }                                                     // die Muster der Dateinamen ("*.fsm")
     interface ISourceGenerator : IGenerator { string Generate(string path, string text, GeneratorContext ctx) }
