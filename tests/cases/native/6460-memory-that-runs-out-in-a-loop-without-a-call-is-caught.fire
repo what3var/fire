@@ -1,0 +1,45 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 400 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("400000000", "%ld", lim)
+print(setrlimit(9, lim))
+var s = "x"
+while (s.length < 200) { s = s + s }
+// no function of the program is entered in this loop: its jump back is where the exception comes
+var keep = new string[4000000]
+int n = 0
+try {
+    while (n < keep.length) {
+        keep[n] = s + n
+        n++
+    }
+    print("all there")
+} catch (OutOfMemoryException e) {
+    print("caught: " + e.Message + " " + (n > 1000))
+}
+// ... the end of the `try` block: what ran out in it is thrown in it
+for (int round = 0; round < 3; round++) {
+    for (int i = 0; i < keep.length; i++) { keep[i] = undefined }
+    n = 0
+    bool full = false
+    while (!full && n < keep.length) {
+        try {
+            keep[n] = s + n
+            n++
+        } catch (OutOfMemoryException e) {
+            full = true
+        }
+    }
+    print("round " + round + ": " + full + " " + (n > 1000))
+}
+for (int i = 0; i < keep.length; i++) { keep[i] = undefined }
+print("end")
+//# note: the limit of the address space comes from setrlimit of the C library of Linux; a sanitizer has its own allocator (it ends the program)
+//# needs: linux nosanitize
+//# windows: not run - setrlimit of libc.so.6, a name of Linux
+//# name: memory that runs out in a loop that enters no function is caught: at the jump back of the loop, at the end of a try block inside one

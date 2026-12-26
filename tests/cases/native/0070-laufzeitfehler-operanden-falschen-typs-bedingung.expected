@@ -9,7 +9,7 @@
 9 Index access ('[]') on a value of type Int is not possible (neither an array nor a class with a 'GetIndex' method).
 10 Type String is not numeric.
 11 '~' expects int, not Float.
-5
+12 A condition must be a bool, not Int.
 end
 loop 1
 loop 2

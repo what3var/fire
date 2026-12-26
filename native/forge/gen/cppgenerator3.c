@@ -64,6 +64,9 @@ static int fgSmallReserve(FgGen* g) {
     if (g->target->wordWidth == 16 && n > 32000) n = 32000;   /* (one block of the C library) */
     return n;
 }
+/* The safe points for the pending OutOfMemoryException besides the entry of a function: a loop's jump back, the end of a `try` block. With the guards (the PC)
+ * only in a loop that allocates without entering a function (OomPollsLoop), and only where a catch block may take the exception: elsewhere nothing is generated. */
+static bool fgOomPolls(FgGen* g) { return fgSmallReserve(g) > 0 || (fgHasGuards(g) && (g->usesOomCatch || Modular)); }
 /* Does a catch block of the type (NULL, "": of any) take the OutOfMemoryException? */
 static bool fgTakesOom(const char* type) { return !type || !*type || streq0(type, "Exception") || streq0(type, "OutOfMemoryException"); }
 static void UseOomCatch(FgGen* g, const char* type) {
@@ -689,6 +692,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     CollectTArgTexts(g, f);
     f->regions = fcDictNew(g->c, FC_KEY_STR);
     f->root = fgOutNew(g);
+    f->allocates = NULL;
     f->needsList = fcDictNew(g->c, FC_KEY_STR);
     f->lazyLists = fcDictNew(g->c, FC_KEY_STR);
     f->backJumps = fcListNew(g->c);
@@ -1670,7 +1674,7 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
             ReleaseScopes(g, f, reg, reg->scopeCount, here ? te->scopeCount : r->outer ? fgRegionScopeBase(r->outer) : 0, true, locals, &inner, NULL);
             if (here) {
                 /* (what the `try` block and its catch block made is destroyed now: there may be room for the reserve again) */
-                if (fgSmallReserve(g) > 0)
+                if (fgOomPolls(g))
                     for (k = 0; k < r->catchCount; k++) if (fgTakesOom(r->catches[k].type)) { EMITS(&e, "        if (FIRE_UNLIKELY(g_guard)) fire_oomRetake();"); break; }
                 for (k = fgRegionDepthBase(r); k < te->depth; k++) EMIT(&e, "        %s = g_unwind.regs[%d];", SlotName(g, r->outer, k), k - fgRegionDepthBase(r));
                 EMIT(&e, "        goto L%d;", target);
@@ -1807,6 +1811,30 @@ static bool LoopAllocates(FgFunc* f, int from, int to) {
     }
     return false;
 }
+/* With the guards every fire function looks at the pending exception at its entry: what is left are the instructions that allocate by themselves. They are known
+ * by the types of their operands (`before`: the depth in front of it) - a loop over numbers has none, and nothing is generated at its jump back. */
+static bool fgPlainAt(const int* types, int k);
+static void NoteAllocation(FgGen* g, FgFunc* f, const FgInstr* ins, const FgFlow* st, int before, bool plainOperands) {
+    switch (ins->op) {
+        case OP_Add: if (plainOperands) return; break;
+        case OP_ArithLocalConstPop: if (fgConst(f->chunk, ins->a[2])->kind != CK_String) return; break;
+        case OP_ArithGlobalConstPop: if (fgConst(f->chunk, ins->a[1])->kind != CK_String) return; break;
+        case OP_CallNative: case OP_CallExtern: if (st->depth <= before && fgPlainAt(st->types, st->depth - 1)) return; break;
+        case OP_FormatValue: case OP_NewObject: case OP_NewObjectOwned: case OP_NewArray: case OP_NewJagged: case OP_MakeArrayLiteral: case OP_MakeArrayLiteralParts:
+        case OP_MakeBuffer: case OP_MakeLambda: case OP_MakeLambdaCapturing: case OP_MethodRef: case OP_CopyValue: case OP_CopyValueOwned: break;
+        default: return;
+    }
+    if (!f->allocates) f->allocates = fcDictNew(g->c, FC_KEY_STR);
+    fgISetAdd(g->c, f->allocates, ins->addr);
+}
+/* Is the jump back `from`..`to` a safe point for the OutOfMemoryException? */
+static bool OomPollsLoop(FgGen* g, FgFunc* f, int from, int to) {
+    int i;
+    if (fgSmallReserve(g) > 0) return LoopAllocates(f, from, to);
+    if (!f->allocates || !fgOomPolls(g)) return false;
+    for (i = f->indexOf[from] - 1; i >= 0 && i < f->decoded.n && f->decoded.p[i].addr <= to; i++) if (fgISetHas(g->c, f->allocates, f->decoded.p[i].addr)) return true;
+    return false;
+}
 static bool SelfNeutral(int op) {
     return op == OP_LoadConst || op == OP_LoadLocal || op == OP_LoadThis || op == OP_LoadGlobal || op == OP_Pop || op == OP_Dup || op == OP_StoreLocal || op == OP_StoreLocalPop
         || op == OP_DeclareLocal || op == OP_ClaimToScope || op == OP_CopyArgs || op == OP_GuardTop || op == OP_GuardLocal || op == OP_GuardLocalType || op == OP_CheckWhere;
@@ -1856,6 +1884,7 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
     type = st->types[st->depth - 1];
     /* (a nullable `int`/`float` without a unit: a number of the program of that kind or undefined passes - the loop variable over a List<int> the function made) */
     if (!fgDkIsNonNull(declared)) {
+        if (KindOfDeclared(declared) == KindBool) return (type & TypeNone) == 0 && BaseKindOfType(type) == KindBool;
         if (!fgDkIsUnitless(declared) || (type & TypeNone) != 0 || UnitOfType(type) != 0) return false;
         switch (KindOfDeclared(declared)) {
             case KindInt: return BaseKindOfType(type) == KindInt && (type & (NarrowBit | CutBit)) != 0 && !fgDkKeepsWidth(declared);
@@ -1926,7 +1955,11 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
     g->topConst = st->topConst; g->topPlain = st->topPlain; st->topConst = 0; st->topPlain = false;   /* (known for the next instruction only) */
     LamBefore(g, f, chunk, ins, st);
-    result = StepCore(g, f, chunk, ins, st, sb, locals);
+    {
+        bool plainOperands = fgPlainAt(st->types, before - 1) && fgPlainAt(st->types, before - 2);
+        result = StepCore(g, f, chunk, ins, st, sb, locals);
+        if (fgOomPolls(g)) NoteAllocation(g, f, ins, st, before, plainOperands);
+    }
     LamAfter(g, f, chunk, ins, st, before, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
@@ -1937,7 +1970,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     }
     if (st->arrayCount > 0 && !(SelfNeutral(ins->op) || neutralHere || arraysNeutralHere || g->neutralAfter)) { st->arrays = NULL; st->arrayCount = 0; }
     st->selfAlive = g->selfAliveAfter >= 0 ? g->selfAliveAfter == 1 : (selfAliveBefore && (SelfNeutral(ins->op) || neutralHere));
-    if ((g->usesThreads || fgSmallReserve(g) > 0) && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) st->selfAlive = false;
+    if (ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && (g->usesThreads || OomPollsLoop(g, f, ins->a[0], ins->addr))) st->selfAlive = false;   /* (a safe point: a `resume` may have run anything) */
     st->scalar &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     for (k = st->depth > 0 ? st->depth : 0; k < 64; k++) st->alias[k] = NULL;
     st->tempsDirty &= st->scopeCount >= 64 ? ~0ULL : (1ULL << st->scopeCount) - 1;

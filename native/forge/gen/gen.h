@@ -97,6 +97,7 @@ typedef struct FgFunc {
     FcDict* finJumps;           /* int -> SortedSet<int> (FcDict of int keys) */
     FgCode decoded;
     const FcChunk* decodedFrom;   /* the chunk `decoded` and `indexOf` are of */
+    FcDict* allocates;          /* HashSet<int>: the addresses of the instructions that may allocate and enter no fire function (NoteAllocation), NULL: none */
     FcDict* guardAddr;          /* int slot -> int addr */
     int* indexOf; int indexOfLen;   /* address -> index + 1 (0: no instruction there) */
     FcDict* targets;            /* HashSet<int> */

@@ -1,0 +1,142 @@
+string 0: ok undefined
+string 1: ok text
+string 2: The result of '__t_pass' is a string, not Int.
+string 3: The result of '__t_pass' is a string, not Float.
+string 4: The result of '__t_pass' is a string, not Bool.
+string 5: The result of '__t_pass' is a string, not Char.
+string 6: The result of '__t_pass' is a string, not Buffer.
+string 7: The result of '__t_pass' is a string, not Word.
+defined string 0: The result of '__t_def' is a string and never undefined.
+defined string 1: ok text
+defined string 2: The result of '__t_def' is a string, not Int.
+defined string 3: The result of '__t_def' is a string, not Float.
+defined string 4: The result of '__t_def' is a string, not Bool.
+defined string 5: The result of '__t_def' is a string, not Char.
+defined string 6: The result of '__t_def' is a string, not Buffer.
+defined string 7: The result of '__t_def' is a string, not Word.
+int 0: ok undefined
+int 1: The result of '__t_int' is an int, not String.
+int 2: ok 5
+int 3: The result of '__t_int' is an int, not Float.
+int 4: The result of '__t_int' is an int, not Bool.
+int 5: ok 99
+int 6: The result of '__t_int' is an int, not Buffer.
+int 7: The result of '__t_int' is an int, not Word.
+float 0: ok undefined
+float 1: The result of '__t_float' is a float, not String.
+float 2: ok 5
+float 3: ok 1.5
+float 4: The result of '__t_float' is a float, not Bool.
+float 5: The result of '__t_float' is a float, not Char.
+float 6: The result of '__t_float' is a float, not Buffer.
+float 7: ok 7
+bool 0: ok undefined
+bool 1: The result of '__t_bool' is a bool, not String.
+bool 2: The result of '__t_bool' is a bool, not Int.
+bool 3: The result of '__t_bool' is a bool, not Float.
+bool 4: ok True
+bool 5: The result of '__t_bool' is a bool, not Char.
+bool 6: The result of '__t_bool' is a bool, not Buffer.
+bool 7: The result of '__t_bool' is a bool, not Word.
+Dog 0: ok undefined
+Dog 1: The result of '__t_dog' is of type Lib.Dog, not String.
+Dog 2: The result of '__t_dog' is of type Lib.Dog, not Int.
+Dog 3: The result of '__t_dog' is of type Lib.Dog, not Float.
+Dog 4: The result of '__t_dog' is of type Lib.Dog, not Bool.
+Dog 5: The result of '__t_dog' is of type Lib.Dog, not Char.
+Dog 6: The result of '__t_dog' is of type Lib.Dog, not Buffer.
+Dog 7: The result of '__t_dog' is of type Lib.Dog, not Word.
+ISpeaks 0: ok undefined
+ISpeaks 1: The result of '__t_speaks' is of type Lib.ISpeaks, not String.
+ISpeaks 2: The result of '__t_speaks' is of type Lib.ISpeaks, not Int.
+ISpeaks 3: The result of '__t_speaks' is of type Lib.ISpeaks, not Float.
+ISpeaks 4: The result of '__t_speaks' is of type Lib.ISpeaks, not Bool.
+ISpeaks 5: The result of '__t_speaks' is of type Lib.ISpeaks, not Char.
+ISpeaks 6: The result of '__t_speaks' is of type Lib.ISpeaks, not Buffer.
+ISpeaks 7: The result of '__t_speaks' is of type Lib.ISpeaks, not Word.
+Color 0: ok undefined
+Color 1: The result of '__t_color' is of type Lib.Color, not String.
+Color 2: The result of '__t_color' is of type Lib.Color, not Int.
+Color 3: The result of '__t_color' is of type Lib.Color, not Float.
+Color 4: The result of '__t_color' is of type Lib.Color, not Bool.
+Color 5: The result of '__t_color' is of type Lib.Color, not Char.
+Color 6: The result of '__t_color' is of type Lib.Color, not Buffer.
+Color 7: The result of '__t_color' is of type Lib.Color, not Word.
+int[] 0: ok undefined
+int[] 1: The result of '__t_ints' is an int[], not String.
+int[] 2: The result of '__t_ints' is an int[], not Int.
+int[] 3: The result of '__t_ints' is an int[], not Float.
+int[] 4: The result of '__t_ints' is an int[], not Bool.
+int[] 5: The result of '__t_ints' is an int[], not Char.
+int[] 6: The result of '__t_ints' is an int[], not Buffer.
+int[] 7: The result of '__t_ints' is an int[], not Word.
+any[] 0: ok undefined
+any[] 1: The result of '__t_anys' is an any[], not String.
+any[] 2: The result of '__t_anys' is an any[], not Int.
+any[] 3: The result of '__t_anys' is an any[], not Float.
+any[] 4: The result of '__t_anys' is an any[], not Bool.
+any[] 5: The result of '__t_anys' is an any[], not Char.
+any[] 6: The result of '__t_anys' is an any[], not Buffer.
+any[] 7: The result of '__t_anys' is an any[], not Word.
+byte[] 0: ok undefined
+byte[] 1: The result of '__t_bytes' is a byte[], not String.
+byte[] 2: The result of '__t_bytes' is a byte[], not Int.
+byte[] 3: The result of '__t_bytes' is a byte[], not Float.
+byte[] 4: The result of '__t_bytes' is a byte[], not Bool.
+byte[] 5: The result of '__t_bytes' is a byte[], not Char.
+byte[] 6: ok object
+byte[] 7: The result of '__t_bytes' is a byte[], not Word.
+lambda 0: ok undefined
+lambda 1: The result of '__t_lam' is an int lambda<string>, not String.
+lambda 2: The result of '__t_lam' is an int lambda<string>, not Int.
+lambda 3: The result of '__t_lam' is an int lambda<string>, not Float.
+lambda 4: The result of '__t_lam' is an int lambda<string>, not Bool.
+lambda 5: The result of '__t_lam' is an int lambda<string>, not Char.
+lambda 6: The result of '__t_lam' is an int lambda<string>, not Buffer.
+lambda 7: The result of '__t_lam' is an int lambda<string>, not Word.
+List<int> 0: ok undefined
+List<int> 1: The result of '__t_list' is of type List, not String.
+List<int> 2: The result of '__t_list' is of type List, not Int.
+List<int> 3: The result of '__t_list' is of type List, not Float.
+List<int> 4: The result of '__t_list' is of type List, not Bool.
+List<int> 5: The result of '__t_list' is of type List, not Char.
+List<int> 6: The result of '__t_list' is of type List, not Buffer.
+List<int> 7: The result of '__t_list' is of type List, not Word.
+char 0: ok undefined
+char 1: The result of '__t_char' is a char, not String.
+char 2: The result of '__t_char' is a char, not Int.
+char 3: The result of '__t_char' is a char, not Float.
+char 4: The result of '__t_char' is a char, not Bool.
+char 5: ok c
+char 6: The result of '__t_char' is a char, not Buffer.
+char 7: The result of '__t_char' is a char, not Word.
+word 0: ok undefined
+word 1: The result of '__t_word' is a word, not String.
+word 2: The result of '__t_word' is a word, not Int.
+word 3: The result of '__t_word' is a word, not Float.
+word 4: The result of '__t_word' is a word, not Bool.
+word 5: The result of '__t_word' is a word, not Char.
+word 6: The result of '__t_word' is a word, not Buffer.
+word 7: ok 7
+float:m 0: ok undefined:m
+float:m 1: The result of '__t_meter' is a float, not String.
+float:m 2: Expected unit 'm', got: (no unit).
+float:m 3: Expected unit 'm', got: (no unit).
+float:m 4: The result of '__t_meter' is a float, not Bool.
+float:m 5: The result of '__t_meter' is a float, not Char.
+float:m 6: The result of '__t_meter' is a float, not Buffer.
+float:m 7: Expected unit 'm', got: (no unit).
+undefined 0: ok undefined
+undefined 1: The result of '__t_none' is undefined (nothing), not String.
+undefined 2: The result of '__t_none' is undefined (nothing), not Int.
+undefined 3: The result of '__t_none' is undefined (nothing), not Float.
+undefined 4: The result of '__t_none' is undefined (nothing), not Bool.
+undefined 5: The result of '__t_none' is undefined (nothing), not Char.
+undefined 6: The result of '__t_none' is undefined (nothing), not Buffer.
+undefined 7: The result of '__t_none' is undefined (nothing), not Word.
+2 2 4
+True
+5
+plugin: ok
+plugin: The result of '__t_pass' is a string, not Int.
+plugin: The result of '__t_ints' is an int[], not Int.

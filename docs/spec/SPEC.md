@@ -116,7 +116,9 @@ its normal `ToString()` representation). `^` (exponentiation) also accepts
 ints gives - `2 ^ -1` is `0`, `1 ^ -n` is `1`, `(-1) ^ -n` is `±1`, `0 ^ -1` a `DivideByZeroException`), a `float` operand the float power. When the
 **target is a float** - a variable, field, parameter or return value declared `float`, also through `+ - * / %`, a sign and the branches of `?:` -
 the float variant wins also for two ints: `float f = 2 ^ -1` is `0.5`, `float g = 2 ^ 3 / 3` is `2.666…` (the type checker marks it, OpCode.PowerFloat).
-The type of an expression never depends on a value: `int ^ int` is an `int` wherever the target is not a float. (A `word` to an int power stays a word.)
+The type of an expression never depends on a value: `int ^ int` is an `int` wherever the target is not a float. A `word` to an int power stays a `word`,
+and a negative exponent gives it what it gives an int: `2!word ^ -1` is `0`, `1!word ^ -1` is `1`, `0!word ^ -1` a `DivideByZeroException`; where the target is a
+float the float power is taken here too.
 
 **Which operands the built-in operators take** (DECISIONS Nachtrag 14.12.2026 (4)). Arithmetic (`+ - * / % ^`) and the order (`< <= > >=`) take
 numbers: `int`, `float`, `word`, an enum value (its number) and a **`char`, which is its code** - an `int`: `'a' + 1` is `98` (an `int`; `('a' + 1)!char`
@@ -152,7 +154,9 @@ may be undefined at run time, not true: ...`; not for `==` - 5.10.1).
 **`&&` and `||` take only bools** (DECISIONS Nachtrag 14.12.2026 (5)): an operand whose type the checker knows and that is no `bool` - a number, a
 string, an object, an array, a lambda, `undefined` - is the compile error `TC002`, in lax mode too (`The built-in operator '&&' takes only bools
 ('int' && 'bool') - write 'n != 0'`; for a string `s != ""`, for an object, an array or a lambda `o != undefined`); at run time it is the
-`ArgumentException` of a condition. `undefined` is no error there: `&&`, `||` and `!` are three-valued (5.10.1). An operand of type `any` is what a single method says of an argument of type `any` (5.4.3): a warning in lax
+`ArgumentException` of a condition. `undefined` is no error there: `&&`, `||` and `!` are three-valued (5.10.1). The result of `&&` and `||` is therefore always a `bool` or `undefined`: with `any five = 5` in lax mode
+`true && five` and `false || five` throw "A condition must be a bool, not Int.", as `if (five)` does - the 5 never comes through; an operand that is not
+evaluated (`false && five`) is not checked (DECISIONS Nachtrag 25.12.2026 (11)). An operand of type `any` is what a single method says of an argument of type `any` (5.4.3): a warning in lax
 mode, an error in strict mode (`TC001`, "... to an operand of '&&' of type 'bool' without a cast - write 'x!bool' ..."). The same rule holds for
 **the operand of `!` and every condition** (`if`, also with an `undefined` branch, `while`, `for`, `do ... while`, `?:`; DECISIONS Nachtrag
 14.12.2026 (5) E): a known type that is no `bool` is `TC002`, in lax mode too (`A condition must be a 'bool', not 'int' - write 'n != 0'`, `The
@@ -2118,7 +2122,8 @@ another. A condition is **true, false or undefined** (DECISIONS Nachtrag 14.12.2
 * `while`, `for` and `do ... while` end when their condition is `undefined`, as on `false`.
 * `c ? a : b` with `c` undefined is `undefined`; neither `a` nor `b` is evaluated.
 * `!undefined` is `undefined`. `&&` and `||` are three-valued (Kleene) and keep their short circuit: `false && x` is `false` and `true || x` is
-  `true` without evaluating `x`; `true && x` and `false || x` are `x`. With `undefined` on the left the right side is evaluated:
+  `true` without evaluating `x`; `true && x` and `false || x` are `x` (a bool or `undefined`: a value
+  of another type is the `ArgumentException` of a condition, 1.1). With `undefined` on the left the right side is evaluated:
   `undefined && false` is `false`, `undefined && true` and `undefined && undefined` are `undefined`; `undefined || true` is `true`,
   `undefined || false` and `undefined || undefined` are `undefined`.
 
@@ -2462,6 +2467,8 @@ extern PlaySound(string path)   // no return type -> effectively returns 'undefi
 `extern` declares only the **signature** – no body. Which library it is in says the
 `#extern "libName"` directive before it (8.1.1). Without one, compiling does not fail - the
 declaration and the library are decoupled - but the call ends the program with a clear error.
+
+(What a native of a package declares as its result is checked when it returns: an `ArgumentException` at the call when it is something else.)
 
 Most programs do not need it: the natives of a [package](../packages/natives.md) are the usual way to
 call C or C++, and `Library.Load` loads a library whose name is known only at run time

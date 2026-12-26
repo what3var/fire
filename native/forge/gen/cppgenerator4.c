@@ -250,13 +250,13 @@ static void xForgetArray(FgSC* x, const char* v) {
 static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
-/* A safe point of the small reserve (fgSmallReserve): the pending OutOfMemoryException is thrown here. After a `resume` the code goes on: what it knows
+/* A safe point for the reserve (fgOomPolls): the pending OutOfMemoryException is thrown here. After a `resume` the code goes on: what it knows
  * of the typed arrays (Flow.Arrays) is read again - the catch block may have changed them. */
 static void xOomPoll(FgSC* x) {
     int k;
-    if (!sb || fgSmallReserve(g) <= 0) return;
-    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(g_guard) && fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals)); return; }
-    E("if (FIRE_UNLIKELY(g_guard)) { if (fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals));
+    if (!sb || !fgOomPolls(g)) return;
+    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(FIRE_OOM_DUE()) && fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals)); return; }
+    E("if (FIRE_UNLIKELY(FIRE_OOM_DUE())) { if (fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals));
     for (k = 0; k < st->arrayCount; k++) ES(ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     ES("}");
 }
