@@ -29,7 +29,7 @@ namespace UI.Code {
         public UI.Code.Diagnostics Diagnostics
         [NoMarkup]
         public UI.Code.CodeHistory History
-        // the colours (undefined: from the theme, at the first drawing: Palette.For)
+        // the colours (undefined: from the theme, Palette.For - again when it changes between light and dark; one given here stays)
         public UI.Code.Palette Palette
         UI.Code.ILexer lexer
         // the selections: anchor and caret of each (anchor == caret: a caret without a selection); `primary` the one the view follows
@@ -2137,7 +2137,10 @@ namespace UI.Code {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            if (this.Palette == undefined) { this.Palette = UI.Code.Palette.For(root.Theme) }
+            if (this.Palette == undefined || (this.Palette.Automatic && !this.Palette.Fits(root.Theme))) {
+                this.Palette = UI.Code.Palette.For(root.Theme)
+                this.Palette.Automatic = true
+            }
             var pal = this.Palette
             var theme = root.Theme
             var r = root.Renderer

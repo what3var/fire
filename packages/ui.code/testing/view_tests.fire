@@ -843,3 +843,25 @@ class DebugFrameLineTests {
         Testing.Assert.AreEqual(-1, e.DebugFrameLine)
     }
 }
+
+class PaletteOfTheThemeTests {
+    // The colours follow the theme: an editor drawn in the dark look takes the light palette when the root becomes light; one the program gave stays.
+    [Test]
+    undefined TheThemeChanges() {
+        var fb = new Framebuffer(200, 100)
+        var ui = View.Root(fb)
+        ui.Dark = true
+        var e = new UI.Code.CodeEditor("var a = 1\n", 0, 0, 200, 100)
+        ui.Add(e)
+        ui.Update()
+        var dark = ui.Renderer.GetPixel(3, 80)
+        ui.Dark = false
+        ui.Update()
+        Testing.Assert.AreNotEqual(dark, ui.Renderer.GetPixel(3, 80))
+        Testing.Assert.IsTrue(e.Palette.Fits(ui.Theme))
+        e.Palette = new UI.Code.Palette(true)
+        ui.Invalidate()
+        ui.Update()
+        Testing.Assert.AreEqual(dark, ui.Renderer.GetPixel(3, 80))
+    }
+}

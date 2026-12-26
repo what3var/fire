@@ -704,6 +704,9 @@ namespace SparkApp {
             this.menuThemeSystem.IsChecked = this.ThemeChoice == "system"
             this.menuThemeDark.IsChecked = this.ThemeChoice == "dark"
             this.menuThemeLight.IsChecked = this.ThemeChoice == "light"
+            // (pictures of their own: painted again in the colours of the theme)
+            this.cpuGraph.Invalidate()
+            this.memoryGraph.Invalidate()
             root.Invalidate()
         }
 

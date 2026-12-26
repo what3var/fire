@@ -108,7 +108,7 @@ the next line an edit touched. It never lexes further than the last line it show
 `UI.Code.FireLexer` knows the keywords and type words of fire, numbers (with units, `0x..`, `0b..`, `1_000`), strings (`"..."`, `$"...{x}..."`,
 `'c'`), comments (`//`, and `/* */` over several lines: state 1), directives (`#import`, `#if`, ...) and operators.
 
-The colours are a `UI.Code.Palette` (`Palette`; by default `Palette.For(theme)`: light or dark after the background of the theme's text fields): a
+The colours are a `UI.Code.Palette` (`Palette`; by default `Palette.For(theme)`: light or dark after the background of the theme's text fields, and again when the theme changes; one you set yourself stays): a
 brush per kind (`Kind(kind)`) and the brushes of the gutter, the selection, the markers, the diagnostics and the highlights - each can be changed.
 
 ## The gutter: line numbers and markers
