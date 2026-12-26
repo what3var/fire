@@ -37,7 +37,7 @@ The markup can say the same on its root element - `<Window ... UIRoot.Dark="true
 ## Run, Show and Tick
 
 Windows run on a **window manager** (see [graphics](../graphics/README.md#windows-and-the-window-manager)): the root hooks into the cycle of its
-window, and in every cycle it distributes the events, paints what changed and calls `onTick`.
+window, and in every cycle it distributes the events, paints what changed and calls `OnTick`.
 
 | Root | Window from markup | Effect |
 | --- | --- | --- |
@@ -86,17 +86,16 @@ while (win.Tick()) {
 | --- | --- |
 | `Dispatch(e)` | hands over one event - an array as `Window.NextEvent` gives it (mouse, wheel, keys, text, touch, joystick, drops, `Close`), positions in pixels of the framebuffer; counts in `Events` |
 | `Update()` | arranges and draws what changed into the framebuffer; true when it drew |
-| `Tick()` | the whole cycle of the interface: the repeats of joystick keys, tooltips, `Update`, `onTick`; false once a `Close` event was handed over |
+| `Tick()` | the whole cycle of the interface: the repeats of joystick keys, tooltips, `Update`, `OnTick`; false once a `Close` event was handed over |
 | `OnCursor` | `func (int cursor)`: the shape of the pointer the interface wants (a `UI.Cursor`), when it changes - with a window too it replaces setting `window.Cursor` |
 | `BeginBusy(cursor = UI.Cursor.Progress)` / `EndBusy()` / `BusyCount` | the busy pointer over the whole window while a work runs in the background (counted; [Input](input.md#mouse)) |
 | `Activate()` / `IsActive` / `FocusElement(element)` | the window comes forward / is it the active one / the element takes the focus - [Focus and activation](#focus-and-activation) |
-| `window` | undefined |
+| `Window` | undefined |
 
-`Run` and `Show` do nothing without a window; `Attach` only lets `Tick` take the other root along. A root with a window - `new UI.Root(fb, window)` -
-works as before.
+`Run` and `Show` do nothing without a window; `Attach` only lets `Tick` take the other root along.
 
 **Scale without resizing.** `menu.SetScale(2.0, resize: false)` draws at twice the size and keeps the framebuffer as it is: the logical size becomes
-the framebuffer's divided by the scale (1920 x 1080 at 2.0 is an interface of 960 x 540, `onResize` hears it), the positions of `Dispatch` are divided
+the framebuffer's divided by the scale (1920 x 1080 at 2.0 is an interface of 960 x 540, `OnResize` hears it), the positions of `Dispatch` are divided
 too. `SetScale(scale)` (`resize` true) is what `Scaling = s` does with a window: the framebuffer and the window grow to the logical size times the scale.
 Without a window `Scaling = s` keeps the framebuffer as well. `new UI.Root(fb, systemScale: false)` (also `new UI.Root(fb, window, false)`) starts at
 1.0 instead of the scaling of the system - dark mode, accent and font still come from it.

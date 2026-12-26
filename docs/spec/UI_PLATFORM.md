@@ -74,6 +74,7 @@ Fenstern auf verschiedenen Threads nur für das erste.
   (`SystemTheme.Transparency`: Windows `EnableTransparency`, macOS `reduceTransparency`, Browser `prefers-reduced-transparency`; auf einem Board aus).
 * **Fenster-Hintergrund** (`root.WindowBackdrop`, `fire_display_setBackdrop`): Mica und Acryl unter Windows, `NSVisualEffectView`, `_KDE_NET_WM_BLUR_BEHIND_REGION`, `ext-background-effect`. Die
   Anzeige sagt, was sie erreicht hat; ohne Unterstützung bleibt das Fenster deckend (hinter das Fenster kann ein Programm nicht sehen).
+  Rahmen und Mica folgen dem Aussehen des Programms, nicht dem des Systems (`Window.Dark`; `UI.Root` setzt es).
 * **Nur Geändertes präsentieren:** `Window.PresentArea(x, y, w, h)` (`fire_display_presentArea`). `UI.Root` meldet sein geändertes Rechteck selbst; `root.PartialPresent = false` ist für Programme,
   die zusätzlich selbst in den Framebuffer zeichnen.
 

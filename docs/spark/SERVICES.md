@@ -149,6 +149,26 @@ lines into the Build Log); `Project > Install Library` and `Tools > Install Pack
 the declarations stand, read on the tokens) and the names of the files in the folder it makes a `SplitPlan`: `Files` (`SplitFile`: `Name`, `Text`, `Declarations`, `Exists`), `Rest` (the text of the original afterwards), `RestEmpty`, `Collisions`, `Moved`; `Ok` false with a `Reason`
 (`none`, `single`, `stay`, `conditional`) when there is nothing to do. `SplitOptions.ReplaceNamespace`/`Namespace` put ONE namespace block (or none) into the new files instead of the blocks they stood in; `ExistingNamespace(scan)` (`""`, the dotted name or `"*"`) and `Suggest(serve, projectNamespace, folders)` (names by forge: `ServeClient.NamespaceNameOf`) make the suggestion of the dialog. It changes no character of the text (except for a replaced namespace): slices of it are moved, the line breaks and a byte order mark stay. Details: [the refactoring in spark](../tools/spark.md#refactor-split-into-class-files).
 
+## The other files
+
+| File | What |
+|---|---|
+| `01_trace.fire` | `SparkTrace`: the trace of spark ([spark.md](../tools/spark.md)) |
+| `33_diagnosticmerge.fire` | one row per finding in the Error List, though forge serve and a build both report it |
+| `41_projectfiles.fire` | what belongs to a project, a solution or a folder |
+| `42_explorertree.fire`, `43_filemanager.fire` | the filter, the way to a row and *Show All Files* of the Solution Explorer; the command lines that open a folder in the file manager |
+| `47_targets.fire` | the targets of forge, asked from forge itself |
+| `49_search.fire` | Find in Files |
+| `51_testscan.fire`, `73_testcatalog.fire` | the tests of a text and of a solution before any run (Test Explorer) |
+| `52_startclean.fire` | what Start runs from the active file, and Clean |
+| `57_remote.fire` | the serial lines and boards the debugger can use |
+| `58_devices.fire`, `58_packagedrivers.fire`, `59_devicehost.fire` | the device manager of spark, the drivers of the installed packages, the devices of spark for a program it runs |
+| `67_markuppair.fire`, `67_refactor.fire` | a markup file and its code-behind as a pair; applying a rename or a move across files |
+| `69_ember.fire` | `EmberClient`: the Package Manager through the command line of ember |
+| `70_about.fire`, `75_models.fire` | the credits of *Help > About*; the models of the assistant |
+| `71_gitclone.fire`, `72_git.fire`, `72_textdiff.fire` | Git through the git program of the system; a unified diff of two texts |
+| `74_knowledge.fire` | the search in the documentation and the samples for the [MCP server](../tools/spark-mcp.md) |
+
 ## Job, BuildClient, RunClient, TestClient (`35_job.fire`, `50_run.fire`)
 
 * `Job` - any child: `Program`, `Arguments`, `WorkingDirectory`, `Variables` (on top of the environment), `MergeError`, `KeepOutput`, `CancelLine`

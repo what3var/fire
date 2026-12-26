@@ -105,8 +105,8 @@ properties by name) with it; a markup file imports `ui` itself.
 hands it the events (`ui.Dispatch(e)`), lets it draw (`ui.Update()`, `ui.Tick()`) and shows the framebuffer itself
 ([a root without a window](windows.md#a-root-without-a-window-the-interface-as-a-layer)).
 
-`ui.Add(element)` puts an element into the root's top panel (`ui.Content`, a `Panel` with absolute positions); an element that stretches (the default)
-fills the window. `ui.Width` and `ui.Height` are the current size in logical pixels.
+`ui.Add(element)` puts an element into the root's top panel (`ui.Content`, a `Panel` with absolute positions); one that is
+`Docked` or has the alignment `Fill` fills the window ([filling the window](containers.md#filling-the-window)), any other sits at its `Left`/`Top`. `ui.Width` and `ui.Height` are the current size in logical pixels.
 
 ## The loop
 
@@ -179,16 +179,16 @@ destroys the old value, so every frame leaves one more list behind until the ele
 a frame). Fill the list that is there again (`items.Clear()`), `replace this.items = new List<Row>()`, or keep what is made once. A native program built with
 `--stats` and run with `FIRE_STATS=classes` names the classes that pile up ([forge](../tools/forge.md)).
 
-### Leaks found so far, and how to avoid them
+### Typical leaks, and how the library avoids them
 
-Every one of these was a field or an outer variable that got a new object with `=` in code that runs again and again:
+Each of these is a field or an outer variable that would get a new object with `=` in code that runs again and again:
 
-| Where | What leaked | Now |
+| Where | What would leak | How it is done |
 | --- | --- | --- |
 | `FlowPanel.Flow` (Measure and Arrange of every frame) | a new `Pieces` list with all its `FlowPiece` objects and their substrings, twice a frame | `Pieces.Clear()` |
 | `TreeView.Flatten` | a new list of rows per frame | the list is filled again |
 | `ItemsControl` row cache (`DropRows`) and `CollectionView.Refresh` | new lists at every change of the row count or of the source - one per appended line in a log | `Clear()` and refill |
-| `Element.ClearStyle`, `Panel.Clear`, `TreeView.Clear`, `ComboBox.Clear`, `Stepper.Clear`, `ToolStripTreeComboBox.ClearTree` | `Clear` replaced the list by an empty one and left the old one with what it owned (`TreeView.Clear` now also destroys the nodes it owns) | the list is cleared in place |
+| `Element.ClearStyle`, `Panel.Clear`, `TreeView.Clear`, `ComboBox.Clear`, `Stepper.Clear`, `ToolStripTreeComboBox.ClearTree` | `Clear` replaced the list by an empty one and left the old one with what it owned (`TreeView.Clear` also destroys the nodes it owns) | the list is cleared in place |
 | `ItemsControl.Clear`/`Remove`/`SetItems`, `ComboBox`, `Stepper`, `TreeView.Clear`, `TreeNode.Clear`, `MenuItem.Clear`, `TabItem.SetContent`, `TabControl.Remove`, `Panel.Clear`, the setters of the docking panes, `PropertyGrid.Clear` | `Items.Clear()`, `Menu.Items.Clear()`, `Children.Clear()` or a new list took the rows, items and nodes out and left them behind - they belonged to the control and nobody else destroyed them (spark: the recent files, the menus of the assistant, the tree of the debugger) | the list (or the control, for rows, nodes and pages) destroys what it owns, see below |
 | `FileDialog.FileNames`, `ChooseMany`, `ShowMultiple` | a new list of the result with `=` at every choice, and the list of the dialog handed out as it was (the caller's variable pointed into a dialog that was gone) | the list belongs to the dialog, the caller keeps a `copy`; `ShowMultiple` returns a copy that is the caller's ([dialogs](dialogs.md)) |
 | `PropertyItem.SetChoices` | a new `Choices` list with `=` at every change | the list is built first, then `replace` |
@@ -220,7 +220,7 @@ somebody else (an object the caller added without `take`, or an element a model 
 | `MenuItem` (a menu or submenu) | `Clear()` | the rows made with `Add` |
 | `Panel` and the containers | `Clear()` | the children that belong to the panel (`Add` gave them); `Remove(child)` still never destroys |
 | `TabControl`, `TabItem` | `Remove(index, destroy)`, `SetContent` | the page or content the tab owns |
-| `PropertyGrid`, `ToolStripTreeComboBox`, `SplitPanel`, `DockPane` and `DockWindow` setters | `Clear`, `ClearTree`, `SetContent`, `SetStatusBar` | the items, rows and contents they own |
+| `PropertyGrid`, `ToolStripTreeComboBox`, `SplitPanel`, `DockPane` and `ToolWindow` setters | `Clear`, `ClearTree`, `SetContent`, `SetStatusBar` | the items, rows and contents they own |
 
 A list from `ItemsSource` is a **view of somebody else's list**: `Add`, `Remove` and `Clear` change that list (the objects it owns go, the others are only taken out - a model
 that is shown in a list and a `Clear()` on the control empties the model). **`ItemsSource = undefined`** lets go of it (and nothing else) and shows the own list again, with its
@@ -277,9 +277,8 @@ Rules that came out of this:
 - **A setter that keeps an object writes `try take value`**: the caller gives `ctl.Prop = new X()` or `ctl.Prop = take x` for what the control is to own, `ctl.Prop = x` for what the program keeps ([above](#a-setter-that-keeps-an-object)).
 - **A list control's `Add` hands the new object to the list that is shown**: `Add(new X())` and `Add(take x)` work, `Add(x)` only refers; `ItemsSource = undefined` shows the own list again.
 - **`Remove` does not destroy**: after `panel.Remove(child)` the child is still the panel's. If it is not added elsewhere, `delete child`.
-- **Temporaries are fine**: `var pen = new Pen(...)` in `Draw` is destroyed at the end of the block. It used to cost an id of the pen table in the graphics bridge, which was
-  never given back (8 bytes a pen and brush; at a TreeView of 50 rows that were 5 pens a frame) - the slots of destroyed brushes and pens are reused now, and an id carries a
-  use counter, so an id kept longer than its object stays invalid and never reaches the next object in its slot ([graphics](../graphics/README.md)).
+- **Temporaries are fine**: `var pen = new Pen(...)` in `Draw` is destroyed at the end of the block. The slots of destroyed brushes and pens in the graphics bridge
+  are used again, and an id carries a use counter, so an id kept longer than its object stays invalid and never reaches the next object in its slot ([graphics](../graphics/README.md)).
 - **Look for it** with `spark --play steps.txt` and the step `frames <n>` ([spark](../tools/spark.md)): it repaints the whole window n times and prints the bytes a frame (a
   frame of an idle program should cost 0, the noise is a few dozen bytes); `tests/cases/native/5491` and `5492` and the leak cases next to them do the same for the
   families (items, trees, strips, tabs, text, markdown, docking). In a single-file program `FIRE_STATS=classes` names the classes that pile up.

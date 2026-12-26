@@ -1,5 +1,5 @@
-/* The built-in 8x14 and 8x8 bitmap font (code page 437): one byte per row, the highest bit is the leftmost pixel. Generated
- * from the tables of the PC face font of Susam Pal, MIT license, see LICENSE-pcface.md next to this file. The tables are `const`: they stay in flash on a microcontroller. */
+/* The built-in 8x14 and 8x8 bitmap font (code page 437): one byte per row, the highest bit is the leftmost pixel. The IBM EGA
+ * and CGA fonts of the Ultimate Oldschool PC Font Pack by VileR (int10h.org), CC BY-SA 4.0, see LICENSE-oldschool-fonts.md next to this file. The tables are `const`: they stay in flash on a microcontroller. */
 #ifndef FIRE_GFX_FONT_H
 #define FIRE_GFX_FONT_H
 

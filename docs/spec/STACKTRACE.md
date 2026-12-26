@@ -40,7 +40,7 @@ Unhandled exception of type 'NotFound': not found: b
 
 ### Die Sprache
 
-```fire
+```fire fragment
 try {
     Store.Lookup("b")
 } catch (NotFound e) {

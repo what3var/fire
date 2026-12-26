@@ -67,9 +67,9 @@ their reports, the debugger's client, the programs of the previews, and the mode
     `spark.runArguments`), for this and later sessions, in the small and in the full window.
 - **The start project:** *Start* runs the **start project** of the solution from every file that belongs to the solution - a file of any of its projects
   (also of a library), a project file, the solution file, the notes; without a solution the project itself. Only a script that belongs to no project runs
-  on its own. The box next to the mode in the *Run* tool strip lists the programs of the solution and chooses the start project; so does *Set as Start
-  Project* in the context menu of a project (and in the *Project* menu). The start project is shown in bold in the Solution Explorer and is saved in the
-  solution file as `"startup": "Name"` ([projects](projects.md#the-files); a solution without it starts its first program). *Start Debugging* in the
+  on its own. *Set as Startup Project* in the context menu of a project (*Set as Start Project* in the *Project* menu, *Properties...* of the solution)
+  chooses the start project. The start project is shown in bold in the Solution Explorer and is saved in the
+  solution file as `"startup": "Name"` ([projects](projects.md#the-files); a solution without it starts its first program). *Start* in the
   context menu of a project starts that project once, without changing the start project.
 - **Build, Build Solution and Clean** (*Run* menu; the context menus of the solution and of a project have them too): *Build* (also the hammer of the
   *Run* tool strip) is always **native**: the project of the active file for the target of the tool strip, into `bin/<target>-<mode>/` (a library is
@@ -79,8 +79,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   `bin/` and `obj/` of the project of the active file, *Clean Solution* those of every project ([projects](projects.md#where-a-build-goes-and-clean)) -
   never a source: a build folder that holds a fire source or a project file is left alone and the log says why. Every build of a project copies the files with
   the build action *Copy* next to the program ([projects](projects.md#build-actions)).
-- **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Run* tool strip - the package, *Publish* in the context menu of a project and
-  *Publish Solution* in that of the solution): every project that has publishing on (*Project Properties > Publish*: on/off, the folders - one per line,
+- **Publish** (*Run > Publish*, *Run > Publish Solution*, the *Publish* button of the *Run* tool strip - the package): every project that has publishing on (*Project Properties > Publish*: on/off, the folders - separated by commas,
   absolute or relative to the solution -, VM or native, the configuration, the target, "empty the folders first") is built again where something changed
   (otherwise its program is taken as it is) and copied with the files it needs and its *Copy* files into its folders; libraries first, a library is
   published as its package. It is a build job like Build Solution: the *Build log* says per project what was built and what was copied, errors go into
@@ -96,11 +95,9 @@ their reports, the debugger's client, the programs of the previews, and the mode
   the tool strip (`-t`), the mode of the run (`-m`), where the program goes (`-o`), the statistics switch (`--stats`), the hare (`--quick`); a missing compiler is asked for
   in spark before forge starts. Clean builds nothing and stays in spark. `FIRE_FORGE` names another forge. *Build virtual* only writes the program now;
   *Start* compiles for the VM itself (`forge bytecode --report json`).
-- **Build action of a file:** the *Properties* window of a file of a project has the category *Build* - *Build action*: *Build* (the default), *Ignore*,
-  *Copy if newer*, *Copy always* - and *Set by* (the file itself, a pattern or the default). Several files selected in the Solution Explorer (Ctrl+click,
-  Shift+click) are changed at once (the window shows "(mixed)" when they differ); the context menu of a file has the same as *Build Action*. An ignored
-  file is shown pale with "ignored", a copied one with "copy" ([projects](projects.md#build-actions)).
-- **Window class** (*Project > Properties*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
+- **Build action of a file** (build, ignore, copy next to the program): the page *Build actions* of the project properties edits the list of the project
+  file as text ([projects](projects.md#build-actions)).
+- **Window class** (*Project > Project Properties...*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
   groups the windows of the program by (`Window.DefaultClass`: the program's name, or the name and two random numbers, so that the windows of two running instances
   are not grouped - [windows](../ui/windows.md#the-class-and-the-handle-of-a-window)). The tooltip of the choice and the note under it say what each value does on
   Linux (X11 `WM_CLASS`, Wayland `app_id`: the icon of the desktop entry) and on Windows (the AppUserModelID: the task bar group and the pinned shortcut). The
@@ -110,12 +107,12 @@ their reports, the debugger's client, the programs of the previews, and the mode
 - **Quick build (the hare):** the hare at the end of the *Run* tool strip, after the console toggle (also *Run > Quick Build*; one state with the menu, kept in the settings of spark as `spark.quickBuild`)
   makes every native build and publish spark starts - *Build*, *Build Solution*, the build of a native *Run* or *Debug*, *Publish* - a **quick build for
   tests**: forge gets `--quick` ([forge](forge.md#options)), the C compiler works without optimisation (-O0; msvc /Od) and the program is compiled in
-  units side by side wherever the toolchain can split (gcc, clang, MinGW, Emscripten - also for *Publish*, which otherwise stays one file;
+  units side by side wherever the toolchain can split (gcc, clang, MinGW, msvc, Emscripten - also for *Publish*, which otherwise stays one file;
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild)). The mode stays what it is (Debug, Release, Performance: asserts and checks as before); the natives of
   the packages keep their optimisation, so does everything built for the VM. While it is on the hare glows amber - a quick build is no release: a quick
   *Publish* says "Schnellbuild (-O0, geteilt)" in the build log, in the summary of the status bar and in the `.firepublish` mark of the publish folder,
-  and it is not "up to date" for a normal *Publish* (nor the other way round). *Tools > Toolchain Settings* chooses its level: -O0 (the default, the
-  shortest build) or -O1 (about twice the compile time of -O0, a program almost as fast as a normal build; measured in
+  and it is not "up to date" for a normal *Publish* (nor the other way round). spark builds with -O0 (the
+  shortest build); on the command line `forge build --quick=1` takes -O1 (about twice the compile time of -O0, a program almost as fast as a normal build; measured in
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild): a test publish of the assistant 273 s -> 73 s with -O0, 151 s with -O1). TinyCC - the automatic Build compiler - is quick anyway: with it the
   hare changes nothing; it matters for the Publish compiler (GCC) and for a Build compiler gcc or clang.
 - **Run configuration (the box before *Start*):** the *Run* tool strip of the full window starts with a box **Debug / Release / Performance** - the mode of
@@ -159,7 +156,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   `-D FIRE_DEBUG_WAIT_MS=<ms>` to the build, so it applies from the next *Start* (a program that is on the target already keeps the wait it was built with). While the default is
   chosen nothing is passed and the build is as before. For a PC spark's own connect timeout follows a longer wait. The environment of a DOS program (`FIRE_DEBUG=COM2;wait=MS`)
   is not something spark can set; started by hand it wins over the build ([old PCs](../targets/dos.md)).
-  The choice is kept in `spark.remoteConnection` (`serial:<port>`) and `spark.remoteBauds`. The project properties `port` and `baud` (*Native & Toolchain > Board (ESP32)*) are only the
+  The choice is kept in `spark.remoteConnection` (`serial:<port>`) and `spark.remoteBauds`. The project properties `port` and `baud` (*Native & Toolchain*, *Serial port of the board* and *Baud rate of its console*) are only the
   **default**: while nothing has been chosen in the toolbar, the interface and baud rate of the project are shown; a choice in the toolbar wins and is not written back into the project.
   `win16` is only built (no debug line yet): no Remote strip, *Start* is off.
   The baud rate is applied by `Devices.SerialPort.SetBaudRate` on Linux, macOS and Windows; the serial ports of a board and of DOS keep 115200.
@@ -177,7 +174,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   the first sample of the program (the VM's own baseline; its CPU counts to the program) - in grey (the comments' `#8B7F93`, light `#A094A8`), on top
   the **program's own share** in magenta (`#F2479E`, light the accent `#B70052`). The numbers read `CPU 12 % (program 11 %)` / `Memory 9.5 MB (program
   4 MB)` - the sum and the program's part; without a base (a native program in the Output panel) only the sum.
-- **Profiler:** the *Profile* switch of the run tool strip profiles runs in the VM and native debug runs: when the program has ended, the *Profile* tab
+- **Profiler:** *Run > Run with Profiler* profiles a run in the VM or a native debug run: when the program has ended, the *Profile* tab
   shows where the time went (in the VM the lines with the most instructions, natively the lines that took the longest in microseconds, and how often each
   was entered) and every own file with the counts beside each line - hot lines in
   orange, lines with code that never ran in red (*Only what never ran* lists just those); a click on a line opens it in the editor.
@@ -191,29 +188,27 @@ their reports, the debugger's client, the programs of the previews, and the mode
   to the open solution goes into the solution's folder - into the folder of the solution that is selected in the Solution Explorer, when one is -, the field is fixed then. ***Browse...*** beside the field opens spark's folder dialog: the new folder
   is made in the one that is chosen, with the name, which it goes on following; a folder that has the name already is the location itself. The line below the field names the files that are made; missing folders are made. A
   name you wrote stays when another template is chosen.
-- **Options** (*Tools > Options...*; also from the end of the setup wizard): the settings of spark for this machine. At the left the **areas under the headings of
+- **Options** (*Tools > Options...*): the settings of spark for this machine. At the left the **areas under the headings of
   their categories**: a heading (*APPLICATION*, *TOOLS*, *EDITORS*, *EXTENSIONS*) is a caption - it cannot be chosen -, the areas of the category stand
   below it, set in, and one area of all is chosen: *Application* > *General* (language, theme, window background, file types), *Editor* (font size, tab width);
   *Tools* > *Boards* (the ESP-IDF and ESP8266_RTOS_SDK folders), *AI Tools*; a page an extension names `Category/Area` (`"page": "Editors/Pixel"`) is the area under
   that category, any other page of an extension stands under *Extensions*.
   The settings themselves: *General*: the language, the theme, the **window background** of the main window (Mica - the default -, Acrylic or None:
   opaque; shown at once, kept in `spark.backdrop`; only Windows has these materials - elsewhere the choice is shown but cannot be made, and the window is
-  opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -, the panels in windows of their own follow the main window), the welcome window at the start, the engine of a script that is in no project (from `fire.native.json`, VM or native - also
-  *Run > Run Engine*) and a button that runs the setup wizard again. *AI Tools*: the assistant and the MCP server on or off, its port. *Boards*: the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there). **Compilers** (*Tools > Toolchain Settings...*, a dialog of its own): a grid with
+  opaque; the dialogs keep acrylic - only the welcome dialog follows the choice -, the panels in windows of their own follow the main window) and, on Windows and Linux, the file types spark opens. *AI Tools*: the assistant and the MCP server on or off, its port. *Boards*: the ESP-IDF folder (`spark.idfPath`; empty: spark looks for it - the line below the field says which one it takes), the ESP8266_RTOS_SDK folder of the target `esp8266` (`spark.idf8266Path`; the line below it says which SDK is taken, or that only ESP-IDF is there). **Compilers** (*Tools > Toolchain Settings...*, a dialog of its own): a grid with
   one row per C/C++ toolchain - the ones found with their version and path, the ones fire can download marked "not installed - download (size)", the others
   with how to get them (Linux: the package manager, e.g. `sudo apt install tcc` / `g++`) - and two columns of radio buttons: **Build** (spark's Build, Run,
   Debug and Build Solution, `forge build`, `forge test`) and **Publish** (Publish, `forge publish`), one choice per column. *Automatic* (the first row) takes the
   recommended compiler when it is there, else the best one there: for Build **TinyCC** (fast, barely optimised, C only), for Publish **GCC** (slow, proven,
-  optimised; on Windows w64devkit, without it Visual C++ when that is found). *Download missing toolchains (TCC/GCC)* (on by default, only where fire can
-  download one: Windows - the TinyCC zip, checked by its SHA-256, and w64devkit) makes *Apply* download the chosen ones that are not there, in the progress
+  optimised; on Windows w64devkit, without it Visual C++ when that is found). *Download the chosen toolchains that are missing* (on by default, only where fire can
+  download one: Windows - the TinyCC zip, checked by its SHA-256, and w64devkit) makes *OK* download the chosen ones that are not there, in the progress
   window of the setup, into `Toolchains/` next to forge (shared by the users of the machine; when the folder cannot be written the page says so in red above
   the table and offers no download). The choice is kept in the user's own `toolchain.json` (`%APPDATA%\fire`, `~/.config/fire`; `"build"`, `"publish"`:
   `tcc`, `gcc`, `clang`, `msvc` or `auto`) - forge reads it first, then a `toolchain.json` in `Toolchains/` (or the old `Toolchain/`) next to forge.
   A project's own toolchain goes first (*Project Properties > Native & Toolchain*, `toolchain` in `fire.native.json`, a target that names one, `--toolchain`);
   both dialogs say so. Debug, Release and Performance stay the build *modes* - the compiler no longer depends on them. TinyCC compiles only C: when a
   program has natives in C++ and Build is TinyCC (chosen or automatic), the build hands it to the next compiler (GCC, else Clang or MSVC) and the build log
-  says so in one line ([natives](../packages/natives.md#0-c-or-c)). Below the grid, *Quick build (the hare)* chooses the optimisation level of a quick build:
-  -O0 or -O1.
+  says so in one line ([natives](../packages/natives.md#0-c-or-c)).
 - **Setup wizard** (at the first start, *Help > Setup Wizard...*): one page at a time, each with its title, a short text, its choice and the row of buttons
   (*Skip*, *Previous*, *Next*, *Finish*); the bar in the band shows where you are (*n/N*), a page that is higher than the window scrolls. *Enter* is *Next*, *Esc* skips. The pages: *Language*
   (*System language* or one of the six), *Look* (dark, light or the system's, and the font size of the editor with a sample), *Git* (found, or a button that installs it; the name and the e-mail of your
@@ -260,7 +255,7 @@ their reports, the debugger's client, the programs of the previews, and the mode
   strip where there is nothing to edit with (the view *Preview*). In the full mode all of them are in the editor's strip, as before, the tools of the canvas as symbols there, too.
   **Color and Fill show the colour that is chosen**: *Color* is the outline of a rectangle drawn in the colour, *Fill* a rectangle filled with the filling (the colour
   of the text while it is *Default*); the arrow beside it opens the colours, the tooltip names the one chosen.
-  At the first start (and after an update) the setup wizard comes first, then the welcome dialog (*Options > General* switches the welcome dialog off); *Tools > Install
+  At the first start (and after an update) the setup wizard comes first, then the welcome dialog (the box *Show at start* in it switches it off, `spark.welcomeDialog`; *Help > Welcome...* shows it again); *Tools > Install
   Additional Targets...* brings back its page of the old systems, ESP32 and ESP8266.
   The dialogs of spark that have a window of their own open in the middle of the main window (`StartupPosition.ParentCenter`,
   [windows](../ui/windows.md#where-a-window-opens); on Wayland the compositor places them).
@@ -405,12 +400,12 @@ real cycle of the window (events, the interface up to date, the cycle of the wor
 
 ## Tests
 
-*Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Test > Scope* sets: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the
+*Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Scope: Solution*, *Scope: Project* and *Scope: Current File* in the *Test* menu set: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the
 active document, else of the selected node, else the startup project; no project: the file) and *Current File* (in a project the classes of the file - found by `Spark.Services.TestScan` -
 as `--filter`, else the file as a program of its own). *Run Tests of This File* sets that scope and runs; a file of a project without a test says so in the status bar. *Run Failed Tests*
 runs the failed tests of the results again (`Class.Method` as `--filter`; the other results stay). The check mark of the menu and `Runner.TestScope` say which scope is set.
 
-The **Test Explorer** panel (*View > Tests*, at the bottom) lists the tests **before a run**: for every test file (`testing/`) of every project of the plan spark asks `forge serve` for the
+The **Test Explorer** panel (*View > Test Explorer*, at the bottom) lists the tests **before a run**: for every test file (`testing/`) of every project of the plan spark asks `forge serve` for the
 `[Test]` methods (the request `tests`: nothing is built, no document has to be open; where forge serve does not run the lines of the file are read, `Spark.Services.TestDiscovery`,
 `TestScan.TestsOf`). The tree is **project > class > test**, a class named as forge names it (`Spec.MathTests` for a class in a namespace), a test with the title of `[Test "title"]`. A symbol and a colour on
 every row say its state: not run (pale flask), running (blue arrows), passed (green check), failed (red cross); a class and a project show the worst state of their tests and "(2 of 4 passed)". The
@@ -421,7 +416,7 @@ opens when a set failed. Two projects can have a class of the same name: every r
 the project), and running one project alone keeps the results of the class in the other. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
 project node runs that project alone, a class or test node runs in its project with the class or `Class.Method` as `--filter`; the results of the others stay), *Run the failed tests*, *Debug*, *Stop*,
 *Go to test*, *Find the tests*, open / close all classes. A double click or *Go to test* opens the file at the line of the method - also for a test that never ran. Without a project the tests of the active
-script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before.
+script are listed (*View > Test Explorer* or *Find the tests*) and a run gives the results as before.
 
 **Details.** Below the tree (when the panel is much wider than high, docked at the bottom: beside it) are the details of the selected row: for a test or a set its name, description, state, the whole
 message of a failure, what it printed (*Output:*) and its file and line; for a class or project its counts and the failed tests. Next to the text is the **call stack** of the failure (the frames forge
@@ -567,7 +562,7 @@ listed, watched or told - a folder with a hundred thousand files costs nothing.
 ## The tool bar of the solution explorer
 
 The folders of a project are *included* (normal), *undecided* (no code, not named: pale and italic, not built) or *excluded* (not shown; with *Show All Files* pale, the reason behind it); right-click a folder
-for *Exclude from Project*, *Include in Project* or *Remove Exclusion*, also for several selected folders at once - with *Sync .gitignore* (*Project Properties > Build*, on by
+for *Exclude from Project*, *Include in Project* or *Remove Exclusion*, also for several selected folders at once - with *Sync .gitignore* (*Project Properties > Folders*, on by
 default) the `.gitignore` follows ([projects](projects.md#folders-included-undecided-excluded)).
 
 Above the tree of the Solution Explorer ([projects](projects.md)) a row of buttons (each one explains itself in its tooltip) and a filter box:
@@ -579,7 +574,7 @@ Above the tree of the Solution Explorer ([projects](projects.md)) a row of butto
 | *Collapse All* | closes every project and folder; the solution stays open (a single project without a solution too: its folders close), the selection moves up to the row that can still be seen |
 | *Expand All* | opens every project and folder |
 | *Track Active Document* | a switch: selects the file of the active document, as *Sync with Active Document* does, whenever another document becomes active (and at once when it is switched on); a document that is no file of the solution leaves the selection alone, without a word in the status bar; a file that is not in the tree yet (just made) is selected by the next tree |
-| *Properties* | for a project - or a folder, the references or a reference of it - the dialog of its properties; for the solution or a folder of the solution what *Properties* of the solution's menu opens (the properties of the start project, with the settings of the solution); for a file, or with nothing selected, the *Properties* panel is brought to the front |
+| *Properties* | for a project - or a folder, the references or a reference of it - the dialog of its properties; for the solution or a folder of the solution what *Properties* of the solution's menu opens (its name, its file and its start project); for a file, or with nothing selected, the *Properties* panel is brought to the front |
 | *Show All Files* | a switch: also shows what the projects leave out - `bin`, `obj`, `node_modules`, files and folders whose name starts with a dot, the folders a project excludes (`excludedDirectories`, a `.gitignore`; "excluded" / "ignored by .gitignore" behind them) with what is in them - pale (`.git` only as a folder); their context menu opens, shows and deletes them, and takes an exclusion back |
 | *Read the solution again* | reads the folders of all projects again from the disk (a file added or deleted outside spark) |
 | *Sync with Active Document* | selects the file of the active document in the tree: its folders open and the tree scrolls to it (a filter that hides it is cleared); the status bar says so when the document is no file of the solution |
@@ -591,7 +586,7 @@ The two switches, *Show All Files* and *Track Active Document*, are kept in spar
 The bar is a tool strip: in a **narrow panel** the buttons that do not fit are rows of the menu behind the small arrow at its right end, with their
 names and symbols (the row of a switch that is on has a filled background, as its button). At the first width of the panel the first seven buttons fit;
 *Read the solution again*, *Sync with Active Document*, *Rename* and *Delete* are in the menu until the panel is made wider. (The menu of every tool strip
-works this way; it did not open at all before 12/2026 - the width of its rows could not be asked.)
+works this way.)
 
 **Folders of the solution.** *New folder* on the solution row or on a folder of the solution (the button, or *Add folder* in their context menus)
 makes the folder on the disk and writes it into the `folders` of the solution file, relative to it ([projects](projects.md)). Such a folder is a
@@ -631,7 +626,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   moved to another line; when the task is no longer as the canvas left it, nothing is changed, the status bar says so and the step is dropped; while a document of the file has
   unsaved changes nothing is changed either, and the step stays for later. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
-- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing, as in the C# spark). It is the editor command `togglePreview` of `IEditor.Edit` - the hook the design view of the markup editor will use. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself). The preview of the markup designer is not there yet.
+- **Help > The fire Language** opens the reference of the language (`docs/language/README.md`, found like the docs of *Documentation*: `FIRE_DOCS`, else `docs/` next to spark or above it) in the Markdown preview; **View > Toggle Markdown / Design Preview** (`Ctrl+Shift+V`) switches the Markdown tab between text and preview (in a canvas it ends the editing of a container first; in the view *Surface* without an open text it does nothing); in the markup editor it switches its design view the same way. It is the editor command `togglePreview` of `IEditor.Edit`. **Help > First Steps** (`F1`) opens [first-steps.md](first-steps.md) the same way, **Help > Documentation** (`Ctrl+F1`, the command `markdown.help` of `spark.markdown`) `docs/README.md`, the start page of the documentation (no menu bar in the small mode: spark takes both keys itself).
 - **Help > Samples...** (also a tile of the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 - **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
   the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the
@@ -686,7 +681,7 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   path, and in the context menus *Check out*, *New branch / tag here*, *Cherry-pick*, *Revert*, *Merge*, *Rebase*, *Reset* (soft, mixed, hard: the question names the commits and the changes that are lost), delete,
   *Push tag*, the stashes; a merge, rebase, cherry-pick or revert that stops shows a banner with *Continue*, *Skip* and *Abort*. Staging single lines is not built (the owner, 22.12.2026: not needed for now).
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
-  is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
+  is built with (libschrift, the Oldschool PC Font Pack, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
 ## Devices (spark in fire)
 
@@ -773,7 +768,7 @@ spark connected stays connected after a program ran, and the programs spark runs
 `.fxml` files open with the **design view** next to the text - drawn by the `ui` library itself, so it looks exactly like the program. A click in the
 picture puts the caret into the element; the *Properties* panel lists and edits its attributes ([markup](../ui/markup.md#the-editor)).
 
-**With the mouse.** The **Toolbox** (a panel on the left while a markup file is active, *View > Toolbox*) lists what can be placed: **Pointer** first,
+**With the mouse.** The **Toolbox** (a panel on the left while a markup file is active) lists what can be placed: **Pointer** first,
 then the elements of the project (`local:` classes), the containers, the controls and the elements of other packages - all from forge's schema
 (`markupElements` of [forge serve](../spec/FORGE_SERVE.md)); a filter narrows the list.
 
@@ -1089,7 +1084,7 @@ the popup alone.
 - The look: spark's colours, dark or light (*View > Theme*); on Windows 11 the main window lies on Mica - the title and menu bar open on it, panels and
   editors opaque -, on Windows 10 on acrylic, on Linux and macOS it is opaque. Dialogs in windows of their own and the menus keep acrylic
   ([the look of spark](../ui/styling.md#the-look-of-spark)).
-- *Tools > Package Manager (ember)* - it runs `ember find --json`, `ember list --json`, `ember install`, `ember remove` ([ember](ember.md)), *Tools > Toolchain Settings* (the targets and toolchains of `fire.native.json`), *Tools > Options*
+- *Tools > Package Manager (ember)* - it runs `ember find --json`, `ember list --json`, `ember install`, `ember remove` ([ember](ember.md)), *Tools > Toolchain Settings...* (the compilers of Build and Publish), *Tools > Options...*
 - *Tools > Open the Package Sources Folder* opens the sources of the standard libraries - the folder `Source` next to `forge`, the one `forge install-standard`
   reads - in the file manager of the system (the same way as *Open Containing Folder* of the solution explorer). *Tools > Install Changed Package Sources*
   runs `forge install-standard`: every package of that folder that is not installed yet or changed since is packed and installed (the same packages as at the

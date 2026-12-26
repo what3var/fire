@@ -102,7 +102,7 @@ view in a designer keeps its devices and its sound. A project setting is not nee
 
 ## The exception
 
-```fire
+```fire outline
 class SandboxException : Exception {
     public string Capability     // "file-write"
     public string Native         // "__IOFileOpen", "Sleep", "fire", ...

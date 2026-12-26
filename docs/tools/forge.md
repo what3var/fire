@@ -2,9 +2,8 @@
 
 `forge` (the compiler, a C program: `native/forge`, [FORGE_C.md](../spec/FORGE_C.md)) runs, builds and tests fire programs. spark runs it as a
 process for everything it compiles - builds, runs, tests, its language services (`forge serve`); everything spark does can be done with `forge` and
-`ember` (the [package manager](../packages/README.md), [its command line](ember.md)). Since milestone M3 of
-[ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) there is no forge in C# any more: `forge-c` (what the repository's build calls it before it is put next to
-spark as `forge`) is the forge.
+`ember` (the [package manager](../packages/README.md), [its command line](ember.md)). The build of the repository calls
+the program `forge-c` until it is put next to spark as `forge`.
 
 ## Commands
 
@@ -13,6 +12,7 @@ spark as `forge`) is the forge.
 | `forge run <file>... [-- args]` | compiles the files into one program and runs it in the VM - `fire run <program.fbc> -- <args>`, the VM in C, with forge's console (as forge-c); what follows `--` is `Environment.Args`; `--sandbox=<spec>` runs it under a [sandbox policy](../spec/SANDBOX.md) (`fire run --sandbox=<spec>`; the environment variable `FIRE_SANDBOX` does the same for every run) |
 | `forge run <project.fireproj \| solution.firesln> [-p name]` | runs a project (of a solution: the startup project, or `-p`) |
 | `forge build <file \| project \| solution> [-o out]` | a program: a self-contained VM program ([the VM in C with the program behind it](#programs-of-the-vm-build---engine-vm)), or with `--engine native` a native one; a library project: a package (`.fpk`) |
+| `forge publish <project \| solution> [-p name] [--toolchain name] [--quick]` | builds the projects that have publishing on and copies each program with its files into its folders ([projects](projects.md#publish)) |
 | `forge native <file>... [-o out.c]` | only translates to C (next to the runtime header), without building |
 | `forge bytecode <file>... [-o out.fbc]` | compiles the files into one program and writes it as a program file (`.fbc`, the bytecode with everything a VM needs: [the format](../spec/BYTECODE.md#48-das-dateiformat-fbc)) |
 | `forge dump <file>... \| <program.fbc> [-o file]` | a program as text - everything a program file holds, one thing per line, made to be compared (two builds, two compilers) |
@@ -32,6 +32,7 @@ spark as `forge`) is the forge.
 | `forge fdata <file.fdata> [-o file]` | the code generated from a [data model](../data/designer.md) |
 | `forge stats <before.stats.json> <after.stats.json>` | two native builds made with `--stats` side by side: the size, the code by origin, the data, the fire functions by module, the functions that changed most |
 | `forge falstad <circuit.txt> [-o file.biscuit]` | converts a circuit of Paul Falstad's simulator into a schematic |
+| `forge model <file.gltf \| file.glb> [-o file.f3d] [--fps n]` | converts a glTF model into the model file of the package [scene3d](../graphics/models.md) |
 | `forge data status\|migrate\|diff\|import [program] --url <url>` | the migrations of a program on a database and its schema ([Data: migrations](../data/README.md#migrations)): which ran, run them (`--to N`), the missing one as fire code, the tables as classes |
 | `forge plan --json <project \| solution> [--relative]` | the model of a project or solution as JSON: projects, references, files, build actions, settings, libraries with their import names, the build order, natives, generators and the start project - what spark reads instead of a project model of its own ([PLAN_JSON.md](../spec/PLAN_JSON.md)) |
 | `forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]` | the templates for new files and projects: the ones of fire (`templates/`, `Templates/` next to forge), yours (`~/spark/templates`) and those of the installed packages ([templates](templates.md)) |
@@ -52,7 +53,7 @@ compilers (`toolchain.json`: `"build"`, `"publish"`, the custom ones) is the use
 project in one request, `generate`: a generator's preview); `forge toolchaintest <name>` compiles and runs a
 small program with a toolchain of fire.native.json (spark's "Test" of a toolchain).
 
-Commands for fire itself (phase D steps 6 to 8 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md): fire without .NET, fire embedded):
+Commands for fire itself (its tests, its distribution, fire embedded):
 
 | Command | What it does |
 | --- | --- |
@@ -61,7 +62,7 @@ Commands for fire itself (phase D steps 6 to 8 of [ROADMAP_C_PORT.md](../ROADMAP
 | `forge-c build-embed <folder>` | libforge and libfirevm as shared libraries ([EMBED.md](../spec/EMBED.md)): for a C host, and libfirevm for the package `script` |
 | `forge-c amalgamate <file.c> [--check]` | libforge as one C file - `native/forge/forge.c` with everything it includes. `packages/forge/native/libforge.c` is this file: the package [forge](../packages/forge.md) carries it and forge links it into a program that imports forge. `--check` says whether the file is current (exit 1 when not); run it after a change below `native/forge` |
 
-**forge in fire** (`tools/forge.fire`, phase D step 8): a small fire program that passes its command line to the package forge (`Forge.Compiler.Main`), which
+**forge in fire** (`tools/forge.fire`): a small fire program that passes its command line to the package forge (`Forge.Compiler.Main`), which
 runs the compiler in the program. forge builds it like any program - natively for any target it builds for, or for the VM - so fire builds itself for other
 platforms:
 
@@ -94,14 +95,15 @@ forge test All.firesln --filter MathTests
 | `-t <target>` | target of a native build: `windows`, `linux`, `macos`, `esp32`, `esp8266`, `freertos`, `wasm` or one of `fire.native.json` ([targets](../targets/README.md)) |
 | `--toolchain <name>` | the C compiler (`gcc`, `clang`, `msvc`, `tcc`, ...); also for `publish`. Without it: the project's, else the machine's Build compiler (`build`, `test`) or Publish compiler (`publish`) - spark's *Tools > Toolchain Settings*, the user's `toolchain.json` |
 | `--config <file>` | the native configuration (default: the nearest `fire.native.json`) |
-| `-f 32\|64`, `-i 32\|64` | width of `float` / `int` (default: `#floatwidth` / `#intwidth` in the source, else 64) |
+| `-f 32\|64`, `-i 16\|32\|64` | width of `float` / `int` (default: `#floatwidth` / `#intwidth` in the source, else 64) |
 | `--types lax\|strict` | type conflicts are warnings (lax, default) or errors ([types](../language/02-types.md#the-type-checker-lax-and-strict)) |
 | `--stripping 0-3`, `--keep-all` | how much a native build leaves out of what the program does not reach (3, all, is the default - a debug build too; `--keep-all` = 0, the full build). With `--linkage static` the libraries are stripped for the program at its level (2 and 3; each program its own variant in the cache), with `shared` and `plugin` they keep their whole interface (level 1) |
 | `--optimize speed\|size` | the direction of a native build: compiler flags and what the runtime embeds (before the project and `fire.native.json`; default: the target's - size for the Open Watcom targets) |
-| `--split auto\|on\|off` | the C of the program in several translation units, compiled side by side (`"split"` in `fire.native.json`; `FIRE_SPLIT=1/0` goes before both): `auto` (the default) splits a large program (2 MB of C) built with gcc, clang or Emscripten, `on` whenever the toolchain can, `off` one file ([NATIVE_SPLIT](../spec/NATIVE_SPLIT.md)) |
+| `--split auto\|on\|off` | the C of the program in several translation units, compiled side by side (`"split"` in `fire.native.json`; `FIRE_SPLIT=1/0` goes before both): `auto` (the default) splits a large program (2 MB of C) built with gcc, clang, msvc or Emscripten, `on` whenever the toolchain can, `off` one file ([NATIVE_SPLIT](../spec/NATIVE_SPLIT.md)) |
 | (`"pch": false`) | in `fire.native.json`: no precompiled header of the runtime for the units of a split build (default on with gcc, clang, msvc; `FIRE_PCH=0/1` goes first). The build log says once per header whether it was built, reused or not used and why ([NATIVE_BACKEND](../spec/NATIVE_BACKEND.md#vorkompilierte-köpfe-der-laufzeit-pch)) |
-| `--quick[=0\|1]` | `build`/`publish`: a **quick native build for tests**, not for releases (spark's hare): the C compiler without optimisation (`--quick`: -O0, `--quick=1`: -O1; msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, Emscripten - forced on, also for `publish`, which otherwise keeps one file). The mode (debug, release, performance) and the generated C stay; the natives of the packages in their own units keep the toolchain's optimisation, the libraries of the packages for the VM are not touched. TinyCC, Open Watcom, `files`, `custom` and the linkages static, shared and plugin build as without it (the log says so). The build log says "Schnellbuild (-O0, geteilt)"; `publish` writes it into its log, its summary and the `.firepublish` mark of each folder, and keeps the up-to-date state of a quick publish apart from a normal one; the program cache keeps them apart too ([NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild)) |
+| `--quick[=0\|1]` | `build`/`publish`: a **quick native build for tests**, not for releases (spark's hare): the C compiler without optimisation (`--quick`: -O0, `--quick=1`: -O1; msvc /Od, /O1) and the program in units built side by side where the toolchain splits (gcc, clang, MinGW, msvc, Emscripten - forced on, also for `publish`, which otherwise keeps one file). The mode (debug, release, performance) and the generated C stay; the natives of the packages in their own units keep the toolchain's optimisation, the libraries of the packages for the VM are not touched. TinyCC, Open Watcom, `files`, `custom` and the linkages static, shared and plugin build as without it (the log says so). The build log says "Schnellbuild (-O0, geteilt)"; `publish` writes it into its log, its summary and the `.firepublish` mark of each folder, and keeps the up-to-date state of a quick publish apart from a normal one; the program cache keeps them apart too ([NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild)) |
 | `--linkage source\|static\|shared\|plugin`, `--host <program>` | how libraries are linked; a plugin and the program it is for ([libraries](../libraries/README.md)) |
+| `--stacktrace off\|calls\|lines` | what an exception shows of its stack: the functions with their lines (`lines`, the default in release), without lines (`calls`) or nothing (`off`, the default in performance); debug always shows lines ([stack traces](../spec/STACKTRACE.md)) |
 | `--stack-guard on\|off\|auto` | whether a native build checks the stack at every call (`StackOverflowException`); off, a stack that runs out is a crash (exit code 70) and calls are about 12 % faster; `auto` (default) = off in `performance`, on otherwise; the project's `"stackGuard"` |
 | `--memory-reserve <size>\|auto` | the memory a native program holds back for the catchable `OutOfMemoryException`: bytes, `4KB`, `1MB`; `0`: none - running out of memory ends the program; `auto` (default): 1 MB on Windows, Linux and macOS, 4 KB for `dos32` and `esp32`, 1 KB for `dos16` and `esp8266`, none elsewhere; the project's `"memoryReserve"`, or `"memoryReserve"` of the target in `fire.native.json` ([Memory and stack](../language/14-exceptions.md#running-out-of-memory-or-stack)) |
 | `--global-jobs safepoints\|sleep\|sync` | when the main program runs `fire global` jobs ([threads](../language/15-threads-and-actors.md)) |

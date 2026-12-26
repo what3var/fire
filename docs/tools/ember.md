@@ -3,7 +3,7 @@
 `ember` is the package manager of fire: it finds, installs, updates and removes packages, and builds and publishes your own. What packages are, the
 sources, the lock file and packages straight from GitHub are described in [Packages and ember](../packages/README.md); this page is the command line.
 
-ember is a fire program, `tools/ember/` - a fire project, the first larger tool of fire written in fire (docs/ROADMAP_C_PORT.md, Phase F). spark's *Package Manager* runs it (`ember find --json`, `ember list --json`, `ember install`, `ember remove`).
+ember is a fire program, `tools/ember/` - a fire project. spark's *Package Manager* runs it (`ember find --json`, `ember list --json`, `ember install`, `ember remove`).
 
 ## Commands
 

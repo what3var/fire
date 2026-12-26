@@ -38,7 +38,7 @@ Two more measured rules of defined arrays matter here:
 value.** "Defined value" is the type checker's state *defined* of SPEC 8.10b: a literal, the result of an operator, a `defined` declaration,
 `new X(...)`, `trust x`. An element that may be undefined, or of which nothing is known, makes it a plain array.
 
-```fire
+```fire fragment
 var a = [1, 2]            // defined int[]
 var f = [1.5, 2]          // defined float[]
 var s = ["a", "b"]        // defined string[]
@@ -54,7 +54,7 @@ The element type follows the decision of 22.12.2026: a literal with a float valu
 
 **The target decides, as it does for the element type today** (`float g[] = [1, 2]` is a float array):
 
-```fire
+```fire fragment
 int b[] = [1, 2]            // a plain int[]: b[0] = undefined stays allowed
 defined int d[] = [1, 2]    // a defined int[]
 S.F([1, 2])                 // the parameter of the chosen F decides
@@ -102,7 +102,7 @@ kept. Open: whether the implicit copy also applies to an argument of a parameter
 Also decided on 22 December 2026, for single values: a `var` is typed once, at its statement. If the variable is ever assigned `undefined`
 or a value that is not certainly defined, anywhere in its scope, it is typed as "may be undefined" from the `var` statement on; otherwise
 it is defined. Nothing flips in the order of the source (today the state changes at the assignment, and a loop is only caught at run
-time). Lax and strict mode alike. Not built.
+time). Lax and strict mode alike.
 
 The same for arrays (decided 22 December 2026): `var a = [1, 2]` is a plain `int[]` from its statement on when `a[i] = undefined`, or a
 value that is not certainly defined, is stored through `a` anywhere in its scope; otherwise it is a defined array. At a parameter (decided 22 December

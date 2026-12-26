@@ -55,7 +55,7 @@ same in a file of 10 MB as in one of 10 KB, and only the lines that can be seen 
 | --- | --- |
 | `Text` | the whole text (put together once per edit and kept); setting it is `SetText` |
 | `SetText(text)` | a new text: the undo history is cleared, the caret goes to the start |
-| `Buffer` (`buffer`) | the `UI.TextBuffer`: `Length`, `LineCount`, `LineStart(line)`, `LineEnd(line)`, `LineOf(offset)`, `GetLine(line)`, `Sub(start, count)`, `CodeAt(offset)`, `IndexOf(what, from)`, `Replace(start, count, value)`, `Version` |
+| `Buffer` | the `UI.TextBuffer`: `Length`, `LineCount`, `LineStart(line)`, `LineEnd(line)`, `LineOf(offset)`, `GetLine(line)`, `Sub(start, count)`, `CodeAt(offset)`, `IndexOf(what, from)`, `Replace(start, count, value)`, `Version` |
 | `LineCount`, `GetLine(line)`, `LineOf(offset)`, `ColumnOf(offset)`, `OffsetOf(line, column)` | lines and columns count from 0 |
 | `Replace(start, count, value)` | an edit by the program: one step of the undo history (or a part of the open group); every caret moves with the text |
 | `InsertText(value)`, `PasteText(text)`, `DeleteAtCarets(back, byWord)`, `NewLine()`, `Indent(back)` | what the keys do, at every caret |
@@ -103,7 +103,7 @@ lines ...) and the line, it fills `spans` with pieces (`spans.Add(start, length,
 `String`, `Comment`, `Preprocessor`, `Operator`, `Name`, `Constant`, `Invalid`; what no span covers is `Plain`) and gives the state at the start of the
 next line. The editor keeps the state of every line in the buffer (an edit forgets the states of the lines it touches) and lexes **incrementally**:
 from the first line it does not know, until a state it computes agrees with the one the line had before - from there on the old states hold, up to
-the next line an edit touched. It never lexes further than the last line it shows (`highlighter.Lexed` counts the lines lexed).
+the next line an edit touched. It never lexes further than the last line it shows (`Highlighter.Lexed` counts the lines lexed).
 
 `UI.Code.FireLexer` knows the keywords and type words of fire, numbers (with units, `0x..`, `0b..`, `1_000`), strings (`"..."`, `$"...{x}..."`,
 `'c'`), comments (`//`, and `/* */` over several lines: state 1), directives (`#import`, `#if`, ...) and operators.
@@ -117,18 +117,19 @@ Left of the text: the **markers** (`ShowMarkers`), the **line numbers** (`ShowLi
 
 | Member | |
 | --- | --- |
-| `markers` | a `UI.Code.Markers`: the kinds of each line, a flag enum `UI.Code.MarkerKind` - `Breakpoint` (a red dot), `BreakpointDisabled` (a ring), `BreakpointConditional` (with a breakpoint: an "=" in it - a condition or a hit count), `BreakpointLog` (with a breakpoint: a diamond instead of the dot - a tracepoint), `Bookmark`, `AnyBreakpoint` (the kinds of a breakpoint); `Set(line, kind, enabled)`, `Toggle`, `Has`, `At(line)` (`None` for a line without one, `.HasFlag(kind)`), `LinesWith(kind)`, `Clear(kind)` (without a kind: all) |
+| `Markers` | a `UI.Code.Markers`: the kinds of each line, a flag enum `UI.Code.MarkerKind` - `Breakpoint` (a red dot), `BreakpointDisabled` (a ring), `BreakpointConditional` (with a breakpoint: an "=" in it - a condition or a hit count), `BreakpointLog` (with a breakpoint: a diamond instead of the dot - a tracepoint), `Bookmark`, `AnyBreakpoint` (the kinds of a breakpoint); `Set(line, kind, enabled)`, `Toggle`, `Has`, `At(line)` (`None` for a line without one, `.HasFlag(kind)`), `LinesWith(kind)`, `Clear(kind)` (without a kind: all) |
 | `ToggleBreakpoint(line)` | what a click on the markers of a line does: a breakpoint of any kind goes, else a plain one comes; `OnMarker(line, kind, on)` hears it |
 | `OnGutterMenu(line, holder)` | a right click in the gutter: the program adds the rows of the menu of the line to `holder` (none: no menu; in the text the edit menu stays) |
 | `OnEditMenu(holder)` | a right click in the text: the program adds its rows to `holder`, after the edit menu (Undo ... Select all) and a separator |
 | `SetDebugLine(line)`, `DebugLine` | the line where the debugger stands (-1: none): an arrow in the gutter and its background; it is scrolled into view |
+| `SetDebugFrameLine(line)`, `DebugFrameLine` | the line of the outer frame of the call stack that is looked at (-1: none): a background of its own |
 
 Markers move with their lines when lines are inserted or deleted above them. A click on the line numbers selects the line.
 
 ## Diagnostics
 
 `AddDiagnostic(line, column, endLine, endColumn, severity, message)` (severity 1 error, 2 warning, 3 information; the end is exclusive),
-`ClearDiagnostics()`, `diagnostics` (a `UI.Code.Diagnostics`: `Count`, `Get(i)`, `Worst(line)`, `MessageAt(line, column)`). A diagnostic draws a
+`ClearDiagnostics()`, `Diagnostics` (a `UI.Code.Diagnostics`: `Count`, `Get(i)`, `Worst(line)`, `MessageAt(line, column)`). A diagnostic draws a
 **squiggle** under its part of the text and a mark in the gutter; when the pointer rests on it and there is no `OnHover`, its message is shown.
 Diagnostics move with their lines like markers until the program sets new ones (for the text as it is then).
 
@@ -164,7 +165,7 @@ their state when they are set again (after every edit, when serve answers anew),
 | Member | |
 | --- | --- |
 | `ToggleFold(line)`, `Fold(line, collapsed)`, `FoldAll(collapsed)` | a click on the glyph toggles; Ctrl+Shift+[ folds and Ctrl+Shift+] opens the region around the caret |
-| `folding` | a `UI.Code.Folding`: `Count`, `At(line)`, `IsCollapsed(line)`, `IsHidden(line)`, `RowOfLine(line)`, `LineOfRow(row)`, `RowCount(lines)` |
+| `Folding` | a `UI.Code.Folding`: `Count`, `At(line)`, `IsCollapsed(line)`, `IsHidden(line)`, `RowOfLine(line)`, `LineOfRow(row)`, `RowCount(lines)` |
 | `OnFold(line, collapsed)` | after the user folded or opened one |
 
 The carets never stay in hidden lines; Left/Right step over a folded region, Up/Down go by the rows that are shown; finding a place or `GoTo` opens
@@ -264,7 +265,7 @@ comments (the kinds the lexer gives them) do not count, and a bracket in a strin
 ## Input methods
 
 An input method (Chinese, Japanese, Korean, accents by dead keys on some systems) sends its **composition** before the finished text
-(`EventType.TextEditing`, which `UI.Root` now hands to the element with the focus as `TextEditing(root, text, cursor, length)`). The editor shows it
+(`EventType.TextEditing`, which `UI.Root` hands to the element with the focus as `TextEditing(root, text, cursor, length)`). The editor shows it
 at the primary caret, underlined, the rest of the line moved aside, and tells the window where the caret is (`Root.SetTextInputArea`), so that the
 input method shows its candidates there; the finished text comes as `TextInput` and replaces the composition. `Composition` is what is being
 composed. (Tested headless; with real input methods - IMM, ibus/fcitx, macOS - it still has to be tried.)

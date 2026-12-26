@@ -60,6 +60,7 @@ ui.Run()
 | `TaskMarks` | off by default: the task lists of GitHub. On, the todo lists of spark ([notes](../tools/notes.md)): `[ ]`, `[/]` (in progress), `[#]` (blocked) and `[x]` are tasks with rounded boxes (a ground a little darker than the page; `[/]` filled up to the diagonal and its text in the accent colour, `[#]` red, `[x]` filled with its text dimmed and struck through) |
 | `Bordered` | on by default: the 1 pixel frame around the view; off for a view that is a part of a bigger picture (the canvas of spark draws containers with it) |
 | `ScrollToAnchor(anchor)`, `ScrollToLine(line)`, `ScrollOffset` | move to a heading, to the block of a line of the source, to a pixel row |
+| `HeightAt(root, width)`, `LinkAt(root, px, py)` | the height the whole document takes at a width (`root`: for its fonts); the address of the link at a point (`""`: none) |
 | `Select(from, to)`, `SelectAll()`, `SelectedText`, `Copy()`, `PlainText` | the selection over the text of the document (Ctrl+A, Ctrl+C, dragging, a double click selects a word) |
 
 The look comes from the theme: the text colour, the accent for links, a background a little off the text field's for code, rules and the head of tables in

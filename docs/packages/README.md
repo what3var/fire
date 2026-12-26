@@ -137,8 +137,7 @@ passing it on; package names starting with `fire-` and the import names of fire 
 
 ## The standard libraries (`packages/`, `Source/`)
 
-The libraries of fire - `graphics`, `windows`, `devices`, `io`, `filesystem`, `dialogs`, `ui`, `ui.docking`, `ui.code`, `markdown`, `ui.host`, `i18n`, `setup`, `linq`, `reflection`, `time`, `random`, `json`, `circuits`, `circuits.ui`, `testing`, `net`, `tls`, `http`, `gpio`, `i2c`, `spi`, `wifi`, `audio`,
-`tracker`, `scene3d`, `scene3d.terrain`, `scene3d.effects`, `scene3d.physics` - are ordinary **library projects** ([Projects and solutions](../tools/projects.md)) that you can open, change and test like your own: the folder `packages/` of the repository holds the solution
+The libraries of fire - `io`, `time`, `json`, `linq`, `ui`, `graphics`, `net`, `http` and the others ([the documentation](../README.md) has a page for each area) - are ordinary **library projects** ([Projects and solutions](../tools/projects.md)) that you can open, change and test like your own: the folder `packages/` of the repository holds the solution
 `Packages.firesln` with one project per import:
 
 ```
@@ -174,7 +173,7 @@ A library is built against the runtime (`fire_rt.h`, the ABI, the platform packa
 changes is the library built again - not with every new build of fire whose runtime stayed the same.
 
 **Changing a standard library**: *Tools > Open the Package Sources Folder* shows the sources in the file manager; open the project of the library in spark. Change a file, run its tests (`forge test`, or the tests of the project), then
-*Install* the project (context menu of the project, or *Project > Install Library*): it is packed and installed at once; an installed package of the same version is replaced after a question.
+*Project > Install Library*: it is packed and installed at once, in place of the installed package.
 The next start of spark or forge would install it, too.
 
 What makes these projects special is small: `"standard": true` lets a project have the import name of a library of the compiler (`time`, `graphics`, ...), `"serializable": false` (in `ui`)
@@ -218,11 +217,10 @@ ember cache clean    empty it
 * `tools/ember/` (fire): the manifest, the package file, the installed packages, the sources, install/remove/update, packages straight from GitHub and the lock
   file ([ember on the command line](../tools/ember.md)). What forge needs of packages to build (the manifest, the store, `.fpk`) is C in `native/forge/project`;
   spark reads the store itself (`tools/spark/services/68_packages.fire`) and runs ember for the rest (`69_ember.fire`).
-  The names in the points below (`ImportedPreludes`, `CppGenerator`, `PackageLibrary`, `CVm`) are the parts of forge; the C files name them in their comments.
-* The compiler (`native/forge/linker.c`) keeps the imports of packages in its set of imports under the key `pkg:name` (`PackageStore.KeyPrefix`): `ImportedPreludes` resolves `#import`, inserts the prelude
-  and registers the names of the natives; `LinkedProgram.PackageNatives` carries those names so that a run in the virtual machine (also of a packed program) keeps the
+* The compiler (`native/forge/linker.c`) keeps the imports of packages in its set of imports under the key `pkg:name`: it resolves `#import`, inserts the prelude
+  and registers the names of the natives; the program file carries those names, so that a run in the virtual machine (also of a packed program) keeps the
   indexes of the native calls right.
-* The native generator (`CppGenerator.CollectPackages`, `native/forge/gen/`) checks the platforms, puts the C++ sources of the target into the generated file and calls the functions.
-* For the virtual machine `PackageLibrary` (`native/forge/build/pkglib.c`) builds the shared library of an import (generated wrapper + `native/abi/` + the runtime in library mode, `FIRE_LIBRARY`) or
-  finds the prebuilt one; `fire`, the VM in C, loads it and marshals the values (`native/vm/vm_pkg.c`). `LinkedProgram.PackageNativeLibraries` names the library of each native; a packed program carries
-  the libraries in its payload (`CVm.Pack`, `native/forge/build/cvm.c`).
+* The native generator (`native/forge/gen/`) checks the platforms, puts the C sources of the target into the generated program and the C++ sources into a file next to it, and calls the functions.
+* For the virtual machine `native/forge/build/pkglib.c` builds the shared library of an import (generated wrapper + `native/abi/` + the runtime in library mode, `FIRE_LIBRARY`) or
+  finds the prebuilt one; `fire`, the VM in C, loads it and marshals the values (`native/vm/vm_pkg.c`). The program file names the library of each native; a packed program carries
+  the libraries in its payload (`native/forge/build/cvm.c`).

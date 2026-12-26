@@ -32,17 +32,17 @@ The windows around the editor are **panels**; the **View** menu lists them. The 
 
 | Panel | What it is for |
 | --- | --- |
-| **Solution Explorer** | The files of the open project or solution. Right-click for what you can do with a node (new file, rename, build action, set as start project). |
+| **Solution Explorer** | The files of the open project or solution. Right-click for what you can do with a node (new file, rename, build, set as startup project). |
 | **Output** | Everything your program prints. The line below it is the input of the program. |
 | **Build Log** | What a build said: forge's report, the compiler commands and the errors and warnings. It starts again with every build. |
 | **Error List** | The errors, warnings and messages, each with a code (`E4022`, `TC012`, `W204`; see [error codes](errors.md)). The buttons on top show or hide each kind; *Current document* limits the list to the active file; a click on a row goes to the place. Before the first build it shows what is found while you type. |
 | **Test Explorer** | The tests of the solution, run, results ([testing](testing.md)). |
 | **Threads, Scope, Stack, Watch, Exceptions, Breakpoints** | The debugger. They show the paused program: all threads, the variables of the selected frame, the call stack, your watch expressions. |
-| **Outline, References, Properties** | The members of the file, the places that use a symbol, and the properties of what is selected (a file of the project, an element of a UI markup file, a part of a schematic). |
+| **Outline, References, Properties** | The members of the file, the places that use a symbol, and the properties of what is selected in an editor (an element of a UI markup file, a part of a schematic). |
 | **Git** | The changes of the repository, commit, pull, push ([git](git.md)). |
 | **Todo** | The task list of the project ([notes](notes.md)). |
 | **Runtime** | CPU and memory of the running program. |
-| **Devices** | The serial ports and other devices you can talk to from programs. The menu rows of *Devices* are not working in spark yet; programs reach their devices with the `devices` library ([below](#talking-to-devices)). |
+| **Devices** | The serial ports and other devices: connect one, watch what it sends, trace its packets, choose the default device. Programs reach their devices with the `devices` library ([below](#talking-to-devices)). |
 
 All panels can be dragged to any side of the window, stacked as tabs, floated as separate windows or auto-hidden. **View > Reset Layout** brings the original
 arrangement back; **View > Small Mode (one document)** shrinks spark to a window with one document, an output and the run buttons, and the theme
@@ -50,10 +50,10 @@ arrangement back; **View > Small Mode (one document)** shrinks spark to a window
 Spanish, Polish, Russian).
 
 The tool bars are *tool strips*: drag one by its grip (the dots at its start) to another place in its row, to another edge of the window, or out of the
-window to let it float; **View > Toolbars** shows hidden ones again. The **Run** strip has the mode (*Debug*, *Release*, *Performance*) and the start
-buttons; the **Build** strip has the **target** of a native build - the box offers *This machine* and the targets forge knows (`windows`, `linux`, `macos`,
-`esp32`, `freertos`, `wasm` for the browser, and your own from `fire.native.json`; [targets](../targets/README.md)) -, the quick build (the hare), *Build*
-and *Publish*.
+window to let it float; **View > Toolbars** shows hidden ones again. The **Run** strip has the mode (*Debug*, *Release*, *Performance*), the **target**, the start
+and step buttons, *Build*, *Publish* and the quick build (the hare). The target box says where the program runs and what *Build* builds for: *This computer - VM*,
+*This computer - Native* and the targets forge knows (`windows`, `linux`, `macos`, `esp32`, `freertos`, `wasm` for the browser, and your own from
+`fire.native.json`; [targets](../targets/README.md)).
 
 Handy shortcuts in the code editor:
 
@@ -480,8 +480,8 @@ settings) and, with several projects, a **solution** (`Name.firesln`: which proj
 project's folder belongs to it, and the files see each other without `#include` ([projects and solutions](projects.md)).
 
 In spark: **File > New > Solution...** or **Project...** asks for a template (*Terminal*, *Library*, *Native Library*, *Empty* ...) and a folder;
-**File > Open Project or Solution...** (`Ctrl+Shift+O`) opens one. **F5** then runs the **start project** of the solution, which you choose in the box of the
-Run strip or with *Set as Start Project* in the context menu of a project. A project can have a folder `testing/`: classes there with `[Test]` methods are
+**File > Open Project or Solution...** (`Ctrl+Shift+O`) opens one. **F5** then runs the **start project** of the solution, which you choose with
+*Set as Startup Project* in the context menu of a project. A project can have a folder `testing/`: classes there with `[Test]` methods are
 compiled only for tests, and the **Test Explorer** (**Test > Run All Tests**, `Ctrl+R`) runs them ([testing](testing.md)):
 
 ```fire
@@ -532,7 +532,7 @@ text); a field is set like an assignment in the program, so its setter and probe
 tracepoint): **View > Breakpoints**.
 
 The **Run** menu switches between the *Debug*, *Release* and *Performance* modes and, under *Run Engine*, between the *Virtual Machine* (the default) and
-*Native*. *Build* makes a native program for the target of the Build strip, *Build virtual...* one that carries the virtual machine; *Publish* builds and copies
+*Native*. *Build* makes a native program for the target chosen in the Run strip, *Build virtual...* one that carries the virtual machine; *Publish* builds and copies
 a project with the files it needs into its publish folders. In a solution, Start runs the *start project* (bold in the Solution Explorer).
 
 The **engine** chooses what runs the program: the *VM* - the virtual machine in C, started by spark as a process of its own, so a crash of your program does not
@@ -555,13 +555,13 @@ deletes what it had begun - neither a half-linked program nor a half-built libra
 one build runs at a time: while one runs, `F5` and the build commands say so in the status bar.
 
 The text of the editor is built as it is - spark does not save before a build, changed documents go to forge as they are in the editor (the Build Log says
-*N unsaved file(s) are built as they are in the editor*). The **quick build** (the hare in the Build strip, also *Run > Quick Build*) is for tests, not for
+*N unsaved file(s) are built as they are in the editor*). The **quick build** (the hare in the Run strip, also *Run > Quick Build*) is for tests, not for
 releases: the C compiler works without optimisation and the program is compiled in several parts side by side, which builds much faster.
 
 ## The setup wizard
 
 The first time spark starts (and after an update) its **setup wizard** asks for a few things on pages of their own - the language, the look, git, the compilers for
-Build and Publish, the assistant - and prepares the standard packages for this machine when you press **Finish**. Its page **Additional targets** is where you
+Build and Publish, additional targets, the assistant and, on Windows and Linux, the file types spark opens - and prepares the standard packages for this machine when you press **Finish**. Its page **Additional targets** is where you
 choose what fire builds for besides programs for this computer (four boxes, none ticked at first):
 
 | Box | What is installed | Size |
@@ -582,16 +582,16 @@ Additional Targets...** shows only this page whenever you want it ([the details]
 
 ## Other targets: the ESP32
 
-With the target `esp32` (Build strip), spark turns the program into an ESP-IDF project, builds and flashes it with `idf.py` and then talks to the board over
-its serial port: choose the **Interface** (a serial port; the box appears next to the target) and its baud rate and press **Remote** - the program then runs
+With the target `esp32` (the target box of the Run strip), spark turns the program into an ESP-IDF project, builds and flashes it with `idf.py` and then talks to the board over
+its serial port: choose the **Interface** (a serial port) and its baud rate in the **Remote** strip, which appears with such a target, and press **Start** (`F5`) - the program then runs
 on the board and is debugged like a program on this machine (breakpoints, stepping, Scope, Stack). Three things must be set before:
 
 | Setting | Where | What it is |
 | --- | --- | --- |
 | **ESP-IDF folder** | **Tools > Options > Boards > ESP-IDF folder** | Usually nothing to do (the [setup wizard](#the-setup-wizard) installs it, too): spark finds ESP-IDF by itself - `IDF_PATH`, the installations of Espressif's installer EIM (`eim_idf.json`), `C:\esp\<version>\esp-idf`, `~/esp/esp-idf` and the other usual folders, the highest version - and runs `idf.py` with ESP-IDF's environment (no export, no `PATH`). Set the folder with `tools/idf.py` here only when it is somewhere else ([how spark finds ESP-IDF](../targets/esp32.md#how-spark-finds-esp-idf)). |
 | **ESP8266_RTOS_SDK folder** | **Tools > Options > Boards > ESP8266_RTOS_SDK folder** | Only for an **ESP8266** board (target `esp8266`): it needs ESP8266_RTOS_SDK, never ESP-IDF. spark finds `C:\esp\ESP8266_RTOS_SDK`, `~/esp/ESP8266_RTOS_SDK` and the other usual folders by itself; with only ESP-IDF installed the run stops before the build and says so ([setup of the SDK](../targets/esp8266.md#setup)). |
-| **Serial port** | **Project > Project Properties > Native & Toolchain > Board (ESP32)** | A list of the serial ports of this machine, or type one (`COM7`, `/dev/ttyUSB1`). *auto* (the default) takes the only USB serial port. |
-| **Baud rate** | the same place | The speed of the board's console; empty: 115200. |
+| **Serial port** | the box *Interface* of the **Remote** strip, or **Project > Project Properties... > Native & Toolchain > Serial port of the board** | `COM7`, `/dev/ttyUSB1`; what the strip says goes first. |
+| **Baud rate** | the **Remote** strip, or **Baud rate of its console** on the same page | The speed of the board's console; empty: 115200. |
 
 The details, the other boards and the old PCs (DOS) are in [ESP32](../targets/esp32.md), [ESP8266](../targets/esp8266.md), [FreeRTOS](../targets/freertos.md) and [Old PCs](../targets/dos.md).
 
@@ -662,4 +662,4 @@ Fenced code blocks marked with ` ```fire ` are coloured just like in the code ed
 - [User interfaces](../ui/README.md): windows and controls in fire, with the markup `.fxml`.
 - [spark](spark.md): what is where in the editor; [forge](forge.md): every command; [error codes](errors.md): what `E4022` and `TC012` mean.
 - **Help > Welcome...** opens the start window with your recent projects; **Help > Setup Wizard...** repeats the first start (compilers, additional targets, the standard packages,
-  the assistant); **Tools > Install Additional Targets...** brings back only its page for the old systems, ESP32 (with the further chips) and ESP8266 ([below](#the-setup-wizard)).
+  the assistant); **Tools > Install Additional Targets...** brings back only its page for the old systems, ESP32 (with the further chips) and ESP8266 ([above](#the-setup-wizard)).

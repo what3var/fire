@@ -17,7 +17,7 @@ What to know:
 - **Native build:** the natives are compiled into the program (C into the program's C file, C++ into a file next to it).
 - **Package:** the C/C++ files travel in the `.fpk`; every machine builds them itself.
 - **Build order:** files in `native/` are built in name order, headers first. A file that needs another can give an order (`{ "file": "native/x.h",
-  "order": -10 }` in `native.sources`, or *Build order* in the Properties window of spark).
+  "order": -10 }` in `native.sources` of the project file).
 - **Platforms:** `platforms`, `platformSources` and `linkLibraries` limit the files to systems and link libraries of the system (`"linux": ["m"]`).
 - The rules for writing a native (the `Value` API, strings, buffers, errors, threads) are the same as for packages: [packages with natives](../packages/natives.md).
 

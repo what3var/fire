@@ -180,6 +180,10 @@ while (win.Tick()) {                       // shows the frame, fetches the event
 | `Resizable`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | what the user may do with the size: `Resizable` (default true) false takes away the sizing border and the maximize button; the smallest and the largest size of the content in pixels as `SetSize` takes it (0, the default: no limit; the smallest wins where they contradict). `SetSize` stays inside them, a window that is outside new limits is brought inside (a resize event follows); settable before the window is shown and while it is open, reading gives the last value. Not supported in the browser (the values are kept, `SetSize` is clamped) |
 | `Cursor` | the mouse pointer (0 arrow, 1 text, 2 wait, 3 cross, 4 progress, 5-9 sizes and move, 10 not allowed, 11 hand) |
 | `Backdrop` | what the desktop shows behind the window: `Backdrop.None`, `Transparent`, `Blur`, `Acrylic`, `Mica` (what was given) |
+| `Dark` | the frame and title bar of the desktop - and the material behind the window - dark (`true`) or light (`false`); `undefined` (the default): as the system is. A `UI.Root` says it for its window ([dark mode](../ui/windows.md#the-look-of-the-system)) |
+| `ClickThrough` | false; `true`: clicks and the pointer go through the transparent pixels (alpha 0) to the windows below - a figure on the desktop with `Backdrop.Transparent` |
+| `Fullscreen`, `IsFullscreen` | the whole screen without a frame, and the state (see [windows](../ui/windows.md)) |
+| `VSync` | true: `Tick()` waits for the refresh of the display; false: it returns at once |
 | `Frameless`, `TopMost` | without the frame and title bar of the desktop; above the other windows (Wayland: no frame, but the compositor decides what is on top) |
 | `ShowInTaskbar` | true; false: no button in the task bar and not in Alt+Tab (Windows: a tool window; X11: skip taskbar and pager; macOS: the program becomes an accessory without a Dock icon; Wayland: the compositor decides) |
 | `Activate()`, `IsActive`, `ActivateOnShow` | `Activate()` brings the window forward and gives it the keyboard (Windows `SetForegroundWindow`, X11 `_NET_ACTIVE_WINDOW`; Wayland and macOS: the desktop decides); `IsActive` is live (those two: what was asked for); `ActivateOnShow` (true) activates a window when it opens; a closing modal window hands the activation to its `Owner` - [Focus and activation](../ui/windows.md#focus-and-activation) |
@@ -202,6 +206,7 @@ array - `e[0]` is the `EventType`, the rest depends on it; positions are pixels 
 | --- | --- |
 | `MouseDown`, `MouseUp` | `[type, button, x, y]` |
 | `MouseMove` | `[type, x, y, buttons]` |
+| `MouseMoveRelative` | `[type, dx, dy, buttons]` - how far the mouse moved since the last one |
 | `MouseScroll` | `[type, scrollX, scrollY, x, y]` |
 | `KeyDown`, `KeyUp` | `[type, keycode, scancode, modifiers, repeated]` |
 | `TextInput` | `[type, text]` (typed text, after the keyboard layout) |
@@ -251,6 +256,12 @@ On macOS windows may only live on the main thread: there the manager's thread on
 
 It holds one thing at a time. Without a desktop (a board, a test) the program has a clipboard of its own.
 
+## The registry of the user (Windows)
+
+`UserRegistry` (with `windows`) reads and writes texts below `HKEY_CURRENT_USER`, for example to register the file types of a program (`Software\Classes`): `Available`
+(false where there is no registry - then `GetValue` gives `undefined` and every change `false`), `GetValue(key, name = "")`, `SetValue(key, name, value)`,
+`DeleteValue(key, name = "")`, `DeleteKey(key)` (with everything below it). A key is a path with backslashes, the name `""` is the default value of the key.
+
 ## The system theme
 
 `SystemTheme.Current()` tells the look of the desktop: `Scale`, `Dark`, `Accent` (`0xRRGGBB`), `Font`, `FontSize`, `Transparency`, `Embedded` (a
@@ -276,8 +287,8 @@ var first = paths[0]
 print(first.Kind == PathKind.Outline || first.Kind == PathKind.Fill)   // True
 ```
 
-`Slicer(lineWidth, pixelSize, strategy = FillStrategy.Contour)` with `overlap` (0.5), `Strategy` (a `FillStrategy`; the constructor also takes it as its number 0, 1, 2 and converts it), `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
-`ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `new ToolPath(PathKind.Outline, closed, points)` makes one), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(index)`, `Y(index)`.
+`Slicer(lineWidth, pixelSize, strategy = FillStrategy.Contour)` with `Strategy` (a `FillStrategy`; the constructor also takes it as its number 0, 1, 2 and converts it), `FlipY` (true: Y points up, like machine coordinates) and `StepOver` (read: the distance of neighbouring paths, half the line width). Each
+`ToolPath` has `Kind` (an int that compares with `PathKind.Fill` or `Outline`; `new ToolPath(PathKind.Outline, closed, points)` makes one), `Closed`, `Count()` (the points), `X(index)`, `Y(index)`.
 
 ## See also
 

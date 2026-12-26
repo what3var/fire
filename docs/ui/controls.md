@@ -51,7 +51,7 @@ window.Run()
 <!-- shot: window.UIRoot.Tick();; window.size.OpenDropDown() -->
 
 All controls have the properties of every element ([layout](containers.md#what-every-element-has), [appearance](styling.md)), a `Name` in markup
-(a field of the generated class) and `ToolTip` (a short text shown when the pointer rests on the element; in code only for now).
+(a field of the generated class) and `ToolTip` (a short text shown when the pointer rests on the element, see [tooltips](menus.md#tooltips)).
 
 ## Label
 
@@ -74,6 +74,7 @@ gives the lines for a width. Without `WordWrap` a label is one line, and what do
 | `Icon` | a vector symbol in front of the text: a name of `UI.Icons` (`Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add`) or path data (`M 8 1 L 15 8 L 1 8 Z`, see [shapes](shapes.md#path-and-geometry)); drawn in the text colour, greyed when disabled |
 | `Image` | a picture in front of the text - in markup a file (it is embedded as a [resource](../stdlib/resources.md)), in code a `Framebuffer` |
 | `IconSize` | size of icon and image in pixels (16) |
+| `ContentAlign` | where text and symbol stand in the button: `UI.HAlign.Center` (default), `Start` or `End` |
 | `WordWrap` | false; true: a text wider than the button breaks at spaces into lines, and a button without a fixed height grows with them. Text that does not fit is cut off at the button's edge |
 | `OnClick` / `TakeClicked()` | the click (mouse, Space or Enter while focused, a finger, joystick button 0) |
 | `Click()` | clicks it from code |
@@ -160,7 +161,7 @@ One line of text.
 | `SelectionStart`, `SelectionLength`, `SelectedText`, `Select(start, length)`, `SelectAll()`, `ReplaceSelection(value)` | the selection |
 | `Copy()`, `Cut()`, `Paste()` | the clipboard |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `ClearUndo()`, `UndoLimit` (100; 0: no history) | undo |
-| `caret`, `anchor` | the caret position and the other end of the selection (-1: none) |
+| `PasswordChar` | `""`; one character (`"*"`): the box shows it for every character typed - a password. Its text cannot be copied, cut or dragged out, a double click selects all |
 
 **Keys:** arrows, Home/End, Backspace/Delete, Ctrl+Left/Right word by word (with Shift selecting), Ctrl+A, Ctrl+C / Ctrl+Insert, Ctrl+X / Shift+Delete,
 Ctrl+V / Shift+Insert, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (Cmd on the Mac). Line breaks become spaces when pasted.
@@ -196,7 +197,7 @@ Everything of the `TextBox` (selection, clipboard, undo, drag & drop, `MaxLength
 | `SetText(text)` | sets the text, the caret to the start |
 | `ContentHeight(root, width)` | the height the text needs in an area that wide (wrapped rows, padding and border) - for an area that grows with its text |
 | `AppendText(value)` | appends and scrolls to the end - for a log |
-| `vbar`, `hbar` | the scroll bars (`UI.Scroller`) |
+| `Vbar` | the vertical scroll bar (a `UI.Scroller`) |
 | `OnKey(key, modifiers)` | called for every key before the area acts on it; returns `true` to take the key (the area then ignores it), anything else lets the area go on (typed text does not come here) |
 
 `OnKey` makes a key of its own (Ctrl+Enter commits, a plain Enter still makes a line break):
@@ -214,26 +215,25 @@ area.OnKey = func (UI.Keys key, UI.KeyMods mod) on this => {
 Up/Down keep the column across shorter lines, Ctrl+Home/End go to the start/end of the text, Page Up/Down page; a triple click selects the line.
 The composition of an input method is shown at the caret (see [Input](input.md)).
 
-**Long texts stay fast.** The text is a `UI.TextBuffer` (`buffer`): a piece table - the text it started with and what was typed since are strings
+**Long texts stay fast.** The text is a `UI.TextBuffer` (`Buffer`): a piece table - the text it started with and what was typed since are strings
 that never change, the text is a list of pieces of them, and an edit splits a piece and adds one instead of copying the whole text - with an index
 of the lines in blocks of 512 lines (an edit renumbers one block and moves the starts of the blocks behind it). With `WordWrap` the area also keeps
 where each row on the screen starts. Only the visible rows are drawn, and after a key only the rows that changed: the caret, the selection and what
-else changes with every key live in an object of their own (`UI.TextAreaState`, `ts` - a field of the element that changes would repaint all of it),
-a move of the caret repaints the rows it left and reached, an edit within a line that line, one that adds or removes lines everything below it. Typing one character in the middle of a text, with the update of the
-picture (1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
+else changes with every key live in an object of their own (`UI.TextAreaState` - a field of the element that changes would repaint all of it),
+a move of the caret repaints the rows it left and reached, an edit within a line that line, one that adds or removes lines everything below it. Typing one character in the middle of a text
+(1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
 
-| Text | VM, before | VM, now | native, before | native, now | the edit alone, native |
-| --- | --- | --- | --- | --- | --- |
-| 20 000 lines, 1 MB | 3.6 ms | 1.3 ms | 1.8 ms | 0.8 ms | 0.004 ms |
-| 100 000 lines, 5.8 MB | 15.7 ms | 1.4 ms | 8.5 ms | 0.8 ms | 0.007 ms |
-| 200 000 lines, 11.8 MB | 30.2 ms | 1.5 ms | 28.6 ms | 0.8 ms | 0.006 ms |
+| Text | the edit alone, native |
+| --- | --- |
+| 20 000 lines, 1 MB | 0.004 ms |
+| 100 000 lines, 5.8 MB | 0.007 ms |
+| 200 000 lines, 11.8 MB | 0.006 ms |
 
-What is left of the time is the drawing of the visible rows. Since the area repaints only the rows that changed, a key with the update costs
-0.06-0.09 ms natively and 0.23-0.36 ms in the VM in the same measurement (before: 0.85 / 1.4 ms).
+With the update - the drawing of the rows that changed - a key costs 0.06-0.09 ms natively and 0.23-0.36 ms in the VM, whatever the length of the text.
 
 `Text` is a **property**: reading it puts the whole text together (once per edit; then the pieces are that one string again), setting it replaces
-the text and clears the undo history (as before; setting the same text changes nothing). Read `Text` only when the whole text is needed - the
-lines, `GetLine`, `SelectedText` and `buffer.Sub(start, count)` do not put it together. A probe on `Text` hears what the program sets; the edits of the
+the text and clears the undo history (setting the same text changes nothing). Read `Text` only when the whole text is needed - the
+lines, `GetLine`, `SelectedText` and `Buffer.Sub(start, count)` do not put it together. A probe on `Text` hears what the program sets; the edits of the
 user come with `OnChange` / `TakeChanged()`. The same `UI.TextBuffer` is the text of the code editor ([`ui.code`](code.md)).
 
 ## AutoSuggestBox
@@ -243,10 +243,10 @@ A `TextBox` that shows suggestions while typing:
 | Member | Meaning |
 | --- | --- |
 | `<Suggestion>text</Suggestion>` / `AddSuggestion(item)` | a suggestion; shown are those that contain the text (ignoring case) |
-| `provider` | instead of the list: a lambda `func (string text) => list` that returns the suggestions for a text |
+| `Provider` | instead of the list: a lambda `func (string text) => list` that returns the suggestions for a text |
 | `DisplayMember` | the property shown for objects |
 | `MaxSuggestions` | 6 |
-| `OnChosen` / `TakeChosen()`, `chosenItem` | a suggestion was taken (Enter or a click) |
+| `OnChosen` / `TakeChosen()`, `ChosenItem` | a suggestion was taken (Enter or a click) |
 
 Up/Down move in the list, Escape closes it.
 
@@ -277,7 +277,8 @@ Shows a picture with its alpha:
 
 `Source` - in markup a file next to the markup (embedded as a [resource](../stdlib/resources.md)), in code a `Framebuffer`
 (`Framebuffer.FromResource(new Resource("logo.png"))`, a loaded or a painted one). `Stretch`: `None`, `Fill`, `Uniform` (default: as large as fits,
-keeping the proportions), `UniformToFill`.
+keeping the proportions), `UniformToFill`. `SourceConverter` shows the picture as a `UI.Converter` makes it: `UI.InvertLightnessConverter`
+turns the lightness round (white symbols on a light background).
 
 ## Separator
 

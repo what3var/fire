@@ -66,7 +66,7 @@ namespace SparkApp {
             var l = new List<List<string>>()
             l.Add(new List<string>(["fire (MIT)", AboutDialog.Read("LICENSE-fire.txt", func () => { return new Resource("Assets/licenses/LICENSE-fire.txt").Text() })]))
             l.Add(new List<string>(["libschrift - the TrueType renderer (ISC)", AboutDialog.Read("LICENSE-libschrift.txt", func () => { return new Resource("Assets/licenses/LICENSE-libschrift.txt").Text() })]))
-            l.Add(new List<string>(["pcface - the glyphs of the console font (MIT)", AboutDialog.Read("LICENSE-pcface.txt", func () => { return new Resource("Assets/licenses/LICENSE-pcface.txt").Text() })]))
+            l.Add(new List<string>(["Oldschool PC Font Pack by VileR - the console font (CC BY-SA 4.0)", AboutDialog.Read("LICENSE-oldschool-fonts.txt", func () => { return new Resource("Assets/licenses/LICENSE-oldschool-fonts.txt").Text() })]))
             l.Add(new List<string>(["Material Design Icons - the symbols (Apache 2.0)", AboutDialog.Read("LICENSE-MaterialDesignIcons.txt", func () => { return new Resource("Assets/licenses/LICENSE-MaterialDesignIcons.txt").Text() })]))
             return l
         }

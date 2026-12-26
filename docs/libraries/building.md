@@ -2,7 +2,7 @@
 
 ## A library project step by step
 
-**1. Make it.** In spark: *File > New > Project... > Library* (inside a solution: *Add > New Project*). It makes the project file, a source file with
+**1. Make it.** In spark: *File > New > Project... > Library* (inside a solution: *Add > New Project...* in its context menu). It makes the project file, a source file with
 a namespace and a folder `testing/` with a test class. By hand:
 
 `Shapes/Shapes.fireproj`

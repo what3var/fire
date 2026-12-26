@@ -3,7 +3,7 @@
 **Status: built on 24 December 2026.** The owner decided it on 23 and 24 December 2026 ([DECISIONS](../DECISIONS.md), Nachtrag 23.12.2026
 "`List<defined int>`, der Anfangswert eines `defined`-Werts"). The rules are part of SPEC 5.8 and 8.10b; this page puts them in one place.
 
-```fire
+```fire error TC022
 List<defined int> l = new List<defined int>()
 l.Add(3)
 defined int first = l[0]                    // no TC022: what comes out is defined
