@@ -3001,4 +3001,8 @@ Umgesetzt (`tools/spark/ext/markup`, beschrieben in [spark](tools/spark.md#the-m
 
 **Dazu, 26.12.2026** (wörtlich): **"Am liebsten soll das menü auch symbole haben"**
 
-Stand: wird gebaut.
+**Danach, 26.12.2026** (wörtlich): **"Eigenschaften und Ausrichten darf auch gerne drin bleiben, das ist gut."** und **"Please put "Bring forward" and "Send backward" right beneath "bring to front" and "send to back" between the items and the seperator below. Also "Select parent" should be next to "Select children""**
+
+Umgesetzt am 26.12.2026 ([spark.md](tools/spark.md#the-markup-designer)): die Einträge in der gewünschten Reihenfolge, jeder mit Symbol; *Eine Ebene nach vorne/hinten* steht
+unter *Nach vorne/hinten*, *Elternelement auswählen* neben *Children auswählen*, *Ausrichten* und *Eigenschaften* immer sichtbar (deaktiviert, wo sie nichts tun können). Ein neu
+geöffneter Designer hat das Fenster ausgewählt, das Eigenschaften-Fenster zeigt dessen Werte. Offen: `Window` und `View` haben in der Markup-Sprache keine Events.
