@@ -1820,6 +1820,28 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
         default: break;
     }
 }
+/* (FcCtx.lastSourceOnly: the bodies of the other sources are not compiled) the member without its code */
+static FcStmt* fcWithoutBody(FcComp* cm, FcRtClass* rc, FcStmt* member) {
+    FcCtx* c = CC_;
+    FcBlockStmt* none;
+    /* (an error is collected under the source of the class or of the member: fcCompCollect, CurrentSourceIndex) */
+    if (!c->lastSourceOnly || member->source >= c->lineSourceCount - 1 || rc->decl->h.source >= c->lineSourceCount - 1) return member;
+    none = (FcBlockStmt*)fcAlloc(c, sizeof *none);
+    none->h.kind = SK_BlockStmt; none->h.line = member->line; none->h.source = member->source;
+    none->statements = fcListNew(c);
+    switch (member->kind) {
+        case SK_MethodDecl: if (((FcMethodDecl*)member)->body) { member = (FcStmt*)fcNodeDup(c, member, sizeof(FcMethodDecl)); ((FcMethodDecl*)member)->body = none; } break;
+        case SK_ConstructorDecl: if (((FcConstructorDecl*)member)->body) { member = (FcStmt*)fcNodeDup(c, member, sizeof(FcConstructorDecl)); ((FcConstructorDecl*)member)->body = none; } break;
+        case SK_DestructorDecl: if (((FcDestructorDecl*)member)->body) { member = (FcStmt*)fcNodeDup(c, member, sizeof(FcDestructorDecl)); ((FcDestructorDecl*)member)->body = none; } break;
+        case SK_PropertyDecl:
+            member = (FcStmt*)fcNodeDup(c, member, sizeof(FcPropertyDecl));
+            if (((FcPropertyDecl*)member)->getter) ((FcPropertyDecl*)member)->getter = none;
+            if (((FcPropertyDecl*)member)->setter) ((FcPropertyDecl*)member)->setter = none;
+            break;
+        default: break;
+    }
+    return member;
+}
 static void fcCompileMemberGuarded(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* ctorDecls, FcList* pendingSpecs) {
     FcCompShared* sh = cm->sh;
     bool outerHas = sh->hasMemberSource;
@@ -1827,7 +1849,7 @@ static void fcCompileMemberGuarded(FcComp* cm, FcRtClass* rc, FcStmt* member, Fc
     sh->hasMemberSource = true;
     sh->memberSource = member->source;
     FC_TRY(cm->c) {
-        fcCompileMember(cm, rc, member, ctorDecls, pendingSpecs);
+        fcCompileMember(cm, rc, fcWithoutBody(cm, rc, member), ctorDecls, pendingSpecs);
     } FC_CATCH(cm->c) {
         if (!fcCompCatchable(cm->c)) { sh->hasMemberSource = outerHas; sh->memberSource = outerSource; fcRethrow(cm->c); }
         fcCompCollect(cm, member->line, rc->decl->h.source);

@@ -78,13 +78,14 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 typedef struct SvText {
     int refs; int len; uint64_t hash; uint16_t* p;
     char** imports; int nimports; bool importsRead;   /* its `#import` names (read once, by the main thread only) */
+    uint64_t declarations;   /* declindex.c fdxDeclarations of it as a source of the markup (svJobGenerate; under the lock); 0: not known */
 } SvText;
 static SvText* svTextNew(const uint16_t* p, int len) {
     SvText* t = (SvText*)malloc(sizeof *t);
     if (!t) fbOutOfMemory();
     t->refs = 1;
     t->len = len;
-    t->imports = NULL; t->nimports = 0; t->importsRead = false;
+    t->imports = NULL; t->nimports = 0; t->importsRead = false; t->declarations = 0;
     t->p = (uint16_t*)malloc(sizeof(uint16_t) * (size_t)(len + 1));
     if (!t->p) fbOutOfMemory();
     if (len) memcpy(t->p, p, sizeof(uint16_t) * (size_t)len);
@@ -1263,8 +1264,8 @@ static int svInactiveDefineCount;
  * A project names its sources as `forge plan --json` does: fire files and the files a generator makes fire of (`.fxml`, `.biscuit`, `.fdata`, those of the
  * generators of packages). The build compiles the script of such a file (workspace.c pjTryReadSource), so the analysis does: before a job runs, the text of
  * every such file among `others` and the libraries' files is replaced by its script - made by the same generator, the markup bound against the sources of
- * the job (the open documents count, as for `markupModel`). Remembered per path under the text it was made of (a markup file: and of the texts it is bound
- * against); a file its generator fails on (half typed) keeps the last script that could be made, else it is left out (blank) - the document is still
+ * the job (the open documents count, as for `markupModel`). Remembered per path under the text it was made of (a markup file: and of the declarations it is
+ * bound against, declindex.c fdxDeclarations - an edit in a body makes no script again); a file its generator fails on (half typed) keeps the last script that could be made, else it is left out (blank) - the document is still
  * analysed with the other files, not alone. Runs on the thread of the job, without the server's lock. */
 typedef struct SvGen { struct SvGen* next; char* path; uint64_t key; bool ok; SvText* script; /* the last one that could be made; NULL: none yet */ } SvGen;
 static SvGen* svGenFind(SvServer* S, const char* path) {
@@ -1284,6 +1285,24 @@ static SvText* svGenLast(SvServer* S, const char* path) {
 }
 #ifdef SV_HAVE_MARKUP
 static int svCmpSourcePath(const void* a, const void* b) { return strcmp((*(const FmdSource* const*)a)->path, (*(const FmdSource* const*)b)->path); }
+#endif
+#ifdef SV_HAVE_MARKUP
+static uint64_t svDeclarationsOf(SvServer* S, const char* path, SvText* x) {
+    uint64_t r;
+    svLock(&S->mu);
+    r = x->declarations;
+    svUnlock(&S->mu);
+    if (r) return r;
+    gxInit();
+    gxLock();
+    r = fdxDeclarations(fdxScanFile(fdxGlobalCache(), path, x->p, x->len, NULL));   /* (the scan fmdAddText takes when a script has to be made) */
+    gxUnlock();
+    if (!r) r = 1;
+    svLock(&S->mu);
+    x->declarations = r;
+    svUnlock(&S->mu);
+    return r;
+}
 #endif
 static void svJobGenerate(SvServer* S, SvJob* j) {
     static const uint16_t none[1] = { 0 };
@@ -1306,7 +1325,7 @@ static void svJobGenerate(SvServer* S, SvJob* j) {
     sources = fcListNew(&t);
     for (i = -1; i < n; i++) {
         const char* path = i < 0 ? j->path : i < j->nothers ? j->otherPaths[i] : j->libPaths[i - j->nothers];
-        const SvText* x = i < 0 ? j->text : i < j->nothers ? j->others[i] : j->libTexts[i - j->nothers];
+        SvText* x = i < 0 ? j->text : i < j->nothers ? j->others[i] : j->libTexts[i - j->nothers];
         FmdSource* src;
         if (!path || !path[0] || !pjDeclarationFile(path)) continue;
         src = (FmdSource*)fcAlloc(&t, sizeof *src);
@@ -1314,7 +1333,7 @@ static void svJobGenerate(SvServer* S, SvJob* j) {
         src->text = x->p;
         src->len = x->len;
         fcListAdd(&t, sources, src);
-        context += (x->hash ^ svHash((const uint16_t*)path, (int)(strlen(path) / 2))) * 0x9E3779B97F4A7C15ULL;   /* (whatever the order: the document of one job is another file of the next) */
+        context += (svDeclarationsOf(S, path, x) ^ svHash((const uint16_t*)path, (int)(strlen(path) / 2))) * 0x9E3779B97F4A7C15ULL;   /* (whatever the order: the document of one job is another file of the next) */
     }
     /* (by path: the schema of the project is remembered under its sources in their order - markupderive.c fmdProjectState -, and the document of one job is
      * another file of the next) */

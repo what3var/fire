@@ -43,7 +43,7 @@ void fcBufUnit(FcBuf* b, uint16_t c) {
 }
 void fcBufFree(FcBuf* b) { free(b->p); b->p = NULL; b->len = b->cap = 0; }
 
-void fcU16Put(FcU16* b, const uint16_t* s, int n) {
+static void fcU16Room(FcU16* b, int n) {
     if (b->len + n + 1 > b->cap) {
         int cap = b->cap ? b->cap * 2 : 256;
         while (cap < b->len + n + 1) cap *= 2;
@@ -51,6 +51,9 @@ void fcU16Put(FcU16* b, const uint16_t* s, int n) {
         if (!b->p) { fbOutOfMemory(); return; }
         b->cap = cap;
     }
+}
+void fcU16Put(FcU16* b, const uint16_t* s, int n) {
+    fcU16Room(b, n);
     if (n) memcpy(b->p + b->len, s, (size_t)n * sizeof(uint16_t));
     b->len += n;
     b->p[b->len] = 0;
@@ -337,6 +340,12 @@ bool fcListHasStr(const FcList* l, const char* s) {
 const char* fc8FromU16(FcCtx* c, const uint16_t* u, int n) {
     FcBuf b = {0};
     int i;
+    for (i = 0; i < n && u[i] != 0 && u[i] < 0x80; i++) { }
+    if (i == n) {   /* (ASCII, nearly every text) */
+        char* s = (char*)fcAlloc(c, (size_t)(n > 0 ? n : 0) + 1);
+        for (i = 0; i < n; i++) s[i] = (char)u[i];
+        return s;
+    }
     fcBufPut(&b, "", 0);
     for (i = 0; i < n; i++) fcBufUnit(&b, u[i]);
     return fcBufDone(c, &b);
@@ -450,7 +459,18 @@ void fcDecodeText(const uint8_t* b, size_t n, FcU16* out) {
         uint8_t c = b[i];
         uint32_t cp;
         int len, k;
-        if (c < 0x80) { fcU16Unit(out, c); i++; continue; }
+        if (c < 0x80) {
+            size_t end = i + 1, k2;
+            uint16_t* to;
+            while (end < n && end - i < 65536u && b[end] < 0x80) end++;
+            fcU16Room(out, (int)(end - i));
+            to = out->p + out->len;
+            for (k2 = i; k2 < end; k2++) *to++ = b[k2];
+            *to = 0;
+            out->len += (int)(end - i);
+            i = end;
+            continue;
+        }
         if ((c & 0xE0) == 0xC0 && c >= 0xC2) { len = 2; cp = c & 0x1F; }
         else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0F; }
         else if ((c & 0xF8) == 0xF0 && c <= 0xF4) { len = 4; cp = c & 0x07; }

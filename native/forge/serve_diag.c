@@ -423,12 +423,14 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             fcRethrow(c);
         } FC_END_TRY;
         resolved = fcResolve(c, program, &L->natives);
+        c->lastSourceOnly = true;   /* (only what lies in the document is reported) */
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, 64, 64, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
         if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
+        c->lastSourceOnly = hasOthers;   /* (without other files the errors of the libraries count too, below) */
         fcCompile(c, program, resolved, &L->registry, false);
     } FC_CATCH(c) {
         FcError* e = &c->err;

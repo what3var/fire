@@ -981,6 +981,59 @@ static FdxFile* fdxScanFile(FdxCache* ca, const char* path, const uint16_t* text
     return f;
 }
 
+/* What the markup reads of a scanned file, as one number (serve.c svJobGenerate: the script of a .fxml is made again only when a declaration changed, not
+ * after every key in a body): everything of the scan but the lines and sizes. The style key of a class is read out of the file by its line (markupderive.c
+ * fmdStyleKey): a file with one counts with its text. */
+static uint64_t fdxMix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ULL ^ (h >> 29); }
+static uint64_t fdxMixText(uint64_t h, const char* s) {
+    if (!s) return fdxMix(h, 0x1FF);
+    for (; *s; s++) h = fdxMix(h, (uint8_t)*s);
+    return fdxMix(h, 0x100);
+}
+static uint64_t fdxMixTexts(uint64_t h, const FcList* l) {
+    int i;
+    if (!l) return fdxMix(h, 0x1FE);
+    for (i = 0; i < l->count; i++) h = fdxMixText(h, (const char*)l->items[i]);
+    return fdxMix(h, (uint64_t)l->count);
+}
+static uint64_t fdxMixAttrs(uint64_t h, const FcList* l) {
+    int i;
+    for (i = 0; l && i < l->count; i++) { const FdxAttr* a = (const FdxAttr*)l->items[i]; h = fdxMixTexts(fdxMixText(h, a->name), a->args); }
+    return fdxMix(h, (uint64_t)(l ? l->count : -1));
+}
+static uint64_t fdxDeclarations(const FdxFile* f) {
+    uint64_t h = 1469598103934665603ULL;
+    int i, k, q;
+    h = fdxMixTexts(fdxMixTexts(fdxMixTexts(h, f->usings), f->imports), f->includes);
+    h = fdxMix(h, (uint64_t)((f->isMarkup ? 1 : 0) | (f->lexFailed ? 2 : 0) | (f->conditional ? 4 : 0) | (f->topLevelCode ? 8 : 0)));
+    for (i = 0; i < f->classes->count; i++) {
+        const FdxClass* x = (const FdxClass*)f->classes->items[i];
+        h = fdxMixText(fdxMixText(fdxMixText(h, x->name), x->simple), x->ns);
+        h = fdxMix(h, (uint64_t)((int)x->kind * 16 + (x->isFlag ? 1 : 0) + (x->isActor ? 2 : 0) + (x->generated ? 4 : 0) + (x->baseGuessed ? 8 : 0)));
+        h = fdxMixAttrs(fdxMixTexts(fdxMixTexts(fdxMixTexts(h, x->bases), x->usings), x->uses), x->attrs);
+        h = fdxMixText(fdxMixText(fdxMixText(fdxMixText(h, x->typeParams), x->fxml), x->root), x->rootClass);
+        for (k = 0; x->members && k < x->members->count; k++) {
+            const FdxMember* m = (const FdxMember*)x->members->items[k];
+            if (m->name && strcmp(m->name, "StyleKey") == 0) return f->hash;
+            h = fdxMixText(fdxMixText(h, m->name), m->type);
+            h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0)));
+            if (m->lambda) h = fdxMixTexts(fdxMixText(fdxMixText(h, m->lambda->ret), m->lambda->flavour), m->lambda->args);
+            for (q = 0; m->params && q < m->params->count; q++) {
+                const FdxParam* p = (const FdxParam*)m->params->items[q];
+                h = fdxMixText(fdxMixText(fdxMixText(h, p->name), p->type), p->def);
+            }
+            h = fdxMixAttrs(fdxMix(h, (uint64_t)(m->params ? m->params->count : -1)), m->attrs);
+        }
+        h = fdxMix(h, (uint64_t)(x->members ? x->members->count : -1));
+        for (k = 0; x->values && k < x->values->count; k++) {
+            const FdxEnumValue* v = (const FdxEnumValue*)x->values->items[k];
+            h = fdxMix(fdxMixText(fdxMixText(h, v->name), v->aliasOf), (uint64_t)v->value * 2 + (v->written ? 1 : 0));
+        }
+        h = fdxMix(h, (uint64_t)(x->values ? x->values->count : -1));
+    }
+    return h;
+}
+
 /* ---- the index of a set of files ---- */
 static FdxIndex* fdxIndexNew(FcCtx* c) {
     FdxIndex* x = (FdxIndex*)fcAlloc(c, sizeof *x);

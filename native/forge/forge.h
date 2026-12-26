@@ -106,6 +106,9 @@ struct FcCtx {
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
     struct FcProcessed** lineSources;
+    /* (the analysis of one document in its project, serve_diag.c) only what the last source reports is asked for: the bodies of the members of the other
+     * sources are neither checked (typechecker2.c OtherBody) nor compiled - what is wrong in them is not reported anyway */
+    bool lastSourceOnly;
     int lineSourceTotal, lineSourceCount;
     FcList* lineIncluded;
     /* a scratch arena (the generator: one chunk, gen/cppgenerator3.c GenerateChunk): while `scratchOn`, fcAlloc allocates there; a list or a dictionary
