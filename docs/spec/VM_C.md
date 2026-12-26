@@ -197,6 +197,7 @@ Eine neue Gruppe ist eine Zeile in `VM_FUSES`, ihre Erkennung in `vmFuseAt` und 
 ### Kleine Ziele
 
 `-DFIRE_VM_SMALL` lässt die verbundenen Befehle weg und hält die Tabellen unten klein (4 statt 32, 16 statt 1024 Einträge): 9 KB weniger Code und 42 KB weniger RAM (gcc `-Os`, 64 Bit). Auf 32 Bit sind die Tabellen etwa halb so groß.
+Builds für ESP32 und ESP8266 (`ESP_PLATFORM`, `ESP8266`) schalten es selbst ein.
 
 ### Was sich die VM merkt
 

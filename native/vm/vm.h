@@ -9,6 +9,11 @@
 #ifndef FIRE_VM_H
 #define FIRE_VM_H
 
+/* A small target: without the joined instructions, with small tables (docs/spec/VM_C.md, "Kleine Ziele") */
+#if !defined(FIRE_VM_SMALL) && (defined(ESP_PLATFORM) || defined(ESP8266))
+#define FIRE_VM_SMALL 1
+#endif
+
 /* The instructions (native/tables/opcodes.def) */
 enum {
 #define FIRE_OP(name, number, operands, feature) OP_##name = number,
