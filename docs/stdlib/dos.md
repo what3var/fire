@@ -14,10 +14,10 @@ print(r.Cx * 65536 + r.Dx)
 
 var name = new byte[64]                           // DOS 47h: the current directory into DS:SI
 var q = new DosRegisters(0x4700)
-q.ds = Dos.SegmentOf(name)
-q.si = Dos.OffsetOf(name)
+q.Ds = Dos.SegmentOf(name)
+q.Si = Dos.OffsetOf(name)
 Dos.Call(q)
-if (q.Carry) { print("error " + q.ax) }
+if (q.Carry) { print("error " + q.Ax) }
 
 var block = new XmsBlock(1024)                    // 1 MB above the first megabyte
 block.Write(0, bigBuffer)
@@ -48,7 +48,7 @@ block.Close()
 | `block.Read(offset, count)`, `block.ReadInto(offset, data, at = 0, count = -1)` | bytes of the block into a new buffer / into a buffer |
 | `block.Kb`, `block.Size` | the size in KB / bytes |
 | `block.Close()` | gives the block back (also when the object ends, and for every block at the end of the program - else DOS would lose it until it starts again) |
-| `XmsException` | no driver; the error of the driver (`code`, and its text) |
+| `XmsException` | no driver; the error of the driver as its text |
 
 A move may be of any length and at any offset (the driver moves an even number of bytes: an odd last byte goes through a word read from the block and
 written back), and a buffer may be larger than 64 KB.
