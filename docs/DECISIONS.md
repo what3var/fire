@@ -601,6 +601,9 @@ parallel die Kleinigkeiten aus spark angehen."**
 
 Stand: in Arbeit. (2) war schon gebaut (`E4076`, auch über Basisklassen), nur die Roadmap sagte es nicht.
 
+**Umgesetzt** (26.12.2026): [TYPED_CODEGEN](spec/TYPED_CODEGEN.md), Pakete G und F: `foreach` über eine Liste, deren Klasse der Generator kennt, zählt ohne Enumerator, und kleine Funktionen
+haben ihren Trace-Frame nur dort, wo etwas werfen kann (beides in Programmen ohne Threads; eigene kleine Programme -1 bis -39 % Instruktionen, ein Suchbaum 0 %). Paket E (zweiter Eingang) ist gemessen und nicht gebaut.
+
 **Umgesetzt** (24.12.2026), (3): `#nowarn TC022, E6004` in einer Datei und `"noWarn"` in den Einstellungen eines Projekts ([Switching warnings off](tools/warnings.md)); ein Fehler bleibt ein
 Fehler, ein Code ohne Warnung meldet `E2025`.
 

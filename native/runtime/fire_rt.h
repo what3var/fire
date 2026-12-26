@@ -8504,6 +8504,9 @@ struct FireFnInfo { const char* name; const char* file; };
 struct FireTFrame { struct FireTFrame* prev; const FireFnInfo* fn; int32_t line; };
 #define FIRE_TF_ENTER(f, d) ((f).prev = g_traceTop, (f).fn = (d), g_traceTop = &(f))   /* (the line: the code stores it before its first instruction where it is read - in a file, with lines) */
 #define FIRE_TF_LEAVE(f) (g_traceTop = (f).prev)
+/* (generated: a function without a frame of its own that calls something which can throw, gen/trace.c TraceRare) Pushes the frame at the line `l`, false; true: the stack is
+ * in its reserve (`low`), the exception is thrown - in the trace the function is not, as at the entry of every other one */
+#define FIRE_TF_RARE(f, d, l, low) (((low) && (fire_guardTrip(), g_unwind.active)) || (FIRE_TF_ENTER(f, d), (f).line = (l), false))
 #define FIRE_TF_CATCH(f) FireTFrame* const tfTop_ = g_traceTop; const FireFnInfo* const tfFn_ = (f).fn; int32_t const tfLine_ = (f).line; g_traceTop = &(f); \
     (void)tfTop_; (void)tfFn_; (void)tfLine_
 #define FIRE_TF_CATCH_END(f) ((f).fn = tfFn_, (f).line = tfLine_, g_traceTop = tfTop_)

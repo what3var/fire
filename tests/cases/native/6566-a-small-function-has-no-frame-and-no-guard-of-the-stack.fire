@@ -1,0 +1,13 @@
+// a small function that calls nothing: no frame of the traces and no guard of the stack at its entry, both only in front of the helpers that can throw
+// (docs/spec/TYPED_CODEGEN.md, package F); one that calls a function keeps them
+class Count {
+    int n = 0
+    int step = 2
+    public undefined Inc() { this.n = this.n + this.step }
+    public int Sum(int more) { return this.n + more }
+    public int Twice() { return this.Sum(1) + this.Sum(2) }
+}
+var c = new Count()
+c.Inc(); c.Inc()
+print(c.Sum(3) + " " + c.Twice())
+//# name: A small function that calls nothing: its C has no frame and no guard of the stack but in front of what can throw

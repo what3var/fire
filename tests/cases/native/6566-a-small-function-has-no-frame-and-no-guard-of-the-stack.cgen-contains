@@ -1,0 +1,8 @@
+# the helper behind a sum pushes the frame with its line, and looks at the stack
+: (FIRE_TF_RARE(TF, &kFI_f*[0], 7, FIRE_STACK_LOW()) ? Undef() : (tfv_ = add(s*, s*), FIRE_TF_LEAVE(TF), tfv_)); return (FireInt)s*.i;
+# the DestroyedException of `this`
+if (FIRE_UNLIKELY(!leafAliveP(&self))) (FIRE_TF_RARE(TF, &kFI_f*[0], 6, FIRE_STACK_LOW()) ? Undef() : (tfv_ = destroyedErrorP(&self), FIRE_TF_LEAVE(TF), tfv_));
+# the function that calls others has its frame
+=1 TF.line = 8;
+!TF.line = 6;
+!TF.line = 7;

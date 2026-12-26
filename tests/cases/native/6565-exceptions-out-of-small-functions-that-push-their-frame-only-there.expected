@@ -1,0 +1,62 @@
+4 8 3 True 1 2
+9
+hole: Type Undefined is not numeric.
+   at Count.Sum (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:14)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:42)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:42)
+filled: 10
+text: 1text
+less: Type String is not numeric.
+   at Count.Less (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:16)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:47)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:47)
+mixed: Type String is not numeric.
+   at Count.get_Mixed (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:28)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:48)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:48)
+money: 12
+money less: True
+no money: no money
+   at Money.operator+ (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:4)
+   at Count.Both (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:15)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:53)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:53)
+static: Return value of 'Add' is an int, not String.
+   at Count.Add (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:30)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:55)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:55)
+parameter: Parameter 'a' is an int, not String.
+   at Count.Wants (entry) (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:31)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:56)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:56)
+overflow: True 9
+after 11
+seen 5
+destroyed: Access to a destroyed object.
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:65)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:65)
+killed by its argument: Access to a destroyed object.
+   at Killer.Get (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:35)
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:67)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:67)
+0
+method of a destroyed one: Access to a destroyed object.
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:72)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:72)
+call: Access to a destroyed object.
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:73)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:73)
+property: Access to a destroyed object.
+   at <lambda> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:74)
+   at T.Try (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:36)
+   at <main> (6565-exceptions-out-of-small-functions-that-push-their-frame-only-there.fire:74)
