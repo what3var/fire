@@ -6153,7 +6153,7 @@ FIRE_COLD FIRE_FN Value fire_overflow(char op, Value a, Value b) {
     if (b.kind == K_Word) snprintf(y, sizeof y, "%llu", (unsigned long long)(uint64_t)b.w); else snprintf(y, sizeof y, "%lld", (long long)b.i);
     if (word) { type = "word"; snprintf(range, sizeof range, "0 to %llu", (unsigned long long)FIRE_WORD_MASK); }
     else if (wide == 64) { type = "int[64]"; snprintf(range, sizeof range, "-9223372036854775808 to 9223372036854775807"); }
-    else if (wide == 32) { type = "int[32]"; snprintf(range, sizeof range, "-2147483648 to 2147483647"); }
+    else if (wide == 32 && FIRE_INT_CUT(100000) != 100000) { type = "int[32]"; snprintf(range, sizeof range, "-2147483648 to 2147483647"); }
     else snprintf(range, sizeof range, "%s", fire_intRangeText());
     snprintf(text, sizeof text, "%s %c %s does not fit '%s' (%s) - 'x$ %c= y' cuts it.", x, op, y, type, range, op);
     return fireError("OverflowException", text);

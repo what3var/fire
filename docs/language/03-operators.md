@@ -125,6 +125,42 @@ print(i++)          // 1
 print(++i)          // 3
 ```
 
+On an **enum** they go to the entry with the next higher (`++`) or lower (`--`) number, on a `char` to the next or previous character. The type stays, and
+behind the last one there is an `OverflowException`:
+
+```fire
+enum Level { Low = 1, High = 10, Middle = 5 }
+Level l = Level.Low
+l++
+print(l)            // Middle
+char c = 'a'
+print(++c)          // b
+```
+
+### A result that does not fit
+
+`+=`, `-=`, `*=`, `/=`, `^=`, `++` and `--` are checked: a result that does not fit a `byte`, a `word`, an `int[N]` or an `int` is an `OverflowException`, and
+the variable keeps its value. That holds for variables, fields, properties and elements alike. So `while (b < 300) { b++ }` with a `byte b` ends with an error
+instead of never. A single operation (`a + b`) still wraps around, a `float` still becomes `Infinity`, and `&=`, `|=`, `#=`, `<<=`, `>>=`, `>>>=` cut: they work on bits.
+
+**A cast on the left** is applied to the result. `$` cuts, `!` checks (and is needed where the types differ):
+
+```fire
+byte b = 250
+int n = 40
+try { b += 10 } catch (OverflowException e) { print(e.Message) }   // 260 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+b$ += 10                // cuts
+print(b)                // 4
+b! = n + 2              // `b = (n + 2)!byte`: checked
+print(b)                // 42
+b$ = 300                // cuts
+b$++
+print(b)                // 45
+```
+
+`!` works for every type (`dog! = animal`), `$` for numbers, `word` and `char`. The sign touches the target and a space follows it: `b!=1` is the
+comparison "not equal". A comparison that stands alone as a statement does nothing and is the error `E3215`.
+
 ## Comparisons
 
 `==` and `!=` compare numbers by value (units are converted: `1m == 100cm`), texts by their characters, `bool` and `char` by value, and objects, arrays and

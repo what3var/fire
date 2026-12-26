@@ -1,0 +1,23 @@
+class H1 { public string s; public float f; public int n; public float P { get; set; } }
+class H2 { public int n; public string s }
+class Q { public static undefined T(any h) {
+    any r = (h.s = 3)
+    print(r)
+    print(r is of string)
+    r = (h.f = 3)
+    print(r is of float)
+    r = (h.n = 4)
+    print(r is of int)
+    var s = "a" + (h.s = 12)
+    print(s)
+    any q = "x"
+    r = (h.s = Q.G())
+    print(r is of string)
+    r = (h.P = 3)
+    print(r is of float)
+  }
+  public static any G() { return 7 }
+}
+Q.T(new H1())
+//# modes: Release
+//# name: `r = (h.s = 3)` with an `any h` is what the field took

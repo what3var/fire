@@ -1,0 +1,49 @@
+class H { public static undefined T(string name, undefined lambda<> f) {
+        try { f() }
+        catch (OverflowException e) { print(name + ": OVF " + e.Message) }
+        catch (Exception e) { print(name + ": " + e.Message) }
+    }
+    public static undefined V(byte b, any a, word w) {
+        var d = b
+        H.T("var++", () => { d = 255; d++; print(d) })
+        H.T("var any", () => { d = a; print(d) })
+        try { d = a; print(d) } catch (Exception e) { print("1 " + e.Message) }
+        try { d = 200; d += 100; print(d) } catch (Exception e) { print("2 " + e.Message) }
+        try { d++; d *= 2; print(d) } catch (Exception e) { print("3 " + e.Message) }
+        d$ += 100
+        print(d)
+        var x = w
+        try { x = a!word; x -= 400; print(x) } catch (Exception e) { print("4 " + e.Message) }
+        var h = 100!int[8]
+        h += 100
+        print(h)
+    }
+    public static undefined P(undefined lambda<byte> f) { f(250) }
+    public static undefined E(any a) {
+        byte buf[] = [250, 3]
+        foreach (x in buf) { try { x += 10; print(x) } catch (Exception e) { print("5 " + e.Message) } }
+        foreach (x in buf) { try { x = a; print(x) } catch (Exception e) { print("6 " + e.Message) } }
+        var l = new List<int[8]>()
+        l.Add(100)
+        foreach (x in l) { try { x += 100; print(x) } catch (Exception e) { print("7 " + e.Message) } }
+    }
+    public static undefined B(byte lambda<any> f, any a) { var y = f(a); print(y) }
+    public static undefined A(byte b, any a) {
+        var arr = [b, b]
+        try { arr[0] = a; print(arr[0]) } catch (Exception e) { print("8 " + e.Message) }
+        try { arr[0] += 100; print(arr[0]) } catch (Exception e) { print("9 " + e.Message) }
+        any z = arr
+        try { z[1] = 300; print(z[1]) } catch (Exception e) { print("10 " + e.Message) }
+        z[0] = -1
+        var l = [b]
+    }
+}
+H.V(1, 300, 3)
+H.T("P1", () => { H.P(x => { x += 10; print(x) }) })
+H.E(300)
+H.T("P", () => { H.P(x => { x = 200; x += 100; print(x) }) })
+H.T("B", () => { H.B(q => q, 300) })
+H.T("B", () => { H.B(q => 7, 300) })
+H.A(200, 300)
+//# modes: Release
+//# name: `var d = b`, a parameter of a lambda and a loop variable have the width of their value

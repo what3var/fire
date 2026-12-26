@@ -67,7 +67,7 @@ small[0] = 300$int[8]           // `small[0] = 300` is TC001: 300 never fits an 
 print(small[0])                 // 44 - cut to 8 bits like an int[8] variable
 var alias = small               // the same array
 alias[1] = 100
-alias[1] += 29                  // a compound assignment cuts too
+alias[1]$ += 29                 // cut - `alias[1] += 29` is an OverflowException
 print(small[1])                 // -127
 byte raw[2]
 raw[0] = 263$byte
@@ -575,7 +575,7 @@ print(magic[1])             // 80
 foreach (b in header) { print(b) }
 var numbers = [1, 2, 300]
 magic = copy$byte[] numbers // a new buffer with the elements cut: 1, 2, 44 (numbers stays an array)
-// copy!byte[] numbers would throw an ArgumentException: "Element 2 of a typed copy is 300 - it does not fit 'byte' ..."
+// copy!byte[] numbers would throw an OverflowException: "Element 2 of a typed copy is 300 - it does not fit 'byte' ..."
 class Packet {
     byte data[16]           // made with the object
     byte extra[]            // undefined until something is assigned
@@ -589,8 +589,8 @@ class Packet {
   and the check) becomes a new buffer when every element is an `int` from 0 to 255 (`undefined` becomes 0), otherwise it is an
   `ArgumentException`. `byte grid[3][4]` is an array of three buffers.
 - An element of a buffer is always an `int` from 0 to 255: it is never `undefined`. Writing one follows the rules of a `byte` variable - an `int`
-  that is not proven to fit needs `!byte` or `$byte`, `magic[i]++` and `magic[i] += 10` cut - and assigning something else through `any`
-  (`magic[0] = "a"`, `magic[0] = undefined`, `300`) is an `ArgumentException`.
+  that is not proven to fit needs `!byte` or `$byte`, `magic[i]++` and `magic[i] += 10` are checked (an `OverflowException`; `magic[i]$ += 10` cuts) - and assigning something else through `any`
+  (`magic[0] = "a"`, `magic[0] = undefined`) is an `ArgumentException`, `300` an `OverflowException`.
 - `length`, `Count`, `[i]`, `foreach`, `copy`/`flat` and `is generic IEnumerable`/`is of IReadOnlyList<byte>` work as for arrays; `print` shows `<buffer n bytes>`, JSON writes a buffer as
   base64 text.
 - A parameter `byte data[]` is a `byte` declaration too: an array given to it becomes a new buffer with its elements (what the method writes then

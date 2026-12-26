@@ -6,7 +6,7 @@ var d = a
 d[2] = 1000$int[8]
 print(d[2])
 a[3] = 127
-a[3]++
+a[3]$++
 print(a[3])
 print(a[0] = 500$int[8])
 try { any x = "x"; a[0] = x } catch (ArgumentException e) { print("A: " + e.Message) }

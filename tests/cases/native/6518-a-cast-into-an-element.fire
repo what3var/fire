@@ -1,0 +1,14 @@
+class H { public static undefined L(int big) {
+byte buf[] = new byte[2]
+int[8] a8[] = [0]
+word w[] = new word[1]
+try { buf[0] = big! } catch (Exception e) { print(e.Message) }
+print(buf[0])
+try { a8[0] = big! } catch (Exception e) { print(e.Message) }
+print(a8[0])
+try { w[0] = (big - 1000)! } catch (Exception e) { print(e.Message) }
+print(w[0])
+} }
+H.L(300)
+//# modes: Release
+//# name: `buf[0] = x!` checks the width of the element

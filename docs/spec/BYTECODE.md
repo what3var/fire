@@ -42,6 +42,7 @@ Die Tabelle, mit der gebaut wird, ist `native/tables/opcodes.def`: Name, Nummer,
 | `PowerFloat` | – | `a ^ b` als `float`, wo der Exponent nicht als positive Zahl bewiesen ist |
 | `BitAnd`, `BitOr`, `BitXor`, `ShiftLeft`, `ShiftRight`, `ShiftRightLogical` | – | Bits; `ShiftRightLogical` ist `>>>` |
 | `StepAdd`, `StepSub` | – | `++` und `--`: die 1 nimmt die Einheit der Variablen an |
+| `ArithChecked` (185) | u8 Opcode | rechnet wie `Add`, `Sub`, `Mul`, `Div`, `Power`, `StepAdd`, `StepSub` oder prüft wie `CheckElementWidth`, für `x += y`, `x++`, ...: passt das Ergebnis nicht, eine `OverflowException` (Stufe 15). `StepAdd` und `StepSub` gehen bei einem Enum zum nächsten Eintrag, bei einem `char` zum nächsten Zeichen |
 | `IncDecIndex` | u8 plus, u8 davor | `Array, Index -> Wert`: `a[i]++`; `davor`: `++a[i]` |
 | `Neg`, `LogicalNot`, `BitNot` | – | ein Operand |
 | `Eq`, `NotEq`, `Lt`, `LtEq`, `Gt`, `GtEq` | – | `a, b -> bool`. `Eq`/`NotEq` zweier Arten, die nie gleich sind (eine Zahl und ein string), geben `undefined` (SPEC 5.4.3) |
@@ -541,6 +542,8 @@ Die Datei trägt zwei Nummern:
 | 13 | `RawLists` | `ForeachBegin`, `ForeachNext`, `ForeachItem`: `foreach` über Arrays und Klassen mit `[RawList]` zählt einen Index (SPEC 8.5) |
 | 13 | `ValueUnits` | `$=int=1` im Text von `SetTypeArgs` und `TypeArrayOfParam`: die Einheit eines abgeleiteten Typarguments kommt vom Wert (SPEC 5.8) |
 | 14 | `RawAdds` | `RawAdd`: `[RawAdd]` vor einer Methode einer Klasse mit `[RawList]` (SPEC 8.5) |
+
+| 15 | `Overflows` | `ArithChecked`; das Bit 4 im Modus der `Arith*ConstPop`; Bit 1 und die Schnittbreite (Bits 2 und höher) in `IncDecIndex` (SPEC 1.1) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

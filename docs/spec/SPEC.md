@@ -38,7 +38,7 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
 - `int`, `float`, `undefined` additionally carry a **unit** (see section 3). If it is missing, the default is `unitless`.
 - **Numbers widen implicitly and narrow only by a cast** ([TYPING](TYPING.md) 4.2): `byte`, `int[N]` and `char` go into
   `int`, `int` into `float`, a narrower width into a wider one; everything else - `int` into `byte`/`int[8]`/`char`, `float` into `int`, `word` ↔
-  `int` - needs `x!T` (converts and throws the `ArgumentException` when the value does not fit) or `x$T` (cuts), unless the compiler proves the
+  `int` - needs `x!T` (converts and throws the `OverflowException` when the value does not fit) or `x$T` (cuts), unless the compiler proves the
   value fits (a literal in range, `n & 0xFF`); details in 3.1 and 8.2.
 - `class` references an object instance (reference type, subject to the ownership model, see section 2). As a declared type it also takes an array
   and a buffer - not a string, a number, a `char`, a `bool` or a lambda (a string into `class` is an error: [TYPING](TYPING.md) 2); `is of class` is
@@ -187,6 +187,17 @@ functions", 07-arrays-and-lists.md "Reading and writing numbers".
 the whole expression to the right: `a *= b + c` is `a = a * (b + c)`; the operators are right-associative like `=`; `+=` also appends to a string; units work as
 in `a = a + b`). The target is evaluated twice, so it must not have effects of its own: a name, a member (`c.n += 1`) or an element whose operands are names,
 members, literals and operators (`arr[i + 1] *= 5`) is fine, a call, `++`/`--` or an assignment in the target is the error `E3159` (write the assignment out).
+**The result must fit** ([TYPING](TYPING.md) 4.2.2): `+=`, `-=`, `*=`, `/=`, `^=`, `++` and `--` whose result does not fit the target - `byte`, `word`, `int[N]`,
+`int` (the program's width) - throw an `OverflowException` (`260 does not fit 'byte' (0 to 255) - ...`, `9223372036854775807 + 1 does not fit 'int' (...) - 'x$ += y'
+cuts it.`), for a variable, a field, a static field, a property, an element, a captured variable, a `ref` and a pointer; the target keeps its old value. The operation counts,
+not only the store: `i += 1` at the largest `int` throws, `i + 1` still wraps silently, a `float` still gives `Infinity`. The bit operators and shifts (`&=`, `|=`, `#=`, `<<=`,
+`>>=`, `>>>=`) work on bit patterns and cut as before. A negative int beside a `word` counts with its sign (`w += -1` is `w -= 1`).
+**A cast on the left** applies to the result: `b! = x` is `b = x!`, `b! += x` is `b = (b + x)!`, `b$ = x` and `b$ += x` cut, `b$++` and `b!++` too. `!` takes every declared type of a
+target (numbers, enums, classes, arrays), `$` numbers, `word` and `char` (`TC051` otherwise). The target is evaluated once in `x$ = v`; the sign touches the target and a space or the
+operator follows it: `b!=1` is the comparison, and a comparison that is a statement of its own is the error `E3215`. As a condition `if (b! = 4)` is an assignment (`TC009`).
+**`++`/`--` on an enum** go to the entry with the next higher or lower number, whatever the order of the declaration (two names of one number are one entry, a value without an entry goes to
+the next one above or below it); behind the last there is an `OverflowException`. On a `char` they go to the next or previous character. The type stays. `c += 1` on an enum stays `TC001`.
+A loop counter that provably stays below its limit (`for (int i = 0; i < n; i++)`) has no check. Feature level 15 (`Overflows`, [BYTECODE](BYTECODE.md#formatversion-und-feature-stufe)).
 `<<=`, `>>=` and `>>>=` are the only shift tokens the lexer knows (`<<` and `>>` stay two single characters, see above, since `>>=` can never close a type argument list).
 
 **Loops**: the initialiser of a `for` is a declaration with `var` or with a type (`for (int i = 0; i < n; i++)`, `for (float x = 0.5; ...)`) or an expression; `foreach (x in list)` can also be written
@@ -504,7 +515,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 **Typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `flat$T x`** ([TYPING](TYPING.md) 4.9). A copy that converts into the type `T` -
 a `List<...>`, a `Dictionary<..., ...>` or an array (`int[]`, `int[8][]`, `byte[]` a byte buffer, `word[]`, nested `List<List<byte>>`): the result is a new
 container of that type, and each element is converted like a single value by a cast - `!` checks (a number that does not fit the element type, an object of
-another class is the `ArgumentException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
+another class is the `OverflowException` "Element 2 of a typed copy is 300 - it does not fit 'byte' (the
 typed copy with '$' cuts it: 'copy$T x')."), `$` cuts numbers (only numbers, widths, `word` and `char` elements: `copy$List<string> x` is `TC050`).
 A value that is no `string` becomes its text for a `string` element (`copy!string[] [1, true]` is `["1", "True"]` - the way to make strings of a literal of other
 values, DECISIONS Nachtrag 22.12.2026 (5)). `copy!List<int> byteList` widens. `copy` converts every level (the nested containers are new ones of their type), `flat` the elements of the top level
@@ -532,7 +543,7 @@ not changed; the new container belongs where the copy goes, as for every copy. `
   - `value!` (without an argument) → the type is derived from the context: the other operand of the operation (the anchor, see 3.2) or the declaration the value goes to (`int i = 2.6!` is `2.6!int`: 3); without a context the value stays as it is.
   - `value!type` → the type is explicitly forced.
   - Targets: `int`, `float`, `bool`, `string`, `char` (from/to the character code; a float is rounded; `b!int` of a bool is 1 for `true`, 0 for `false`), a bit width `int[8|16|32|64]` (signed two's complement), `byte` (unsigned 8 bits), `word`, `float[16|32|64]` (`float[32]` rounds to single precision).
-  - **`!` checks that the value fits** ([TYPING](TYPING.md) 4.2.1): a value outside the target's range is the `ArgumentException` that says why and names the cutting cast - `300!byte`: `300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.`; also `(-1)!word`, `70000!int[16]`, `0x110000!char`, `1e30!int`, `1e40!float[32]`, `70000.0!float[16]`, a `word` above the largest `int` into `!int`. A float is rounded first (`2.6!int` is 3, `255.4!byte` is 255). In the VM and natively alike. The cast binds tighter than the sign: `-1!word` is `-(1!word)` - write `(-1)!word`. The checking instructions are feature level 2 (`CheckedWidths`, [BYTECODE](BYTECODE.md#formatversion-und-feature-stufe)); the standard library uses them, so every program is of level 2 and a VM of level 1 refuses it with a message instead of cutting silently (DECISIONS, Nachtrag 21.12.2026 (2)).
+  - **`!` checks that the value fits** ([TYPING](TYPING.md) 4.2.1): a value outside the target's range is the `OverflowException` that says why and names the cutting cast - `300!byte`: `300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.`; also `(-1)!word`, `70000!int[16]`, `0x110000!char`, `1e30!int`, `1e40!float[32]`, `70000.0!float[16]`, a `word` above the largest `int` into `!int`. A float is rounded first (`2.6!int` is 3, `255.4!byte` is 255). In the VM and natively alike. The cast binds tighter than the sign: `-1!word` is `-(1!word)` - write `(-1)!word`. The checking instructions are feature level 2 (`CheckedWidths`, [BYTECODE](BYTECODE.md#formatversion-und-feature-stufe)); the standard library uses them, so every program is of level 2 and a VM of level 1 refuses it with a message instead of cutting silently (DECISIONS, Nachtrag 21.12.2026 (2)).
   - `undefined` stays `undefined` into every value type (`undefined!int`, `!float`, `!char`, `!bool`, `!string`, `!word`, a width, `byte`, with a unit, `x!` from the context): it converts nothing, as a declaration of the type holds `undefined` too. A `defined` target (8.10b: a variable, a parameter, a field, a property, a return value, an element of a `defined` array) is the `ArgumentException` of a store of `undefined` there (`Variable 'd' is an int and never undefined.`). For the type checker the result is never undefined only where the operand is not (a value that is `defined`, a literal, the result of an operation); otherwise it may be undefined (TC022 into a `defined` target).
   - `value!ClassName` (a class or an interface) is a checked **cast**: the static type becomes `ClassName`; at run time an object of another class throws an `ArgumentException` (`Cannot convert a value of type 'Cat' to 'Dog'.`), `undefined` passes unchanged. With type arguments (`value!List<int>`, `value!IEnumerable<string>`, `value!List<T>` in generic code, DECISIONS Nachtrag 19.12.2026 (3)) the static type is that type, and at run time the object's type arguments as that class or interface are checked too, nested, as a declaration of the type checks them (5.8): `Cannot convert a value of type 'List<any>' to 'List<int>'.` The type arguments belong to the cast when they follow the name on its line and no name, literal or `(` follows them there (`a!b < c > (d)` stays a comparison); a cast to an array names the element's class without them. A class of a namespace is named with it (`value!Shop.Item`, relative names as everywhere): after `!` a dot goes on with the type name while the name so far is a namespace of the program (all files are scanned for `namespace` declarations before parsing); otherwise the dot is a member of the result (`value!Dog.Bark()`).
   - `value!int[]`, `value!Circle[]`, `value!int[][]` (an **array cast**, the element type `int`, `float`, `bool`, `char`, `string`, a class, an interface or an enum; any number of `[]`) checks at run time that the value is an array whose elements are of that type - an array made for that element type (`new int[3]`, a `float[]` field), or for a class that derives from it, or an untyped array (`[1, 2]`) whose every element `is of` it; an array of arrays level by level - and gives it unchanged: it **converts nothing**, not the array and not its elements (an `int[]` is no `float[]`, `[1, 2]!float[]` throws). An array of a width (`int[8]`) passes `!int[]`. Otherwise an `ArgumentException` (`Cannot convert an array of Int to 'string[]'.`, `Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.`, `Cannot convert a value of type 'Int' to 'int[]'.`); `undefined` passes. Its use: a value whose type is not known that is certainly such an array (5.1). A value whose type says it can never be one (an `int`, a `string`, an array of another element type) is `TC013` at compile time (a warning in lax mode: "can never be"). An **array of a width** is cast with its width (`x!int[8][]`, `x!float[32][]`, [TYPING](TYPING.md) 4.2): only an array made for exactly that width fits - another width and an untyped array (its elements have no width) are the `ArgumentException` (`Cannot convert an array of int to 'int[8][]'.`); a **buffer** is cast with `x!byte[]` (a byte buffer) or `x!word[]` (a buffer of machine words). These check too and convert nothing; the typed copy (2.4) converts. `x!byte[]` and `x!word[]` also take an untyped array (`[1, 2, 3]` through `any`) whose every element fits (since phase 3 of TYPING): the declaration it goes to makes the buffer, checking each element; an array typed for another element type (`new int[3]`) is the `ArgumentException` - its fix is `copy!byte[] x`.
@@ -546,10 +557,10 @@ not changed; the new container belongs where the copy goes, as for every copy. `
 - **Prefix** `!expression` → logical negation (classic "not").
 - **Suffix** `expression!`, `expression!type` → type coercion (see above).
 - Since both positions are syntactically unambiguous (prefix in front of a unary operand, suffix after an already parsed expression), a single lexer token (`Bang`) is enough; the disambiguation is done in the parser by grammar position.
-- **Never alone** ([TYPING](TYPING.md) 4.2.1): `!` and `$` stand directly at their value - a suffix touches the value before it (`x!int`, `x$byte`, `x!`), a prefix the operand after it (`!x`). `x ! int`, `x !int`, `x! int`, `x $ byte`, `x$ byte` and `copy ! x` are `E3178` ("'!' never stands alone - write 'x!int' ..."). `a != b`, `a && !b`, `f(flag: !x)` and `! x` (a not with a space before its operand) are as before. With `copy`/`flat` the spacing decides: `copy !x` is the copy of the negated `x`, `copy! x` and `copy!T x` are the typed copy (2.4).
+- **Never alone** ([TYPING](TYPING.md) 4.2.1): `!` and `$` stand directly at their value - a suffix touches the value before it (`x!int`, `x$byte`, `x!`), a prefix the operand after it (`!x`). `x ! int`, `x !int`, `x! int`, `x $ byte`, `x$ byte` and `copy ! x` are `E3178` ("'!' never stands alone - write 'x!int' ..."). The cast on the left of an assignment (`b! = x`, `b$ += x`, 1.1) touches its target too; `b ! = x` is `E3178`. `a != b`, `a && !b`, `f(flag: !x)` and `! x` (a not with a space before its operand) are as before. With `copy`/`flat` the spacing decides: `copy !x` is the copy of the negated `x`, `copy! x` and `copy!T x` are the typed copy (2.4).
 - **`~expression`** (prefix only) → bitwise inversion.
 
-**Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)) as an **error, in `lax` mode (the default) and in `strict` mode alike** (DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"): `TC001` for a variable, a field, a property or an element, `TC002` for an argument, `TC003` for a return value - `int n = "x"`, `int k = 2.5`, `f("two")` for `f(int n)`, `a[0] = "x"` for an `int[]`, an enum value into an `int` or the other way (`Color.Red!int`, `1!Color`). What lax mode converts silently it still converts (an `int` goes to a `float`; `string` takes any value's text, `TC034`/`TC037`) - the rule adds no conversion and takes none away. Where the type of the value is **not known** (`any`, `class`, a raw `List` element, a call on `any`) the checker cannot tell: that is a warning in `lax` mode and an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file), and the run time checks it. A condition that is no `bool`, a range bound and a unit that does not fit (`TC006`) stay warnings in lax mode. `int` goes to `float` implicitly; a **number goes into a narrower width only by a cast** ([TYPING](TYPING.md) 4.2, phase 3; 8.2): `byte b = n`, `int[8] s = n`, `int i = 2.5`, `word w = n`, `int i = w`, `char c = n` are `TC001` (`TC002`/`TC003`) in both modes, the message names `n!byte` (checks) and `n$byte` (cuts); a value the compiler proves to fit needs none (a literal in range, `n & 0xFF`, a cast to the width), and a compound assignment (`b += 10`, `b++`) cuts as in C#. Everything goes to
+**Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)) as an **error, in `lax` mode (the default) and in `strict` mode alike** (DECISIONS "Nachtrag 13.12.2026: ein bekannter Typfehler ist ein Fehler"): `TC001` for a variable, a field, a property or an element, `TC002` for an argument, `TC003` for a return value - `int n = "x"`, `int k = 2.5`, `f("two")` for `f(int n)`, `a[0] = "x"` for an `int[]`, an enum value into an `int` or the other way (`Color.Red!int`, `1!Color`). What lax mode converts silently it still converts (an `int` goes to a `float`; `string` takes any value's text, `TC034`/`TC037`) - the rule adds no conversion and takes none away. Where the type of the value is **not known** (`any`, `class`, a raw `List` element, a call on `any`) the checker cannot tell: that is a warning in `lax` mode and an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file), and the run time checks it. A condition that is no `bool`, a range bound and a unit that does not fit (`TC006`) stay warnings in lax mode. `int` goes to `float` implicitly; a **number goes into a narrower width only by a cast** ([TYPING](TYPING.md) 4.2, phase 3; 8.2): `byte b = n`, `int[8] s = n`, `int i = 2.5`, `word w = n`, `int i = w`, `char c = n` are `TC001` (`TC002`/`TC003`) in both modes, the message names `n!byte` (checks) and `n$byte` (cuts); a value the compiler proves to fit needs none (a literal in range, `n & 0xFF`, a cast to the width), and a compound assignment (`b += 10`, `b++`) is checked when it runs (an `OverflowException`). Everything goes to
 `string`, `undefined` goes to everything, an object goes to the class it derives from. The type of a variable never changes. `var x = expr` has the type of its initializer (a value, a variable, a
 return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
@@ -1467,7 +1478,7 @@ parameter takes an array without an element type and no other (5.1: an `int[]` i
 **A number as a type argument keeps its width and its unit at run time** (since 23.12.2026): a `List<byte>` is no `List<int>`, a
 `List<int[16]>` no `List<int[8]>`, a `List<float[32]:m>` no `List<float:m>` - for `is of`, for a cast, for a parameter and for the choice of
 an overload (`F(List<int> l)` next to `F(List<byte> l)` are overloads). What reaches a `T` of such an object through `any` must fit: a value
-of the kind that does not fit the width is the `ArgumentException` of the checked conversion (`300 does not fit 'byte' (0 to 255) ...`), a
+of the kind that does not fit the width is the `OverflowException` of the checked conversion (`300 does not fit 'byte' (0 to 255) ...`), a
 `float` into a `float[32]` is rounded to it, the unit is adapted first (`2km` into a `List<int[16]:m>` is `2000m`, `70km` does not fit).
 Read as an enumeration, a narrow array stays what it was: an `int[8] a[]` is an `IEnumerable<int[8]>` and an `IEnumerable<int>`, a buffer an
 `IEnumerable<byte>` and an `IEnumerable<int>` (`T` is `out`, a narrow number read as an `int` loses nothing); an `int[]` is no
@@ -2708,14 +2719,14 @@ brackets stand after the type (`int[]`) - a bit width always has a number
 **Copy behavior** ([TYPING](TYPING.md) 4.2, phase 3): a value goes into a variable, field, parameter, return value or
 element of a **narrower** width only when it certainly fits - a literal in range, a value the compiler proves (`n & 0xFF`, `(n >> 8) & 0xFF`,
 the xor of two bytes, a choice between such values, the counter of a plain counting loop - `for (var i = 0; i < 256; i++) buf[i] = i`, whose
-body does not assign `i`) or a cast: `n!byte` checks and throws the `ArgumentException` when the value does not
+body does not assign `i`) or a cast: `n!byte` checks and throws the `OverflowException` when the value does not
 fit, `n$byte` cuts (3.1). Anything else is the error `TC001`/`TC002`/`TC003`, in lax mode too: `byte b = n` ("an 'int' is not proven to fit a
 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte' (cuts it)"), `int[8] s = mid` of an `int[16]`, `float[32] g = f`,
 `int i = 2.5`; a literal that never fits is said so (`byte b = 256`: "256 never fits a 'byte' (0 to 255) - write a value in range, or
 '256$byte'"). A wider width takes a narrower one implicitly (`int x = b`, `int[16] m = s8`, `float f = g32`). A value whose type is not
 known (`any`, lax mode: the warning) is checked at run time like `!` - it throws where it does not fit. A **compound assignment** and
-`++`/`--` compute in the width and cut, as in C# (`byte b = 250; b += 10` is 4, `b++` of 255 is 0) - no cast, no check. What follows is the
-cut itself, the one of `$` and of a compound assignment (`convertWidth` in `fire_rt.h`, the same in the VM and natively):
+`++`/`--` need no cast, and their result is checked: `byte b = 250; b += 10` is an `OverflowException` and leaves 250, `b$ += 10` is 4 (1.1). What follows is the
+cut itself, the one of `$` (`convertWidth` in `fire_rt.h`, the same in the VM and natively):
 for `int` two's-complement truncation, for `float` by rounding to nearest (ties to even) to IEEE754
 binary32 (32 bits), IEEE754 binary16 (16 bits, half precision, a too large value becomes
 infinity) or FP8 E4M3 (8 bits, the OCP 8-bit float "E4M3FN": bias 7, 3 mantissa bits,
@@ -2723,7 +2734,7 @@ largest value 448, no infinity - a too large value saturates to +-448, NaN stays
 The width is applied on every assignment: the resolver keeps the
 declared width of every variable and parameter, the compiler that of every field name
 (when all classes that declare it agree), and emits an implicit `ConvertWidth`
-before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECODE.md), without it for a compound assignment. Implicit means: only a number of the declared kind is converted
+before the store - with the check of `!` (the flag 16 of `ConvertWidth`, BYTECODE.md), without it for `$` and the bit operators (`b <<= 1`). Implicit means: only a number of the declared kind is converted
 (`int[8]` an `int`, `float[32]` a `float`); every other value is
 stored as it is. `byte` keeps `0`...`255` (unsigned), `int[N]` wraps in two's
 complement, `float[32]`/`float[16]`/`float[8]` round. `print` shows the stored value
@@ -2775,7 +2786,7 @@ the value: a variable, parameter or field declared so stores the number whole, a
 such an operand computes in that width and its result keeps it (`int[64] t = ...; t * 3` is a 64-bit number), until it is stored
 into an explicitly narrower declaration (`int[32]`, `int[16]`, ...), which cuts as always. A plain `int` holds the program's int: a
 field, parameter, return value or variable declared `int` takes a wider value only by a cast (since phase 3 of [TYPING](TYPING.md) `TC001`:
-declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`) or stored into such a declaration
+declare `int[64]`, or write `!int` (checked) or `$int` (cut)); a compound assignment (`n += t`) checks it (an `OverflowException`), one with a bit operator (`n |= t`) cuts it (the warning `TC021`); a `var` takes the width of its initializer. An int literal in such an expression (`t + 864000000000`, `t > 3000000000`) or stored into such a declaration
 (`int[64] t = 864000000000`, a field or `static` field with that initialiser) is not cut; as an argument of a call it is (write
 `864000000000!int[64]` or keep it in an `int[64]` constant). A whole number from native code (a package, the host) that does not fit
 the program's int keeps its 64 bits. Overrides: `-i 16|32|64` on the command line (wins), the project setting `intWidth`, a
@@ -2920,7 +2931,7 @@ every write through any reference to it (`var d = a; d[0] = 300`, `ref a[i]`, `a
 
 * an `int` element must fit the width (since December 2026, [TYPING](TYPING.md) 4.2: the type checker wants `n!int[8]` or `n$int[8]` for a
   value it cannot prove; a value of type `any`, and every value stored through an array whose type is not known (`any d = a; d[0] = 300`), is checked
-  like `!` before the store: an `ArgumentException`); only a compound assignment (`a[i] += 1`, `a[i]++`) cuts to the width (two's complement,
+  like `!` before the store: an `OverflowException`), and so is the result of `a[i] += 1` and `a[i]++`; `a[i]$ += 1` and `a[i]$++` cut it (two's complement,
   `byte`: 0..255); a `float` element is rounded to it, an `int` becomes a `float` in a float array;
 * `undefined` fits every element type (it is what a new array holds);
 * any other value is a catchable `ArgumentException` (`An element of an array of int[8] must be an int (or undefined),
@@ -3051,8 +3062,8 @@ does not reach the array - TC032 warns for an array of a variable or a field), a
 `length`/`Length`, `Count`, `[i]`, `foreach`, `copy`/`flat` (byte by byte), `is generic IEnumerable`/`is of IReadOnlyList<byte>` and passing it to natives work the
 same; an element is always an `int` 0..255 - it cannot be `undefined` (a new buffer holds zeros), writing a non-int
 (`x[0] = "a"`, `x[0] = undefined`) is an `ArgumentException`; an int the type checker does not prove to fit is `TC001` (`x[0] = n!byte` checks,
-`n$byte` cuts), one of type `any` and one stored through a buffer whose type is not known are checked like `!`; a compound assignment (`x[0] += 10`, `x[0]++`)
-cuts. `print(x)` shows `<buffer 3 bytes>`
+`n$byte` cuts), one of type `any` and one stored through a buffer whose type is not known are checked like `!` (an `OverflowException`), and so is a compound assignment
+(`x[0] += 10`, `x[0]++`); `x[0]$ += 10` cuts. `print(x)` shows `<buffer 3 bytes>`
 (an array: `<array>`), JSON writes a buffer as base64 (`{"$buffer":"..."}`, a field declared `byte data[]`: the base64
 string), and the buffer has the methods of 8.10 (`ToString()`, `littleEndian`, ...). `ref x[i]` gives a pointer to a byte.
 The VM and the native backend behave the same (`bufFromArray`, fire_rt.h).
@@ -3543,7 +3554,7 @@ compute on words - Value.WordOp, fire_rt.h wordOp), and the type checker knows `
   no number an `ArgumentException`, as with ints.
 * **Conversions** (3.1; `!` checks and `$` cuts, [TYPING](TYPING.md) 4.2.1): `x!word` - an int that is not negative and
   fits the width, a float rounded to a whole number in that range, a char its code, `undefined` stays `undefined`, a unit dropped; a value
-  outside the range (`(-1)!word`, `1e30!word`) and anything else is an `ArgumentException`. `x$word` - an int cut to the width (two's complement:
+  outside the range (`(-1)!word`, `1e30!word`) is an `OverflowException`, anything else an `ArgumentException`. `x$word` - an int cut to the width (two's complement:
   `(-1)$word` is the largest word), a float to a whole number (NaN is 0). `w!int` - the value when it fits an int (a 64-bit word above 2^63-1
   throws), `w$int` the same bits as a signed int (a 64-bit word above 2^63 is negative, a 32-bit word stays positive in a 64-bit int: the bits are
   zero-extended, like a cast in C; with `#intwidth 32` they are cut to 32). `w!float` - the unsigned value. `w!byte`, `w!int[16]` check like an
@@ -3552,7 +3563,8 @@ compute on words - Value.WordOp, fire_rt.h wordOp), and the type checker knows `
   'word' only by a cast ... - write 'n!word' (throws for a negative or too large value) or 'n$word' (its bits)"), a literal that fits needs none
   (`word w = 5`; `word w = -1` is the error that names `(-1)$word`); `int i = w`, `float f = w` and `byte b = w` want `w!int`, `w!float`,
   `w!byte`/`w$byte`. A float into a word wants a cast too. A value whose type is not known (`any`) is converted at run time with the check of `!`
-  (a negative int, a float, a text there are the `ArgumentException`, also with `#lax`); a compound assignment (`w -= 1`) wraps.
+  (a negative int is the `OverflowException`, a float or a text the `ArgumentException`, also with `#lax`); a compound assignment (`w -= 1` at 0) is an
+  `OverflowException`, `w$ -= 1` wraps like `w - 1`.
 * A word is an index too (`a[w]`, `buffer[w]`, `text[w]`): its bits as an int.
 * Decimal literals go up to 2^64-1 (`18446744073709551615`: the 64 bits, an int `-1`, like the hex literal
   `0xFFFFFFFFFFFFFFFF`); beyond that the literal is an error.

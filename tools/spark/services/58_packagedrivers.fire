@@ -399,7 +399,7 @@ namespace Spark.Services {
             // A digit that is no hex digit gives a negative value: '!byte' throws, and the broken packet is dropped (none received).
             try {
                 for (var i = 0; i < data.length; i = i + 1) { data[i] = (digits.IndexOf(low.Substring(2 * i, 1)) * 16 + digits.IndexOf(low.Substring(2 * i + 1, 1)))!byte }
-            } catch (ArgumentException e) {
+            } catch (OverflowException e) {
                 return new byte[0]
             }
             return data

@@ -84,6 +84,14 @@ Punkte gerne an."**
 
 **Stand:** alles entschieden, in Arbeit.
 
+**Umgesetzt (Rechnen und Überlauf), 26.12.2026:** `+=`, `-=`, `*=`, `/=`, `^=`, `++`, `--` prüfen das Ergebnis auf `byte`, `word`, `int[N]` und `int` (bei `#intwidth` das `int` des Programms), für jedes Ziel, in der VM und nativ; passt es nicht,
+gibt es eine `OverflowException`, und das Ziel behält seinen Wert. Die Bit-Operatoren und Schiebungen (`&=`, `|=`, `#=`, `<<=`, `>>=`, `>>>=`) schneiden weiter: sie arbeiten auf Bitmustern. `a + b` allein läuft weiter um, `float` gibt weiter `Infinity`.
+Ein Schleifenzähler, der nachweislich nicht überläuft, wird nicht geprüft. `b! = x`, `b! += x`, `b$ = x`, `b$ += x`, `b$++` gibt es für Variablen, Felder, Eigenschaften und Elemente; `b!=1` bleibt der Vergleich, und ein Vergleich, der allein als
+Anweisung steht, ist der Fehler `E3215`. `x!byte`, geprüfte Zuweisungen und `copy!T` werfen bei einer Zahl außerhalb des Bereichs die `OverflowException` statt der `ArgumentException`, mit demselben Text; ein Array, das als Ganzes in keinen Puffer
+passt, bleibt eine `ArgumentException`. `++`/`--` gehen bei einem Enum zum Eintrag mit der nächsten Nummer (gleiche Nummern zählen einmal; ein Wert ohne Eintrag geht zum nächsten darüber oder darunter) und bei einem `char` zum nächsten Zeichen, am Ende
+eine `OverflowException`. Eine Breite bleibt in `var`, Lambda-Parametern, `foreach`, `[b, b]` und gefangenen Variablen erhalten. JSON prüft Breiten und schreibt und liest ein `Dictionary` als Objekt seiner Einträge; hat ein Schlüssel keinen Text (oder
+beginnt er mit `$`), steht es als `{"$entries": [[Schlüssel, Wert], ...]}` da. Alte Texte mit den Feldern der Tabelle werden weiter gelesen. Einzelheiten: SPEC 1.1, TYPING 4.2.2, BYTECODE Stufe 15.
+
 9. Die Einheit im **Parameter** eines Lambda-Typs zählt zur Laufzeit nicht: `List<undefined lambda<float:m>>` ist dort derselbe Typ wie `List<undefined lambda<float:s>>`, beim Ergebnis nicht mehr. Vorschlag: sie zählt auch
    (gefunden beim Bau von Nachtrag 25.12.2026 (10)).
 

@@ -1,5 +1,5 @@
 3 255 44
-ArgumentException: Element 2 of a typed copy is 300 - it does not fit 'byte' (the typed copy with '$' cuts it: 'copy$T x').
+OverflowException: Element 2 of a typed copy is 300 - it does not fit 'byte' (the typed copy with '$' cuts it: 'copy$T x').
 1 7
 3 250
 ArgumentException: Cannot convert an array to 'byte[]': its element 2 is 300, no byte (an int from 0 to 255) - 'copy$byte[] x' cuts the elements.

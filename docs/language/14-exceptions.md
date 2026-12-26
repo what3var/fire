@@ -198,7 +198,7 @@ The runtime reports its errors as exceptions of the standard library:
 | `AccessDeniedException` | a `private`/`protected` member used from outside |
 | `DestroyedException` | using (also printing) an object, array, buffer or lambda that was destroyed, or one that was handed over to a thread; `Take...`, `copy` and `flat` of a destroyed one |
 | `UnitMismatchException` | units of different dimensions (`5mm + 2kg`) |
-| `OverflowException` | a converted number does not fit into its declared unit |
+| `OverflowException` | a number does not fit: the result of `+=`, `-=`, `*=`, `/=`, `^=`, `++`, `--` in its target, `x!byte`, `x!int[16]` and a store that is checked at run time, a number converted into its declared unit; `++` behind the last member of an enum |
 | `OutOfMemoryException` | the memory ran out (an array, a string, a list that grows); a size above 2147483647: an array or a byte buffer of more elements, a string of more characters (a concatenation, `Replace`, `PadLeft`, `Join`), a `StringBuilder` whose buffer would pass 2147483647 bytes - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `StackOverflowException` | the calls are nested too deeply (a recursion without end) - see [Memory and stack](#running-out-of-memory-or-stack) |
 | `CancelledException`, `TimeoutException` | a cancelled task at its next wait; a time limit ran out (`until 2s`, `Wait(limit)`; a `TimeoutException` is a `CancelledException`) - see [Threads and actors](15-threads-and-actors.md#cancellation-until) |

@@ -9,7 +9,7 @@ ints.Add(300)
 try {
     List<byte> b2 = copy!List<byte> ints
     print("no")
-} catch (ArgumentException e) {
+} catch (OverflowException e) {
     print(e.Message)
 }
 List<byte> b3 = copy$List<byte> ints

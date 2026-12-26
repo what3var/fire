@@ -12,11 +12,11 @@ print(m$int + " " + h$int + " " + m!float + " " + h!float + " " + m$byte + " " +
 print(2.5!word + " " + 3.5!word + " " + (-1.0)$word + " " + 1e30$word + " " + 'A'!word + " " + undefined!word)
 print((h + 0.5) + " " + (p * 1.5) + " " + (p < 3.5) + " " + (p == 3.0))
 var x = h - 1
-x++
-x += 5
+x$++
+x$ += 5
 print(x + " " + (x is of word) + " " + (5 is of word))
 var n = 0
-for (word i = m - 2; i != 0; i++) { n++ }
+for (word i = m - 2; i != 0; i$++) { n++ }
 print(n)
 print($"{m:X} {h:x} {p:D4} {p:B4} {h:F1}")
 try { print(m / 0) } catch (DivideByZeroException e) { print("D: " + e.Message) }

@@ -36,6 +36,8 @@ switch (c) {
 - Converting: `n!Color` makes an enum value of a number, `c!int` the number of an enum value. Comparing with a number (`c == 5`) and calculating
   (`c + 1`, a plain `int`) still work with the number.
 - `c.ToString()` gives the name as a string.
+- `c++` and `c--` (and `++c`, `--c`) go to the member with the next higher or lower number, whatever the order in the declaration; behind the last there is an
+  `OverflowException`. The value stays a `Color`. `c += 1` is the error `TC001`.
 
 ### Helpers
 

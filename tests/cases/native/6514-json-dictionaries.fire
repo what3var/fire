@@ -1,0 +1,61 @@
+#import "json"
+class P { public string n; public int v : cm; construct(string n) { this.n = n; this.v = 5cm } public undefined OnDeserialized() { print("hook " + this.n) } }
+enum Farbe { Rot, Blau }
+class C { public Dictionary<string, List<int>> groups; public Dictionary<int, P> byId; public Dictionary<string, byte> b; public Dictionary<string, P> ps; public Dictionary<Farbe, string> f; public any x }
+class Box<T> { public Dictionary<string, List<T>> G }
+class Q {
+  public static undefined RT(any v) { var t = Json.Serialize(v); print(t); }
+  public static undefined F<T>(string t) { try { var r = Json.Deserialize<T>(t); print(Json.Serialize(r)) } catch (e) { print("" + (e is of JsonException) + " " + e.Message) } }
+}
+var d = Json.Deserialize<Dictionary<string, int>>("{\"a\": 5, \"b\": 6, \"a\": 7}")
+print(d.Count)
+print(d["a"])
+d["c"] = 9
+print(d.Remove("b"))
+Q.RT(d)
+print(Json.Serialize(d, new JsonOptions(true)))
+Q.F<Dictionary<string, int>>("{\"a\": \"x\"}")
+Q.F<Dictionary<string, byte>>("{\"a\": 1, \"b\": 300}")
+Q.F<Dictionary<string, int>>("{\"a\": 1.5}")
+Q.F<Dictionary<int, string>>("{\"1\": \"x\"}")
+Q.F<Dictionary<int, string>>("{\"$entries\": [[1, \"x\"], [2, null]]}")
+Q.F<Dictionary<int, string>>("{\"$entries\": [[1, \"x\", 3]]}")
+Q.F<Dictionary<int, string>>("{\"$entries\": 4}")
+Q.F<Dictionary<string, int>>("[1]")
+Q.F<Dictionary<string, Dictionary<string, float[32]>>>("{\"a\": {\"x\": 0.5, \"y\": 0.1}, \"b\": {}, \"c\": null}")
+Q.F<List<Dictionary<string, int>>>("[{\"a\": 1}, {\"b\": 2}]")
+Q.F<Dictionary<string, defined int>>("{\"a\": null}")
+Q.F<Dictionary<string, any>>("{\"a\": null, \"$x\": 4, \"l\": [1, \"z\"], \"o\": {\"q\": 1}}")
+var c = new C()
+c.groups = new Dictionary<string, List<int>>()
+c.groups["g"] = new List<int>()
+c.groups["g"].Add(4)
+c.byId = new Dictionary<int, P>()
+c.byId[7] = new P("seven")
+c.b = new Dictionary<string, byte>()
+c.b["$z"] = 3
+c.ps = new Dictionary<string, P>()
+c.ps["s"] = c.byId[7]
+c.f = new Dictionary<Farbe, string>()
+c.f[Farbe.Blau] = "blau"
+c.x = c.ps
+var t = Json.Serialize(c)
+print(t)
+var c2 = Json.Deserialize<C>(t)
+print(Json.Serialize(c2) == t)
+print(c2.byId[7].n)
+print(c2.ps["s"] == c2.byId[7])
+print(c2.x == c2.ps)
+print(c2.f[Farbe.Blau])
+print(c2.b["$z"])
+c2.ps["neu"] = new P("neu")
+c2.byId.Remove(7)
+print(c2.ps.Count)
+Q.F<Box<P>>("{\"G\": {\"a\": [{\"n\": \"k\"}]}}")
+var old = "{\"$type\":\"Dictionary<string,int>\",\"keys\":[\"a\",\"b\",null,null,null,null,null,null],\"vals\":[5,6,null,null,null,null,null,null],\"hashes\":[869112070,869111635,0,0,0,0,0,0],\"next\":[0,0,0,0,0,0,0,0],\"live\":[true,true,false,false,false,false,false,false],\"buckets\":[0,0,0,2,0,0,1,0],\"count\":2,\"used\":2,\"owns\":0}"
+any o = Json.Deserialize<any>(old)
+print(o["b"])
+Q.RT(o)
+Q.RT(Json.Deserialize<any>("{\"$type\": \"Dictionary<string,P>\", \"m\": {\"n\": \"u\"}}"))
+//# modes: Release
+//# name: JSON: a Dictionary is an object of its entries, `$entries` where a key is no text

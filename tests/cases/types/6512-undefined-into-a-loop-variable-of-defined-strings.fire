@@ -1,0 +1,11 @@
+class R {
+    public static undefined S(any a) { var l = new List<defined string>(); l.Add("a"); foreach (x in l) { x = "b"; print(x); x = a; print(x) } }
+    public static undefined U(any a) { var l = new List<string>(); l.Add("a"); foreach (x in l) { x = a; print(x) } }
+    public static undefined D(any a) { defined string s = "q"; s = a; print(s) }
+}
+try { R.S(undefined) } catch (e) { print(e.Message) }
+try { R.U(undefined) } catch (e) { print(e.Message) }
+try { R.D(undefined) } catch (e) { print(e.Message) }
+//# modes: Release
+//# name: a loop variable over a List<defined string> is never undefined
+//# types: lax

@@ -56,3 +56,10 @@ print(a < bcd ? a : bcd)
 print(l.Where(func (x) => {
     return x > 1 && x < 9
 }).Count())
+byte left = 1
+left! = 2
+left! += 3
+left$ = 300
+left$ += l[0]
+left$++
+if (left != 1) { left$-- }
