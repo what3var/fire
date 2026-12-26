@@ -856,7 +856,7 @@ with the next free name and color; the dialog follows every change at once (its 
 any pin (also of a wire or a ground) offers **Make Pin an Input/Output of the Circuit** - an element without a name gets one first (R1, W2, ...) - or removes the
 port bound there. The drawing marks every bound pin with a dot in the color of its port and its name (`> In1` for an input, `Out1 >` for an output).
 
-**Samples** loads one of the example circuits of the editor (our own, embedded in `fire.UI.Markup`, `CircuitSamples.All`): an RC
+**Samples** loads one of the example circuits of the editor (files of the extension, `tools/spark/ext/circuit/samples`): an RC
 low-pass, an LC tank, a bridge rectifier, a Zener regulator, a transistor switch, an inverting amplifier, a Schmitt trigger oscillator, a 555 blinker, a
 counter with a 7-segment display and a full adder. When a circuit is already drawn, the editor asks before it replaces it (Undo brings it back) - the same
 for the import.

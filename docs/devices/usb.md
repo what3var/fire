@@ -78,7 +78,7 @@ it reads whole packets into an internal buffer, so asking for fewer bytes than a
 
 ### Errors
 
-`Usb.UsbException` (with `code`) and its subclasses: `NotFoundException` (3), `BusyException` (4), `PermissionException` (5),
+`Usb.UsbException` and its subclasses (in brackets the code of the bridge): `NotFoundException` (3), `BusyException` (4), `PermissionException` (5),
 `UnsupportedException` (6), `TimeoutException` (8), `StallException` (9), `DisconnectedException` (10). Other codes: 1 invalid
 argument, 2 invalid handle (closed device), 7 other, 11 overflow (the device sent more than the buffer holds).
 

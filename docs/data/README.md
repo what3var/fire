@@ -90,7 +90,7 @@ class Person {
     Level level                                     // stored by the name of the member
     [Json] Address address                          // a record or class as JSON text
     [Ignore] string shown                           // not a column
-    generic List orders                                     // not a column (the relations come later)
+    generic List orders                                     // not a column (a relation needs an attribute, see Relations)
     construct(string name, string email) { this.name = name; this.email = email }
 }
 var db = new Data.Connection("sqlite:shop.db")
@@ -122,7 +122,7 @@ db.Delete(p)
 - `Update(obj)` writes every column by the key (the number of rows: 0 when there is no row), `Delete(obj)` deletes by the key, `Save(obj)` inserts or
   updates.
 - `Find(typeName, key)` and `All(typeName)` read objects; `QueryList`/`QueryOne` use the same mapping, so a renamed column fills its field.
-- `Ensure(typeName)` makes the table, adds the columns it lacks and the indexes - for tests, tools and small programs; migrations come later.
+- `Ensure(typeName)` makes the table, adds the columns it lacks and the indexes - for tests, tools and small programs; a program with real data uses [migrations](#migrations).
 - A class with `[Table]` is kept by a native build (stripping) - its fields are read by reflection. A class without it works as well, as long as the
   program uses it elsewhere.
 - `db.Reload(obj)` reads the row of an object again into its fields (false: there is none).
@@ -205,7 +205,7 @@ routes.Map("GET", "/count", func (Http.Context ctx) => "" + Http.Database.Of(ctx
 class People {                           // an Http.Rpc class of lifetime "request" gets the connection of the request
     Data.Connection db
     construct(Data.Connection db) { this.db = db }
-    [Remote] List<Person> Adults() { return this.db.From<Person>().Where(p => p.age >= 18).ToList() }
+    [Remote] public List<Person> Adults() { return this.db.From<Person>().Where(p => p.age >= 18).ToList() }
 }
 ```
 
@@ -563,7 +563,7 @@ a subset of SQL, the part that programs and the mapping use, with SQLite's rules
 | transactions | `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT s`, `RELEASE s`, `ROLLBACK TO s` - so `Transaction(...)` and nested ones work |
 
 An `INTEGER PRIMARY KEY` is generated like SQLite's rowid; PRIMARY KEY, UNIQUE (also a unique index) and NOT NULL are checked
-(`Data.ConstraintException` with SQLite's codes). What is not in the subset - joins, GROUP BY, subqueries - is a `Data.DataException` ("syntax error").
+(`Data.ConstraintException` with SQLite's codes). What is not in the subset - joins, GROUP BY, other subqueries - is a `Data.DataException` ("syntax error").
 The table `_columns` (`table_name`, `name`, `type`, `pk`, `notnull`) describes the tables (what `Ensure` asks), `_indexes` (`name`, `table_name`,
 `column_name`, `is_unique`) their indexes. Queries of the ORM with expression trees
 run as the same SQL; groups and joins of the ORM run in the program.
