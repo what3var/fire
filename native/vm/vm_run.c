@@ -3795,7 +3795,10 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_UnregisterHandler: {
-            VmHandlerRec* r = (VmHandlerRec*)g_handlers;
+            VmHandlerRec* r;
+            /* (the end of a `try` block: memory that ran out in it is thrown in it - the generated code polls here too, fire_oomPoll) */
+            if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_OOM)) { SYNC(); fire_guardTrip(); CHECK(); }
+            r = (VmHandlerRec*)g_handlers;
             if (r && r->h.fn == vmCatchFn && r->frame == vm->nframes - 1) { popHandler(); free(r); }
             break;
         }

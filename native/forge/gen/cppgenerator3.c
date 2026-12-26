@@ -1674,7 +1674,7 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
             ReleaseScopes(g, f, reg, reg->scopeCount, here ? te->scopeCount : r->outer ? fgRegionScopeBase(r->outer) : 0, true, locals, &inner, NULL);
             if (here) {
                 /* (what the `try` block and its catch block made is destroyed now: there may be room for the reserve again) */
-                if (fgSmallReserve(g) > 0)
+                if (fgOomPolls(g))
                     for (k = 0; k < r->catchCount; k++) if (fgTakesOom(r->catches[k].type)) { EMITS(&e, "        if (FIRE_UNLIKELY(g_guard)) fire_oomRetake();"); break; }
                 for (k = fgRegionDepthBase(r); k < te->depth; k++) EMIT(&e, "        %s = g_unwind.regs[%d];", SlotName(g, r->outer, k), k - fgRegionDepthBase(r));
                 EMIT(&e, "        goto L%d;", target);

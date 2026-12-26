@@ -157,7 +157,7 @@ Die Programmdatei nennt hinter ihren Quellen (Flag 4) die Einstellung und den Na
 
 * Die Kosten auf den kleinen Zielen (Open Watcom) sind nicht gemessen.
 * Exitcode 70 kann ein Programm auch mit `terminate(70)` haben; einen Absturz erkennt man nur an Code und Zeile zusammen.
-* Auf dem PC: ohne Threads wird eine angemeldete `OutOfMemoryException` erst am nächsten Eintritt einer fire-Funktion geworfen: die oberste Ebene und eine Schleife ohne Aufruf prüfen nicht.
+* Auf dem PC wird eine angemeldete `OutOfMemoryException` an einem Funktionseintritt, am Rücksprung einer Schleife, die Speicher anfordert, oder am Ende eines `try`-Blocks geworfen; gerader Code der obersten Ebene ohne beides läuft bis dahin weiter.
 
 <a id="13-stand"></a>
 
@@ -178,7 +178,9 @@ Speichermangel und ein Stack-Überlauf sind Ausnahmen, die ein Programm fangen k
 (`fire_rt.h`, Abschnitt "The guards"; in der VM `vmGuardTrip` in `vm_core.c`):
 
 * **`OutOfMemoryException`** ("Out of memory."): `fire_malloc`/`fire_calloc`/`fire_realloc` sind der Allokator der Laufzeit. Schlägt
-  einer fehl, gibt `fire_mallocSlow` die **Reserve** (1 MB, beim Start genommen) zurück und versucht es noch einmal; gelingt es, ist die Ausnahme
+  einer fehl, gibt `fire_mallocSlow` erst zurück, was der Pool der Objekte an leeren Blöcken hält (`objPoolTrim`), dann ein Viertel der **Reserve** nach dem
+  anderen (1 MB, beim Start genommen), und versucht es jedes Mal noch einmal; (eine Anforderung, die größer ist als die ganze Reserve, rührt sie nicht an; haben andere Threads sie
+  gerade verbraucht, wartet ein nativer Thread höchstens 0,2 s auf sie); gelingt es mit der Reserve, ist die Ausnahme
   **angemeldet** (`g_guard |= FIRE_GUARD_OOM`, `g_stackLimit = UINTPTR_MAX`, `g_tick = 0`) und wird am nächsten Eintritt einer fire-Funktion (die Prüfung
   des Stacks unten schlägt sofort an) oder am nächsten sicheren Punkt (`pollSignals`/`pollLoop`) geworfen - nicht mitten in der Laufzeit, die ihr NULL
   noch selbst behandelt. Wo der Fehlschlag eine Größe des Programms ist (`new int[n]`, `new byte[n]`, `new T[n][m]`, ein typisiertes Array), wirft die
@@ -186,7 +188,12 @@ Speichermangel und ein Stack-Überlauf sind Ausnahmen, die ein Programm fangen k
   `sizeTooLarge`; `ToUnicode(n)` eines Strings), ein String (`allocStrOr`/`strTooLong`: "A string of N characters is longer than one can be (at most
   2147483647)." - die Verkettung `concat`, `Replace`, `PadLeft`/`PadRight`, `Join`; die Länge wird in 64 Bit gerechnet; ein String dieser Größe, für den
   der Speicher fehlt, ebenso, "Out of memory."), der Puffer eines `StringBuilder` über 2147483647 Bytes. Wenn ein `catch` endet
-  (`throwValueR` nach `h->fn`, `fire_guardCaught`), wird die Reserve wieder genommen. Reicht auch die Reserve nicht, ist es ein Absturz (unten).
+  (`throwValueR` nach `h->fn`, `fire_guardCaught`), wird die Reserve wieder genommen. Ist noch zu wenig frei, nimmt sie kleinere
+  Stücke und versucht es an den nächsten sicheren Punkten wieder. Reicht auch die Reserve nicht, ist es ein Absturz (unten).
+* **Tabellen der Laufzeit** (die Slots, der Pool der Strings, die Liste der Zombies): sie verdoppeln sich. Fehlt dafür der Speicher, wachsen sie um ein Achtel, sonst um 256 zurückgehaltene
+  Plätze, und die Ausnahme ist angemeldet; die Reserve bezahlt nie eine Verdoppelung. Das gilt auf dem PC; in der VM ebenso für ihre Slots (dort in Segmenten).
+* **Schleifen ohne Aufruf**: ein Programm, das die Ausnahme fangen kann, prüft auch auf dem PC am Rücksprung einer Schleife, die Speicher anfordert, und am Ende eines `try`-Blocks (`fire_oomPoll`, wie die kleinen Ziele).
+* **Was tödlich bleibt**: ein Thread, für dessen Stack der Speicher fehlt ("could not start a thread"), und die tiefe Kopie eines riesigen Objektbaums, deren Liste der Kopien nicht wachsen kann.
 * **Die Größe der Reserve**: `--memory-reserve <Größe>|auto`, sonst `"memoryReserve"` des Projekts, sonst `"memoryReserve"` des Ziels (eingebaut oder
   aus `fire.native.json`), sonst auf dem PC 1 MB (`FIRE_OOM_RESERVE`); die VM hat immer 1 MB. Höchstens 1 GB, auf 16-Bit-Zielen 32000 Bytes. Auf dem PC
   kann weniger als etwa 256 KB zu wenig sein (der Pool der Objekte holt große Blöcke).
