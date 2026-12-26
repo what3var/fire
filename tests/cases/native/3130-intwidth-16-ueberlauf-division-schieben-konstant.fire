@@ -13,14 +13,14 @@ var big = 1000
 print(big * big)
 int u[3]
 u[0] = 32767
-u[0]++
+u[0]$++
 print(u[0])
 class P { public int x }
 var p = new P()
 p.x = 300 * 300
 print(p.x)
 var s = 0
-for (var i = 0; i < 1000; i++) { s += i }
+for (var i = 0; i < 1000; i++) { s$ += i }
 print(s)
 var buf = new byte[30000]
 print(buf.length)

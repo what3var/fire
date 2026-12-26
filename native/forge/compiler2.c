@@ -215,12 +215,19 @@ static void fcCompileTreeValue(FcComp* cm, FcExpr* expr) {
     fcDictRemove(cm->sh->rawTreeValues, expr);
 }
 
+/* the ConvertWidth the type checker asked for (checkWidths: 1 + (bits | flags << 8)) */
+static void EmitNotedWidth(FcComp* cm, void* noted) {
+    int code = (int)(intptr_t)noted - 1;
+    E_op(cm, OP_ConvertWidth);
+    E_u8(cm, code & 0xFF);
+    E_widthFlags(cm, (code >> 8) & 0xFF);
+}
 static void CompileExprIn(FcComp* cm, FcExpr* expr);
-/* (a store inside the value of a compound assignment is a store of its own: it checks - cutStores holds for the store of the compound assignment only) */
+/* (a store inside the value of a compound assignment is a store of its own - cutStores holds for the store of the compound assignment only) */
 static void CompileExpr(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
-    volatile bool outerCut = cm->cutStores;
-    cm->cutStores = false;
+    volatile uint8_t outerCut = cm->cutStores;
+    cm->cutStores = CS_Check;
     FC_TRY(c) {
         CompileExprIn(cm, expr);
     } FC_CATCH(c) {
@@ -278,10 +285,7 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */
         if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &demand)) {   /* (a value of type any into an element of a width: it must fit) */
-            int code = (int)(intptr_t)demand - 1;
-            E_op(cm, OP_ConvertWidth);
-            E_u8(cm, code & 0xFF);
-            E_widthFlags(cm, (code >> 8) & 0xFF);
+            if (expr->kind != EK_IncDecExpr) EmitNotedWidth(cm, demand);   /* (`x++`: before the store - EmitStep) */
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
         if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->native != NULL) EmitNativeGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->native, ((FcLocalGuard*)guard)->what);
@@ -1583,11 +1587,10 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
 static void EmitSetFieldAccessor(FcComp* cm, const char* name);
 
 static void CompileAssignCore(FcComp* cm, FcAssignExpr* a);
-/* `b += x` is `b = b + x` with the same node as the target (the parser): its store cuts to a width like the arithmetic of the width (TYPING 4.2.1) */
-static bool fcIsCompoundAssign(const FcAssignExpr* a) { return a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target; }
 static void CompileAssign(FcComp* cm, FcAssignExpr* a) {
-    bool outer = cm->cutStores;
-    cm->cutStores = fcIsCompoundAssign(a);
+    uint8_t outer = cm->cutStores;
+    FcBinaryExpr* sum = a->cast ? NULL : fcCompoundOf(a);   /* (`x$ += y`, `x! += y`: the cast has seen to the width) */
+    cm->cutStores = sum == NULL ? CS_Check : sum->checked || sum->op == BOP_Mod ? CS_Sum : CS_Cut;
     CompileAssignCore(cm, a);
     cm->cutStores = outer;
 }
@@ -1638,8 +1641,10 @@ static void CompileAssignCore(FcComp* cm, FcAssignExpr* a) {
             if (MayBeUnclaimed(cm, a->value)) E_op(cm, OP_ClaimToArray);
         }
         NoteReceiverTypeArgs(cm, (FcExpr*)ix);
-        /* (through an array whose type is not known here: a number must fit the element's width - TYPING 8 phase 4; a compound assignment cuts) */
-        if (!cm->cutStores && cm->sh->rr->dynamicElementStores && fcDictHas(cm->sh->rr->dynamicElementStores, a)) E_op(cm, OP_CheckElementWidth);
+        /* (through an array whose type is not known here: a number must fit the element's width - TYPING 8 phase 4; `a[i] += x`: a whole number) */
+        if (cm->cutStores != CS_Cut && cm->sh->rr->dynamicElementStores && fcDictHas(cm->sh->rr->dynamicElementStores, a)) {
+            if (cm->cutStores == CS_Sum) E_checked(cm, OP_CheckElementWidth); else E_op(cm, OP_CheckElementWidth);
+        }
         E_op(cm, OP_ArraySet);
         return;
     }
@@ -1807,21 +1812,30 @@ static void CompileTakeAssign(FcComp* cm, FcIdentifierExpr* id, FcUnaryExpr* tak
 
 static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e);
 static void CompileIncDec(FcComp* cm, FcIncDecExpr* e) {
-    bool outer = cm->cutStores;
-    cm->cutStores = true;   /* (`b++` on a width wraps, as the arithmetic of the width) */
+    uint8_t outer = cm->cutStores;
+    cm->cutStores = e->cut ? CS_Cut : CS_Sum;
     CompileIncDecCore(cm, e);
     cm->cutStores = outer;
 }
+/* the step of `x++`: checked (a number that does not fit, the end of an enum: OverflowException), `x$++` cut; a proven loop counter needs no check (safeSteps).
+ * Behind it the width of a `var` that has one by its initializer (checkWidths: the type checker). */
+static void EmitStep(FcComp* cm, FcIncDecExpr* e) {
+    FcOp op = e->isIncrement ? OP_StepAdd : OP_StepSub;
+    void* width;
+    if (e->cut || (cm->sh->rr->safeSteps && fcDictHas(cm->sh->rr->safeSteps, e))) E_op(cm, op); else E_checked(cm, op);
+    if (e->cutTo == 6) EmitCoerceTypeStatic(cm, TAG_Char);
+    if (cm->sh->rr->checkWidths && fcDictTry(cm->sh->rr->checkWidths, e, &width)) EmitNotedWidth(cm, width);
+}
 static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     FcCtx* c = CC_;
-    FcOp addSubOp = e->isIncrement ? OP_StepAdd : OP_StepSub;
     FcIdentifierExpr* id;
     FcResolvedRef* refKind;
     if (e->target->kind == EK_IndexExpr) {
         CompileExpr(cm, ((FcIndexExpr*)e->target)->target);
         CompileExpr(cm, ((FcIndexExpr*)e->target)->index);
         E_op(cm, OP_IncDecIndex);
-        E_u8(cm, e->isIncrement ? 1 : 0);
+        if (!e->cut || e->cutTo) fcChunkUseFeature(CH_, FC_LEVEL_Overflows);
+        E_u8(cm, (e->isIncrement ? 1 : 0) | (e->cut ? e->cutTo << 2 : 2));
         E_u8(cm, e->isPrefix ? 1 : 0);
         return;
     }
@@ -1834,7 +1848,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
             E_op(cm, OP_GetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
             if (!e->isPrefix) E_op(cm, OP_Dup);
             EmitLoadConst(cm, fcMakeInt(c, 1));
-            E_op(cm, addSubOp);
+            EmitStep(cm, e);
             EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
             E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
             if (!e->isPrefix) E_op(cm, OP_Pop);
@@ -1845,7 +1859,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         E_op(cm, OP_GetField); E_u16(cm, E_str(cm, me->name));
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
-        E_op(cm, addSubOp);
+        EmitStep(cm, e);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
         EmitWidthIfNeeded(cm, FieldStoreWidth(cm, me->name), fcRpFieldUnit(cm, me->name));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, me->name));
@@ -1858,7 +1872,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         E_op(cm, OP_PtrRead);
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
-        E_op(cm, addSubOp);
+        EmitStep(cm, e);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
         E_op(cm, OP_PtrWrite);
         if (!e->isPrefix) E_op(cm, OP_Pop);
@@ -1874,7 +1888,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         E_op(cm, OP_GetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
-        E_op(cm, addSubOp);
+        EmitStep(cm, e);
         EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         E_op(cm, OP_SetStaticField); E_u16(cm, classNameConstIdx); E_u16(cm, fieldNameConstIdx);
         if (!e->isPrefix) E_op(cm, OP_Pop);
@@ -1886,7 +1900,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
         E_op(cm, OP_GetField); E_u16(cm, E_str(cm, id->name));
         if (!e->isPrefix) E_op(cm, OP_Dup);
         EmitLoadConst(cm, fcMakeInt(c, 1));
-        E_op(cm, addSubOp);
+        EmitStep(cm, e);
         if (!e->isPrefix) E_op(cm, OP_RotateUnderTop);
         EmitWidthIfNeeded(cm, FieldStoreWidth(cm, id->name), fcRpFieldUnit(cm, id->name));
         E_op(cm, OP_SetField); E_u16(cm, E_str(cm, id->name));
@@ -1899,7 +1913,7 @@ static void CompileIncDecCore(FcComp* cm, FcIncDecExpr* e) {
     else fcCompNotSupported(cm, "'++'/'--' on '%s' is not possible.", id->name);
     if (!e->isPrefix) E_op(cm, OP_Dup);
     EmitLoadConst(cm, fcMakeInt(c, 1));
-    E_op(cm, addSubOp);
+    EmitStep(cm, e);
     /* EmitStore */
     if (refKind->kind == RR_Local) {
         EmitCheckUnitIfNeeded(cm, refKind->requiredUnit);
@@ -2121,7 +2135,7 @@ static void CompileBinary(FcComp* cm, FcBinaryExpr* b) {
         case BOP_GtEq: op = OP_GtEq; break;
         default: fcCompNotSupported(cm, "BinaryOp %d", (int)b->op);
     }
-    E_op(cm, op);
+    if (b->checked && op != OP_PowerFloat) E_checked(cm, op); else E_op(cm, op);
 }
 
 static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr) {
@@ -2129,11 +2143,11 @@ static void EmitCoercedOperands(FcComp* cm, FcExpr* leftExpr, FcExpr* rightExpr)
     FcCpCoercion right = CompilerAnalyzeCoercion(rightExpr);
     bool leftFixed, rightFixed, leftAuto, rightAuto;
     CompileExpr(cm, left.inner);
-    if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, TokenTypeToTag(cm, left.explicitType));
+    if (left.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, left.explicitType)));
     if (left.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, left.explicitUnit));
     leftFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&left) && !CI_RequestsAnyAuto(&right) && EmitFixedCoercion(cm, leftExpr, &left);
     CompileExpr(cm, right.inner);
-    if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, TokenTypeToTag(cm, right.explicitType));
+    if (right.explicitType >= 0) EmitCoerceTypeStatic(cm, CheckedTag(TokenTypeToTag(cm, right.explicitType)));
     if (right.explicitUnit != NULL) EmitCoerceUnitStatic(cm, fcUParse(CC_, right.explicitUnit));
     rightFixed = !cm->sh->anchorAtRunTime && CI_RequestsAnyAuto(&right) && !CI_RequestsAnyAuto(&left) && EmitFixedCoercion(cm, rightExpr, &right);
     if (leftFixed || rightFixed) return;

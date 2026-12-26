@@ -1,0 +1,1 @@
+6511-casts-on-the-left-that-are-none.fire(4): error E3178: '!' never stands alone - write 'x!' (a cast follows the value directly: 'x!int', a not precedes its operand: '!x')

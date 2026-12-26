@@ -81,8 +81,9 @@ typedef struct { FcExpr h; FcExpr* value; } FcThrowExpr;
 /* typedCopy: `copy!T x`, `flat!T x`, `copy! x` (docs/spec/TYPING.md 4.9) - copyType the T written (NULL: `copy! x`, the type checker takes it from the target and
  * puts it here); copyCut: `copy$T x` (the elements are cut like `x$T`, not checked like `x!T`) */
 typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; bool typedCopy; bool copyCut; FcTypeRef* copyType; } FcUnaryExpr;
+/* checked: the operation of `x += y`, `-=`, `*=`, `/=`, `^=` - a whole number that does not fit throws (SPEC 1.1; not in `x$ += y`, which cuts) */
 /* caseTest: the `==` (or `!=`) of a case of a switch with its value - a case of another kind never matches (it is no undefined, OP_EqCase) */
-typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; } FcBinaryExpr;
+typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; bool checked; } FcBinaryExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcExpr* target; } FcRebindExpr;
 typedef struct { FcExpr h; FcExpr* condition; FcExpr* then; FcExpr* otherwise; } FcConditionalExpr;
 typedef struct { FcExpr h; FcExpr* operand; const char* targetUnitName; bool relabel; } FcUnitCoerceExpr;
@@ -99,10 +100,16 @@ typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
 typedef struct { FcExpr h; FcExpr* callee; FcList* args; FcList* typeArgs; FcList* argNames; bool awaited; bool dedicated; } FcCallExpr;
 typedef struct { FcExpr h; FcExpr* target; const char* name; } FcMemberExpr;
 typedef struct { FcExpr h; FcExpr* target; FcExpr* index; } FcIndexExpr;
-typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; } FcAssignExpr;   /* parenthesized: an assignment in parentheses (`if ((a = b))`); pattern: the binding of a pattern (`x is of T y`) */
+typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; char cast; } FcAssignExpr;   /* parenthesized: an assignment in parentheses (`if ((a = b))`); pattern: the binding of a pattern (`x is of T y`); cast: '!' or '$' of `x! = y`, `x$ += y` - the value is the cast `y!`, `(x + y)$` to the type of x */
+static inline bool fcIsComparison(FcBinaryOp op) { return op == BOP_Eq || op == BOP_NotEq || op == BOP_Lt || op == BOP_LtEq || op == BOP_Gt || op == BOP_GtEq; }
+/* the operation of a compound assignment - `x += y` is `x = x + y` with the same node as the target, `x$ += y` the cast of it (the parser); NULL: a plain `=` */
+static inline FcBinaryExpr* fcCompoundOf(const FcAssignExpr* a) {
+    FcExpr* v = a->cast && a->value->kind == EK_TypeCoerceExpr ? ((FcTypeCoerceExpr*)a->value)->operand : a->value;
+    return v->kind == EK_BinaryExpr && ((FcBinaryExpr*)v)->left == a->target ? (FcBinaryExpr*)v : NULL;
+}
 typedef struct FcWithSet { int line; const char* name; FcExpr* value; } FcWithSet;
 typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null */
-typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; } FcIncDecExpr;
+typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; bool cut; int cutTo; } FcIncDecExpr;   /* cut: `x$++`; cutTo: the width it cuts to (the type checker; fire_stepCut: 1 byte, 2..4 int[8], int[16], int[32], 5 word, 6 char) */
 
 /* ---- statements ---- */
 #define FC_STMT_KINDS(X) \

@@ -61,11 +61,15 @@ static bool xIntInPlace(FgSC* x, const char* op, FgFlow** after, int* target) {
     if (IsScalar(d - 1)) {
         if (KindOfType(Ty(d - 1)) != KindInt) return false;
         b = SN(d - 1);
-        E("if (FIRE_LIKELY(%s.kind == K_Int && (%s.unit | %s.wide | %s.reserved) == 0)) { %s.i = FIRE_INT_CUT((int64_t)((uint64_t)%s.i %s (uint64_t)%s)); goto L%d; }", a, a, a, a, v, a, op, b, *target);
+        if (ins->checked) E("if (FIRE_LIKELY(%s.kind == K_Int && (%s.unit | %s.wide | %s.reserved) == 0)) { int64_t m_; if (FIRE_LIKELY(!fire_%s64Over(%s.i, %s, &m_) && FIRE_INT_CUT(m_) == m_)) { %s.i = m_; goto L%d; } }", a, a, a, a, *op == '+' ? "add" : "sub", a, b, v, *target);
+        else E("if (FIRE_LIKELY(%s.kind == K_Int && (%s.unit | %s.wide | %s.reserved) == 0)) { %s.i = FIRE_INT_CUT((int64_t)((uint64_t)%s.i %s (uint64_t)%s)); goto L%d; }", a, a, a, a, v, a, op, b, *target);
     }
     else {
         b = SR(d - 1);
-        E("if (FIRE_LIKELY(%s.kind == K_Int && %s.kind == K_Int && (%s.unit | %s.unit | %s.wide | %s.wide | %s.reserved | %s.reserved) == 0)) { %s.i = FIRE_INT_CUT((int64_t)((uint64_t)%s.i %s (uint64_t)%s.i)); goto L%d; }",
+        if (ins->checked)
+            E("if (FIRE_LIKELY(%s.kind == K_Int && %s.kind == K_Int && (%s.unit | %s.unit | %s.wide | %s.wide | %s.reserved | %s.reserved) == 0)) { int64_t m_; if (FIRE_LIKELY(!fire_%s64Over(%s.i, %s.i, &m_) && FIRE_INT_CUT(m_) == m_)) { %s.i = m_; goto L%d; } }",
+                a, b, a, b, a, b, a, b, *op == '+' ? "add" : "sub", a, b, v, *target);
+        else E("if (FIRE_LIKELY(%s.kind == K_Int && %s.kind == K_Int && (%s.unit | %s.unit | %s.wide | %s.wide | %s.reserved | %s.reserved) == 0)) { %s.i = FIRE_INT_CUT((int64_t)((uint64_t)%s.i %s (uint64_t)%s.i)); goto L%d; }",
             a, b, a, b, a, b, a, b, v, a, op, b, *target);
     }
     *after = fgFlowClone(g, st);
@@ -75,7 +79,27 @@ static bool xIntInPlace(FgSC* x, const char* op, FgFlow** after, int* target) {
     return true;
 }
 /* `+` where the types are not known: the operator of a class, texts, numbers */
+/* `x += y`, `x++`, ... whose types say nothing: the operator of the class of x, else the arithmetic that throws where the result does not fit */
+static FgStep xBinaryChecked(FgSC* x, const char* fnName, const char* opMethod, bool step) {
+    const char* a = S(d - 2);
+    const char* b = S(d - 1);
+    const char* list = R(d - 2) || R(d - 1) || !(BK(d - 2) == KindInt || BK(d - 2) == KindFloat || BK(d - 2) == KindWord) ? fcFmt(g->c, "&%s", OwnerList()) : "NULL";
+    bool overload = xLeftMayOverload(x, opMethod, d - 2) && UseOperator(g, opMethod), ref = R(d - 2) || R(d - 1);
+    const char* plain = step ? fcFmt(g->c, "fire_step(%s, %s, %s)", a, streq0(fnName, "sub") ? "true" : "false", list)
+        : streq0(fnName, "add") ? fcFmt(g->c, "fire_addC(%s, %s, %s)", a, b, list)
+        : fcFmt(g->c, "fire_%sC(%s, %s)", streq0(fnName, "divide") ? "div" : streq0(fnName, "power") ? "pow" : fnName, a, b);
+    if (overload) {
+        if (step) E("if (%s.kind == K_Class) %s = stepOf(%s, %s);", a, b, a, b);
+        E("%s = %s.kind == K_Class ? %s(%s, %s, &%s) : %s;", a, a, OperatorWrapper(g, opMethod), a, b, OwnerList(), plain);
+        ref = true;
+    }
+    else E("%s = %s;", a, plain);
+    if (overload || ref) Check(); else xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a));
+    d--; SetR(d - 1, ref);
+    return Next();
+}
 static FgStep xBinaryAdd(FgSC* x) {
+    if (ins->checked) return xBinaryChecked(x, "add", "operator+", ins->op == OP_StepAdd);
     if (xLeftMayOverload(x, "operator+", d - 2) && UseOperator(g, "operator+")) {
         const char* a = S(d - 2);
         const char* b = S(d - 1);
@@ -105,6 +129,7 @@ static FgStep xBinary(FgSC* x, const char* fnName, const char* opMethod) {
     const char* ba;
     const char* bb;
     Need(2);
+    if (ins->checked) return xBinaryChecked(x, fnName, opMethod, ins->op == OP_StepSub);
     if (xLeftMayOverload(x, opMethod, d - 2) && UseOperator(g, opMethod)) {
         const char* oa = SR(d - 2);
         const char* ob = SR(d - 1);
@@ -198,12 +223,29 @@ static const char* xWordBits(FgSC* x, int k) {
     if (K(k) == KindInt && U(k) == 0) return fcFmt(g->c, "((uint64_t)(int64_t)%s.i & FIRE_WORD_MASK)", S(k));
     return NULL;
 }
+static const char* xOverName(const char* op) { return *op == '+' ? "add" : *op == '-' ? "sub" : "mul"; }
 static bool xTypedWord(FgSC* x, const char* op) {
     const char* wx;
     const char* wy;
     const char* a;
     const char* b;
     if (K(d - 2) != KindWord && K(d - 1) != KindWord) return false;
+    if (ins->checked && !streq0(op, "/")) {
+        bool wordRight = K(d - 1) == KindWord;
+        const char* fn = xOverName(op);
+        if (!SlotScalars() || K(d - 2) != KindWord || !(wordRight || NarrowInt(d - 1)) || !IsScalar(d - 1) || !IsScalar(d - 2)) return false;
+        wx = SW(d - 2); wy = wordRight ? SW(d - 1) : SN(d - 1);
+        {
+            const char* r = ScalarName(g, f, st, d - 2);
+            E("{ FireWord m_; if (FIRE_UNLIKELY(fire_%sOverW%s(%s, %s, &m_))) %s %s = m_; }", fn, wordRight ? "" : "I", wx, wy,
+                xThrower(x, fcFmt(g->c, "fire_overflowW%s('%s', %s, %s);", wordRight ? "W" : "", op, wx, wy)), r);
+            SetT(d - 2, TypeOf(KindWord, 0)); SetR(d - 2, false); g->kindsKept = true;
+            if (d - 2 < 64) st->alias[d - 2] = NULL;
+            st->scalar |= 1ULL << (d - 2);
+        }
+        d--;
+        return true;
+    }
     if (SlotScalars() && xWordOperand(x, d - 2) && xWordOperand(x, d - 1) && !(streq0(op, "/") || streq0(op, "%"))) {
         const char* expr;
         wx = SW(d - 2); wy = SW(d - 1);
@@ -287,6 +329,7 @@ static bool xTypedArith(FgSC* x, const char* op) {
             SetT(d - 2, narrow); SetR(d - 2, false); g->kindsKept = true;
             if (d - 2 < 64) st->alias[d - 2] = NULL;
             r = ScalarName(g, f, st, d - 2);
+            if (streq0(op, "/") && ins->checked) E("{ FireInt m_; if (FIRE_UNLIKELY(%s == -1 && fire_subOver(0, %s, &m_))) %s }", yv, xv, xThrower(x, fcFmt(g->c, "fire_overflowI('/', %s, %s);", xv, yv)));
             if (streq0(op, "/"))
                 E("if (FIRE_LIKELY(%s != 0)) %s = %s == -1 ? (FireInt)(0 - (FireUInt)%s) : %s / %s; else { Value m_ = divide(%s, %s); %s = (FireInt)m_.i; }", yv, r, yv, xv, xv, yv,
                     ScalarValueOf(g, KindInt, ux, xv), ScalarValueOf(g, KindInt, uy, yv), r);
@@ -294,6 +337,14 @@ static bool xTypedArith(FgSC* x, const char* op) {
                 E("if (FIRE_LIKELY(%s > 0)) %s = %s %% %s; else { Value m_ = modulo(%s, %s); %s = (FireInt)m_.i; }", yv, r, xv, yv, ScalarValueOf(g, KindInt, ux, xv), ScalarValueOf(g, KindInt, uy, yv), r);
             st->scalar |= 1ULL << (d - 2);
             xCheckIf(x, fcFmt(g->c, streq0(op, "/") ? "%s == 0" : "%s <= 0", yv));
+        }
+        else if (ins->checked) {
+            const char* r;
+            SetT(d - 2, narrow); SetR(d - 2, false); g->kindsKept = true;
+            if (d - 2 < 64) st->alias[d - 2] = NULL;
+            r = ScalarName(g, f, st, d - 2);
+            E("{ FireInt m_; if (FIRE_UNLIKELY(fire_%sOver(%s, %s, &m_))) %s %s = m_; }", xOverName(op), xv, yv, xThrower(x, fcFmt(g->c, "fire_overflowI('%s', %s, %s);", op, xv, yv)), r);
+            st->scalar |= 1ULL << (d - 2);
         }
         else SetScalar(d - 2, narrow, fcFmt(g->c, "(FireInt)((FireUInt)%s %s (FireUInt)%s)", xv, op, yv));
         d--;
@@ -335,7 +386,16 @@ static bool xTypedArith(FgSC* x, const char* op) {
         else return false;
     }
     unitArg = unit == 0 ? "" : fcFmt(g->c, ", %s", UnitC(g, unit));
-    if (ints) {
+    if (ints && ins->checked && !streq0(op, "%")) {
+        if (ins->op == OP_StepAdd || ins->op == OP_StepSub) E("%s = fire_step(%s, %s, NULL);", a, a, ins->op == OP_StepSub ? "true" : "false");   /* (the entry of an enum) */
+        else if (streq0(op, "+") || streq0(op, "-")) {   /* (inline where both are ints and the sum fits) */
+            E("{ int64_t m_; if (FIRE_LIKELY(%s%s!fire_%s64Over(%s.i, %s.i, &m_) && FIRE_INT_CUT(m_) == m_)) %s = IntOp(m_, %s, %s, %s); else %s = fire_%sC(%s, %s%s); }", guard, *guard ? " && " : "",
+                xOverName(op), a, b, a, unit == 0 ? "0" : UnitC(g, unit), a, b, a, xOverName(op), a, b, streq0(op, "+") ? ", NULL" : "");
+        }
+        else E("%s = fire_%sC(%s, %s);", a, streq0(op, "/") ? "div" : xOverName(op), a, b);
+        xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a));
+    }
+    else if (ints) {
         if (streq0(op, "/")) { E("%s = divide(%s, %s);", a, a, b); xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", a)); }
         else if (streq0(op, "%")) {
             E("%s = FIRE_LIKELY(%s%s.i > 0) ? IntOp(%s.i %% %s.i, %s, %s, %s) : modulo(%s, %s);", a, *guard ? fcFmt(g->c, "%s && ", guard) : "", b, a, b, unit == 0 ? "0" : UnitC(g, unit), a, b, a, b);
@@ -363,6 +423,7 @@ static bool xScalarPower(FgSC* x, bool toFloat) {
     int pu;
     if (!SlotScalars() || !RealOperand(d - 2) || !RealOperand(d - 1) || U(d - 2) != U(d - 1)) return false;
     pu = U(d - 2);
+    if (ins->checked && !toFloat && K(d - 2) == KindInt && K(d - 1) == KindInt) return false;
     if (!toFloat && NarrowInt(d - 2) && NarrowInt(d - 1)) {
         const char* xv = SN(d - 2);
         const char* ev = SN(d - 1);
@@ -581,7 +642,7 @@ static FgStep StepCore2(FgSC* x) {
                 SetT(d - 1, (Ty(d - 1) & 0xFF) | U(d - 2) << 8);
             if (xTypedWord(x, "+") || xTypedArith(x, "+")) return Next();
             if (ins->op == OP_Add && xIntInPlace(x, "+", &inPlace, &inPlaceTarget)) { FgStep r = xBinaryAdd(x); return xInPlaceStep(r, inPlace, inPlaceTarget); }
-            if (ins->op == OP_StepAdd) { const char* b = S(d - 1); const char* a = S(d - 2); E("%s = stepOf(%s, %s);", b, a, b); }
+            if (ins->op == OP_StepAdd && !ins->checked) { const char* b = S(d - 1); const char* a = S(d - 2); E("%s = stepOf(%s, %s);", b, a, b); }
             return xBinaryAdd(x);
         case OP_Power: Need(2); return xScalarPower(x, false) ? Next() : xBinary(x, "power", "operator^");
         case OP_PowerFloat: Need(2); return xScalarPower(x, true) ? Next() : xBinary(x, "powerF", "operator^");
@@ -592,7 +653,7 @@ static FgStep StepCore2(FgSC* x) {
                 SetT(d - 1, (Ty(d - 1) & 0xFF) | U(d - 2) << 8);
             if (xTypedWord(x, "-") || xTypedArith(x, "-")) return Next();
             if (ins->op == OP_Sub && xIntInPlace(x, "-", &inPlace, &inPlaceTarget)) { FgStep r = xBinary(x, "sub", "operator-"); return xInPlaceStep(r, inPlace, inPlaceTarget); }
-            if (ins->op == OP_StepSub) { const char* b; const char* a; Need(2); b = S(d - 1); a = S(d - 2); E("%s = stepOf(%s, %s);", b, a, b); }
+            if (ins->op == OP_StepSub && !ins->checked) { const char* b; const char* a; Need(2); b = S(d - 1); a = S(d - 2); E("%s = stepOf(%s, %s);", b, a, b); }
             return xBinary(x, "sub", "operator-");
         case OP_Mul: return xArith(x, true, "*", xTypedArith, "mul", "operator*");
         case OP_Div: return xArith(x, true, "/", xTypedArith, "divide", "operator/");
@@ -754,7 +815,7 @@ static FgStep StepCore2(FgSC* x) {
             d--; SetR(d - 1, true); return Next();
         }
         case OP_ConvertWidth: {
-            /* (flag 16: `!` and a store - the value must fit, else the ArgumentException: convertWidthChecked, wordOfChecked; without it `$`, `+=`, `++` cut) */
+            /* (flag 16: `!` and a store - the number must fit, else the OverflowException: convertWidthChecked, wordOfChecked; without it `$`, `|=` cut) */
             bool checkFit = (ins->a[1] & 16) != 0;
             Need(1);
             if (SlotScalars() && IsScalar(d - 1) && (ins->a[1] & 1) != 0 && (ins->a[1] & 8) == 0 && RealOperand(d - 1) && (!checkFit || ins->a[0] >= 64)) {

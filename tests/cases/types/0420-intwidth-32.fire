@@ -13,7 +13,7 @@ print(z)
 print(b.v)
 print(B.Id(t$int))
 int c = 1
-c += t
+c |= t
 print(c)
 //# modes: Release
 //# name: types 42: #intwidth 32

@@ -181,7 +181,7 @@ static bool JsonReachType(FgGen* g, const char* type, FcDict* seen) {
             for (i = 0; i < named->count && !is; i++) if (ClassIs(rc, (const char*)named->items[i])) is = true;
             if (!is || fgIsNotSerializable(rc) || !fcSetAdd(seen, rc)) continue;
             RegisterClass(g, rc->name);
-            if (streq0(rc->name, "List") || streq0(rc->name, "JsonObject")) continue;
+            if (streq0(rc->name, "List") || streq0(rc->name, "Dictionary") || streq0(rc->name, "JsonObject")) continue;   /* (what they hold is named by the type arguments) */
             fields = JsonFieldsOf(g, rc);
             for (i = 0; i < fields->count; i++) any |= JsonReachType(g, ((FgJsonField*)fields->items[i])->type, seen);
         }
@@ -208,7 +208,7 @@ static FcList* JsonTypeArgTexts(FgGen* g, const char* type) {
     }
     for (i = 0; i < parts->count; i++) {
         const char* arg = fgTrim(g->c, (const char*)parts->items[i]);
-        if (!*arg || strchr(arg, '$') || strchr(arg, '[') || strchr(arg, ' ')) continue;
+        if (!*arg || strchr(arg, '$') || strstr(arg, "[]") || strchr(arg, ' ')) continue;
         fcListAdd(g->c, r, (void*)arg);
     }
     return r;

@@ -3,7 +3,7 @@
 class Box { public byte B = 0 }
 class H {
     public static string Try(any lambda f) {
-        try { return "" + f() } catch (ArgumentException e) { return "throws" }
+        try { return "" + f() } catch (OverflowException e) { return "throws" }
     }
     public static int Take(byte b) { return b }
     public static byte Give(any v) { return v }
@@ -22,6 +22,6 @@ print(H.Try(() => { small[0] = big; return small[0] }) + " " + H.Try(() => { sma
 print(H.Try(() => H.Take(big)) + " " + H.Try(() => H.Take(fits)))
 print(H.Try(() => { box.B = big; return box.B }) + " " + H.Try(() => { box.B = fits; return box.B }))
 print(H.Try(() => H.Give(big)) + " " + H.Try(() => H.Give(fits)))
-buf[1] += 100
+buf[1]$ += 100
 print(buf[1])
 //# name: a value of type any stored into a width is checked at run time, an element of a buffer too (TYPING 4.2.1, 7)

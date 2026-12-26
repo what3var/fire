@@ -1,0 +1,36 @@
+Green
+Red
+Blue
+'Color' has no entry behind 'Blue'. Blue
+Red
+'Color' has no entry before 'Green'. Green
+True
+Green
+Red
+a
+c
+True
+There is no char before the first one (code 0).
+C
+B
+'Bitz' has no entry behind the number 9. 9
+All
+Red
+True
+Green
+Blue
+Red
+Blue
+field: OVF 'Color' has no entry behind 'Blue'.
+Red
+Red
+Green
+prop: OVF 'Color' has no entry before 'Green'.
+Red
+elem: OVF 'Color' has no entry behind 'Blue'.
+Red
+Blue
+Green
+Blue
+Red
+Blue

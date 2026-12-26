@@ -749,7 +749,8 @@ class StackOverflowException : Exception {
     construct(string message) { this.message = message }
 }
 
-// A whole number that does not fit any more (converted into the finer unit of a declaration: `int a : nm = 9000000000km`)
+// A number that does not fit: the result of `+=`, `-=`, `*=`, `++`, `--` in its variable (`byte b = 200; b += 100`), a checked cast (`300!byte`), a whole
+// number converted into the finer unit of a declaration (`int a : nm = 9000000000km`), `++` behind the last entry of an enum
 class OverflowException : Exception {
     construct(string message) { this.message = message }
 }
@@ -1224,6 +1225,16 @@ class __HashTable<K, V> {
         this.used = 0
     }
 
+    // (the empty table; `keys` and `vals` are made by the caller)
+    protected undefined __Start() {
+        this.hashes = new int[8]
+        this.next = new int[8]
+        this.live = new bool[8]
+        this.buckets = new int[8]
+        this.count = 0
+        this.used = 0
+    }
+
     // (30 bits: the hash fits the int array `hashes` also where an int has 32 bits; the buckets take its low bits)
     // (a destroyed object - not `is alive` - has no class any more: `is of IEquatable` would be the DestroyedException, SPEC 2.3; it is
     // compared by its reference, so a lookup, a Remove or ContainsValue past it does not throw. Its hash is -1: Find looks for the reference in every
@@ -1614,6 +1625,19 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
     /// Empties the dictionary (what it owns is destroyed).
     public undefined Clear() { this.ClearEntries() }
 
+    // (Json: the table of an empty object of the class and the entries that were read - they belong to the dictionary already; of a key that comes twice the last)
+    public undefined __JsonFill(any keys, any values) {
+        this.owns = Owns.Explicit
+        this.keys = new K[8]
+        this.vals = new V[8]
+        this.__Start()
+        for (defined int i = 0; i < keys.length; i++) {
+            defined int h = this.HashOf(keys[i])
+            defined int at = this.Find(keys[i], h)
+            if (at >= 0) { this.vals[at] = values[i] } else { this.Insert(keys[i], values[i], h) }
+        }
+    }
+
     /// The keys in the order they came in (a new list).
     public List<K> Keys {
         get {
@@ -1640,7 +1664,7 @@ class Dictionary<K, V> : __HashTable<K, V>, IEnumerable<KeyValuePair<K, V>> {
 // ---- the typed copy: `copy!T x`, `flat!T x`, `copy$T x`, `copy! x` (docs/spec/TYPING.md 4.9) ----
 // The compiler builds a converter for each level of T (a List, an array, a Dictionary, and their elements) and calls `__CopyTo.Run`: deep (`copy`) with
 // the copy of the value - its elements are taken over by the new container, the rest of the copy dies with the call -, flat with the value itself (the
-// elements stay where they are). An element is converted like a single value by a cast: `!` checks (a number that does not fit is the ArgumentException,
+// elements stay where they are). An element is converted like a single value by a cast: `!` checks (a number that does not fit is the OverflowException,
 // an object of another class too), `$` cuts a number.
 class __CopyTo {
     protected string shown
@@ -1675,7 +1699,7 @@ class __CopyNum : __CopyTo {
         this.unsigned = unsigned
     }
     public undefined Fail(any v, int at) {
-        throw new ArgumentException(this.Where(at) + " is " + v + " - it does not fit '" + this.shown + "' (the typed copy with '$' cuts it: 'copy$T x').")
+        throw new OverflowException(this.Where(at) + " is " + v + " - it does not fit '" + this.shown + "' (the typed copy with '$' cuts it: 'copy$T x').")
     }
     public any Element(any v, int at) {
         if (v == undefined) { return undefined }

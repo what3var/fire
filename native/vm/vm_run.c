@@ -2212,6 +2212,39 @@ static void vmRun(Vm* vm, int32_t base) {
             else { SYNC(); sp[-1] = sub(a, b); CHECK(); }
             break;
         }
+        case OP_ArithChecked: {   /* (`x += y`, `x++`: the operation as the compound assignment does it - a whole number that does not fit throws; SPEC 1.1) */
+            uint32_t k = *ip++;
+            Value b, a;
+            if (k == OP_CheckElementWidth) {   /* (an element of an array whose type is not known: whole numbers are checked, a float is rounded by the store) */
+                if ((sp[-3].kind == K_Buffer || sp[-3].kind == K_Array) && sp[-1].kind != K_Float) { SYNC(); sp[-1] = checkElementWidth(sp[-3], sp[-1]); CHECK(); }
+                break;
+            }
+            b = sp[-1]; a = sp[-2];
+            if (FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit && a.reserved == 0 && (k == OP_Add || k == OP_StepAdd || k == OP_Sub || k == OP_StepSub))) {
+                int64_t r;
+                bool add = k == OP_Add || k == OP_StepAdd;
+                if (FIRE_LIKELY(!(add ? fire_add64Over(a.i, b.i, &r) : fire_sub64Over(a.i, b.i, &r)))) {
+                    Value v = IntOp(r, a.unit, a, b);
+                    if (FIRE_LIKELY(v.i == r)) { sp--; sp[-1] = v; break; }
+                }
+            }
+            if (a.kind == K_Float && b.kind == K_Float && (k == OP_Add || k == OP_Sub) && (a.unit | b.unit | a.wide | b.wide | a.reserved | b.reserved) == 0) {
+                sp--; sp[-1] = Float((Real)(k == OP_Add ? a.f + b.f : a.f - b.f), 0);
+                break;
+            }
+            if (k == OP_StepAdd || k == OP_StepSub) {
+                bool down = k == OP_StepSub;
+                if (FIRE_UNLIKELY(a.kind == K_Class)) { VM_OPERATOR(down ? "operator-" : "operator+") }
+                SYNC(); sp--; sp[-1] = fire_step(a, down, &fr->scope->temp); CHECK();
+                break;
+            }
+            VM_OPERATOR(k == OP_Add ? "operator+" : k == OP_Sub ? "operator-" : k == OP_Mul ? "operator*" : k == OP_Div ? "operator/" : "operator^")
+            SYNC();
+            sp--;
+            sp[-1] = k == OP_Add ? fire_addC(a, b, &fr->scope->temp) : k == OP_Sub ? fire_subC(a, b) : k == OP_Mul ? fire_mulC(a, b) : k == OP_Div ? fire_divC(a, b) : fire_powC(a, b);
+            CHECK();
+            break;
+        }
         case OP_Mul: {
             Value b, a;
             VM_OPERATOR("operator*")
@@ -2320,6 +2353,23 @@ static void vmRun(Vm* vm, int32_t base) {
             if (op == OP_ArithLocalConstPop) { s = scAncestor(fr->scope, U16(ip)); slot = U16(ip + 2); k = fr->chunk->k[U16(ip + 4)]; mode = ip[6]; ip += 7; }
             else { slot = U16(ip); s = vmGlobalsOf(vm, slot); k = fr->chunk->k[U16(ip + 2)]; mode = ip[4]; ip += 5; }
             x = scSlot(s, slot);
+            if (mode & 4) {   /* (`x += 1`, `x++`: the variable keeps its value where the result does not fit) */
+                Value r, old = *x;
+                if (FIRE_LIKELY(old.kind == K_Int && k.kind == K_Int && old.unit == k.unit && old.reserved == 0)) {
+                    int64_t n;
+                    if (FIRE_LIKELY(!((mode & 1) ? fire_sub64Over(old.i, k.i, &n) : fire_add64Over(old.i, k.i, &n)))) {
+                        r = IntOp(n, old.unit, old, k);
+                        if (FIRE_LIKELY(r.i == n)) { *x = r; break; }
+                    }
+                }
+                SYNC();
+                r = (mode & 2) ? fire_step(old, (mode & 1) != 0, &fr->scope->temp) : (mode & 1) ? fire_subC(old, k) : fire_addC(old, k, &fr->scope->temp);
+                CHECK();
+                retain(r);
+                *x = r;
+                release(old);
+                break;
+            }
             if (FIRE_LIKELY(x->kind == K_Int && k.kind == K_Int && x->unit == k.unit))
                 *x = IntOp((int64_t)((mode & 1) ? (uint64_t)x->i - (uint64_t)k.i : (uint64_t)x->i + (uint64_t)k.i), x->unit, *x, k);
             else {
@@ -3706,15 +3756,42 @@ static void vmRun(Vm* vm, int32_t base) {
             break;
         }
         case OP_IncDecIndex: {
-            bool inc = ip[0] != 0, prefix = ip[1] != 0;
-            Value i = sp[-1], a = sp[-2], old, one, nv;
+            bool inc = (ip[0] & 1) != 0, prefix = ip[1] != 0, checked = (ip[0] & 2) != 0;
+            int cut = ip[0] >> 2;
+            Value i = sp[-1], a = sp[-2], old, nv;
             ip += 2;
             SYNC();
+            if (FIRE_UNLIKELY(a.kind == K_Class)) {   /* (`list[i]++`: its GetIndex and SetIndex, the target evaluated once) */
+                Value set[2];
+                VmClass* c = vmClassOfValue(vm, a);
+                VmProto* p;
+                if (!leafAlive(a)) { destroyedError(a); goto unwind; }
+                p = c ? vmFindMethod(vm, c, vmName(prog, "GetIndex"), 1, &i, a, NULL) : NULL;
+                if (!p) { char text[300]; snprintf(text, sizeof text, "Index access ('[]') on an instance of '%s', which has no 'GetIndex' method.", c ? c->name : "?"); fireError("ArgumentException", text); goto unwind; }
+                old = vmCallNested(vm, p, 1, &i, a, FR_NESTED);
+                if (g_unwind.active) goto unwind;
+                adopt(old, &fr->scope->temp);
+                nv = checked ? fire_step(old, !inc, &fr->scope->temp) : fire_stepCut(old, !inc, cut);
+                CHECK();
+                set[0] = i; set[1] = nv;
+                p = vmFindMethod(vm, c, vmName(prog, "SetIndex"), 2, set, a, NULL);
+                if (!p) { char text[300]; snprintf(text, sizeof text, "Index assignment ('[]=') on an instance of '%s', which has no 'SetIndex' method.", c->name); fireError("ArgumentException", text); goto unwind; }
+                release(vmCallNested(vm, p, 2, set, a, FR_NESTED));
+                if (g_unwind.active) goto unwind;
+                sp -= 2;
+                PUSH(prefix ? nv : old);
+                break;
+            }
             old = arrayGet(a, i);
             CHECK();
-            one = stepOf(old, Int(1));
-            nv = inc ? add(old, one) : sub(old, one);
-            CHECK();
+            if (checked) {
+                nv = fire_step(old, !inc, &fr->scope->temp);
+                CHECK();
+                if ((a.kind == K_Buffer || a.kind == K_Array) && nv.kind != K_Float) { nv = checkElementWidth(a, nv); CHECK(); }
+            } else {
+                nv = fire_stepCut(old, !inc, cut);
+                CHECK();
+            }
             nv = arraySet(a, i, nv);
             CHECK();
             sp -= 2;

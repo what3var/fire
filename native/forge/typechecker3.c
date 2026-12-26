@@ -2045,6 +2045,13 @@ static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallE
             }
         }
     }
+    /* (a result of a width - `byte lambda<any>`, `word lambda<any>`, the `R` of a type argument `byte`: the number must fit) */
+    if (t->treeTypes == NULL && lambda->ret && (lambda->byteResult || lambda->ret->kind == STK_Word || (lambda->ret->kind == STK_Int && (lambda->ret->raw || lambda->ret->bits)))) {
+        const FcST* r = lambda->ret;
+        bool byte = lambda->byteResult || (r->kind == STK_Int && r->raw);
+        fcDictPut(t->rr->checkWidths, c, (void*)(intptr_t)(1 + ((byte ? 8 : r->kind == STK_Word ? 0 : r->bits) | (4 | 16 | (byte ? 2 : r->kind == STK_Word ? 8 : 0)) << 8)));
+        if (byte && !r->raw) { FcST* b = stCopy(TC_, r); b->raw = true; b->unit = FC_UNITLESS; b->unitIsDimension = false; return b; }
+    }
     /* (`undefined lambda<...>`: a lambda that gives a value fits the declaration, as a method's result may be left unused - the call gives nothing, the
      * value is discarded; a call that is a statement discards it anyway, typechecker2.c SK_ExprStmt - DECISIONS Nachtrag 21.12.2026 (7), point 3) */
     if (t->treeTypes == NULL && lambda->ret && lambda->ret->kind == STK_Undefined) fcSetAdd(t->rr->discardedResults, c);

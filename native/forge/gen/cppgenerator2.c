@@ -1593,7 +1593,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         if (cls->rc->isRecord) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } %s", CString(g, name), check);
         if (*check) fgArmAdd(g, unitArms, cls->id, fcFmt(g->c, "%sbreak;", check));
     }
-    unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "");
+    unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), fcFmt(g->c, "%s%s", g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "", g->usesFieldGives ? "    g_unwind.gave = x;\n" : ""));
     valueIndex = fgReplace(g->c, indexCode, "FIELD_MISSING_RETURN", "return Undef();");
     voidIndex = fgReplace(g->c, indexCode, "FIELD_MISSING_RETURN", "return;");
     notObject = fcFmt(g->c, "    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, %s);\n", CString(g, name));
@@ -1781,6 +1781,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             if (*(arrayCheck = FieldArrayCheck(g, cls->rc, name, "o")))
                 unit = fcFmt(g->c, "%s%s%s", unit, arrayCheck, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
             if (cls->rc->isRecord) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
+            if (*unit && (g->usesFieldGives || Modular)) unit = fcFmt(g->c, "%sg_unwind.gave = x; ", unit);
             FieldPlace(g, cls->rc, index, &armSlot, &armHalf);
             if ((rawArm = RawRef(g, cls->rc, index, "o")) != NULL) {
                 fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %s%s%s = %s; return; }", fieldGuardSet, unit, rawArm, RawFromValue(g, RawTypeAt(g, cls->rc, index), "x")));
@@ -1810,7 +1811,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             else if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), gf.declaring, gf.access, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
             else if (setter) fgArmAdd(g, getArms, label, fcFmt(g->c, "return missingField(v, %s);", CString(g, name)));
             if (foreignSet) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sfireSetField(v, x, %s, list, caller); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), CString(g, name)));
-            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name));
+            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); %sreturn; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name, g->usesFieldGives || Modular ? "g_unwind.gave = x; " : ""));
             else if (getter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ noSetterError(v, %s); return; }", CString(g, name)));
         }
     }

@@ -1,0 +1,126 @@
+class A2 { }
+class D2 : A2 { public string N() { return "dog" } }
+class Q { public byte b = 1; public static byte s = 0; public int[16] n = 1; public byte Prop { get; set; } = 1 }
+class H {
+    public static int calls = 0
+    public static int At() { calls++; return 0 }
+    public static undefined T(string name, undefined lambda<> f) {
+        try { f(); print(name + ": ok") }
+        catch (OverflowException e) { print(name + ": OVF " + e.Message) }
+        catch (Exception e) { print(name + ": " + e.Message) }
+    }
+    public static undefined Loc(int big, any z, any d) {
+        byte b = 1
+        b! = 4 + big - 298
+        print(b)
+        try { b! = big } catch (OverflowException e) { print(e.Message + " " + b) }
+        b$ = big
+        print(b)
+        b$ += 300
+        print(b)
+        b! += 10
+        print(b)
+        try { b! += big } catch (OverflowException e) { print(e.Message + " " + b) }
+        b$ -= 200
+        print(b)
+        b = 255
+        b$++
+        print(b)
+        b$--
+        print(b)
+        try { b!++ } catch (OverflowException e) { print(e.Message + " " + b) }
+        print(b$++)
+        int i = 9223372036854775807
+        i$ += 1
+        print(i)
+        i$--
+        print(i)
+        i$ *= 2
+        print(i)
+        word w = 0
+        w$ -= 1
+        print(w)
+        w$++
+        print(w)
+        char c = 'a'
+        c! = 66
+        print(c)
+        c$ += 1
+        print(c)
+        c$++
+        print(c)
+        float f = 1
+        f! = big
+        print(f)
+        int[8] n = 100
+        n$ += 100
+        print(n)
+        b! = z
+        print(b)
+        try { b! = d } catch (Exception e) { print(e.Message) }
+        A2 a = new D2()
+        D2 dd = new D2()
+        dd! = a
+        print(dd.N())
+        try { dd! = new A2() } catch (Exception e) { print(e.Message) }
+        string s = "x"
+        any zs = "zs"; s! = zs
+        print(s)
+        any y = 3
+        y! = "q"
+        print(y)
+        if (b!=1) print("compare")
+        if ((b! = 4) == 4) print("assigned")
+    }
+}
+H.Loc(300, 7, "abc")
+Q q = new Q()
+q.b! = 5
+q.b$ = 300
+print(q.b)
+q.b$ += 300
+print(q.b)
+q.b = 255
+q.b$++
+print(q.b)
+Q.s$ -= 1
+print(Q.s)
+Q.s$++
+print(Q.s)
+q.Prop$ -= 2
+print(q.Prop)
+q.Prop$++
+print(q.Prop)
+q.n$ = 40000
+print(q.n)
+byte buf[] = new byte[2]
+buf[0]$ = 300
+buf[0]$ += 300
+print(buf[0])
+buf[1]$--
+print(buf[1])
+var l = new List<byte>()
+l.Add(200)
+l[0]$ += 100
+print(l[0])
+l[0]$ -= 100
+print(l[0])
+l[H.At()]$++
+print(l[0] + " " + H.calls)
+H.T("l", () => { l[0]! += 100 })
+H.T("l", () => { l[0]! = 100 + 300 })
+int a[] = [9223372036854775807]
+a[0]$ += 1
+print(a[0])
+int[8] a8[] = [0]
+a8[0]$ += 200
+print(a8[0])
+l[0] = 255
+print(l[0]$++ + " " + l[0])
+l[0]$--
+print(l[0])
+a8[0] = 127
+a8[0]$++
+print(a8[0])
+//# modes: Release
+//# name: `b! = x` checks, `b$ = x` cuts, also with `+=` and `++`, for variables, fields, properties and elements

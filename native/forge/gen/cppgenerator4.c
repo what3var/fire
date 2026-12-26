@@ -147,7 +147,7 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
     there = fcFmt(gg->c, "%s%s", gg->usesThreads ? " && !(FIRE_DOM_THREAD && sharedValue(self))" : "", MayBeProbed(gg, rc, itemsName) || MayBeProbed(gg, rc, countName) ? " && !(o_->h.flags & 2)" : "");
     /* (a copy for numbers is only called where the type parameter is `any`: xNumberCopy) */
     if (fn->numberCopy) targ = "NULL";
-    kind = fn->cabi && fn->cabi->paramType[0] != 0 && (!fn->numberCopy || UnitOfType(fn->cabi->paramType[0]) == 0) ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
+    kind = fn->cabi && fn->cabi->paramType[0] != 0 && UnitOfType(fn->cabi->paramType[0]) == 0 ? KindOfType(fn->cabi->paramType[0]) : KindUnknown;
     if (fn->proto && fn->proto->specOwner && (kind == KindInt || kind == KindFloat))   /* (`Add<int>`: the type argument is known - an array of it, a narrower one the slow way) */
         put = fcFmt(gg->c, "(%s(r_, (uint32_t)n_, %s) || (r_->typed && rawAddTyped(r_, (uint32_t)n_, v_, NULL)))", kind == KindInt ? "rawAddInt" : "rawAddReal", scalar);
     else if (kind == KindInt || kind == KindFloat || kind == KindBool)   /* (a number into a `List<any>`: in place) */

@@ -43,6 +43,7 @@ struct FcST {
     bool lambdaShape;   /* a lambda type of a declaration (DeclaredLambda), not a selector or a name alone: its number of parameters is the one `(lambda<int> g)` checks */
     bool resultProven;    /* the type of a lambda written with a target: what it returns is proven to be what the target says (CallLambda, FlowOf) */
     bool writtenResult;   /* a lambda type whose result is a whole type as written (`int[]`), no type parameter in it: an `int` there has no unit (ResultTypeRef) */
+    bool byteResult;   /* a lambda type whose result is written `byte`: what a call gives is one, checked at the call (CallLambda; the body gives an int) */
     bool plainResult;   /* a lambda type whose result is written `int` or `float`, without a unit: what a call gives has none (CallLambda) */
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
     int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
