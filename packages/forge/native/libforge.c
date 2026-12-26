@@ -12594,11 +12594,15 @@ typedef struct FcMethodRef {
  * from a `T` narrower than `int` (`byte`, `int[8]`) stays the int it is, a 0 without a unit takes the unit of the `T` */
 /* `foreach` over a class with `[RawList]` (SPEC 8.5): the class that has the field, the field of the array, the field of the count (NULL: all elements); over an array: cls NULL */
 typedef struct FcForeachRaw { const char* cls; const char* items; const char* count; } FcForeachRaw;
-typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; bool unitless; /* (a number: it has no unit either) */ bool whole; /* (an array or a lambda: typed as the result of a method is) */ } FcLocalGuard;
+typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; bool computed; bool unitless; /* (a number: it has no unit either) */ bool whole; /* (an array or a lambda: typed as the result of a method is) */
+    const char* native; /* (the result of a native: its "returns" as the package writes it - a string is not converted; NULL: another guard) */ } FcLocalGuard;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
+/* ... for the result of a native that its package declares as anything but a number or a bool (feature level 15): a string is not made of another value, `undefined`
+ * takes nothing else */
+#define FC_NATIVE_MARK "\x0f"
 
 /* ---- the walk of the tree in the order of the records' properties (AstNames.Walk/Collect by reflection) ---- */
 typedef enum FcNodeTag { FN_EXPR, FN_STMT, FN_LAMBDA_PARAM, FN_CATCH, FN_FIRE_CAPTURE, FN_FIRE_WITH, FN_TYPEREF, FN_OTHER } FcNodeTag;
@@ -19163,7 +19167,7 @@ static bool fcGuardNeeded(FcTC* t, const FcST* value, const FcST* target) {
 }
 static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* what) {
     FcLocalGuard* g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false; g->unitless = false; g->whole = false;
+    g->type = type; g->what = what; g->aliveOnly = false; g->computed = false; g->unitless = false; g->whole = false; g->native = NULL;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* GuardLocalValue: a value going into a local declared `target` that its static type does not prove - checked at run time (LocalGuards) */
@@ -19171,9 +19175,11 @@ static void fcPutGuard(FcTC* t, FcExpr* valueExpr, FcTypeRef* type, const char* 
  * like `x is of Dog`; a new object and `this` are alive. */
 static void fcPutAliveGuard(FcTC* t, FcExpr* valueExpr, const FcST* value, const FcST* target, FcTypeRef* type, const char* what) {
     FcLocalGuard* g;
+    void* there;
     if (target->kind != STK_Class || value->kind != STK_Class || valueExpr->kind == EK_NewExpr || valueExpr->kind == EK_ThisExpr) return;
+    if (fcDictTry(t->rr->localGuards, valueExpr, &there) && ((FcLocalGuard*)there)->native != NULL) return;   /* (the result of a native: its own check sees a destroyed object too) */
     g = (FcLocalGuard*)fcAlloc(TC_, sizeof *g);
-    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false; g->unitless = false; g->whole = false;
+    g->type = type; g->what = what; g->aliveOnly = true; g->computed = false; g->unitless = false; g->whole = false; g->native = NULL;
     fcDictPut(t->rr->localGuards, valueExpr, g);
 }
 /* undefined - or a value that may be - into a `T`: with a `defined` type argument that is the exception (not into an `undefined T`) */
@@ -23355,7 +23361,7 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     }
     if ((left->kind == STK_Word || right->kind == STK_Word) && !(op == BOP_And || op == BOP_Or || fcIsComparison(op)) && left->kind != STK_String && right->kind != STK_String) {
         const FcST* other = left->kind == STK_Word ? right : left;
-        if (other->kind == STK_Int || other->kind == STK_Word) return ST_WORD;
+        if (other->kind == STK_Int || other->kind == STK_Word) return op == BOP_Power && b->floatPower ? ST_FLOAT : ST_WORD;
         if (other->kind == STK_Float && !(fcIsBitOp(op) || fcIsShift(op))) return ST_FLOAT;
         return ST_DYNAMIC;
     }
@@ -25478,36 +25484,21 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     return type;
 }
 
-/* NativeTypeRef: the type of a native's `returns` and its array ranks; false for `any` and what cannot be read */
-static bool NativeTypeRef(FcTC* t, const char* text, FcTypeRef** out, int* ranksOut) {
-    int ranks = 0, bits = FC_NULL_INT;
-    size_t n = strlen(text);
-    char* s = (char*)fcStrN(TC_, text, n);
-    FcTypeRef* tr;
-    while (n >= 2 && s[n - 2] == '[' && s[n - 1] == ']') { ranks++; n -= 2; while (n > 0 && isspace((unsigned char)s[n - 1])) n--; s[n] = 0; }
-    {
-        const char* bases[] = { "int", "float" };
-        size_t q;
-        for (q = 0; q < 2; q++) {
-            size_t bl = strlen(bases[q]);
-            if (n > bl + 2 && strncmp(s, bases[q], bl) == 0 && s[bl] == '[' && s[n - 1] == ']') {
-                const char* w = s + bl + 1;
-                size_t wl = n - bl - 2;
-                if ((wl == 1 && w[0] == '8') || (wl == 2 && (strncmp(w, "16", 2) == 0 || strncmp(w, "32", 2) == 0 || strncmp(w, "64", 2) == 0))) {
-                    bits = atoi(w);
-                    s[bl] = 0;
-                    n = bl;
-                }
-            }
-        }
-    }
-    if ((streq0(s, "any") && ranks == 0) || n == 0) return false;
-    tr = (FcTypeRef*)fcAlloc(TC_, sizeof *tr);
-    if (streq0(s, "byte")) { tr->baseName = "int"; tr->bitWidth = 8; tr->isUnsigned = true; }
-    else { tr->baseName = s; tr->bitWidth = bits; }
-    *out = tr;
-    *ranksOut = ranks;
-    return true;
+/* NativeTypeRef: the type of a native's `returns`, written as in a declaration; NULL for `any` and what cannot be read */
+static FcTypeRef* NativeTypeRef(FcTC* t, const char* text) {
+    FcTypeRef* volatile type = NULL;
+    const char* dot = t->cls != NULL ? strrchr(t->cls->name, '.') : NULL;
+    FC_TRY(TC_) {
+        FcTokens tokens = fcTokenizeFc8(TC_, fcFmt(TC_, "%s __result", text));   /* (a name behind it, as in a declaration: `defined string` is read by it) */
+        FcParser* p = fcParserNew(TC_, tokens);
+        if (dot != NULL) fcListAdd(TC_, p->usingNamespaces, (void*)fcStrN(TC_, t->cls->name, (size_t)(dot - t->cls->name)));   /* (a class of the package that calls it) */
+        type = ParseTypeRef(p, true);
+        if (!WordAt(p, 0, "__result") || PeekAt(p, 1)->type != TT_Eof) type = NULL;
+    } FC_CATCH(TC_) {
+        type = NULL;
+    } FC_END_TRY;
+    if (type != NULL && streq0(type->baseName, "any") && type->arrayRank == 0) return NULL;
+    return type;
 }
 
 static const char* fcDottedName(FcTC* t, FcExpr* e) {
@@ -26811,14 +26802,26 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         }
     } else if (c->callee->kind == EK_IdentifierExpr && fcDictGet(t->refs, c->callee) && ((FcResolvedRef*)fcDictGet(t->refs, c->callee))->kind == RR_Native
                && t->nativeReturns && fcDictGet(t->nativeReturns, ((FcIdentifierExpr*)c->callee)->name)) {
-        FcTypeRef* returnsRef;
-        int ranks;
-        if (NativeTypeRef(t, (const char*)fcDictGet(t->nativeReturns, ((FcIdentifierExpr*)c->callee)->name), &returnsRef, &ranks)) {
+        const char* native = ((FcIdentifierExpr*)c->callee)->name;
+        const char* written = (const char*)fcDictGet(t->nativeReturns, native);
+        FcTypeRef* returnsRef = NativeTypeRef(t, written);
+        if (returnsRef != NULL) {
             const FcST* returned;
             for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]);
-            returned = DeclaredOrDynamic(t, returnsRef, ranks, NULL);
-            if (ranks == 0 && (streq0(returnsRef->baseName, "int") || streq0(returnsRef->baseName, "float") || streq0(returnsRef->baseName, "bool")))
-                fcPutGuard(t, (FcExpr*)c, returnsRef, TF(t, "The result of '%s'", ((FcIdentifierExpr*)c->callee)->name));
+            returned = DeclaredOrDynamic(t, returnsRef, 0, NULL);
+            /* (what it gives is checked once, here: the program believes the type from then on - DECISIONS Nachtrag 25.12.2026 (11)) */
+            if (!stIsDynamic(returned)) {
+                FcLocalGuard* g;
+                fcPutGuard(t, (FcExpr*)c, returnsRef, TF(t, "The result of '%s'", native));
+                g = (FcLocalGuard*)fcDictGet(t->rr->localGuards, c);
+                if (returned->kind == STK_Int || returned->kind == STK_Float || returned->kind == STK_Bool || returned->kind == STK_Char) {
+                    if (stIsNumber(returned) && returned->unit != NULL && !fcUIsUnitless(returned->unit) && !returned->anyUnit) {
+                        const char* demand = DemandTextOf(t, returned->unit);
+                        if (demand && returned->unitIsDimension) demand = TF(t, "any %s", demand);
+                        if (demand) fcDictPut(t->rr->unitChecks, c, (void*)(returned->kind == STK_Float ? TF(t, "#%s", demand) : demand));
+                    }
+                } else g->native = written;
+            }
             return stIsNumber(returned) && returned->unit == NULL ? stWithUnit(TC_, returned, FC_UNITLESS, false) : returned;
         }
         goto plainIdentifier;
@@ -29995,6 +29998,8 @@ FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (
 
 FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -30290,6 +30295,8 @@ FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (
 
 FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -30397,6 +30404,8 @@ FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (
 
 FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
 
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else")
+
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
 FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
@@ -30497,6 +30506,8 @@ FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawL
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
 
 FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
+
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -30603,6 +30614,8 @@ FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawL
 FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
 
 FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
+
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -34901,6 +34914,27 @@ static void EmitResultTyping(FcComp* cm, FcTypeRef* type) {
     else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
 }
 
+/* the result of a native, declared `written` by its package (no number, no bool): GuardTopType with FC_NATIVE_MARK, by the text of the package */
+static void EmitNativeGuard(FcComp* cm, FcTypeRef* type, const char* written, const char* what) {
+    const char* spec;
+    if (type->arrayRank > 0 || type->lambdaSignature != NULL) {
+        const char* arg = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
+        const char* end;
+        if (type->arrayRank > 0 && !arg[0]) arg = "any[]";
+        spec = type->arrayRank > 0 ? fcDtOfName(CC_, arg) : fcDtOfLambdaTArg(CC_, arg);
+        if (type->arrayRank == 0 && arg[0] == '!') spec = fcDtOfLambdaTArg(CC_, arg + 1);
+        if ((end = strchr(spec, DT_DisplayEnd[0])) != NULL) spec = fcFmt(CC_, "%s%s", written, end);
+        if (type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+    } else if (streq0(type->baseName, "string") || streq0(type->baseName, "word") || streq0(type->baseName, "undefined")) {
+        spec = fcDtOfName(CC_, type->baseName);
+        if (type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+    } else if ((spec = DeclaredTypeOf(cm, type, cm->enclosingClass)) == NULL) return;
+    E_op(cm, OP_GuardTopType);
+    fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);
+    E_u16(cm, E_str(cm, fcFmt(CC_, "%s%s", FC_NATIVE_MARK, spec)));
+    E_u16(cm, E_str(cm, what));
+}
+
 static void EmitCallTypeArgs(FcComp* cm, FcCallExpr* call) {
     FcList* texts;
     int i;
@@ -35080,7 +35114,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             E_widthFlags(cm, (code >> 8) & 0xFF);
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->native != NULL) EmitNativeGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->native, ((FcLocalGuard*)guard)->what);
+        else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
@@ -39858,6 +39893,7 @@ typedef struct FgFunc {
     FcDict* finJumps;           /* int -> SortedSet<int> (FcDict of int keys) */
     FgCode decoded;
     const FcChunk* decodedFrom;   /* the chunk `decoded` and `indexOf` are of */
+    FcDict* allocates;          /* HashSet<int>: the addresses of the instructions that may allocate and enter no fire function (NoteAllocation), NULL: none */
     FcDict* guardAddr;          /* int slot -> int addr */
     int* indexOf; int indexOfLen;   /* address -> index + 1 (0: no instruction there) */
     FcDict* targets;            /* HashSet<int> */
@@ -47432,6 +47468,9 @@ static int fgSmallReserve(FgGen* g) {
     if (g->target->wordWidth == 16 && n > 32000) n = 32000;   /* (one block of the C library) */
     return n;
 }
+/* The safe points for the pending OutOfMemoryException besides the entry of a function: a loop's jump back, the end of a `try` block. With the guards (the PC)
+ * only in a loop that allocates without entering a function (OomPollsLoop), and only where a catch block may take the exception: elsewhere nothing is generated. */
+static bool fgOomPolls(FgGen* g) { return fgSmallReserve(g) > 0 || (fgHasGuards(g) && (g->usesOomCatch || Modular)); }
 /* Does a catch block of the type (NULL, "": of any) take the OutOfMemoryException? */
 static bool fgTakesOom(const char* type) { return !type || !*type || streq0(type, "Exception") || streq0(type, "OutOfMemoryException"); }
 static void UseOomCatch(FgGen* g, const char* type) {
@@ -48057,6 +48096,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     CollectTArgTexts(g, f);
     f->regions = fcDictNew(g->c, FC_KEY_STR);
     f->root = fgOutNew(g);
+    f->allocates = NULL;
     f->needsList = fcDictNew(g->c, FC_KEY_STR);
     f->lazyLists = fcDictNew(g->c, FC_KEY_STR);
     f->backJumps = fcListNew(g->c);
@@ -49038,7 +49078,7 @@ static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals) {
             ReleaseScopes(g, f, reg, reg->scopeCount, here ? te->scopeCount : r->outer ? fgRegionScopeBase(r->outer) : 0, true, locals, &inner, NULL);
             if (here) {
                 /* (what the `try` block and its catch block made is destroyed now: there may be room for the reserve again) */
-                if (fgSmallReserve(g) > 0)
+                if (fgOomPolls(g))
                     for (k = 0; k < r->catchCount; k++) if (fgTakesOom(r->catches[k].type)) { EMITS(&e, "        if (FIRE_UNLIKELY(g_guard)) fire_oomRetake();"); break; }
                 for (k = fgRegionDepthBase(r); k < te->depth; k++) EMIT(&e, "        %s = g_unwind.regs[%d];", SlotName(g, r->outer, k), k - fgRegionDepthBase(r));
                 EMIT(&e, "        goto L%d;", target);
@@ -49175,6 +49215,30 @@ static bool LoopAllocates(FgFunc* f, int from, int to) {
     }
     return false;
 }
+/* With the guards every fire function looks at the pending exception at its entry: what is left are the instructions that allocate by themselves. They are known
+ * by the types of their operands (`before`: the depth in front of it) - a loop over numbers has none, and nothing is generated at its jump back. */
+static bool fgPlainAt(const int* types, int k);
+static void NoteAllocation(FgGen* g, FgFunc* f, const FgInstr* ins, const FgFlow* st, int before, bool plainOperands) {
+    switch (ins->op) {
+        case OP_Add: if (plainOperands) return; break;
+        case OP_ArithLocalConstPop: if (fgConst(f->chunk, ins->a[2])->kind != CK_String) return; break;
+        case OP_ArithGlobalConstPop: if (fgConst(f->chunk, ins->a[1])->kind != CK_String) return; break;
+        case OP_CallNative: case OP_CallExtern: if (st->depth <= before && fgPlainAt(st->types, st->depth - 1)) return; break;
+        case OP_FormatValue: case OP_NewObject: case OP_NewObjectOwned: case OP_NewArray: case OP_NewJagged: case OP_MakeArrayLiteral: case OP_MakeArrayLiteralParts:
+        case OP_MakeBuffer: case OP_MakeLambda: case OP_MakeLambdaCapturing: case OP_MethodRef: case OP_CopyValue: case OP_CopyValueOwned: break;
+        default: return;
+    }
+    if (!f->allocates) f->allocates = fcDictNew(g->c, FC_KEY_STR);
+    fgISetAdd(g->c, f->allocates, ins->addr);
+}
+/* Is the jump back `from`..`to` a safe point for the OutOfMemoryException? */
+static bool OomPollsLoop(FgGen* g, FgFunc* f, int from, int to) {
+    int i;
+    if (fgSmallReserve(g) > 0) return LoopAllocates(f, from, to);
+    if (!f->allocates || !fgOomPolls(g)) return false;
+    for (i = f->indexOf[from] - 1; i >= 0 && i < f->decoded.n && f->decoded.p[i].addr <= to; i++) if (fgISetHas(g->c, f->allocates, f->decoded.p[i].addr)) return true;
+    return false;
+}
 static bool SelfNeutral(int op) {
     return op == OP_LoadConst || op == OP_LoadLocal || op == OP_LoadThis || op == OP_LoadGlobal || op == OP_Pop || op == OP_Dup || op == OP_StoreLocal || op == OP_StoreLocalPop
         || op == OP_DeclareLocal || op == OP_ClaimToScope || op == OP_CopyArgs || op == OP_GuardTop || op == OP_GuardLocal || op == OP_GuardLocalType || op == OP_CheckWhere;
@@ -49224,6 +49288,7 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
     type = st->types[st->depth - 1];
     /* (a nullable `int`/`float` without a unit: a number of the program of that kind or undefined passes - the loop variable over a List<int> the function made) */
     if (!fgDkIsNonNull(declared)) {
+        if (KindOfDeclared(declared) == KindBool) return (type & TypeNone) == 0 && BaseKindOfType(type) == KindBool;
         if (!fgDkIsUnitless(declared) || (type & TypeNone) != 0 || UnitOfType(type) != 0) return false;
         switch (KindOfDeclared(declared)) {
             case KindInt: return BaseKindOfType(type) == KindInt && (type & (NarrowBit | CutBit)) != 0 && !fgDkKeepsWidth(declared);
@@ -49294,7 +49359,11 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
     g->topConst = st->topConst; g->topPlain = st->topPlain; st->topConst = 0; st->topPlain = false;   /* (known for the next instruction only) */
     LamBefore(g, f, chunk, ins, st);
-    result = StepCore(g, f, chunk, ins, st, sb, locals);
+    {
+        bool plainOperands = fgPlainAt(st->types, before - 1) && fgPlainAt(st->types, before - 2);
+        result = StepCore(g, f, chunk, ins, st, sb, locals);
+        if (fgOomPolls(g)) NoteAllocation(g, f, ins, st, before, plainOperands);
+    }
     LamAfter(g, f, chunk, ins, st, before, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
@@ -49305,7 +49374,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     }
     if (st->arrayCount > 0 && !(SelfNeutral(ins->op) || neutralHere || arraysNeutralHere || g->neutralAfter)) { st->arrays = NULL; st->arrayCount = 0; }
     st->selfAlive = g->selfAliveAfter >= 0 ? g->selfAliveAfter == 1 : (selfAliveBefore && (SelfNeutral(ins->op) || neutralHere));
-    if ((g->usesThreads || fgSmallReserve(g) > 0) && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op)) st->selfAlive = false;
+    if (ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && (g->usesThreads || OomPollsLoop(g, f, ins->a[0], ins->addr))) st->selfAlive = false;   /* (a safe point: a `resume` may have run anything) */
     st->scalar &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
     for (k = st->depth > 0 ? st->depth : 0; k < 64; k++) st->alias[k] = NULL;
     st->tempsDirty &= st->scopeCount >= 64 ? ~0ULL : (1ULL << st->scopeCount) - 1;
@@ -55743,13 +55812,13 @@ static void xForgetArray(FgSC* x, const char* v) {
 static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
-/* A safe point of the small reserve (fgSmallReserve): the pending OutOfMemoryException is thrown here. After a `resume` the code goes on: what it knows
+/* A safe point for the reserve (fgOomPolls): the pending OutOfMemoryException is thrown here. After a `resume` the code goes on: what it knows
  * of the typed arrays (Flow.Arrays) is read again - the catch block may have changed them. */
 static void xOomPoll(FgSC* x) {
     int k;
-    if (!sb || fgSmallReserve(g) <= 0) return;
-    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(g_guard) && fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals)); return; }
-    E("if (FIRE_UNLIKELY(g_guard)) { if (fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals));
+    if (!sb || !fgOomPolls(g)) return;
+    if (st->arrayCount == 0) { E("if (FIRE_UNLIKELY(FIRE_OOM_DUE()) && fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals)); return; }
+    E("if (FIRE_UNLIKELY(FIRE_OOM_DUE())) { if (fire_oomPoll()) goto %s;", ExitLabel(g, f, st, locals));
     for (k = 0; k < st->arrayCount; k++) ES(ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     ES("}");
 }
@@ -56378,8 +56447,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         E("if (FIRE_UNLIKELY(pollLoop())) goto %s;", ExitLabel(g, f, st, locals));
         for (k = 0; k < st->arrayCount; k++) ES(ArrayRecheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
     }
-    /* ... and without threads, on a small target, one for the OutOfMemoryException */
-    else if (sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && LoopAllocates(f, ins->a[0], ins->addr)) xOomPoll(x);
+    /* ... and without threads one for the OutOfMemoryException, when the loop allocates */
+    else if (sb && ins->n > 0 && ins->a[0] <= ins->addr && IsLoopJump(ins->op) && OomPollsLoop(g, f, ins->a[0], ins->addr)) xOomPoll(x);
 
     switch (ins->op) {
         case OP_LoadConst:
@@ -57094,7 +57163,8 @@ static FgStep StepCoreNative(FgSC* x) {
             return Next();
         }
         if (*typedRet) {
-            int rtype = streq0(typedRet, "Real") ? TypeOf(KindFloat, 0) : streq0(typedRet, "bool") ? TypeOf(KindBool, 0) : TypeOf(KindInt, 0);
+            int rtype = streq0(typedRet, "Real") ? TypeOf(KindFloat, 0) : streq0(typedRet, "bool") ? TypeOf(KindBool, 0)
+                : TypeOf(KindInt, 0) | (pn->returns && streq0(pn->returns, "int") ? NarrowBit : 0);   /* (the C type proves it: the check behind the call falls away) */
             SetScalar(first, rtype, streq0(typedRet, "Real") || streq0(typedRet, "bool") ? fcFmt(g->c, "%s(%s)", pn->function, args) : fcFmt(g->c, "(FireInt)%s(%s)", pn->function, args));
             CheckNative();
             if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
@@ -57109,10 +57179,7 @@ static FgStep StepCoreNative(FgSC* x) {
         CheckNative();
         if (pn->host && g->usesThreads && sb) E("if (FIRE_UNLIKELY(pollSignals())) goto %s;", ExitLabel(g, f, st, locals));
         d = first + 1; SetR(first, pn->returnsReference);
-        {
-            int nativeType = !pn->returns ? TypeUnknown : streq0(pn->returns, "float") ? TypeOf(KindFloat, 0) : streq0(pn->returns, "bool") ? TypeOf(KindBool, 0) : streq0(pn->returns, "int") ? TypeOf(KindInt, 0) : TypeUnknown;
-            if (nativeType != TypeUnknown && !pn->returnsReference) { SetT(first, nativeType); g->kindsKept = true; }
-        }
+        /* (no type here: a Value can be anything - the check behind the call, GuardTop, gives it the declared one) */
         return Next();
     }
 #undef FG_UNDEF_OR
@@ -58041,7 +58108,7 @@ static FgStep StepCore2(FgSC* x) {
                 Check();
                 return Next();
             }
-            SetR(d - 1, false); return Next();
+            SetR(d - 1, false); SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true; return Next();   /* (a bool: `&&` and `||` need not check it) */
         }
         case OP_InitNext:
             g->initNext = true;
@@ -58123,22 +58190,23 @@ static FgStep StepCore2(FgSC* x) {
         case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
         case OP_EqCase: return xCaseCompare(x);
         case OP_AndRight: case OP_OrRight: {
-            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b) */
+            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b. A b that may be anything is checked as a condition is: the result is a
+             * bool or undefined) */
             const char* ca;
             const char* cb;
             const char* t;
-            bool aBool, bBool;
-            uint64_t bBorrowed;
+            bool aBool, bBool, bLogic;
             Need(2);
             if (K(d - 2) == KindBool) st->topConst = g->topConst;
             aBool = K(d - 2) == KindBool; bBool = K(d - 1) == KindBool;
+            bLogic = d <= 64 && (Ty(d - 1) & TypeNone) == 0 && BK(d - 1) == KindBool;   /* (a bool or undefined) */
             ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
-            if (aBool) E("%s = %s;", t, cb);
+            if (aBool && bLogic) E("%s = %s;", t, cb);
             else E("%s = %s(%s, %s);", t, ins->op == OP_AndRight ? "fire_andRight" : "fire_orRight", ca, cb);
-            bBorrowed = d <= 64 ? (st->borrowed >> (d - 1)) & 1ULL : 0;
-            SetR(d - 2, R(d - 1));
-            SetT(d - 2, aBool || !bBool ? Ty(d - 1) : TypeUnknown);
-            if (d <= 64) st->borrowed = (st->borrowed & ~(1ULL << (d - 2))) | (bBorrowed << (d - 2));
+            if (!bLogic) xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", t));
+            SetR(d - 2, false);
+            SetT(d - 2, aBool && bBool ? Ty(d - 1) : TypeOf(KindBool, 0) | NullableBit);
+            if (d <= 64) st->borrowed &= ~(1ULL << (d - 2));
             g->kindsKept = true;
             d--; return Next();
         }
@@ -60954,6 +61022,20 @@ static FgStep StepCore4(FgSC* x) {
                 ES(ta ? fcFmt(g->c, "if (!fireComputedOf(&%s, %s)) { %s }", s, ta, guard) : guard);
                 Check();
                 if (FG_SPEC(spec)->typeParamIndex >= 0) xAfterTypeParam(x);
+                g->kindsKept = true;
+                return Next();
+            }
+            if (Str(ins->a[0])[0] == '\x0f') {   /* (the result of a native: nothing is converted - SPEC 8.1, the VM's GuardTopType) */
+                const char* s = S(d - 1);
+                const char* spec = Str(ins->a[0]) + 1;
+                const FgSpec* parsed = FG_SPEC(spec);
+                const FgCond* one = parsed->altCount == 1 && parsed->alts[0].count == 1 && !parsed->alts[0].conds[0]->isUnit ? parsed->alts[0].conds[0] : NULL;
+                const char* fits = !one ? NULL : streq0(one->name, "undefined") ? "" : streq0(one->name, "string") ? fcFmt(g->c, "%s.kind == K_String", s) : streq0(one->name, "word") ? fcFmt(g->c, "%s.kind == K_Word", s) : streq0(one->name, "any[]") ? fcFmt(g->c, "arrIsAny(%s)", s)
+                    : fgIsArrayText(one->name) || fgLambdaParamsOf(one->name) >= 0 ? HoldsExpr(g, s, one) : NULL;
+                if (!fits) ES(ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));   /* (a class, an interface, an enum: as a declaration) */
+                else ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s%s%s)) guardNativeFailed(%s, %s, %s);",
+                    parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
+                Check();
                 g->kindsKept = true;
                 return Next();
             }

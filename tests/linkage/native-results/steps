@@ -1,0 +1,25 @@
+title: natives in C that return something else than they declare - the exception at the call names the native, the declared type and what came; VM, gcc, static, shared, and a plugin that calls them
+# (two texts the VM and a native build write differently are left out: an enum is an Int in the VM's natives, an array has no element type there)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared $OUT/plug && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+env FIRE_TEST_PLUGIN=
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+forge build All.firesln -p Plug --engine native --toolchain gcc --host $OUT/shared/app -o $OUT/plug/plug
+env FIRE_TEST_PLUGIN=$OUT/plug/plug.so
+run $OUT/shared/app
+expect $CASE/plugin.expected
+forge bytecode All.firesln -p App -o $OUT/app.fbc --report json
+env FIRE_PKG_PATH=$OUT/sln/Lib/obj/native/linux-x64:$FIRE_PKG_PATH
+env FIRE_TEST_PLUGIN=
+vm $OUT/app.fbc
+expect $CASE/app.expected
+env FIRE_TEST_PLUGIN=$OUT/plug/plug.fireplugin
+vm $OUT/app.fbc
+expect $CASE/plugin.expected

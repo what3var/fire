@@ -298,7 +298,8 @@ try {
 ```
 
 - **`OutOfMemoryException`** ("Out of memory."): the runtime keeps a reserve of memory (1 MB). When an allocation fails, it gives the reserve back
-  and tries once more, so that the program can still throw, catch and handle the exception; once a `catch` block has ended, the reserve is taken again.
+  in parts and tries again, so that the program can still throw, catch and handle the exception; once a `catch` block has ended, the reserve is taken again.
+  So it can be caught again and again, also when the memory is full of small objects, strings, dictionaries, arrays or lambdas, and in several threads.
   An allocation of the program's own size (`new int[n]`, a buffer, a string of `n` characters) throws at once, and so does every size above 2147483647
   (`"ab".PadLeft(3000000000)`: "A string of 3000000000 characters is longer than one can be (at most 2147483647)."); memory that runs out somewhere else
   in the runtime throws at the next call of a function or the next safe point (the jump back of a loop). When even the reserve does not suffice, the

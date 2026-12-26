@@ -13,7 +13,7 @@ class LinqWhereEnumerator : IEnumerator<any> {
         var p = this.pred
         while (this.inner.MoveNext()) {
             this.current = this.inner.GetCurrent()   // (into the field at once: a pair a Dictionary makes for this pass stays with the query)
-            if (p(this.current) == true) { return true }
+            if (p(this.current)) { return true }
         }
         return false
     }
@@ -93,7 +93,7 @@ class LinqTakeWhileEnumerator : IEnumerator<any> {
         var p = this.pred
         if (this.inner.MoveNext()) {
             this.current = this.inner.GetCurrent()
-            if (p(this.current) == true) { return true }
+            if (p(this.current)) { return true }
         }
         this.done = true
         return false
@@ -111,7 +111,7 @@ class LinqSkipWhileEnumerator : IEnumerator<any> {
         this.started = true
         var p = this.pred
         while (this.inner.MoveNext()) {
-            if (p(this.inner.GetCurrent()) == false) { return true }
+            if (!p(this.inner.GetCurrent())) { return true }
         }
         return false
     }
