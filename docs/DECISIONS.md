@@ -693,6 +693,9 @@ sie läuft nur, wenn eine Ausnahme fortgesetzt wurde, an der Stelle, die geworfe
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja, wenn er passt, soll er in die Variable. wir befolgen die regeln eines scheidenden casts. objekte werden normal gecastet"** - gelesen als
 "schneidender Cast": Zahlen gehen hinein wie mit `wert$typ` (`300` in ein `byte` ist 44, `2.6` in ein `int` ist 2), Objekte wie mit `wert!typ`. Stand: wird gebaut.
 
+**Frage** (26.12.2026): Soll die Cast-Regel für alle Stellen gelten, an denen `resume` weitermacht (Aufrufe, Array-Zugriffe, `throw` als Ausdruck, ...), nicht nur für Deklarationen?
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"Überall dieselbe Regel"** Stand: wird gebaut.
+
 ### Nachtrag 24.12.2026: Skalierbare Pixelschrift und das Paket `units.electrical`
 
 **Wunsch des Besitzers, 24.12.2026** (wörtlich): **"Können wir die Pixelschrift schnell skalierbar machen? Also nearest neighbor, vielleicht leicht abgewandelt, um die
