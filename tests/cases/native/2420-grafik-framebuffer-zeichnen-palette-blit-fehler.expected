@@ -15,7 +15,7 @@ blit 177869042 351028130
 -11917981 -2132887148 7490856
 1 4
 1 885759090 0
-Expected exactly 16 bytes (2x2, 4 bytes per pixel), got 3. (Parameter 'pixels')
+'pixels' has 3 bytes, expected are 16 (2 x 2 pixels, 4 bytes each).
 Expected exactly 16 bytes, got 3.
 Palette index 300 outside of 0-255.
 A palette has 768 (RGB) or 1024 (RGBA) bytes, got 10.

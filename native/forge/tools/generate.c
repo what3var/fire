@@ -1303,7 +1303,7 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
         overlay = eq + 1;
     }
     bytes = fbReadFile(overlay ? overlay : file, &n);
-    if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
+    if (!bytes) { fprintf(stderr, "The file '%s' does not exist or cannot be read.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
     file = pjFull(c, file, ".");
     /* a markup file without --project belongs to the nearest project above it (the project of its folder or of a folder above); `forge ui` stays explicit */
     if (!project && fmIsUiMarkup(file)) project = gxProjectFileOf(c, file);

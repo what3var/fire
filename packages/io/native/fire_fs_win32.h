@@ -68,7 +68,7 @@ static FILE* fire_fs_open(const char* path, int mode, int access, FireFsStatus* 
     const wchar_t* how;
     wchar_t* w;
     FILE* f;
-    if (present && isDir) { fire_fs_fail(status, FIRE_FS_E_PERMISSION, "Access to the path '%s' is denied.", path); return NULL; }
+    if (present && isDir) { fire_fs_fail(status, FIRE_FS_E_PERMISSION, "'%s' is a folder, not a file.", path); return NULL; }
     if (mode == 2 && present) { fire_fs_fail(status, FIRE_FS_E_EXISTS, "The file '%s' already exists.", path); return NULL; }
     w = fire_fs_wide(path);
     if (w == NULL) { fire_fs_fail(status, FIRE_FS_E_OTHER, "Out of memory (%s).", path); return NULL; }
@@ -151,7 +151,7 @@ static int fire_fs_removeFile(const char* path, FireFsStatus* st) {
     wchar_t* w;
     BOOL ok;
     if (!fire_fs_exists(path, &isDir)) return 1;
-    if (isDir) return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "Access to the path '%s' is denied.", path);
+    if (isDir) return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "'%s' is a folder, not a file.", path);
     w = fire_fs_wide(path);
     if (w == NULL) return fire_fs_fail(st, FIRE_FS_E_OTHER, "Out of memory (%s).", path);
     ok = DeleteFileW(w);
@@ -175,7 +175,7 @@ static int fire_fs_moveFile(const char* from, const char* to, int overwrite, Fir
     wchar_t* b;
     BOOL ok;
     DWORD err;
-    if (!fire_fs_exists(from, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "Could not find file '%s'.", from);
+    if (!fire_fs_exists(from, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "The file '%s' does not exist.", from);
     a = fire_fs_wide(from);
     b = fire_fs_wide(to);
     ok = a != NULL && b != NULL && MoveFileExW(a, b, MOVEFILE_COPY_ALLOWED | (overwrite ? MOVEFILE_REPLACE_EXISTING : 0));
@@ -254,7 +254,7 @@ static int fire_fs_removeDir(const char* path, int recursive, FireFsStatus* st) 
     int isDir = 0;
     wchar_t* w;
     BOOL ok;
-    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", path);
     /* A link to a directory (a symbolic link, a junction): the link is removed, never what it points to. */
     if (recursive) {
         DWORD attributes;
@@ -299,7 +299,7 @@ static void fire_fs_listInto(const char* path, const char* pattern, int recursiv
 
 static int fire_fs_list(const char* path, const char* pattern, int recursive, int directories, FireFsList* out, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", path);
     fire_fs_listInto(path, pattern, recursive, directories, out);
     fire_fs_listSort(out);
     return 1;
@@ -307,7 +307,7 @@ static int fire_fs_list(const char* path, const char* pattern, int recursive, in
 
 static int fire_fs_entryTime(const char* path, int64_t* unixSeconds, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(path, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "Could not find file '%s'.", path);
+    if (!fire_fs_exists(path, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "There is no file or folder '%s'.", path);
     return fire_fs_fileTime(path, unixSeconds, st);
 }
 
@@ -317,7 +317,7 @@ static int fire_fs_moveDir(const char* from, const char* to, FireFsStatus* st) {
     wchar_t* b;
     BOOL ok;
     DWORD err;
-    if (!fire_fs_exists(from, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", from);
+    if (!fire_fs_exists(from, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", from);
     if (fire_fs_exists(to, &isDir)) return fire_fs_fail(st, FIRE_FS_E_EXISTS, "The target '%s' already exists.", to);
     a = fire_fs_wide(from);
     b = fire_fs_wide(to);
@@ -331,7 +331,7 @@ static int fire_fs_setCurrentDir(const char* path, FireFsStatus* st) {
     int isDir = 0;
     wchar_t* w;
     BOOL ok;
-    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", path);
     w = fire_fs_wide(path);
     ok = w != NULL && SetCurrentDirectoryW(w);
     free(w);

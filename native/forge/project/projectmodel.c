@@ -739,7 +739,7 @@ static PjProject* pjProjectLoad(FcCtx* c, const char* path) {
     const char* full = pjFull(c, path, ".");
     const char* text = pjReadAllText(c, full);
     PjProject* p;
-    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", full, full));
+    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", full));
     p = pjProjectParse(c, text, full);
     p->filePath = full;
     p->directory = fcDirectoryName(c, full);
@@ -929,7 +929,7 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     FjError error;
     FjValue* root;
     PjSolution* s;
-    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", full, full));
+    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", full));
     root = fjParse(c, text, &error, NULL);
     if (!root) pjInvalid(&j, fjErrorText(c, &error));
     if (root->kind == FJK_NULL) pjThrow(c, fcFmt(c, "The solution file '%s' is empty.", full));

@@ -17,17 +17,20 @@ und `io` stehen noch Meldungen im .NET-Stil ("(Parameter 'width')", "Access to t
 
 **Antwort des Besitzers, 25.12.2026** (wörtlich): **"Ja, beides so umsetzen"**
 
-**Umgesetzt** (25.12.2026, Punkt 2 folgt):
+**Umgesetzt** (25.12.2026):
 
 1. *Einheit im Ergebnis* (SPEC 4.3, "Units and arrays inside a lambda type"): `float:m lambda<int>`, `int:cm lambda<string>`, `float:any lambda`, `float:any m lambda<int>`, `float:m[] lambda` stehen überall, wo ein
    Lambda-Typ steht, auch als Typargument, im Cast, in `is of` und vor `lambda operator[]`. Ein Literal mit falscher bekannter Einheit ist `TC006`, der Aufruf rechnet um wie bei einer Methode (`x => 300cm` gibt `3m`).
    * Die Einheit gehört zum Typ: Zwischen zwei Lambda-Typen wird nichts umgerechnet, ein `int:m lambda` ist kein `int:cm lambda` (`TC001`), wie ein `int lambda` kein `float lambda` ist. `:any` nimmt jede Einheit.
      `List<float:m lambda<int>>` und `List<float:s lambda<int>>` sind verschiedene Typen.
-   * Zur Laufzeit trägt das Lambda die Einheit seines Ergebnisses, soweit der Typprüfer sie kennt. `is of` und Cast nehmen dieselbe Dimension (der Aufruf rechnet um) und lehnen eine andere ab. Was das Lambda
+   * Zur Laufzeit trägt das Lambda die Einheit seines Ergebnisses, soweit der Typprüfer sie kennt. `is of` und Cast nehmen dieselbe Dimension (der Aufruf rechnet um) und lehnen eine andere ab (`UnitMismatchException`, schon beim Speichern statt erst beim Aufruf). Was das Lambda
      nicht weiß (`x => x * 2s` ohne Typ bei `x`), prüft der Aufruf.
    * Eine Breite gehört nicht dazu: `int[32] lambda<int>` ist jetzt der eigene Fehler `E3208`. Eine Variable darf weiter `lambda` heißen (`float:m lambda = 3m`).
    * Keine neue Stufe des Bytecodes: Die Einheit steht im Typtext des Ergebnisses. Eine ältere VM prüft dort die Einheit nicht.
    * Mitbehoben: Hover und Deklarationsindex kannten `int[] lambda<...>`, `int lambda<int> lambda<string>` und `float:any m Name` an Mitgliedern nicht.
+2. *Texte*: Die Meldungen von `io` und `graphics` und die von forge zu fehlenden Dateien sagen in eigenen Worten, was falsch ist, mit Name und Wert: `The file 'x' does not exist.`, `The folder of 'x' does not
+   exist.`, `'x' is a folder, not a file.`, `'x' cannot be opened or changed: no permission, write-protected or in use.`, `'pixels' has 3 bytes, expected are 16 (2 x 2 pixels, 4 bytes each).` Die Arten der
+   Ausnahmen sind dieselben. In den übrigen Packages stand keine solche Meldung mehr.
 
 ### Nachtrag 25.12.2026 (9): ein kleiner Speichervorrat für kleine Ziele
 

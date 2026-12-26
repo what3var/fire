@@ -78,7 +78,7 @@ static int mdModelCommand(int argc, char** argv) {
         if (!w || fwrite(data, 1, size, w) != size) {
             const char* full = fcFullPath(&ctx, ".", output);
             if (w) fclose(w);
-            fprintf(stderr, "%s: Could not find a part of the path '%s'.\n", argv[2], full);
+            fprintf(stderr, "%s: '%s' could not be written.\n", argv[2], full);
             fcCtxFree(&ctx);
             return 1;
         }

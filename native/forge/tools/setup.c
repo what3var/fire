@@ -596,7 +596,7 @@ static const char* tsVerify(FcCtx* c, const char* file, const char* expected) {
     uint8_t* data = fbReadFile(file, &n);
     FcSha256 h;
     const char* sum;
-    if (!data) return fcFmt(c, "Could not find file '%s'.", file);
+    if (!data) return fcFmt(c, "The file '%s' does not exist or cannot be read.", file);
     fcShaInit(&h);
     fcShaUpdate(&h, data, n);
     free(data);
@@ -682,7 +682,7 @@ static int tsMain(int argc, char** argv) {
         return 2;
     }
     fcCtxInit(c);
-    if (archive && !nbFileExists(archive)) { fprintf(stderr, "Could not find file '%s'.\n", archive); fcCtxFree(c); return 1; }
+    if (archive && !nbFileExists(archive)) { fprintf(stderr, "The file '%s' does not exist.\n", archive); fcCtxFree(c); return 1; }
     if (streq0(which, "w64devkit")) done = tsInstallW64devkit(c, archive, tsPrintLine, &error);
     else if (streq0(which, "watcom")) done = tsInstallWatcom(c, archive ? fcFullPath(c, ".", archive) : NULL, tsPrintLine, &error);
     else done = tsInstallTinycc(c, archive ? fcFullPath(c, ".", archive) : NULL, tsPrintLine, &error);

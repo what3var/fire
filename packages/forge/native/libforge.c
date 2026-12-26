@@ -72704,7 +72704,7 @@ static FcList* nbPeReadIconImages(FcCtx* c, const char* icoPath, const char** er
     uint8_t* f = fbReadFile(icoPath, &n);
     FcList* images;
     unsigned type, count, i;
-    if (!f) { *error = fcFmt(c, "Could not find file '%s'.", icoPath); return NULL; }
+    if (!f) { *error = fcFmt(c, "The file '%s' does not exist or cannot be read.", icoPath); return NULL; }
     if (n < 6) { free(f); *error = "Unable to read beyond the end of the stream."; return NULL; }
     type = (unsigned)(f[2] | (f[3] << 8));
     if (type != 1) { free(f); *error = fcFmt(c, "'%s' is not a valid .ico file (type %u, expected 1).", icoPath, type); return NULL; }
@@ -84762,7 +84762,7 @@ static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
     struct stat st;
     if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) mdInvalidData(c, fcFmt(c, "'%s' is a folder, not a file.", full));
     data = fbReadFile(full, &n);
-    if (!data) mdInvalidData(c, fcFmt(c, "Could not find file '%s'.", full));
+    if (!data) mdInvalidData(c, fcFmt(c, "The file '%s' does not exist or cannot be read.", full));
     r.p = (const uint8_t*)fcAlloc(c, n + 1);
     if (n) memcpy((void*)r.p, data, n);
     free(data);
@@ -85918,7 +85918,7 @@ static int mdModelCommand(int argc, char** argv) {
         if (!w || fwrite(data, 1, size, w) != size) {
             const char* full = fcFullPath(&ctx, ".", output);
             if (w) fclose(w);
-            fprintf(stderr, "%s: Could not find a part of the path '%s'.\n", argv[2], full);
+            fprintf(stderr, "%s: '%s' could not be written.\n", argv[2], full);
             fcCtxFree(&ctx);
             return 1;
         }
@@ -86932,7 +86932,7 @@ static PjProject* pjProjectLoad(FcCtx* c, const char* path) {
     const char* full = pjFull(c, path, ".");
     const char* text = pjReadAllText(c, full);
     PjProject* p;
-    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", full, full));
+    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", full));
     p = pjProjectParse(c, text, full);
     p->filePath = full;
     p->directory = fcDirectoryName(c, full);
@@ -87122,7 +87122,7 @@ static PjSolution* pjSolutionLoad(FcCtx* c, const char* path) {
     FjError error;
     FjValue* root;
     PjSolution* s;
-    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", full, full));
+    if (!text) pjThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", full));
     root = fjParse(c, text, &error, NULL);
     if (!root) pjInvalid(&j, fjErrorText(c, &error));
     if (root->kind == FJK_NULL) pjThrow(c, fcFmt(c, "The solution file '%s' is empty.", full));
@@ -88643,7 +88643,7 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
         const char* file = (const char*)files->items[i];
         const char* text = pjReadAllText(c, file);
         FcList* fns;
-        if (!text) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s: cannot read '%s': Could not find file '%s'.", project->project->name, file, file)); continue; }
+        if (!text) { if (problems) fcListAdd(c, problems, (void*)fcFmt(c, "%s: cannot read '%s': the file does not exist or cannot be opened.", project->project->name, file)); continue; }
         fns = pjDiscover(c, text);
         for (k = 0; k < fns->count; k++) {
             FgPkgFn* f = (FgPkgFn*)fns->items[k];
@@ -88709,7 +88709,7 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     FcU16 t = {0};
     PjSource* volatile s = NULL;
     if (!nbFileExists(path) || !fcReadText(path, &t)) {
-        fcListAdd(c, errors, (void*)fcFmt(c, "%sCannot read '%s': Could not find file '%s'.", prefix, path, path));
+        fcListAdd(c, errors, (void*)fcFmt(c, "%sCannot read '%s': the file does not exist or cannot be opened.", prefix, path));
         return NULL;
     }
     FC_TRY(c) {
@@ -89189,7 +89189,7 @@ static void pjFlatAdd(PjFlat* f, const char* path, const char* text, FcList* cha
             const char* included;
             FcList* next;
             for (k = 0; k < chain->count; k++) if (streq0((const char*)chain->items[k], target)) pjThrow(c, fcFmt(c, "Circular include of '%s'.", target));
-            if (!nbFileExists(target) || !fcReadText(target, &t)) pjThrow(c, fcFmt(c, "%s: '%s' could not be read: Could not find file '%s'.", pjFileName(path), written, target));
+            if (!nbFileExists(target) || !fcReadText(target, &t)) pjThrow(c, fcFmt(c, "%s: '%s' could not be read: the file '%s' does not exist or cannot be opened.", pjFileName(path), written, target));
             FC_TRY(c) {
                 included = pjIsMarkupFile(target) ? fmGenerateScript(c, target, t.p, t.len) : fc8FromU16(c, t.p, t.len);
             } FC_CATCH(c) {
@@ -91359,7 +91359,7 @@ static bool pkAbsoluteExists(void* state, const char* path) { return nbFileExist
 static const char* pkAbsoluteRead(void* state, const char* path) { const char* a = pkAbsolute(state, path); return nbFileExists(a) ? pjReadAllText(((PkForge*)state)->c, a) : NULL; }
 static PkManifest* pkManifestLoad(FcCtx* c, const char* path) {
     const char* text = pjReadAllText(c, path);
-    if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", path, path));
+    if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", path));
     return pkManifestParse(c, text, path);
 }
 typedef struct PkPlace { FcCtx* c; PkForge* forge; FcDict* used /* lower */; FcDict* byFile /* lower abs -> entry */; FcList* sources; FcList* entries; const char* importName; } PkPlace;
@@ -91515,7 +91515,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         size_t n = 0;
         uint8_t* data = fbReadFile(source, &n);
         struct stat st;
-        if (!data && !nbFileExists(source)) { fclose(zip.f); unlink(fpk); pkThrow(c, fcFmt(c, "Could not find file '%s'.", source)); }
+        if (!data && !nbFileExists(source)) { fclose(zip.f); unlink(fpk); pkThrow(c, fcFmt(c, "The file '%s' does not exist.", source)); }
         stat(source, &st);
         pkZipAdd(&zip, (const char*)place.entries->items[i], data ? data : (const uint8_t*)"", n, st.st_mtime, (uint32_t)st.st_mode & 0xFFFF);
         free(data);
@@ -91560,7 +91560,7 @@ static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkP
 static PkManifest* pkReadManifest(FcCtx* c, const char* fpkPath) {
     PkZip zip;
     PkManifest* volatile m = NULL;
-    if (!nbFileExists(fpkPath)) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", fpkPath, pjFull(c, fpkPath, ".")));
+    if (!nbFileExists(fpkPath)) pkThrow(c, fcFmt(c, "Cannot read '%s': the file '%s' does not exist.", fpkPath, pjFull(c, fpkPath, ".")));
     if (!pkZipOpen(c, fpkPath, &zip)) { pkZipFree(&zip); pkThrow(c, fcFmt(c, "'%s' is not a package file (.fpk).", fpkPath)); }
     FC_TRY(c) {
         m = pkReadManifestOf(c, &zip, fpkPath);
@@ -97899,7 +97899,7 @@ static int tcStats(FcCtx* c, int argc, char** argv) {
     if (argc != 4) { fprintf(stderr, "usage: stats <before.stats.json> <after.stats.json>  (the reports `build ... --stats` writes next to a program)\n"); return 2; }
     for (i = 0; i < 2; i++) {
         FcU16 t = {0};
-        if (!nbFileExists(argv[2 + i]) || !fcReadText(argv[2 + i], &t)) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", argv[2 + i])); return 1; }
+        if (!nbFileExists(argv[2 + i]) || !fcReadText(argv[2 + i], &t)) { fprintf(stderr, "The file '%s' does not exist or cannot be read.\n", fcFullPath(c, ".", argv[2 + i])); return 1; }
         r[i] = tsFromJson(c, fc8FromU16(c, t.p, t.len));
         fcU16Free(&t);
     }
@@ -98591,7 +98591,7 @@ static int tcTables(const char* folder, const char* prelude) {
         bool same = old && have - skip == texts[i].len && memcmp(old + skip, texts[i].p, texts[i].len) == 0;
         free(old);
         if (same) continue;
-        if (!nbWriteBytes(c, path, texts[i].p, texts[i].len)) { fprintf(stderr, "Could not find a part of the path '%s'.\n", fcFullPath(c, ".", path)); result = 1; break; }
+        if (!nbWriteBytes(c, path, texts[i].p, texts[i].len)) { fprintf(stderr, "'%s' could not be written.\n", fcFullPath(c, ".", path)); result = 1; break; }
         fcListAdd(c, changed, (void*)names[i]);
     }
     if (!result) printf("%s\n", changed->count == 0 ? "The tables are up to date." : fcFmt(c, "Written: %s", fgJoin(c, changed, ", ")));
@@ -100270,7 +100270,7 @@ static const char* tsVerify(FcCtx* c, const char* file, const char* expected) {
     uint8_t* data = fbReadFile(file, &n);
     FcSha256 h;
     const char* sum;
-    if (!data) return fcFmt(c, "Could not find file '%s'.", file);
+    if (!data) return fcFmt(c, "The file '%s' does not exist or cannot be read.", file);
     fcShaInit(&h);
     fcShaUpdate(&h, data, n);
     free(data);
@@ -100356,7 +100356,7 @@ static int tsMain(int argc, char** argv) {
         return 2;
     }
     fcCtxInit(c);
-    if (archive && !nbFileExists(archive)) { fprintf(stderr, "Could not find file '%s'.\n", archive); fcCtxFree(c); return 1; }
+    if (archive && !nbFileExists(archive)) { fprintf(stderr, "The file '%s' does not exist.\n", archive); fcCtxFree(c); return 1; }
     if (streq0(which, "w64devkit")) done = tsInstallW64devkit(c, archive, tsPrintLine, &error);
     else if (streq0(which, "watcom")) done = tsInstallWatcom(c, archive ? fcFullPath(c, ".", archive) : NULL, tsPrintLine, &error);
     else done = tsInstallTinycc(c, archive ? fcFullPath(c, ".", archive) : NULL, tsPrintLine, &error);
@@ -104194,7 +104194,7 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
         overlay = eq + 1;
     }
     bytes = fbReadFile(overlay ? overlay : file, &n);
-    if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
+    if (!bytes) { fprintf(stderr, "The file '%s' does not exist or cannot be read.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
     file = pjFull(c, file, ".");
     /* a markup file without --project belongs to the nearest project above it (the project of its folder or of a folder above); `forge ui` stays explicit */
     if (!project && fmIsUiMarkup(file)) project = gxProjectFileOf(c, file);
@@ -106136,7 +106136,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
     int i;
     fcCtxInit(&ctx);
     if (!fcReadText(path, &text)) {
-        fcBufFmt(err, "Could not find file '%s'.\n", path);
+        fcBufFmt(err, "The file '%s' does not exist or cannot be read.\n", path);
         fcCtxFree(&ctx);
         return 1;
     }

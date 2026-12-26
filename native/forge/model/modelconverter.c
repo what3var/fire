@@ -510,7 +510,7 @@ static MdBytes mdReadAllBytes(FcCtx* c, const char* path) {
     struct stat st;
     if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) mdInvalidData(c, fcFmt(c, "'%s' is a folder, not a file.", full));
     data = fbReadFile(full, &n);
-    if (!data) mdInvalidData(c, fcFmt(c, "Could not find file '%s'.", full));
+    if (!data) mdInvalidData(c, fcFmt(c, "The file '%s' does not exist or cannot be read.", full));
     r.p = (const uint8_t*)fcAlloc(c, n + 1);
     if (n) memcpy((void*)r.p, data, n);
     free(data);

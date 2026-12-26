@@ -118,7 +118,7 @@ static FcList* nbPeReadIconImages(FcCtx* c, const char* icoPath, const char** er
     uint8_t* f = fbReadFile(icoPath, &n);
     FcList* images;
     unsigned type, count, i;
-    if (!f) { *error = fcFmt(c, "Could not find file '%s'.", icoPath); return NULL; }
+    if (!f) { *error = fcFmt(c, "The file '%s' does not exist or cannot be read.", icoPath); return NULL; }
     if (n < 6) { free(f); *error = "Unable to read beyond the end of the stream."; return NULL; }
     type = (unsigned)(f[2] | (f[3] << 8));
     if (type != 1) { free(f); *error = fcFmt(c, "'%s' is not a valid .ico file (type %u, expected 1).", icoPath, type); return NULL; }

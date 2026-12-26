@@ -328,9 +328,9 @@ static Value fire_io_FileOpen(Value path, Value modeV, Value accessV) {
     FILE* f;
     FireStream* s;
     int needed;
-    if (mode < 0 || mode > 4) { snprintf(text, sizeof text, "Invalid FileMode %lld.", (long long)mode); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
-    if (access < 0 || access > 2) { snprintf(text, sizeof text, "Invalid FileAccess %lld.", (long long)access); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
-    if (mode == 4 && access != 1) return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "FileMode.Append verlangt FileAccess.Write."));
+    if (mode < 0 || mode > 4) { snprintf(text, sizeof text, "%lld is no FileMode (Open, Create, CreateNew, OpenOrCreate, Append).", (long long)mode); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
+    if (access < 0 || access > 2) { snprintf(text, sizeof text, "%lld is no FileAccess (Read, Write, ReadWrite).", (long long)access); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
+    if (mode == 4 && access != 1) return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "FileMode.Append only writes: open the file with FileAccess.Write."));
     if ((mode == 1 || mode == 2) && access == 0) return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "Creating a file requires write access."));
     needed = access == 0 ? FIRE_IO_A_READ : access == 1 ? FIRE_IO_A_WRITE : (FIRE_IO_A_READ | FIRE_IO_A_WRITE);
     full = fire_io_authorize(path, needed);
@@ -564,7 +564,7 @@ static Value fire_io_Seek(Value h, Value offsetV, Value originV) {
     target = offsetV.i;
     if (origin < 0 || origin > 2) {
         char text[96];
-        snprintf(text, sizeof text, "Invalid seek origin %lld.", (long long)origin);
+        snprintf(text, sizeof text, "%lld is no SeekOrigin (Begin, Current, End).", (long long)origin);
         return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text));
     }
     here = s->kind == FIRE_IO_MEMORY ? s->pos : fire_fs_tell(s->file);
@@ -944,7 +944,7 @@ static Value fire_io_StdHandle(Value kind) {
     int k;
     if (kind.i < 0 || kind.i > 2) {
         char text[96];
-        snprintf(text, sizeof text, "Invalid standard stream %lld.", (long long)kind.i);
+        snprintf(text, sizeof text, "There is no standard stream %lld (0 input, 1 output, 2 errors).", (long long)kind.i);
         return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text));
     }
     k = (int)kind.i;
@@ -966,7 +966,7 @@ static Value fire_io_StdHandle(Value kind) {
 static Value fire_io_stdWrite(int64_t kind, const char* bytes, size_t n, int flush) {
     if (kind != 1 && kind != 2) {
         char text[96];
-        snprintf(text, sizeof text, "Invalid output stream %lld.", (long long)kind);
+        snprintf(text, sizeof text, "There is no output stream %lld (1 output, 2 errors).", (long long)kind);
         fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text);
         return Bool(false);
     }

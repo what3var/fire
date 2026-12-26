@@ -167,7 +167,7 @@ static bool pkAbsoluteExists(void* state, const char* path) { return nbFileExist
 static const char* pkAbsoluteRead(void* state, const char* path) { const char* a = pkAbsolute(state, path); return nbFileExists(a) ? pjReadAllText(((PkForge*)state)->c, a) : NULL; }
 static PkManifest* pkManifestLoad(FcCtx* c, const char* path) {
     const char* text = pjReadAllText(c, path);
-    if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", path, path));
+    if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", path));
     return pkManifestParse(c, text, path);
 }
 typedef struct PkPlace { FcCtx* c; PkForge* forge; FcDict* used /* lower */; FcDict* byFile /* lower abs -> entry */; FcList* sources; FcList* entries; const char* importName; } PkPlace;
@@ -323,7 +323,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         size_t n = 0;
         uint8_t* data = fbReadFile(source, &n);
         struct stat st;
-        if (!data && !nbFileExists(source)) { fclose(zip.f); unlink(fpk); pkThrow(c, fcFmt(c, "Could not find file '%s'.", source)); }
+        if (!data && !nbFileExists(source)) { fclose(zip.f); unlink(fpk); pkThrow(c, fcFmt(c, "The file '%s' does not exist.", source)); }
         stat(source, &st);
         pkZipAdd(&zip, (const char*)place.entries->items[i], data ? data : (const uint8_t*)"", n, st.st_mtime, (uint32_t)st.st_mode & 0xFFFF);
         free(data);
@@ -368,7 +368,7 @@ static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkP
 static PkManifest* pkReadManifest(FcCtx* c, const char* fpkPath) {
     PkZip zip;
     PkManifest* volatile m = NULL;
-    if (!nbFileExists(fpkPath)) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", fpkPath, pjFull(c, fpkPath, ".")));
+    if (!nbFileExists(fpkPath)) pkThrow(c, fcFmt(c, "Cannot read '%s': the file '%s' does not exist.", fpkPath, pjFull(c, fpkPath, ".")));
     if (!pkZipOpen(c, fpkPath, &zip)) { pkZipFree(&zip); pkThrow(c, fcFmt(c, "'%s' is not a package file (.fpk).", fpkPath)); }
     FC_TRY(c) {
         m = pkReadManifestOf(c, &zip, fpkPath);
