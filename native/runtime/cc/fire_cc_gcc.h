@@ -19,6 +19,14 @@
 #define FIRE_NORETURN __attribute__((noreturn))
 #define FIRE_NOT_REACHED(r)
 #define FIRE_CONST_FN __attribute__((const))
+/* (clang on a 32-bit machine calls a function of its own library for the product of two 64-bit ints: the portable form there) */
+#if defined(__clang__) || __GNUC__ >= 5
+#define FIRE_CC_ADD_OVERFLOW(a, b, r) __builtin_add_overflow((a), (b), (r))
+#define FIRE_CC_SUB_OVERFLOW(a, b, r) __builtin_sub_overflow((a), (b), (r))
+#if !defined(__clang__) || defined(__LP64__) || defined(_WIN64)
+#define FIRE_CC_MUL_OVERFLOW(a, b, r) __builtin_mul_overflow((a), (b), (r))
+#endif
+#endif
 /* (also in C++: `thread_local` would reach the variables of the program - C, `_Thread_local` - through a wrapper of C++ that can hand out a null pointer;
  * `__thread` is the same storage as in C) */
 #define FIRE_TLS_KEYWORD __thread

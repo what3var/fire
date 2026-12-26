@@ -236,11 +236,13 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* key;
             const char* sec;
             const char* k;
+            bool sum;   /* (`x += 1`, `x++`: what does not fit throws, x keeps its value - SPEC 1.1) */
             int mode, varType, constType, varKind, constKind, varUnit, constUnit;
             if (local) { v = Var(g, st, ins->a[0], ins->a[1], locals); constant = fgConst(x->chunk, ins->a[2]); mode = ins->a[3]; }
             else { v = GlobalVar(g, ins->a[0], locals); NoteGlobalWrite(g, ins->a[0]); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; if (v[0] == 'B') local = true; }
             subtract = (mode & 1) != 0;
             stepMode = (mode & 2) != 0;
+            sum = (mode & 4) != 0;
             key = VarKey(g, f, v);
             if (constant->kind == CK_String) MarkVarRef(g, key);
             g->kindsKept = true;
@@ -264,9 +266,32 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                     JoinVarType(g, key, TypeUnknown);
                     return Next();
                 }
-                if (word) E("%s = (FireWord)(%s %s (FireWord)(uint64_t)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
+                if (sum && word) E("{ FireWord m_; if (FIRE_UNLIKELY(fire_%sOverWI(%s, %" PRId64 "LL, &m_))) %s %s = m_; }", subtract ? "sub" : "add", v, constant->i,
+                    xThrower(x, fcFmt(g->c, "fire_overflowW('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i)), v);
+                else if (sum) E("{ FireInt m_; if (FIRE_UNLIKELY(fire_%sOver(%s, %" PRId64 "LL, &m_))) %s %s = m_; }", subtract ? "sub" : "add", v, constant->i,
+                    xThrower(x, fcFmt(g->c, "fire_overflowI('%s', %s, %" PRId64 "LL);", subtract ? "-" : "+", v, constant->i)), v);
+                else if (word) E("%s = (FireWord)(%s %s (FireWord)(uint64_t)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
                 else E("%s = (FireInt)((FireUInt)%s %s (FireUInt)%" PRId64 "LL);", v, v, subtract ? "-" : "+", constant->i);
                 JoinVarType(g, key, word ? TypeOf(KindWord, 0) : TypeOf(KindInt, varUnit) | NarrowBit);
+                return Next();
+            }
+            if (sum && !((varKind == KindFloat && IsNum(constKind) || varKind == KindInt && constKind == KindFloat) && varUnit == constUnit)) {
+                bool plainInt = varKind == KindInt && constKind == KindInt && varUnit == constUnit, ref = !plainInt && VarRef(g, key);
+                const char* kc = Constant(g, constant);
+                const char* begin = SectionFor(g, v);
+                const char* list;
+                if (plainInt && (varType & constType & NarrowBit) != 0 && !*begin) {
+                    E("{ int64_t m_; if (FIRE_UNLIKELY(fire_%s64Over(%s.i, %s.i, &m_) || FIRE_INT_CUT(m_) != m_)) %s %s.i = m_; }", subtract ? "sub" : "add", v, kc,
+                        xThrower(x, fcFmt(g->c, "fire_overflow('%s', %s, %s);", subtract ? "-" : "+", v, kc)), v);
+                    JoinVarType(g, key, TypeOf(KindInt, varUnit) | NarrowBit);
+                    return Next();
+                }
+                list = plainInt || varKind == KindWord ? "NULL" : fcFmt(g->c, "&%s", OwnerList());
+                E("{ %sValue o_ = %s, m_ = %s; if (FIRE_LIKELY(!g_unwind.active)) { %s%s = m_;%s } %s}", begin, v,
+                    stepMode ? fcFmt(g->c, "fire_step(o_, %s, %s)", subtract ? "true" : "false", list) : subtract ? fcFmt(g->c, "fire_subC(o_, %s)", kc) : fcFmt(g->c, "fire_addC(o_, %s, %s)", kc, list),
+                    ref ? "retain(m_); " : "", v, ref ? " release(o_);" : "", SectionEnd(g, v));
+                Check();
+                JoinVarType(g, key, plainInt ? TypeOf(KindInt, varUnit) | (varType & constType & NarrowBit) : varKind == KindWord && constKind == KindInt ? TypeOf(KindWord, 0) : TypeUnknown);
                 return Next();
             }
             if (varKind == KindWord && constKind == KindInt && UnitOfType(constType) == 0) {

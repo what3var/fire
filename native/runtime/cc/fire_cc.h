@@ -16,6 +16,8 @@
  *   FIRE_FAR / FIRE_HUGE      the segmented pointers of 16-bit x86 (empty elsewhere)
  *   FIRE_CC_NEAR_DATA         optional: a global the code reaches all the time (the state of the thread: g_unwind ...) in the data segment of the program (16-bit x86,
  *                             the huge model: no segment register to load for it); empty elsewhere
+ *   FIRE_CC_ADD_OVERFLOW(a, b, r), FIRE_CC_SUB_OVERFLOW, FIRE_CC_MUL_OVERFLOW   optional: a op b of two ints of one type into *r, true when it does not fit
+ *                             (without them the portable forms of fire_rt.h, fire_add64Over ...)
  *   FIRE_CC_FEQ(x, y)         optional: `==` of two floating-point numbers that is false with a NaN (the 8087 code of Open Watcom says "equal")
  *   FIRE_CC_FIXED(d, places)  optional: the number given to printf("%.*f") (where the C library rounds a half the other way)
  *   FIRE_CC_BIG_ALLOC(bytes) / FIRE_CC_BIG_FREE(p)   optional: a block larger than a size_t says (16-bit x86, the huge model); FREE: 1 if it was one of them

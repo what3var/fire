@@ -1113,6 +1113,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->widenChars) resolved->widenChars = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->checkWidths) resolved->checkWidths = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->dynamicElementStores) resolved->dynamicElementStores = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->safeSteps) resolved->safeSteps = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->wordLiterals) resolved->wordLiterals = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);

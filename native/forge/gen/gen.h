@@ -41,7 +41,7 @@ typedef struct FgTarget {
 } FgTarget;
 
 /* ---- OpInfo.Decode ---- */
-typedef struct FgInstr { int addr; int op; int a[6]; int n; int next; } FgInstr;
+typedef struct FgInstr { int addr; int op; int a[6]; int n; int next; bool checked; } FgInstr;   /* checked: ArithChecked <op> is decoded as the op it stands for (`x += y`, `x++`: what does not fit throws, SPEC 1.1) */
 typedef struct FgCode { FgInstr* p; int n; } FgCode;
 
 /* ---- the kinds of a generated function ---- */
@@ -311,6 +311,7 @@ struct FgGen {
     FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
     bool lastSetMayThrow;
+    bool usesFieldGives;   /* a store through sf_ whose value is used: the helpers leave what the field took in g_unwind.gave */
     bool setGives;   /* DirectSetField: the value of the assignment is used - what the field took goes back into the slot */
     FcDict* probeTargets;       /* "(cls ptr)\x01member" -> FgProbeTarget* */
     bool probeAnything;

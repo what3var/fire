@@ -163,6 +163,33 @@ static FcLoopRange* LoopCounterRange(FcTC* t, FcForStmt* f) {
         return r;
     }
 }
+/* `for (int i = 0; i < n; i++)`: the step of the counter cannot leave the int - it only runs behind `i < n` of an int n (`i <= 100`; `i--` behind `i > n`, `i >= 0`)
+ * and the body does not assign i -, so it needs no check of an overflow (safeSteps, SPEC 1.1) */
+static void NoteSafeStep(FcTC* t, FcForStmt* f) {
+    const FcIncDecExpr* inc = (const FcIncDecExpr*)f->increment;
+    const FcVarDeclStmt* d = (const FcVarDeclStmt*)f->init;
+    const FcST* v;
+    FcExpr* e;
+    const char* name;
+    double max = ldexp(1.0, t->programIntWidth > 0 ? t->programIntWidth - 1 : 15) - 1, lo, hi;
+    if (f->increment == NULL || f->increment->kind != EK_IncDecExpr || inc->target->kind != EK_IdentifierExpr || inc->cut || f->init == NULL || f->init->kind != SK_VarDeclStmt || f->condition == NULL) return;
+    name = ((FcIdentifierExpr*)inc->target)->name;
+    if (!streq0(d->name, name) || (v = Lookup(t, name)) == NULL || v->kind != STK_Int || v->raw || v->bits || v->wide || v->unitIsDimension) return;
+    for (e = f->condition; e->kind == EK_BinaryExpr && ((FcBinaryExpr*)e)->op == BOP_And; e = ((FcBinaryExpr*)e)->left) { }
+    if (e->kind == EK_BinaryExpr) {
+        const FcBinaryExpr* b = (const FcBinaryExpr*)e;
+        const FcST* n = (const FcST*)fcDictGet(&t->numberTypes, b->right);
+        bool open = b->op == (inc->isIncrement ? BOP_Lt : BOP_Gt);
+        if (!open && b->op != (inc->isIncrement ? BOP_LtEq : BOP_GtEq)) return;
+        if (b->left->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)b->left)->name, name)) return;
+        if (!(NumberRange(t, b->right, &lo, &hi, 0) && lo > -max && hi < max && (n == NULL || n->unit == NULL || fcUIsUnitless(n->unit)))) {
+            if (!open || n == NULL || n->kind != STK_Int || n->wide || (n->bits && n->bits > (t->programIntWidth > 0 ? t->programIntWidth : 16))) return;
+            if (n->unit != v->unit && (n->unit == NULL || v->unit == NULL || !fcUEquals(n->unit, v->unit))) return;
+        }
+        if (ExprAssigns(t, f->condition, name) || StmtAssigns(t, f->body, name)) return;
+        fcSetAdd(t->rr->safeSteps, f->increment);
+    }
+}
 /* (the names assigned in the bodies of methods and lambdas - a global variable one of them assigns is never narrowed; a lambda assigns its own copy of
  * a local -, the methods with a 'ref' parameter) */
 static void kRefScan(void* self, FcNodeTag tag, void* node) {
@@ -611,6 +638,7 @@ static void GuardForeachVariable(FcTC* t, FcForeachStmt* fe, const FcST* iterabl
      * Add(undefined) leave it in a list; a `defined int GetCurrent()` of an enumerator of its own gives a T that does not, which is checked) */
     type->nonNull = element->nul == NUL_Defined && element->kind != STK_Dynamic && element->kind != STK_String;
     fcPutGuard(t, (FcExpr*)fe, type, TF(t, "Variable '%s'", fe->varName));
+    if (element->kind == STK_String && element->nul == NUL_Defined && !type->nonNull) { type = (FcTypeRef*)fcNodeDup(TC_, type, sizeof *type); type->nonNull = true; }   /* (`x = a` in the loop over a List<defined string>) */
     DeclareLocalType(t, fe->varName, type, -1);
 }
 
@@ -934,6 +962,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
             if (f->condition) CheckCondition(t, f->condition);
             if (f->increment) Infer(t, f->increment);
             counter = LoopCounterRange(t, f);
+            NoteSafeStep(t, f);
             if (counter) { if (!t->loopRanges) t->loopRanges = fcListNew(TC_); fcListAdd(TC_, t->loopRanges, counter); }
             {
                 FcList* whenTrue = fcListNew(TC_);
@@ -1178,6 +1207,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
         }
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
+        if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 1) DeclarePointerType(t, v->name, v->type);
         if (v->arrayRanks->count == 0 && v->initializer && !v->isPattern && !v->isGenerated) FlowAssigned(t, v->name, FlowOperand(t, v->initializer, init));
         if (v->isPattern) DeclarePatternVar(t, v->name);
     } else {
@@ -1825,6 +1855,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
         if (p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 0 && (p->type->nonNull || (streq0(p->type->baseName, "string") && p->type->lambdaSignature == NULL))
             && p->arrayRanks->count == 0 && !p->byRef)
             DeclareLocalType(t, p->name, p->type, -1);
+        if (p->type && p->type->arrayRank == 0 && p->type->pointerDepth == 1 && p->arrayRanks->count == 0) DeclarePointerType(t, p->name, p->type);
     }
     if (t->baseArgs) { FcList* baseArgs = t->baseArgs; t->baseArgs = NULL; CheckBaseArgs(t, baseArgs, t->baseArgsLine); NoteRefArgs(t, "#new", baseArgs); }
     for (i = 0; i < body->statements->count; i++) { KillStmt(t, (FcStmt*)body->statements->items[i]); Check(t, (FcStmt*)body->statements->items[i]); }
@@ -2113,7 +2144,10 @@ static const FcST* InferWithNull(FcTC* t, FcExpr* expr) {
 }
 
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u);
+#define TC_TypedCopyCode "TC050"
+#define TC_CutCode "TC051"
 static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc);
+static void NoteVarWidth(FcTC* t, FcExpr* variable, const FcST* type, const FcST* value, FcExpr* key, bool cut);
 static bool LambdaCastFromTarget(const FcTypeRef* tr);
 static const FcST* InferLambdaCast(FcTC* t, FcTypeCoerceExpr* tc, const FcST* operand);
 static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b);
@@ -2357,9 +2391,13 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_NewExpr: return InferNew(t, (FcNewExpr*)expr);
         case EK_IncDecExpr: {
             FcIncDecExpr* inc = (FcIncDecExpr*)expr;
-            if (inc->target->kind == EK_MemberExpr) return InferMember(t, (FcMemberExpr*)inc->target, MU_Write);
+            const FcST* stepped;
             if (inc->target->kind == EK_IdentifierExpr) CheckImplicitThisAccess(t, (FcIdentifierExpr*)inc->target, MU_Write);
-            return Infer(t, inc->target);
+            stepped = inc->target->kind == EK_MemberExpr ? InferMember(t, (FcMemberExpr*)inc->target, MU_Write) : Infer(t, inc->target);
+            if (inc->cut) inc->cutTo = stepped->kind == STK_Char ? 6 : stepped->kind == STK_Word ? 5 : stepped->kind != STK_Int ? 0 : stepped->raw ? 1 : stepped->bits == 8 ? 2 : stepped->bits == 16 ? 3 : stepped->bits == 32 ? 4 : 0;
+            if (inc->cut && stepped->kind == STK_Enum) ReportError(t, TC_CutCode, TF(t, "Only a number, a word or a char can be cut: '%s' of the enum '%s' is the next entry", inc->isIncrement ? "x++" : "x--", S_(t, stepped)), expr->line);
+            NoteVarWidth(t, inc->target, stepped, NULL, expr, inc->cut);
+            return stepped;
         }
         case EK_LambdaExpr: return InferLambda(t, (FcLambdaExpr*)expr, NULL);
         case EK_UntilExpr: {
@@ -2499,8 +2537,6 @@ static bool NeverKind(const FcST* ty, bool pointer) {
 }
 
 /* ---- the cutting cast `x$` and the typed copy `copy!T x` (docs/spec/TYPING.md 4.2.1, 4.9) ---- */
-#define TC_TypedCopyCode "TC050"
-#define TC_CutCode "TC051"
 /* `x$` takes its type from the declaration it goes to - a number, a width, a word or a char: the node becomes `x$T` (the compiler sees the type) */
 /* `x!lambda` and `x!lambda<int>` (DECISIONS Nachtrag 21.12.2026 (6), the owner: "Pflicht machen", and on `x!lambda<int>`: "genauso"): a lambda cast without a
  * return type takes it from the declaration it goes to - `x!lambda` the whole type, `x!lambda<int>` the return type; with no lambda declaration there
@@ -2547,6 +2583,55 @@ static const FcST* InferCutFromTarget(FcTC* t, FcTypeCoerceExpr* tc) {
     else { tc->targetTypeKeyword = target->kind == STK_Int ? TT_KwInt : TT_KwFloat; tc->width = target->bits > 0 ? target->bits : 0; }
     return CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
 }
+/* A variable without a declared width that holds a number of one - `var d = b` of a byte, the parameter of a lambda, a foreach variable: its type keeps the width
+ * (TYPING 4.2.1), so what is stored later is converted like a store into a declaration of the width. `key`: the value stored, or the `x++`. */
+static void NoteVarWidth(FcTC* t, FcExpr* variable, const FcST* type, const FcST* value, FcExpr* key, bool cut) {
+    const FcResolvedRef* r;
+    int bits = 0, flags = 4;
+    if (variable->kind == EK_UnaryExpr && ((FcUnaryExpr*)variable)->op == UOP_Dereference && ((FcUnaryExpr*)variable)->operand->kind == EK_IdentifierExpr) {   /* (`byte* p`: `*p += 1`) */
+        FcTypeRef* to = PointerType(t, ((FcIdentifierExpr*)((FcUnaryExpr*)variable)->operand)->name);
+        if (to == NULL || to->pointerDepth != 1 || to->unit != NULL) return;
+        to = (FcTypeRef*)fcNodeDup(TC_, to, sizeof *to);
+        to->pointerDepth = 0;
+        type = Declared(t, to, 0, NULL);
+        if (type == NULL) return;
+    } else if (variable->kind == EK_MemberExpr && cut && value == NULL) {   /* (`p.Prop$++`: the setter would check) */
+        if (type == NULL) return;
+    } else {
+        if (variable->kind != EK_IdentifierExpr || type == NULL || (r = (const FcResolvedRef*)fcDictGet(t->rr->references, variable)) == NULL || r->width != 0) return;
+        if (r->kind != RR_Local && r->kind != RR_Global) return;
+    }
+    if (type->kind == STK_Word) flags |= 8;
+    else if (type->kind == STK_Int && type->raw) { bits = 8; flags |= 2; }
+    else if ((type->kind == STK_Int || type->kind == STK_Float) && type->bits) bits = type->bits;
+    else return;
+    if (value != NULL && value->kind == type->kind && value->raw == type->raw && value->bits == type->bits && !IsDynamicValue(value)) return;
+    if (type->kind == STK_Float) flags |= 1;
+    else if (!cut) flags |= 16;
+    fcDictPut(t->rr->checkWidths, key, (void*)(intptr_t)(1 + (bits | flags << 8)));
+}
+/* `a[i] += x`: the sum must fit the width of the elements - known here: converted before the store; an array whose type is not known here: at run time */
+static void NoteSumElement(FcTC* t, FcAssignExpr* a, const FcST* array, const FcST* indexed, const FcST* value) {
+    const FcST* e = array != NULL ? array->element : NULL;
+    int bits = 0, flags = 16 | 4;
+    if (value->kind == STK_Float || value->kind == STK_String) return;   /* (rounded by the store) */
+    if (e == NULL || e->kind == STK_Dynamic) {
+        if (indexed != NULL && (indexed->kind == STK_Array || indexed->kind == STK_Dynamic || indexed->kind == STK_Object)) fcSetAdd(t->rr->dynamicElementStores, a);
+        return;
+    }
+    if (e->kind == STK_Word) flags |= 8;
+    else if (e->kind != STK_Int) return;
+    else if (e->raw) { bits = 8; flags |= 2; }
+    else {
+        bits = e->bits ? e->bits : array->closedArray ? array->elemBits : -1;
+        if (bits == 0) return;
+        if (bits < 0 || e->unitIsDimension || (e->unit != NULL && !fcUIsUnitless(e->unit))) { fcSetAdd(t->rr->dynamicElementStores, a); return; }
+    }
+    fcDictPut(t->rr->checkWidths, a->value, (void*)(intptr_t)(1 + (bits | flags << 8)));
+}
+/* `x!`, `x$`: a cast that takes its type from where the value goes */
+static bool IsTargetCast(const FcExpr* e) { return e->kind == EK_TypeCoerceExpr && ((const FcTypeCoerceExpr*)e)->targetClass == NULL && ((const FcTypeCoerceExpr*)e)->targetTypeKeyword < 0; }
+static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s);
 /* the type a typed copy makes, as a TypeRef (`copy! x` takes it from the target: FcUnaryExpr.copyType for the compiler); NULL - none can be written */
 static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s) {
     FcTypeRef* r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
@@ -2734,7 +2819,6 @@ static const FcST* InferClassOperator(FcTC* t, FcBinaryOp op, const char* symbol
  * `int x = true` is an error; true - a bool is its number in arithmetic, the order and the bit operators. The run time says the same with FIRE_BOOL_NUMBER
  * (native/runtime/fire_rt.h). */
 #define TC_BOOL_IS_NUMBER false
-static bool fcIsComparison(FcBinaryOp op);
 static void ReportOperator(FcTC* t, const char* text, int line);
 typedef enum FcOperandClass { OPC_Skip, OPC_Number, OPC_Float, OPC_Bool, OPC_String, OPC_Thing } FcOperandClass;
 static FcOperandClass OperandClass(const FcST* s) {
@@ -2941,7 +3025,6 @@ static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const F
         default: return NULL;
     }
 }
-static bool fcIsComparison(FcBinaryOp op) { return op == BOP_Eq || op == BOP_NotEq || op == BOP_Lt || op == BOP_LtEq || op == BOP_Gt || op == BOP_GtEq; }
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
 static bool FullyKnown(FcTC* t, const FcST* receiver);
 /* A comparison with an object is a 'bool' unless an operator of a class may decide it. Which operators exist is known up front - the checker reads every
@@ -3148,6 +3231,8 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     const FcST* indexed = NULL;
     const FcST* indexedArray = NULL;   /* (the target is an element of this array: its width, CheckWidthElementStore) */
     const FcST* indexedTarget = NULL;   /* (the static type of `a` in `a[i] = x`) */
+    const FcST* asked;
+    bool targetCast;   /* (`a[i] = x!`, `a[i]! += x`: the element must fit) */
     int i;
     if (a->target->kind == EK_IdentifierExpr && fcIsTakeExpr(a->value)) CheckTakeIntoCopy(t, ((FcIdentifierExpr*)a->target)->name, a->h.line);
     switch (a->target->kind) {
@@ -3190,26 +3275,45 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         case EK_UnaryExpr: target = ((FcUnaryExpr*)a->target)->op == UOP_Dereference ? InferUnary(t, (FcUnaryExpr*)a->target) : ST_DYNAMIC; break;
         default: target = ST_DYNAMIC; break;
     }
-    value = InferExpected(t, a->value, target);
+    if (a->cast == '!' && a->value->kind == EK_TypeCoerceExpr && target->kind != STK_Int && target->kind != STK_Float && target->kind != STK_Char && target->kind != STK_Word) {
+        /* (`d! = animal`: the cast to the type of d, `animal!Dog`; into `any` everything goes) */
+        FcTypeCoerceExpr* cast = (FcTypeCoerceExpr*)a->value;
+        FcTypeRef* to = stIsDynamic(target) || target->kind == STK_Object ? NULL : TypeRefOfST(t, target);
+        if (to != NULL && to->arrayRank == 0 && streq0(to->baseName, "bool")) cast->targetTypeKeyword = TT_KwBool;
+        else if (to != NULL && to->arrayRank == 0 && streq0(to->baseName, "string")) cast->targetTypeKeyword = TT_KwString;
+        else if (to != NULL) cast->targetClass = to;
+        else if (stIsDynamic(target) || target->kind == STK_Object) { a->value = cast->operand; a->cast = 0; }
+    }
+    asked = target;
+    if (IsTargetCast(a->value) && indexedArray != NULL && indexedArray->closedArray && indexedArray->elemBits && stIsNumber(target) && !target->raw && !target->bits) {
+        FcST* narrow = stCopy(TC_, target);   /* (`a[0] = x$`, `a[0]$ += x` of an `int[8] a[]`: the cast to the width) */
+        narrow->bits = indexedArray->elemBits;
+        asked = narrow;
+    }
+    targetCast = IsTargetCast(a->value) && !((FcTypeCoerceExpr*)a->value)->cut;
+    value = InferExpected(t, a->value, asked);
     if (overloadedIndex != NULL) IndexOperator(t, indexed, "SetIndex", 2, overloadedIndex, value, ((FcIndexExpr*)a->target)->index, a->h.line);
     if (a->target->kind == EK_IdentifierExpr && fcDictCount(&t->pendingVars) > 0) TypePendingVar(t, (FcIdentifierExpr*)a->target, value);
     if (t->deriveDefined && (a->target->kind == EK_MemberExpr || (a->target->kind == EK_IdentifierExpr && IsFieldRef(t, (FcIdentifierExpr*)a->target))))
         NoteFieldWrite(t, a->target, a->target->kind == EK_MemberExpr ? ((FcMemberExpr*)a->target)->name : ((FcIdentifierExpr*)a->target)->name, a->value, value);
     what = a->target->kind == EK_IdentifierExpr ? TF(t, "'%s'", ((FcIdentifierExpr*)a->target)->name) : a->target->kind == EK_MemberExpr ? TF(t, "'%s'", ((FcMemberExpr*)a->target)->name)
         : a->target->kind == EK_IndexExpr ? "an element" : "the target";
-    {   /* (`b += x`: the store cuts to a width like the arithmetic of the width - TYPING 4.2.1, phase 3) */
+    {   /* (`b += x`: the store converts to a width without a cast - it checks at run time that the sum fits; TYPING 4.2.1) */
         bool outerCut = t->cutStore;
-        t->cutStore = a->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)a->value)->left == a->target;
+        FcBinaryExpr* sum = a->cast ? NULL : fcCompoundOf(a);
+        t->cutStore = sum != NULL;
         CheckAssignableAt(t, value, target, a->h.line, what, TC_AssignCode, a->value, parameter);
         NoteLambdaStore(t, a->value, value, target);
         if (indexedArray != NULL && fcDictHas(t->rr->lambdaStores, a->value)) fcSetAdd(t->rr->lambdaElementStores, a->value);
         if (indexedArray != NULL) { CheckWidthElementStore(t, indexedArray, value, a->value, a->h.line); NoteDynamicElementStore(t, indexedArray, value, a->value); }
         /* (an element store through an array whose type is not known here - `any a = buf; a[0] = 300`: the run time checks that a number fits the element's
-         * width, like `!` - TYPING 8 phase 4; a compound assignment cuts, as in the width's arithmetic) */
+         * width, like `!` - TYPING 8 phase 4) */
         else if (a->target->kind == EK_IndexExpr && !t->cutStore && (target == ST_DYNAMIC || stIsDynamic(target)) && overloadedIndex == NULL
             && (value->kind == STK_Int || value->kind == STK_Float || value->kind == STK_Word || value->kind == STK_Dynamic)) {
             if (indexedTarget != NULL && (indexedTarget->kind == STK_Dynamic || indexedTarget->kind == STK_Object)) fcSetAdd(t->rr->dynamicElementStores, a);
         }
+        if ((targetCast || (sum != NULL && (sum->checked || sum->op == BOP_Mod))) && a->target->kind == EK_IndexExpr && overloadedIndex == NULL) NoteSumElement(t, a, indexedArray, indexedTarget, value);
+        NoteVarWidth(t, a->target, target, value, a->value, sum != NULL && !sum->checked);
         t->cutStore = outerCut;
     }
     if (a->target->kind == EK_IdentifierExpr) {

@@ -1691,7 +1691,7 @@ static FgStep StepCore4(FgSC* x) {
             {
                 const char* v = S(d - 1);
                 const char* a = S(d - 3);
-                E("if (%s.kind == K_Buffer || %s.kind == K_Array) %s = checkElementWidth(%s, %s);", a, a, v, a, v);
+                E("if (%s(%s.kind == K_Buffer || %s.kind == K_Array)) %s = checkElementWidth(%s, %s);", ins->checked ? fcFmt(g->c, "%s.kind != K_Float && ", v) : "", a, a, v, a, v);
             }
             Check();
             SetT(d - 1, TypeUnknown);
@@ -1712,7 +1712,7 @@ static FgStep StepCore4(FgSC* x) {
             /* (the array may have made a text of the number for a `string a[]`: only a number in an array of numbers is certainly none) */
             SetR(d - 3, R(d - 1) || ArrSlot(d - 3) == 0 || ArrElemKind(fgAeTypeOf(ArrSlot(d - 3))) == KindUnknown); d -= 2; return Next();
         case OP_IncDecIndex: {
-            bool increment = ins->a[0] != 0, prefix = ins->a[1] != 0;
+            bool increment = (ins->a[0] & 1) != 0, prefix = ins->a[1] != 0;
             const char* list;
             const char* guard;
             Need(2);
@@ -1721,7 +1721,10 @@ static FgStep StepCore4(FgSC* x) {
             {
                 const char* a = S(d - 2);
                 const char* i = S(d - 1);
-                E("{ Value o = %saget_g(%s, %s, %s); %sValue n = %s(o, stepOf(o, Int(1))); n = %saset_g(%s, %s, n, %s); %s = %s; }", Px, a, i, list, guard, increment ? "add" : "sub", Px, a, i, list, a, prefix ? "n" : "o");
+                if ((ins->a[0] & 2) != 0)
+                    E("{ Value o = %saget_g(%s, %s, %s); %sValue n = fire_step(o, %s, %s); if ((%s.kind == K_Buffer || %s.kind == K_Array) && n.kind != K_Float) n = checkElementWidth(%s, n); %sn = %saset_g(%s, %s, n, %s); %s = %s; }",
+                        Px, a, i, list, guard, increment ? "false" : "true", list, a, a, a, guard, Px, a, i, list, a, prefix ? "n" : "o");
+                else E("{ Value o = %saget_g(%s, %s, %s); %sValue n = fire_stepCut(o, %s, %d); n = %saset_g(%s, %s, n, %s); %s = %s; }", Px, a, i, list, guard, increment ? "false" : "true", ins->a[0] >> 2, Px, a, i, list, a, prefix ? "n" : "o");
             }
             Check();
             d--; SetR(d - 1, false); return Next();

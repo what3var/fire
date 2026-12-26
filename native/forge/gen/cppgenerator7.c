@@ -367,13 +367,14 @@ static FgStep xSetField(FgSC* x) {
     const char* initClose;
     const char* direct;
     FcProto* setter;
-    bool onSelf;
+    bool onSelf, gives;   /* gives: the value is used (`r = (h.s = 3)`) - what the field took (g_unwind.gave), as in the VM */
     Need(2);
     field = Str(ins->a[0]);
     fcSetAdd(g->fieldNames, field);
     sfObj = SR(d - 2); sfValue = SR(d - 1);
     initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_recInit = wi_.next; }" : "";
     onSelf = streq0(sfObj, "self") && fgHasSelf(f);
+    gives = false;
     if ((direct = xDirectSetField(x, field, sfObj, onSelf && st->selfAlive)) != NULL) {
         E("%s%s%s", initOpen, direct, initClose);
         if (onSelf && !MayBeProbed(g, ObjClass(g, Ty(d - 2)), field)) g->selfAliveAfter = 1;
@@ -383,10 +384,14 @@ static FgStep xSetField(FgSC* x) {
         const char* name = GetFunc(g, setter, FK_Method, 0)->name;
         E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s); else %s{ Value r_ = %s(%s, %s); adopt(r_, &%s); }%s", initOpen, sfObj, sfObj, probed, name, sfObj, sfValue, OwnerList(), initClose);
     }
-    else E("%s%s(%s, %s%s);%s", initOpen, FieldFn(g, "sf", field), sfObj, sfValue, xFieldTail(x, field), initClose);
+    else {
+        gives = !xValueDropped(x);
+        if (gives) { g->usesFieldGives = true; E("g_unwind.gave = %s;", sfValue); }
+        E("%s%s(%s, %s%s);%s", initOpen, FieldFn(g, "sf", field), sfObj, sfValue, xFieldTail(x, field), initClose);
+    }
     Check();
-    xAssignValue(x, d - 2, d - 1);
-    SetR(d - 2, R(d - 1));
+    if (gives) { E("%s = g_unwind.gave;", T(d - 2)); SetR(d - 2, true); SetT(d - 2, TypeUnknown); }
+    else { xAssignValue(x, d - 2, d - 1); SetR(d - 2, R(d - 1)); }
     d--; return Next();
 }
 
@@ -454,7 +459,7 @@ static FgStep xSetFieldAccessor(FgSC* x) {
 
 static FgStep xSetFieldClaim(FgSC* x) {
     const char* field;
-    bool setterValue, plainStore;
+    bool setterValue, plainStore, gives;
     const char* obj;
     const char* v;
     const char* direct;
@@ -482,6 +487,8 @@ static FgStep xSetFieldClaim(FgSC* x) {
     if (g->usesThreads && !plainStore && !setterValue) E("noteHolderClaim(%s, %s, &%s);", obj, v, temp);
     setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
     store = xFieldStore(x, field, obj, v, direct, setter);
+    gives = !direct && !setter && !xValueDropped(x);
+    if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
     claimInit = InitOpen(g, obj);
     if (*claimInit) store = fcFmt(g->c, "%s%s g_recInit = wi_.next; }", claimInit, store);
     if (direct || (!setter && !HasProperty(g, field))) {
@@ -498,8 +505,8 @@ static FgStep xSetFieldClaim(FgSC* x) {
         E("  accHandEnd(%s, W_, &AL, %s);%s finishArgs(Undef(), &AL); }", v, giveBack ? "true" : "false", giveBack ? fcFmt(g->c, " %s", keep) : "");
         Check();
     }
-    xAssignValue(x, d - 2, d - 1);
-    SetR(d - 2, R(d - 1));
+    if (gives) { E("%s = g_unwind.gave;", T(d - 2)); SetR(d - 2, true); SetT(d - 2, TypeUnknown); }
+    else { xAssignValue(x, d - 2, d - 1); SetR(d - 2, R(d - 1)); }
     d--; return Next();
 }
 

@@ -65,6 +65,9 @@ typedef struct FcTryCtx {
     FcList* stubPatches;       /* FcList* of int, parallel to stubKeys */
 } FcTryCtx;
 
+/* a store into a width checks the value (`b = x`); that of `+=`, `-=`, `*=`, `/=`, `^=`, `++`, `--` checks a whole number and rounds a float (beyond its range it is
+ * infinity, as in every float operation); that of the bit operators (`|=`, `<<=`) and of `x$++` cuts */
+enum { CS_Check, CS_Cut, CS_Sum };
 typedef struct FcComp {
     FcCompShared* sh;
     FcCtx* c;
@@ -88,7 +91,7 @@ typedef struct FcComp {
     const FcMethodDecl* rawAdd;   /* the method with `[RawAdd]` whose body (or whose specialization) CompileMethodProto compiles next, NULL: none */
     int wideLiteral;
     FcDict* setterClaims;
-    bool cutStores;   /* the store of a compound assignment (`b += x`) or of `++`/`--`: a width cuts there (the arithmetic of the width), every other store checks (TYPING 4.2.1) */
+    uint8_t cutStores;   /* CS_...: how the store that is compiled treats a width (TYPING 4.2.1) */
 } FcComp;
 
 #define CC_ (cm->c)
@@ -121,6 +124,8 @@ static void E_op(FcComp* cm, FcOp op) { fcChunkOp(CC_, CH_, op); }
 static void E_u8(FcComp* cm, int b) { fcChunkByte(CC_, CH_, b); }
 /* the flags of ConvertWidth: 16 (checked, TYPING 4.2.1) needs the feature level CheckedWidths - an older VM would cut where it must throw */
 static void E_widthFlags(FcComp* cm, int flags) { if (flags & 16) fcChunkUseFeature(CH_, FC_LEVEL_CheckedWidths); E_u8(cm, flags); }
+/* the operation as `x += y`, `x++` compute it: what does not fit throws (feature level Overflows) */
+static void E_checked(FcComp* cm, FcOp op) { E_op(cm, OP_ArithChecked); E_u8(cm, (int)op); }
 static void E_u16(FcComp* cm, int v) { fcChunkU16(CC_, CH_, v); }
 static int E_here(FcComp* cm) { return fcChunkHere(CH_); }
 static void E_patch(FcComp* cm, int at, int v) { fcChunkPatchU16(CH_, at, v); }
@@ -1196,6 +1201,10 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
         static const char* const plain[] = { "int", "float", "bool", "char", "string", "byte", "word", "class", "int8", "int16", "int32", "int64", "uint8", "uint16",
             "uint32", "uint64", "float32", "float64" };
         for (i = 0; i < (int)(sizeof plain / sizeof plain[0]); i++) if (streq0(b, plain[i])) {
+            if (type->bitWidth > 0 && (streq0(b, "int") || streq0(b, "float"))) {   /* ("int[16]": the reader checks the width) */
+                fcChunkUseFeature(CH_, FC_LEVEL_Overflows);
+                b = fcFmt(c, "%s[%s%d]", b, type->isUnsigned ? "u" : "", type->bitWidth);
+            }
             if (type->unit == NULL || streq0(type->unit, "unitless") || !(fcStartsWith(b, "int") || fcStartsWith(b, "float"))) return fcFmt(c, "%s%s", b, arrays);
             fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);   /* ("int:cm", "int:any", "float:any m[]": the reader checks the unit a text gives) */
             return fcFmt(c, "%s:%s%s", b, type->unit, arrays);
@@ -2201,11 +2210,11 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
         E_u16(target, unit == NULL ? 0xFFFF : E_str(target, unit));
         return;
     }
-    /* (flag 16: the value must fit the width - a value the type checker could not prove, one from `any`, is checked; a compound assignment and `++` cut) */
+    /* (flag 16: the value must fit the width - a value the type checker could not prove, one from `any`, the result of `+=`; without it the value is cut: cutStores) */
     E_op(target, OP_ConvertWidth);
-    if (widthCode == FC_WORD_WIDTH_CODE) { E_u8(target, 0); E_widthFlags(target, 8 | 4 | (target->cutStores ? 0 : 16)); return; }
+    if (widthCode == FC_WORD_WIDTH_CODE) { E_u8(target, 0); E_widthFlags(target, 8 | 4 | (target->cutStores == CS_Cut ? 0 : 16)); return; }
     E_u8(target, widthCode & 0xFF);
-    E_widthFlags(target, ((widthCode & 0x100) != 0 ? 1 : 0) | ((widthCode & 0x200) != 0 ? 2 : 0) | 4 | (target->cutStores ? 0 : 16));
+    E_widthFlags(target, ((widthCode & 0x100) != 0 ? 1 : 0) | ((widthCode & 0x200) != 0 ? 2 : 0) | 4 | (target->cutStores == CS_Cut || (target->cutStores == CS_Sum && (widthCode & 0x100) != 0) ? 0 : 16));
 }
 static void EmitCheckUnitIfNeeded(FcComp* target, const char* unit) {
     if (unit == NULL) return;
@@ -3133,13 +3142,16 @@ static bool fcRefEquals(const FcResolvedRef* a, const FcResolvedRef* b) {
 static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
     FcIdentifierExpr* target;
     FcConst* constant;
-    bool subtract, isStep = false;
+    bool subtract, isStep = false, checked = true;
     FcResolvedRef* reference;
+    if (cm->sh->rr->checkWidths && fcDictHas(cm->sh->rr->checkWidths, expr->kind == EK_AssignExpr ? (void*)((FcAssignExpr*)expr)->value : (void*)expr)) return false;   /* (`d++` of a `var d = b`: the width of b) */
     if (expr->kind == EK_IncDecExpr && ((FcIncDecExpr*)expr)->target->kind == EK_IdentifierExpr) {
         target = (FcIdentifierExpr*)((FcIncDecExpr*)expr)->target;
         constant = fcMakeInt(CC_, 1);
         subtract = !((FcIncDecExpr*)expr)->isIncrement;
         isStep = true;
+        if (((FcIncDecExpr*)expr)->cutTo == 6) return false;   /* (a char) */
+        checked = !((FcIncDecExpr*)expr)->cut && !(cm->sh->rr->safeSteps && fcDictHas(cm->sh->rr->safeSteps, expr));
     } else if (expr->kind == EK_AssignExpr && ((FcAssignExpr*)expr)->target->kind == EK_IdentifierExpr && ((FcAssignExpr*)expr)->value->kind == EK_BinaryExpr) {
         FcAssignExpr* a = (FcAssignExpr*)expr;
         FcBinaryExpr* binary = (FcBinaryExpr*)a->value;
@@ -3156,6 +3168,7 @@ static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
         target = (FcIdentifierExpr*)a->target;
         constant = fcConstOfValue(CC_, &((FcLiteralExpr*)binary->right)->value);
         subtract = binary->op == BOP_Sub;
+        checked = binary->checked;
     } else return false;
     if (!(reference = (FcResolvedRef*)fcDictGet(cm->sh->refs, target))) return false;
     if (reference->kind == RR_Local && reference->requiredUnit == NULL && !reference->byRef && reference->width == 0) {
@@ -3163,14 +3176,16 @@ static bool TryCompileArithOnVariable(FcComp* cm, FcExpr* expr) {
         E_u16(cm, reference->depth);
         E_u16(cm, reference->slot);
         E_u16(cm, E_const(cm, constant));
-        E_u8(cm, (subtract ? 1 : 0) | (isStep ? 2 : 0));
+        if (checked) fcChunkUseFeature(CH_, FC_LEVEL_Overflows);
+        E_u8(cm, (subtract ? 1 : 0) | (isStep ? 2 : 0) | (checked ? 4 : 0));
         return true;
     }
     if (reference->kind == RR_Global && reference->requiredUnit == NULL && reference->width == 0) {
         E_op(cm, OP_ArithGlobalConstPop);
         E_u16(cm, reference->slot);
         E_u16(cm, E_const(cm, constant));
-        E_u8(cm, (subtract ? 1 : 0) | (isStep ? 2 : 0));
+        if (checked) fcChunkUseFeature(CH_, FC_LEVEL_Overflows);
+        E_u8(cm, (subtract ? 1 : 0) | (isStep ? 2 : 0) | (checked ? 4 : 0));
         return true;
     }
     return false;
