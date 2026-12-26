@@ -9663,7 +9663,7 @@ FIRE_HOST_EXTERN Value makeDestroyedError(Value message);
 /* Generated: builds a DivideByZeroException (message) owned by the global scope. */
 FIRE_HOST_EXTERN Value makeDivideError(Value message);
 
-#ifdef FIRE_EXCEPTIONS
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
 /* What `resume` gave to an operation of the runtime that threw, where the operation gives a number of one kind and unit (a division of two ints): it goes in as
  * into a declaration of that kind - a value that does not fit is the same exception, thrown at the same place (SPEC 7.5). When that one is resumed too, the
  * operation gives 0. */
@@ -9681,7 +9681,10 @@ FIRE_COLD FIRE_FN Value resumedNumber(Value v, uint8_t kind, uint32_t unit) {
 }
 #endif
 FIRE_FN Value divideByZero(uint8_t kind, uint32_t unit) {
-#ifdef FIRE_EXCEPTIONS
+#if defined(FIRE_EXCEPTIONS) && defined(FIRE_NO_RESUME)
+    (void)kind; (void)unit;
+    return throwValue(makeDivideError(fire_asciiMessage("Division by zero.")));
+#elif defined(FIRE_EXCEPTIONS)
     return resumedNumber(throwValue(makeDivideError(fire_asciiMessage("Division by zero."))), kind, unit);
 #elif defined(FIRE_LIBRARY)
     return fireError("DivideByZeroException", "Division by zero.");
@@ -11444,7 +11447,7 @@ FIRE_COLD FIRE_FN Value indexKindError(Value a, Value i) {
 /* What a read of an element that threw gives (an index out of range, an index that is no int): the value of `resume` - checked like a store of the element, so what
  * is read out of an `int a[]` is an int (or undefined) in every case (SPEC 7.5). When that exception is resumed too: `undefined`, the zero in a defined array. */
 FIRE_COLD FIRE_FN Value resumedElement(Value a, Value v) {
-#ifdef FIRE_EXCEPTIONS
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_NO_RESUME)
     if (g_unwind.active) return Undef();
     if (a.kind == K_Buffer && leafAlive(a)) {
         bool bytes = bufOf(a)->elem == 1;
