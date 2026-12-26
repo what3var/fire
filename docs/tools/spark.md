@@ -397,8 +397,8 @@ a cleared panel is `output: (cleared)`), so what scrolls away in the window - a 
 right away is written once; `(the line above came n more times)` follows when another line comes (and every 1000 times while it goes on).
 
 **At rest.** A window in which nothing happens does not run 60 cycles a second: after a second without an event, a repaint or work (a program, a build, forge serve with an open question, a
-device, posted work, the MCP server, a document of an extension) it waits up to 100 ms between two cycles (`Workbench.RestMs`, [UI.Root.IdleRest](../ui/windows.md#a-window-at-rest)); an event
-ends the wait at once. The 5 s report of an idle spark then counts about 45 cycles, not 300.
+device, posted work, the MCP server, a document of an extension; a simulated device alone does not count) it waits up to 100 ms between two cycles (`Workbench.RestMs`, [UI.Root.IdleRest](../ui/windows.md#a-window-at-rest)); an event
+ends the wait at once. The 5 s report of an idle spark then counts about 50 cycles, not 300.
 
 Without the trace spark keeps one warning: a window that did not run its cycle for 5 s writes a line into the *Output* panel (how long, what took long, how to switch the trace on).
 

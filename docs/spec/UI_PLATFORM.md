@@ -75,7 +75,8 @@ Fenstern auf verschiedenen Threads nur für das erste.
 * **Fenster-Hintergrund** (`root.WindowBackdrop`, `fire_display_setBackdrop`): Mica und Acryl unter Windows, `NSVisualEffectView`, `_KDE_NET_WM_BLUR_BEHIND_REGION`, `ext-background-effect`. Die
   Anzeige sagt, was sie erreicht hat; ohne Unterstützung bleibt das Fenster deckend (hinter das Fenster kann ein Programm nicht sehen).
 * **Nur Geändertes präsentieren:** `Window.PresentArea(x, y, w, h)` (`fire_display_presentArea`). `UI.Root` meldet sein geändertes Rechteck selbst; `root.PartialPresent = false` ist für Programme,
-  die zusätzlich selbst in den Framebuffer zeichnen.
+  die zusätzlich selbst in den Framebuffer zeichnen. Ein leeres Rechteck kostet unter X11 und Windows keine Kopie des Framebuffers.
+* **Ruhe:** `Window.Rest(ms)` und darüber `root.IdleRest`: die Schleife wartet auf das nächste Ereignis, wenn alle Fenster des Managers es sagen.
 
 ## Beschleunigung mit Vulkan
 

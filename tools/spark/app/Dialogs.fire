@@ -191,8 +191,6 @@ namespace SparkApp {
         public undefined Closed(string result) { }
         // The frame of its own window closes it (DialogHost): true lets it go (cancelled), false keeps it open.
         public bool MayClose() { return true }
-        // Has it nothing to do between the events of its own window (no work in Tick)? Then that window rests (UI.Root.IdleRest).
-        public bool Rests { get { return false } }
         // Every cycle of the dialog's own window (DialogHost; the tests call it themselves): work that goes on while it is open.
         public undefined Tick() { }
 
@@ -269,7 +267,6 @@ namespace SparkApp {
             }
             this.Root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Dialog.PreviewKey(this.Root, key, mod) }
             this.Root.OnTick = func () on this => { if (!this.Dialog.IsClosed) { this.Dialog.Tick() } }
-            if (d.Rests) { this.Root.IdleRest = Workbench.RestMs }
             // (the frame asks the dialog first: MayClose - the first start while it downloads)
             this.Window.AutoClose = false
             this.Window.RegisterCloseRequest(func () on this => { if (this.Dialog.IsClosed || this.Dialog.MayClose()) { this.Window.Close() } })
