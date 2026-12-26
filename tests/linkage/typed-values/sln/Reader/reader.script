@@ -1,0 +1,18 @@
+namespace Reader {
+class Item { public int v; public Item next; public string text = "t"; public char c = 'c'; construct(int v) { this.v = v } }
+class Asks {
+    public static int Two(int n) { if (n > 5) { return throw new Exception("two") } return n }
+    public static string Text(int n) { if (n > 5) { return throw new Exception("text") } return "abc" }
+    public static bool Same(Item a, Item b) { return a == b }
+    public static string Compare(Item a, Item b) {
+        var r = ""
+        if (a == b) { r = r + "same " }
+        if (a != b) { r = r + "other " }
+        if (a == undefined) { r = r + "none " }
+        if (a.next == b) { r = r + "next " }
+        return r + (a.text == b.text) + (a.c == b.c) + (a.text != "t")
+    }
+    public static string Values(int n) { var x = Asks.Two(n) == 2; var y = Asks.Text(n) == "abc"; return x + " " + y + " " + (Asks.Two(n) + 1) }
+    public static int Sum(List<Item> l) { var s = 0; foreach (i in l) { if (i != undefined) { s = s + i.v } } return s }
+}
+}

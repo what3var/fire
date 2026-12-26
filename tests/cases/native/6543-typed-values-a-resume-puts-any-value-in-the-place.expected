@@ -1,0 +1,38 @@
+char True y
+call False
+str True abc
+cond False 2
+String index 9 out of range (length 3).
+String index 9 out of range (length 3).
+char False 5
+f
+call False
+s
+s
+str False 5
+c
+c
+cond False 6
+String index 9 out of range (length 3).
+String index 9 out of range (length 3).
+char undefined text
+f
+Return value of 'F' is an int, not String.
+call False
+s
+s
+str False text
+c
+c
+cond undefined text1
+String index 9 out of range (length 3).
+String index 9 out of range (length 3).
+char False c
+f
+call False
+s
+s
+str False c
+c
+c
+cond False 100

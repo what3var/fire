@@ -1020,6 +1020,8 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
             fcListAdd(c, compiled->variances, (void*)id->name);
             fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
+    compiled->definedHolds = !rr->trustsLeaf;
+    compiled->typesHold = rr->typeNotes != NULL && !rr->usesResume;
     return compiled;
 }
 

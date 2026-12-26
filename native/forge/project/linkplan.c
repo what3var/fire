@@ -605,6 +605,10 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     c->programWordWidth = t ? t->wordWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
+    if (in->o) {   /* (a native build that is no debug build: the static types for the generator, as in fgLinkNativeKind) */
+        int mode = in->o->mode >= 0 ? in->o->mode : plan->settings->mode ? (streq0(plan->settings->mode, "debug") ? 0 : 1) : L->executionMode;
+        if (mode != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);
+    }
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
     /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */

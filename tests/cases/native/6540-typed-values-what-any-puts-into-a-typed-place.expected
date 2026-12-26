@@ -1,0 +1,85 @@
+peek 7 9 True False
+10
+int 0: Variable 'i' is an int, not String.
+True
+string 0 ok
+A 0: Variable 'a' is of type A, not String.
+take 0: Parameter 'a' is of type A, not String.
+float 0: Variable 'y' is a float, not String.
+cast 0: Cannot convert a value of type 'String' to 'A'.
+string 4
+2
+int 1 ok
+False
+string 1 ok
+A 1: Variable 'a' is of type A, not Int.
+take 1: Parameter 'a' is of type A, not Int.
+2
+float 1 ok
+cast 1: Cannot convert a value of type 'Int' to 'A'.
+int 2
+int 2: Variable 'i' is an int, not Class.
+False
+string 2 ok
+v1
+A 2 ok
+take 1
+take 2 ok
+float 2: Variable 'y' is a float, not Class.
+2
+cast 2 ok
+B 2 1
+int 3: Variable 'i' is an int, not Float.
+False
+string 3 ok
+A 3: Variable 'a' is of type A, not Float.
+take 3: Parameter 'a' is of type A, not Float.
+5
+float 3 ok
+cast 3: Cannot convert a value of type 'Float' to 'A'.
+int 4: Type Undefined is not numeric.
+False
+string 4 ok
+none
+A 4 ok
+take -
+take 4 ok
+float 4: Type Undefined is not numeric.
+cast 4: Field access on a value of type Undefined which is not an object.
+104
+add text: Parameter 'value' is of type T (int), not String.
+raw: Variable 'raw' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+add C: Parameter 'value' is of type T (A), not C.
+1
+11
+True
+outside: Field access on a value of type Undefined which is not an object.
+1
+missing: The key 'zz' is not in the dictionary.
+9
+lambda ok
+lambda any: The result of the lambda 'ga' is an int, not String.
+True
+21
+1 5
+13
+True
+5
+1
+1
+dead ok
+True
+dead2 ok
+take 1
+dead take ok
+1
+dead field ok
+False
+item
+dead elem: Access to a destroyed object.
+False True
+sum: Type Undefined is not numeric.
+f
+2
+True
+and: A condition must be a bool, not Int.

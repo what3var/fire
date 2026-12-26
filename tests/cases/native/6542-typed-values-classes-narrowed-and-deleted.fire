@@ -1,0 +1,43 @@
+// the types of the type checker in the native code: what a value is at every place where it may be something else than usual
+interface IShape { float Area(); string Name() }
+class Circle : IShape { public float r; construct(float r) { this.r = r } public float Area() { return 3.0 * this.r * this.r } public string Name() { return "circle" } }
+class Rect : IShape { public float w; public float h; construct(float w, float h) { this.w = w; this.h = h } public float Area() { return this.w * this.h } public string Name() { return "rect" } }
+class Square : Rect { construct(float w) : base(w, w) { } public string Name() { return "square" } }
+class Node { public int key; public string text; public Node left; public Node right; construct(int key) { this.key = key; this.text = "n" + key } }
+class Shared { public static List<Node> all = new List<Node>(); public static int hits; public static Node last }
+class U {
+    public static Node Find(Node n, int key) { while (n != undefined && n.key != key) { n = key < n.key ? n.left : n.right } return n }
+    public static string Kind(any v) {
+        if (v is of Square s) { return "square " + s.w }
+        if (v is of Rect r) { return "rect " + r.h }
+        if (v is of IShape i) { return "shape " + i.Name() }
+        if (v is of Node n) { return "node " + n.key }
+        if (v is of string t) { return t == "x" ? "x!" : "text " + t.Length }
+        return "other " + v
+    }
+    public static float Sum(List<IShape> l) { var t = 0.0; foreach (s in l) { if (s != undefined) { t = t + s.Area() } } return t }
+    public static int Letters(string s, char c) { var n = 0; for (var i = 0; i < s.Length; i++) { if (s[i] == c) { n++ } else if (s[i] >= 'x') { n = n + 100 } } return n }
+    public static Node Pick(bool first, Node a, any b) { Node x = first ? a : b!Node; return x }
+    public static int Loop(Node start) { var seen = 0; Node a = start; Node b = undefined; for (var i = 0; i < 4; i++) { if (a == b) { seen = seen + 10 } b = a; a = i % 2 == 0 ? a : a.left; if (a == undefined) { a = start; seen++ } } return seen }
+}
+var root = new Node(5); root.left = new Node(2); root.right = new Node(8); root.left.right = new Node(3)
+print(U.Find(root, 3).text + " " + (U.Find(root, 4) == undefined) + " " + (U.Find(root, 8) == root.right) + " " + (U.Find(root, 5) != root))
+any many[] = [new Square(2.0), new Rect(1.0, 3.0), new Circle(1.0), root, "x", "abc", 4, 2.5, undefined]
+foreach (v in many) { print(U.Kind(v)) }
+var shapes = new List<IShape>()
+shapes.Add(new Circle(1.0)); shapes.Add(new Rect(2.0, 3.0)); shapes.Add(undefined); shapes.Add(new Square(2.0))
+print(U.Sum(shapes))
+print(U.Letters("hello xyz", 'l'))
+print(U.Pick(true, root, undefined).key + " " + (U.Pick(false, root, undefined) == undefined) + " " + U.Pick(false, root, root.left).key)
+try { U.Pick(false, root, "no") } catch (Exception e) { print(e.Message) }
+print(U.Loop(root))
+// a variable that is one class first, another one later
+Rect some = new Rect(1.0, 1.0)
+for (var i = 0; i < 3; i++) { print(some.Name() + " " + some.Area()); some = i == 0 ? new Square(3.0) : some }
+// deleted objects
+var gone = new Node(1)
+Node same = gone
+delete gone
+print((same == undefined) + " " + (same == same) + " " + (same == root))
+try { print(same.key) } catch (Exception e) { print(e.Message) }
+//# name: Typed values: an object after `is of`, `?:` and a declaration, a variable of a class with an object of a derived one, a deleted object

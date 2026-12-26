@@ -100,6 +100,12 @@ Wo der Generator die Art eines Werts kennt, lebt er als C-Zahl im **Schatten** s
 macht vorher einen `Value` daraus; an einem Sprungziel ist nie ein Platz skalar. Eine lokale Variable, in die nur solche Zahlen kommen, ist selbst eine C-Zahl. Nicht in Debug-Builds (der Debugger liest Values) und nicht mit `#intwidth 16`.
 
 Woher der Generator die Art kennt: aus Konstanten und Rechnungen, aus `defined`, aus Prüfungen (`GuardTop`), aus dem Typ eines Felds, das überall gleich deklariert ist, und aus den Typargumenten einer `List<T>`, die die Funktion selbst anlegt.
+Wo das alles nichts sagt, nimmt er den Typ, den die Typprüfung für den Ausdruck bewiesen hat ([Typen der Prüfung im erzeugten Code](TYPED_CODEGEN.md#was-gebaut-ist-paket-b)): Zahlen ohne Einheit in der Breite des Programms, `bool`, `word`, `string`, `char`, Enum, Klasse, jeweils mit oder ohne
+`defined`. Nicht für Arrays, nicht in einer getrennt gebauten Library und nicht in einem Programm mit `resume(wert)`.
+
+Eine Prüfung fragt darum nur, was noch offen ist. Hinter ihr hat der Wert den geprüften Typ, bis die Variable neu gesetzt wird: ein Parameter `Token t` ist geprüft, `t.text == what` danach nur noch ein Vergleich zweier Texte (`strEq`),
+`a.next == b` einer zweier Referenzen, wenn keine Klasse, die dort sein kann, ein `operator==` hat oder ein Record ist. Ob ein Objekt noch lebt, fragt jeder Zugriff weiter.
+`FIRE_TYPE_ASSERT=1` schreibt für die Tests jeden dieser Typen als Prüfung in das C.
 
 ### Felder als C-Typen
 

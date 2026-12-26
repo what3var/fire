@@ -1931,6 +1931,72 @@ static int RunsFireCode(const FgInstr* ins) {
     }
 }
 
+/* ---- the static types of the type checker (FcChunk.typeNotes; docs/spec/TYPED_CODEGEN.md) ----
+ * What the type checker proved of the value an instruction leaves on top of the stack, as a type of the generator: TypeUnknown where it says nothing the
+ * generator can use. An int is one of the program's width where the program has C numbers (ScalarsOn), a possibly undefined one CutBit; in a program with
+ * narrower numbers nothing: the type of `big * 2` is `int` there too, the value an int[64] where `big` is one. A class of the
+ * program, or an interface one of its classes implements - not IEnumerable and IReadOnlyList, which an array and a text are of as well. */
+static bool NotedDefined(FgGen* g, const FcTypeNote* note) { return note->defined && (strchr("IFBW", note->kind) != NULL || g->program->program->definedHolds); }
+static int NotedType(FgGen* g, const FcTypeNote* note) {
+    int type;
+    switch (note->kind) {
+        case 'I': return g->program->intWidth != 64 ? TypeUnknown : TypeOf(KindInt, 0) | (note->defined ? (ScalarsOn ? NarrowBit : 0) : NullableBit | (ScalarsOn ? CutBit : 0));
+        case 'F': if (g->program->floatWidth != 64) return TypeUnknown; type = TypeOf(KindFloat, 0); break;
+        case 'B': type = TypeOf(KindBool, 0); break;
+        case 'W': type = TypeOf(KindWord, 0); break;
+        case 'S': type = TypeOf(KindStr, 0); break;
+        case 'C': type = TypeOf(KindChar, 0); break;
+        case 'E': type = EnumType(g, note->cls); break;
+        case 'O':
+            if (fgClassOf(g, note->cls)) { type = ObjTypeNamed(g, note->cls); break; }
+            if (fgIsEnumView(g, note->cls)) return TypeUnknown;
+            type = TypeUnknown;
+            FC_DICT_EACH(g->program->program->classes, e) if (fcListHasStr(((FcRtClass*)e->value)->interfaces, note->cls)) { type = ObjTypeNamed(g, note->cls); break; }
+            if (type == TypeUnknown) return type;
+            break;
+        default: return TypeUnknown;
+    }
+    return NotedDefined(g, note) ? type : type | NullableBit;
+}
+/* The assert mode (FIRE_TYPE_ASSERT=1 in the environment of the forge that generates; for the tests of forge, in no build that is given away): the C
+ * tests every static type at the place it belongs to, also where the generator knew the type itself, and ends the program with the function, the address in
+ * its bytecode and what the value is instead. */
+static void AssertNotedType(FgGen* g, FgFunc* f, const FcTypeNote* note, const char* v, int at, FcBuf* sb) {
+    const char* test;
+    if (NotedType(g, note) == TypeUnknown) return;
+    switch (note->kind) {
+        case 'I': test = fcFmt(g->c, "%s.kind == K_Int && %s.unit == 0 && %s.reserved == 0 && %s.wide == 0", v, v, v, v); break;
+        case 'F': test = fcFmt(g->c, "%s.kind == K_Float && %s.unit == 0 && %s.wide == 0", v, v, v); break;
+        case 'B': test = fcFmt(g->c, "%s.kind == K_Bool && (%s.i == 0 || %s.i == 1)", v, v, v); break;
+        case 'W': test = fcFmt(g->c, "%s.kind == K_Word", v); break;
+        case 'S': test = fcFmt(g->c, "%s.kind == K_String", v); break;
+        case 'C': test = fcFmt(g->c, "%s.kind == K_Char", v); break;
+        case 'E': test = fcFmt(g->c, "%s.kind == K_Int && %s.reserved != 0 && (!enumOf(%s) || strcmp(enumOf(%s)->name, %s) == 0)", v, v, v, v, CString(g, note->cls)); break;
+        case 'O':
+            /* (of a destroyed object nothing is known any more but that it was an object) */
+            fcSetAdd(g->isOfTypes, note->cls);
+            test = fcFmt(g->c, "%s.kind == K_Class && (!leafAlive(%s) || %s(%s))", v, v, IsOfFn(g, note->cls), v);
+            break;
+        default: return;
+    }
+    fcBufFmt(sb, "    if (!((%s)%s)) { fprintf(stderr, \"FIRE_TYPE_ASSERT: %%s, address %d: the type is %s%c%s, the value %%s (%%d %%d %%d)\\n\", %s, kindName(%s), (int)%s.unit, (int)%s.reserved, (int)%s.wide); fflush(stderr); abort(); }\n",
+        test, NotedDefined(g, note) ? "" : fcFmt(g->c, " || %s.kind == K_Undefined", v), at, note->defined ? "defined " : "", note->kind, note->cls ? fcFmt(g->c, " %s", note->cls) : "",
+        CString(g, f->proto ? Describe(g, f->proto) : "the main program"), v, v, v, v);
+}
+/* The type of the value on top of the stack from the type checker, where the generator itself knows none; its own type goes before: it is as true and says more
+ * (the type arguments of an object made here, the width of an int). An array of the type checker is not among them: what it says of the elements is no
+ * statement about how the array holds them. The reference of an object stays with its slot (FgFlow.refs) - only a number has none. */
+static void RefineByNote(FgGen* g, FgFunc* f, const FcChunk* chunk, const FgInstr* ins, FgFlow* st, FcBuf* sb) {
+    const FcTypeNote* note;
+    int k = st->depth - 1, type;
+    if (k < 0 || k >= 64 || !(note = fcChunkTypeAt(chunk, ins->next))) return;
+    /* (a value the next instruction throws away is not always in its slot) */
+    if (g->typeAssert && sb && ((st->scalar >> k) & 1) == 0 && !(ins->next < chunk->len && chunk->code[ins->next] == OP_Pop))
+        AssertNotedType(g, f, note, st->alias[k] ? st->alias[k] : SlotName(g, st->region, k), ins->next, sb);
+    if (st->types[k] != TypeUnknown || (type = NotedType(g, note)) == TypeUnknown) return;
+    st->types[k] = type;
+    if (IsPlainType(type)) st->refs &= ~(1ULL << k);
+}
 static FgStep StepCore(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
 /* The lambda literals the slots probably hold (FgFlow.lam): what a field or a variable was given, so that a call can test for that one and go there directly */
 static void LamBefore(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st);
@@ -1990,6 +2056,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         if (fromNone) for (k = from > 0 ? from : 0; k < (st->depth < 64 ? st->depth : 64); k++) st->types[k] = TypeNone;
     }
     for (k = 0; k < result.extraCount; k++) fgFlowClearTypes(result.extra[k].state, 0);
+    if (result.fallsThrough && chunk->typeNoteCount > 0 && TypesHold) RefineByNote(g, f, chunk, ins, st, sb);
     return result;
 }
 

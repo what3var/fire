@@ -1,0 +1,27 @@
+class Oops : Exception { construct(string m) : base(m) { } }
+class M {
+    public static int F(int a) { if (a > 3) { return throw new Oops("f") } return a }
+    public static string S(int a) { if (a > 3) { return throw new Oops("s") } return "abc" }
+}
+class T {
+    public static undefined A(int n, any give) {
+        string s = "xyz"
+        try {
+            print("char " + (s[n] == 'y') + " " + s[n])
+        } catch (Exception e) { print(e.Message); e.resume(give) }
+        try {
+            print("call " + (M.F(n) == 2))
+        } catch (Exception e) { print(e.Message); e.resume(give) }
+        try {
+            print("str " + (M.S(n) == "abc") + " " + M.S(n))
+        } catch (Exception e) { print(e.Message); e.resume(give) }
+        try {
+            print("cond " + ((n > 3 ? throw new Oops("c") : n) == 2) + " " + ((n > 3 ? throw new Oops("c") : n) + 1))
+        } catch (Exception e) { print(e.Message); e.resume(give) }
+    }
+}
+T.A(1, 5)
+T.A(9, 5)
+T.A(9, "text")
+T.A(9, 'c')
+//# name: Typed values: a `resume` gives a value of another type to an expression that threw - no type of the type checker holds then

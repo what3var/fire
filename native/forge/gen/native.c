@@ -144,6 +144,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     resolved = fcResolve(c, program, &L->natives);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
+    if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
@@ -277,6 +278,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
 #undef FG_P
     g->splitMode = -1;
     g->selfAliveAfter = -1;
+    { const char* v = getenv("FIRE_TYPE_ASSERT"); g->typeAssert = v && streq0(v, "1"); }
     return g;
 }
 

@@ -140,6 +140,8 @@ typedef struct FcLineEntry { int offset, source, line; } FcLineEntry;
 typedef struct FcLocalName { int depth, slot; const char* name; } FcLocalName;
 typedef struct FcRtClass FcRtClass;
 typedef struct FcProto FcProto;
+/* the value on top of the stack at the address `at` - once the code before it has run - is what `note` says */
+typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
 typedef struct FcChunk {
     uint8_t* code;
     int len, cap;
@@ -156,6 +158,8 @@ typedef struct FcChunk {
     FcDict* nameIndex;      /* "depth,slot" -> index + 1 */
     int lastOpStart, lastHere;
     FcRtClass* ownerClass;
+    FcTypeAt* typeNotes;   /* the static types of values (NoteType, compiler2.c), by their address: only for the native generator, never written into a program file */
+    int typeNoteCount, typeNoteCap;
     int featureLevel;       /* the highest feature level of what was emitted into it (features.def; fcChunkOp, fcChunkUseFeature); 0: nothing */
 } FcChunk;
 
@@ -218,6 +222,29 @@ static void fcChunkMarkLocalName(FcCtx* c, FcChunk* k, int depth, int slot, cons
     k->names[k->nameCount].name = name;
     k->nameCount++;
     fcDictPut(k->nameIndex, key, FC_IVAL(k->nameCount));
+}
+/* (the code only grows: the addresses come in order; of two expressions that end at the same address the outer one counts) */
+static void fcChunkNoteType(FcCtx* c, FcChunk* k, const FcTypeNote* note) {
+    if (k->typeNoteCount > 0 && k->typeNotes[k->typeNoteCount - 1].at == k->len) { k->typeNotes[k->typeNoteCount - 1].note = note; return; }
+    if (k->typeNoteCount == k->typeNoteCap) {
+        int ncap = k->typeNoteCap ? k->typeNoteCap * 2 : 16;
+        FcTypeAt* n = (FcTypeAt*)fcAlloc(c, sizeof(FcTypeAt) * (size_t)ncap);
+        if (k->typeNoteCount) memcpy(n, k->typeNotes, sizeof(FcTypeAt) * (size_t)k->typeNoteCount);
+        k->typeNotes = n;
+        k->typeNoteCap = ncap;
+    }
+    k->typeNotes[k->typeNoteCount].at = k->len;
+    k->typeNotes[k->typeNoteCount++].note = note;
+}
+/* the static type of the value on top of the stack at `at`, NULL: nothing is known */
+static const FcTypeNote* fcChunkTypeAt(const FcChunk* k, int at) {
+    int lo = 0, hi = k->typeNoteCount - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (k->typeNotes[mid].at == at) return k->typeNotes[mid].note;
+        if (k->typeNotes[mid].at < at) lo = mid + 1; else hi = mid - 1;
+    }
+    return NULL;
 }
 static void fcChunkMarkDeclaredName(FcCtx* c, FcChunk* k, int offset, const char* name) { fcChunkMarkLocalName(c, k, -1, offset, name); }
 static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k->constants, v); return k->constants->count - 1; }
@@ -704,6 +731,10 @@ typedef struct FcCompiled {
     FcList* variances;        /* the interfaces with a declared variance or base interfaces (TYPING 3.2), in pairs: the name, one character per type
                                * parameter ('=' none, '+' `out T`, '-' `in T`), then for base interfaces '\x05' and their texts with '$k' for the k-th type
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
+    bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
+                               * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
+    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume(value)` can put a value of any type in the place of
+                               * an expression that threw (SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
 

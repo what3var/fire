@@ -1,0 +1,20 @@
+n3 True True False
+square 2
+rect 3
+shape circle
+node 5
+x!
+text 3
+other 4
+other 2.5
+other undefined
+13
+302
+5 True 2
+Cannot convert a value of type 'String' to 'Node'.
+21
+rect 1
+square 9
+square 9
+False True False
+Access to a destroyed object.

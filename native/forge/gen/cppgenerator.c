@@ -11,7 +11,9 @@
 
 /* the kinds of the static types (see "Static types of values" below) */
 enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7,
-    KindLam = 8 };   /* (KindLam: a lambda made from one literal of the program - its unit is the number of the function + 1) */
+    KindLam = 8,   /* (a lambda made from one literal of the program - its unit is the number of the function + 1) */
+    /* (these three are never C numbers, only Values of a known kind: for the comparisons. KindEnum: its unit is the name of the enum, as of an object type) */
+    KindStr = 9, KindChar = 10, KindEnum = 11 };
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
 enum { FunctionScope = -1, GlobalScope = -2 };
@@ -34,6 +36,8 @@ static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
 #define CheckAccess fgCheckAccess(g)
 #define ScalarsOn (!DebugBuild && (g->program->intWidth == 32 || g->program->intWidth == 64))
 #define NarrowFieldsOn (!g->usesThreads && !DebugBuild && !Modular && !g->openWorld && !g->separate && !g->dll)
+/* The static types of the type checker hold (FcCompiled.typesHold) - in a library or beside plugins they do not: the program it is built into may have a `resume` */
+#define TypesHold (g->program->program->typesHold && !LibraryRole && !g->openWorld && !g->plugin)
 #define WrapDispatchers (g->usesActors || g->usesThreads)
 
 /* forward declarations of what the other parts define */
@@ -359,7 +363,7 @@ static const char* ArrElemCType(int elem) {
 }
 static bool IsPlainType(int type) {
     int k = BaseKindOfType(type);
-    return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord;
+    return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord || k == KindChar || k == KindEnum;
 }
 
 /* the tag (TypeTag) of a declared kind, its bits */
@@ -376,6 +380,7 @@ static int ObjTypeNamed(FgGen* g, const char* name) {
     else { index = g->objTypeNames->count; fcListAdd(g->c, g->objTypeNames, (void*)name); fcDictPut(g->objTypeIndex, name, FC_IVAL(index + 1)); }
     return TypeOf(KindObj, index);
 }
+static int EnumType(FgGen* g, const char* name) { return (ObjTypeNamed(g, name) & ~0x0F) | KindEnum; }
 static int ObjType(FgGen* g, const FcRtClass* rc) { return ObjTypeNamed(g, rc->name); }
 /* The index of an object type is its class (or interface) in bits 0-15; bits 16-22 may name constant type arguments the object certainly has, and then it is an object
  * of exactly that class, no derived one (ExactObjType: `new List<int>()`). Every use of the class masks them out; JoinTypes drops them where two paths differ. */
@@ -2558,11 +2563,15 @@ static bool FitsProgramInt(FgGen* g, int64_t v) { return g->program->intWidth >=
 /* The type a constant gives a stack slot (constants carry no bit width in the generated code). */
 static int TypeOfConstant(FgGen* g, const FcConst* c) {
     switch (c->kind) {
-        case CK_Int: return TypeOf(KindInt, UnitId(g, c->unit)) | (c->wide == 0 && c->en == NULL && FitsProgramInt(g, c->i) ? NarrowBit : 0);
+        case CK_Int:
+            if (c->en != NULL) return EnumType(g, c->en->name);
+            return TypeOf(KindInt, UnitId(g, c->unit)) | (c->wide == 0 && FitsProgramInt(g, c->i) ? NarrowBit : 0);
         case CK_Float: return TypeOf(KindFloat, UnitId(g, c->unit));
         case CK_Bool: return TypeOf(KindBool, 0);
         case CK_Word: return TypeOf(KindWord, 0);
         case CK_Undefined: return TypeUndefined;
+        case CK_String: return TypeOf(KindStr, 0);
+        case CK_Char: return TypeOf(KindChar, 0);
         default: return TypeUnknown;
     }
 }

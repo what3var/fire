@@ -12555,6 +12555,11 @@ enum { TAG_Bool, TAG_Int, TAG_Float, TAG_Char, TAG_String, TAG_Word };
 /* FixedCoercion (filled by the type checker) */
 typedef struct FcFixedCoercion { int type; bool toWord; const char* unit; const struct FcU* unitv; } FcFixedCoercion;   /* type: a TypeTag, -1 null; unitv: the unit (NULL: none) */
 
+/* The static type of an expression as far as the native generator may believe it (docs/spec/TYPED_CODEGEN.md, FcChunk.typeNotes): the type checker makes one
+ * for every expression whose type is a proof of what the value is, the compiler carries it to the place of the bytecode where the value is made.
+ * kind: 'I' an int of the program without a unit, 'F' a float without one, 'B' bool, 'W' word, 'S' string, 'C' char, 'E' an enum, 'O' an object; 0: nothing
+ * is known. defined: never undefined. cls: the class (or interface), the enum. The same types are the same FcTypeNote. */
+typedef struct FcTypeNote { char kind; bool defined; const char* cls; } FcTypeNote;
 /* ResolveResult */
 typedef struct FcResolveResult {
     int intWidth, floatWidth;      /* the widths of the program (0: not type checked) */
@@ -12574,6 +12579,9 @@ typedef struct FcResolveResult {
     FcDict* lateReads;             /* Expr* -> text: a read of a `defined` object field that may have none yet (definedfields.c) */
     FcDict* earlyFields;           /* FcFieldDecl*: `defined` fields of a value type whose first value the constructor stores before anything else */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
+    FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
+    bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
+    bool usesResume;               /* the program has a `e.resume(value)` (set by the compiler) */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
@@ -16785,6 +16793,7 @@ typedef struct FcTC {
     FcExpr* declaredFor;
     const FcST* declaredTarget;
     int programIntWidth, programFloatWidth, programWordWidth;
+    FcDict* classNotes;           /* the FcTypeNotes of classes and enums (TypeNoteOf), by kind and name */
     FcDict* nativeReturns;
     bool reflectionKnown, reflectionUsed;
     FcResolveResult* rr;          /* what the check leaves for the compiler (UnitChecks, LocalGuards, FixedCoercions, OverloadHints, ...) */
@@ -30281,8 +30290,56 @@ static void Derive(FcTC* t, FcResolveResult* resolved) {
     }
 }
 
-/* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) */
-static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) { if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type); }
+/* ---- the static types for the native generator (FcTypeNote, FcResolveResult.typeNotes; docs/spec/TYPED_CODEGEN.md) ----
+ * Only what every value of the type certainly is at run time. Not: a number with a unit, of a unit not known here, or of a width of its own (int[8], a wide
+ * literal, a byte); an array (the type says nothing about how it is held); a type parameter, `any`, a lambda. `defined` only where the type says it
+ * for good: not the type of a `var` that counts as defined so far (NUL_Inferred: a later assignment changes it), not a type argument (`List<defined int>`:
+ * an element outside of the list is undefined all the same). */
+static const FcTypeNote fcTypeNotNoted = { 0, false, NULL };
+static const FcTypeNote* TypeNoteOf(FcTC* t, const FcST* type) {
+    static const FcTypeNote plain[6][2] = { { { 'I', false, NULL }, { 'I', true, NULL } }, { { 'F', false, NULL }, { 'F', true, NULL } }, { { 'B', false, NULL }, { 'B', true, NULL } },
+        { { 'W', false, NULL }, { 'W', true, NULL } }, { { 'S', false, NULL }, { 'S', true, NULL } }, { { 'C', false, NULL }, { 'C', true, NULL } } };
+    int defined = type->nul == NUL_Defined && type->pin == NULL && !type->da ? 1 : 0;
+    if (type->typeParam != NULL || type->eitherNumber || type->anyUnit || type->bits != 0 || type->wide != 0 || (type->raw && type->kind != STK_Word)) return &fcTypeNotNoted;
+    switch (type->kind) {
+        case STK_Int: case STK_Float:
+            if (type->unit == NULL || type->unitIsDimension || !fcUIsUnitless(type->unit)) return &fcTypeNotNoted;
+            return &plain[type->kind == STK_Int ? 0 : 1][defined];
+        case STK_Bool: return &plain[2][defined];
+        case STK_Word: return &plain[3][defined];
+        case STK_String: return &plain[4][defined];
+        case STK_Char: return &plain[5][defined];
+        case STK_Enum: case STK_Class: {
+            const char* key;
+            void* had;
+            FcTypeNote* n;
+            if (type->cls == NULL) return &fcTypeNotNoted;
+            if (t->classNotes == NULL) t->classNotes = fcDictNew(TC_, FC_KEY_STR);
+            key = TF(t, "%c%d%s", type->kind == STK_Enum ? 'E' : 'O', defined, type->cls);
+            if (fcDictTry(t->classNotes, key, &had)) return (const FcTypeNote*)had;
+            n = (FcTypeNote*)fcAlloc(TC_, sizeof *n);
+            n->kind = key[0]; n->defined = defined != 0; n->cls = fcStr(TC_, type->cls);
+            fcDictPut(t->classNotes, key, n);
+            return n;
+        }
+        default: return &fcTypeNotNoted;
+    }
+}
+/* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) - and for the native generator: an expression that is looked
+ * at more than once (the body of a lambda per target, a loop) counts only for what it was every time */
+static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    if (t->rr->typeNotes) {
+        const FcTypeNote* note = TypeNoteOf(t, type);
+        void* had;
+        if (fcDictTry(t->rr->typeNotes, expr, &had) && had != (void*)note) {
+            const FcTypeNote* before = (const FcTypeNote*)had;
+            if (before->kind != note->kind || !streq0(before->cls, note->cls)) note = &fcTypeNotNoted;
+            else if (!before->defined) note = before;
+        }
+        fcDictPut(t->rr->typeNotes, expr, (void*)note);
+    }
+    if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type);
+}
 
 /* ---- what a method does with an array parameter (fcArrayParamUse, resolver.c): the body of the method a parameter belongs to ---- */
 static void ParamBodiesVisit(void* self, FcNodeTag tag, void* node) {
@@ -31616,6 +31673,8 @@ typedef struct FcLineEntry { int offset, source, line; } FcLineEntry;
 typedef struct FcLocalName { int depth, slot; const char* name; } FcLocalName;
 typedef struct FcRtClass FcRtClass;
 typedef struct FcProto FcProto;
+/* the value on top of the stack at the address `at` - once the code before it has run - is what `note` says */
+typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
 typedef struct FcChunk {
     uint8_t* code;
     int len, cap;
@@ -31632,6 +31691,8 @@ typedef struct FcChunk {
     FcDict* nameIndex;      /* "depth,slot" -> index + 1 */
     int lastOpStart, lastHere;
     FcRtClass* ownerClass;
+    FcTypeAt* typeNotes;   /* the static types of values (NoteType, compiler2.c), by their address: only for the native generator, never written into a program file */
+    int typeNoteCount, typeNoteCap;
     int featureLevel;       /* the highest feature level of what was emitted into it (features.def; fcChunkOp, fcChunkUseFeature); 0: nothing */
 } FcChunk;
 
@@ -31694,6 +31755,29 @@ static void fcChunkMarkLocalName(FcCtx* c, FcChunk* k, int depth, int slot, cons
     k->names[k->nameCount].name = name;
     k->nameCount++;
     fcDictPut(k->nameIndex, key, FC_IVAL(k->nameCount));
+}
+/* (the code only grows: the addresses come in order; of two expressions that end at the same address the outer one counts) */
+static void fcChunkNoteType(FcCtx* c, FcChunk* k, const FcTypeNote* note) {
+    if (k->typeNoteCount > 0 && k->typeNotes[k->typeNoteCount - 1].at == k->len) { k->typeNotes[k->typeNoteCount - 1].note = note; return; }
+    if (k->typeNoteCount == k->typeNoteCap) {
+        int ncap = k->typeNoteCap ? k->typeNoteCap * 2 : 16;
+        FcTypeAt* n = (FcTypeAt*)fcAlloc(c, sizeof(FcTypeAt) * (size_t)ncap);
+        if (k->typeNoteCount) memcpy(n, k->typeNotes, sizeof(FcTypeAt) * (size_t)k->typeNoteCount);
+        k->typeNotes = n;
+        k->typeNoteCap = ncap;
+    }
+    k->typeNotes[k->typeNoteCount].at = k->len;
+    k->typeNotes[k->typeNoteCount++].note = note;
+}
+/* the static type of the value on top of the stack at `at`, NULL: nothing is known */
+static const FcTypeNote* fcChunkTypeAt(const FcChunk* k, int at) {
+    int lo = 0, hi = k->typeNoteCount - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (k->typeNotes[mid].at == at) return k->typeNotes[mid].note;
+        if (k->typeNotes[mid].at < at) lo = mid + 1; else hi = mid - 1;
+    }
+    return NULL;
 }
 static void fcChunkMarkDeclaredName(FcCtx* c, FcChunk* k, int offset, const char* name) { fcChunkMarkLocalName(c, k, -1, offset, name); }
 static int fcChunkAddConstant(FcCtx* c, FcChunk* k, FcConst* v) { fcListAdd(c, k->constants, v); return k->constants->count - 1; }
@@ -32180,6 +32264,10 @@ typedef struct FcCompiled {
     FcList* variances;        /* the interfaces with a declared variance or base interfaces (TYPING 3.2), in pairs: the name, one character per type
                                * parameter ('=' none, '+' `out T`, '-' `in T`), then for base interfaces '\x05' and their texts with '$k' for the k-th type
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
+    bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
+                               * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
+    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume(value)` can put a value of any type in the place of
+                               * an expression that threw (SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
 
@@ -33233,6 +33321,8 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
             fcListAdd(c, compiled->variances, (void*)id->name);
             fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
+    compiled->definedHolds = !rr->trustsLeaf;
+    compiled->typesHold = rr->typeNotes != NULL && !rr->usesResume;
     return compiled;
 }
 
@@ -36029,6 +36119,26 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         }
     }
 }
+/* The static type of the value the code before this address leaves on the stack, for the native generator (FcChunk.typeNotes, docs/spec/TYPED_CODEGEN.md).
+ * Only the kinds of expressions named here: an assignment (`x = v`, `x++`) may leave no value once it stands as a statement (CompileDiscardedExpr), `trust x`
+ * has what `x` has, `x ^ y` may give another number than its type says (`2 ^ -1`), what `try f()`, an `await` or a `throw` give is not looked at. */
+static void NoteType(FcComp* cm, FcExpr* expr) {
+    const FcTypeNote* note = (const FcTypeNote*)fcDictGet(cm->sh->rr->typeNotes, expr);
+    if (!note || !note->kind) return;
+    switch (expr->kind) {
+        case EK_IdentifierExpr: case EK_ThisExpr: case EK_LiteralExpr: case EK_InterpolatedStringExpr: case EK_MemberExpr: case EK_IndexExpr:
+        case EK_NewExpr: case EK_ConditionalExpr: case EK_ConditionalAccessExpr: case EK_TypeCoerceExpr: case EK_IsOfExpr: case EK_IsInExpr: case EK_IsFromExpr: break;
+        case EK_CallExpr: if (((FcCallExpr*)expr)->awaited) return; break;
+        case EK_BinaryExpr: if (((FcBinaryExpr*)expr)->op == BOP_Power) return; break;
+        case EK_UnaryExpr: {
+            FcUnaryOp op = ((FcUnaryExpr*)expr)->op;
+            if (op != UOP_Negate && op != UOP_LogicalNot && op != UOP_BitNot) return;
+            break;
+        }
+        default: return;
+    }
+    fcChunkNoteType(CC_, CH_, note);
+}
 static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     FcResolveResult* rr = cm->sh->rr;
@@ -36054,7 +36164,9 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FC_TRY(c) {
         void* demand;
         void* guard;
+        int from = CH_->len, made;
         CompileExprCore(cm, expr);
+        made = CH_->len;
         if (rr->lateReads && fcDictTry(rr->lateReads, expr, &demand)) {   /* (a `defined` object field that may be read too early: definedfields.c) */
             fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
             E_op(cm, OP_GuardTopType);
@@ -36072,6 +36184,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
+        /* (not after a guard or a conversion: what comes out of it the generator knows from that) */
+        if (rr->typeNotes && CH_->len == made && made > from) NoteType(cm, expr);
     } FC_CATCH(c) {
         cm->wideLiteral = outerWide;
         if (c->err.kind == FC_ERR_NOTSUPPORTED) fcThrow(c, FC_ERR_COMPILE, expr->line, 0, NULL, c->err.message);
@@ -37111,6 +37225,7 @@ static void CompileCall(FcComp* cm, FcCallExpr* call) {
             CompileExpr(cm, me->target);
             if (call->args->count == 1) CompileExpr(cm, (FcExpr*)call->args->items[0]);
             else EmitLoadConst(cm, fcMakeUndefined(c));
+            cm->sh->rr->usesResume = true;
             E_op(cm, OP_ResumeException);
             return;
         }
@@ -37816,7 +37931,12 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
         }
         return;
     }
-    if (u->op == UOP_Trust) { CompileExpr(cm, u->operand); E_op(cm, OP_Trust); return; }
+    if (u->op == UOP_Trust) {
+        const FcTypeNote* note = cm->sh->rr->typeNotes ? (const FcTypeNote*)fcDictGet(cm->sh->rr->typeNotes, u->operand) : NULL;
+        if (!note || !note->kind || !strchr("IFBW", note->kind)) cm->sh->rr->trustsLeaf = true;
+        CompileExpr(cm, u->operand); E_op(cm, OP_Trust);
+        return;
+    }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
     if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
@@ -41079,6 +41199,7 @@ struct FgGen {
     FcDict* classTArgTexts;     /* class -> FcDict* */
     FcList* objTypeNames;
     FcDict* objTypeIndex;       /* name -> index + 1 */
+    bool typeAssert;            /* FIRE_TYPE_ASSERT=1: the C tests every static type the type checker gave (NotedType, cppgenerator3.c) */
     FcList* exactTArgs;         /* the type arguments of the exact object types (ExactObjType): id - 1 -> text */
     FcDict* narrowEligible;     /* name -> 1 (true) / 2 (false) */
     FcDict* layouts;            /* FcRtClass* -> FgLayout* */
@@ -42855,7 +42976,9 @@ static const char* fgPackageNativeText(FcCtx* c, const char* text) {
 
 /* the kinds of the static types (see "Static types of values" below) */
 enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7,
-    KindLam = 8 };   /* (KindLam: a lambda made from one literal of the program - its unit is the number of the function + 1) */
+    KindLam = 8,   /* (a lambda made from one literal of the program - its unit is the number of the function + 1) */
+    /* (these three are never C numbers, only Values of a known kind: for the comparisons. KindEnum: its unit is the name of the enum, as of an object type) */
+    KindStr = 9, KindChar = 10, KindEnum = 11 };
 enum { BufBytes = 1, BufWords = 2 };
 enum { TypeUnknown = 0, NullableBit = 0x10, TypeUndefined = 0x10, TypeNone = 0x20, NarrowBit = 0x40, CutBit = 0x80 };
 enum { FunctionScope = -1, GlobalScope = -2 };
@@ -42878,6 +43001,8 @@ static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
 #define CheckAccess fgCheckAccess(g)
 #define ScalarsOn (!DebugBuild && (g->program->intWidth == 32 || g->program->intWidth == 64))
 #define NarrowFieldsOn (!g->usesThreads && !DebugBuild && !Modular && !g->openWorld && !g->separate && !g->dll)
+/* The static types of the type checker hold (FcCompiled.typesHold) - in a library or beside plugins they do not: the program it is built into may have a `resume` */
+#define TypesHold (g->program->program->typesHold && !LibraryRole && !g->openWorld && !g->plugin)
 #define WrapDispatchers (g->usesActors || g->usesThreads)
 
 /* forward declarations of what the other parts define */
@@ -43203,7 +43328,7 @@ static const char* ArrElemCType(int elem) {
 }
 static bool IsPlainType(int type) {
     int k = BaseKindOfType(type);
-    return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord;
+    return type == TypeNone || type == TypeUndefined || k == KindInt || k == KindFloat || k == KindBool || k == KindWord || k == KindChar || k == KindEnum;
 }
 
 /* the tag (TypeTag) of a declared kind, its bits */
@@ -43220,6 +43345,7 @@ static int ObjTypeNamed(FgGen* g, const char* name) {
     else { index = g->objTypeNames->count; fcListAdd(g->c, g->objTypeNames, (void*)name); fcDictPut(g->objTypeIndex, name, FC_IVAL(index + 1)); }
     return TypeOf(KindObj, index);
 }
+static int EnumType(FgGen* g, const char* name) { return (ObjTypeNamed(g, name) & ~0x0F) | KindEnum; }
 static int ObjType(FgGen* g, const FcRtClass* rc) { return ObjTypeNamed(g, rc->name); }
 /* The index of an object type is its class (or interface) in bits 0-15; bits 16-22 may name constant type arguments the object certainly has, and then it is an object
  * of exactly that class, no derived one (ExactObjType: `new List<int>()`). Every use of the class masks them out; JoinTypes drops them where two paths differ. */
@@ -45402,11 +45528,15 @@ static bool FitsProgramInt(FgGen* g, int64_t v) { return g->program->intWidth >=
 /* The type a constant gives a stack slot (constants carry no bit width in the generated code). */
 static int TypeOfConstant(FgGen* g, const FcConst* c) {
     switch (c->kind) {
-        case CK_Int: return TypeOf(KindInt, UnitId(g, c->unit)) | (c->wide == 0 && c->en == NULL && FitsProgramInt(g, c->i) ? NarrowBit : 0);
+        case CK_Int:
+            if (c->en != NULL) return EnumType(g, c->en->name);
+            return TypeOf(KindInt, UnitId(g, c->unit)) | (c->wide == 0 && FitsProgramInt(g, c->i) ? NarrowBit : 0);
         case CK_Float: return TypeOf(KindFloat, UnitId(g, c->unit));
         case CK_Bool: return TypeOf(KindBool, 0);
         case CK_Word: return TypeOf(KindWord, 0);
         case CK_Undefined: return TypeUndefined;
+        case CK_String: return TypeOf(KindStr, 0);
+        case CK_Char: return TypeOf(KindChar, 0);
         default: return TypeUnknown;
     }
 }
@@ -50338,6 +50468,72 @@ static int RunsFireCode(const FgInstr* ins) {
     }
 }
 
+/* ---- the static types of the type checker (FcChunk.typeNotes; docs/spec/TYPED_CODEGEN.md) ----
+ * What the type checker proved of the value an instruction leaves on top of the stack, as a type of the generator: TypeUnknown where it says nothing the
+ * generator can use. An int is one of the program's width where the program has C numbers (ScalarsOn), a possibly undefined one CutBit; in a program with
+ * narrower numbers nothing: the type of `big * 2` is `int` there too, the value an int[64] where `big` is one. A class of the
+ * program, or an interface one of its classes implements - not IEnumerable and IReadOnlyList, which an array and a text are of as well. */
+static bool NotedDefined(FgGen* g, const FcTypeNote* note) { return note->defined && (strchr("IFBW", note->kind) != NULL || g->program->program->definedHolds); }
+static int NotedType(FgGen* g, const FcTypeNote* note) {
+    int type;
+    switch (note->kind) {
+        case 'I': return g->program->intWidth != 64 ? TypeUnknown : TypeOf(KindInt, 0) | (note->defined ? (ScalarsOn ? NarrowBit : 0) : NullableBit | (ScalarsOn ? CutBit : 0));
+        case 'F': if (g->program->floatWidth != 64) return TypeUnknown; type = TypeOf(KindFloat, 0); break;
+        case 'B': type = TypeOf(KindBool, 0); break;
+        case 'W': type = TypeOf(KindWord, 0); break;
+        case 'S': type = TypeOf(KindStr, 0); break;
+        case 'C': type = TypeOf(KindChar, 0); break;
+        case 'E': type = EnumType(g, note->cls); break;
+        case 'O':
+            if (fgClassOf(g, note->cls)) { type = ObjTypeNamed(g, note->cls); break; }
+            if (fgIsEnumView(g, note->cls)) return TypeUnknown;
+            type = TypeUnknown;
+            FC_DICT_EACH(g->program->program->classes, e) if (fcListHasStr(((FcRtClass*)e->value)->interfaces, note->cls)) { type = ObjTypeNamed(g, note->cls); break; }
+            if (type == TypeUnknown) return type;
+            break;
+        default: return TypeUnknown;
+    }
+    return NotedDefined(g, note) ? type : type | NullableBit;
+}
+/* The assert mode (FIRE_TYPE_ASSERT=1 in the environment of the forge that generates; for the tests of forge, in no build that is given away): the C
+ * tests every static type at the place it belongs to, also where the generator knew the type itself, and ends the program with the function, the address in
+ * its bytecode and what the value is instead. */
+static void AssertNotedType(FgGen* g, FgFunc* f, const FcTypeNote* note, const char* v, int at, FcBuf* sb) {
+    const char* test;
+    if (NotedType(g, note) == TypeUnknown) return;
+    switch (note->kind) {
+        case 'I': test = fcFmt(g->c, "%s.kind == K_Int && %s.unit == 0 && %s.reserved == 0 && %s.wide == 0", v, v, v, v); break;
+        case 'F': test = fcFmt(g->c, "%s.kind == K_Float && %s.unit == 0 && %s.wide == 0", v, v, v); break;
+        case 'B': test = fcFmt(g->c, "%s.kind == K_Bool && (%s.i == 0 || %s.i == 1)", v, v, v); break;
+        case 'W': test = fcFmt(g->c, "%s.kind == K_Word", v); break;
+        case 'S': test = fcFmt(g->c, "%s.kind == K_String", v); break;
+        case 'C': test = fcFmt(g->c, "%s.kind == K_Char", v); break;
+        case 'E': test = fcFmt(g->c, "%s.kind == K_Int && %s.reserved != 0 && (!enumOf(%s) || strcmp(enumOf(%s)->name, %s) == 0)", v, v, v, v, CString(g, note->cls)); break;
+        case 'O':
+            /* (of a destroyed object nothing is known any more but that it was an object) */
+            fcSetAdd(g->isOfTypes, note->cls);
+            test = fcFmt(g->c, "%s.kind == K_Class && (!leafAlive(%s) || %s(%s))", v, v, IsOfFn(g, note->cls), v);
+            break;
+        default: return;
+    }
+    fcBufFmt(sb, "    if (!((%s)%s)) { fprintf(stderr, \"FIRE_TYPE_ASSERT: %%s, address %d: the type is %s%c%s, the value %%s (%%d %%d %%d)\\n\", %s, kindName(%s), (int)%s.unit, (int)%s.reserved, (int)%s.wide); fflush(stderr); abort(); }\n",
+        test, NotedDefined(g, note) ? "" : fcFmt(g->c, " || %s.kind == K_Undefined", v), at, note->defined ? "defined " : "", note->kind, note->cls ? fcFmt(g->c, " %s", note->cls) : "",
+        CString(g, f->proto ? Describe(g, f->proto) : "the main program"), v, v, v, v);
+}
+/* The type of the value on top of the stack from the type checker, where the generator itself knows none; its own type goes before: it is as true and says more
+ * (the type arguments of an object made here, the width of an int). An array of the type checker is not among them: what it says of the elements is no
+ * statement about how the array holds them. The reference of an object stays with its slot (FgFlow.refs) - only a number has none. */
+static void RefineByNote(FgGen* g, FgFunc* f, const FcChunk* chunk, const FgInstr* ins, FgFlow* st, FcBuf* sb) {
+    const FcTypeNote* note;
+    int k = st->depth - 1, type;
+    if (k < 0 || k >= 64 || !(note = fcChunkTypeAt(chunk, ins->next))) return;
+    /* (a value the next instruction throws away is not always in its slot) */
+    if (g->typeAssert && sb && ((st->scalar >> k) & 1) == 0 && !(ins->next < chunk->len && chunk->code[ins->next] == OP_Pop))
+        AssertNotedType(g, f, note, st->alias[k] ? st->alias[k] : SlotName(g, st->region, k), ins->next, sb);
+    if (st->types[k] != TypeUnknown || (type = NotedType(g, note)) == TypeUnknown) return;
+    st->types[k] = type;
+    if (IsPlainType(type)) st->refs &= ~(1ULL << k);
+}
 static FgStep StepCore(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* st, FcBuf* sb, FcDict* locals);
 /* The lambda literals the slots probably hold (FgFlow.lam): what a field or a variable was given, so that a call can test for that one and go there directly */
 static void LamBefore(FgGen* g, FgFunc* f, FcChunk* chunk, const FgInstr* ins, FgFlow* st);
@@ -50397,6 +50593,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         if (fromNone) for (k = from > 0 ? from : 0; k < (st->depth < 64 ? st->depth : 64); k++) st->types[k] = TypeNone;
     }
     for (k = 0; k < result.extraCount; k++) fgFlowClearTypes(result.extra[k].state, 0);
+    if (result.fallsThrough && chunk->typeNoteCount > 0 && TypesHold) RefineByNote(g, f, chunk, ins, st, sb);
     return result;
 }
 
@@ -58250,8 +58447,10 @@ static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k) {
     if (type == TypeUndefined) return false;
     if ((type & TypeNone) != 0 || type == TypeUnknown) return true;
     baseKind = BaseKindOfType(type);
-    if (baseKind == KindInt || baseKind == KindFloat || baseKind == KindBool || baseKind == KindWord || baseKind == KindBuf || baseKind == KindArr) return false;
+    if (baseKind == KindInt || baseKind == KindFloat || baseKind == KindBool || baseKind == KindWord || baseKind == KindBuf || baseKind == KindArr
+        || baseKind == KindStr || baseKind == KindChar || baseKind == KindEnum) return false;
     if (baseKind != KindObj || InterfaceOfType(g, type)) return true;
+    if (LibraryRole || g->openWorld) return true;   /* (it may be of a class of the program or of a plugin that is derived from the one known here) */
     inst = InstancesOf(g, ObjClass(g, type));
     for (i = 0; i < inst->count; i++) if (FG_FIND(((FgClassInfo*)inst->items[i])->rc, opMethod, 1).proto) return true;
     return false;
@@ -58756,6 +58955,42 @@ static const char* xScalarIntCondition(FgSC* x, const char* op, int ia, int ib, 
     *mayThrow = !(streq0(op, "==") || streq0(op, "!="));
     return fcFmt(g->c, "(FIRE_LIKELY(%s.kind == K_Int) ? (%s) : %s)", mv, fast, slow);
 }
+/* `a == b` and `a != b` of two objects are the question whether they are the same one: no class one of them can be of has an operator== of its own or is a
+ * record, which is compared by its fields. */
+static bool xSameObjectOnly(FgSC* x, const char* opMethod, int k) {
+    FcList* inst;
+    int i;
+    if (InterfaceOfType(g, Ty(k)) || xLeftMayOverload(x, opMethod, k)) return false;
+    inst = InstancesOf(g, ObjClass(g, Ty(k)));
+    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return false;
+    return true;
+}
+/* The condition `a op b` of two texts, chars, values of an enum or objects, each of them that or undefined - what opEqC and lt would find out first; NULL: the
+ * way of all others (`<` of two texts). */
+static const char* xSameKindCondition(FgSC* x, const char* op, int ia, int ib, bool* mayThrow) {
+    int kind = BK(ia);
+    bool na = IsNullable(Ty(ia)), nb = IsNullable(Ty(ib)), eq = streq0(op, "==") || streq0(op, "!=");
+    const char* a;
+    const char* b;
+    const char* same;
+    if (kind == KindEnum && UnitOfType(Ty(ia)) != UnitOfType(Ty(ib))) return NULL;
+    if ((kind == KindStr || kind == KindObj) && !eq) return NULL;
+    if (kind == KindObj) {
+        const char* opMethod = fcFmt(g->c, "operator%s", op);
+        if (!xSameObjectOnly(x, opMethod, ia) || !xSameObjectOnly(x, opMethod, ib)) return NULL;
+    }
+    a = VR(ia); b = VR(ib);
+    if (!eq) {   /* (undefined is less than nothing: what lt says of it, an exception) */
+        const char* fast = fcFmt(g->c, "%s.i %s %s.i", a, op, b);
+        if (!na && !nb) return fast;
+        *mayThrow = true;
+        return fcFmt(g->c, "(FIRE_LIKELY(%s%s%s%s%s) ? (%s) : %s(%s, %s))", na ? a : "", na ? ".kind != K_Undefined" : "", na && nb ? " && " : "", nb ? b : "", nb ? ".kind != K_Undefined" : "", fast, fgGenericCompare(op), a, b);
+    }
+    same = kind == KindStr ? fcFmt(g->c, "strEq(%s, %s)", a, b) : kind == KindObj ? fcFmt(g->c, "sameLeaf(%s, %s)", a, b) : fcFmt(g->c, "%s.i == %s.i", a, b);
+    if (na && nb) same = fcFmt(g->c, "(%s.kind == %s.kind && (%s.kind == K_Undefined || %s))", a, b, a, same);
+    else if (na || nb) same = fcFmt(g->c, "(%s.kind != K_Undefined && %s)", na ? a : b, same);
+    return streq0(op, "!=") ? fcFmt(g->c, "!(%s)", same) : same;
+}
 /* The C++ condition of `a op b` for two slots of known kind; NULL when the kinds are not known. */
 static const char* xTypedCondition(FgSC* x, const char* op, int ia, int ib, bool* mayThrow) {
     int ka = BK(ia), kb = BK(ib), i;
@@ -58772,11 +59007,13 @@ static const char* xTypedCondition(FgSC* x, const char* op, int ia, int ib, bool
         if ((other & TypeNone) == 0 && BaseKindOfType(other) != KindUnknown && BaseKindOfType(other) != KindArr && BaseKindOfType(other) != KindLam) {
             bool overloaded = false;
             const char* om = fcFmt(g->c, "operator%s", op);
-            for (i = 0; i < g->classList->count && !overloaded; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, om, 1).proto) overloaded = true;
+            bool asked = xLeftMayOverload(x, om, ia);
+            for (i = 0; asked && i < g->classList->count && !overloaded; i++) if (FG_FIND(((FgClassInfo*)g->classList->items[i])->rc, om, 1).proto) overloaded = true;
             if (!overloaded) return fcFmt(g->c, "%s.kind %s K_Undefined", Ty(ia) == TypeUndefined ? b : a, op);
         }
     }
     if ((K(ia) == KindWord || K(ib) == KindWord) && (wa = xWordBits(x, ia)) != NULL && (wb = xWordBits(x, ib)) != NULL) return fcFmt(g->c, "%s %s %s", wa, op, wb);
+    if (ka == kb && (ka == KindStr || ka == KindChar || ka == KindEnum || ka == KindObj) && ((Ty(ia) | Ty(ib)) & TypeNone) == 0) return xSameKindCondition(x, op, ia, ib, mayThrow);
     if (ka == KindBool && kb == KindBool) fast = eq ? fcFmt(g->c, "%s.i %s %s.i", a, op, b) : NULL;
     else if (!IsNum(ka) || !IsNum(kb) || U(ia) != U(ib)) fast = NULL;
     else if (ka == KindInt && kb == KindInt) fast = fcFmt(g->c, "%s.i %s %s.i", a, op, b);
@@ -60718,6 +60955,19 @@ static FgStep StepCore3(FgSC* x) {
                 SetR(d - 1, false); SetT(d - 1, TypeOf(KindInt, 0)); g->kindsKept = true;
                 return Next();
             }
+            if (BK(d - 1) == KindStr && (Ty(d - 1) & TypeNone) == 0 && fgIsLengthName(Str(ins->a[0])) && g->program->optimize == 0) {
+                /* (a text: its length at the place; undefined goes the way of all others, to the exception) */
+                const char* field;
+                const char* s;
+                Need(1);
+                field = Str(ins->a[0]);
+                s = S(d - 1);
+                fcSetAdd(g->fieldNames, field);
+                E("%s = FIRE_LIKELY(%s.kind == K_String) ? Int(strOf(%s)->length) : %s(%s%s);", s, s, s, FieldFn(g, "gf", field), s, HasProperty(g, field) || RestrictedField(g, field) || Modular ? xFieldTail(x, field) : "");
+                Check();
+                SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true;
+                return Next();
+            }
             return xGetField(x);
         case OP_SetField: return xSetField(x);
         case OP_SetFieldAccessor: return xSetFieldAccessor(x);
@@ -61178,6 +61428,22 @@ static FgStep xCall(FgSC* x) {
     d = slot + 1; return Next();
 }
 
+/* What a declared type (`spec`: a class, an interface) says of a value that passed its check; -1: nothing */
+static int TypeOfSpec(FgGen* gg, const char* spec) {
+    const FcRtClass* rc = DeclaredClass(gg, spec);
+    return rc ? ObjType(gg, rc) | (fgParseSpec(gg->c, gg->specCache, gg->condCache, spec)->nonNull ? 0 : NullableBit) : InterfaceType(gg, spec);
+}
+/* The type of a value after that check, `had` the one before it: the nearer of the two classes - the value is of both. holds: TypesHold - with a `resume` the value
+ * that failed the check goes on. */
+static int GuardedType(FgGen* gg, bool holds, const char* spec, int had) {
+    int t = holds ? TypeOfSpec(gg, spec) : -1;
+    if (t == -1 || had == TypeNone || had == TypeUndefined) return had;
+    if (had == TypeUnknown) return t;
+    if (BaseKindOfType(had) != KindObj) return had;
+    if (!IsNullable(t)) had &= ~NullableBit;
+    if (InterfaceOfType(gg, t) || (!InterfaceOfType(gg, had) && ClassIs(ObjClass(gg, had), ObjClass(gg, t)->name))) return had;
+    return IsNullable(had) ? t : t & ~NullableBit;
+}
 static FgStep xGuardLocal(FgSC* x) {
     const char* v = Var(g, st, 0, ins->a[0], locals);
     int declared = ((((ins->a[1] & 0x7F) + 1) | (ins->a[1] & DK_UnitlessBit)) & 0xFF);
@@ -62102,7 +62368,7 @@ static FgStep StepCore4(FgSC* x) {
             }
             kind = KindOfDeclared(declared);
             if (kind == KindInt || kind == KindFloat || kind == KindBool || kind == KindWord) { SetR(d - 1, false); st->topPlain = true; }
-            if (fgDkIsString(declared)) { SetR(d - 1, true); SetT(d - 1, TypeUnknown); g->kindsKept = true; return Next(); }
+            if (fgDkIsString(declared)) { SetR(d - 1, true); if (Ty(d - 1) != TypeNone) SetT(d - 1, TypesHold ? TypeOf(KindStr, 0) | (fgDkIsNonNull(declared) ? 0 : NullableBit) : TypeUnknown); g->kindsKept = true; return Next(); }
             if (Ty(d - 1) == TypeNone) { g->kindsKept = true; return Next(); }   /* (a round that does not know the result of a call yet: a variable it is stored in keeps its type) */
             if (fgDkIsNonNull(declared) && (kind == KindInt || kind == KindFloat) && KindOfType(Ty(d - 1)) == kind)
                 SetT(d - 1, (Ty(d - 1) & ~(NullableBit | TypeNone | CutBit)) | (kind == KindInt && !fgDkKeepsWidth(declared) ? NarrowBit : 0));
@@ -62118,6 +62384,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
                 Check();
+                g->kindsKept = true;
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
@@ -62133,6 +62400,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 Check();
+                SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]) + 1, Ty(d - 1)));
                 if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) xAfterTypeParam(x);
                 g->kindsKept = true;
                 return Next();
@@ -62159,6 +62427,7 @@ static FgStep StepCore4(FgSC* x) {
                 else ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s%s%s)) guardNativeFailed(%s, %s, %s);",
                     parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
                 Check();
+                if (!fits) SetT(d - 1, GuardedType(g, TypesHold, spec, Ty(d - 1)));
                 g->kindsKept = true;
                 return Next();
             }
@@ -62167,6 +62436,7 @@ static FgStep StepCore4(FgSC* x) {
                 ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
             }
             Check();
+            SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]), Ty(d - 1)));
             if (FG_SPEC(Str(ins->a[0]))->typeParamIndex >= 0) xAfterTypeParam(x);
             g->kindsKept = true;
             return Next();
@@ -62174,7 +62444,6 @@ static FgStep StepCore4(FgSC* x) {
         case OP_GuardLocalType: {
             const char* v = Var(g, st, 0, ins->a[0], locals);
             const char* spec = Str(ins->a[1]);
-            const FcRtClass* guardedRc;
             int i, it;
             if (f->specParams) {
                 for (i = 0; i < f->specParams->count; i++) {
@@ -62188,8 +62457,7 @@ static FgStep StepCore4(FgSC* x) {
             ES(ClassGuard(g, v, spec, Str(ins->a[2]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
             g->guardOwn = NULL;
             Check();
-            guardedRc = DeclaredClass(g, spec);
-            it = guardedRc ? ObjType(g, guardedRc) | (FG_SPEC(spec)->nonNull ? 0 : NullableBit) : InterfaceType(g, spec);
+            it = TypeOfSpec(g, spec);
             JoinVarType(g, VarKey(g, f, v), it == -1 ? TypeUnknown : it);
             g->kindsKept = true;
             return Next();
@@ -62435,7 +62703,10 @@ static FgStep StepCore4(FgSC* x) {
             {
                 const char* a = S(d - 2);
                 const char* i = S(d - 1);
-                E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
+                /* (a char of a text, inside of it, at the place) */
+                if (BK(d - 2) == KindStr && g->program->optimize == 0)
+                    E("%s = FIRE_LIKELY(%s.kind == K_String && %s.kind == K_Int && (uint64_t)%s.i < strOf(%s)->length) ? Char(strOf(%s)->data[%s.i]) : %saget_g(%s, %s, &%s);", a, a, i, i, a, a, i, Px, a, i, OwnerList());
+                else E("%s = %saget_g(%s, %s, &%s);", a, Px, a, i, OwnerList());
             }
             Check(); d--; SetR(d - 1, true);
             if (elemType != -1) { SetT(d - 1, elemType); g->kindsKept = true; }
@@ -67108,6 +67379,7 @@ FIRE_NATIVE(37, "__SbCall")
     resolved = fcResolve(c, program, &L->natives);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
+    if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
@@ -67241,6 +67513,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
 #undef FG_P
     g->splitMode = -1;
     g->selfAliveAfter = -1;
+    { const char* v = getenv("FIRE_TYPE_ASSERT"); g->typeAssert = v && streq0(v, "1"); }
     return g;
 }
 
@@ -91438,6 +91711,10 @@ FIRE_NATIVE(37, "__SbCall")
     floatWidth = floatOverride ? floatOverride : plan->settings->floatWidth != FC_NULL_INT ? plan->settings->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t ? t->floatWidth : 64;
     c->programWordWidth = t ? t->wordWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
+    if (in->o) {   /* (a native build that is no debug build: the static types for the generator, as in fgLinkNativeKind) */
+        int mode = in->o->mode >= 0 ? in->o->mode : plan->settings->mode ? (streq0(plan->settings->mode, "debug") ? 0 : 1) : L->executionMode;
+        if (mode != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);
+    }
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
     fcCheckLinks(c, resolved, &L->store);
     /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */

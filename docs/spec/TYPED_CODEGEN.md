@@ -1,9 +1,9 @@
 # Typen der Prüfung im erzeugten Code
 
-**Status: Vorschlag vom 25. Dezember 2026, nachgemessen am 26. Dezember 2026.** Gebaut sind davon Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten Objekts)
-und die Pakete A, C und D ([gemessen](#gebaut-und-gemessen));
-die Seitentabelle und alles danach gibt es nur als Prototyp. Was jetzt in welcher Reihenfolge lohnt, steht in der [Rangliste](#rangliste), was dabei schiefging, in der
-[Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
+**Status: Vorschlag vom 25. Dezember 2026, nachgemessen und zum Teil gebaut am 26. Dezember 2026.** Gebaut sind Schritt 2 (die Fragen 1 bis 3 und das Speichern eines zerstörten
+Objekts), die Pakete A, C und D ([gemessen](#gebaut-und-gemessen)) und **Paket B**: die Seitentabelle mit Zahlen, `bool`, `word`, Text, `char`, Enum und Klasse, der Prüfstand
+`FIRE_TYPE_ASSERT` und der Vergleich nach Art ([Was gebaut ist](#was-gebaut-ist-paket-b)). Der zweite Eingang und alles danach ist nur gemessen. Was in welcher Reihenfolge lohnt,
+steht in der [Rangliste](#rangliste), was am Prototyp schiefging, in der [Nachmessung](#nachmessung-vom-26-dezember-2026). Die offene Frage steht am [Ende](#offene-fragen).
 
 Die Typprüfung von forge (`native/forge/typechecker*.c`) beweist Typ, Einheit und `defined` der Ausdrücke. Der Generator (`native/forge/gen/*`) leitet Typen aus dem Bytecode
 noch einmal her, schwächer, und schreibt darum Prüfungen und `Value`s, die schon bewiesen sind. Dieses Dokument sagt, was verloren geht, was es kostet, was man nicht
@@ -12,7 +12,7 @@ glauben darf, und in welchen Schritten man es ändert. Grundsatz: „Der Compile
 ## Kurz
 
 * **Empfehlung**: eine Seitentabelle je `FcChunk` (Adresse -> Typ des Werts oben auf dem Stapel), geschrieben von der Prüfung über den Compiler, gelesen vom Generator, der
-  damit seine eigenen Typen verfeinert. Danach Funktionen mit einem zweiten, ungeprüften Eingang.
+  damit seine eigenen Typen verfeinert (**gebaut**). Danach Funktionen mit einem zweiten, ungeprüften Eingang.
 * **Der Gewinn** (26. Dezember, mit Text, `char` und Enum in der Tabelle): 0 bis 43 % der Instruktionen, das UI-Programm 7 %; der zweite Eingang bringt höchstens weitere 0 bis
   23 %. Schleifen über eigene Listen und Rechnen in Schleifen gewinnen nichts: dort hat der Generator die Typen schon.
 * **Zuerst aber die Laufzeit** (gebaut): zwei kleine Änderungen in `fire_rt.h`, die keinen Typ brauchen, bringen 0 bis 10 % (ui 7 %) und bei einem `new int[n]` für ein
@@ -172,6 +172,73 @@ Der seltene Fall nimmt den geprüften Eingang: Ausnahme, Ort und Stack-Trace ble
 **Wie man es prüft.** `FIRE_TYPE_ASSERT=1` (nur für Tests) schreibt an jede Stelle, an der ein Eintrag gilt oder eine Prüfung entfällt, die Prüfung mit einer Meldung. Damit läuft
 die Konformität von `tests/cases/native` mit TinyCC; jede Meldung ist ein Fehler der Typprüfung oder eine Regel, die in der Tabelle fehlt. Dazu ein Lauf mit ASan.
 
+## Was gebaut ist: Paket B
+
+| Teil | Wo |
+|---|---|
+| Die Prüfung merkt den Typ je Ausdruck: `FcTypeNote` (Art, `defined`, Name der Klasse) in `FcResolveResult.typeNotes` | `TypeNoteOf`, `fcNoteExprType` (`typechecker4.c`) |
+| Der Compiler schreibt ihn hinter das Code-Stück des Ausdrucks: `FcChunk.typeNotes` | `NoteType` (`compiler2.c`), `fcChunkNoteType` (`bytecode.c`) |
+| Der Generator liest ihn, wo sein eigener Typ „unbekannt“ ist | `RefineByNote`, `NotedType` (`gen/cppgenerator3.c`) |
+| Der Typ überlebt seine Prüfung: Klasse, Interface, `string` | `GuardedType` (`gen/cppgenerator8.c`) |
+| Drei neue Arten im Generator: `KindStr`, `KindChar`, `KindEnum` | `gen/cppgenerator.c` |
+| `==` und `!=` zweier Texte, `char`, Enums, Objekte; `<` von `char` und Enum | `xSameKindCondition` (`gen/cppgenerator6.c`) |
+| `s.Length` und `s[i]` eines Texts an der Stelle | `gen/cppgenerator7.c`, `gen/cppgenerator8.c` |
+
+Die Tabelle gibt es für jeden nativen Build, der kein Debug-Build ist, aus einer Datei wie aus einem Projekt. Die VM und die Programmdatei sehen sie nicht.
+
+**Kein Eintrag, oder einer ohne `defined`:**
+
+* Arrays, `any`, Typparameter, Lambdas; Zahlen mit Einheit oder eigener Breite (`int[8]`, `byte`); Typargumente (`List<int>` steht als `List` in der Tabelle: Paket G).
+* Zuweisung, `++`, `??`, `try`, `await`, `throw`, `trust x`, `x ^ y`. Ein Ausdruck, den die Prüfung mehrmals mit verschiedenem Ergebnis ansieht.
+* `defined` nur, wenn der Typ es für immer sagt: nicht für ein `var`, das bisher `defined` ist, nicht für ein Element.
+* **`int` und `float` in einem Programm mit schmaleren Zahlen** (`#intwidth 32` oder 16, `#floatwidth 32`): der Typ von `big * 2` ist auch dort `int`, der Wert ein `int[64]`, wenn `big`
+  eines ist. Der Prüfstand hat das gefunden (1580, 2940, 3110, 6481, 6519, 6520). Klassen, Texte, `bool` und `word` haben auch dort Einträge.
+* **Ein Programm mit `e.resume(wert)`**: der Wert tritt an die Stelle eines Ausdrucks, der geworfen hat, gleich von welcher Art er ist (SPEC 7.5). Dann gilt keine Tabelle, im ganzen Programm
+  (`FcCompiled.typesHold`; Fall 6543).
+* **`trust x` von etwas, das keine Zahl ist**: es kann trotzdem `undefined` sein. Dann ist im ganzen Programm kein `defined` eines Texts, `char`, Enums oder Objekts ein Beweis
+  (`FcCompiled.definedHolds`; Fall 6545). Eine Zahl wird dabei 0, wie die SPEC sagt (8.10b).
+* **Libraries und Programme mit Plugins**: das C einer Library gilt für jedes Programm, auch eines mit `resume`. Eine Library, die getrennt gebaut wird (`--linkage static`, `shared`), hat
+  darum keinen Gewinn, das Programm daneben schon.
+
+**Der Prüfstand.** `FIRE_TYPE_ASSERT=1 forge build x.fire --engine native` schreibt an jede Adresse mit einem Eintrag dessen Prüfung in das C, auch wo der Generator den Typ selbst kannte. Ein Wert, der
+nicht passt, beendet das Programm: `FIRE_TYPE_ASSERT: 'M.F', address 235: the type is defined I, the value Int (0 0 64)` (Funktion, Adresse im Bytecode, Eintrag, Art und in Klammern
+Einheit, `reserved`, Breite). Nur für die Tests von forge; so läuft die ganze Gruppe:
+
+```
+FIRE_TYPE_ASSERT=1 forge conformance native --engine native --toolchain tcc -j 2
+```
+
+**Dabei gefunden und behoben**: eine Library verglich zwei Objekte ihrer Klasse als Referenzen, auch wenn eine davon abgeleitete Klasse des Programms ein eigenes `operator==` hat
+(`linkage/typed-values`). Eine Klasse, die eine Library oder ein Programm mit Plugins kennt, gilt dort jetzt als eine, die überladen sein kann.
+
+### Gemessen
+
+callgrind, RELEASE, gcc 13 -O2, x86-64, Millionen Instruktionen, vor und nach Paket B auf demselben Stand (Paket A ist nicht dabei). Die Programme der [Nachmessung](#was-die-schritte-bringen) gab es nicht mehr;
+diese sind nach ihrer Beschreibung neu geschrieben, die Zahlen sind darum nicht mit der Tabelle dort vergleichbar, nur die Prozente ungefähr.
+
+| Programm | vorher | nachher | | Text in Bytes |
+|---|---|---|---|---|
+| Suchbaum | 80,6 | 77,5 | -4 % | 90773 -> 91219 |
+| n-Körper, `List<Body>` | 18,1 | 12,8 | **-29 %** | 215786 -> 214498 |
+| n-Körper, `Body[]` | 9,7 | 9,7 | 0 % | 157931 -> 155547 |
+| Interface-Aufrufe | 19,4 | 16,8 | **-13 %** | 197481 -> 197213 |
+| Bestellungen (`List`, `Dictionary`, Lambdas) | 98,1 | 92,5 | -6 % | 398489 -> 394054 |
+| Lexer | 112,4 | 61,3 | **-45 %** | 105053 -> 101749 |
+| linq | 458,4 | 445,7 | -3 % | 468366 -> 406468 |
+| spark: Textvergleich | 232,9 | 203,2 | **-13 %** | 297218 -> 297754 |
+| spark: `OvDef.Scan` | 158,2 | 37,1 | **-77 %** | 208901 -> 205189 |
+| regex | 720,3 | 574,9 | **-20 %** | 686073 -> 666845 |
+| markdown | 223,9 | 193,2 | **-14 %** | 1227735 -> 1178556 |
+| ui: Knoten ohne Fenster (Fall 3212) | 3,9 | 3,7 | -4 % | 7936808 -> 7810352 |
+| ui: `TextArea` (Fall 3210) | 39,6 | 37,8 | -5 % | 11547016 -> 11213080 |
+| `string` | 26,2 | 24,3 | -7 % | 78219 -> 76279 |
+| `listparam` | 69,4 | 69,0 | -1 % | 176237 -> 176309 |
+| json, `list`, `method`, `alloc`, `lambda`, `fib` | | | 0 % | höchstens +16 Bytes |
+
+* Von `OvDef.Scan` und dem Lexer kommt der größere Teil aus `s[i]` und `s.Length` an der Stelle: mit der Tabelle und dem Vergleich allein waren es -42 % und -36 %.
+* Der Prototyp, auf dieselben Programme angewandt, kommt bei n-Körper, Interface-Aufrufen, `OvDef.Scan` und regex auf dieselben Zahlen wie die Tabelle hier.
+* Bei `Body[]` weiß der Generator die Klasse schon vom Feld. Was bleibt, ist „lebt noch“.
+
 ## Nachmessung vom 26. Dezember 2026
 
 Frage des Besitzers: welche Prüfungen zur Laufzeit lassen sich sparen, wenn der Compiler die Typen weitergibt? Der Prototyp vom 25. Dezember wurde dafür auf den Stand mit den neuen
@@ -302,7 +369,9 @@ VM und nativ verhalten sich in den Programmen gleich; keines las falschen Speich
 | Speichern einer zu breiten Zahl mit `Reflect.Set` (**geschlossen**, 26.12.2026) | `Reflect.Set(w, "a", 300)` für `public int[8] a` | jetzt eine `OverflowException`, auch über `any`, wenn zwei Klassen ein Feld gleichen Namens mit verschiedener Breite haben (`native/6525`, `6526`) |
 | `?:` mit zwei Einheiten, die nicht passen (**geschlossen**, 26.12.2026) | `var q = c ? 5m : 3s` | jetzt `TC006` (`types/6522`) |
 | Der statische Typ `int[]` und der Wert | `var r = 1..3`, ein Literal vor seiner Prüfung | der Wert ist noch ein Array ohne Elementtyp. Folgenlos, solange kein Eintrag daraus wird; mit Einträgen änderte sich die Ausgabe von 0880 und 5680 |
-| `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | `undefined`, obwohl der Typ `defined int` sagt |
+| `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | `undefined`, obwohl der Typ `defined int` sagt; die Tabelle rechnet damit ([oben](#was-gebaut-ist-paket-b)) |
+| `e.resume(wert)` | `(a[9] == 2)` mit `e.resume("text")` | der Wert ist ein Text, der Typ sagt `int`: ein solches Programm hat keine Tabelle |
+| Die Breite einer Rechnung im 32-Bit-Programm | `int[64] big = 3000000000` `(n ? big : i) * 2` | der Typ ist `int`, der Wert ein `int[64]`: dort haben Zahlen keinen Eintrag |
 
 Gesucht und **dicht** gefunden (je ein Programm, VM und nativ): Speichern falscher Klassen, Texte, Enums und Einheiten in Felder und Elemente über `any`; Zeiger; Lambdas aus `any`; Methoden
 eines Interfaces über `any`; `ref` aus generischen Methoden; `defined`-Felder in einer virtuellen Methode aus dem Konstruktor; Verengung durch `!= undefined` und `is of` mit einem
@@ -317,8 +386,8 @@ Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
 |---|---|---|---|---|---|---|---|
 | 1 | `new int[n]` für ein `defined int[]` füllt jedes Element einzeln über `Value` (`arrMakeDefined`) | der Generator kennt das Ziel; er ruft `newTypedArray` ohne `defined` und danach `typeArrayAt` | Textvergleich **-33 %**, sonst 0 | 0 | keins: eine Schleife über Zahlen statt über `Value` | sehr klein | **gebaut** (A) |
 | 2 | Besitz: zuerst fragen, ob die Liste etwas hält (`claimToListP`, `hoistFromP`, `claimToHolder`, `transferTreeP`, `finishArgs`) | kein Typ | **-2 bis -14 %**, ui **-10 %** | +1 bis +2 % | keins: was eine Liste besitzt, steht in ihr | sehr klein | **gebaut** (A) |
-| 3 | Seitentabelle mit `int`, `float`, `bool`, `word`, Klasse; der Typ überlebt seine Prüfung | `fcNoteExprType` weiß es, `FcResolveResult` und `FcChunk` haben kein Feld dafür | Interface **-36 %**, n-Körper **-23 %**, `string` **-21 %**, regex **-19 %**, sonst -2 bis -9 %; json, Schleifen 0 | +1 bis -4 % | ein falscher Eintrag liest falschen Speicher: nur mit dem Prüfstand | klein | sicher |
-| 4 | Dazu `string`, `char`, Enum und der Vergleich zweier Objekte | der Generator hat keine Art für sie; eine Klasse mit eigenem `operator==` im Programm macht jeden unbekannten Vergleich zum Aufruf | `OvDef.Scan` **-19 %**, Lexer **-14 %**, Interface -11 %, Bestellungen -7 %, sonst 0 bis -2 % | 0 bis -3 % | wie 3 | klein | sicher |
+| 3 | Seitentabelle mit `int`, `float`, `bool`, `word`, Klasse; der Typ überlebt seine Prüfung | `fcNoteExprType` weiß es, `FcResolveResult` und `FcChunk` haben kein Feld dafür | Interface **-36 %**, n-Körper **-23 %**, `string` **-21 %**, regex **-19 %**, sonst -2 bis -9 %; json, Schleifen 0 | +1 bis -4 % | ein falscher Eintrag liest falschen Speicher: nur mit dem Prüfstand | klein | **gebaut** |
+| 4 | Dazu `string`, `char`, Enum und der Vergleich zweier Objekte | der Generator hat keine Art für sie; eine Klasse mit eigenem `operator==` im Programm macht jeden unbekannten Vergleich zum Aufruf | `OvDef.Scan` **-19 %**, Lexer **-14 %**, Interface -11 %, Bestellungen -7 %, sonst 0 bis -2 % | 0 bis -3 % | wie 3 | klein | **gebaut** |
 | 5 | `foreach` über eine Liste, deren Typ nur die Prüfung kennt (Parameter, Feld), zählt ohne Enumerator | Typargument und Klasse stehen am Ausdruck | `listparam` **-39 %**, Interface -12 %, Bestellungen -2 bis -4 % | 0 | mit Threads falsch (drei Fälle), Leben der Liste | mittel | **unsicher** |
 | 6 | Zweiter, ungeprüfter Eingang | nach 3 kennt der Aufrufer seine Argumente | höchstens Suchbaum **-23 %**, `listparam` -10 %, Bestellungen -8 %, Textvergleich -7 %, Lexer -6 %, regex -5 %, ui -4 % | höchstens -2 bis -8 %, dazu die zweiten Eingänge | jeder Weg, der nicht bewiesen ist, muss den geprüften nehmen | mittel | **unsicher** |
 | 7 | `self` lebt am Eingang (jeder Aufrufer hat gefragt); eine Funktion, die dann nichts ruft und nichts wirft, braucht keinen Trace-Frame, keine Stack-Prüfung, und ihr Aufruf keine Ausnahmeprüfung | kein Typ; `TraceCannotThrow` ist schon da und scheitert an der Frage nach `self` | `method` **-37 %**, n-Körper **-21 %**, Textvergleich -7 %, sonst 0 bis -2 % | kleiner | alle Eingänge durchsehen: Destruktor, Lambda mit `on`, Reflection, Threads (ein anderer zerstört das Objekt) | mittel | **unsicher** |
@@ -330,10 +399,11 @@ Fälle deckt es. **Unsicher**: zuerst in einen Versuchs-Branch.
 
 Was für alle Einträge gilt:
 
-* **Module und Plugins**: jede Library, die aus Quellen übersetzt wird, hat ihre eigene Tabelle. Was eine Library ausführt, bleibt der geprüfte Eingang; der ungeprüfte ist `static` in
+* **Module und Plugins**: eine Library benutzt die Tabelle nicht ([warum](#was-gebaut-ist-paket-b)). Was eine Library ausführt, bleibt der geprüfte Eingang; der ungeprüfte ist `static` in
   seiner C-Datei. Ein Ergebnis aus einer Library, die getrennt oder mit einem älteren forge gebaut ist, bekommt keinen Eintrag, außer sie prüft es selbst am Rücksprung.
 * **VM und nativ**: die Tabelle ändert nur C. Ausnahme, Ort und Trace bleiben gleich, weil keine Prüfung wegfällt, die noch etwas finden kann.
-* **Schmale Ziele**: `int` in der Tabelle heißt „die Breite des Programms“. Die Fälle mit 16 Bit in `tests/cases/native` liefen mit, ein Lauf aller Fälle mit `-i 16` und `-i 32` nicht.
+* **Schmale Ziele**: ein Programm mit schmaleren Zahlen als 64 Bit hat keine Einträge für `int` und `float` ([oben](#was-gebaut-ist-paket-b)). Mit dem Prüfstand liefen dort 250 Fälle mit
+  `-i 32` und 126 mit `-i 16` (TinyCC), mit derselben Ausgabe wie vorher bis auf drei, deren Ausgabe auch vorher von Lauf zu Lauf wechselt; alle Fälle nicht.
 
 ### Pakete
 
@@ -342,7 +412,7 @@ Vier Pakete ohne gemeinsame Datei, die nebeneinander laufen können, danach drei
 | Paket | Inhalt | Dateien | |
 |---|---|---|---|
 | **A: Laufzeit** | 1 und 2 | `native/runtime/fire_rt.h` | **gebaut** |
-| **B: Tabelle** | 3, dann 4; Prüfstand `FIRE_TYPE_ASSERT` zuerst | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler2.c`, `gen/cppgenerator.c`, `gen/cppgenerator2.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator8.c`; die Hilfen für den Vergleich in eine eigene kleine Datei, nicht in `fire_rt.h`, oder nach A | sicher |
+| **B: Tabelle** (**gebaut**, [oben](#was-gebaut-ist-paket-b)) | 3 und 4; Prüfstand `FIRE_TYPE_ASSERT` | `native/forge/typechecker4.c`, `resolver.c`, `bytecode.c`, `compiler.c`, `compiler2.c`, `project/linkplan.c`, `gen/cppgenerator.c`, `gen/cppgenerator3.c`, `gen/cppgenerator6.c`, `gen/cppgenerator7.c`, `gen/cppgenerator8.c`, `gen/native.c`; keine neue Hilfe in der Laufzeit | sicher |
 | **C: VM** | Zwischenspeicher für fehlende Operatoren und für bestandene Klassenprüfungen ([unten](#die-vm)), das Speichern in Felder, `float` | `native/vm/vm_run.c`, `vm.h`, `vm_plugin.c` | **gebaut** |
 | **D: regex** | 8 | `packages/regex/regex.fire` | **gebaut** |
 | **E: Eingänge** (nach B) | 6 und 9 | `gen/cabi.c`, `gen/cppgenerator2.c` (Wächter am Eingang), `gen/cppgenerator5.c` (Rückgabe), `gen/cppgenerator7.c` (Aufrufe) | unsicher, eigener Branch |
@@ -395,7 +465,7 @@ suchte. Instruktionen der VM (-O2), dieselbe Programmdatei:
 | Schleife mit acht Feldern verschiedener Art (`int`, `byte`, `int[16]`, `float`, `float : m`, `defined int`, `string`, `any`) | 832,2 | 653,6 | **-21 %** |
 | Schleife mit einem Feld: `int` / `defined int` / `byte` / `float` / Klasse | 91,2 / 94,5 / 102,3 / 91,3 / 104,4 | 82,8 / 82,8 / 92,4 / 80,4 / 82,2 | -9 / -12 / -10 / -12 / **-21 %** |
 
-Das Programm `fire` wächst um 0,4 % (Text). `linkage/plugin-operators` und `native/6540` prüfen Stellen, an denen die Klasse wechselt, einen Operator unter einer Klasse ohne ihn, ein
+Das Programm `fire` wächst um 0,4 % (Text). `linkage/plugin-operators` und `native/6546` prüfen Stellen, an denen die Klasse wechselt, einen Operator unter einer Klasse ohne ihn, ein
 geladenes, losgelassenes und wieder geladenes Plugin und zwei Programme in einem Prozess.
 
 **D (regex).** `RegexMatch.Caps` ist `int Caps[]`, `Run` nimmt `int caps[], int marks[], int steps[]`. Das Beispiel mit vier Mustern: nativ 365,2 -> 344,0 (**-6 %**, ohne die Seitentabelle; Text
@@ -416,10 +486,10 @@ Der alte Plan, mit dem Stand vom 26. Dezember; was jetzt gilt, sind die [Pakete]
 
 | # | Schritt | Stand |
 |---|---|---|
-| 1 | Der Typ überlebt seine Prüfung (`OP_GuardTopType`, `foreach`) | Paket B |
+| 1 | Der Typ überlebt seine Prüfung (`OP_GuardTopType`, `foreach`) | gebaut (Paket B) |
 | 2 | Was die Fragen 2 und 3 entscheiden; Speichern eines zerstörten Objekts | gebaut |
-| 3 | Seitentabelle, nur mit `FIRE_TYPE_ASSERT` | Paket B, im Prototyp ohne Meldung |
-| 4 | Der Generator benutzt die Tabelle | Paket B |
+| 3 | Seitentabelle, nur mit `FIRE_TYPE_ASSERT` | gebaut (Paket B); der Prüfstand läuft über alle Fälle |
+| 4 | Der Generator benutzt die Tabelle | gebaut (Paket B) |
 | 5 | Aufrufe mit C-Ergebnis auch nach `CopyArgs` und `OverloadHint` | nicht einzeln gemessen; mit Paket E |
 | 6 | Zweiter Eingang | Paket E |
 | 7 | „Lebt noch“ einmal je Variable | in geradem Code 0 %; erst als Analyse über Aufrufe (Punkt 10) |

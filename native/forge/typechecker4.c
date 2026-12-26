@@ -2216,8 +2216,56 @@ static void Derive(FcTC* t, FcResolveResult* resolved) {
     }
 }
 
-/* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) */
-static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) { if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type); }
+/* ---- the static types for the native generator (FcTypeNote, FcResolveResult.typeNotes; docs/spec/TYPED_CODEGEN.md) ----
+ * Only what every value of the type certainly is at run time. Not: a number with a unit, of a unit not known here, or of a width of its own (int[8], a wide
+ * literal, a byte); an array (the type says nothing about how it is held); a type parameter, `any`, a lambda. `defined` only where the type says it
+ * for good: not the type of a `var` that counts as defined so far (NUL_Inferred: a later assignment changes it), not a type argument (`List<defined int>`:
+ * an element outside of the list is undefined all the same). */
+static const FcTypeNote fcTypeNotNoted = { 0, false, NULL };
+static const FcTypeNote* TypeNoteOf(FcTC* t, const FcST* type) {
+    static const FcTypeNote plain[6][2] = { { { 'I', false, NULL }, { 'I', true, NULL } }, { { 'F', false, NULL }, { 'F', true, NULL } }, { { 'B', false, NULL }, { 'B', true, NULL } },
+        { { 'W', false, NULL }, { 'W', true, NULL } }, { { 'S', false, NULL }, { 'S', true, NULL } }, { { 'C', false, NULL }, { 'C', true, NULL } } };
+    int defined = type->nul == NUL_Defined && type->pin == NULL && !type->da ? 1 : 0;
+    if (type->typeParam != NULL || type->eitherNumber || type->anyUnit || type->bits != 0 || type->wide != 0 || (type->raw && type->kind != STK_Word)) return &fcTypeNotNoted;
+    switch (type->kind) {
+        case STK_Int: case STK_Float:
+            if (type->unit == NULL || type->unitIsDimension || !fcUIsUnitless(type->unit)) return &fcTypeNotNoted;
+            return &plain[type->kind == STK_Int ? 0 : 1][defined];
+        case STK_Bool: return &plain[2][defined];
+        case STK_Word: return &plain[3][defined];
+        case STK_String: return &plain[4][defined];
+        case STK_Char: return &plain[5][defined];
+        case STK_Enum: case STK_Class: {
+            const char* key;
+            void* had;
+            FcTypeNote* n;
+            if (type->cls == NULL) return &fcTypeNotNoted;
+            if (t->classNotes == NULL) t->classNotes = fcDictNew(TC_, FC_KEY_STR);
+            key = TF(t, "%c%d%s", type->kind == STK_Enum ? 'E' : 'O', defined, type->cls);
+            if (fcDictTry(t->classNotes, key, &had)) return (const FcTypeNote*)had;
+            n = (FcTypeNote*)fcAlloc(TC_, sizeof *n);
+            n->kind = key[0]; n->defined = defined != 0; n->cls = fcStr(TC_, type->cls);
+            fcDictPut(t->classNotes, key, n);
+            return n;
+        }
+        default: return &fcTypeNotNoted;
+    }
+}
+/* the types of the expressions (TypeChecker._exprTypes: what a write of a field gave, DeriveFields) - and for the native generator: an expression that is looked
+ * at more than once (the body of a lambda per target, a loop) counts only for what it was every time */
+static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
+    if (t->rr->typeNotes) {
+        const FcTypeNote* note = TypeNoteOf(t, type);
+        void* had;
+        if (fcDictTry(t->rr->typeNotes, expr, &had) && had != (void*)note) {
+            const FcTypeNote* before = (const FcTypeNote*)had;
+            if (before->kind != note->kind || !streq0(before->cls, note->cls)) note = &fcTypeNotNoted;
+            else if (!before->defined) note = before;
+        }
+        fcDictPut(t->rr->typeNotes, expr, (void*)note);
+    }
+    if (t->deriveDefined) fcDictPut(&t->exprTypes, expr, (void*)type);
+}
 
 /* ---- what a method does with an array parameter (fcArrayParamUse, resolver.c): the body of the method a parameter belongs to ---- */
 static void ParamBodiesVisit(void* self, FcNodeTag tag, void* node) {
