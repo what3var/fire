@@ -1001,22 +1001,23 @@ static FgStep StepCore2(FgSC* x) {
         case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
         case OP_EqCase: return xCaseCompare(x);
         case OP_AndRight: case OP_OrRight: {
-            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b) */
+            /* (the end of `a && b`, `a || b` once b ran: a was true - false for `||` - or undefined; a known bool: the result is b. A b that may be anything is checked as a condition is: the result is a
+             * bool or undefined) */
             const char* ca;
             const char* cb;
             const char* t;
-            bool aBool, bBool;
-            uint64_t bBorrowed;
+            bool aBool, bBool, bLogic;
             Need(2);
             if (K(d - 2) == KindBool) st->topConst = g->topConst;
             aBool = K(d - 2) == KindBool; bBool = K(d - 1) == KindBool;
+            bLogic = d <= 64 && (Ty(d - 1) & TypeNone) == 0 && BK(d - 1) == KindBool;   /* (a bool or undefined) */
             ca = SR(d - 2); cb = SR(d - 1); t = T(d - 2);
-            if (aBool) E("%s = %s;", t, cb);
+            if (aBool && bLogic) E("%s = %s;", t, cb);
             else E("%s = %s(%s, %s);", t, ins->op == OP_AndRight ? "fire_andRight" : "fire_orRight", ca, cb);
-            bBorrowed = d <= 64 ? (st->borrowed >> (d - 1)) & 1ULL : 0;
-            SetR(d - 2, R(d - 1));
-            SetT(d - 2, aBool || !bBool ? Ty(d - 1) : TypeUnknown);
-            if (d <= 64) st->borrowed = (st->borrowed & ~(1ULL << (d - 2))) | (bBorrowed << (d - 2));
+            if (!bLogic) xCheckIf(x, fcFmt(g->c, "%s.kind == K_Undefined", t));
+            SetR(d - 2, false);
+            SetT(d - 2, aBool && bBool ? Ty(d - 1) : TypeOf(KindBool, 0) | NullableBit);
+            if (d <= 64) st->borrowed &= ~(1ULL << (d - 2));
             g->kindsKept = true;
             d--; return Next();
         }

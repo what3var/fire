@@ -3612,9 +3612,16 @@ FIRE_FN bool truthy(Value v) {
 /* the test of `&&` (JumpIfFalsePeek): not false - true, and undefined, which runs the right side too (`undefined && false` is false) */
 FIRE_FN bool truthyOrUndef(Value v) { return v.kind == K_Undefined || truthy(v); }
 /* The end of `a && b` and `a || b` once the right side ran (a was true - false for `||` - or undefined): b, but `undefined && true` and `undefined || false` are
-   undefined - three-valued logic, DECISIONS Nachtrag 14.12.2026 (5) */
-FIRE_FN Value fire_andRight(Value a, Value b) { return a.kind == K_Undefined && b.kind == K_Bool && b.i ? Undef() : b; }
-FIRE_FN Value fire_orRight(Value a, Value b) { return a.kind == K_Undefined && b.kind == K_Bool && !b.i ? Undef() : b; }
+   undefined - three-valued logic, DECISIONS Nachtrag 14.12.2026 (5). A b of another kind is the exception of a condition (truthy; undefined then): the result is
+   always a bool or undefined. */
+FIRE_FN Value fire_andRight(Value a, Value b) {
+    if (FIRE_UNLIKELY(b.kind != K_Bool)) { if (b.kind != K_Undefined) truthy(b); return Undef(); }
+    return a.kind == K_Undefined && b.i ? Undef() : b;
+}
+FIRE_FN Value fire_orRight(Value a, Value b) {
+    if (FIRE_UNLIKELY(b.kind != K_Bool)) { if (b.kind != K_Undefined) truthy(b); return Undef(); }
+    return a.kind == K_Undefined && !b.i ? Undef() : b;
+}
 
 /* ---------------------------------------------------------------------------------------------------------------------
  * Objects and ownership (SPEC 2): every object, array and byte buffer has exactly one owner - a scope or another object - and is destroyed (for an object its

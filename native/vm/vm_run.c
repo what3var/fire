@@ -2254,7 +2254,9 @@ static void vmRun(Vm* vm, int32_t base) {
         case OP_AndRight: case OP_OrRight: {
             /* (the end of `a && b`, `a || b` once b ran: a is true - false for `||` - or undefined) */
             Value b = POP();
+            if (FIRE_UNLIKELY(b.kind != K_Bool)) SYNC();
             sp[-1] = op == OP_AndRight ? fire_andRight(sp[-1], b) : fire_orRight(sp[-1], b);
+            if (FIRE_UNLIKELY(b.kind != K_Bool)) CHECK();   /* (no bool: the exception of a condition) */
             break;
         }
         case OP_EqCase: {
