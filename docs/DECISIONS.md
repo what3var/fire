@@ -2987,4 +2987,6 @@ Stand: wird gebaut. Bisher lagen Text und Vorschau nebeneinander; gelesen als: �
 >
 > Außerdem: funktioniert das property-window in zusammenspiel mit dem designer schon? wenn das fenster ausgewählt wird, sollten auch dessen properties da erscheinen. nicht nur child elemente
 
+**Dazu, 26.12.2026** (wörtlich): **"Am liebsten soll das menü auch symbole haben"**
+
 Stand: wird gebaut.
