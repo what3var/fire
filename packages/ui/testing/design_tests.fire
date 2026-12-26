@@ -109,7 +109,7 @@ class ViewEventTests {
         var root = new UI.Root(new Framebuffer(200, 100), new Window(new Framebuffer(200, 100), "faults"))
         root.OnFault = func (Exception x) on this => { this.Faults = this.Faults + 1 }
         root.OnClosing = func () => { throw new ArgumentException("no") }
-        root.Show()
+        root.Listen()   // (as Show does; not shown: other tests ask which window is the active one)
         root.Window.Close()
         Testing.Assert.AreEqual(1, this.Faults)
         Testing.Assert.IsFalse(root.Window.IsClosed)
