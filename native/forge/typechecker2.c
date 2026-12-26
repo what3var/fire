@@ -714,6 +714,7 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
 /* ---- `[RawAdd]`: the run time appends an element without an owner itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)) ---- */
 #define TC_RawAddListCode "TC067"
 #define TC_RawAddTypeCode "TC068"
+#define TC_EarlyFieldCode "TC069"
 static FcAttributeDecl* fcRawAddOf(const FcMethodDecl* m) {
     int i;
     if (m->attributes) for (i = 0; i < m->attributes->count; i++) if (streq0(((FcAttributeDecl*)m->attributes->items[i])->name, "RawAdd")) return (FcAttributeDecl*)m->attributes->items[i];
@@ -2159,6 +2160,7 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
+static void NoteDefinedRead(FcTC* t, FcExpr* expr, const char* cls, const char* name);   /* (definedfields.c) */
 static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
@@ -2338,6 +2340,10 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (reference != NULL) return reference;
             fcSetAdd(&t->unseenNames, ((FcIdentifierExpr*)expr)->name);
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)expr, MU_Read);
+            if (t->cls != NULL && !IsLocal(t, ((FcIdentifierExpr*)expr)->name)) {
+                FcResolvedRef* r = (FcResolvedRef*)fcDictGet(t->refs, expr);
+                if (r != NULL && r->kind == RR_ImplicitThisMember) NoteDefinedRead(t, expr, t->cls->name, ((FcIdentifierExpr*)expr)->name);
+            }
             return LookupRead(t, ((FcIdentifierExpr*)expr)->name, expr->line);
         }
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);

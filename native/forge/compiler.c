@@ -2725,6 +2725,18 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         EmitLambdaParamChecks(cm, inner, ctor->params, NULL, false);
         EmitRefParamChecks(inner, ctor->params);
     }
+    if (rc->decl != NULL && cm->sh->rr->earlyFields) {   /* (what a base constructor or an initializer may look at: definedfields.c) */
+        FcList* members = rc->decl->members;
+        for (i = 0; i < members->count; i++) {
+            FcFieldDecl* fd = (FcFieldDecl*)members->items[i];
+            FcConst* first;
+            if (fd->h.kind != SK_FieldDecl || !fcDictHas(cm->sh->rr->earlyFields, fd) || (first = DefinedZeroOf(inner, fd->type)) == NULL) continue;
+            EmitLoadConst(inner, first);
+            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fd->name), fcRpFieldUnit(cm, fd->name));
+            E_op(inner, OP_SetFieldOnThis);
+            E_u16(inner, E_str(inner, fd->name));
+        }
+    }
     if (rc->base != NULL) {
         FcList* baseArgs = ctor ? ctor->baseArgs : NULL;
         uint64_t baseCopyMask = baseArgs ? CompileArgs(inner, baseArgs, true, fcRpForConstructor(cm, rc->base->name, baseArgs->count)) : 0;
