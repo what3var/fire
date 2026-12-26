@@ -3,6 +3,7 @@
   "editor": "Markup Designer",
   "setting": {
     "mode": "How markup files open",
+    "split": "The design view and the text: one above the other or side by side",
     "fit": "The design view takes the size of its pane",
     "designSeconds": "How many seconds a class of the project may run in the design view",
     "grid": "The grid of absolute containers in the design view (pixels; 0: none; Alt held: none)",
@@ -18,6 +19,9 @@
     "refresh.tip": "Draw the design view again",
     "script": "Script",
     "script.tip": "The fire code forge makes of the markup (read only)",
+    "split": "Layout",
+    "split.stacked": "The design view above the text (click: side by side)",
+    "split.side": "The text left of the design view (click: one above the other)",
     "dots": "Grid",
     "dots.tip": "Show the grid of the absolute containers as dots (the setting markup.grid gives its size)"
   },

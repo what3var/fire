@@ -3,6 +3,7 @@
   "editor": "Markup-Designer",
   "setting": {
     "mode": "Wie Markup-Dateien öffnen",
+    "split": "Entwurfsansicht und Text: übereinander oder nebeneinander",
     "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an",
     "designSeconds": "Wie viele Sekunden eine Klasse des Projekts in der Entwurfsansicht laufen darf",
     "grid": "Das Raster absoluter Container in der Entwurfsansicht (Pixel; 0: keins; mit gedrückter Alt-Taste: keins)",
@@ -18,6 +19,9 @@
     "refresh.tip": "Die Entwurfsansicht neu zeichnen",
     "script": "Skript",
     "script.tip": "Der fire-Code, den forge aus dem Markup macht (schreibgeschützt)",
+    "split": "Aufteilung",
+    "split.stacked": "Die Entwurfsansicht über dem Text (Klick: nebeneinander)",
+    "split.side": "Der Text links von der Entwurfsansicht (Klick: übereinander)",
     "dots": "Raster",
     "dots.tip": "Das Raster der absoluten Container als Punkte zeigen (die Einstellung markup.grid gibt seine Größe)"
   },

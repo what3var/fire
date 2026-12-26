@@ -1,0 +1,297 @@
+// Where the design view lies (docs/tools/spark.md "The markup designer"): the split of the editor into the design and the text, one above the other or side by
+// side, and the surface around the picture - the root of the markup as large as it is defined, on a darker ground that scrolls, the title bar of a window above it
+// and the handles at its right and bottom side that size it.
+namespace SparkMarkup {
+    // The two sides of the editor with the splitter between them. A side that is not visible (Text only, Design only) leaves its room to the other one.
+    class DesignSplit : UI.SplitPanel {
+        construct() : base(false, 0, 0, -1, -1) {
+            this.KeepRatio = true
+            this.MinFirst = 80
+            this.MinSecond = 80
+        }
+
+        // The only visible side; undefined: both are (or none).
+        UI.Element Alone() {
+            if (this.First == undefined || this.Second == undefined || this.First.Visible == this.Second.Visible) { return undefined }
+            return this.First.Visible ? this.First : this.Second
+        }
+
+        // The sides change their places (both stay the panel's).
+        public undefined Swap() {
+            var a = this.First
+            this.First = this.Second
+            this.Second = a
+        }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            var one = this.Alone()
+            if (one == undefined) {
+                base.MeasureCore(root, aw, ah)
+                return
+            }
+            one.Measure(root, aw, ah)
+            this.Cw = one.Dw
+            this.Ch = one.Dh
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            var one = this.Alone()
+            if (one == undefined) {
+                base.ArrangeCore(root, w, h)
+                return
+            }
+            one.Measure(root, w, h)
+            one.Arrange(root, 0, 0, w, h)
+            // (no splitter: it lies outside)
+            this.SplitAt = -1 - this.SplitterSize
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            var one = this.Alone()
+            if (one == undefined) {
+                base.Draw(root, ax, ay)
+                return
+            }
+            this.Ax = ax
+            this.Ay = ay
+            root.DrawChild(one, ax + one.Rx, ay + one.Ry)
+        }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            var one = this.Alone()
+            if (one == undefined) { return base.HitTest(px, py) }
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            var hit = one.HitTest(px, py)
+            return hit != undefined ? hit : this
+        }
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.Alone() != undefined) { return this.Cursor }
+            return base.CursorAt(root, px, py)
+        }
+    }
+
+    // What scrolls the surface: only its bars, the wheel and a drag move it. A press in the picture gives the design view the focus, and the root would scroll the
+    // whole view into sight - the elements would jump away under the pointer.
+    class DesignScroller : UI.ScrollViewer {
+        construct() : base(0, 0, -1, -1) { this.HorizontalScrollMode = UI.ScrollMode.Auto }
+        public override undefined ScrollIntoView(defined int x, defined int y, defined int w, defined int h) { }
+    }
+
+    // The ground the design view lies on: Gap pixels around the picture, which is FrameWidth x FrameHeight logical pixels (Fill: as large as the room). It draws the title
+    // bar of a window (Title; undefined: none - it does not count in the size) and the handles of the root, and follows their drag; the editor says what comes
+    // of it (OnGrab, OnSize, OnLetGo).
+    class DesignSurface : UI.Panel {
+        public SparkMarkup.DesignView Design
+        // the ScrollViewer it lies in
+        public UI.ScrollViewer Scroll
+        public defined int FrameWidth = 640
+        public defined int FrameHeight = 480
+        public defined bool Fill = false
+        public string Title
+        // is the root the selected element (its edge in the accent colour)?
+        public defined bool Chosen = false
+        // the sides that can be sized: the right one (Width), the bottom one (Height)
+        public bool SizesWidth = false
+        public bool SizesHeight = false
+        // the handle that is dragged (3 right, 4 the corner, 5 bottom - the numbers of SparkMarkup.Resize; -1: none)
+        public defined int Dragged = -1
+        defined int pressX = 0
+        defined int pressY = 0
+        // a press on a handle (false: it is not taken), the pointer moved by (dx, dy) since then, the button let go
+        public bool lambda<int> OnGrab
+        public undefined lambda<int, int> OnSize
+        public undefined lambda OnLetGo
+        // a press beside the root (false) or on its title bar (true)
+        public undefined lambda<bool> OnBeside
+
+        construct(SparkMarkup.DesignView design) : base(0, 0, -1, -1) {
+            this.Design = design
+            this.Add(design)
+        }
+
+        public static defined int Gap() { return 16 }
+        public static defined int TitleHeight() { return 26 }
+
+        // Where the picture begins on the surface.
+        public defined int OriginX() { return SparkMarkup.DesignSurface.Gap() }
+        public defined int OriginY() { return SparkMarkup.DesignSurface.Gap() + (this.Title == undefined ? 0 : SparkMarkup.DesignSurface.TitleHeight()) }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            defined int w = this.Fill ? 0 : this.FrameWidth
+            defined int h = this.Fill ? 0 : this.FrameHeight
+            this.Design.Measure(root, w, h)
+            this.Cw = this.OriginX() + w + SparkMarkup.DesignSurface.Gap()
+            this.Ch = this.OriginY() + h + SparkMarkup.DesignSurface.Gap()
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            defined int fw = this.FrameWidth
+            defined int fh = this.FrameHeight
+            if (this.Fill) {
+                fw = UI.M.Max(1, w - this.OriginX() - SparkMarkup.DesignSurface.Gap())
+                fh = UI.M.Max(1, h - this.OriginY() - SparkMarkup.DesignSurface.Gap())
+            }
+            this.Design.Arrange(root, this.OriginX(), this.OriginY(), fw, fh)
+        }
+
+        // The colour of the ground: the background of the interface, darker.
+        static defined int Ground(UI.Root root) {
+            defined int c = UI.Theme.ColorOf(root.Theme.Back, 0x808080)
+            var part = root.Dark ? 65 : 84
+            return UI.Color.Rgb((c & 255) * part / 100, ((c >> 8) & 255) * part / 100, ((c >> 16) & 255) * part / 100)
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            var r = root.Renderer
+            var theme = root.Theme
+            var d = this.Design
+            var x = ax + d.Rx
+            var y = ay + d.Ry
+            var needed = root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)
+            var edge = this.Chosen ? theme.BorderFocus : theme.Border
+            if (needed) {
+                r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(SparkMarkup.DesignSurface.Ground(root)))
+                var top = y
+                if (this.Title != undefined) {
+                    top = y - SparkMarkup.DesignSurface.TitleHeight()
+                    this.DrawTitle(root, x, top, d.ActualWidth)
+                }
+                // (outside the picture on all sides: the pen of a rectangle goes to the right and down from its corner)
+                defined int pen = edge.Width
+                r.DrawRect(x - pen, top - pen, d.ActualWidth + 1 + pen, y + d.ActualHeight - top + 1 + pen, edge)
+            }
+            root.DrawChild(d, x, y)
+            if (!needed) { return }
+            // the outlines and handles of the elements lie over the edge of the picture too
+            d.DrawOver(root, x, y)
+            var size = SparkMarkup.DesignView.HandleSize()
+            for (var h = 3; h <= 5; h = h + 1) {
+                if (!this.HasHandle(h)) { continue }
+                var hx = ax + this.HandleX(h) - size / 2
+                var hy = ay + this.HandleY(h) - size / 2
+                r.FillRect(hx, hy, size, size, new SolidBrush(UI.Color.Rgb(255, 255, 255)))
+                r.DrawRect(hx, hy, size, size, theme.BorderFocus)
+            }
+            if (this.Dragged >= 0) { this.DrawSize(root, x, y) }
+        }
+
+        // The title bar of the window: its title and the three buttons, as a picture.
+        undefined DrawTitle(UI.Root root, defined int x, defined int y, defined int w) {
+            var r = root.Renderer
+            var theme = root.Theme
+            var h = SparkMarkup.DesignSurface.TitleHeight()
+            r.FillRect(x, y, w, h, theme.Face)
+            var pen = new Pen(UI.Theme.ColorOf(theme.Text, 0x808080), 1)
+            var mid = y + h / 2
+            var buttons = w >= 120 ? 72 : 0
+            if (buttons > 0) {
+                var at = x + w - buttons
+                r.DrawLine(at + 7, mid, at + 16, mid, pen)
+                r.DrawRect(at + 31, mid - 4, 9, 9, pen)
+                r.DrawLine(at + 55, mid - 4, at + 63, mid + 4, pen)
+                r.DrawLine(at + 63, mid - 4, at + 55, mid + 4, pen)
+            }
+            root.PushClip(x, y, UI.M.Max(1, w - buttons - 4), h)
+            this.DrawString(root, x + 8, y + (h - this.TextHeight(root)) / 2, this.Title, theme.Text)
+            root.PopClip()
+        }
+
+        // The size while a handle is dragged, in the corner of the picture.
+        undefined DrawSize(UI.Root root, defined int x, defined int y) {
+            var text = this.SizeText()
+            var w = this.TextWidth(root, text) + 12
+            var h = this.TextHeight(root) + 6
+            var tx = x + UI.M.Max(4, this.FrameWidth - w - 8)
+            var ty = y + UI.M.Max(4, this.FrameHeight - h - 8)
+            root.Renderer.FillRect(tx, ty, w, h, root.Theme.MenuBack)
+            root.Renderer.DrawRect(tx, ty, w, h, root.Theme.BorderFocus)
+            this.DrawString(root, tx + 6, ty + 3, text, root.Theme.Text)
+        }
+
+        public string SizeText() { return this.FrameWidth + " x " + this.FrameHeight }
+
+        // ---- the handles of the root: the same squares as those of a selected element, outside its edge ----
+
+        public bool HasHandle(defined int h) {
+            if (this.Fill || this.Dragged >= 0) { return false }
+            if (h == 3) { return this.SizesWidth }
+            if (h == 5) { return this.SizesHeight }
+            return h == 4 && this.SizesWidth && this.SizesHeight
+        }
+
+        // The middle of a handle on the surface.
+        public defined int HandleX(defined int h) { return this.OriginX() + (h == 5 ? this.FrameWidth / 2 : this.FrameWidth + 5) }
+        public defined int HandleY(defined int h) { return this.OriginY() + (h == 3 ? this.FrameHeight / 2 : this.FrameHeight + 5) }
+
+        // The handle at a point of the surface (-1: none).
+        public defined int HandleAt(defined int x, defined int y) {
+            var half = SparkMarkup.DesignView.HandleSize() / 2 + 2
+            for (var h = 3; h <= 5; h = h + 1) {
+                if (this.HasHandle(h) && UI.M.Abs(x - this.HandleX(h)) <= half && UI.M.Abs(y - this.HandleY(h)) <= half) { return h }
+            }
+            return -1
+        }
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            var h = this.Dragged >= 0 ? this.Dragged : this.HandleAt(px - this.Ax, py - this.Ay)
+            return h < 0 ? UI.Cursor.Arrow : SparkMarkup.DesignView.HandleCursor(h)
+        }
+
+        // How far the surface is scrolled (a drag goes on while it scrolls).
+        defined int ScrolledX() { return this.Scroll == undefined ? 0 : this.Scroll.Hbar.Offset }
+        defined int ScrolledY() { return this.Scroll == undefined ? 0 : this.Scroll.Vbar.Offset }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this.Design)
+            if (button != 1) { return }
+            var h = this.HandleAt(px - this.Ax, py - this.Ay)
+            var grab = this.OnGrab
+            if (h >= 0 && grab != undefined) {
+                if (!grab(h)) { return }
+                this.Dragged = h
+                this.pressX = px + this.ScrolledX()
+                this.pressY = py + this.ScrolledY()
+                return
+            }
+            var f = this.OnBeside
+            if (f == undefined) { return }
+            var x = px - this.Ax - this.OriginX()
+            var y = py - this.Ay - this.OriginY()
+            f(this.Title != undefined && y < 0 && y >= 0 - SparkMarkup.DesignSurface.TitleHeight() && x >= 0 && x < this.Design.ActualWidth)
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) { this.Follow(px, py) }
+
+        undefined Follow(defined int px, defined int py) {
+            if (this.Dragged < 0) { return }
+            var f = this.OnSize
+            if (f != undefined) { f(px + this.ScrolledX() - this.pressX, py + this.ScrolledY() - this.pressY) }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            if (this.Dragged < 0 || button != 1) { return }
+            this.Follow(px, py)
+            this.Dragged = -1
+            var f = this.OnLetGo
+            if (f != undefined) { f() }
+        }
+
+        public override bool KeepsMouseDrag() { return this.Dragged >= 0 }
+        public override bool Dragging() { return this.Dragged >= 0 }
+
+        // A drag beyond the edge of the pane scrolls on, and the root grows with it.
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            var v = this.Scroll
+            if (this.Dragged < 0 || v == undefined) { return }
+            var x = v.Hbar.Offset
+            var y = v.Vbar.Offset
+            if (SparkMarkup.Resize.MovesRight(this.Dragged) && root.MouseX >= v.Ax + v.ActualWidth) { v.Hbar.By(8) }
+            if (SparkMarkup.Resize.MovesBottom(this.Dragged) && root.MouseY >= v.Ay + v.ActualHeight) { v.Vbar.By(8) }
+            if (v.Hbar.Offset != x || v.Vbar.Offset != y) { this.Follow(root.MouseX, root.MouseY) }
+        }
+    }
+}

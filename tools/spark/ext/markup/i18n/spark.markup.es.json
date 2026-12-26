@@ -3,6 +3,7 @@
   "editor": "Diseñador de marcado",
   "setting": {
     "mode": "Cómo se abren los archivos de marcado",
+    "split": "La vista de diseño y el texto: uno encima del otro o lado a lado",
     "fit": "La vista de diseño toma el tamaño de su panel",
     "designSeconds": "Cuántos segundos puede ejecutarse una clase del proyecto en la vista de diseño",
     "grid": "La cuadrícula de los contenedores absolutos en la vista de diseño (píxeles; 0: ninguna; con Alt pulsada: ninguna)",
@@ -18,6 +19,9 @@
     "refresh.tip": "Volver a dibujar la vista de diseño",
     "script": "Script",
     "script.tip": "El código fire que forge genera a partir del marcado (solo lectura)",
+    "split": "Disposición",
+    "split.stacked": "La vista de diseño encima del texto (clic: lado a lado)",
+    "split.side": "El texto a la izquierda de la vista de diseño (clic: uno encima del otro)",
     "dots": "Cuadrícula",
     "dots.tip": "Mostrar la cuadrícula de los contenedores absolutos como puntos (el ajuste markup.grid da su tamaño)"
   },

@@ -3,6 +3,7 @@
   "editor": "Concepteur de balisage",
   "setting": {
     "mode": "Ouverture des fichiers de balisage",
+    "split": "La vue de conception et le texte : l'un au-dessus de l'autre ou côte à côte",
     "fit": "La vue de conception prend la taille de son volet",
     "designSeconds": "Combien de secondes une classe du projet peut s'exécuter dans la vue de conception",
     "grid": "La grille des conteneurs absolus dans la vue de conception (pixels ; 0 : aucune ; Alt enfoncée : aucune)",
@@ -18,6 +19,9 @@
     "refresh.tip": "Redessiner la vue de conception",
     "script": "Script",
     "script.tip": "Le code fire que forge produit à partir du balisage (lecture seule)",
+    "split": "Disposition",
+    "split.stacked": "La vue de conception au-dessus du texte (clic : côte à côte)",
+    "split.side": "Le texte à gauche de la vue de conception (clic : l'un au-dessus de l'autre)",
     "dots": "Grille",
     "dots.tip": "Afficher la grille des conteneurs absolus en points (le réglage markup.grid donne sa taille)"
   },

@@ -480,7 +480,13 @@ namespace SparkMarkup {
 
         public override string StyleKey() { return "HostView" }
 
-        // The size of the view at its last layout, and what follows a new one (the editor draws the picture again in that size).
+        // Draws the view again, with what lies over its edge (the outlines and handles, DrawOver): the surface it lies on is drawn.
+        undefined Repaint() {
+            this.Invalidate()
+            if (this.Parent != undefined) { this.Parent.Invalidate() }
+        }
+
+        // The size of the view at its last layout, and what follows a new one (with Fit the editor draws the picture again in that size).
         public defined int LaidWidth = 0
         public defined int LaidHeight = 0
         public undefined lambda OnResized
@@ -527,7 +533,7 @@ namespace SparkMarkup {
                 p.H = parts[4].ToInt()
                 this.Places.Add(take p)
             }
-            this.Invalidate()
+            this.Repaint()
         }
 
         // Has the script begun to run (`@start`: after forge compiled it and the VM started - the first start of a program can take long, a package whose native library is not built yet)?
@@ -575,13 +581,15 @@ namespace SparkMarkup {
         public undefined SetHighlight(defined int index) {
             if (index == this.Highlight) { return }
             this.Highlight = index
-            this.Invalidate()
+            this.Repaint()
         }
 
         // The 8 handles of the outline of the highlighted element (an element of an absolute container: it can be resized - Handles); a drag of one resizes it
         // (Resizing, the editor follows the pointer). An axis the element fills (FillW, FillH: Model.Fills) has none: only the handles that move no edge of it are there.
         public bool Handles = false
         public bool Resizing = false
+        // the root is sized by a handle of the surface
+        public bool Sizing = false
         public bool FillW = false
         public bool FillH = false
 
@@ -590,7 +598,7 @@ namespace SparkMarkup {
             this.Handles = value
             this.FillW = fillW
             this.FillH = fillH
-            this.Invalidate()
+            this.Repaint()
         }
 
         // Is handle `h` shown?
@@ -673,7 +681,7 @@ namespace SparkMarkup {
             foreach (v in ins.Lines) { this.GuideLines.Add(v) }
             this.MoreMarks.Clear()
             if (more != undefined) { foreach (v in more) { this.MoreMarks.Add(v) } }
-            this.Invalidate()
+            this.Repaint()
         }
 
         public undefined ClearDrop() {
@@ -682,7 +690,7 @@ namespace SparkMarkup {
             this.MarkKind = ""
             this.GuideLines.Clear()
             this.MoreMarks.Clear()
-            this.Invalidate()
+            this.Repaint()
         }
 
         // The other elements of a selection of several (x y w h each: a thinner outline) and the rubber band (BandW 0: none) - a drag on the empty part of a
@@ -697,7 +705,7 @@ namespace SparkMarkup {
         public undefined SetOthers(List<int> rects) {
             this.Others.Clear()
             foreach (v in rects) { this.Others.Add(v) }
-            this.Invalidate()
+            this.Repaint()
         }
 
         // The rubber band from (x0, y0) to (x1, y1) (corners in any order).
@@ -706,14 +714,14 @@ namespace SparkMarkup {
             this.BandY = UI.M.Min(y0, y1)
             this.BandW = UI.M.Abs(x1 - x0)
             this.BandH = UI.M.Abs(y1 - y0)
-            this.Invalidate()
+            this.Repaint()
         }
 
         public undefined ClearBand() {
             this.Banding = false
             this.BandW = 0
             this.BandH = 0
-            this.Invalidate()
+            this.Repaint()
         }
 
         // The dot grid of the absolute containers (the grid Left/Top snap to: only in the designer, not in the program): for each container x y w h, where its
@@ -729,7 +737,7 @@ namespace SparkMarkup {
             this.Dots.Clear()
             foreach (v in dots) { this.Dots.Add(v) }
             this.Step = step
-            this.Invalidate()
+            this.Repaint()
         }
 
         // The step the dots are drawn in: the grid, doubled while that would put them closer than 6 px or make more than 40000 dots in a container of w x h
@@ -804,10 +812,34 @@ namespace SparkMarkup {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            base.Draw(root, ax, ay)
+            var r = root.Renderer
+            // (the last picture stays while the next one is made; what it does not cover yet has the colour of its corner)
+            var picture = this.Picture
+            if (picture.Width() <= 1) {
+                r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.Back)
+                return
+            }
+            var px = r.Px(ax)
+            var py = r.Px(ay)
+            var w = r.Px(ax + this.ActualWidth) - px
+            var h = r.Px(ay + this.ActualHeight) - py
+            var pw = UI.M.Min(picture.Width(), w)
+            var ph = UI.M.Min(picture.Height(), h)
+            var scale = r.Scale
+            r.Scale = 1.0
+            if (pw < w || ph < h) { r.FillRect(px, py, w, h, new SolidBrush(this.CornerColor())) }
+            if (pw > 0 && ph > 0) { r.BlitRegion(picture, 0, 0, pw, ph, px, py) }
+            r.Scale = scale
+            if (this.HasPicture) { this.DrawDots(root, ax, ay) }
+        }
+
+        // The colour of the last pixel of the picture: mostly the background of the root.
+        defined int CornerColor() { return new Renderer(this.Picture).GetPixel(this.Picture.Width() - 1, this.Picture.Height() - 1) }
+
+        // What the designer draws over the picture - the outlines, handles and marks may lie over its edge: the surface calls it after the picture.
+        public undefined DrawOver(UI.Root root, defined int ax, defined int ay) {
             if (!this.HasPicture) { return }
             var r = root.Renderer
-            this.DrawDots(root, ax, ay)
             // the other selected elements: a thin outline
             var o = this.Others
             for (var i = 0; i + 3 < o.Count; i = i + 4) { r.DrawRect(ax + o[i] - 1, ay + o[i + 1] - 1, o[i + 2] + 2, o[i + 3] + 2, root.Theme.BorderFocus) }
@@ -903,7 +935,8 @@ namespace SparkMarkup {
         public override bool KeepsMouseDrag() { return this.IsRunning || this.Placing || this.Resizing || this.Banding }
 
         public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
-            if (this.IsRunning) { return false }
+            // (while the root is sized the picture is made again and again: Escape must reach the editor)
+            if (this.IsRunning && !this.Sizing) { return false }
             var f = this.OnKey
             if (f == undefined) { return false }
             return f(key, mod)
@@ -958,12 +991,19 @@ namespace SparkMarkup {
         public UI.DockPanel DesignSide
         public UI.Label DesignNote
         public SparkMarkup.DesignView Design
+        // the design view and the text with the splitter between them, one above the other or side by side (the setting markup.split, the same for all
+        // documents); the ground the picture lies on, and what scrolls it
+        public SparkMarkup.DesignSplit Split
+        public SparkMarkup.DesignSurface Surface
+        public UI.ScrollViewer DesignScroll
+        public defined bool SideBySide = false
+        List<int> watches
         // 0 text, 1 text and design, 2 design
         public defined int Mode = 1
         // the view with the design that Ctrl+Shift+V (View > Toggle Markdown / Design Preview) brings back after it hid the design view (1 or 2)
         public defined int DesignMode = 1
-        // the picture of the design view takes the size of its pane (else the markup's Width and Height); the size of the newest picture asked
-        public bool Fit = true
+        // the picture of the design view takes the size of its pane (else the markup's Width and Height: the default); the size of the newest picture asked
+        public defined bool Fit = false
         // the dot grid in the absolute containers of the design view (the setting markup.dots, the tool Grid)
         public bool ShowDots = true
         public defined int AskedWidth = 0
@@ -979,6 +1019,8 @@ namespace SparkMarkup {
         public defined int TextVersion = 0
         public SparkMarkup.Model Model
         public defined int Asked = -1
+        // serve has not answered the newest question yet
+        bool waiting = false
         // a refresh is due at this time (ms; 0: none)
         public defined int Due = 0
         // the script of the design view that waits for the running one to end, and the lines of both
@@ -1046,8 +1088,10 @@ namespace SparkMarkup {
             this.Offered = new List<UI.Code.CompletionItem>(Owns.Values)
             this.Panel = new SparkMarkup.MarkupPanel()
             this.Panel.OnTick = func () on this => { this.Tick() }
-            this.TextSide = new UI.DockPanel(0, 0, 560, -1)
-            this.TextSide.Dock = UI.Dock.Left
+            this.Split = new SparkMarkup.DesignSplit()
+            this.Split.OnSplitterMoved = func () on this => { this.SplitterMoved() }
+            this.watches = new List<int>()
+            this.TextSide = new UI.DockPanel(0, 0, -1, -1)
             this.ProblemList = new UI.ListBox(0, 0, -1, 90)
             this.ProblemList.Dock = UI.Dock.Bottom
             this.ProblemList.Visible = false
@@ -1062,7 +1106,6 @@ namespace SparkMarkup {
             this.Code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
             this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddTextMenuRows(holder) }
             this.TextSide.Add(this.Code)
-            this.Panel.Add(this.TextSide)
             this.DesignSide = new UI.DockPanel(0, 0, -1, -1)
             this.DesignNote = new UI.Label("")
             this.DesignNote.Dock = UI.Dock.Bottom
@@ -1081,13 +1124,24 @@ namespace SparkMarkup {
             this.Design.OnExited = func (int code) on this => { this.Drawn(code) }
             this.Design.OnResized = func () on this => { this.Resized() }
             this.Design.OnRescaled = func () on this => { if (this.Mode != 0) { this.Due = SparkMarkup.MarkupEditor.Now() } }
-            this.DesignSide.Add(this.Design)
-            this.Panel.Add(this.DesignSide)
+            var design = this.Design
+            this.Surface = new SparkMarkup.DesignSurface(design)
+            this.Surface.OnGrab = func (int handle) on this => { return this.BeginRootSize(handle) }
+            this.Surface.OnSize = func (int dx, int dy) on this => { this.RootSizeTo(dx, dy) }
+            this.Surface.OnLetGo = func () on this => { this.EndRootSize() }
+            this.Surface.OnBeside = func (bool title) on this => { this.PressedBeside(title) }
+            this.DesignScroll = new SparkMarkup.DesignScroller()
+            this.Surface.Scroll = this.DesignScroll
+            this.DesignScroll.SetContent(this.Surface)
+            this.DesignSide.Add(this.DesignScroll)
+            this.Split.SetFirst(this.DesignSide)
+            this.Split.SetSecond(this.TextSide)
+            this.Panel.Add(this.Split)
             if (doc.Path != "") { this.folder = IO.Path.GetDirectoryName(doc.Path) }
             string chosen = "split"
             if (host != undefined) {
                 chosen = host.Settings("spark.markup").Text("markup.mode", "split")
-                this.Fit = host.Settings("spark.markup").Bool("markup.fit", true)
+                this.Fit = host.Settings("spark.markup").Bool("markup.fit", false)
                 this.ShowDots = host.Settings("spark.markup").Bool("markup.dots", true)
             }
             var m = SparkMarkup.MarkupEditor.Modes().IndexOf(chosen)
@@ -1096,6 +1150,7 @@ namespace SparkMarkup {
             this.tools.AddSelector("markup.mode", SparkMarkup.MarkupEditor.T("tool.mode"), SparkMarkup.MarkupEditor.T("mode.text") + "|" + SparkMarkup.MarkupEditor.T("mode.split") + "|" + SparkMarkup.MarkupEditor.T("mode.design"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSelector("markup.insert", SparkMarkup.MarkupEditor.T("tool.insert"), SparkMarkup.MarkupEditor.SnippetTitles(), 0, func (int i) on this => { this.InsertSnippet(i) })
             this.tools.AddSeparator()
+            this.tools.AddCommand("markup.split", SparkMarkup.MarkupEditor.T("tool.split"), "", "", func () on this => { this.SetSideBySide(!this.SideBySide) })
             var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "Fit", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.Fit) })
             fits.Checkable = true
             fits.IsChecked = this.Fit
@@ -1104,8 +1159,66 @@ namespace SparkMarkup {
             dots.IsChecked = this.ShowDots
             this.tools.AddCommand("markup.refresh", SparkMarkup.MarkupEditor.T("tool.refresh"), "Refresh", SparkMarkup.MarkupEditor.T("tool.refresh.tip"), func () on this => { this.Refresh() })
             this.tools.AddCommand("markup.script", SparkMarkup.MarkupEditor.T("tool.script"), "Code", SparkMarkup.MarkupEditor.T("tool.script.tip"), func () on this => { this.ShowScript() })
+            this.TakeSplit()
+            if (host != undefined) {
+                // (another designer changed the layout or moved the splitter: this one follows)
+                foreach (key in ["markup.split", "markup.splitStacked", "markup.splitSide"]) {
+                    this.watches.Add(host.Settings("spark.markup").Watch(key, func (string changed) on this => { this.TakeSplit() }))
+                }
+            }
             this.SetMode(m)
             this.Refresh()
+        }
+
+        // ---- the split: the design view above the text, or the text left of the design view ----
+
+        // The symbols of the two layouts.
+        public static string SplitIcon(bool side) { return side ? "SplitSide" : "SplitStacked" }
+
+        // The key and the default (thousandths of the room for the first side) of the place of the splitter: each direction has its own.
+        static string SplitKey(defined bool side) { return side ? "markup.splitSide" : "markup.splitStacked" }
+        static defined int SplitDefault(defined bool side) { return side ? 450 : 600 }
+
+        // The layout and the place of the splitter as the settings have them.
+        undefined TakeSplit() {
+            var side = this.SideBySide
+            var share = SparkMarkup.MarkupEditor.SplitDefault(side)
+            if (this.Host != undefined) {
+                var settings = this.Host.Settings("spark.markup")
+                side = settings.Text("markup.split", "stacked") == "side"
+                share = settings.Int(SparkMarkup.MarkupEditor.SplitKey(side), SparkMarkup.MarkupEditor.SplitDefault(side))
+            }
+            this.ShowSplit(side, share)
+        }
+
+        undefined ShowSplit(defined bool side, defined int share) {
+            this.SideBySide = side
+            if (this.Split.Horizontal != side) {
+                this.Split.Horizontal = side
+                this.Split.Swap()
+            }
+            var ratio = UI.M.Clamp(share, 50, 950) / 1000.0
+            if (Math.Abs(this.Split.Ratio - ratio) > 0.0005) { this.Split.Ratio = ratio }
+            var tool = this.tools.Find("markup.split")
+            var icon = SparkMarkup.MarkupEditor.SplitIcon(side)
+            if (tool != undefined && tool.Icon != icon) {
+                tool.Icon = icon
+                tool.ToolTip = SparkMarkup.MarkupEditor.T(side ? "tool.split.side" : "tool.split.stacked")
+                this.tools.Changed()
+            }
+            this.Split.Invalidate()
+        }
+
+        // The design view above the text (false) or beside it (true), for all documents.
+        public undefined SetSideBySide(defined bool side) {
+            if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.split", side ? "side" : "stacked") }
+            if (this.Host != undefined) { this.TakeSplit() }
+            else { this.ShowSplit(side, SparkMarkup.MarkupEditor.SplitDefault(side)) }
+        }
+
+        undefined SplitterMoved() {
+            if (this.Host == undefined) { return }
+            this.Host.Settings("spark.markup").Set(SparkMarkup.MarkupEditor.SplitKey(this.SideBySide), Math.Round(this.Split.Ratio * 1000)!int)
         }
 
         static List<string> Modes() { return new List<string>(["text", "split", "design"]) }
@@ -1142,7 +1255,8 @@ namespace SparkMarkup {
             this.Mode = m
             this.TextSide.Visible = m != 2
             this.DesignSide.Visible = m != 0
-            this.TextSide.Width = m == 1 ? 560 : -1
+            var split = this.tools.Find("markup.split")
+            if (split != undefined) { split.Enabled = m == 1 }
             var sel = this.tools.Find("markup.mode")
             if (sel != undefined && sel.Selected != m) { sel.Selected = m }
             this.tools.Changed()
@@ -1190,6 +1304,9 @@ namespace SparkMarkup {
                 this.Due = 0
                 this.Refresh()
             }
+            // (a handle of the root is dragged: the interface laid out in the size it has now, one picture after the other)
+            if (this.sizing >= 0 && this.Due == 0 && !this.waiting && !this.Design.IsRunning && !this.RootIsElement() && (this.AskedWidth != this.Surface.FrameWidth || this.AskedHeight != this.Surface.FrameHeight)
+                && (this.AskedWidth != 0 || this.Surface.FrameWidth != this.sizedWidth || this.Surface.FrameHeight != this.sizedHeight)) { this.Refresh() }
             if (this.drawnAt != 0 && this.Design.IsRunning) {
                 var now = SparkMarkup.MarkupEditor.Now()
                 if (this.beganAt == 0 && this.Design.Began()) { this.beganAt = now }
@@ -1223,16 +1340,27 @@ namespace SparkMarkup {
             p.Put("skip", skip)
             // (the defaults of the Properties panel of the elements not read yet: after the picture)
             p.Put("defaults", JsonNode.Strings(this.DefaultsRead))
-            // (the size of the picture: the pane's, while it is laid out and the picture follows it)
+            // (the size of the picture: the pane's with Fit, the one a drag of a handle of the root has reached, else the markup's)
             this.AskedWidth = 0
             this.AskedHeight = 0
-            if (this.Mode != 0 && this.Fit && this.Design.LaidWidth >= SparkMarkup.MarkupEditor.Smallest() && this.Design.LaidHeight >= SparkMarkup.MarkupEditor.Smallest()) {
+            if (this.Mode != 0 && this.sizing >= 0) {
+                this.AskedWidth = this.Surface.FrameWidth
+                this.AskedHeight = this.Surface.FrameHeight
+                p.Put("width", JsonNode.MakeInt(this.AskedWidth))
+                p.Put("height", JsonNode.MakeInt(this.AskedHeight))
+            } else if (this.Mode != 0 && !this.Fit && this.needWidth > 0 && this.RootIsElement()) {
+                this.AskedWidth = this.needWidth
+                this.AskedHeight = this.needHeight
+                p.Put("width", JsonNode.MakeInt(this.AskedWidth))
+                p.Put("height", JsonNode.MakeInt(this.AskedHeight))
+            } else if (this.Mode != 0 && this.Fit && this.Design.LaidWidth >= SparkMarkup.MarkupEditor.Smallest() && this.Design.LaidHeight >= SparkMarkup.MarkupEditor.Smallest()) {
                 this.AskedWidth = this.Design.LaidWidth
                 this.AskedHeight = this.Design.LaidHeight
                 p.Put("width", JsonNode.MakeInt(this.AskedWidth))
                 p.Put("height", JsonNode.MakeInt(this.AskedHeight))
             }
             this.Asked = this.TextVersion
+            this.waiting = true
             defined int version = this.TextVersion
             forge.Serve("markupModel", p.ToJson(), func (string result, string error) on this => { this.Answered(result, error, (taking version)) })
         }
@@ -1271,10 +1399,11 @@ namespace SparkMarkup {
         }
 
         // The picture takes the size of the pane (true) or the markup's Width and Height; remembered for the next editor.
-        public undefined SetFit(bool value) {
+        public undefined SetFit(defined bool value) {
             this.Fit = value
             if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.fit", value) }
             this.tools.SetChecked("markup.fit", value)
+            this.UpdateFrame(false)
             if (this.Mode != 0) { this.Refresh() }
         }
 
@@ -1313,6 +1442,7 @@ namespace SparkMarkup {
         }
 
         undefined Answered(string result, string error, defined int version) {
+            this.waiting = false
             if (error != "") {
                 this.Note(I18n.Format("spark.markup", "design.failed", "reason", error))
                 return
@@ -1321,6 +1451,7 @@ namespace SparkMarkup {
             if (this.Model != undefined && version < this.Model.Version) { return }
             replace this.Model = SparkMarkup.Model.FromJson(result, version)
             this.AskCatalog()
+            this.UpdateFrame(false)
             this.ShowProblems()
             if (version == this.TextVersion && this.PendingSet.Count == 4) {
                 var start = this.PendingSet[0].ToInt()
@@ -1421,6 +1552,7 @@ namespace SparkMarkup {
             this.drawnAt = 0
             this.beganAt = 0
             this.Design.TakePlaces()
+            this.UpdateFrame(true)
             this.UpdateDots()
             this.TakeDefaults()
             bool stopped = this.hung
@@ -1573,6 +1705,7 @@ namespace SparkMarkup {
                 if (lines[i] <= line && (best < 0 || lines[i] >= lines[best])) { best = i }
             }
             this.Design.SetHighlight(best)
+            this.Surface.Chosen = index >= 0 && index == this.Model.Root()
             // (a selection of several keeps the element at the caret among it; another element at the caret is selected alone)
             if (this.Current() && (index < 0 || this.Picked.IndexOf(this.Model.Elements[index].Start) < 0)) {
                 this.Picked.Clear()
@@ -2050,19 +2183,17 @@ namespace SparkMarkup {
             if (this.Model == undefined || !this.Design.HasPicture) { return out }
             var root = this.Model.Root()
             if (root < 0) { return out }
-            // (the size of the root: the picture's - the window of the program has its size -, at least as large as what is placed in it)
-            defined int rw = this.Design.PictureWidth
-            defined int rh = this.Design.PictureHeight
-            foreach (p in this.Design.Places) {
-                if (p.X + p.W > rw) { rw = p.X + p.W }
-                if (p.Y + p.H > rh) { rh = p.Y + p.H }
-            }
+            // (the size of the root: what the surface shows of the picture)
+            defined int rw = this.Surface.Fill ? this.Design.PictureWidth : this.Surface.FrameWidth
+            defined int rh = this.Surface.Fill ? this.Design.PictureHeight : this.Surface.FrameHeight
             var whole = new SparkMarkup.Box(root, 0, 0, rw, rh, "canvas")
             out.Add(take whole)
             var used = new List<int>()
             foreach (p in this.Design.Places) {
                 if (p.Index < 0 || p.Index >= this.Design.Lines.Count) { continue }
                 var line = this.Design.Lines[p.Index]
+                // (a root that is an element itself has a place too: it is the whole)
+                if (p.Index == 0 && this.RootIsElement()) { continue }
                 var element = -1
                 for (var i = 0; i < this.Model.Elements.Count; i = i + 1) {
                     var e = this.Model.Elements[i]
@@ -2422,6 +2553,177 @@ namespace SparkMarkup {
             var kind = this.KindOf(tag)
             this.Arm("")
             this.Put(SparkMarkup.Edits.NewElement(tag, kind == undefined ? "" : kind.Layout), ins, false)
+        }
+
+        // ---- the root: its size on the surface, its handles ----
+
+        // Is the root of the markup an element (`<StackPanel Class=...>`), no Window or View?
+        bool RootIsElement() {
+            var root = this.Model == undefined ? -1 : this.Model.Root()
+            if (root < 0) { return false }
+            var tag = this.Model.Elements[root].Tag.ToLower()
+            return tag != "window" && tag != "view"
+        }
+
+        // An attribute of the root (of a window also under its long name, `UIRoot.MinWidth`); undefined: it has none.
+        string RootAttribute(string name) {
+            var root = this.Model.Root()
+            var v = this.Model.AttributeOf(root, name)
+            return v != undefined ? v : this.Model.AttributeOf(root, "UIRoot." + name)
+        }
+
+        // The size the markup defines for the root (`Width`, `Height`: a whole number above 0); 0: it says none.
+        defined int RootSize(string name) {
+            var v = this.RootAttribute(name)
+            if (v == undefined) { return 0 }
+            var n = v.Trim().TryToInt()
+            return n == undefined || n < 0 ? 0 : n
+        }
+
+        // Can the width (height) of the root be dragged? Not one that is bound or an expression, one the content gives (AutoSize) or one that fills.
+        bool SizesRoot(bool vertical) {
+            if (this.Fit || this.Code.ReadOnly || this.Model == undefined || this.Model.Root() < 0) { return false }
+            var v = this.RootAttribute(vertical ? "Height" : "Width")
+            if (v != undefined && v.Trim().TryToInt() == undefined) { return false }
+            var auto = this.RootAttribute("AutoSize")
+            if (auto != undefined && auto.Trim().ToLower() != "false") { return false }
+            return !(this.RootIsElement() && this.Model.Fills(this.Model.Root(), vertical))
+        }
+
+        // the picture an element as a root needs when it is larger than the one of a preview (640 x 480); 0: that one holds it
+        defined int needWidth = 0
+        defined int needHeight = 0
+
+        // The size of the root on the surface: the one the markup defines, else the one of its picture (`drawn`: a new one is there; until then it stays as it is). An element as a root lies in a picture that can be larger: the part it takes is shown.
+        undefined UpdateFrame(bool drawn) {
+            if (this.sizing >= 0 || this.Model == undefined || this.Model.Root() < 0) { return }
+            var s = this.Surface
+            var there = drawn && this.Design.HasPicture
+            if (!this.RootIsElement()) { this.needWidth = 0 }
+            if (this.RootIsElement()) {
+                var own = there ? this.Design.PlaceOf(0) : undefined
+                if (own != undefined && own.W > 0 && own.H > 0) {
+                    // (larger than the picture: drawn once more in a picture that holds it)
+                    var w = UI.M.Clamp(own.X + own.W, this.Design.PictureWidth, 4096)
+                    var h = UI.M.Clamp(own.Y + own.H, this.Design.PictureHeight, 4096)
+                    if (!this.Fit && (w > this.Design.PictureWidth || h > this.Design.PictureHeight) && (w != this.needWidth || h != this.needHeight)) {
+                        this.needWidth = w
+                        this.needHeight = h
+                        this.Refresh()
+                    }
+                    s.FrameWidth = UI.M.Min(own.X + own.W, this.Design.PictureWidth)
+                    s.FrameHeight = UI.M.Min(own.Y + own.H, this.Design.PictureHeight)
+                } else {
+                    if (this.RootSize("Width") > 0) { s.FrameWidth = this.RootSize("Width") }
+                    if (this.RootSize("Height") > 0) { s.FrameHeight = this.RootSize("Height") }
+                }
+            } else {
+                // (AutoSize: the content gives the size, whatever Width and Height say)
+                var auto = this.RootAttribute("AutoSize")
+                var free = auto != undefined && auto.Trim().ToLower() != "false"
+                var w = free ? 0 : this.RootSize("Width")
+                var h = free ? 0 : this.RootSize("Height")
+                if (w > 0) { s.FrameWidth = this.InLimits(w, "Width") }
+                else if (there) { s.FrameWidth = this.Design.PictureWidth }
+                if (h > 0) { s.FrameHeight = this.InLimits(h, "Height") }
+                else if (there) { s.FrameHeight = this.Design.PictureHeight }
+            }
+            s.Fill = this.Fit
+            s.SizesWidth = this.SizesRoot(false)
+            s.SizesHeight = this.SizesRoot(true)
+            // (a window has the title bar of the desktop, unless it brings its own)
+            string title = undefined
+            if (this.Model.Elements[this.Model.Root()].Tag.ToLower() == "window") {
+                title = this.RootAttribute("Title")
+                // (a title from a text or a binding is not known here)
+                if (title == undefined || title.StartsWith("{")) { title = this.RootAttribute("Class") }
+                if (title == undefined) { title = "" }
+                foreach (e in this.Model.Elements) {
+                    if (e.Tag == "TitleBar" || e.Tag.EndsWith(":TitleBar")) { title = undefined }
+                }
+            }
+            s.Title = title
+        }
+
+        // the handle of the root that is dragged (-1: none) and the size of the root before
+        defined int sizing = -1
+        defined int sizedWidth = 0
+        defined int sizedHeight = 0
+
+        bool BeginRootSize(defined int handle) {
+            if (this.Code.ReadOnly || !this.Current()) { return false }
+            if (this.Armed != "") { this.Arm("") }
+            this.Select(this.Model.Root())
+            this.sizing = handle
+            this.sizedWidth = this.Surface.FrameWidth
+            this.sizedHeight = this.Surface.FrameHeight
+            this.Design.Sizing = true
+            return true
+        }
+
+        // The pointer moved by (dx, dy) with a handle of the root: the moved edge on the grid (Alt: off it), inside MinWidth ... MaxHeight. The surface shows the new
+        // size at once, the interface is laid out in it by a picture made meanwhile (Tick).
+        undefined RootSizeTo(defined int dx, defined int dy) {
+            if (this.sizing < 0) { return }
+            var b = SparkMarkup.Resize.Bounds(this.sizing, 0, 0, this.sizedWidth, this.sizedHeight, dx, dy, this.GridSize(), 16)
+            if (SparkMarkup.Resize.MovesRight(this.sizing)) { this.Surface.FrameWidth = this.InLimits(b[2] ?? 0, "Width") }
+            if (SparkMarkup.Resize.MovesBottom(this.sizing)) { this.Surface.FrameHeight = this.InLimits(b[3] ?? 0, "Height") }
+        }
+
+        // (the largest first, the smallest wins - as the window does it)
+        defined int InLimits(defined int value, string name) {
+            var most = this.RootSize("Max" + name)
+            var v = most > 0 ? UI.M.Min(value, most) : value
+            return UI.M.Max(v, this.RootSize("Min" + name))
+        }
+
+        // The handle let go: Width and Height of the root where they changed - one change of its start tag, one step of the undo.
+        undefined EndRootSize() {
+            if (this.sizing < 0) { return }
+            var handle = this.sizing
+            var w = this.Surface.FrameWidth
+            var h = this.Surface.FrameHeight
+            this.StopRootSize()
+            if (!this.Current() || this.Code.ReadOnly) { return }
+            var root = this.Model.Root()
+            var pairs = new List<string>()
+            if (SparkMarkup.Resize.MovesRight(handle) && w != this.sizedWidth) { foreach (v in ["Width", "" + w]) { pairs.Add(v) } }
+            if (SparkMarkup.Resize.MovesBottom(handle) && h != this.sizedHeight) { foreach (v in ["Height", "" + h]) { pairs.Add(v) } }
+            var c = pairs.Count == 0 ? undefined : this.TagChange(root, pairs)
+            if (c == undefined) {
+                this.RestoreRootSize()
+                return
+            }
+            var start = this.Model.Elements[root].Start
+            this.Change(c.Start, c.Length, c.Text)
+            this.Code.SetCaret(start + 1)
+            this.Refresh()
+        }
+
+        undefined StopRootSize() {
+            this.sizing = -1
+            this.Surface.Dragged = -1
+            this.Design.Sizing = false
+        }
+
+        // Escape: the root as large as before.
+        undefined CancelRootSize() {
+            this.StopRootSize()
+            this.RestoreRootSize()
+        }
+
+        undefined RestoreRootSize() {
+            this.Surface.FrameWidth = this.sizedWidth
+            this.Surface.FrameHeight = this.sizedHeight
+            // (a picture in another size was made meanwhile, or is being made)
+            if (this.AskedWidth != 0) { this.Refresh() }
+        }
+
+        // A press beside the root: nothing is selected; on its title bar: the root.
+        undefined PressedBeside(bool title) {
+            if (this.Model == undefined) { return }
+            if (title) { this.Select(this.Model.Root()) }
+            else if (this.Armed == "") { this.Deselect() }
         }
 
         // ---- resizing (the handles of an element of an absolute container) ----
@@ -3230,7 +3532,8 @@ namespace SparkMarkup {
             // (Ctrl+Shift+C, X, V are not the clipboard: Ctrl+Shift+V is View > Toggle Markdown / Design Preview - the menu takes it)
             var clip = ctrl && !UI.Keyboard.Shift(mod) && !UI.Keyboard.Alt(mod)
             if (key == UI.Keys.Escape) {
-                if (this.bandFrom >= 0) { this.CancelBand() }
+                if (this.sizing >= 0) { this.CancelRootSize() }
+                else if (this.bandFrom >= 0) { this.CancelBand() }
                 else if (this.resizing >= 0) { this.CancelResize() }
                 else if (this.Armed != "") { this.Arm("") }
                 else if (this.Design.ShowsDrop()) { this.Design.ClearDrop() }
@@ -3369,6 +3672,8 @@ namespace SparkMarkup {
             if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             if (this.Toolbox != undefined) { this.Toolbox.Detach(this) }
             this.active = false
+            if (this.Host != undefined) { foreach (id in this.watches) { this.Host.Settings("spark.markup").Unwatch(id ?? 0) } }
+            this.watches.Clear()
             this.Design.Stop(500)
             if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.markup", new List<Spark.Diagnostic>(Owns.Values)) }
         }
