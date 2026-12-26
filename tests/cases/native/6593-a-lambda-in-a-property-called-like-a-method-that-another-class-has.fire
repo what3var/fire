@@ -1,0 +1,17 @@
+// `obj.Work(5)` of a property with a lambda type, where another class has a method of that name: the lambda is called
+interface IPart { int lambda<int> Work { get; set; } any lambda Done { get } }
+class Tool { public int Work(int x) { return x } public string Done() { return "tool" } }
+class Part : IPart {
+    public int lambda<int> Work { get; set }
+    public any lambda Done { get { return () => "done" } }
+    construct() { this.Work = x => x * 3 }
+    public int Twice(int x) { return Work(x) + this.Work(x) }
+}
+class Plain { public int lambda<int> Work; construct() { this.Work = x => x * 4 } }
+Part p = new Part()
+IPart i = p
+print("" + p.Work(5) + " " + i.Work(5) + " " + p.Twice(5))
+print("" + p.Done() + " " + i.Done())
+i.Work = x => x - 1
+print("" + i.Work(5) + " " + new Plain().Work(5) + " " + new Tool().Work(5) + " " + new Tool().Done())
+//# name: Lambdas: a lambda in a property called like a method (`p.Work(5)`), where another class has a method of that name
