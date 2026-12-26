@@ -64,7 +64,7 @@ From the outside in it holds: the status bar (bottom), the four **toolstrip pane
 
 | | |
 |---|---|
-| `SetContent(element)` | the element in the centre; it belongs to the manager (the previous one is destroyed). With `fillContent` (default) it gets no fixed size and fills the centre |
+| `SetContent(element)` | the element in the centre; it belongs to the manager (the previous one is destroyed). It gets no fixed size and fills the centre |
 | `SetStatusBar(bar)` | the status bar at the bottom |
 | `AddToolStrip(strip, side = UI.Dock.Top, row = 0, offset = -1)` | docks a strip at an edge, in row `row` (-1: a new row), at `offset` pixels (-1: after the strips of the row) |
 | `FloatToolStrip(strip, x, y)` | lets a strip float |
@@ -80,12 +80,12 @@ From the outside in it holds: the status bar (bottom), the four **toolstrip pane
 | `AutoHidden(side)`, `SlideOut(window, focus)`, `SlideIn()`, `SlidOut`, `SlidePane` | the windows hidden to an edge, the one slid out and the pane that shows it |
 | `HoverCycles` (20), `LeaveCycles` (40), `SlideSteps` (4) | cycles of pointing before a tab slides its window out, cycles away from it before it slides back, cycles of the slide (0: at once) |
 
-The **splitters** - between an edge and the centre, and between two panes of an edge - are dragged with the mouse; an edge keeps at least `minCenter` pixels for the centre.
+The **splitters** - between an edge and the centre, and between two panes of an edge - are dragged with the mouse; an edge leaves at least 40 pixels for the centre.
 
 ## Tool windows
 
-`new UI.Docking.ToolWindow(title, content)` - a title and one element. The content belongs to the window (`SetContent` replaces it) and fills it (`fillContent`, default true:
-it loses a fixed width and height).
+`new UI.Docking.ToolWindow(title, content)` - a title and one element. The content belongs to the window (`SetContent` replaces it) and fills it (it
+loses a fixed width and height).
 
 | | |
 |---|---|
@@ -204,7 +204,7 @@ was pressed in tell the manager where the pointer is, relative to the window, an
 position of the main window and its scale). So the guides of the main window appear while it is dragged over it, and a drop on one docks it - at an edge, as
 a tab of a pane, before or after it. A tab dragged out of such a window gets a window of its own under the pointer and goes on the same way (onto a guide, or
 let go elsewhere: it stays a window). This works wherever the desktop tells and lets programs place windows (Windows, X11, macOS; `Window.Position()` and
-`SetPosition`). **Wayland** places windows itself and says nowhere where they are: there the desktop moves the window (`BeginMove`, as before) and it docks with
+`SetPosition`). **Wayland** places windows itself and says nowhere where they are: there the desktop moves the window (`BeginMove`) and it docks with
 its button or a double click on its caption. Not there: the DPI of each monitor (the window takes the scale of the system). The elements in it report their changes to the root they
 belong to now (`UI.Root.TouchedElement`), so a tool window can move between the roots.
 

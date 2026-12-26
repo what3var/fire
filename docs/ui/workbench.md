@@ -99,7 +99,7 @@ The properties of one object or of several, grouped by category, with an editor 
 | `Categorized` (true), `Toggle(category)`, `NameWidth` (120) | groups (a click on a heading folds it), or one list sorted by name; the column of names (the line between the columns can be dragged) |
 | `Find(name)`, `RowOf(item)`, `Clear()` | the items and their rows |
 
-A `PropertyItem` has `Name`, `Category`, `Description`, `Kind` (`UI.PropertyKind`: `Text Number Integer Bool Enum Color Custom Flags`), `targets`, `Member` - or
+A `PropertyItem` has `Name`, `Category`, `Description`, `Kind` (`UI.PropertyKind`: `Text Number Integer Bool Enum Color Custom Flags`), `Targets`, `Member` - or
 `Getter`/`Setter` (lambdas) instead -, `ReadOnly`, `Decimals` (a `Number` with this many digits), `GetValue()`, `SetValue(v)`, `Mixed()`. The editors: a text
 field (an edit goes in with Enter or when it loses the focus; a number that is none goes back to the value), a check box, a combo box, check boxes side by side (`UI.FlagsEditor`, `BoxOf(name)`), a colour as `#RRGGBB`
 with a swatch (the value is `0xRRGGBB` or a `SolidBrush`). A value that changes elsewhere shows at the next layout.

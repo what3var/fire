@@ -105,7 +105,7 @@ A `ListBox` with columns and a header:
 | `<Column Header="Name" Member="Name" Width="140"/>` | `view.AddColumn("Name", "Name", 140)` | a column showing the property `Name`; width `-1`: the rest |
 
 A click on a column header sorts by it (once more: the other way round) - the list itself, or with a `CollectionView` the view (`SortBy`).
-`sortedBy` and `sortDescending` tell the state.
+`SortedBy` and `SortDescending` tell the state.
 
 ## TreeView
 
@@ -116,14 +116,15 @@ Nodes with children that open and close, with an arrow in front: to the right wh
 | `<TreeNode Text="..." Expanded="true">` nested | the nodes |
 | `new UI.TreeNode("text", value)`, `tree.AddNode(node)`, `node.Add(child)` | in code: a node with a value of the program; `node.Bold = true` draws its text in bold (the bold face of the tree's font where there is one, else the synthetic bold of the renderer) |
 | `node.Text`, `node.Value`, `node.Children`, `node.Parent`, `node.Expanded`, `Expand()`, `Collapse()`, `HasChildren()`, `Depth()` | the node |
-| `selected`, `SelectNode(node)` | the selected node (with `Multiple`: the *current* node, see below) |
+| `Selected`, `SelectNode(node)` | the selected node (with `Multiple`: the *current* node, see below) |
 | `OnSelect` / `TakeChanged()`, `OnActivate` / `TakeActivated()` | as with the lists; a double click also opens or closes the node |
+| `node.Icon`, `node.IconOpen`, `node.Color`, `node.Faded` | a symbol of 16 pixels in front of the text (a `UI.Geometry`; `IconOpen`: another one while the node is open), the brush of the text and the symbol, `true`: drawn faint |
 | `Indent` | pixels per level (16) |
 | `Clear()` | removes all nodes; the nodes of the tree and the children of its nodes are destroyed when the tree (or the node) owns them (`Add`/`AddNode` gave them), a node that belongs to somebody else is taken out and stays; `node.Clear()` does the same for the children of one node |
 | `OnContextMenu(node, holder)` (code) | a right click on a row selects its node (see below for several selected), then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
 | `NodeAt(root, px, py)` | the node of the row at a point - for the context menu and drag & drop |
 
-Keys: Up/Down move, Right opens a node or goes to its first child, Left closes it or goes to its parent, Enter activates. A click on the box opens or
+Keys: Up/Down move, Right opens a node or goes to its first child, Left closes it or goes to its parent, Enter activates. A click on the arrow opens or
 closes, a click on the row selects.
 
 ### Selecting several nodes
@@ -143,12 +144,12 @@ closes, a click on the row selects.
 | Member | Meaning |
 | --- | --- |
 | `SelectedNodes` | the selected nodes in the order of the tree (a copy; `Single`: the selected node, or none), `SelectedCount` |
-| `selected` | the *current* node: the one of the last click or key - what Enter activates and what a context menu is about; always one of `SelectedNodes` |
+| `Selected` | the *current* node: the one of the last click or key - what Enter activates and what a context menu is about; always one of `SelectedNodes` |
 | `IsSelected(node)` | whether the node is selected |
 | `SetSelection(list, current)`, `ToggleNode(node)`, `SelectRange(from, to, add)`, `SelectAll()`, `ClearSelection()`, `SelectNode(node)` | change the selection from code (`SelectNode`: only that node) |
 | `OnSelectionChanged` | another set of nodes or another current node; `OnSelect` still means another *current* node only |
 
-Nodes that a closed parent hides leave the selection (the current node stays). Without `Multiple` nothing of this applies and everything works as before
+Nodes that a closed parent hides leave the selection (the current node stays). Without `Multiple` nothing of this applies
 (`Ctrl`/`Shift` do nothing special; `SelectedNodes` has the selected node).
 
 ### Dragging nodes
@@ -156,7 +157,7 @@ Nodes that a closed parent hides leave the selection (the current node stays). W
 `OnNodeDragStart(nodes)` - a drag starts on a node; `nodes` are the selected ones when the pressed node is among them, else only the pressed one; return the
 `UI.DragData` (or `undefined`: no drag). `OnNodeDragOver(node, data)` says what a drop on `node` (`undefined`: next to the rows) would do
 (`UI.DropEffect.None` refuses; `Move`, `Copy`; nothing returned: `Copy`), `OnNodeDrop(node, data)` takes it. While the pointer is over a node that a drop would take, its
-row is framed (`dropNode`). Whether Ctrl is held (a copy instead of a move): `UI.Keyboard.Shortcut(root.Modifiers)`. The generic `OnDragStart`, `OnDragOver`
+row is framed (`DropNode`). Whether Ctrl is held (a copy instead of a move): `UI.Keyboard.Shortcut(root.Modifiers)`. The generic `OnDragStart`, `OnDragOver`
 and `OnDrop` of [every element](input.md#drag--drop) work as well (with `NodeAt`); drops from other programs (files from the file manager) reach the same hooks.
 
 While a drag (inside the window) is over the tree, two helpers work, in `Single` and `Multiple` mode alike:
@@ -164,7 +165,7 @@ While a drag (inside the window) is over the tree, two helpers work, in `Single`
 | Member | Meaning |
 | --- | --- |
 | `DragAutoScroll` | `true` (default): near the top or bottom edge (about two rows) the tree scrolls, from 80 px/s at the inner border of that zone up to 600 px/s at the edge; it goes on while the pointer rests (the cycle of the root drives it). The drop target is asked anew after each step |
-| `DragExpandDelay` | milliseconds (time of `Root.ClickTime`: `clock`, else 60 cycles per second) the pointer must rest on a closed node with children before it opens; default 700, `0` switches it off |
+| `DragExpandDelay` | milliseconds (time of `Root.ClickTime`: `Clock`, else 60 cycles per second) the pointer must rest on a closed node with children before it opens; default 700, `0` switches it off |
 
 Nodes that were opened by `DragExpandDelay` stay open when the drag ends or is cancelled (they are not closed again). Drags from other programs do not scroll or open nodes.
 
@@ -192,8 +193,8 @@ A view of a list: filtered, sorted and with a current item - without changing th
 | `Filter` | `func (item) => bool` - true keeps the item |
 | `SortBy("member", descending)`, `Descending` | sort by a property (stable) |
 | `Comparer` | `func (a, b) => int` instead of a property |
-| `Count`, `view[i]`, `items` | the items of the view |
-| `current`, `CurrentItem()`, `MoveCurrentTo(index)`, `MoveCurrentToFirst/Last/Next/Previous()` | the current item; a list showing the view selects it |
+| `Count`, `view[i]`, `Items` | the items of the view |
+| `Current`, `CurrentItem()`, `MoveCurrentTo(index)`, `MoveCurrentToFirst/Last/Next/Previous()` | the current item; a list showing the view selects it |
 | `Refresh()`, `Invalidate()` | recompute now / at the next paint |
 
 The view updates itself when the number of items in its source changes; after other changes call `Refresh()`. In markup the view is a field of

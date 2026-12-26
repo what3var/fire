@@ -20,7 +20,7 @@ var ink = new SolidBrush(0xFFFFFFFF)
 Fonts.Add(new Resource("fonts/Roboto-Regular.ttf"))            // embedded in the program (docs/stdlib/resources.md), now findable by name
 r.DrawText(8, 8, "Hello, world", ink, undefined, Fonts.Get("Roboto-Regular"), 24)
 r.DrawText(8, 48, "Hello, world", ink, undefined, Fonts.Get("DejaVu Sans"), 16)   // a font installed on the system
-r.DrawText(8, 72, "Hello, world", ink)                                           // the console font, as before
+r.DrawText(8, 72, "Hello, world", ink)                                           // the console font
 ```
 
 ## Finding a font: `Fonts.Get(name)`
@@ -157,16 +157,16 @@ joiners and modifiers, flags, Hangul jamo, CR LF) - the text fields of `ui` move
 ## In the UI
 
 Every `UI.Element` has `Font` (a name for `Fonts.Get`, `""` = inherit) and `FontSize` (pixels, `0` = inherit): a font set on a panel applies to everything inside it, a menu opened from an element takes the font of that
-element, and `root.theme.font` / `root.theme.fontSize` (default `""` and `14`) are the last resort. Without any of them the console font is used, exactly as before. In markup: `Font="Roboto-Regular" FontSize="18"`.
+element, and `root.Theme.Font` / `root.Theme.FontSize` (default `""` and `14`) are the last resort. Without any of them the console font is used. In markup: `Font="Roboto-Regular" FontSize="18"`.
 Labels, buttons, check boxes, text fields, lists, trees, radio buttons and menus measure and draw their text with the font of the element; a text field with a proportional font measures the text up to the
-caret and under the mouse, and steps by grapheme clusters. `Element.Ligatures` turns ligatures off for an element (the code editor does); `theme.textSubpixel` and
-`theme.textContrast` set `TextSubpixel` and `TextContrast` of the root's renderer (LCD only while the window is opaque).
+caret and under the mouse, and steps by grapheme clusters. `Element.Ligatures` turns ligatures off for an element (the code editor does); `Theme.TextSubpixel` and
+`Theme.TextContrast` set `TextSubpixel` and `TextContrast` of the root's renderer (LCD only while the window is opaque).
 
 ## Limits
 
 - Variable fonts (`CFF2`, `gvar`) are drawn in their default instance at best (CFF2 not at all). `Fonts.Get` takes the first font of a collection (`.ttc`); the
-  fallback chain probes every font of it (up to 16) - "Noto Sans CJK SC" finds the Chinese face of `NotoSansCJK-Regular.ttc`. No bold/italic synthesis (pick the
-  bold file instead: `Fonts.Get("DejaVu Sans Bold")`).
+  fallback chain probes every font of it (up to 16) - "Noto Sans CJK SC" finds the Chinese face of `NotoSansCJK-Regular.ttc`. No italic synthesis; bold can be
+  synthesised (`TextBold`), a real bold face looks better where there is one (`Fonts.Get("DejaVu Sans Bold")`).
 - A **family name** finds one file of the family, not necessarily the regular one: `Fonts.Get("Noto Sans")` can give *Noto Sans Bold*. Name the
   file when it matters (`Fonts.Get("NotoSans-Regular")`). The same applies to the font of the system theme (KDE's default "Noto Sans").
 - One line, laid out as above: no line breaking by the library, no reordering scripts (Indic), no explicit bidi embeddings.

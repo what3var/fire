@@ -69,7 +69,7 @@ is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Heig
 | `ClipToBounds` | `true` (default): what the element draws stays inside its rectangle and that of its parent - a label too long for its `Width` is cut at the edge; `false` lets it reach out (popups and their shadows are drawn by the root and are never cut by the element that opened them) |
 | `Enabled` | a disabled element is drawn greyed and takes no input |
 
-After the layout, `actualWidth` and `actualHeight` hold the size the element got.
+After the layout, `ActualWidth` and `ActualHeight` hold the size the element got.
 
 **One difference to WPF:** an element that says nothing about its alignment and has a fixed `Width` (or `Height`) sits at the start (left, top) instead of in the
 middle. Many controls have a fixed default width (a `Button` 90, a `TextBox` 160, a `ListBox` 160 x 120); set `HorizontalAlign="Fill"` (or `Docked` for both
@@ -301,7 +301,7 @@ browser breaks itself.
 
 ## Grid
 
-Rows and columns, each `auto` (as big as its content), a number (pixels) or a star (`*`, `2*`: a share of what is left):
+Rows and columns, each `auto` (as big as its content; a text that wraps in its column makes an `auto` row as high as its lines), a number (pixels) or a star (`*`, `2*`: a share of what is left):
 
 ```xml
 <Grid Columns="100, auto, *, 2*" Rows="auto, *">
@@ -392,7 +392,7 @@ window.Run()
 | `HorizontalScrollMode` | `Disabled` (default: the child gets exactly the width of the section, so a `WrapPanel` wraps), `Auto`, `Visible` |
 | `SetContent(element)` | the child, in code |
 | `ScrollIntoView(x, y, w, h)` | scrolls so that this area of the child can be seen |
-| `vbar`, `hbar` | the two `UI.Scroller`s (`offset`, `extent`, `viewport`, `Set(value)`, `By(delta)`) |
+| `Vbar`, `Hbar` | the two `UI.Scroller`s (`Offset`, `Extent`, `Viewport`, `Set(value)`, `By(delta)`) |
 
 The mouse wheel scrolls (with the horizontal wheel or Shift sideways), the thumbs can be dragged, a click next to a thumb pages, a finger swipes.
 When the focus moves into an element that is hidden (Tab, arrow keys), the viewer scrolls it into view.
