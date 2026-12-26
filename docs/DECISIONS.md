@@ -23,6 +23,13 @@ Anlass ist die Frage des Besitzers in Nachtrag 25.12.2026 (11). Die kleinsten Pr
 7. `Json.Deserialize<Dictionary<string, int>>("{\"a\": 5}")` ergibt ein leeres Dictionary (21). Vorschlag: es wird gefüllt.
 8. Vorgabewerte, die nie passen (`byte a = 300`), fallen erst beim Aufruf auf (19). Vorschlag: Fehler beim Übersetzen.
 
+**Antwort des Besitzers, 26.12.2026** (wörtlich; die Nachricht bricht bei 4 ab): **"1: Ja, float hat hier vorrang. Das inline-if soll soweit möglich einen gemeinsamen ergebnistypen haben. wenn es kein wert ist und es kein
+gemeinsames interface gibt, wird es ein any. unter werten wird aber solange konvertiert, bis wir im zweifel bei einem floattyp sind 2: Wenn die bedingung keinen defined typ ergibt (zb "bUndefined ?? false"), dürfen wir das
+nicht übersetzen. Das sehe ich auch so. 3: Da bin ich auch deiner Meinung. Die Einheit korrekt zu definieren ist essentiell. Die Umrechnung in diesem Fall müsste wenn ich mich nicht irre ja sogar implizit beim return geschehen.
+4: Beim enum wäre schön, wenn wir mit"**
+
+**Stand:** 1 bis 3 entschieden, 4 bis 8 offen.
+
 **Fehler gegen die SPEC**, ohne Frage: `var d = b` eines `byte` verliert die Breite (05); JSON prüft die Breite von Feldern und Elementen nicht (09); `any` in einen Parameter bleibt mit `lax` ungeprüft (12), ebenso
 `ref T` (03) und `ref string` (13); ein `defined`-Feld bleibt nach einem frühen `return` des Konstruktors leer (08); eine Einheit geht nativ verloren (16); schmale Zahlen über gefangene Variablen und `foreach` (14); und
 die seltenen 10, 11, 17, 18, 22, 23.
