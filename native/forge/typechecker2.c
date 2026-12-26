@@ -1951,11 +1951,25 @@ static void MarkFloatTarget(FcExpr* e) {
     }
 }
 
+static bool HasUntypedParam(const FcLambdaExpr* lam) {
+    int i;
+    for (i = 0; lam->params != NULL && i < lam->params->count; i++) if (((const FcLambdaParam*)lam->params->items[i])->type == NULL) return true;
+    return false;
+}
+/* the lambda type of the elements a literal goes to (`int lambda<int> a[] = [x => 1]`, an `IEnumerable<int lambda<int>>`), at any depth an array of them; NULL: another target */
+static const FcST* LambdaElementOf(const FcST* target) {
+    const FcST* element = target == NULL ? NULL : target->kind == STK_Array ? target->element
+        : target->kind == STK_Class && target->args && target->args->count == 1 && (streq0(target->cls, "IEnumerable") || streq0(target->cls, "IReadOnlyList")) ? (const FcST*)target->args->items[0] : NULL;
+    const FcST* leaf = element;
+    while (leaf != NULL && leaf->kind == STK_Array) leaf = leaf->element;
+    return leaf != NULL && leaf->kind == STK_Lambda ? element : NULL;
+}
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     FcExpr* asking = expr;
     AnyUnitTaken(t, expr, TakesAnyUnit(expected));
     if (expected && expected->kind == STK_Float) MarkFloatTarget(expr);
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
+    if (expr->kind == EK_ArrayLiteralExpr) { t->literalFor = expr; t->literalElement = LambdaElementOf(expected); }
     if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
     if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr || (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->typedCopy))) {
@@ -2542,6 +2556,18 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ArrayLiteralExpr: {
             FcList* els = ((FcArrayLiteralExpr*)expr)->elements;
             FcList* types = fcListNew(TC_);
+            const FcST* wanted = t->literalFor == expr ? t->literalElement : NULL;
+            t->literalFor = NULL; t->literalElement = NULL;
+            if (wanted != NULL) {   /* (lambdas take their parameters from the declaration, as one that goes to it alone; what does not fit is reported as before) */
+                bool fits = els->count > 0;
+                for (i = 0; i < els->count; i++) {
+                    FcExpr* el = (FcExpr*)els->items[i];
+                    const FcST* element = el->kind == EK_LambdaExpr && !HasUntypedParam((FcLambdaExpr*)el) ? InferLoose(t, el) : InferExpected(t, el, wanted);
+                    if (element->kind != STK_Undefined && (element->kind != wanted->kind || !TypeFits(t, element, wanted))) fits = false;
+                    fcListAdd(TC_, types, (void*)element);
+                }
+                return LiteralArrayType(t, (FcArrayLiteralExpr*)expr, types, fits ? wanted : Join(t, types, expr));
+            }
             for (i = 0; i < els->count; i++) fcListAdd(TC_, types, (void*)InferLoose(t, (FcExpr*)els->items[i]));
             {
                 const FcU* unit = NULL;

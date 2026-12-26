@@ -119,6 +119,8 @@ typedef struct FcTC {
     bool anyArgsLoose;            /* the `any` parameters of the lambda type InferExpected gets next stand for values not known here (a probe's handler), not a declared `any`: a typed parameter takes them (checked when it is called) */
     FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
+    const FcExpr* literalFor;     /* an array literal a declaration of an array of lambdas asks for, and its element type: InferExpected */
+    const FcST* literalElement;
     const FcStmt* exprReturn;     /* the `return` an expression lambda (`x => f(x)`) is written as: no return statement of the program (DECISIONS 21.12.2026 (7)) */
     bool returnInLambda;          /* the returns checked now are those of a lambda */
     bool returnPlain;             /* ... whose target writes the result as `int` or `float`, without a unit (FcST.plainResult) */
