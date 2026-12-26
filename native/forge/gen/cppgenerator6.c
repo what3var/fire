@@ -726,6 +726,12 @@ static FgStep StepCore2(FgSC* x) {
             bool checked = (ins->a[0] & 0x40) != 0;   /* (`x!int`, `x!char`: a value that does not fit is the ArgumentException - coerceTypeChecked; TYPING 4.2.1) */
             Need(1);
             if (checked && tag == TAG_Int && SlotScalars() && NarrowInt(d - 1)) return Next();
+            if (checked && tag == TAG_Int && SlotScalars() && K(d - 1) == KindFloat) {   /* (a C number stays one: `f!int` in a loop) */
+                int cu = U(d - 1);
+                SetScalar(d - 1, TypeOf(KindInt, cu) | NarrowBit, fcFmt(g->c, "fire_realToIntThrow((double)%s, %s)", SF(d - 1), UnitC(g, cu)));
+                Check();
+                return Next();
+            }
             if (!checked && SlotScalars() && (tag == TAG_Int || tag == TAG_Float) && (K(d - 1) == KindFloat || NarrowInt(d - 1))) {
                 bool toInt = tag == TAG_Int;
                 int cu = U(d - 1);

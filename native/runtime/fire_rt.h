@@ -3398,6 +3398,13 @@ fail:
     if (target == K_Char) return widthFailed(v, "char", "0 to 65535", "x$char");
     return widthFailed(v, "int", fire_intRangeText(), "x$int");
 }
+/* `f!int` of a C number: coerceTypeChecked without a Value - what does not fit is its OverflowException */
+FIRE_FN FireInt fire_realToIntThrow(double r, uint32_t unit) {
+    int64_t i;
+    if (FIRE_LIKELY(fire_realToIntChecked(r, &i) && FIRE_INT_CUT(i) == i)) return (FireInt)i;
+    (void)coerceTypeChecked(Float((Real)r, unit), K_Int);
+    return 0;
+}
 FIRE_FN Value coerceTypeToChecked(Value v, uint8_t target) { return target == K_Word ? wordOfChecked(v, false) : coerceTypeChecked(v, target); }
 
 /* ---- A number as a type argument (feature level 7, TYPING "width of a type argument"): the text is "int", "float", "byte", with a width "int[16]",

@@ -2,7 +2,7 @@
 // that is no code point
 class H {
     public static string Try(any lambda f) {
-        try { return "" + f() } catch (ArgumentException e) { return "throws" }
+        try { return "" + f() } catch (OverflowException e) { return "throws" }
     }
     public static int Code(int c) { return c }
 }
