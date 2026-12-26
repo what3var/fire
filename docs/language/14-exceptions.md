@@ -185,6 +185,23 @@ Exceptions are objects: a handler can store `e` or pass it to another method tha
 every `IException`): calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`;
 through `any` it is looked up at run time (`catch (e)` without a type is an `Exception`, so `e.resume(...)` is fine there).
 
+An error of the runtime can be resumed too: the operation that failed gives the value, and a store that failed is left out.
+
+```fire
+int zero = 0
+int numbers[] = [1, 2, 3]
+try {
+    print(10 / zero)                // 7
+    print(numbers[9])               // 7
+} catch (Exception e) {
+    e.resume(7)
+}
+```
+
+The value has to fit where the type of the place is fixed: a division of two ints gives an int, an element of an `int` array is an int or `undefined`.
+`e.resume("x")` there is an `ArgumentException` at the same place, as an assignment `int q = "x"` through `any` would be. If that one is resumed as well, the
+division gives 0 and the element `undefined`.
+
 ## Errors of the runtime
 
 The runtime reports its errors as exceptions of the standard library:
