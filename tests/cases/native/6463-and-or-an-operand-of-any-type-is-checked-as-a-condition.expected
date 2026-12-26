@@ -1,0 +1,25 @@
+if     A condition must be a bool, not Int.
+a&&5   A condition must be a bool, not Int.
+5&&a   A condition must be a bool, not Int.
+a||5   A condition must be a bool, not Int.
+5||a   A condition must be a bool, not Int.
+text   A condition must be a bool, not String. / A condition must be a bool, not String.
+dog    A condition must be a bool, not Class.
+short  False True
+bools  True False True False
+undef  undefined False False undefined True True undefined
+un5    A condition must be a bool, not Int. / A condition must be a bool, not Int.
+!5     '!' (negation) expects bool, not Int.
+while  A condition must be a bool, not Int.
+for    A condition must be a bool, not Int.
+do     A condition must be a bool, not Int.
+ternary A condition must be a bool, not Int.
+True
+True
+where  A condition must be a bool, not Int.
+takewhile A condition must be a bool, not Int.
+skipwhile '!' (negation) expects bool, not Int.
+where undefined 0
+nested A condition must be a bool, not Int.
+in if
+if &&  A condition must be a bool, not Int.

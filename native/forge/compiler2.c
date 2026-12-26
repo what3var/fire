@@ -73,6 +73,27 @@ static void EmitResultTyping(FcComp* cm, FcTypeRef* type) {
     else EmitWidthIfNeeded(cm, fcTrArrayWidthCode(element, type->arrayRank) | mode, fcArrayUnitDemandOf(CC_, element));
 }
 
+/* the result of a native, declared `written` by its package (no number, no bool): GuardTopType with FC_NATIVE_MARK, by the text of the package */
+static void EmitNativeGuard(FcComp* cm, FcTypeRef* type, const char* written, const char* what) {
+    const char* spec;
+    if (type->arrayRank > 0 || type->lambdaSignature != NULL) {
+        const char* arg = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
+        const char* end;
+        if (type->arrayRank > 0 && !arg[0]) arg = "any[]";
+        spec = type->arrayRank > 0 ? fcDtOfName(CC_, arg) : fcDtOfLambdaTArg(CC_, arg);
+        if (type->arrayRank == 0 && arg[0] == '!') spec = fcDtOfLambdaTArg(CC_, arg + 1);
+        if ((end = strchr(spec, DT_DisplayEnd[0])) != NULL) spec = fcFmt(CC_, "%s%s", written, end);
+        if (type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+    } else if (streq0(type->baseName, "string") || streq0(type->baseName, "word") || streq0(type->baseName, "undefined")) {
+        spec = fcDtOfName(CC_, type->baseName);
+        if (type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+    } else if ((spec = DeclaredTypeOf(cm, type, cm->enclosingClass)) == NULL) return;
+    E_op(cm, OP_GuardTopType);
+    fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);
+    E_u16(cm, E_str(cm, fcFmt(CC_, "%s%s", FC_NATIVE_MARK, spec)));
+    E_u16(cm, E_str(cm, what));
+}
+
 static void EmitCallTypeArgs(FcComp* cm, FcCallExpr* call) {
     FcList* texts;
     int i;
@@ -256,7 +277,8 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
             if (expr->kind != EK_IncDecExpr) EmitNotedWidth(cm, demand);   /* (`x++`: before the store - EmitStep) */
         }
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
-        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
+        if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->native != NULL) EmitNativeGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->native, ((FcLocalGuard*)guard)->what);
+        else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }

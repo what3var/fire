@@ -3092,7 +3092,7 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     }
     if ((left->kind == STK_Word || right->kind == STK_Word) && !(op == BOP_And || op == BOP_Or || fcIsComparison(op)) && left->kind != STK_String && right->kind != STK_String) {
         const FcST* other = left->kind == STK_Word ? right : left;
-        if (other->kind == STK_Int || other->kind == STK_Word) return ST_WORD;
+        if (other->kind == STK_Int || other->kind == STK_Word) return op == BOP_Power && b->floatPower ? ST_FLOAT : ST_WORD;
         if (other->kind == STK_Float && !(fcIsBitOp(op) || fcIsShift(op))) return ST_FLOAT;
         return ST_DYNAMIC;
     }

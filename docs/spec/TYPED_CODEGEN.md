@@ -89,8 +89,8 @@ davon ließen sich mit den Packages der Messung nicht übersetzen). Wo der Wert 
 | Gefunden | Fälle | Was die Tabelle tut |
 |---|---|---|
 | Der Typ gilt erst **nach** der Prüfung, die hinter dem Ausdruck steht: `l[5]` einer `List<defined int>` ist `undefined`; das Ergebnis eines `int lambda<any>` kann `3m` oder ein Text sein | 5708, 5709, 6146, 6163 | Eintrag erst nach den Prüfungen, und keiner, wenn eine steht (dann kennt der Generator deren Typ); ein Element nie als `defined` |
-| `true && five` mit `any five = 5` (lax) ist 5, nicht `bool` | 0070 | kein Eintrag für `&&`, `\|\|` ([Frage 2](#offene-fragen)) |
-| `word ^ -1` ist ein `float`, die Prüfung sagt `word` | 2700 | kein Eintrag ([Frage 3](#offene-fragen)) |
+| `true && five` mit `any five = 5` (lax) ist 5, nicht `bool` | 0070 | kein Eintrag für `&&`, `\|\|` ([Frage 2](#offene-fragen), umgesetzt: es wirft) |
+| `word ^ -1` ist ein `float`, die Prüfung sagt `word` | 2700 | kein Eintrag ([Frage 3](#offene-fragen), umgesetzt: ein `word`) |
 | `trust u` ist `undefined`, die Prüfung sagt `defined` | 3080 | kein Eintrag ([Frage 4](#offene-fragen)) |
 
 Ohne die erste Regel hat der Prototyp in drei Fällen (5708, 5709, 6146) eine Ausnahme verschluckt. Mit allen Regeln: 0 Meldungen, und die
@@ -120,7 +120,7 @@ danach stimmen 4877 und die übrigen der 60 Fälle, die `DestroyedException` nen
 | Element vom Typ `T`, Ergebnis mit `T` | in der generischen Klasse offen, beim Aufrufer eingesetzt | am Speichern in den Behälter; ohne Typargumente (`generic List`) kein Eintrag |
 | Dynamischer Aufruf, Reflection, Deserialisierung | der Rufer weiß nichts über die Parameter | der **geprüfte** Eingang der Funktion |
 | Plugins, ältere Libraries, `extern`, Lambdas aus fremdem Code | ja | an der Grenze: der geprüfte Eingang; Ergebnisse von dort ohne Eintrag |
-| Native mit erklärtem Ergebnis | **ja** bei `string` und Klassen: nur `int`, `float`, `bool` bekommen heute einen Wächter (typechecker3.c) | am Rücksprung des Natives ([Frage 1](#offene-fragen)) |
+| Native mit erklärtem Ergebnis | nein, seit 26.12.2026: jeder erklärte Typ bekommt einen Wächter (typechecker3.c) | am Rücksprung des Natives ([Frage 1](#offene-fragen), umgesetzt) |
 | Native ohne erklärten Typ | nein, es ist `any` | beim Speichern |
 | Zerstörtes Objekt | der Typ stimmt, das Objekt fehlt | `leafAlive` bleibt vor jedem Zugriff |
 | `x is of T`, danach ein Aufruf | nein: gilt nur für lokale Variablen, nicht für Felder, Globale, gefangene | - |
@@ -203,7 +203,7 @@ string s = native_name()   // gibt 5
 print(s.Length)            // heute frühestens hier ein Fehler; Vorschlag: Ausnahme in der Zeile davor
 ```
 
-(Aus dem Code gelesen, nicht mit einem Native nachgestellt.) *Empfehlung*: einmal am Rücksprung prüfen, wie heute schon bei `int`, `float`, `bool`.
+(Aus dem Code gelesen, nicht mit einem Native nachgestellt.) *Empfehlung*: einmal am Rücksprung prüfen, wie heute schon bei `int`, `float`, `bool`. **Umgesetzt am 26.12.2026** ([DECISIONS](../DECISIONS.md), Nachtrag 25.12.2026 (11)); die Beispiele hier zeigen den Stand davor.
 
 **2. `&&` und `||` mit `any` im lax-Modus.** Die Prüfung sagt `bool`, der Wert ist der rechte Operand (VM und nativ gleich):
 
@@ -213,7 +213,7 @@ bool r = true && five      // Warnung TC001
 print(r)                   // 5
 ```
 
-*Empfehlung*: der Operand wird geprüft wie eine Bedingung (Ausnahme in Zeile 2). Sonst bekommt so ein Ausdruck keinen Eintrag, und `bool` heißt weiter nicht immer `bool`.
+*Empfehlung*: der Operand wird geprüft wie eine Bedingung (Ausnahme in Zeile 2). Sonst bekommt so ein Ausdruck keinen Eintrag, und `bool` heißt weiter nicht immer `bool`. **Umgesetzt am 26.12.2026.**
 
 **3. `word ^ negativ`.** Nach [SPEC](SPEC.md) bleibt ein `word` hoch `int` ein `word`; zur Laufzeit ist es ein `float` (VM und nativ gleich):
 
@@ -223,7 +223,7 @@ print(p ^ -1)              // 0.5
 word w = p ^ -1            // ArgumentException: A word takes an int or a word, not Float
 ```
 
-*Empfehlung*: 0, wie bei `int` (`a ^ -1` ist 0 für `int a = 2`).
+*Empfehlung*: 0, wie bei `int` (`a ^ -1` ist 0 für `int a = 2`). **Umgesetzt am 26.12.2026.**
 
 **4. `trust` in Release.** `trust u` lässt die Prüfung weg, der Wert kann `undefined` sein, obwohl der Typ `defined int` ist. Heute wirft oft der Parameter dahinter:
 

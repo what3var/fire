@@ -56,6 +56,7 @@ print(n < 0 ? "neg" : n == 0 ? "zero" : "pos")   // pos
 
 - `+ - * / %` work on `int` and `float`. Two `int`s stay an `int`: `7 / 2` is `3`. With a `float` on one side the result is a `float`: `7.0 / 2` is `3.5`.
 - A power of two `int`s is an `int` (`2 ^ 10` is `1024`; a negative exponent works like `/` of ints: `2 ^ -1` is `0`), with a `float` operand a `float`. When the result goes to a `float` - a `float` variable, field, parameter or return value - the float power is used also for two ints: `float f = 2 ^ -1` is `0.5`.
+  A `word` to an int power is a `word` by the same rules: with `word p = 2`, `p ^ -1` is `0`.
 - Division of an `int` by zero throws a `DivideByZeroException`.
 - `+` joins texts as soon as one side is a `string`: `"n = " + 3` is `"n = 3"`.
 - A `char` is its code in arithmetic, comparisons and the bit operators - an `int`: `'a' + 1` is `98` (`('a' + 1)!char` is `'b'`), `c - '0'` is the
@@ -219,7 +220,8 @@ see Testing: forge test (`docs/tools/testing.md`)) a range runs a test once for 
 `&&`/`and` and `||`/`or` evaluate their right side only when it is needed. `!` negates a `bool`. `&&`, `||` and `!` take only bools, and so does
 every condition (`if`, `while`, `for`, `do`, `?:`): a value of another known type is a compile error (`TC002`, also in lax mode) - write the test
 that is meant: `n != 0`, `s != ""`, `o != undefined` (for `!`: `n == 0`, `s == ""`, `o == undefined`). A value of type `any` needs a cast in strict
-mode (`a!bool`).
+mode (`a!bool`); in lax mode it is checked when the program runs: with `any five = 5`, `true && five` throws "A condition must be a bool, not Int.",
+as `if (five)` does. `&&` and `||` never give a value of another type, so `name || "none"` is no default value - that is `name ?? "none"`.
 
 A `bool` may also be `undefined`, and the logic is three-valued: `!undefined` is `undefined`; `false && x` is `false` and `true || x` is `true`
 (`x` is not evaluated); with `undefined` on the left the right side decides where it can - `undefined && false` is `false`, `undefined || true` is

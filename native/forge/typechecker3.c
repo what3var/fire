@@ -1821,36 +1821,21 @@ static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
     return type;
 }
 
-/* NativeTypeRef: the type of a native's `returns` and its array ranks; false for `any` and what cannot be read */
-static bool NativeTypeRef(FcTC* t, const char* text, FcTypeRef** out, int* ranksOut) {
-    int ranks = 0, bits = FC_NULL_INT;
-    size_t n = strlen(text);
-    char* s = (char*)fcStrN(TC_, text, n);
-    FcTypeRef* tr;
-    while (n >= 2 && s[n - 2] == '[' && s[n - 1] == ']') { ranks++; n -= 2; while (n > 0 && isspace((unsigned char)s[n - 1])) n--; s[n] = 0; }
-    {
-        const char* bases[] = { "int", "float" };
-        size_t q;
-        for (q = 0; q < 2; q++) {
-            size_t bl = strlen(bases[q]);
-            if (n > bl + 2 && strncmp(s, bases[q], bl) == 0 && s[bl] == '[' && s[n - 1] == ']') {
-                const char* w = s + bl + 1;
-                size_t wl = n - bl - 2;
-                if ((wl == 1 && w[0] == '8') || (wl == 2 && (strncmp(w, "16", 2) == 0 || strncmp(w, "32", 2) == 0 || strncmp(w, "64", 2) == 0))) {
-                    bits = atoi(w);
-                    s[bl] = 0;
-                    n = bl;
-                }
-            }
-        }
-    }
-    if ((streq0(s, "any") && ranks == 0) || n == 0) return false;
-    tr = (FcTypeRef*)fcAlloc(TC_, sizeof *tr);
-    if (streq0(s, "byte")) { tr->baseName = "int"; tr->bitWidth = 8; tr->isUnsigned = true; }
-    else { tr->baseName = s; tr->bitWidth = bits; }
-    *out = tr;
-    *ranksOut = ranks;
-    return true;
+/* NativeTypeRef: the type of a native's `returns`, written as in a declaration; NULL for `any` and what cannot be read */
+static FcTypeRef* NativeTypeRef(FcTC* t, const char* text) {
+    FcTypeRef* volatile type = NULL;
+    const char* dot = t->cls != NULL ? strrchr(t->cls->name, '.') : NULL;
+    FC_TRY(TC_) {
+        FcTokens tokens = fcTokenizeFc8(TC_, fcFmt(TC_, "%s __result", text));   /* (a name behind it, as in a declaration: `defined string` is read by it) */
+        FcParser* p = fcParserNew(TC_, tokens);
+        if (dot != NULL) fcListAdd(TC_, p->usingNamespaces, (void*)fcStrN(TC_, t->cls->name, (size_t)(dot - t->cls->name)));   /* (a class of the package that calls it) */
+        type = ParseTypeRef(p, true);
+        if (!WordAt(p, 0, "__result") || PeekAt(p, 1)->type != TT_Eof) type = NULL;
+    } FC_CATCH(TC_) {
+        type = NULL;
+    } FC_END_TRY;
+    if (type != NULL && streq0(type->baseName, "any") && type->arrayRank == 0) return NULL;
+    return type;
 }
 
 static const char* fcDottedName(FcTC* t, FcExpr* e) {
@@ -3161,14 +3146,26 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         }
     } else if (c->callee->kind == EK_IdentifierExpr && fcDictGet(t->refs, c->callee) && ((FcResolvedRef*)fcDictGet(t->refs, c->callee))->kind == RR_Native
                && t->nativeReturns && fcDictGet(t->nativeReturns, ((FcIdentifierExpr*)c->callee)->name)) {
-        FcTypeRef* returnsRef;
-        int ranks;
-        if (NativeTypeRef(t, (const char*)fcDictGet(t->nativeReturns, ((FcIdentifierExpr*)c->callee)->name), &returnsRef, &ranks)) {
+        const char* native = ((FcIdentifierExpr*)c->callee)->name;
+        const char* written = (const char*)fcDictGet(t->nativeReturns, native);
+        FcTypeRef* returnsRef = NativeTypeRef(t, written);
+        if (returnsRef != NULL) {
             const FcST* returned;
             for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]);
-            returned = DeclaredOrDynamic(t, returnsRef, ranks, NULL);
-            if (ranks == 0 && (streq0(returnsRef->baseName, "int") || streq0(returnsRef->baseName, "float") || streq0(returnsRef->baseName, "bool")))
-                fcPutGuard(t, (FcExpr*)c, returnsRef, TF(t, "The result of '%s'", ((FcIdentifierExpr*)c->callee)->name));
+            returned = DeclaredOrDynamic(t, returnsRef, 0, NULL);
+            /* (what it gives is checked once, here: the program believes the type from then on - DECISIONS Nachtrag 25.12.2026 (11)) */
+            if (!stIsDynamic(returned)) {
+                FcLocalGuard* g;
+                fcPutGuard(t, (FcExpr*)c, returnsRef, TF(t, "The result of '%s'", native));
+                g = (FcLocalGuard*)fcDictGet(t->rr->localGuards, c);
+                if (returned->kind == STK_Int || returned->kind == STK_Float || returned->kind == STK_Bool || returned->kind == STK_Char) {
+                    if (stIsNumber(returned) && returned->unit != NULL && !fcUIsUnitless(returned->unit) && !returned->anyUnit) {
+                        const char* demand = DemandTextOf(t, returned->unit);
+                        if (demand && returned->unitIsDimension) demand = TF(t, "any %s", demand);
+                        if (demand) fcDictPut(t->rr->unitChecks, c, (void*)(returned->kind == STK_Float ? TF(t, "#%s", demand) : demand));
+                    }
+                } else g->native = written;
+            }
             return stIsNumber(returned) && returned->unit == NULL ? stWithUnit(TC_, returned, FC_UNITLESS, false) : returned;
         }
         goto plainIdentifier;

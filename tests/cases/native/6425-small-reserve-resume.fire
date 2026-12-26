@@ -34,7 +34,7 @@ class Q {
         } catch (OutOfMemoryException e) {
             A.seen = A.seen + 1
             head = undefined
-            local = [7.5]
+            local = [7.5, 7.5, 7.5]
             print("resumed")
             e.resume(undefined)
         }
