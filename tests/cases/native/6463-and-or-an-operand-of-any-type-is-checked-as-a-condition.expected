@@ -16,9 +16,9 @@ do     A condition must be a bool, not Int.
 ternary A condition must be a bool, not Int.
 True
 True
-where  A condition must be a bool, not Int.
-takewhile A condition must be a bool, not Int.
-skipwhile '!' (negation) expects bool, not Int.
+where  Cannot coerce type Int to Bool.
+takewhile Cannot coerce type Int to Bool.
+skipwhile Cannot coerce type Int to Bool.
 where undefined 0
 nested A condition must be a bool, not Int.
 in if
