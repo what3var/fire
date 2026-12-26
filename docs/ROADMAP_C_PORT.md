@@ -76,7 +76,7 @@ DOS-Ziel.
 ### Phase A - Vorbereitung
 
 Umgesetzt: das Format `.fbc`, die Tests als Dateien, die Referenzstände, spark baut über die Befehlszeile von forge, Tabellen aus einer Quelle (`native/tables`),
-das C in Einheiten geteilt (Phase 1 von [NATIVE_SPLIT.md](spec/NATIVE_SPLIT.md); offen dort: der Cache der Objekte und die Größe des geteilten Programms).
+das C in Einheiten geteilt (Phase 1 von [NATIVE_SPLIT.md](spec/NATIVE_SPLIT.md); offen dort: die Größe des geteilten Programms).
 
 ### Phase B - die VM in C
 

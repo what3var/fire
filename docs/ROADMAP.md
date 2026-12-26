@@ -75,7 +75,7 @@ Gebaut: ein Debug-Agent im nativen Debug-Build auf jedem Ziel, ohne gdb/lldb ([D
 * WLAN (TCP auf dem Board), andere Chips (USB-Serial-JTAG der C3/S3) als eigene Ziele, wasm (über `postMessage`).
 * Ungeprüft: ein echtes ESP32-Board (geprüft unter QEMU), msvc auf einem echten Windows (geprüft mit MinGW unter Wine), `idf.py` abbrechen mit echtem ESP-IDF, `set`
   eines Felds mit Probes.
-* Nicht vorgesehen: Edit-and-Continue, Auswerten beliebiger Ausdrücke.
+* Nicht vorgesehen: Edit-and-Continue, Auswerten von Ausdrücken, die fire-Code aufrufen.
 
 ## 9. Binäre Libraries und dynamisches Laden
 
