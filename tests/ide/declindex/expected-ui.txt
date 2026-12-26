@@ -2925,6 +2925,9 @@ class UI.MessageBox  [93_dialogwindow.fire]
 class UI.Markup.Conversion  [94_markup.fire]
   method public static Required(any value, string type, string text) : any
   method public static Lax(any parse) : any
+  method public static Int(any value, string property, string path) : any
+  method public static Float(any value, string property, string path) : any
+  method public static Wrong(any value, string property, string path, string type) : undefined
 class UI.Markup.Window  [94_markup.fire]
   field public Framebuffer : Framebuffer
   field public Window : global.Window
