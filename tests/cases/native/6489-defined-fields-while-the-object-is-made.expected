@@ -1,0 +1,6 @@
+0 0m False True '' On 0 0 0
+The field 'dog' of 'C' is read before it has its object: it is 'defined Dog', and the constructor (or its initializer) has not run that far
+5 2.5m True x 's' Off 7 9 11 1
+The field 'dog' of 'Late' is read before it has its object: it is 'defined Dog', and the constructor (or its initializer) has not run that far
+1
+2

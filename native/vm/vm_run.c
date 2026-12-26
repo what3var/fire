@@ -3326,6 +3326,10 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto unwind; }
                 break;
             }
+            if (spec && spec[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b) */
+                if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto unwind; }
+                break;
+            }
             if (spec && spec[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5) */
                 if (v && v->kind == K_Class && !leafAlive(*v)) break;
                 spec++;

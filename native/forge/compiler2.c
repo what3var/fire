@@ -243,16 +243,6 @@ static void CompileExpr(FcComp* cm, FcExpr* expr) {
         }
     }
 }
-static FcExpr* NewExceptionExpr(FcComp* cm, int line, const char* message) {
-    FcNewExpr* made = (FcNewExpr*)fcAlloc(CC_, sizeof *made);
-    FcValue text;
-    memset(&text, 0, sizeof text);
-    text.kind = VK_String; text.s = message;
-    made->h.kind = EK_NewExpr; made->h.line = line;
-    made->classRef = fcTrNew(CC_, "Exception"); made->typeArgs = fcListNew(CC_); made->args = fcListNew(CC_);
-    fcListAdd(CC_, made->args, fcNewLiteral(CC_, line, text));
-    return (FcExpr*)made;
-}
 static void CompileExprIn(FcComp* cm, FcExpr* expr) {
     FcCtx* c = CC_;
     FcResolveResult* rr = cm->sh->rr;
@@ -280,15 +270,10 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         void* guard;
         CompileExprCore(cm, expr);
         if (rr->lateReads && fcDictTry(rr->lateReads, expr, &demand)) {   /* (a `defined` object field that may be read too early: definedfields.c) */
-            int doneAt;
-            E_op(cm, OP_Dup);
-            E_op(cm, OP_IsOfType);
-            E_u16(cm, E_str(cm, "undefined"));
-            doneAt = EmitJumpIfFalse(cm);
-            E_op(cm, OP_Pop);
-            CompileExpr(cm, NewExceptionExpr(cm, expr->line, (const char*)demand));
-            E_op(cm, OP_Throw);
-            E_patch(cm, doneAt, E_here(cm));
+            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
+            E_op(cm, OP_GuardTopType);
+            E_u16(cm, E_str(cm, FC_UNSET_SPEC));
+            E_u16(cm, E_str(cm, (const char*)demand));
         }
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */

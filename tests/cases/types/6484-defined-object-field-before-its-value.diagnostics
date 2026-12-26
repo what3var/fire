@@ -1,0 +1,3 @@
+error TC069: The constructor returns before it has set 'dog': it is 'defined Dog' and would have no object for good - set it before the 'return', or give the field an initializer (line 2)
+error TC069: 'dog' is read before the constructor has set it: it is 'defined Dog' and has no object yet - set it first (this.dog = ...) (line 3)
+error TC069: 'dog' is read before the constructor has set it: it is 'defined Dog' and has no object yet - set it first (this.dog = ...) (line 6)

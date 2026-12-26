@@ -129,11 +129,11 @@ static void dfEarlyFields(FcTC* t, FcClassDecl* decl) {
     for (i = 0; i < decl->members->count; i++) {
         FcFieldDecl* fd = (FcFieldDecl*)decl->members->items[i];
         if (fd->h.kind != SK_FieldDecl || fd->isStatic) continue;
+        if (!reached && dfReaches(t, decl, FN_EXPR, fd->initializer)) reached = true;
         if (dfIsValue(t, fd)) {
             if (!reached && !known) { known = true; base = !BaseConstructionSafe(t, decl, NULL, true); }
             if (reached || base) fcSetAdd(t->rr->earlyFields, fd);
         }
-        if (!reached && dfReaches(t, decl, FN_EXPR, fd->initializer)) reached = true;
     }
 }
 
