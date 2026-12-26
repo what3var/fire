@@ -19,7 +19,11 @@ Stand: Umgesetzt am 26.12.2026: Lizenztext, Kopf der Schriftdatei, der Info-Dial
 
 **Antwort des Besitzers, 26.12.2026** (wörtlich): **"Ja das finde ich sinnvoll. es gibt einige schriftarten, die mit dem stil brechen (JPN12, IBM 7x15, IBM 12x20). Die 8x16 und 12x23 wirken aber relativ sauber"**
 
-Stand: wird gebaut.
+Umgesetzt, dazu gleich breite Balken in allen Größen ([Schriften](graphics/fonts.md)).
+
+**Frage:** Ab Größe 21 kommt die Schrift aus der schlankeren 12x23; 28 ist wieder die verdoppelte 8x14, die normale Größe 14 bei 200 % Skalierung. Soll das so bleiben?
+
+**Antwort des Besitzers, 26.12.2026** (wörtlich): **"28 so lassen"**
 
 ### Canvas in Markdown: andocken, Textfluss, Baum (26.12.2026)
 
