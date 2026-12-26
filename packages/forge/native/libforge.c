@@ -50707,7 +50707,7 @@ static int RawTypeAt(FgGen* g, const FcRtClass* rc, int index) {
 static const char* RawCType(int type) { int k = KindOfType(type); return k == KindFloat ? "Real" : k == KindWord ? "FireWord" : k == KindBool ? "uint8_t" : "FireInt"; }
 static int RawSize(FgGen* g, int type) {
     int k = KindOfType(type);
-    return k == KindFloat ? g->program->floatWidth / 8 : k == KindWord ? g->program->wordWidth / 8 : k == KindBool ? 1 : g->program->intWidth / 8;
+    return k == KindFloat ? g->program->floatWidth / 8 : k == KindWord ? g->program->wordWidth / 8 : k == KindBool ? 1 : (g->program->intWidth == 64 ? 8 : 4) /* (FireInt: an int of 16 bits is stored in 32) */;
 }
 /* The byte offset of each packed field of `rc` (by its index; -1: a Value slot) and the bytes of all of them. */
 typedef struct FgRawLayoutX { FgRawLayout l; int bytes; } FgRawLayoutX;
