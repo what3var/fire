@@ -11774,9 +11774,8 @@ FIRE_COLD FIRE_FN Value ptrWriteChecked(Value p, Value v, bool* ok) {
             Value text;
             fire_char16 name[104];
             ownListInit(&unused, 0, NULL);
-            text = newStrFrom(name, utf8ToUtf16(unit ? g_ud[unit].name : "unitless", name, 100), &unused);
+            text = newStrFrom(name, utf8ToUtf16(unit ? g_ud[unit].name : "unitless", name, 100), &unused);   /* (a temporary of the pool) */
             v = adaptUnit(v, unit, false, kind == K_Float, text);
-            release(text);
         }
     }
     if (!g_unwind.active) v = guardKind(v, kind, false, "The variable the pointer leads to", Undef());
