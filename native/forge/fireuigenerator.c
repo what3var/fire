@@ -485,7 +485,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     FmInfo* info = fmInfoOf(g, element);
     const char* local = info->local;
     const char* partName = NULL;
-    int i, k;
+    int i;
 
     /* a part without an object of its own (a list item, a column, a menu separator): only the call that adds it */
     if (info->def->cls[0] == 0) {
