@@ -2945,3 +2945,13 @@ Anweisungen, sonst ein Übersetzungsfehler. `defined string` beginnt bei `""`, e
 
 Umgesetzt: `Client.Tls`, `Client.MaxRedirects`, `Download.Timeout`, `Download.MaxRedirects`, `Download.UserAgent`, `Download.Tls`, `Server.ReadTimeout`, `Server.MaxBodyBytes`,
 `WebSocket.MaxMessageBytes`, `WebSocket.CompressFrom`, `Usb.UsbException.Code`, `XmsException.Code`. Fall: native/6548.
+
+## Der UI-Designer: Teilung, Symbole, Größe des Fensters (26.12.2026)
+
+**Wunsch des Besitzers, 26.12.2026** (wörtlich):
+
+> * In der geteilten sicht des ui-designers sollte die ansicht vertikal geteilt sein und per button umschaltbar auf horizontal
+> * Die Steuerelemente in der toolbox vom designer haben noch keine icons
+> * Das fenster ist im vorschaufenster zumindest im screenshot viel zu groß. Es wäre schön, wenn der bereich des fensters in der vorschau nur so groß wie definiert ist. außerdem wäre schön, wenn man es in der vorschau größer und kleiner ziehen kann (mit rechteckigen griffen an den seiten) und automatisch die definition im code angepasst wird.
+
+Stand: wird gebaut. Bisher lagen Text und Vorschau nebeneinander; gelesen als: übereinander (Vorschau oben, Text unten) ist die Voreinstellung, ein Knopf stellt auf nebeneinander um.
